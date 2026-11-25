@@ -197,6 +197,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
             target={target}
             setTarget={setTarget}
             workspace={ws}
+            setWorkspace={setWs}
             aside={<Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={ws} setActive={setWs} />}
           />
         </div>

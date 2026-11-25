@@ -32,9 +32,13 @@ export interface Workspace {
   mates: MateView[]
 }
 
-/** Mates grouped by workspace, in workspace then mate order. */
-export function workspacesOf(mates: MateView[]): Workspace[] {
+/**
+ * Mates grouped by workspace, in workspace then mate order. `created` adds
+ * the workspaces that exist with nobody in them yet.
+ */
+export function workspacesOf(mates: MateView[], created: Iterable<number> = []): Workspace[] {
   const by = new Map<number, MateView[]>()
+  for (const n of created) by.set(n, [])
   for (const c of [...mates].sort((a, b) => a.number - b.number)) {
     const n = c.workspace ?? 1
     by.set(n, [...(by.get(n) ?? []), c])
@@ -43,8 +47,8 @@ export function workspacesOf(mates: MateView[]): Workspace[] {
 }
 
 /** The lowest workspace number nobody uses, for "New workspace". */
-export function freeWorkspace(mates: MateView[]): number {
-  const used = new Set(mates.map((c) => c.workspace ?? 1))
+export function freeWorkspace(mates: MateView[], created: Iterable<number> = []): number {
+  const used = new Set([...mates.map((c) => c.workspace ?? 1), ...created])
   let n = 1
   while (used.has(n) && n < 9) n++
   return n
@@ -55,8 +59,10 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean } | null>(null)
   const [more, setMore] = useState<{ n: number; x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
-  const groups = workspacesOf(state.mates)
-  const names = useWorkspaceNames(bridge)
+  const list = useWorkspaceList(bridge)
+  const groups = workspacesOf(state.mates, list.keys())
+  const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
+  const free = freeWorkspace(state.mates, list.keys())
 
   useEffect(() => {
     if (!menu && !more) return
@@ -241,12 +247,10 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 .filter((w) => w.n !== (menu.c.workspace ?? 1))
                 .map((w) => (
                   <button key={w.n} onClick={() => act(`move:${w.n}`, menu.c)}>
-                    <span className="mono">{w.n}</span> · {names.get(w.n) ?? w.mates.map((c) => label(c)).join(', ')}
+                    <span className="mono">{w.n}</span> · {names.get(w.n) ?? (w.mates.map((c) => label(c)).join(', ') || 'empty')}
                   </button>
                 ))}
-              {freeWorkspace(state.mates) !== (menu.c.workspace ?? 1) && (
-                <button onClick={() => act(`move:${freeWorkspace(state.mates)}`, menu.c)}>New workspace</button>
-              )}
+              {free !== (menu.c.workspace ?? 1) && <button onClick={() => act(`move:${free}`, menu.c)}>New workspace</button>}
               <hr />
               <button onClick={() => act('close', menu.c)}>Close mate…</button>
             </>
@@ -316,19 +320,21 @@ function RenameField({ mate, onDone }: { mate: MateView; onDone(name: string | n
   )
 }
 
-/** Workspace names, kept current from ttyld's stream. */
-function useWorkspaceNames(bridge: Bridge): Map<number, string> {
-  const [names, setNames] = useState(new Map<number, string>())
+/** Every workspace ttyld knows (with mates or created), kept current. */
+export function useWorkspaceList(bridge: Bridge): Map<number, WorkspaceView> {
+  const [list, setList] = useState(new Map<number, WorkspaceView>())
   useEffect(() => {
-    const put = (w: WorkspaceView) =>
-      setNames((m) => {
-        const next = new Map(m)
-        if (w.name) next.set(w.n, w.name)
-        else next.delete(w.n)
-        return next
-      })
+    const put = (w: WorkspaceView) => setList((m) => new Map(m).set(w.n, w))
     bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then((ws) => ws.forEach(put), () => {})
-    return bridge.onEvent((ev) => ev.type === 'workspace' && put(ev.workspace))
+    return bridge.onEvent((ev) => {
+      if (ev.type === 'workspace') put(ev.workspace)
+      if (ev.type === 'workspace_removed')
+        setList((m) => {
+          const next = new Map(m)
+          next.delete(ev.n)
+          return next
+        })
+    })
   }, [bridge])
-  return names
+  return list
 }

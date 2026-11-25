@@ -33,6 +33,10 @@ pub struct MateView {
     /// mate icons by it beside the input bar.
     #[serde(default = "first_workspace")]
     pub workspace: u32,
+    /// The Claude model the mate runs on (`opus`, `sonnet`, `haiku` or a
+    /// full model id); `None` uses its profile's default.
+    #[serde(default)]
+    pub model: Option<String>,
     /// Unix milliseconds.
     pub created_at: i64,
     /// Unix milliseconds of the last status change.
@@ -70,6 +74,12 @@ pub struct CreateMate {
     pub profile: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
+    /// The workspace it starts in (1-based); 1 when left out.
+    #[serde(default)]
+    pub workspace: Option<u32>,
+    /// The model it runs on; the profile's default when left out.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -92,6 +102,10 @@ pub struct PatchMate {
     /// Moves the mate to another workspace (1-based).
     #[serde(default)]
     pub workspace: Option<u32>,
+    /// Switches the model. `Some("")` goes back to the profile's default.
+    /// An idle session restarts on it at once; a busy one when its turn ends.
+    #[serde(default)]
+    pub model: Option<String>,
 }
 
 /// Who a message goes to. The app resolves mentions, leading names and the
@@ -120,6 +134,13 @@ pub struct SendMessage {
     /// With no targets, names the new mate (from `@invoices`).
     #[serde(default)]
     pub new_name: Option<String>,
+    /// With no targets, the workspace the new mate starts in (from
+    /// `@invoices:2`, or the workspace the owner is in).
+    #[serde(default)]
+    pub new_workspace: Option<u32>,
+    /// With no targets, the model the new mate runs on.
+    #[serde(default)]
+    pub new_model: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -564,6 +585,10 @@ pub enum StreamEvent {
     /// A workspace's settings changed.
     Workspace {
         workspace: WorkspaceView,
+    },
+    /// A workspace was removed; its mates moved out first.
+    WorkspaceRemoved {
+        n: u32,
     },
 }
 

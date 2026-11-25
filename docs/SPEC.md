@@ -295,6 +295,12 @@ Every mate has a `workspace` number (1–9). `PATCH /v1/mates/:id {"workspace": 
 - **Environment** (`env`): extra variables for the session, stored in `<data>/workspaces/<n>.env` (`0600`), never in SQLite; the API returns names only (`env_keys`). Keys must be UPPER_SNAKE and may not start with `TTYL_`, `ANTHROPIC_` or `CLAUDE_` or be `HOME`, `PATH`, `USER` or `SHELL`, so a workspace can't redirect the channel or carry Claude credentials ([rule 2](#compliance-rules)). In tmux mode the values are passed with `tmux -e`, so they are visible to the owner's own process list.
 - **Context**: a note sent to each mate as a system event when its channel connects (before queued messages) and again when it changes; a session never gets the same version twice.
 - **Applying changes**: a new folder, repository or variable restarts the workspace's `waiting` mates with their last 20 messages; busy ones pick it up on their next restart (the response lists both). Moving a mate between workspaces whose launch settings differ restarts it the same way.
+- **Creating and removing**: a `PUT` creates the workspace's row even with no fields, and `GET /v1/workspaces` lists it from then on, mates or not. `DELETE /v1/workspaces/:n` moves its mates to workspace 1 (restarting them if that changes their launch settings), deletes its row and variables file, emits `workspace_removed {n}` and returns `{"moved": [ids]}`. Workspace 1 can't be removed.
+- **New mates**: `POST /v1/mates` takes `workspace` and `model`; `POST /v1/messages` takes `new_workspace` and `new_model` for the mate it starts when there are no targets (`@pam:2` in the bar).
+
+### Models
+
+A mate can pin a model: `model` on `MateView`, set with `PATCH /v1/mates/:id {"model": "opus"}` (`""` goes back to the profile's default from `ttyl.json`). Aliases (`opus`, `sonnet`, `haiku`) and model ids are accepted (lowercase letters, digits, `-._[]`, up to 64 characters). It reaches the session as `--model` (tmux) or `TTYL_MODEL` (Agent SDK worker, overriding the profile's model). An idle mate restarts on the new model at once with its recent conversation; a busy one on its next restart.
 
 ## Integrations
 
