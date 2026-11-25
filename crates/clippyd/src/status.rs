@@ -12,6 +12,9 @@ pub const STALL_AFTER_MS: i64 = 10 * 60_000;
 /// the development-channel dialog is waiting for the owner.
 pub const CONNECT_GRACE_MS: i64 = 3_000;
 
+/// The status note while a merge card waits for the owner.
+pub const MERGE_NOTE: &str = "waiting for your merge";
+
 #[derive(Debug, Clone, Default)]
 pub struct Facts {
     pub now: i64,
@@ -25,6 +28,8 @@ pub struct Facts {
     /// An API error or rate limit reported for this session.
     pub api_error: Option<String>,
     pub pending_permissions: usize,
+    /// Merge cards this clippy filed that the owner hasn't answered.
+    pub pending_merges: usize,
     /// Latest `set_status` from the clippy, with its time.
     pub reported: Option<(ChannelState, i64)>,
     pub reported_note: Option<String>,
@@ -62,6 +67,9 @@ pub fn derive(f: &Facts) -> Derived {
 
     if f.pending_permissions > 0 {
         return d(Status::Ask, Some("needs approval"));
+    }
+    if f.pending_merges > 0 {
+        return d(Status::Ask, Some(MERGE_NOTE));
     }
     if !f.ever_connected && f.now - f.started_at > CONNECT_GRACE_MS {
         return d(

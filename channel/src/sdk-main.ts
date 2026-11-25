@@ -3,7 +3,8 @@
 // CLIPPY_ENV_FILE holds the clippy's id, secret and hub address;
 // CLIPPY_PROFILE_DIR is its profile; CLIPPY_SDK_HOME is a private folder for
 // the SDK's config and session id; CLIPPY_MCP_CONFIG lists the profile's
-// connectors and integrations. The working directory is the workspace.
+// connectors and integrations; CLIPPY_ADD_DIRS lists the git folders behind
+// its worktrees. The working directory is the workspace.
 
 import { mkdirSync } from 'node:fs'
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
@@ -38,6 +39,7 @@ worker = createWorker({
   sdk: { query, createSdkMcpServer, tool },
   profileDir,
   workspace: process.cwd(),
+  addDirs: (process.env.CLIPPY_ADD_DIRS ?? '').split(':').filter(Boolean),
   home,
   mcpServers: () => loadMcpServers(process.env.CLIPPY_MCP_CONFIG, undefined, log),
   log,

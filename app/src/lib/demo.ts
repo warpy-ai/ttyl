@@ -7,6 +7,10 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
 import type {
+  FactoryView,
+  HandoffView,
+  MergeView,
+  RunView,
   IntegrationView,
   ProfileMode,
   ProfileView,
@@ -134,7 +138,91 @@ export function createDemoBridge(): Bridge {
     msg('c_demo5', 'system', 'The session ended unexpectedly.', 2_900_000),
   )
 
-  const profiles = ['default', 'code']
+  // ---- the coding team (`?team`): pm, eng and review mid-run ----------
+  const team = typeof location !== 'undefined' && new URLSearchParams(location.search).has('team')
+  const handoffs: HandoffView[] = []
+  const merges = new Map<string, MergeView>()
+  let factoryRepo: string | null = null
+  const REPO = 'acme/web'
+  const labelOf = (c: ClippyView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
+  const note = (c: ClippyView, text: string, run: string, ago = 0) => {
+    const m = msg(c.id, 'system', text, ago, { run })
+    messages.get(c.id)!.push(m)
+    events.emit({ type: 'message', message: m })
+  }
+  const handoff = (from: ClippyView, to: ClippyView, task: string, context: string, run: string, ago = 0) => {
+    const m = msg(to.id, 'user', `${task}\n\n${context}`, ago, { from: labelOf(from), run })
+    messages.get(to.id)!.push(m)
+    events.emit({ type: 'message', message: m })
+    note(from, `Handed to ${labelOf(to)}: ${task}`, run, ago)
+    const h: HandoffView = {
+      id: id('h'),
+      run,
+      from_id: from.id,
+      from_label: labelOf(from),
+      to_id: to.id,
+      to_label: labelOf(to),
+      task,
+      msg_id: m.id,
+      created_at: now() - ago,
+    }
+    handoffs.push(h)
+    events.emit({ type: 'handoff', handoff: h })
+  }
+  const askMerge = (review: ClippyView, number: number, summary: string, run: string, ago = 0) => {
+    const m: MergeView = {
+      id: id('pr'),
+      clippy_id: review.id,
+      run,
+      repo: REPO,
+      number,
+      url: `https://github.com/${REPO}/pull/${number}`,
+      summary,
+      state: 'open',
+      created_at: now() - ago,
+    }
+    merges.set(m.id, m)
+    note(review, `Asked you to merge ${REPO}#${number}`, run, ago)
+    events.emit({ type: 'merge', merge: { ...m } })
+    setStatus(review, 'ask', 'waiting for your merge')
+  }
+  const runsView = (): RunView[] => {
+    const ids = [...new Set(handoffs.map((h) => h.run))]
+    return ids
+      .map((r) => {
+        const steps = handoffs.filter((h) => h.run === r)
+        const ms = [...merges.values()].filter((m) => m.run === r)
+        const times = [...steps.map((h) => h.created_at), ...ms.map((m) => m.resolved_at ?? m.created_at)]
+        return { id: r, started_at: Math.min(...times), updated_at: Math.max(...times), steps, merges: ms }
+      })
+      .sort((a, b) => b.updated_at - a.updated_at)
+  }
+  const mate = (role: string) => [...clippys.values()].find((c) => c.name === role)
+  /** A scripted run: pm specs, eng builds and opens a PR, review asks you to merge. */
+  const pipeline = (pm: ClippyView, ask: string) => {
+    const run = id('r')
+    const key = /[A-Z]+-\d+/.exec(ask)?.[0] ?? 'LIN-44'
+    const eng = mate('eng') ?? create('eng')
+    const review = mate('review') ?? create('review')
+    const pr = 58 + handoffs.length
+    setTimeout(() => setStatus(pm, 'running', 'reading the issue'), 300)
+    setTimeout(() => {
+      handoff(pm, eng, `${key}: show the run time on each routine`, 'Goal: each routine row shows how long its last run took.\nAcceptance:\n- [ ] duration under the schedule\n- [ ] "—" when it never ran\nOut of scope: history graphs.', run)
+      reply(pm, `Handed ${key} to eng: run time on routine rows.`)
+      setStatus(eng, 'running', 'reading routines.rs')
+    }, 1800)
+    setTimeout(() => setStatus(eng, 'running', 'running 214 tests'), 3600)
+    setTimeout(() => {
+      handoff(eng, review, `Review https://github.com/${REPO}/pull/${pr}`, 'Adds duration_ms to routine runs and shows it in the panel. 214 passed. Risk: the migration on routine_runs.', run)
+      reply(eng, `PR #${pr} is up: run time on routine rows. 214 tests pass.`)
+      setStatus(review, 'running', 'reading the diff')
+    }, 5600)
+    setTimeout(() => {
+      askMerge(review, pr, 'Shows each routine\'s last run time. CI green, 214 passed locally; migration is additive.', run)
+      events.emit({ type: 'message', message: (() => { const m = msg(review.id, 'clippy', `PR #${pr} looks good. Asked you to merge.`); messages.get(review.id)!.push(m); return m })() })
+    }, 8200)
+  }
+  const profiles = team ? ['default', 'pm', 'eng', 'review'] : ['default', 'code']
   const routines = new Map<string, RoutineView>()
   /** Days from today at a local clock time. */
   const at = ([days, h, m]: number[]) => {
@@ -163,6 +251,27 @@ export function createDemoBridge(): Bridge {
     })
   }
   const modes = new Map<string, ProfileMode>([['code', 'api_key']])
+  const factoryView = (): FactoryView => {
+    const needs: Record<string, string[]> = { pm: ['linear', 'github'], eng: ['github'], review: ['github'] }
+    return {
+      repo: factoryRepo,
+      roles: Object.entries(needs).map(([role, need]) => ({
+        role,
+        blurb: {
+          pm: 'Picks up an issue, writes a short spec and hands it to eng',
+          eng: 'Builds it in its own worktree, runs the tests and opens the PR',
+          review: 'Reviews the PR, sends it back or asks you to merge',
+        }[role]!,
+        installed: profiles.includes(role),
+        ...(mate(role) ? { mate: mate(role)!.id } : {}),
+        missing: need.filter((n) => conns.get(`${role}/${n}`) !== 'connected'),
+      })),
+      ...(() => {
+        const r = [...routines.values()].find((x) => x.clippy === 'pm' && x.profile === 'pm')
+        return r ? { routine_id: r.id } : {}
+      })(),
+    }
+  }
   const profileViews = (): ProfileView[] =>
     profiles.map((name) => {
       const mode = modes.get(name) ?? 'subscription'
@@ -180,6 +289,7 @@ export function createDemoBridge(): Bridge {
   // Integrations: Linear starts connected; the browser sign-in is simulated.
   const CATALOG: [string, string, string, boolean][] = [
     ['linear', 'Linear', 'Find, create and update issues, projects and comments', false],
+    ['github', 'GitHub', 'Read code and issues, push branches, open and review pull requests', true],
     ['slack', 'Slack', 'Search messages and channels, read threads, draft and send messages', true],
     ['gmail', 'Gmail', 'Search and read mail, and write drafts for you to send', true],
     ['drive', 'Google Drive', 'Search and read Docs, Sheets and files, and create new ones', true],
@@ -189,7 +299,7 @@ export function createDemoBridge(): Bridge {
   const conns = new Map<string, IntegrationView['state']>([['default/linear', 'connected']])
   const integrationView = (iid: string, profile: string): IntegrationView => {
     const [, name, blurb, needsApp] = CATALOG.find((c) => c[0] === iid)!
-    const app = iid === 'slack' ? 'slack' : 'google'
+    const app = iid === 'slack' || iid === 'github' ? iid : 'google'
     const state = conns.get(`${profile}/${iid}`) ?? 'disconnected'
     return {
       id: iid,
@@ -200,7 +310,12 @@ export function createDemoBridge(): Bridge {
       needs_app: needsApp && !apps.has(app),
       ...(needsApp
         ? {
-            app_console: iid === 'slack' ? 'https://api.slack.com/apps' : 'https://console.cloud.google.com/apis/credentials',
+            app_console:
+              iid === 'slack'
+                ? 'https://api.slack.com/apps'
+                : iid === 'github'
+                  ? 'https://github.com/settings/applications/new'
+                  : 'https://console.cloud.google.com/apis/credentials',
             redirect_uri: 'http://localhost:47615/callback',
           }
         : {}),
@@ -244,6 +359,7 @@ export function createDemoBridge(): Bridge {
     c.slot = nextSlot()
     c.id = id('c')
     c.created_at = now()
+    if (name && ['pm', 'eng', 'review'].includes(name) && profiles.includes(name)) c.profile = name
     clippys.set(c.id, c)
     messages.set(c.id, [])
     emitClippy(c)
@@ -266,6 +382,13 @@ export function createDemoBridge(): Bridge {
       : null
     const deliveries = ids.map((cid, i) => {
       const c = clippys.get(cid)!
+      if (c.name === 'pm' && !group) {
+        const m = msg(cid, 'user', req.text)
+        messages.get(cid)!.push(m)
+        events.emit({ type: 'message', message: m })
+        pipeline(c, req.text)
+        return { clippy_id: cid, msg_id: m.id }
+      }
       const m = msg(cid, 'user', req.text, 0, { group, recipients })
       messages.get(cid)!.push(m)
       events.emit({ type: 'message', message: m })
@@ -291,6 +414,57 @@ export function createDemoBridge(): Bridge {
       return { clippy_id: cid, msg_id: m.id }
     })
     return { group, deliveries, created }
+  }
+
+  if (team) {
+    for (const c of [...clippys.keys()]) {
+      clippys.delete(c)
+      messages.delete(c)
+    }
+    approvals.clear()
+    factoryRepo = '~/code/web'
+    apps.add('github')
+    for (const k of ['pm/linear', 'pm/github', 'eng/github', 'review/github']) conns.set(k, 'connected')
+    const triage = id('r')
+    routines.set(triage, {
+      id: triage, clippy: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
+      prompt: 'Triage: look in Linear for the highest-priority issue assigned to me that nobody has started.',
+      enabled: true, created_at: now() - 86_400_000, next_run_at: now() + 64_800_000, last_run_at: null, last_result: null,
+    })
+    const pm = clippy(1, 'pm', 'waiting')
+    const eng = clippy(2, 'eng', 'waiting')
+    const review = clippy(3, 'review', 'ask', 'waiting for your merge')
+    const research = clippy(4, 'research', 'waiting')
+    pm.profile = 'pm'
+    eng.profile = 'eng'
+    review.profile = 'review'
+    for (const c of [pm, eng, review, research]) {
+      clippys.set(c.id, c)
+      messages.set(c.id, [])
+    }
+    const done = 'r_done'
+    messages.get(pm.id)!.push(msg(pm.id, 'user', 'take LIN-38', 7_400_000))
+    handoff(pm, eng, 'LIN-38: retry routine runs that hit the rate limit', 'spec', done, 7_300_000)
+    handoff(eng, review, `Review https://github.com/${REPO}/pull/54`, 'context', done, 6_000_000)
+    merges.set('pr_done', {
+      id: 'pr_done', clippy_id: review.id, run: done, repo: REPO, number: 54, url: `https://github.com/${REPO}/pull/54`,
+      summary: 'Retries rate-limited runs once.', state: 'merged', note: '9f3c2a1d', created_at: now() - 5_500_000, resolved_at: now() - 5_400_000,
+    })
+    const run = 'r_now'
+    messages.get(pm.id)!.push(msg(pm.id, 'user', 'take LIN-42', 1_900_000))
+    handoff(
+      pm,
+      eng,
+      'LIN-42: CSV export on the reports page',
+      'Goal: download the current report as CSV.\nAcceptance:\n- [ ] "Export CSV" button next to the date filter\n- [ ] respects the active filters\n- [ ] UTF-8 with a header row\nWhere: app/src/views/Reports.tsx, follow the PDF export.\nOut of scope: scheduled exports.',
+      run,
+      1_800_000,
+    )
+    messages.get(pm.id)!.push(msg(pm.id, 'clippy', 'Handed LIN-42 to eng: CSV export on reports. Spec is on the issue.', 1_790_000))
+    messages.get(eng.id)!.push(msg(eng.id, 'clippy', 'PR #57 is up: CSV export on reports. 212 passed, 1 skipped.', 600_000))
+    handoff(eng, review, `Review https://github.com/${REPO}/pull/57`, 'Adds an Export CSV button that reuses the report query. Risk: large reports stream in memory. 212 passed.', run, 590_000)
+    messages.get(review.id)!.push(msg(review.id, 'clippy', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
+    askMerge(review, 57, 'CSV export on the reports page, respecting filters. CI green; I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
   }
 
   async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -331,6 +505,51 @@ export function createDemoBridge(): Bridge {
       }
     }
     if (res === 'messages' && method === 'POST') return send(body as SendMessage) as T
+    if (res === 'runs') return runsView() as T
+    if (res === 'merges' && !rid) return [...merges.values()] as T
+    if (res === 'merges' && rid) {
+      const m = merges.get(rid) ?? fail('no such merge request')!
+      if (m.state !== 'open') fail(`${m.repo}#${m.number} is already ${m.state}`)
+      const { action, note: why } = body as { action: 'merge' | 'decline'; note?: string | null }
+      const review = clippys.get(m.clippy_id)
+      if (action === 'decline') {
+        Object.assign(m, { state: 'declined', note: why ?? undefined, resolved_at: now() })
+        events.emit({ type: 'merge', merge: { ...m } })
+        if (review) {
+          setStatus(review, 'running', 'reading your note')
+          setTimeout(() => reply(review, 'Got it. Sent it back to eng with your note.'), 1200)
+        }
+        return { ...m } as T
+      }
+      m.state = 'merging'
+      events.emit({ type: 'merge', merge: { ...m } })
+      await new Promise((r) => setTimeout(r, 900))
+      Object.assign(m, { state: 'merged', note: 'a41c09e7', resolved_at: now() })
+      events.emit({ type: 'merge', merge: { ...m } })
+      if (review) setStatus(review, 'waiting', null)
+      const pm = mate('pm')
+      if (pm) {
+        setStatus(pm, 'running', 'closing the issue')
+        setTimeout(() => reply(pm, `Shipped: ${m.repo}#${m.number} is merged and the issue is closed. Nothing left over.`), 1500)
+      }
+      return { ...m } as T
+    }
+    if (res === 'factory' && method === 'GET') return factoryView() as T
+    if (res === 'factory' && method === 'POST') {
+      const repo = (body as { repo: string }).repo.trim()
+      if (!repo.startsWith('/') && !repo.startsWith('~/')) fail('give the full path to a local git checkout')
+      factoryRepo = repo
+      for (const r of ['pm', 'eng', 'review']) if (!profiles.includes(r)) profiles.push(r)
+      if (![...routines.values()].some((r) => r.clippy === 'pm')) {
+        const rid2 = id('r')
+        routines.set(rid2, {
+          id: rid2, clippy: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
+          prompt: 'Triage: look in Linear for the highest-priority issue assigned to me that nobody has started.',
+          enabled: false, created_at: now(), next_run_at: null, last_run_at: null, last_result: null,
+        })
+      }
+      return factoryView() as T
+    }
     if (res === 'approvals' && !rid) return [...approvals.values()] as T
     if (res === 'approvals' && rid) {
       const a = approvals.get(rid) ?? fail('that approval is no longer pending')!
@@ -370,8 +589,8 @@ export function createDemoBridge(): Bridge {
       }
       if (sub === 'app' && method === 'PUT') {
         if (!b.client_id?.trim()) fail('the client id is empty')
-        apps.add(rid === 'slack' ? 'slack' : 'google')
-        const shared = rid === 'slack' ? ['slack'] : ['gmail', 'drive']
+        apps.add(rid === 'slack' || rid === 'github' ? rid! : 'google')
+        const shared = rid === 'slack' || rid === 'github' ? [rid!] : ['gmail', 'drive']
         for (const s of shared) emitIntegration(s, 'default')
         return shared.map((s) => integrationView(s, 'default')) as T
       }

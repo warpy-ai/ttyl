@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use clippy_api::api::{ClippyView, MessageView, Role, StreamEvent};
+use clippy_api::api::{ClippyView, MergeState, MessageView, Role, StreamEvent};
 use clippy_api::Status;
 use clippy_client::{Client, Method};
 use clippy_desk::alerts::AlertKind;
@@ -48,6 +48,8 @@ pub struct Daemon {
     groups: Mutex<std::collections::BTreeMap<String, GroupTally>>,
     /// Recent prompts sent by routines, so their replies read "is ready".
     routine_prompts: Mutex<std::collections::VecDeque<String>>,
+    /// Merge cards already announced, so a retry doesn't buzz twice.
+    merges_seen: Mutex<std::collections::HashSet<String>>,
 }
 
 #[derive(Default)]
@@ -66,6 +68,7 @@ impl Daemon {
             approvals: Mutex::new(HashMap::new()),
             groups: Mutex::new(Default::default()),
             routine_prompts: Mutex::new(Default::default()),
+            merges_seen: Mutex::new(Default::default()),
         }
     }
 
@@ -343,9 +346,10 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                 );
             }
             if clippy.status == Status::Ask && was != Some(Status::Ask) {
-                // An approval announces itself; a question is the clippy's
-                // own `set_status blocked`.
-                if !daemon.has_approval(&clippy.id) {
+                // An approval or a merge card announces itself; a question
+                // is the clippy's own `set_status blocked`.
+                let merge = clippy.status_note.as_deref() == Some("waiting for your merge");
+                if !daemon.has_approval(&clippy.id) && !merge {
                     alerts::show(
                         app,
                         Some(&clippy.id),
@@ -388,6 +392,27 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             );
         }
         StreamEvent::Message { message } => on_message(app, daemon, message),
+        // Handoffs show in the boxes and the stand-up; replies notify.
+        StreamEvent::Handoff { .. } => {}
+        StreamEvent::Merge { merge } => {
+            let fresh = merge.state == MergeState::Open
+                && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());
+            if fresh {
+                alerts::show(
+                    app,
+                    Some(&merge.clippy_id),
+                    AlertKind::Approval,
+                    &format!(
+                        "{} asks you to merge {}#{}",
+                        daemon.name_of(&merge.clippy_id),
+                        merge.repo,
+                        merge.number
+                    ),
+                    first_line(&merge.summary),
+                );
+                windows::show_huddle(app.clone());
+            }
+        }
         StreamEvent::Routine { routine } => {
             // A routine that just ran but couldn't send says why; a sent one
             // speaks through its clippy's reply.

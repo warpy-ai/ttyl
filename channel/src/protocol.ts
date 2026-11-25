@@ -5,7 +5,7 @@ export const PROTOCOL_VERSION = 1
 
 export type ChannelState = 'working' | 'blocked' | 'done'
 export type Behavior = 'allow' | 'deny'
-export type EventKind = 'chat' | 'routine' | 'system'
+export type EventKind = 'chat' | 'routine' | 'system' | 'handoff'
 
 export type ChannelFrame =
   | { type: 'hello'; clippy_id: string; secret: string; version: number }
@@ -15,6 +15,8 @@ export type ChannelFrame =
   | { type: 'suggest_name'; req: number; name: string }
   | { type: 'send_file'; req: number; name: string; data_b64: string }
   | { type: 'notify'; req: number; title?: string; body: string }
+  | { type: 'handoff'; req: number; to: string; task: string; context?: string }
+  | { type: 'request_merge'; req: number; pr: string; summary: string }
   | {
       type: 'permission_request'
       request_id: string
@@ -30,6 +32,10 @@ export interface EventMeta {
   sender: string
   group?: string
   recipients?: string
+  /** A handoff's sender, e.g. `#1 pm`. */
+  from?: string
+  /** The run (chain of handoffs) the message belongs to. */
+  run?: string
 }
 
 export type DaemonFrame =
@@ -46,6 +52,8 @@ export type Request =
   | { type: 'suggest_name'; name: string }
   | { type: 'send_file'; name: string; data_b64: string }
   | { type: 'notify'; title?: string; body: string }
+  | { type: 'handoff'; to: string; task: string; context?: string }
+  | { type: 'request_merge'; pr: string; summary: string }
 
 /** Senders the channel accepts events from. Anything else is dropped. */
-export const TRUSTED_SENDERS = new Set(['owner', 'clippyd'])
+export const TRUSTED_SENDERS = new Set(['owner', 'clippyd', 'mate'])

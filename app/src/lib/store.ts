@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { ApprovalView, ClippyView, MessageView, StreamEvent } from './types.ts'
+import type { ApprovalView, ClippyView, MergeView, MessageView, StreamEvent } from './types.ts'
 
 export interface DaemonState {
   clippys: ClippyView[]
   approvals: ApprovalView[]
+  /** Merge cards: open ones, and those answered in the last day. */
+  merges: MergeView[]
   connected: boolean
   /** Clippys that just passed on a group message, for the faint tick. */
   passed: Set<string>
@@ -15,6 +17,7 @@ export interface DaemonState {
 export function useDaemon(bridge: Bridge): DaemonState {
   const [clippys, setClippys] = useState<Map<string, ClippyView>>(new Map())
   const [approvals, setApprovals] = useState<Map<string, ApprovalView>>(new Map())
+  const [merges, setMerges] = useState<Map<string, MergeView>>(new Map())
   const [connected, setConnected] = useState(false)
   const [passed, setPassed] = useState<Set<string>>(new Set())
 
@@ -27,6 +30,9 @@ export function useDaemon(bridge: Bridge): DaemonState {
       setClippys(new Map(cs.map((c) => [c.id, c])))
       setApprovals(new Map(as.map((a) => [a.id, a])))
       setConnected(true)
+      // Older daemons have no merges; that's not a lost connection.
+      const ms = await bridge.api<MergeView[]>('GET', '/v1/merges').catch(() => [])
+      setMerges(new Map(ms.map((m) => [m.id, m])))
     } catch {
       setConnected(false)
     }
@@ -64,6 +70,9 @@ export function useDaemon(bridge: Bridge): DaemonState {
             return n
           })
           break
+        case 'merge':
+          setMerges((m) => new Map(m).set(ev.merge.id, ev.merge))
+          break
         case 'passed':
           setPassed((s) => new Set(s).add(ev.clippy_id))
           setTimeout(
@@ -88,10 +97,11 @@ export function useDaemon(bridge: Bridge): DaemonState {
     () => ({
       clippys: [...clippys.values()].sort((a, b) => a.number - b.number),
       approvals: [...approvals.values()].sort((a, b) => a.created_at - b.created_at),
+      merges: [...merges.values()].sort((a, b) => a.created_at - b.created_at),
       connected,
       passed,
     }),
-    [clippys, approvals, connected, passed],
+    [clippys, approvals, merges, connected, passed],
   )
 }
 

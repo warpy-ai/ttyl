@@ -10,8 +10,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clippy_api::api::{
-    AnswerApproval, ConnectIntegration, CreateClippy, CreateProfile, CreateRoutine, ErrorBody,
-    IntegrationApp, PatchClippy, PatchProfile, PatchRoutine, SendMessage,
+    AnswerApproval, AnswerMerge, ConnectIntegration, CreateClippy, CreateProfile, CreateRoutine,
+    ErrorBody, IntegrationApp, MergeAction, PatchClippy, PatchProfile, PatchRoutine, SendMessage,
+    SetupFactory,
 };
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
@@ -53,6 +54,10 @@ pub fn router(core: Arc<Core>) -> Router {
             axum::routing::put(set_integration_app),
         )
         .route("/v1/integrations/{id}/headers", get(integration_headers))
+        .route("/v1/factory", get(factory).post(setup_factory))
+        .route("/v1/runs", get(runs))
+        .route("/v1/merges", get(merges))
+        .route("/v1/merges/{id}", post(answer_merge))
         .route("/v1/files/{id}", get(file))
         .route("/v1/stream", get(stream))
         .with_state(core)
@@ -241,6 +246,58 @@ async fn run_routine(
     let view = tokio::task::spawn_blocking(move || core2.run_routine(&id))
         .await
         .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
+}
+
+async fn factory(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.factory()?))
+}
+
+async fn setup_factory(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<SetupFactory>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.setup_factory(req)?))
+}
+
+#[derive(Deserialize)]
+struct Limit {
+    limit: Option<u32>,
+}
+
+async fn runs(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<Limit>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.runs(q.limit.unwrap_or(10))?))
+}
+
+async fn merges(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.merges()?))
+}
+
+/// The owner's answer to a merge card. Merging runs here, with the
+/// requesting mate's profile's GitHub sign-in; a failure leaves the card
+/// open with the reason.
+async fn answer_merge(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<AnswerMerge>,
+) -> ApiResult<impl IntoResponse> {
+    let view = match req.action {
+        MergeAction::Decline => core.decline_merge(&id, req.note)?,
+        MergeAction::Merge => {
+            let (profile, repo, number) = core.begin_merge(&id)?;
+            let result = match core.integrations() {
+                Ok(i) => i
+                    .github_merge(&profile, &repo, number)
+                    .await
+                    .map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
+            core.finish_merge(&id, result)?
+        }
+    };
     Ok(Json(view))
 }
 
