@@ -47,4 +47,11 @@ describe('setup', () => {
       'http://localhost:1/callback',
     )
   })
+
+  test('GitHub has its own OAuth app steps', () => {
+    expect(appName('github')).toBe('GitHub')
+    const steps = setupSteps(view({ id: 'github', redirect_uri: 'http://localhost:47615/callback' })).join(' ')
+    expect(steps).toContain('OAuth Apps')
+    expect(steps).toContain('http://localhost:47615/callback')
+  })
 })

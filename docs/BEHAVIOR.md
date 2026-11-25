@@ -141,9 +141,26 @@ Group replies arrive in a **huddle** instead of popping open every box:
 - The huddle closes when you click away and can be reopened from the menu bar for 10 minutes.
 - One notification covers the whole group ("3 replied, 1 passed").
 
-### Mates talking to each other
+### Mates handing off work
 
-Not in v1. A mate cannot send messages to another mate. If it thinks another one should help, it says so in its reply ("code should look at the failing test"), and you forward it. This keeps every action traceable to something you said.
+Mates on the coding team pass work along with the `handoff` tool, so a run goes from pm to eng to review without you forwarding anything. Everything stays traceable to something you said:
+
+- **Only forward, only visible.** A handoff lands in the receiving mate's box marked "from #1 pm", leaves a "Handed to #2 eng: …" note in the sender's box, and shows as a step in the huddle's team stand-up. Nothing passes between mates that you can't read.
+- **A run starts with you.** Your message (or a routine you set up) starts a run; each handoff continues the run its sender is working on.
+- **A handoff is a task, not your approval.** It never stands in for your yes: pushes, PRs and issue updates still show approval cards, and merging needs the merge card.
+- **Write for a reader.** `task` is one line a person can skim; `context` carries the spec, the PR link, what was tried and what's risky.
+- **No ping-pong.** After two rounds on the same thing between the same two mates, the mate asks you instead. clippyd also stops a run after 12 handoffs and a mate after 30 in an hour.
+- **Nobody merges but ttyl.** review asks with `request_merge`, and ttyl merges only when you press Squash and merge.
+
+Mates outside the team still never message each other: if another one should help, a mate says so in its reply ("code should look at the failing test").
+
+The role rules live in `profiles/pm`, `profiles/eng` and `profiles/review`, and are summarised here:
+
+| Role | Does | Never |
+| --- | --- | --- |
+| pm | Reads the issue and the code, writes a spec of at most 30 lines (goal, acceptance criteria, where, out of scope, how to verify), comments it on the issue, hands it to eng, and closes the issue with a stand-up when the PR merges | Edits code, commits or pushes |
+| eng | Branches from the default branch in its own worktree, makes the smallest change that meets the spec, runs the repository's checks, opens the PR and hands it to review; fixes review's points on the same branch | Opens a second PR for the same issue, force-pushes, merges |
+| review | Reads the diff and CI, runs the tests on the branch, sends specific changes back to eng or calls `request_merge` when CI is green | Edits, pushes or merges |
 
 ## Naming
 
@@ -194,3 +211,5 @@ These join `reply`, `send_file` and `set_status` in `clippy-channel` (see [SPEC.
 | `notify` | `body`, `title`? | A desktop notification without a reply, for time-sensitive news mid-task. Rate limited by `clippyd`. |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add. No message is shown; the reason is kept in the audit log. |
 | `suggest_name` | `name` | Shows a one-time "call me …?" chip in the box header. Ignored if the mate already has a name or already suggested one. |
+| `handoff` | `to`, `task`, `context`? | Gives the next step to another mate on the team (see above). |
+| `request_merge` | `pr`, `summary` | Asks you to merge a reviewed PR with a merge card. |

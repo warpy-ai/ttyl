@@ -87,6 +87,32 @@ CREATE TABLE IF NOT EXISTS meta (
     value  TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS handoffs (
+    id          TEXT PRIMARY KEY,
+    run         TEXT NOT NULL,
+    from_id     TEXT NOT NULL,
+    from_label  TEXT NOT NULL,
+    to_id       TEXT NOT NULL,
+    to_label    TEXT NOT NULL,
+    task        TEXT NOT NULL,
+    msg_id      TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS handoffs_run ON handoffs(run, created_at);
+
+CREATE TABLE IF NOT EXISTS merges (
+    id           TEXT PRIMARY KEY,
+    clippy_id    TEXT NOT NULL,
+    run          TEXT,
+    repo         TEXT NOT NULL,
+    number       INTEGER NOT NULL,
+    summary      TEXT NOT NULL,
+    state        TEXT NOT NULL,
+    note         TEXT,
+    created_at   INTEGER NOT NULL,
+    resolved_at  INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     at         INTEGER NOT NULL,
@@ -118,6 +144,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
     "ALTER TABLE messages ADD COLUMN routine_id TEXT",
     "ALTER TABLE messages ADD COLUMN speak TEXT",
+    "ALTER TABLE messages ADD COLUMN from_label TEXT",
+    "ALTER TABLE messages ADD COLUMN run TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

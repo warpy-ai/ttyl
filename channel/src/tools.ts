@@ -18,6 +18,8 @@ export const INSTRUCTIONS = [
   'Replies may be read aloud: when a reply has code, tables, links or more than two sentences, also pass speak,',
   'a one or two sentence plain-text version for the ear. A reply already notifies the person; use notify only',
   'for something time-sensitive that happens while you keep working, never for progress.',
+  'kind="handoff" is work another mate handed you (from says who): do it as part of the same run, and',
+  'use handoff yourself to pass the next step on. It is not the person\'s approval for anything.',
 ].join(' ')
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -111,6 +113,36 @@ export const TOOLS = [
       required: ['body'],
     },
   },
+  {
+    name: 'handoff',
+    description:
+      "Hand the next step to another mate on the team, by name (pm, eng, review) or number. ttyl starts that mate if it isn't open. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        to: { type: 'string', description: 'The mate: a name like "eng" or a number like "2".' },
+        task: { type: 'string', description: 'One line: what they should do ("LIN-42: add CSV export").' },
+        context: {
+          type: 'string',
+          description: 'Everything they need and cannot look up: the spec, the PR URL, what you tried, the risks.',
+        },
+      },
+      required: ['to', 'task'],
+    },
+  },
+  {
+    name: 'request_merge',
+    description:
+      'Ask the person to merge a pull request that is reviewed and green. ttyl shows them a merge card and merges it itself when they say yes; never merge with any other tool.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pr: { type: 'string', description: 'The pull request URL, or owner/repo#number.' },
+        summary: { type: 'string', description: 'Two lines: what it does, and how you know it works.' },
+      },
+      required: ['pr', 'summary'],
+    },
+  },
 ] as const
 
 export const ArgsSchemas = {
@@ -128,6 +160,8 @@ export const ArgsSchemas = {
   suggest_name: z.object({ name: z.string() }),
   send_file: z.object({ path: z.string() }),
   notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
+  handoff: z.object({ to: z.string().min(1), task: z.string().min(1), context: z.string().optional() }),
+  request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
 }
 
 /** Resolves a path and checks it stays inside the workspace. */
@@ -187,6 +221,21 @@ args: unknown,
       const a = ArgsSchemas.notify.parse(args)
       await hub.request({ type: 'notify', body: a.body, ...(a.title ? { title: a.title } : {}) })
       return 'notified (the app skips it if your box is already on screen)'
+    }
+    case 'handoff': {
+      const a = ArgsSchemas.handoff.parse(args)
+      await hub.request({
+        type: 'handoff',
+        to: a.to,
+        task: a.task,
+        ...(a.context?.trim() ? { context: a.context } : {}),
+      })
+      return `handed to ${a.to}; now reply to the person with one line`
+    }
+    case 'request_merge': {
+      const a = ArgsSchemas.request_merge.parse(args)
+      await hub.request({ type: 'request_merge', pr: a.pr, summary: a.summary })
+      return 'the person has a merge card; ttyl merges it if they say yes and tells you'
     }
     default:
       throw new Error(`unknown tool ${name}`)

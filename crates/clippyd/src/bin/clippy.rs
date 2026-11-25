@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use clippy_api::api::{
-    AnswerApproval, ApprovalView, ClippyView, ClosedClippy, ConnectIntegration, ConnectStarted,
-    CreateClippy, CreateProfile, CreateRoutine, IntegrationApp, IntegrationState, IntegrationView,
-    MessageView, PatchClippy, PatchProfile, PatchRoutine, ProfileMode, ProfileView, Role,
-    RoutineView, SendMessage, SendResult, StreamEvent, Targets,
+    AnswerApproval, AnswerMerge, ApprovalView, ClippyView, ClosedClippy, ConnectIntegration,
+    ConnectStarted, CreateClippy, CreateProfile, CreateRoutine, FactoryView, IntegrationApp,
+    IntegrationState, IntegrationView, MergeAction, MergeState, MergeView, MessageView,
+    PatchClippy, PatchProfile, PatchRoutine, ProfileMode, ProfileView, Role, RoutineView, RunView,
+    SendMessage, SendResult, SetupFactory, StreamEvent, Targets,
 };
 use clippy_api::channel::Behavior;
 use clippy_client::Client;
@@ -84,6 +85,70 @@ enum Cmd {
     /// Check what ttyl needs: Claude Code, tmux, Bun, the background
     /// service and Claude Code's sign-in.
     Doctor,
+    /// The coding team (pm, eng, review): status, or
+    /// `setup`/`runs`/`merges`/`merge`/`decline`.
+    Team {
+        #[command(subcommand)]
+        cmd: Option<TeamCmd>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum TeamCmd {
+    /// Install the pm, eng and review profiles for a local git checkout.
+    Setup { repo: PathBuf },
+    /// Recent runs: who handed what to whom.
+    Runs,
+    /// Merge requests waiting for you.
+    Merges,
+    /// Merge a pull request a mate asked you to merge.
+    Merge { id: String },
+    /// Don't merge it yet; the note goes back to the mate.
+    Decline {
+        id: String,
+        #[arg(trailing_var_arg = true)]
+        note: Vec<String>,
+    },
+}
+
+fn merge_line(m: &MergeView) -> String {
+    let state = match m.state {
+        MergeState::Open => "waiting for you",
+        MergeState::Merging => "merging…",
+        MergeState::Merged => "merged",
+        MergeState::Declined => "declined",
+    };
+    let note = m
+        .note
+        .as_deref()
+        .map(|n| format!("  ({n})"))
+        .unwrap_or_default();
+    format!(
+        "{}  {}#{}  {state}{note}\n    {}",
+        m.id, m.repo, m.number, m.summary
+    )
+}
+
+fn print_team(f: &FactoryView) {
+    match &f.repo {
+        Some(r) => println!("Repository: {r}"),
+        None => println!("Not set up yet: ttyl team setup <path to a git checkout>"),
+    }
+    for r in &f.roles {
+        let state = if !r.installed {
+            "not installed".to_string()
+        } else if r.missing.is_empty() {
+            "ready".to_string()
+        } else {
+            format!(
+                "connect {} in the {} profile",
+                r.missing.join(" and "),
+                r.role
+            )
+        };
+        let open = if r.mate.is_some() { "open" } else { "" };
+        println!("{:<7} {:<5} {state}", r.role, open);
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -583,6 +648,79 @@ async fn main() -> anyhow::Result<()> {
                 names.join(" or ")
             );
         }
+        Cmd::Team { cmd: None } => {
+            let f: FactoryView = client.get("/v1/factory").await?;
+            print_team(&f);
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Setup { repo }),
+        } => {
+            let repo = std::fs::canonicalize(&repo).unwrap_or(repo);
+            let f: FactoryView = client
+                .post(
+                    "/v1/factory",
+                    &SetupFactory {
+                        repo: repo.display().to_string(),
+                    },
+                )
+                .await?;
+            print_team(&f);
+            println!("The pm triage routine is paused; turn it on with `ttyl routines on <id>`.");
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Runs),
+        } => {
+            let runs: Vec<RunView> = client.get("/v1/runs").await?;
+            for r in runs {
+                println!("run {}", r.id);
+                for h in &r.steps {
+                    println!("  {} -> {}: {}", h.from_label, h.to_label, h.task);
+                }
+                for m in &r.merges {
+                    println!("  {}", merge_line(m));
+                }
+            }
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Merges),
+        } => {
+            let merges: Vec<MergeView> = client.get("/v1/merges").await?;
+            if merges.is_empty() {
+                println!("Nothing waiting.");
+            }
+            for m in merges {
+                println!("{}", merge_line(&m));
+            }
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Merge { id }),
+        } => {
+            let m: MergeView = client
+                .post(
+                    &format!("/v1/merges/{id}"),
+                    &AnswerMerge {
+                        action: MergeAction::Merge,
+                        note: None,
+                    },
+                )
+                .await?;
+            println!("{}", merge_line(&m));
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Decline { id, note }),
+        } => {
+            let note = note.join(" ");
+            let m: MergeView = client
+                .post(
+                    &format!("/v1/merges/{id}"),
+                    &AnswerMerge {
+                        action: MergeAction::Decline,
+                        note: Some(note).filter(|n| !n.trim().is_empty()),
+                    },
+                )
+                .await?;
+            println!("{}", merge_line(&m));
+        }
         Cmd::Watch => {
             let mut events = client.stream().await?;
             while let Some(ev) = events.next().await {
@@ -623,6 +761,10 @@ async fn main() -> anyhow::Result<()> {
                             integration_line(&integration)
                         )
                     }
+                    StreamEvent::Handoff { handoff: h } => {
+                        println!("{} -> {}: {}", h.from_label, h.to_label, h.task)
+                    }
+                    StreamEvent::Merge { merge } => println!("{}", merge_line(&merge)),
                 }
             }
         }

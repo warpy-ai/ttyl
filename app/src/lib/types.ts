@@ -49,6 +49,10 @@ export interface MessageView {
   routine?: string
   /** A clippy's own spoken version of its reply. */
   speak?: string
+  /** Work another mate handed over: who sent it, e.g. `#1 pm`. */
+  from?: string
+  /** The run (chain of handoffs) it belongs to. */
+  run?: string
 }
 
 export interface ApprovalView {
@@ -131,6 +135,65 @@ export interface ConnectStarted {
   auth_url: string
 }
 
+/** One mate handing work to another. */
+export interface HandoffView {
+  id: string
+  run: string
+  from_id: string
+  from_label: string
+  to_id: string
+  to_label: string
+  task: string
+  msg_id: string
+  created_at: number
+}
+
+export type MergeState = 'open' | 'merging' | 'merged' | 'declined'
+
+/** A mate asking the owner to merge a pull request. */
+export interface MergeView {
+  id: string
+  clippy_id: string
+  run?: string
+  /** `owner/name`. */
+  repo: string
+  number: number
+  url: string
+  summary: string
+  state: MergeState
+  /** Why the last merge failed, the decline note, or the merge commit. */
+  note?: string
+  created_at: number
+  resolved_at?: number
+}
+
+/** One chain of handoffs, oldest step first. */
+export interface RunView {
+  id: string
+  started_at: number
+  updated_at: number
+  steps: HandoffView[]
+  merges: MergeView[]
+}
+
+export interface RoleView {
+  /** `pm`, `eng` or `review`: also the profile and the mate's name. */
+  role: string
+  blurb: string
+  installed: boolean
+  /** The open mate with this name. */
+  mate?: string
+  /** Integrations the role uses that aren't connected in its profile. */
+  missing: string[]
+}
+
+/** The coding team. */
+export interface FactoryView {
+  repo: string | null
+  roles: RoleView[]
+  routine_id?: string
+}
+
 export type StreamEvent =
   | { type: 'snapshot'; clippys: ClippyView[]; approvals: ApprovalView[] }
   | { type: 'clippy'; clippy: ClippyView }
@@ -143,3 +206,5 @@ export type StreamEvent =
   | { type: 'routine_deleted'; id: string }
   | { type: 'notify'; clippy_id: string; title: string | null; body: string }
   | { type: 'integration'; integration: IntegrationView }
+  | { type: 'handoff'; handoff: HandoffView }
+  | { type: 'merge'; merge: MergeView }

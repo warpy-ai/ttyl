@@ -1,11 +1,16 @@
 // The huddle: one panel for a message sent to several clippys, with a row
-// per recipient instead of every box popping open (docs/BEHAVIOR.md).
+// per recipient instead of every box popping open (docs/BEHAVIOR.md). It
+// also holds the team stand-up: the latest run of handoffs between mates,
+// with its merge card (docs/DESIGN.md, "Team stand-up").
 
 import { useEffect, useRef, useState } from 'react'
 import { useHitRegions } from '../lib/hit.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
-import { label, type DaemonState } from '../lib/store.ts'
+import { ago, label, type DaemonState } from '../lib/store.ts'
+import { applyHandoff, applyMerge, phaseText, roleOf, runPhase, runTitle } from '../lib/team.ts'
+import type { RunView } from '../lib/types.ts'
+import { MergeCard } from '../components/MergeCard.tsx'
 
 interface Row {
   clippyId: string
@@ -20,14 +25,36 @@ interface Group {
   rows: Row[]
 }
 
-export function useHuddle(bridge: Bridge): Group | null {
+export type HuddleView = { kind: 'group'; group: Group } | { kind: 'run'; run: RunView } | null
+
+/** What the huddle shows: whichever changed last, a group message or a run. */
+export function useHuddle(bridge: Bridge): HuddleView {
   const [group, setGroup] = useState<Group | null>(null)
+  const [runs, setRuns] = useState<RunView[]>([])
+  const [latest, setLatest] = useState<'group' | 'run'>('run')
+  useEffect(() => {
+    let live = true
+    bridge
+      .api<RunView[]>('GET', '/v1/runs?limit=5')
+      .then((rs) => live && setRuns(rs))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [bridge])
   useEffect(
     () =>
       bridge.onEvent((ev) => {
-        if (ev.type === 'message') {
+        if (ev.type === 'handoff') {
+          setRuns((rs) => applyHandoff(rs, ev.handoff))
+          setLatest('run')
+        } else if (ev.type === 'merge') {
+          setRuns((rs) => applyMerge(rs, ev.merge))
+          if (ev.merge.run) setLatest('run')
+        } else if (ev.type === 'message') {
           const m = ev.message
           if (m.role === 'user' && m.group) {
+            setLatest('group')
             setGroup((g) => {
               const base = g && g.id === m.group ? g : { id: m.group!, text: m.text, rows: [] }
               if (base.rows.some((r) => r.msgId === m.id)) return base
@@ -48,10 +75,12 @@ export function useHuddle(bridge: Bridge): Group | null {
       }),
     [bridge],
   )
-  return group
+  if (latest === 'group' && group) return { kind: 'group', group }
+  if (runs[0]) return { kind: 'run', run: runs[0] }
+  return group ? { kind: 'group', group } : null
 }
 
-export function Huddle({ bridge, state, group }: { bridge: Bridge; state: DaemonState; group: Group | null }) {
+export function Huddle({ bridge, state, view }: { bridge: Bridge; state: DaemonState; view: HuddleView }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && bridge.hideHuddle()
     window.addEventListener('keydown', onKey)
@@ -60,7 +89,9 @@ export function Huddle({ bridge, state, group }: { bridge: Bridge; state: Daemon
 
   const root = useRef<HTMLDivElement>(null)
   useHitRegions(bridge, root, '.huddle')
-  if (!group) return null
+  if (!view) return null
+  if (view.kind === 'run') return <Standup bridge={bridge} state={state} run={view.run} root={root} />
+  const group = view.group
   const replied = group.rows.filter((r) => r.reply).length
   const passed = group.rows.filter((r) => r.passed).length
   return (
@@ -97,6 +128,62 @@ export function Huddle({ bridge, state, group }: { bridge: Bridge; state: Daemon
       <div className="dim" style={{ fontSize: 12, padding: '0 4px' }}>
         {replied} replied{passed ? `, ${passed} passed` : ''}
       </div>
+    </div>
+  )
+}
+
+function Standup({
+  bridge,
+  state,
+  run,
+  root,
+}: {
+  bridge: Bridge
+  state: DaemonState
+  run: RunView
+  root: React.RefObject<HTMLDivElement | null>
+}) {
+  const glyph = (id: string) => {
+    const c = state.clippys.find((x) => x.id === id)
+    return c ? <Glyph slot={c.slot} size={18} /> : <span className="gone-dot" aria-hidden />
+  }
+  const open = (id: string) => {
+    if (!state.clippys.some((c) => c.id === id)) return
+    bridge.openBox(id, { focus: true })
+    bridge.hideHuddle()
+  }
+  const phase = runPhase(run)
+  // The live merge state comes from the store, which also has cards the
+  // huddle's own fetch missed.
+  const merges = run.merges.map((m) => state.merges.find((x) => x.id === m.id) ?? m)
+  return (
+    <div className="huddle glass standup" role="dialog" aria-label="Team stand-up" ref={root}>
+      <div className="original">
+        <span className="dim">Team ·</span> {runTitle(run)}
+      </div>
+      {run.steps.map((s) => (
+        <button key={s.id} className="row step" onClick={() => open(s.to_id)} title={`Open ${s.to_label}`}>
+          <span className="pair">
+            {glyph(s.from_id)}
+            <span className="dim" aria-hidden>
+              →
+            </span>
+            {glyph(s.to_id)}
+          </span>
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div className="who">
+              {roleOf(s.from_label)} <span className="dim">to</span> {roleOf(s.to_label)}
+              <span className="dim when"> · {ago(s.created_at)}</span>
+            </div>
+            <div className="text">{s.task}</div>
+          </div>
+        </button>
+      ))}
+      {merges.map((m) => {
+        const c = state.clippys.find((x) => x.id === m.clippy_id)
+        return <MergeCard key={m.id} bridge={bridge} merge={m} name={c ? label(c) : 'review'} compact />
+      })}
+      <div className={`dim footer phase-${phase}`}>{phaseText({ ...run, merges })}</div>
     </div>
   )
 }

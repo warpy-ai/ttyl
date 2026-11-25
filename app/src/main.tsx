@@ -57,7 +57,7 @@ function HuddleView({ bridge }: { bridge: Bridge }) {
   return (
     <div style={{ height: '100%', display: 'flex', alignItems: 'flex-end' }}>
       <div style={{ width: '100%' }}>
-        <Huddle bridge={bridge} state={state} group={group} />
+        <Huddle bridge={bridge} state={state} view={group} />
       </div>
     </div>
   )
@@ -66,7 +66,7 @@ function HuddleView({ bridge }: { bridge: Bridge }) {
 function ManageView({ bridge }: { bridge: Bridge }) {
   const asked = params.get('tab')
   const [tab, setTab] = useState<ManageTab>(
-    asked === 'profiles' || asked === 'integrations' || asked === 'voice' ? asked : 'routines',
+    asked === 'team' || asked === 'profiles' || asked === 'integrations' || asked === 'voice' ? asked : 'routines',
   )
   useEffect(() => bridge.onManage(setTab), [bridge])
   return (

@@ -25,6 +25,11 @@ pub struct LaunchSpec {
     pub mode: ProfileMode,
     /// API-key mode: a private folder for the SDK's config and session id.
     pub sdk_home: PathBuf,
+    /// Local checkouts the mate gets a worktree of, in its workspace.
+    pub repos: Vec<PathBuf>,
+    /// Folders outside the workspace the session may also use: the git
+    /// folders behind those worktrees, where commits are written.
+    pub add_dirs: Vec<PathBuf>,
 }
 
 pub trait Engine: Send + Sync {
@@ -82,6 +87,10 @@ impl TmuxEngine {
             "--add-dir".into(),
             spec.profile_dir.display().to_string(),
         ];
+        for dir in &spec.add_dirs {
+            cmd.push("--add-dir".into());
+            cmd.push(dir.display().to_string());
+        }
         let settings = spec.profile_dir.join(".claude/settings.json");
         if settings.exists() {
             cmd.push("--settings".into());
@@ -155,6 +164,10 @@ impl Engine for CommandEngine {
             .env("CLIPPY_PROFILE_DIR", &spec.profile_dir)
             .env("CLIPPY_SDK_HOME", &spec.sdk_home)
             .env("CLIPPY_MCP_CONFIG", &spec.mcp_config)
+            .env(
+                "CLIPPY_ADD_DIRS",
+                std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
+            )
             .stdin(std::process::Stdio::null())
             .spawn()
             .with_context(|| format!("could not start {}", self.program))?;
@@ -279,6 +292,8 @@ mod tests {
             mcp_config: "/d/c_abc/mcp.json".into(),
             mode: ProfileMode::Subscription,
             sdk_home: "/d/c_abc/sdk".into(),
+            repos: vec![],
+            add_dirs: vec!["/r/app/.git".into()],
         };
         let cmd = e.command(&spec).join(" ");
         assert!(
@@ -286,6 +301,7 @@ mod tests {
         );
         assert!(cmd.contains("claude --dangerously-load-development-channels server:clippy"));
         assert!(cmd.contains("--mcp-config /d/c_abc/mcp.json"));
+        assert!(cmd.contains("--add-dir /r/app/.git"));
         assert!(!cmd.contains("skip-permissions"));
     }
 
@@ -338,6 +354,8 @@ mod tests {
             mcp_config: "/d/mcp.json".into(),
             mode: ProfileMode::ApiKey,
             sdk_home: "/d/sdk".into(),
+            repos: vec![],
+            add_dirs: vec![],
         };
         e.start(&spec).unwrap();
         assert_eq!(e.alive("c_1"), Some(true));

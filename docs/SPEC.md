@@ -161,6 +161,8 @@ When a mate changes to `waiting`, `ask` or `error` while its box is not visible,
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add; no message is shown |
 | `suggest_name` | `name` | Offers a one-time name suggestion in the box header |
 | `notify` | `body`, `title`? | Shows a desktop notification without a reply, for time-sensitive news mid-task. `clippyd` allows one every two minutes and six an hour per mate, and the refusal says why |
+| `handoff` | `to`, `task`, `context`? | Hands the next step to another mate (see [Coding team](#coding-team)) |
+| `request_merge` | `pr`, `summary` | Asks the owner to merge a reviewed pull request; ttyl shows a merge card and merges it on a yes |
 
 The channel knows its own `clippy_id` from its launch environment, so tools do not take one.
 
@@ -227,7 +229,7 @@ const mcp = new Server(
 
 Routing (mentions, leading names, sticky target) is parsed in the app, which sends explicit targets; `clippyd` validates them.
 
-**Data model**: `clients`, `profiles`, `clippys` (number, name, profile, status, session, window state, created and closed timestamps), `messages` (with `group`, `delivered` and `answered`), `approvals`, `routines`, `files`, `audit_log`.
+**Data model**: `clients`, `profiles`, `clippys` (number, name, profile, status, session, window state, created and closed timestamps), `messages` (with `group`, `delivered`, `answered`, and `from_label` and `run` for handoffs), `approvals`, `routines`, `files`, `handoffs`, `merges`, `audit_log`.
 
 ### Remote host
 
@@ -286,6 +288,7 @@ Mates reach Linear, Slack, Gmail, Google Drive and Jira through each provider's 
 | Integration | MCP server | Client |
 | --- | --- | --- |
 | Linear | `https://mcp.linear.app/mcp` | Registered on the fly (RFC 7591) |
+| GitHub | `https://api.githubcopilot.com/mcp/` | The owner's GitHub OAuth app (GitHub publishes no metadata and has no dynamic registration, so its endpoints are built in) |
 | Jira (Atlassian) | `https://mcp.atlassian.com/v1/mcp` | Registered on the fly |
 | Slack | `https://mcp.slack.com/mcp` | The owner's Slack app (Slack has no dynamic registration) |
 | Gmail | `https://gmailmcp.googleapis.com/mcp/v1` | The owner's Google OAuth client (Desktop app), shared with Drive |
@@ -298,6 +301,31 @@ Mates reach Linear, Slack, Gmail, Google Drive and Jira through each provider's 
 - **Expiry.** When a provider refuses a refresh, the integration turns `expired`, leaves new sessions, and the app notifies the owner to sign in again.
 - **Approvals.** Integration tools go through the normal permission flow, so every call shows an approval card until the owner allows it. Sending, posting and changing things always need a yes (see BEHAVIOR.md).
 - **API.** `GET /v1/integrations?profile=`, `POST /v1/integrations/{id}/connect`, `DELETE /v1/integrations/{id}?profile=` (also cancels a sign-in), `PUT /v1/integrations/{id}/app`, and `GET /v1/integrations/{id}/headers?profile=` for the helper only (the app shell refuses it). Changes arrive as `integration` stream events. The CLI mirrors them: `ttyl integrations [connect|disconnect|app]`.
+
+## Coding team
+
+The coding team is three mates that take an issue to a merged pull request, with the owner touching only the merge. It is Phase 1 of the software factory: **pm** turns a Linear issue into a spec, **eng** builds it in its own git worktree and opens the pull request, **review** checks it and asks the owner to merge, and ttyl reports the run in the huddle.
+
+```mermaid
+flowchart LR
+  you["You: @pm take LIN-42<br/>(or the weekday triage routine)"] --> pm
+  pm["pm<br/>reads the issue and code,<br/>writes the spec"] -- handoff --> eng
+  eng["eng<br/>own worktree, branch,<br/>tests, PR"] -- handoff --> review
+  review["review<br/>diff, tests, CI"] -- "changes" --> eng
+  review -- request_merge --> card["Merge card<br/>in the huddle"]
+  card -- "you say yes" --> merge["ttyl merges<br/>with GitHub"]
+  merge --> standup["pm closes the issue<br/>and posts the stand-up"]
+```
+
+**Setup.** `POST /v1/factory` with a local checkout (Team tab, or `ttyl team setup <path>`) installs the `pm`, `eng` and `review` profiles from `profiles/<role>/`, writes `{"role": …, "repos": [<path>]}` into each `clippy.json`, and adds a paused weekday triage routine for pm. Running it again only updates the repository. The Team tab shows what each role still needs: Linear and GitHub in pm, GitHub in eng and review. `@pm …` with no pm open starts pm in its own profile.
+
+**Handoffs.** A mate calls `handoff` with `to` (a name or number), a one-line `task` and optional `context`. clippyd delivers it to the named mate as an event with `kind="handoff"`, `sender="mate"`, `from` (the sender's label) and `run`, and starts a mate of that name in the profile of the same name if none is open. Every handoff is stored in `handoffs`, shows in the receiving box with the sender's name, leaves a "Handed to …" note in the sender's box, answers the sender's current message, and appears in the huddle. A run is one chain of handoffs: a handoff continues the run of the message its sender is working on, and an owner message or routine starts a new one. Limits: 12 handoffs per run and 30 per mate per hour, after which the tool tells the mate to report to the owner instead.
+
+**Worktrees.** A mate in a profile with `repos` gets `git worktree add --detach <workspace>/<repo>` for each one before its session starts, so every mate has its own checkout and none touches the owner's. The repository's `.git` folder is added to the session with `--add-dir` (and to the Agent SDK's `additionalDirectories`) so commits work with the sandbox on. Closing a mate removes its worktree only when it is clean and its HEAD is on a branch or already in one.
+
+**Merging.** Only ttyl merges. review calls `request_merge` with the PR and a two-line summary; clippyd stores a merge card (`merges`, one open card per PR), sets the mate to `ask` ("waiting for your merge") and shows the card in the mate's box and the huddle. On **Squash and merge** (`POST /v1/merges/{id}` with `{"action": "merge"}`) clippyd merges through the GitHub REST API with the requesting profile's GitHub sign-in, then tells review and the mate that started the run, which closes the issue and replies with a one-line stand-up. If GitHub refuses (checks failing, conflicts), the card stays open with the reason. **Not yet** (`{"action": "decline", "note": …}`) sends the note back to the mate. Every role's settings deny `mcp__github__merge_pull_request` and force pushes, and pm and review cannot commit or push.
+
+**API.** `GET, POST /v1/factory`, `GET /v1/runs?limit=`, `GET /v1/merges`, `POST /v1/merges/{id}`; stream events `handoff` and `merge`. The CLI mirrors them: `ttyl team [setup|runs|merges|merge|decline]`.
 
 ## Security and privacy
 

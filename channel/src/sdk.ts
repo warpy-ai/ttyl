@@ -119,6 +119,8 @@ export interface WorkerOptions {
   sdk: Sdk
   profileDir: string
   workspace: string
+  /** Git folders behind the mate's worktrees, where its commits are written. */
+  addDirs?: string[]
   /** The SDK's own config folder (CLAUDE_CONFIG_DIR) and session file. */
   home: string
   /** Read on each start so a key added later is picked up. */
@@ -261,7 +263,7 @@ export function createWorker(o: WorkerOptions): Worker {
     clippyServer = o.sdk.createSdkMcpServer({ name: 'clippy', version: '0.1.0', tools })
     return {
       cwd: o.workspace,
-      additionalDirectories: [o.profileDir],
+      additionalDirectories: [o.profileDir, ...(o.addDirs ?? [])],
       // `project` loads the profile's CLAUDE.md (persona and memory index).
       settingSources: ['project'],
       ...(existsSync(settings) ? { settings } : {}),
