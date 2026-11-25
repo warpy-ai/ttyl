@@ -1,5 +1,5 @@
 //! First-run checks for ttyl, shared by the desktop app's onboarding and
-//! `mate doctor`: which tools are installed (Claude Code, tmux, Bun), the
+//! `ttyl doctor`: which tools are installed (Claude Code, Bun), the
 //! ttyld launch agent, and whether Claude Code reports a sign-in.
 //!
 //! ttyl never handles Claude credentials (docs/SPEC.md, rule 2). Sign-in
@@ -198,12 +198,9 @@ impl Check {
 
 // ---- tools ---------------------------------------------------------------
 
-/// The command-line tools a subscription-mode mate needs.
-pub const TOOLS: &[(&str, &str)] = &[
-    ("claude", "--version"),
-    ("tmux", "-V"),
-    ("bun", "--version"),
-];
+/// The command-line tools every mate needs. tmux is only for the opt-in
+/// terminal engine (`ttyld --engine tmux`), so setup doesn't ask for it.
+pub const TOOLS: &[(&str, &str)] = &[("claude", "--version"), ("bun", "--version")];
 
 const HOMEBREW: &str = "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" && eval \"$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)\"";
 

@@ -855,7 +855,7 @@ export function createDemoBridge(): Bridge {
 }
 
 /**
- * A first run in the browser: tmux, the service, the speech model and
+ * A first run in the browser: the service, the speech model and
  * sign-in start missing, and each fix lands a moment later.
  */
 function demoSetup(voice: Bus<VoiceEvent>): Pick<
@@ -872,7 +872,6 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
   const status: SetupStatus = {
     tools: [
       { id: 'claude', state: 'ok', path: '~/.local/bin/claude', version: '2.1.330 (Claude Code)' },
-      { id: 'tmux', state: 'missing', install: 'brew install tmux' },
       { id: 'bun', state: 'ok', path: '/opt/homebrew/bin/bun', version: '1.3.4' },
     ],
     agent: { id: 'ttyld', state: 'missing', detail: 'Not set to start at login yet.' },

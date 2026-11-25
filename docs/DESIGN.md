@@ -22,8 +22,8 @@ Every ttyl surface is "smoked glass": a translucent panel with a background blur
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `glass` | `rgba(22, 22, 26, 0.72)` | `rgba(250, 250, 252, 0.74)` | Box, input bar and popover background |
-| `glass-idle` | `rgba(22, 22, 26, 0.48)` | `rgba(250, 250, 252, 0.52)` | Box background while unfocused and the pointer is away |
+| `glass` | `rgba(22, 22, 26, 0.88)` | `rgba(250, 250, 252, 0.9)` | Box, input bar and popover background |
+| `glass-idle` | `rgba(22, 22, 26, 0.82)` | `rgba(250, 250, 252, 0.84)` | Box background while unfocused and the pointer is away |
 | `blur` | 28 px backdrop blur, 180% saturation | same | All glass surfaces |
 | `edge` | `rgba(255, 255, 255, 0.10)` 1 px inside | `rgba(0, 0, 0, 0.08)` | Hairline around glass |
 | `shadow` | `0 18px 48px rgba(0, 0, 0, 0.35)` | `0 18px 48px rgba(0, 0, 0, 0.12)` | Focused box and input bar only |
@@ -127,7 +127,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 ### Chat box
 
-**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It uses `glass` while focused or hovered and fades to `glass-idle` 3 s after focus and the pointer leave, so the desktop shows through boxes you are not using. It has a 2 px top hairline in the mate's tint.
+**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It uses `glass` while focused or hovered and fades to `glass-idle` 3 s after focus and the pointer leave. The step is small on purpose: boxes stay readable and don't visibly flicker as focus moves. It has a 2 px top hairline in the mate's tint.
 
 **Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle. Double-clicking the header expands the box.
 
@@ -201,10 +201,10 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel (680 × 600) with a step row across the top: Welcome · Tools · Permissions · Claude · First mate. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
 
-- **Tools.** One row each for Claude Code, tmux, Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
+- **Tools.** One row each for Claude Code, Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
 - **Permissions.** Notifications, Terminal (Automation), Microphone (optional) and Input Monitoring (optional, only for an Fn push-to-talk key). Each row says why ttyl wants it. **Allow** shows the macOS prompt; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. The page re-checks when the window regains focus.
 - **Claude.** Two cards for the default profile: your Claude plan (recommended) or a Console API key. The plan path opens `claude auth login` in Terminal so the owner signs in through Anthropic's own flow, then reads `claude auth status` until it reports a Claude account ([rule 2](SPEC.md#compliance-rules)). The key path opens the profile's `0600` `.env` in TextEdit; ttyl never reads the key.
-- **First mate.** An optional name and a first message start a mate and open its box. In plan mode a note explains the one-time channel prompt in Terminal, with **Open its terminal**; the owner answers it by hand ([rule 6](SPEC.md#compliance-rules)).
+- **First mate.** An optional name and a first message start a mate and open its box. It answers in the box; nothing opens a terminal.
 
 Finishing writes `onboarding.json` in the data folder, closes the window and shows the input bar. `ttyl doctor` runs the same checks in a terminal.
 

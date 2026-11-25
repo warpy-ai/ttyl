@@ -220,7 +220,7 @@ function Welcome() {
       </p>
       <ul className="promises">
         <li>
-          <b>Tools.</b> Claude Code, tmux and Bun, plus ttyl’s background service so routines run with the app closed.
+          <b>Tools.</b> Claude Code and Bun, plus ttyl’s background service so routines run with the app closed.
         </li>
         <li>
           <b>Permissions.</b> Notifications, Terminal, and the microphone if you want voice. Each one says why.
@@ -449,12 +449,12 @@ function Claude({ bridge, status, refresh }: PageProps) {
       mode: 'subscription',
       title: 'Your Claude plan',
       tag: 'Recommended',
-      body: 'Pro or Max. Each mate is an interactive Claude Code session and uses your plan’s normal limits.',
+      body: 'Pro or Max. Each mate runs Claude Code in the background on your own sign-in and uses your plan’s normal limits.',
     },
     {
       mode: 'api_key',
       title: 'A Console API key',
-      body: 'Billed per token to your Console organization. Mates start instantly and run headless.',
+      body: 'Billed per token to your Console organization, for when you’d rather not use your plan.',
     },
   ]
 
@@ -564,17 +564,6 @@ function FirstMate({ bridge, status }: PageProps) {
       <div className="first-done">
         <h2>{name ? `${name} is on its way` : 'Your first mate is on its way'}</h2>
         <p className="lede">Its icon is in the top-left corner and its box is open. Press ⌥Space any time to talk to your mates.</p>
-        {mode === 'subscription' && (
-          <div className="heads-up">
-            <b>One click left.</b> While Claude Code channels are in preview, it asks once per mate whether to load ttyl’s
-            channel. Choose to load it in the Terminal window, by hand. ttyl never answers that prompt for you.
-            <div className="actions">
-              <button className="btn primary" onClick={() => act('term', () => bridge.openTerminal(created))}>
-                Open its terminal
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     )
   }

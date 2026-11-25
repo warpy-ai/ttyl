@@ -1,13 +1,14 @@
-// API-key mode: one mate driven by the official Agent SDK instead of an
-// interactive Claude Code session. Speaks the same hub protocol as the
-// channel, so ttyld treats both engines alike (docs/SPEC.md, "Engine
-// modes").
+// One mate driven by the official Agent SDK, headless, inside the app (no
+// terminal). Speaks the same hub protocol as the channel, so ttyld treats
+// both engines alike (docs/SPEC.md, "Engine modes").
 //
-// Compliance (docs/SPEC.md, rules 1 to 3): the SDK authenticates with the
-// Console API key from the profile's owner-only `.env` and nothing else. The
-// worker never reads Claude credentials, gives the SDK its own empty config
-// folder so no plan login is ever picked up, and refuses to start a query
-// without a key.
+// Auth depends on the profile's mode (docs/SPEC.md, rules 1 to 3):
+// - subscription: the SDK runs the owner's own installed `claude` with their
+//   normal environment, so Claude Code uses the login the owner made with
+//   `claude auth login`. The worker never reads or passes that credential.
+// - api_key: the Console API key from the profile's owner-only `.env` and
+//   nothing else, with the SDK's own empty config folder so no plan login is
+//   picked up. No query starts without a key.
 
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -50,6 +51,9 @@ export function readProfileConfig(profileDir: string): ProfileConfig {
 export const KEY_FILE = '.env'
 
 export type KeyLookup = { ok: true; key: string } | { ok: false; why: string }
+
+/** How a query authenticates: the owner's Claude Code login, or a Console key. */
+export type Auth = { kind: 'plan' } | { kind: 'key'; key: string }
 
 /**
  * Reads ANTHROPIC_API_KEY from the profile's `.env`. The file must be
@@ -126,6 +130,11 @@ export interface WorkerOptions {
   /** Read on each start so a key added later is picked up. */
   apiKey?: () => KeyLookup
   /**
+   * The owner's installed Claude Code, for subscription mode. Absent, the
+   * SDK finds `claude` itself.
+   */
+  claudePath?: string
+  /**
    * The profile's connectors and integrations, with fresh headers. Read when
    * a query starts and again before each turn, so refreshed tokens reach
    * the SDK.
@@ -151,13 +160,17 @@ const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', '
 
 export function sdkEnv(
   base: Record<string, string | undefined>,
-  key: string,
+  auth: Auth,
   home: string,
 ): Record<string, string> {
   const env: Record<string, string> = {}
   for (const k of PASS_ENV) if (base[k]) env[k] = base[k]!
-  env.ANTHROPIC_API_KEY = key
-  env.CLAUDE_CONFIG_DIR = join(home, 'config')
+  if (auth.kind === 'key') {
+    env.ANTHROPIC_API_KEY = auth.key
+    env.CLAUDE_CONFIG_DIR = join(home, 'config')
+  }
+  // Plan mode: Claude Code finds the owner's own login in its usual place.
+  // No key or token is passed, so a stray ANTHROPIC_API_KEY can't take over.
   return env
 }
 
@@ -253,7 +266,7 @@ export function createWorker(o: WorkerOptions): Worker {
     }
   }
 
-  function options(key: string): Options {
+  function options(auth: Auth): Options {
     const settings = join(o.profileDir, '.claude/settings.json')
     const cfg = readProfileConfig(o.profileDir)
     const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
@@ -274,7 +287,8 @@ export function createWorker(o: WorkerOptions): Worker {
       disallowedTools: ['AskUserQuestion'],
       permissionMode: 'default',
       canUseTool,
-      env: sdkEnv(o.baseEnv ?? process.env, key, o.home),
+      env: sdkEnv(o.baseEnv ?? process.env, auth, o.home),
+      ...(auth.kind === 'plan' && o.claudePath ? { pathToClaudeCodeExecutable: o.claudePath } : {}),
       abortController: abort,
       ...(cfg.model ? { model: cfg.model } : {}),
       ...(resume ? { resume } : {}),
@@ -321,8 +335,8 @@ export function createWorker(o: WorkerOptions): Worker {
     }
   }
 
-  async function run(key: string) {
-    const q = o.sdk.query({ prompt: prompts(), options: options(key) })
+  async function run(auth: Auth) {
+    const q = o.sdk.query({ prompt: prompts(), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
     try {
       for await (const m of q as AsyncIterable<SDKMessage>) {
@@ -348,6 +362,10 @@ export function createWorker(o: WorkerOptions): Worker {
 
   function start() {
     if (running || closed) return
+    if (readProfileConfig(o.profileDir).mode === 'subscription') {
+      running = run({ kind: 'plan' })
+      return
+    }
     const k = lookupKey()
     if (!k.ok) {
       // Never fall back to a plan login (rule 3): say what is missing.
@@ -369,7 +387,7 @@ export function createWorker(o: WorkerOptions): Worker {
       })
       return
     }
-    running = run(k.key)
+    running = run({ kind: 'key', key: k.key })
   }
 
   return {

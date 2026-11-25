@@ -74,13 +74,18 @@ const meta = (msg_id: string, extra: Partial<EventMeta> = {}): EventMeta => ({
   ...extra,
 })
 
-function setup(script: Script, key: KeyLookup = { ok: true, key: 'sk-ant-test' }) {
+function setup(
+  script: Script,
+  key: KeyLookup = { ok: true, key: 'sk-ant-test' },
+  mode: 'api_key' | 'subscription' = 'api_key',
+) {
   const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
   const profileDir = join(dir, 'profile')
   const workspace = join(profileDir, 'workspaces', 'c_1')
   const home = join(dir, 'home')
   mkdirSync(workspace, { recursive: true })
   mkdirSync(home)
+  if (mode === 'api_key') writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
   const hub = new FakeHub()
   const { sdk, runs } = fakeSdk(script)
   const make = () =>
@@ -91,6 +96,7 @@ function setup(script: Script, key: KeyLookup = { ok: true, key: 'sk-ant-test' }
       workspace,
       home,
       apiKey: () => key,
+      claudePath: '/usr/local/bin/claude',
       baseEnv: { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 'plan-token', ANTHROPIC_API_KEY: 'other' },
     })
   return { hub, runs, worker: make(), make, profileDir, home }
@@ -261,11 +267,25 @@ describe('compliance', () => {
   })
 
   test('sdkEnv passes only what the SDK needs', () => {
-    expect(sdkEnv({ PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_AUTH_TOKEN: 'u' }, 'k', '/h')).toEqual({
+    const base = { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_AUTH_TOKEN: 'u', ANTHROPIC_API_KEY: 'x' }
+    expect(sdkEnv(base, { kind: 'key', key: 'k' }, '/h')).toEqual({
       PATH: '/bin',
+      HOME: '/home/me',
       ANTHROPIC_API_KEY: 'k',
       CLAUDE_CONFIG_DIR: '/h/config',
     })
+    // Plan mode: no key, no token, and Claude Code's own config folder.
+    expect(sdkEnv(base, { kind: 'plan' }, '/h')).toEqual({ PATH: '/bin', HOME: '/home/me' })
+  })
+
+  test("subscription mode runs the owner's claude on its own login, with no key", async () => {
+    const { hub, runs, worker } = setup(async () => 'hi', { ok: false, why: 'unused' }, 'subscription')
+    worker.deliver('hello', meta('m_1'))
+    await worker.idle()
+    expect(runs.length).toBe(1)
+    expect(runs[0]!.pathToClaudeCodeExecutable).toBe('/usr/local/bin/claude')
+    expect(runs[0]!.env).toEqual({ PATH: '/bin', HOME: '/home/me' })
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'hi', msg_id: 'm_1' }])
   })
 })
 

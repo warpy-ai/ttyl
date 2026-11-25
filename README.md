@@ -26,7 +26,7 @@ ttyl, powered by Claude. Claude only ever runs as the unmodified Claude Code bin
 
 ## Running it
 
-You need Rust, [Bun](https://bun.sh), tmux and Claude Code signed in with `/login`. `cargo run --bin ttyl -- doctor` checks all of that, plus the background service.
+You need Rust, [Bun](https://bun.sh) and Claude Code signed in with `claude auth login`. `cargo run --bin ttyl -- doctor` checks all of that, plus the background service.
 
 ```sh
 cargo build
@@ -37,7 +37,7 @@ cargo run -p ttyld --bin ttyl -- ls
 cargo run -p ttyld --bin ttyl -- send @1 "and tomorrow?"
 ```
 
-Each new mate starts `claude` in a tmux session named `ttyl-<id>`. The first time, Claude Code asks you to accept the development channel; attach with `tmux attach -t ttyl-<id>` and accept it by hand (ttyl never does this for you). The mate shows `ask` until you do.
+Each mate runs Claude Code in the background through the Agent SDK, on your own `claude` sign-in, so there is no terminal to watch. `ttyld --engine tmux` runs mates as interactive `claude` sessions in tmux instead; each new one then asks once, in its terminal, to load ttyl's development channel.
 
 To try the plumbing without Claude, run the daemon with `--engine manual` and start the channel yourself with `TTYL_ENV_FILE=<data dir>/mates/<id>/env bun channel/src/index.ts`.
 
@@ -69,7 +69,7 @@ For Slack and Google, register an app once with the redirect URL `http://localho
 
 ### API-key mode
 
-A profile can run its mates on the Agent SDK with a Console API key instead of on your plan. New mates then start instantly, with no tmux and no channel dialog, and are billed per token on your Console organization.
+A profile can run its mates on a Console API key instead of your plan. They are then billed per token on your Console organization.
 
 ```sh
 ttyl profiles mode work api-key                  # or: subscription

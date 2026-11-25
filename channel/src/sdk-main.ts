@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
-// ttyl-sdk: started by ttyld for one mate in an API-key profile.
+// ttyl-sdk: started by ttyld for one mate. Runs Claude Code headless through
+// the Agent SDK, on the owner's own login or the profile's Console key.
 // TTYL_ENV_FILE holds the mate's id, secret and hub address;
 // TTYL_PROFILE_DIR is its profile; TTYL_SDK_HOME is a private folder for
 // the SDK's config and session id; TTYL_MCP_CONFIG lists the profile's
 // connectors and integrations; TTYL_ADD_DIRS lists the git folders behind
-// its worktrees. The working directory is the workspace.
+// its worktrees; TTYL_CLAUDE is the owner's installed `claude`. The working
+// directory is the workspace.
 
 import { mkdirSync } from 'node:fs'
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
@@ -26,6 +28,12 @@ const profileDir = need('TTYL_PROFILE_DIR')
 const home = need('TTYL_SDK_HOME')
 mkdirSync(home, { recursive: true, mode: 0o700 })
 
+/** The owner's `claude`, as an absolute path when it can be found. */
+function claudePath(): string | undefined {
+  const c = process.env.TTYL_CLAUDE || 'claude'
+  return c.includes('/') ? c : (Bun.which(c) ?? undefined)
+}
+
 const log = (msg: string) => console.error(`ttyl-sdk: ${msg}`)
 
 let worker: Worker
@@ -41,6 +49,7 @@ worker = createWorker({
   workspace: process.cwd(),
   addDirs: (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean),
   home,
+  claudePath: claudePath(),
   mcpServers: () => loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log),
   log,
 })
