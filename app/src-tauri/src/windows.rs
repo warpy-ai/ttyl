@@ -66,6 +66,111 @@ fn work_area(app: &AppHandle) -> (f64, f64, f64, f64) {
     )
 }
 
+/// One screen: its work area in physical pixels, its scale, and whether the
+/// macOS Dock is showing on it (the Dock is on one screen at a time; hidden
+/// or auto-hidden it takes no room anywhere).
+#[derive(Clone, Copy)]
+struct Screen {
+    area: (f64, f64, f64, f64),
+    scale: f64,
+    has_dock: bool,
+}
+
+fn screen_of(m: &tauri::Monitor) -> Screen {
+    let (pos, size, area) = (m.position(), m.size(), m.work_area());
+    let full = (
+        pos.x as f64,
+        pos.y as f64,
+        size.width as f64,
+        size.height as f64,
+    );
+    let work = (
+        area.position.x as f64,
+        area.position.y as f64,
+        area.size.width as f64,
+        area.size.height as f64,
+    );
+    // The menu bar only takes the top; any other inset is the Dock.
+    let left = work.0 - full.0;
+    let right = (full.0 + full.2) - (work.0 + work.2);
+    let bottom = (full.1 + full.3) - (work.1 + work.3);
+    Screen {
+        area: work,
+        scale: m.scale_factor(),
+        has_dock: left > 1.0 || right > 1.0 || bottom > 1.0,
+    }
+}
+
+/// Where the input bar lives: the screen showing the macOS Dock, so the bar
+/// follows the Dock from screen to screen and sits above it. With the Dock
+/// hidden, the screen under the pointer; otherwise the primary screen.
+fn bar_screen(app: &AppHandle) -> Option<Screen> {
+    let all: Vec<Screen> = app
+        .available_monitors()
+        .map(|ms| ms.iter().map(screen_of).collect())
+        .unwrap_or_default();
+    if let Some(s) = all.iter().find(|s| s.has_dock) {
+        return Some(*s);
+    }
+    if let Ok(c) = app.cursor_position() {
+        if let Ok(Some(m)) = app.monitor_from_point(c.x, c.y) {
+            return Some(screen_of(&m));
+        }
+    }
+    app.primary_monitor().ok().flatten().map(|m| screen_of(&m))
+}
+
+/// Top-left corner, in physical pixels, of a window of `size` (logical
+/// points) centred along the bottom of the screen, `lift` points up.
+fn bottom_centre(s: &Screen, size: (f64, f64), lift: f64) -> (i32, i32) {
+    let (x, y, w, h) = s.area;
+    (
+        (x + (w - size.0 * s.scale) / 2.0).round() as i32,
+        (y + h - (size.1 + lift) * s.scale).round() as i32,
+    )
+}
+
+fn bar_spot(s: &Screen) -> (i32, i32) {
+    bottom_centre(s, BAR_WINDOW, BAR_BOTTOM - 8.0)
+}
+
+fn huddle_spot(s: &Screen) -> (i32, i32) {
+    bottom_centre(s, HUDDLE_WINDOW, BAR_BOTTOM + 72.0)
+}
+
+/// Moves the bar and the huddle next to the Dock if they are not there.
+fn place_bar(app: &AppHandle) {
+    let Some(screen) = bar_screen(app) else {
+        return;
+    };
+    for (label, (x, y)) in [("bar", bar_spot(&screen)), ("huddle", huddle_spot(&screen))] {
+        let Some(w) = app.get_webview_window(label) else {
+            continue;
+        };
+        let Ok(pos) = w.outer_position() else {
+            continue;
+        };
+        if (pos.x - x).abs() > 2 || (pos.y - y).abs() > 2 {
+            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+/// The Dock can move to another screen (or edge) at any time and macOS
+/// sends no event the shell sees, so check once a second.
+pub fn spawn_bar_follow(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(1000));
+        let visible = ["bar", "huddle"].iter().any(|l| {
+            app.get_webview_window(l)
+                .is_some_and(|w| w.is_visible().unwrap_or(false))
+        });
+        if visible {
+            place_bar(&app);
+        }
+    });
+}
+
 fn overlay<'a>(
     app: &'a AppHandle,
     label: &str,
@@ -102,6 +207,8 @@ pub fn create_bar(app: &AppHandle) -> tauri::Result<()> {
             y + h - BAR_WINDOW.1 - BAR_BOTTOM + 8.0,
         )
         .build()?;
+    // Then over to whichever screen shows the Dock.
+    place_bar(app);
     win.set_focus()?;
     Ok(())
 }
@@ -130,6 +237,7 @@ pub fn toggle_bar(app: &AppHandle) {
 }
 
 pub fn show_bar_now(app: &AppHandle) {
+    place_bar(app);
     if let Some(w) = app.get_webview_window("bar") {
         let _ = w.show();
         let _ = w.set_focus();
@@ -150,6 +258,7 @@ pub fn hide_bar(app: AppHandle) {
 
 #[tauri::command]
 pub fn show_huddle(app: AppHandle) {
+    place_bar(&app);
     if let Some(w) = app.get_webview_window("huddle") {
         let _ = w.show();
     }
