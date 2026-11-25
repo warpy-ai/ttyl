@@ -7,7 +7,8 @@ import { useHitRegions } from '../lib/hit.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
-import { label, type DaemonState } from '../lib/store.ts'
+import { label, useMessages, type DaemonState } from '../lib/store.ts'
+import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { MateView, SendResult } from '../lib/types.ts'
 import {
   decide,
@@ -69,7 +70,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
   useHitRegions(
     bridge,
     root,
-    '.bar, .popover, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu',
+    '.bar, .popover, .ask-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu',
   )
 
   // ---- voice (docs/DESIGN.md, "Voice") ----
@@ -182,6 +183,32 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
 
   const typed = useMemo(() => route(text, open, target), [text, open, target])
   const r = pending?.route ?? typed
+  // What the targeted mate is waiting on you for (an approval, a merge or a
+  // question with options), so it can be answered without leaving the bar.
+  const askMate = target.length === 1 && target[0]!.kind === 'mate' ? open.find((c) => c.id === (target[0] as { id: string }).id) : undefined
+  const askMessages = useMessages(bridge, askMate?.id ?? '')
+  const ask: Ask | null = askMate ? pendingAsk(askMate.id, state.approvals, state.merges, askMessages) : null
+
+  async function answerAsk(how: 'yes' | 'no' | number) {
+    if (!ask || !askMate) return
+    setError(null)
+    try {
+      if (ask.kind === 'approval' && typeof how === 'string') {
+        await bridge.api('POST', `/v1/approvals/${ask.approval.id}`, { behavior: how === 'yes' ? 'allow' : 'deny' })
+      } else if (ask.kind === 'merge' && typeof how === 'string') {
+        await bridge.api('POST', `/v1/merges/${ask.merge.id}`, how === 'yes' ? { action: 'merge' } : { action: 'decline', note: null })
+      } else if (ask.kind === 'options' && typeof how === 'number') {
+        const o = ask.options[how]
+        if (!o) return
+        await bridge.api('POST', '/v1/messages', { targets: { all: false, ids: [askMate.id], names: [] }, text: o, new_name: null })
+        setSent(`→ ${label(askMate)}: ${o}`)
+        setTimeout(() => setSent(null), 1500)
+      }
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
   const closedSticky = target.some((t) => t.kind === 'mate' && !open.some((c) => c.id === t.id))
 
   // Mention autocomplete: an @word being typed, at the start or mid-sentence.
@@ -289,6 +316,18 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
       }
       return
     }
+    if (ask) {
+      // ⌥1–9 picks an option; ⌘⏎ allows or merges; ⌘⌫ (on an empty field)
+      // denies or sends a merge back. Plain keys always type.
+      if (ask.kind === 'options' && e.altKey && !e.metaKey && !e.ctrlKey) {
+        const i = optionIndex(e.nativeEvent.code, ask.options.length)
+        if (i !== null) return (e.preventDefault(), void answerAsk(i))
+      }
+      if (ask.kind !== 'options' && e.metaKey && !e.altKey && !e.shiftKey) {
+        if (e.key === 'Enter') return (e.preventDefault(), void answerAsk('yes'))
+        if (e.key === 'Backspace' && !text) return (e.preventDefault(), void answerAsk('no'))
+      }
+    }
     if (options.length) {
       if (e.key === 'ArrowDown') return (e.preventDefault(), setActive((a) => (a + 1) % options.length))
       if (e.key === 'ArrowUp') return (e.preventDefault(), setActive((a) => (a - 1 + options.length) % options.length))
@@ -385,6 +424,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
           ))}
         </div>
       )}
+      {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
       <div className="bar-line">
       <div className="bar glass">
         <div className="chips">
@@ -446,6 +486,54 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach ttyld. Is it running?</div>}
+    </div>
+  )
+}
+
+/** The targeted mate's open question, approval or merge, with its keys. */
+function AskStrip({ ask, mate, onAnswer }: { ask: Ask; mate: MateView; onAnswer(how: 'yes' | 'no' | number): void }) {
+  const who = (
+    <span className="who">
+      <Glyph slot={mate.slot} size={14} /> {mate.name ?? `#${mate.number}`}
+    </span>
+  )
+  if (ask.kind === 'options') {
+    return (
+      <div className="ask-strip glass" aria-label={`${label(mate)} asks`}>
+        {who}
+        {ask.options.map((o, i) => (
+          <button key={o} className="chip answer" onClick={() => onAnswer(i)} title={i < MAX_KEYED ? `⌥${i + 1}` : undefined}>
+            {i < MAX_KEYED && <kbd className="key">⌥{i + 1}</kbd>}
+            {o}
+          </button>
+        ))}
+      </div>
+    )
+  }
+  const approval = ask.kind === 'approval'
+  return (
+    <div className="ask-strip glass" role="alertdialog" aria-label={`${label(mate)} is waiting on you`}>
+      {who}
+      {/* Plain text only: these fields come from the session. */}
+      <span className="what">
+        {approval ? (
+          <>
+            wants to use <span className="mono">{ask.approval.tool_name}</span>
+          </>
+        ) : (
+          <>
+            asks you to merge <span className="mono">{`${ask.merge.repo}#${ask.merge.number}`}</span>
+          </>
+        )}
+      </span>
+      <button className="chip answer" onClick={() => onAnswer('no')}>
+        <kbd className="key">⌘⌫</kbd>
+        {approval ? 'Deny' : 'Not yet'}
+      </button>
+      <button className="chip answer primary" onClick={() => onAnswer('yes')}>
+        <kbd className="key">⌘⏎</kbd>
+        {approval ? 'Allow' : 'Merge'}
+      </button>
     </div>
   )
 }

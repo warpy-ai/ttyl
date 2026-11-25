@@ -9,6 +9,7 @@ import type { ApprovalView, MateView, MessageView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
+import { latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
@@ -59,7 +60,7 @@ function ApprovalCard({ bridge, approval, name }: { bridge: Bridge; approval: Ap
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey) return
+      if (!e.metaKey || e.defaultPrevented) return
       if (e.key === 'Enter') (e.preventDefault(), answer('allow'))
       if (e.key === 'Backspace') (e.preventDefault(), answer('deny'))
     }
@@ -241,6 +242,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const [closing, setClosing] = useState(false)
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
+  // Suggested answers under the latest message; 1–9 pick them from the keyboard.
+  const options = latestOptions(messages)
+  const answerOption = (o: string) =>
+    bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: o }).catch((e) => alert(String(e.message ?? e)))
 
   // The box always follows the conversation: any update (a message, a
   // search filling in, a status, a card) scrolls to the newest line, and so
@@ -294,6 +299,15 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && closing) return setClosing(false)
+      // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
+      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.defaultPrevented && !typingIn(e.target)) {
+        const i = optionIndex(e.code, options.length)
+        if (i !== null) {
+          e.preventDefault()
+          void answerOption(options[i]!)
+          return
+        }
+      }
       if (!e.metaKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'm') (e.preventDefault(), bridge.hideBox(mateId))
@@ -465,18 +479,17 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         {(() => {
           // Suggested answers show under the latest message while it is
           // still the mate's question.
-          const last = messages[messages.length - 1]
-          if (!last || last.role !== 'mate' || !last.options?.length) return null
+          if (!options.length) return null
           return (
             <div className="answers">
-              {last.options.map((o) => (
+              {options.map((o, i) => (
                 <button
                   key={o}
                   className="chip answer"
-                  onClick={() =>
-                    bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: o }).catch((e) => alert(String(e.message ?? e)))
-                  }
+                  title={i < MAX_KEYED ? `Press ${i + 1} here, or ⌥${i + 1} in the input bar` : undefined}
+                  onClick={() => void answerOption(o)}
                 >
+                  {i < MAX_KEYED && <kbd className="key">{i + 1}</kbd>}
                   {o}
                 </button>
               ))}
@@ -521,7 +534,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         </div>
       )}
       {merges.map((m) => (
-        <MergeCard key={m.id} bridge={bridge} merge={m} name={name} />
+        <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
       ))}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
     </div>

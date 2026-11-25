@@ -109,6 +109,10 @@ export function useDaemon(bridge: Bridge): DaemonState {
 export function useMessages(bridge: Bridge, mateId: string): MessageView[] {
   const [messages, setMessages] = useState<MessageView[]>([])
   useEffect(() => {
+    if (!mateId) {
+      setMessages([])
+      return
+    }
     let live = true
     bridge
       .api<MessageView[]>('GET', `/v1/mates/${mateId}/messages?limit=200`)

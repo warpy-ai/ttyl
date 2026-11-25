@@ -205,6 +205,14 @@ From left to right it holds:
 
 **Leading-name hint.** When the text starts with the name of an open mate followed by a comma or colon, that name gets a tinted underline and a matching chip appears, so you see the route before you send.
 
+### Answering from the keyboard
+
+Whatever a mate is waiting on can be answered without the mouse, and plain keys always type in the input bar.
+
+- **Ask strip.** When the input bar targets one mate that is waiting on you, a strip as wide as the bar sits above it with that one thing, most urgent first: an approval ("wants to use Bash", ⌘⌫ Deny, ⌘⏎ Allow), then a merge (⌘⌫ Not yet, ⌘⏎ Merge), then the suggested answers under its latest question, each with its key (⌥1 to ⌥9). Clicking works too.
+- **In the input bar.** ⌥1 to ⌥9 pick an answer. ⌘⏎ allows or merges. ⌘⌫ denies or sends the merge back, but only on an empty field, so it never eats a line you are typing.
+- **In a box.** Answer chips show their number; 1 to 9 (or ⌥1 to ⌥9) pick one. ⌘⏎ and ⌘⌫ answer the approval card, or the merge card when there is no approval.
+
 ### Addressing rules and conflicts
 
 The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, then a leading name, then the sticky target, then a new mate. These rules settle the edge cases:

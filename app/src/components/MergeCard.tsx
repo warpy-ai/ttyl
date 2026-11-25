@@ -1,11 +1,24 @@
 // The merge card: a mate asks you to merge a reviewed pull request, and ttyl
 // merges it only when you say yes (docs/DESIGN.md, "The merge card").
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { MergeView } from '../lib/types.ts'
 
-export function MergeCard({ bridge, merge, name, compact }: { bridge: Bridge; merge: MergeView; name: string; compact?: boolean }) {
+/** `keys`: this card owns ⌘⏎ (merge) and ⌘⌫ (not yet) in its window. */
+export function MergeCard({
+  bridge,
+  merge,
+  name,
+  compact,
+  keys,
+}: {
+  bridge: Bridge
+  merge: MergeView
+  name: string
+  compact?: boolean
+  keys?: boolean
+}) {
   const [declining, setDeclining] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -25,6 +38,18 @@ export function MergeCard({ bridge, merge, name, compact }: { bridge: Bridge; me
       setBusy(false)
     }
   }
+
+  const live = keys && merge.state === 'open' && !declining
+  useEffect(() => {
+    if (!live) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return
+      if (e.key === 'Enter') (e.preventDefault(), void answer('merge'))
+      if (e.key === 'Backspace') (e.preventDefault(), setDeclining(true))
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
 
   if (merge.state === 'merged' || merge.state === 'declined') {
     return (
@@ -84,10 +109,11 @@ export function MergeCard({ bridge, merge, name, compact }: { bridge: Bridge; me
       ) : (
         <div className="actions">
           <button className="btn" disabled={busy || merging} onClick={() => setDeclining(true)}>
-            Not yet
+            Not yet{live && <kbd>⌘⌫</kbd>}
           </button>
           <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge')}>
             {merging ? 'Merging…' : 'Squash and merge'}
+            {live && !merging && <kbd>⌘⏎</kbd>}
           </button>
         </div>
       )}
