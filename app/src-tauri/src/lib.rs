@@ -8,7 +8,7 @@ mod windows;
 
 use std::sync::Arc;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
@@ -44,6 +44,9 @@ pub fn run() {
             windows::show_huddle,
             windows::hide_huddle,
             windows::set_hit_regions,
+            windows::arrange_boxes,
+            windows::minimize_boxes,
+            windows::cycle_boxes,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -72,22 +75,92 @@ pub fn run() {
         .expect("error while running Clippy");
 }
 
-fn build_tray(app: &AppHandle) -> tauri::Result<()> {
-    let new = MenuItem::with_id(app, "new", "New clippy", true, Some("CmdOrCtrl+N"))?;
-    let bar = MenuItem::with_id(app, "bar", "Show input bar", true, Some("Alt+Space"))?;
-    let voice = MenuItem::with_id(app, "voice", "Voice: Off", false, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Clippy", true, Some("CmdOrCtrl+Q"))?;
-    let menu = Menu::with_items(
+/// The menu bar menu. Lists approvals waiting on you and recently closed
+/// clippys, so it is rebuilt when those change.
+pub fn tray_menu(
+    app: &AppHandle,
+    waiting: &[(String, String)],
+    closed: &[clippy_api::api::ClosedClippy],
+) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::new(app)?;
+    if !waiting.is_empty() {
+        for (clippy_id, text) in waiting {
+            menu.append(&MenuItem::with_id(
+                app,
+                format!("open:{clippy_id}"),
+                text,
+                true,
+                None::<&str>,
+            )?)?;
+        }
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&MenuItem::with_id(
         app,
-        &[
-            &new,
-            &bar,
-            &PredefinedMenuItem::separator(app)?,
-            &voice,
-            &PredefinedMenuItem::separator(app)?,
-            &quit,
-        ],
-    )?;
+        "new",
+        "New clippy",
+        true,
+        Some("CmdOrCtrl+N"),
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "bar",
+        "Show input bar",
+        true,
+        Some("Alt+Space"),
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "arrange",
+        "Arrange boxes",
+        true,
+        Some("Alt+CmdOrCtrl+A"),
+    )?)?;
+    let recent = Submenu::with_id(app, "recent", "Reopen", !closed.is_empty())?;
+    for c in closed.iter().take(10) {
+        let name = c.name.clone().unwrap_or_else(|| "unnamed".into());
+        let snippet: String = c
+            .last_message
+            .as_deref()
+            .unwrap_or("")
+            .chars()
+            .take(40)
+            .collect();
+        let label = if snippet.is_empty() {
+            name
+        } else {
+            format!("{name} · {snippet}")
+        };
+        recent.append(&MenuItem::with_id(
+            app,
+            format!("reopen:{}", c.id),
+            label,
+            true,
+            None::<&str>,
+        )?)?;
+    }
+    menu.append(&recent)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "voice",
+        "Voice: Off",
+        false,
+        None::<&str>,
+    )?)?;
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "quit",
+        "Quit Clippy",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?)?;
+    Ok(menu)
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = tray_menu(app, &[], &[])?;
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
@@ -95,13 +168,38 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("Clippy")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "new" => {
-                app.emit_to_bar_new();
+        .on_menu_event(|app, event| {
+            let id = event.id().as_ref().to_owned();
+            match id.as_str() {
+                "new" => app.emit_to_bar_new(),
+                "bar" => windows::toggle_bar(app),
+                "arrange" => windows::arrange_boxes(app.clone()),
+                "quit" => app.exit(0),
+                other => {
+                    let app = app.clone();
+                    if let Some(cid) = other.strip_prefix("open:") {
+                        let cid = cid.to_owned();
+                        tauri::async_runtime::spawn(async move {
+                            let _ = windows::open_box(app, cid, true, false).await;
+                        });
+                    } else if let Some(cid) = other.strip_prefix("reopen:") {
+                        let cid = cid.to_owned();
+                        tauri::async_runtime::spawn(async move {
+                            let daemon = app.state::<Arc<Daemon>>();
+                            let ok = daemon
+                                .client
+                                .post::<serde_json::Value>(
+                                    &format!("/v1/clippys/{cid}/reopen"),
+                                    &(),
+                                )
+                                .await;
+                            if ok.is_ok() {
+                                let _ = windows::open_box(app, cid, true, false).await;
+                            }
+                        });
+                    }
+                }
             }
-            "bar" => windows::toggle_bar(app),
-            "quit" => app.exit(0),
-            _ => {}
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {

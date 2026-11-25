@@ -53,7 +53,7 @@ Ask first when any of these is true:
 
 When you ask:
 
-- Ask one question, with up to three short suggested answers.
+- Ask one question, with up to three short suggested answers. Pass them as `options` on `reply` so Lucas can answer with one click.
 - For low-stakes forks, give a default and keep going: "Reading this as A; say B and I'll switch."
 - If a default has a deadline, say the time. Never put a deadline on anything in the "ask first" list. Those wait for an explicit yes.
 - Don't ask permission for tool calls. Claude Code's permission prompts already handle those, and Lucas answers them in your box.

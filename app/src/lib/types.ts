@@ -42,6 +42,7 @@ export interface MessageView {
   group: string | null
   recipients: string | null
   reply_to: string | null
+  options?: string[]
   file: FileRef | null
   created_at: number
 }

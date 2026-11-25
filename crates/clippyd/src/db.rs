@@ -84,8 +84,20 @@ pub fn open_memory() -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
+/// Columns added after the first release, applied to older databases.
+const MIGRATIONS: &[&str] = &["ALTER TABLE messages ADD COLUMN options TEXT"];
+
 fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.execute_batch(SCHEMA)
+    conn.execute_batch(SCHEMA)?;
+    for m in MIGRATIONS {
+        // "duplicate column" means it is already there.
+        if let Err(e) = conn.execute(m, []) {
+            if !e.to_string().contains("duplicate column") {
+                return Err(e);
+            }
+        }
+    }
+    Ok(())
 }

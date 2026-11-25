@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine as _;
 use clippy_api::api::{
-    ApprovalView, ClippyView, CreateClippy, Delivery, FileRef, MessageView, PatchClippy, Role,
-    SendMessage, SendResult, StreamEvent, WindowState,
+    ApprovalView, ClippyView, ClosedClippy, CreateClippy, Delivery, FileRef, MessageView,
+    PatchClippy, Role, SendMessage, SendResult, StreamEvent, WindowState,
 };
 use clippy_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use clippy_api::{validate_name, ChannelState, Status, MAX_OPEN_CLIPPYS};
@@ -23,6 +23,8 @@ use crate::util::{new_id, new_secret, now_ms, secrets_match, write_private};
 
 /// A freed number stays reserved this long so `⌘3` doesn't land on a stranger.
 pub const NUMBER_RESERVE_MS: i64 = 10 * 60_000;
+/// Closed clippys can be reopened for this long.
+pub const REOPEN_WINDOW_MS: i64 = 30 * 24 * 3_600_000;
 /// How long a closing clippy gets to save its memory.
 pub const CLOSE_GRACE_MS: u64 = 45_000;
 /// Largest file a clippy may send.
@@ -636,31 +638,120 @@ impl Core {
             *l = Live::new(rec, now);
             drop(channel);
             Self::audit(&inner, "clippy_restart", Some(id), "");
-            if !history.is_empty() {
-                // Queued as a system message so it reaches the new session
-                // first, once its channel connects.
-                insert_message(
-                    &mut inner,
-                    id,
-                    Role::User,
-                    EventKind::System,
-                    &format!(
-                        "Your previous session ended. Here are the last messages of this \
-                         conversation, for context. Don't reply to this.\n\n{history}"
-                    ),
-                    None,
-                    None,
-                    None,
-                )?;
-                inner.db.execute(
-                    "UPDATE messages SET answered_at = ?2
-                     WHERE clippy_id = ?1 AND kind = 'system' AND answered_at IS NULL",
-                    params![id, now],
-                )?;
-            }
+            queue_history(&mut inner, id, &history, "Your previous session ended.")?;
             spec
         };
         self.engine.stop(id);
+        if let Err(e) = self.engine.start(&spec) {
+            self.mark_dead(id, format!("could not start the session: {e:#}"));
+        }
+        let mut inner = self.lock();
+        self.refresh(&mut inner, id, true);
+        Ok(Self::view(&inner, open_live(&inner, id)?))
+    }
+
+    /// Clippys closed in the last 30 days, newest first, for reopening.
+    pub fn closed(&self) -> Result<Vec<ClosedClippy>> {
+        let inner = self.lock();
+        let mut stmt = inner.db.prepare(
+            "SELECT c.id, c.name, c.closed_at,
+                    (SELECT text FROM messages m WHERE m.clippy_id = c.id AND m.kind = 'chat'
+                     ORDER BY seq DESC LIMIT 1)
+             FROM clippys c WHERE c.closed_at IS NOT NULL AND c.closed_at > ?1
+             ORDER BY c.closed_at DESC LIMIT 20",
+        )?;
+        let rows = stmt.query_map([now_ms() - REOPEN_WINDOW_MS], |r| {
+            Ok(ClosedClippy {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                closed_at: r.get(2)?,
+                last_message: r.get::<_, Option<String>>(3)?.map(|t| truncate(&t, 120)),
+            })
+        })?;
+        let out: Vec<ClosedClippy> = rows.collect::<rusqlite::Result<_>>()?;
+        Ok(out
+            .into_iter()
+            .filter(|c| !inner.live.contains_key(&c.id))
+            .collect())
+    }
+
+    /// Reopens a closed clippy: same history, a new session with the last 20
+    /// messages as context, and the lowest free number.
+    pub fn reopen(&self, id: &str) -> Result<ClippyView> {
+        let spec = {
+            let mut inner = self.lock();
+            if inner.live.contains_key(id) {
+                return Err(CoreError::Conflict("that clippy is still open".into()));
+            }
+            let row: Option<(Record, i64)> = inner
+                .db
+                .query_row(
+                    "SELECT id, number, name, profile, slot, secret, window, suggested_name,
+                            suggested_once, created_at, closed_at
+                     FROM clippys WHERE id = ?1 AND closed_at IS NOT NULL",
+                    [id],
+                    |r| Ok((row_to_record(r)?, r.get(10)?)),
+                )
+                .optional()?;
+            let now = now_ms();
+            let (mut rec, closed_at) = row
+                .filter(|(_, at)| now - at < REOPEN_WINDOW_MS)
+                .ok_or_else(|| {
+                    CoreError::NotFound("no recently closed clippy with that id".into())
+                })?;
+            let _ = closed_at;
+            if inner.live.values().filter(|l| !l.closing).count() as u32 >= MAX_OPEN_CLIPPYS {
+                return Err(CoreError::Conflict(format!(
+                    "{MAX_OPEN_CLIPPYS} clippys are open; close one first"
+                )));
+            }
+            // Its old name may have been taken in the meantime.
+            if let Some(n) = rec.name.clone() {
+                if self.check_name(&inner, &n, Some(id)).is_err() {
+                    rec.name = None;
+                }
+            }
+            // Its own number is free again, so skip the reservation for it.
+            inner
+                .db
+                .execute("UPDATE clippys SET closed_at = NULL WHERE id = ?1", [id])?;
+            rec.number = pick_number(&inner, now)?;
+            let used: HashSet<u32> = inner.live.values().map(|l| l.rec.slot).collect();
+            if used.contains(&rec.slot) {
+                rec.slot = (0..MAX_OPEN_CLIPPYS)
+                    .find(|s| !used.contains(s))
+                    .unwrap_or(0);
+            }
+            rec.window = rec.window.map(|w| WindowState { open: false, ..w });
+            inner.db.execute(
+                "UPDATE clippys SET number = ?2, slot = ?3, name = ?4, window = ?5 WHERE id = ?1",
+                params![
+                    id,
+                    rec.number,
+                    rec.slot,
+                    rec.name,
+                    rec.window.map(|w| serde_json::to_string(&w).unwrap())
+                ],
+            )?;
+            // Anything left unanswered at close is part of the history now,
+            // not a fresh request.
+            inner.db.execute(
+                "UPDATE messages SET delivered_at = COALESCE(delivered_at, ?2), answered_at = ?2
+                 WHERE clippy_id = ?1 AND answered_at IS NULL",
+                params![id, now],
+            )?;
+            let history = recent_transcript(&inner.db, id, 20)?;
+            let spec = self.prepare_launch(&rec)?;
+            inner.live.insert(id.to_owned(), Live::new(rec, now));
+            Self::audit(&inner, "clippy_reopen", Some(id), "");
+            queue_history(
+                &mut inner,
+                id,
+                &history,
+                "You were closed and have been reopened.",
+            )?;
+            spec
+        };
         if let Err(e) = self.engine.start(&spec) {
             self.mark_dead(id, format!("could not start the session: {e:#}"));
         }
@@ -824,7 +915,7 @@ impl Core {
         }
         let mut stmt = inner.db.prepare(
             "SELECT m.id, m.clippy_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
-                    m.file_id, f.name, f.size, m.created_at
+                    m.file_id, f.name, f.size, m.created_at, m.options
              FROM messages m LEFT JOIN files f ON f.id = m.file_id
              WHERE m.clippy_id = ?1 AND m.kind != 'system' AND m.seq < ?2
              ORDER BY m.seq DESC LIMIT ?3",
@@ -997,9 +1088,15 @@ impl Core {
             }
             let out = match frame {
                 ChannelFrame::Hello { .. } => return None,
-                ChannelFrame::Reply { req, text, msg_id } => {
-                    (req, self.on_reply(&mut inner, clippy_id, text, msg_id))
-                }
+                ChannelFrame::Reply {
+                    req,
+                    text,
+                    msg_id,
+                    options,
+                } => (
+                    req,
+                    self.on_reply(&mut inner, clippy_id, text, msg_id, options),
+                ),
                 ChannelFrame::SetStatus { req, state, note } => {
                     let l = inner.live.get_mut(clippy_id).unwrap();
                     l.reported = Some((state, now));
@@ -1105,6 +1202,7 @@ impl Core {
         clippy_id: &str,
         text: String,
         msg_id: Option<String>,
+        options: Vec<String>,
     ) -> Result<(), String> {
         if text.trim().is_empty() {
             return Err("reply text is empty".into());
@@ -1129,6 +1227,22 @@ impl Core {
             answered.as_deref(),
         )
         .map_err(|e| e.to_string())?;
+        let options: Vec<String> = options
+            .into_iter()
+            .map(|o| truncate(o.trim(), 40))
+            .filter(|o| !o.is_empty())
+            .take(3)
+            .collect();
+        if !options.is_empty() {
+            inner
+                .db
+                .execute(
+                    "UPDATE messages SET options = ?2 WHERE id = ?1",
+                    params![msg.id, serde_json::to_string(&options).unwrap()],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        let msg = MessageView { options, ..msg };
         if !closing {
             self.emit(StreamEvent::Message { message: msg });
         }
@@ -1329,6 +1443,32 @@ impl Core {
     }
 }
 
+/// Queues the recent transcript for a fresh session as a system message, so
+/// it reaches the session first once its channel connects.
+fn queue_history(inner: &mut Inner, id: &str, history: &str, intro: &str) -> rusqlite::Result<()> {
+    if history.is_empty() {
+        return Ok(());
+    }
+    let msg = insert_message(
+        inner,
+        id,
+        Role::User,
+        EventKind::System,
+        &format!(
+            "{intro} Here are the last messages of this conversation, for context. \
+             Don't reply to this.\n\n{history}"
+        ),
+        None,
+        None,
+        None,
+    )?;
+    inner.db.execute(
+        "UPDATE messages SET answered_at = ?2 WHERE id = ?1",
+        params![msg.id, now_ms()],
+    )?;
+    Ok(())
+}
+
 fn open_live<'a>(inner: &'a Inner, id: &str) -> Result<&'a Live> {
     inner
         .live
@@ -1372,6 +1512,7 @@ fn insert_message(
         group: group.map(Into::into),
         recipients: recipients.map(Into::into),
         reply_to: reply_to.map(Into::into),
+        options: Vec::new(),
         file: None,
         created_at: now_ms(),
     };
@@ -1580,6 +1721,10 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         group: r.get(4)?,
         recipients: r.get(5)?,
         reply_to: r.get(6)?,
+        options: r
+            .get::<_, Option<String>>(11)?
+            .and_then(|o| serde_json::from_str(&o).ok())
+            .unwrap_or_default(),
         file,
         created_at: r.get(10)?,
     })

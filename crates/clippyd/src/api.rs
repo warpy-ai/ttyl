@@ -21,6 +21,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/clippys", get(list).post(create))
         .route("/v1/clippys/{id}", get(get_one).patch(patch).delete(close))
         .route("/v1/clippys/{id}/restart", post(restart))
+        .route("/v1/clippys/{id}/reopen", post(reopen))
+        .route("/v1/closed", get(closed))
         .route("/v1/clippys/{id}/attach", get(attach))
         .route("/v1/clippys/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
@@ -93,6 +95,17 @@ async fn restart(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.restart(&id)?))
+}
+
+async fn reopen(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.reopen(&id)?))
+}
+
+async fn closed(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.closed()?))
 }
 
 async fn attach(

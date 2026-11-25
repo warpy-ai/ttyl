@@ -31,6 +31,15 @@ pub struct ClippyView {
     pub status_since: i64,
 }
 
+/// A clippy closed in the last 30 days, which can be reopened.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClosedClippy {
+    pub id: String,
+    pub name: Option<String>,
+    pub closed_at: i64,
+    pub last_message: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
     pub x: f64,
@@ -129,6 +138,9 @@ pub struct MessageView {
     pub recipients: Option<String>,
     /// For a clippy's reply, the owner message it answers.
     pub reply_to: Option<String>,
+    /// Suggested answers a clippy offered with a question, shown as chips.
+    #[serde(default)]
+    pub options: Vec<String>,
     pub file: Option<FileRef>,
     pub created_at: i64,
 }

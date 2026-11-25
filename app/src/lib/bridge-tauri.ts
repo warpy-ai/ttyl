@@ -37,6 +37,9 @@ export function createTauriBridge(): Bridge {
     hideBar: () => invoke('hide_bar'),
     focusBar: () => invoke('show_bar'),
     setHitRegions: (rects) => void invoke('set_hit_regions', { rects }),
+    arrangeBoxes: () => invoke('arrange_boxes'),
+    minimizeAll: () => invoke('minimize_boxes'),
+    cycleBoxes: () => invoke('cycle_boxes'),
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
     openTerminal: (clippyId) => invoke('open_terminal', { id: clippyId }),
     onFocusChange: (cb) => {

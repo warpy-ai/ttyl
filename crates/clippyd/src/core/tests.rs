@@ -182,6 +182,7 @@ async fn reply_answers_and_returns_to_waiting() {
             req: 2,
             text: "Hello.".into(),
             msg_id: Some(msg_id.clone()),
+            options: vec![],
         },
     );
     let v = f.core.get(&a.id).unwrap();
@@ -226,6 +227,7 @@ async fn blocked_shows_ask_until_the_owner_answers() {
             req: 2,
             text: "Staging or prod?".into(),
             msg_id: None,
+            options: vec![],
         },
     );
     let v = f.core.get(&a.id).unwrap();
@@ -287,6 +289,7 @@ async fn group_messages_carry_group_and_recipients() {
             req: 1,
             text: "All good.".into(),
             msg_id: Some(ea[0].1.msg_id.clone()),
+            options: vec![],
         },
     );
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Waiting);
@@ -510,6 +513,7 @@ async fn stale_connection_is_ignored() {
             req: 1,
             text: "ghost".into(),
             msg_id: None,
+            options: vec![],
         },
     );
     assert!(ack.is_none());
@@ -590,6 +594,7 @@ async fn close_gives_a_last_turn_then_ends() {
             req: 1,
             text: "Noted 2 things.".into(),
             msg_id: None,
+            options: vec![],
         },
     );
     assert!(!f.core.lock().live.contains_key(&a.id));
@@ -651,4 +656,86 @@ async fn env_file_and_mcp_config_are_private() {
     let mcp: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("mcp.json")).unwrap()).unwrap();
     assert_eq!(mcp["mcpServers"]["clippy"]["command"], "bun");
+}
+
+#[tokio::test]
+async fn reply_options_are_kept_and_capped() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "deploy?")).unwrap();
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Reply {
+            req: 1,
+            text: "Staging or prod?".into(),
+            msg_id: None,
+            options: vec![
+                "staging".into(),
+                " prod ".into(),
+                "".into(),
+                "both".into(),
+                "neither".into(),
+            ],
+        },
+    );
+    let log = f.core.messages(&a.id, None, 10).unwrap();
+    assert_eq!(log[1].options, vec!["staging", "prod", "both"]);
+}
+
+#[tokio::test]
+async fn closed_clippys_can_be_reopened_with_history() {
+    let f = fixture();
+    let a = f
+        .core
+        .create(CreateClippy {
+            name: Some("scout".into()),
+            profile: None,
+        })
+        .unwrap();
+    f.core
+        .send(to(&[&a.id], "find the cheapest flight"))
+        .unwrap();
+    f.core.close(&a.id).unwrap();
+    let closed = f.core.closed().unwrap();
+    assert_eq!(closed.len(), 1);
+    assert_eq!(closed[0].name.as_deref(), Some("scout"));
+    assert_eq!(
+        closed[0].last_message.as_deref(),
+        Some("find the cheapest flight")
+    );
+
+    let v = f.core.reopen(&a.id).unwrap();
+    assert_eq!(v.name.as_deref(), Some("scout"));
+    assert!(f.core.closed().unwrap().is_empty());
+    assert!(matches!(f.core.reopen(&a.id), Err(CoreError::Conflict(_))));
+
+    // The new session gets the transcript first.
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    let evs = events(&mut rx);
+    assert_eq!(evs[0].1.kind, EventKind::System);
+    assert!(evs[0].0.contains("find the cheapest flight"));
+    // History in the box is unchanged.
+    assert_eq!(f.core.messages(&a.id, None, 10).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn reopen_drops_a_name_that_was_taken() {
+    let f = fixture();
+    let a = f
+        .core
+        .create(CreateClippy {
+            name: Some("scout".into()),
+            profile: None,
+        })
+        .unwrap();
+    f.core.close(&a.id).unwrap();
+    f.core
+        .create(CreateClippy {
+            name: Some("scout".into()),
+            profile: None,
+        })
+        .unwrap();
+    assert_eq!(f.core.reopen(&a.id).unwrap().name, None);
 }

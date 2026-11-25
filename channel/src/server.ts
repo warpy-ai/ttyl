@@ -54,6 +54,12 @@ const TOOLS = [
       properties: {
         text: { type: 'string', description: 'The message. Plain text or light markdown.' },
         msg_id: { type: 'string', description: 'The msg_id of the message you are answering.' },
+        options: {
+          type: 'array',
+          items: { type: 'string' },
+          maxItems: 3,
+          description: 'When the reply asks a question: up to three short suggested answers, shown as buttons.',
+        },
       },
       required: ['text'],
     },
@@ -106,7 +112,11 @@ const TOOLS = [
 ] as const
 
 const ArgsSchemas = {
-  reply: z.object({ text: z.string().min(1), msg_id: z.string().optional() }),
+  reply: z.object({
+    text: z.string().min(1),
+    msg_id: z.string().optional(),
+    options: z.array(z.string()).max(3).optional(),
+  }),
   set_status: z.object({
     state: z.enum(['working', 'blocked', 'done']),
     note: z.string().optional(),
@@ -175,7 +185,12 @@ export function createChannelServer(hub: Hub, opts: { workspace?: string } = {})
     switch (name) {
       case 'reply': {
         const a = ArgsSchemas.reply.parse(args)
-        await hub.request({ type: 'reply', text: a.text, msg_id: a.msg_id })
+        await hub.request({
+          type: 'reply',
+          text: a.text,
+          msg_id: a.msg_id,
+          ...(a.options?.length ? { options: a.options } : {}),
+        })
         return 'sent'
       }
       case 'set_status': {

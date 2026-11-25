@@ -83,6 +83,14 @@ describe('tools', () => {
     expect(hub.requests).toEqual([{ type: 'reply', text: 'hi', msg_id: 'm_1' }])
   })
 
+  test('reply carries suggested answers', async () => {
+    await client.callTool({
+      name: 'reply',
+      arguments: { text: 'Staging or prod?', options: ['staging', 'prod'] },
+    })
+    expect(hub.requests[0]).toEqual({ type: 'reply', text: 'Staging or prod?', msg_id: undefined, options: ['staging', 'prod'] })
+  })
+
   test('set_status validates its state', async () => {
     const bad = await client.callTool({ name: 'set_status', arguments: { state: 'napping' } })
     expect(bad.isError).toBe(true)

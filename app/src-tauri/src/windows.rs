@@ -432,3 +432,71 @@ pub fn restore_boxes(app: &AppHandle, clippys: &[clippy_api::api::ClippyView]) {
         }
     }
 }
+
+fn visible_boxes(app: &AppHandle) -> Vec<(String, WebviewWindow)> {
+    let mut boxes: Vec<(String, WebviewWindow)> = app
+        .webview_windows()
+        .into_iter()
+        .filter(|(l, w)| l.starts_with("box-") && w.is_visible().unwrap_or(false))
+        .collect();
+    boxes.sort_by(|a, b| a.0.cmp(&b.0));
+    boxes
+}
+
+/// ⌥⌘A: tiles every open box over the free part of the screen, right of
+/// the dock and above the input bar.
+#[tauri::command]
+pub fn arrange_boxes(app: AppHandle) {
+    let boxes = visible_boxes(&app);
+    if boxes.is_empty() {
+        return;
+    }
+    let (ax, ay, aw, ah) = work_area(&app);
+    let gap = 12.0;
+    let left = ax + 180.0;
+    let top = ay + 12.0;
+    let width = (ax + aw - 12.0) - left;
+    let height = (ay + ah - BAR_BOTTOM - 72.0) - top;
+    let n = boxes.len();
+    let cols = (n as f64).sqrt().ceil() as usize;
+    let rows = n.div_ceil(cols);
+    let cell_w = (width - gap * (cols as f64 - 1.0)) / cols as f64;
+    let cell_h = (height - gap * (rows as f64 - 1.0)) / rows as f64;
+    let w = cell_w.clamp(BOX_MIN.0, BOX_EXPANDED.0);
+    let h = cell_h.clamp(BOX_MIN.1, BOX_EXPANDED.1);
+    for (i, (label, win)) in boxes.iter().enumerate() {
+        let (c, r) = (i % cols, i / cols);
+        let x = left + c as f64 * (cell_w + gap) + (cell_w - w).max(0.0) / 2.0;
+        let y = top + r as f64 * (cell_h + gap);
+        let _ = win.set_size(LogicalSize::new(w, h));
+        let _ = win.set_position(LogicalPosition::new(x, y));
+        if let Some(id) = label.strip_prefix("box-") {
+            save_window(&app, id, win);
+        }
+    }
+}
+
+/// ⌥⌘M: minimizes every box to the dock.
+#[tauri::command]
+pub fn minimize_boxes(app: AppHandle) {
+    for (label, win) in visible_boxes(&app) {
+        let _ = win.hide();
+        if let Some(id) = label.strip_prefix("box-") {
+            save_window(&app, id, &win);
+        }
+    }
+}
+
+/// ⌘`: focuses the next open box.
+#[tauri::command]
+pub fn cycle_boxes(app: AppHandle) {
+    let boxes = visible_boxes(&app);
+    if boxes.is_empty() {
+        return;
+    }
+    let current = boxes
+        .iter()
+        .position(|(_, w)| w.is_focused().unwrap_or(false));
+    let next = current.map(|i| (i + 1) % boxes.len()).unwrap_or(0);
+    let _ = boxes[next].1.set_focus();
+}
