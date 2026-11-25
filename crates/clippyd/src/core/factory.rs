@@ -100,7 +100,10 @@ pub fn is_role_profile(profiles_dir: &Path, name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    valid && read_profile_config(&profiles_dir.join(name)).get("role").is_some()
+    valid
+        && read_profile_config(&profiles_dir.join(name))
+            .get("role")
+            .is_some()
 }
 
 /// Where a mate's worktree of `repo` lives: `<workspace>/<repo folder>`.
