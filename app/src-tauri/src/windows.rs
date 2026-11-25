@@ -58,6 +58,8 @@ pub struct Layout {
     focus: Mutex<Option<String>>,
     /// The boxes focus mode hid, to show again when it ends.
     focus_hidden: Mutex<Vec<String>>,
+    /// The boxes hidden with the input bar, to show again when it opens.
+    with_bar: Mutex<Vec<String>>,
     /// Bumped on every layout change, so a newer slide stops an older one.
     slide_gen: AtomicU64,
     /// Bumped per drag or resize; the running one stops when it changes.
@@ -350,16 +352,66 @@ pub fn create_huddle(app: &AppHandle) -> tauri::Result<()> {
 pub fn toggle_bar(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("bar") {
         if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
-            let _ = w.hide();
-            sync_pill(app);
+            hide_bar_now(app);
         } else {
             show_bar_now(app);
         }
     }
 }
 
+/// Hides the bar and every mate box with it (and the huddle); the pill
+/// takes the bar's place. The boxes keep their places and come back when
+/// the bar opens. Their saved state stays "open", so a restart restores
+/// them too.
+fn hide_bar_now(app: &AppHandle) {
+    let boxes = visible_boxes(app);
+    {
+        let layout = app.state::<Layout>();
+        let mut stash = layout.with_bar.lock().unwrap();
+        for (label, w) in boxes {
+            let _ = w.hide();
+            if let Some(id) = label.strip_prefix("box-") {
+                if !stash.iter().any(|s| s == id) {
+                    stash.push(id.to_owned());
+                }
+            }
+        }
+    }
+    for label in ["huddle", "bar"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.hide();
+        }
+    }
+    sync_pill(app);
+}
+
+/// Shows the boxes that hid with the bar, unless they were hidden or
+/// closed since (or focus mode keeps them away).
+fn restore_with_bar(app: &AppHandle) {
+    let layout = app.state::<Layout>();
+    let ids = std::mem::take(&mut *layout.with_bar.lock().unwrap());
+    if ids.is_empty() {
+        return;
+    }
+    let focus = layout.focus.lock().unwrap().clone();
+    let away = layout.focus_hidden.lock().unwrap().clone();
+    let tiling = layout.tiling.lock().unwrap();
+    for id in ids {
+        if !tiling.contains(&id) || away.contains(&id) {
+            continue;
+        }
+        if focus.as_deref().is_some_and(|f| f != id) {
+            continue;
+        }
+        if let Some(w) = app.get_webview_window(&box_label(&id)) {
+            let _ = w.show();
+        }
+    }
+}
+
 pub fn show_bar_now(app: &AppHandle) {
     place_bar(app);
+    restore_with_bar(app);
     if let Some(w) = app.get_webview_window("bar") {
         let _ = w.show();
         let _ = w.set_focus();
@@ -374,10 +426,7 @@ pub fn show_bar(app: AppHandle) {
 
 #[tauri::command]
 pub fn hide_bar(app: AppHandle) {
-    if let Some(w) = app.get_webview_window("bar") {
-        let _ = w.hide();
-    }
-    sync_pill(&app);
+    hide_bar_now(&app);
 }
 
 #[tauri::command]
@@ -511,6 +560,13 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
     let label = box_label(&id);
     // In focus mode, opening another mate moves the focus to it.
     switch_focus(&app, &id);
+    // Mate boxes only show with the bar: opening one brings both back.
+    let bar_hidden = app
+        .get_webview_window("bar")
+        .is_some_and(|w| !w.is_visible().unwrap_or(true));
+    if bar_hidden {
+        show_bar_now(&app);
+    }
     {
         let layout = app.state::<Layout>();
         layout.tiling.lock().unwrap().insert(&id, tile_area(&app));
@@ -652,6 +708,7 @@ fn untile(app: &AppHandle, id: &str) {
     {
         let layout = app.state::<Layout>();
         layout.focus_hidden.lock().unwrap().retain(|h| h != id);
+        layout.with_bar.lock().unwrap().retain(|h| h != id);
         let focused = layout.focus.lock().unwrap().as_deref() == Some(id);
         if focused {
             end_focus(app);
@@ -901,6 +958,11 @@ pub fn minimize_boxes(app: AppHandle) {
     }
     let layout = app.state::<Layout>();
     for id in std::mem::take(&mut *layout.focus_hidden.lock().unwrap()) {
+        if let Some(w) = app.get_webview_window(&box_label(&id)) {
+            save_window(&app, &id, &w);
+        }
+    }
+    for id in std::mem::take(&mut *layout.with_bar.lock().unwrap()) {
         if let Some(w) = app.get_webview_window(&box_label(&id)) {
             save_window(&app, &id, &w);
         }
