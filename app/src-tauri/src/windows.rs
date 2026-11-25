@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, Window, WindowEvent,
+    AppHandle, Emitter, LogicalPosition, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    Window, WindowEvent,
 };
 use ttyl_api::api::{PatchMate, WindowState};
 use ttyl_client::Method;
@@ -409,15 +409,21 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
         return Ok(());
     }
 
-    // Built straight into its place; the others slide over.
-    let r = place_of(&app, &id).unwrap_or(Rect {
+    // It pops in: built a little small in the middle of its place, then
+    // grows into it while the others slide over.
+    let place = place_of(&app, &id).unwrap_or(Rect {
         x: 200.0,
         y: 60.0,
         w: BOX_SIZE.0,
         h: BOX_SIZE.1,
     });
+    let r = tiling::pop_in(place);
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
-        .initialization_script(boot_script("box", Some(&id), r.w >= BOX_EXPANDED.0 - 1.0))
+        .initialization_script(boot_script(
+            "box",
+            Some(&id),
+            place.w >= BOX_EXPANDED.0 - 1.0,
+        ))
         .title("ttyl")
         .transparent(true)
         .decorations(false)
@@ -768,9 +774,58 @@ fn rect_of(w: &WebviewWindow) -> Option<Rect> {
     })
 }
 
-fn put(w: &WebviewWindow, r: Rect) {
-    let _ = w.set_size(LogicalSize::new(r.w, r.h));
-    let _ = w.set_position(LogicalPosition::new(r.x, r.y));
+/// How long boxes take to reach a new place, on `tiling::ease`.
+const SLIDE: Duration = Duration::from_millis(380);
+
+/// Moves and resizes boxes, each in one step so a box never shows its new
+/// size at its old position. On macOS that is one `setFrame` per window
+/// on the main thread.
+fn put_all(app: &AppHandle, frames: Vec<(String, Rect)>) {
+    #[cfg(target_os = "macos")]
+    {
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let raw: Vec<(*mut std::ffi::c_void, Rect)> = frames
+                .iter()
+                .filter_map(|(label, r)| {
+                    let w = app2.get_webview_window(label)?;
+                    w.ns_window().ok().map(|p| (p, *r))
+                })
+                .collect();
+            // SAFETY: the windows were looked up just now, on the main
+            // thread, so their NSWindows are alive for this call.
+            unsafe { set_frames(&raw) };
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    for (label, r) in frames {
+        if let Some(w) = app.get_webview_window(&label) {
+            let _ = w.set_size(tauri::LogicalSize::new(r.w, r.h));
+            let _ = w.set_position(LogicalPosition::new(r.x, r.y));
+        }
+    }
+}
+
+/// Sets each window's whole frame at once.
+///
+/// # Safety
+/// Call on the main thread, with pointers to NSWindows that are alive.
+#[cfg(target_os = "macos")]
+unsafe fn set_frames(frames: &[(*mut std::ffi::c_void, Rect)]) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSScreen, NSWindow};
+    use objc2_foundation::{NSPoint, NSRect, NSSize};
+    let mtm = MainThreadMarker::new_unchecked();
+    // Cocoa counts y up from the bottom of the main screen.
+    let Some(main) = NSScreen::screens(mtm).firstObject() else {
+        return;
+    };
+    let top = main.frame().size.height;
+    for (ptr, r) in frames {
+        let win: &NSWindow = &*(*ptr as *const NSWindow);
+        let frame = NSRect::new(NSPoint::new(r.x, top - r.y - r.h), NSSize::new(r.w, r.h));
+        win.setFrame_display(frame, true);
+    }
 }
 
 fn lerp(a: Rect, b: Rect, t: f64) -> Rect {
@@ -784,17 +839,21 @@ fn lerp(a: Rect, b: Rect, t: f64) -> Rect {
 }
 
 /// Puts every open box in its place and tells each which edges it can
-/// drag. With `slide`, the boxes glide there over about 150 ms.
+/// drag. With `slide`, the boxes glide there on `tiling::ease`; a newer
+/// layout takes over mid-flight from wherever the boxes are.
 fn apply_tiling(app: &AppHandle, slide: bool) {
     let ids = app.state::<Layout>().tiling.lock().unwrap().ids();
-    let mut moves: Vec<(WebviewWindow, Rect)> = Vec::with_capacity(ids.len());
+    let mut moves: Vec<(String, Rect)> = Vec::with_capacity(ids.len());
     for id in ids {
         let label = box_label(&id);
-        let (Some(w), Some(r)) = (app.get_webview_window(&label), place_of(app, &id)) else {
+        if app.get_webview_window(&label).is_none() {
+            continue;
+        }
+        let Some(r) = place_of(app, &id) else {
             continue;
         };
         let _ = app.emit_to(label.as_str(), "ttyl://tile", info_of(app, &id));
-        moves.push((w, r));
+        moves.push((label, r));
     }
     let gen = app
         .state::<Layout>()
@@ -802,28 +861,39 @@ fn apply_tiling(app: &AppHandle, slide: bool) {
         .fetch_add(1, Ordering::SeqCst)
         + 1;
     if !slide {
-        for (w, r) in &moves {
-            put(w, *r);
-        }
+        put_all(app, moves);
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        let from: Vec<Option<Rect>> = moves.iter().map(|(w, _)| rect_of(w)).collect();
-        const FRAMES: u32 = 9;
-        for f in 1..=FRAMES {
+        let from: Vec<Option<Rect>> = moves
+            .iter()
+            .map(|(label, _)| app.get_webview_window(label).and_then(|w| rect_of(&w)))
+            .collect();
+        let start = Instant::now();
+        loop {
             if app.state::<Layout>().slide_gen.load(Ordering::SeqCst) != gen {
                 return;
             }
-            // Ease out: quick to start, gentle to land.
-            let t = 1.0 - (1.0 - f as f64 / FRAMES as f64).powi(3);
-            for ((w, to), from) in moves.iter().zip(&from) {
-                match from {
-                    Some(a) if f < FRAMES => put(w, lerp(*a, *to, t)),
-                    _ => put(w, *to),
-                }
+            let t = (start.elapsed().as_secs_f64() / SLIDE.as_secs_f64()).min(1.0);
+            let e = tiling::ease(t);
+            let frames = moves
+                .iter()
+                .zip(&from)
+                .map(|((label, to), from)| {
+                    let r = match from {
+                        Some(a) if t < 1.0 => lerp(*a, *to, e),
+                        _ => *to,
+                    };
+                    (label.clone(), r)
+                })
+                .collect();
+            put_all(&app, frames);
+            if t >= 1.0 {
+                return;
             }
-            std::thread::sleep(Duration::from_millis(16));
+            // About 120 frames a second, for ProMotion screens.
+            std::thread::sleep(Duration::from_millis(8));
         }
     });
 }
