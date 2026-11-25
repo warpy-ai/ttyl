@@ -47,7 +47,7 @@ function Hero() {
               <span className="font-serif font-normal tracking-[-0.03em] text-[var(--tint-1)] italic">later.</span>
             </h1>
             <p className="mt-7 max-w-[34rem] text-[18px] leading-7 text-pretty text-dim">
-              ttyl parks a crew of <span className="text-ink">mates</span> in the corner of your Mac. Each one is a real
+              ttyl parks a crew of <span className="text-ink">mates</span> beside one input bar on your Mac. Each one is a real
               Claude Code session. Give it a job, minimise it, get on with your day. It pings you when it needs you.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
@@ -206,7 +206,7 @@ function Numbers() {
 }
 
 const SHOTS = [
-  { src: '/shots/m2-desktop-dark.webp', title: 'The desktop', note: 'Dock top-left, boxes where you put them, the input bar at the bottom.' },
+  { src: '/shots/guide/layout-desktop.webp', title: 'The desktop', note: 'Boxes tiled side by side, the input bar at the bottom, mates in workspaces beside it.' },
   { src: '/shots/m2-huddle.webp', title: 'An @all huddle', note: 'One panel for everyone’s answer.' },
   { src: '/shots/m4-open-mic.webp', title: 'Open mic', note: 'Unaddressed speech waits in a tray instead of becoming work.' },
   { src: '/shots/m4-push-to-talk.webp', title: 'Push-to-talk', note: 'Hold ⌃⌥Space, talk, let go. It sends 600 ms later.' },
@@ -291,7 +291,7 @@ const FAQ: FaqItem[] = [
     id: 'what',
     question: 'What is a mate, exactly?',
     answer:
-      'One conversation, running as one Claude Code session on your Mac. It has a name, a number, an original glyph and a tint, and it lives in the dock until you close it.',
+      'One conversation, running as one Claude Code session on your Mac. It has a name, a number, an original glyph and a tint, and its icon sits beside the input bar until you close it.',
   },
   {
     id: 'claude',
@@ -426,7 +426,7 @@ export function App() {
               See who needs you. <span className="text-faint">Ignore the rest.</span>
             </>
           }
-          lede="Every mate sits in a grid in the top-left corner. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses."
+          lede="Every mate sits beside the input bar, grouped into numbered workspaces. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses."
         >
           <StatusKit />
         </Section>
