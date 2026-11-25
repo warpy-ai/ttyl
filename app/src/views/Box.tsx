@@ -22,6 +22,8 @@ interface Props {
   mateId: string
   focused: boolean
   expanded?: boolean
+  /** Focus mode, in the demo (the app's shell says so in the tile info). */
+  focusMode?: boolean
 }
 
 /** The first line of the card is written by ttyl from the tool category,
@@ -190,13 +192,15 @@ export function railSections(messages: MessageView[], max = 40) {
     }))
 }
 
-export function Box({ bridge, state, mateId, focused, expanded }: Props) {
+export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const messages = useMessages(bridge, mateId)
   const [tile, setTile] = useState<TileInfo>({ edges: noEdges, zoomed: false })
   const [dropTarget, setDropTarget] = useState(false)
   // Expanded over the other boxes (the app's shell says; the demo passes it).
   const zoomed = tile.zoomed || !!expanded
+  // Attached above the input bar (⌘⇧F).
+  const attached = !!tile.focus || !!focusMode
   useEffect(() => bridge.onTile(setTile), [bridge])
   useEffect(() => bridge.onTileTarget(setDropTarget), [bridge])
   // The shell follows the pointer once a drag starts; tell it when the
@@ -296,6 +300,7 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
       if (k === 'w' && !e.shiftKey) (e.preventDefault(), bridge.hideBox(mateId))
       if (k === 'w' && e.shiftKey) (e.preventDefault(), close())
       if (k === 'e' && e.shiftKey) (e.preventDefault(), bridge.toggleExpand(mateId))
+      if (k === 'f' && e.shiftKey) (e.preventDefault(), bridge.toggleFocus(mateId))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -333,6 +338,7 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       data-expanded={zoomed ? 'true' : undefined}
+      data-attached={attached ? 'true' : undefined}
     >
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
       {(Object.keys(tile.edges) as Edge[])
@@ -353,6 +359,8 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
         className="box-header"
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).closest('button, input')) return
+          // Attached to the bar in focus mode: it stays put.
+          if (attached) return
           if (e.detail === 2) return bridge.toggleExpand(mateId)
           // Drag onto another box to swap places.
           gesture.current = true
@@ -404,11 +412,24 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
         <button className="icon-btn" title="Minimize (⌘M)" onClick={() => bridge.hideBox(mateId)}>
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
-        <button className="icon-btn" title={zoomed ? 'Back to its place (⌘⇧E)' : 'Expand over the others (⌘⇧E)'} onClick={() => bridge.toggleExpand(mateId)}>
+        <button
+          className={`icon-btn${attached ? ' on' : ''}`}
+          title={attached ? 'Leave focus mode (⌘⇧F)' : 'Focus: attach to the input bar and hide the others (⌘⇧F)'}
+          aria-pressed={attached}
+          onClick={() => bridge.toggleFocus(mateId)}
+        >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-            {zoomed ? <path d="M5 2v3H2M7 10V7h3" /> : <path d="M7 2h3v3M5 10H2V7" />}
+            <rect x="2" y="1.5" width="8" height="6" rx="1.5" />
+            <path d="M2 10.5h8" />
           </svg>
         </button>
+        {!attached && (
+          <button className="icon-btn" title={zoomed ? 'Back to its place (⌘⇧E)' : 'Expand over the others (⌘⇧E)'} onClick={() => bridge.toggleExpand(mateId)}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+              {zoomed ? <path d="M5 2v3H2M7 10V7h3" /> : <path d="M7 2h3v3M5 10H2V7" />}
+            </svg>
+          </button>
+        )}
         <button
           className="icon-btn"
           title="Hide box (⌘W). ⌥-click to close the mate (⌘⇧W)."

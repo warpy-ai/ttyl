@@ -74,6 +74,7 @@ Requests flow down this picture and replies travel back up the same path. `ttyld
 - **Number.** The lowest free integer from 1, assigned at creation and freed when the mate closes. `⌘1` to `⌘9` reach the first nine.
 - **Name.** Optional, set by the user (`research`, `pr-bot`). Unique among open mates, case-insensitive, letters, digits and dashes.
 - **Profile.** A folder that holds a persona, memory, skills, connectors and permissions (see [Profiles, memory, skills and routines](#profiles-memory-skills-and-routines)). Every mate runs in one profile; a new mate uses the default profile unless you pick another.
+- **Workspace.** A numbered group of mates (1 to 9) that work on the same thing. Every mate belongs to one; new mates join the one you are in. The app shows mate icons grouped by workspace beside the input bar. See [Workspaces, phase 2](#workspaces-phase-2) for what a workspace will carry.
 - **Status.** One of five states, shown on the mate's icon:
 
 | Status | Meaning | Set by |
@@ -95,7 +96,9 @@ The desktop app is a Tauri 2 app (Rust shell, TypeScript and React UI) that only
 | Surface | What it is | Behavior |
 | --- | --- | --- |
 | Menu bar icon | A chat icon in the macOS menu bar | Visible whenever the menu bar is. Click toggles the input bar and the active chat box. Right-click opens a menu: new mate, voice mode, profiles, routines, settings, quit. Shows a badge when any mate is in `ask` or `error`. |
-| Mate dock | Small icons parked in the top-left of the screen, one per open mate, in a grid | Each icon shows the mate's number, name on hover, and a status indicator. Click opens or focuses its box. Right-click: rename, change profile, minimize, close. Always on top, click-through everywhere except the icons. |
+| Workspaces | Mate icons gathered into numbered workspace boxes, beside the input bar on its right | Each icon shows the mate's number, name on hover, and a status indicator. Click opens or focuses its box; a workspace's number shows just its mates' boxes. Right-click: rename, minimize, move to workspace, close. Part of the bar's window, click-through except what it draws. |
+| Pill | A small `⌥ space` pill just above the macOS Dock while the bar is closed | One dot per mate for its status. Click opens the bar. |
+| Panel | One large surface directly above the input bar, as wide as it | Settings, setup and focus mode (one mate's box attached above the bar, the others tucked away). |
 | Chat box | A semi-transparent, borderless, rounded window showing one mate's conversation | Opens attached above the input bar. Detaches from the bar as soon as a conversation starts and can then be dragged anywhere and resized. Minimize sends it back into the dock with a short animation toward its icon. Several boxes can be open at once. |
 | Input bar | A single text field anchored at the bottom center of the screen | Shows the current target as chips (`#2 research`, `all`). Holds the mic button and voice mode. One input bar, shared by every mate. |
 | Approval card | An inline card inside the mate's box | Shows tool name, description and arguments as plain text, with Allow and Deny. The mate's icon shows `ask` until it is answered. |
@@ -282,6 +285,16 @@ A profile is a folder: Claude Code loads everything a mate knows from that folde
 - Every run is logged in `routine_runs` and the audit log.
 
 **Starting profiles.** Begin with two: `default` (general chat, web search, notes) and `code` (repo checkouts, tests, PR drafts, with Claude Code's sandbox on). `ttyld` installs both on first run. Add more with `POST /v1/profiles` or by copying a folder; moving a mate to another profile restarts its session there with the recent conversation.
+
+### Workspaces, phase 2
+
+Phase 1 (shipped) gives each mate a `workspace` number (`PATCH /v1/mates/:id {"workspace": n}`) and the layout around it. Phase 2 makes a workspace a place mates work in:
+
+- **Table.** `workspaces (n, name, dir, repos, profile, env, context, created_at)`, with `GET/PUT /v1/workspaces/:n` and a stream event on change. A workspace row is created the first time it gets a setting; workspaces without one behave as today.
+- **Directory or repository.** A mate in a workspace with `repos` gets a detached worktree of each, exactly as a profile's `repos` do for the coding team; a workspace `dir` without git becomes the session's working directory and `--add-dir`. Moving a mate to another workspace restarts its session there, like a profile change.
+- **Environment.** The profile its mates run in, plus extra environment variables kept in a `0600` file beside the workspace record, never in SQLite.
+- **Context.** A Markdown note (and attached files) appended to every mate's first turn in that workspace, and re-sent when it changes.
+- **UI.** Right-click a workspace's number for Rename and Settings…; settings open in the panel above the bar.
 
 ## Integrations
 

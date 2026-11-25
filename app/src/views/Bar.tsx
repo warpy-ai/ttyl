@@ -24,6 +24,10 @@ interface Props {
   state: DaemonState
   target: Target[]
   setTarget(t: Target[]): void
+  /** Drawn beside the bar, on its right: the workspaces. */
+  aside?: React.ReactNode
+  /** The workspace new mates join. */
+  workspace?: number
 }
 
 interface Option {
@@ -53,7 +57,7 @@ function Chip({ t, open, followUp }: { t: Target; open: MateView[]; followUp?: F
   )
 }
 
-export function Bar({ bridge, state, target, setTarget }: Props) {
+export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: Props) {
   const [text, setText] = useState('')
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -62,7 +66,11 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const open = state.mates
-  useHitRegions(bridge, root, '.bar, .popover, .bar-error, .review, .voice-note')
+  useHitRegions(
+    bridge,
+    root,
+    '.bar, .popover, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu',
+  )
 
   // ---- voice (docs/DESIGN.md, "Voice") ----
   const [vmode, setVmode] = useState<VoiceMode>('off')
@@ -236,6 +244,9 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     try {
       const req = toRequest(via)
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
+      // New mates join the workspace you are in.
+      if (workspace > 1)
+        for (const id of res.created) void bridge.api('PATCH', `/v1/mates/${id}`, { workspace }).catch(() => {})
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.mate_id)
@@ -374,6 +385,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
           ))}
         </div>
       )}
+      <div className="bar-line">
       <div className="bar glass">
         <div className="chips">
           {chips.map((t, i) =>
@@ -429,6 +441,8 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
           </svg>
         </button>
         {pending && <div key={pending.id} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
+      </div>
+      {aside}
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach ttyld. Is it running?</div>}

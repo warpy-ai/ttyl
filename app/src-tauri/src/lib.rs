@@ -1,4 +1,4 @@
-//! The ttyl desktop shell. It owns the windows (dock, input bar, huddle,
+//! The ttyl desktop shell. It owns the windows (input bar and workspaces, pill, huddle,
 //! one chat box per mate), the menu bar icon and the global hotkey, and
 //! relays everything else to ttyld over its Unix socket. It never talks to
 //! Anthropic and holds no Claude credentials (docs/SPEC.md).
@@ -63,6 +63,7 @@ pub fn run() {
             windows::open_box,
             windows::hide_box,
             windows::toggle_expand,
+            windows::toggle_focus,
             windows::show_bar,
             windows::hide_bar,
             windows::show_huddle,
@@ -114,7 +115,7 @@ pub fn run() {
             app.manage(alerts::Alerts::load());
             alerts::handle_clicks(app.handle());
 
-            windows::create_dock(app.handle())?;
+            windows::create_pill(app.handle())?;
             windows::create_bar(app.handle())?;
             windows::create_huddle(app.handle())?;
             build_tray(app.handle())?;

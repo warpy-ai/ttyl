@@ -159,3 +159,17 @@ export function ago(ms: number): string {
   if (h < 24) return `${h} h`
   return `${Math.round(h / 24)} d`
 }
+
+/**
+ * The workspace you are in: the one you last picked, following the mate
+ * you target. New mates join it.
+ */
+export function useActiveWorkspace(state: DaemonState, target: Target[]): [number, (n: number) => void] {
+  const [picked, setPicked] = useState(1)
+  const first = target.find((t) => t.kind === 'mate')
+  const targetedWs = first && first.kind === 'mate' ? state.mates.find((c) => c.id === first.id)?.workspace : undefined
+  useEffect(() => {
+    if (targetedWs) setPicked(targetedWs)
+  }, [targetedWs])
+  return [picked, setPicked]
+}

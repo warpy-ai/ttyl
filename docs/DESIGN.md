@@ -4,7 +4,7 @@ Status: draft · Last updated: 2026-11-25 · Companion to [SPEC.md](SPEC.md) and
 
 Mockups: [ttyl desktop mockups](https://claude.ai/artifact/6qq37yserDSpbXxboHyrBE) (desktop overview, approval card, `@all` huddle, open mic, glyph and status kit).
 
-This document covers how ttyl looks and feels on the desktop: the menu bar icon, the mate dock, chat boxes, the input bar, voice, and the moments when a mate needs you. [SPEC.md](SPEC.md) covers the plumbing, and [BEHAVIOR.md](BEHAVIOR.md) covers how mates think and talk.
+This document covers how ttyl looks and feels on the desktop: the menu bar icon, the input bar and the workspaces beside it, chat boxes, voice, and the moments when a mate needs you. [SPEC.md](SPEC.md) covers the plumbing, and [BEHAVIOR.md](BEHAVIOR.md) covers how mates think and talk.
 
 ## Principles
 
@@ -107,23 +107,37 @@ The ttyl crescent: a moon with one small star, drawn as an 18 px template image 
 | Right-click or ⌥-click | Menu: New mate · Voice: Off / Push-to-talk / Open mic · Routines… · Profiles… · Integrations… · Settings… · Quit ttyl |
 | Badge | Count of mates in `ask` (amber) or `error` (red) |
 
-### Mate dock
+### Workspaces
 
-The dock is a grid of 40 px icons in the top-left of the screen, 16 px in from the left edge and 12 px below the menu bar, with an 8 px gap. It holds three columns and as many rows as needed, up to nine icons.
+Mate icons live beside the input bar, on its right, never over other apps' windows. They are gathered into numbered boxes, one per **workspace**: a workspace is a set of mates that work on the same thing. The row sits 12 px right of the bar, bottom-aligned with it, on one glass strip; each workspace is a rounded box with its number on the left, then up to three 40 px icons with a 9 px gap, then `+N` for the rest. A workspace whose hidden mates are in `ask` or `error` draws its `+N` in amber.
+
+Workspaces are numbered 1 to 9. A workspace exists while it has a mate; mates start in the workspace you are in (the one you last picked, or the one holding the mate you target).
 
 **An icon** shows the clip glyph in its tint on a `glass` tile, the number in the bottom-left corner (mono, 10 px) and the status ring or badge.
 
 | Input | Result |
 | --- | --- |
-| Hover | A label slides out to the right: `#3 research · running · 2 min`. The note from `set_status`, if any, shows on a second line. |
-| Click | Open the box, or focus it if it is open. Also sets the sticky target. |
+| Hover | A label rises above the icon: `#3 research · running · 2 min`. The note from `set_status`, if any, shows on a second line. |
+| Click | Open the box, or focus it if it is open. Also sets the sticky target and makes its workspace the current one. |
 | ⌘-click | Add this mate to the sticky target, or remove it. This is how you target a group. |
-| Double-click | Expand the box to a larger size, 720 × 640. |
-| Drag | Reorder within the dock. Numbers do not change. |
-| Right-click | Rename · Change profile · Open in terminal · Minimize · Close mate |
-| Drop a file on it | Attach the file to the next message for that mate. |
+| Double-click | Expand the box over the others. |
+| Right-click | Rename · Minimize · Move to workspace (each other workspace, or a new one) · Close mate |
+| Click a workspace's number | Show that workspace: its mates' boxes open and tile, every other box tucks away. |
+| Click `+N` | A row of the hidden icons opens above it. |
 
-The dock never takes focus and is click-through outside the icons. When more than nine mates would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
+The row is part of the bar's window: it never takes focus and is click-through outside what it draws. When more than nine mates would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
+
+**Coming next.** A workspace gets its own settings: a directory or git repository its mates work in (each mate still on its own worktree), an environment (variables and the profile they run in) and context (notes and files every mate in it reads first). See "Workspaces, phase 2" in [SPEC.md](SPEC.md).
+
+### Pill
+
+While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, faint grey waiting). Clicking it opens the bar, like ⌥Space. It never takes focus, and it follows the Dock from screen to screen with the bar.
+
+### Panel
+
+Settings, setup and focus mode all use one place: a large panel directly above the input bar, exactly as wide as the bar (720 px), 10 px above it, reaching up to 12 px under the menu bar. Opening it opens the bar too, so the two read as one tall surface. It follows the Dock's screen with the bar.
+
+**Focus mode** (⌘⇧F, or the focus button in a box's header) attaches one mate's box in the panel's place and tucks every other box away. Opening another mate while focused moves the focus to it. ⌘⇧F again, expanding a box (⌘⇧E), or arranging (⌥⌘A) ends it and the other boxes come back to their places.
 
 ### Chat box
 
@@ -158,7 +172,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 | Minimized | Not drawn; lives as its dock icon. |
 | Several open | They share the screen side by side. ⌘\` cycles focus. |
 
-**Tiling.** Boxes never float or overlap. They share the free area of the main screen: right of the mate dock (172 pt), 12 pt under the menu bar and from the right edge, and 96 pt above the bottom so the input bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked.
+**Tiling.** Boxes never float or overlap. They share the free area of the main screen: 12 pt in from each side and under the menu bar, and 96 pt above the bottom so the input bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked.
 
 - **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). It pops in from 85% of its size while the others slide over to make room. Every move takes 380 ms on Hyprland's `bezier(0.05, 0.9, 0.1, 1.05)`: fast off the mark, a soft landing with a hint of overshoot. In the app each frame sets a window's position and size together, about 120 times a second.
 - **Hiding or closing** a box gives its space back to its neighbours.
@@ -171,7 +185,7 @@ The behaviour follows the spaceman tiling window manager (github.com/anomalyco/s
 
 ### Input bar
 
-The input bar is 640 px wide and 52 px tall, centred, 28 px above the bottom of the screen (above the Dock if it is shown). It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
+The input bar is 720 px wide and 52 px tall, centred, 28 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
 
 From left to right it holds:
 
@@ -203,7 +217,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 ### Routines, profiles and integrations panel
 
-"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel. Its sections (Team, Routines, Profiles, Integrations, Voice & alerts, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. It is an ordinary window, not always on top, and Esc or × hides it.
+"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel, in the [panel](#panel) place above the input bar. Its sections (Team, Routines, Profiles, Integrations, Voice & alerts, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. It is an ordinary window, not always on top, and Esc or × hides it.
 
 - **Team.** Under the roles, an activity graph (Rare UI's GitHub activity) counts the team's handoffs and merged pull requests per day over six months, from ttyl's own records; nothing is fetched from GitHub. Its footer lists the repositories the team merged into.
 
@@ -216,7 +230,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 ### Setup window
 
-The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel (680 × 600) with a step row across the top: Welcome · Tools · Permissions · Claude · First mate. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
+The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel in the [panel](#panel) place above the input bar, with a step row across the top: Welcome · Tools · Permissions · Claude · First mate. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
 
 - **Tools.** One row each for Claude Code, Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
 - **Permissions.** Notifications, Terminal (Automation), Microphone (optional) and Input Monitoring (optional, only for an Fn push-to-talk key). Each row says why ttyl wants it. **Allow** shows the macOS prompt; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. The page re-checks when the window regains focus.

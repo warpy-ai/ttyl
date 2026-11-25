@@ -42,10 +42,14 @@ export interface DemoWindows {
   focused: string | null
   huddle: boolean
   manage: ManageTab | null
+  /** The input bar is open (closed, the ⌥Space pill shows). */
+  bar: boolean
+  /** Focus mode: the mate attached above the bar. */
+  focus: string | null
 }
 
 export const demoWindows = new Bus<DemoWindows>()
-const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null }
+const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null, bar: true, focus: null }
 
 let seq = 0
 const id = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -70,6 +74,7 @@ function newMate(
     suggested_name: null,
     unread: 0,
     window: null,
+    workspace: 1,
     created_at: now() - number * 600_000,
     status_since: now() - 120_000,
   }
@@ -134,6 +139,8 @@ export function createDemoBridge(): Bridge {
   }
   mates.get('c_demo1')!.unread = 1
   mates.get('c_demo2')!.profile = 'code'
+  // Two workspaces, like the wireframe: four mates on one project, one on another.
+  mates.get('c_demo5')!.workspace = 2
   const earlier = msg('c_demo1', 'user', 'is the 2.11 tray bug fixed upstream?', 3_400_000)
   const later = msg('c_demo1', 'user', 'did the vibrancy change break anything for us?', 2_600_000)
   const asked = msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000)
@@ -557,7 +564,8 @@ export function createDemoBridge(): Bridge {
         return null as T
       }
       if (method === 'PATCH') {
-        const p = body as { name?: string; read?: boolean; dismiss_suggestion?: boolean; window?: unknown }
+        const p = body as { name?: string; read?: boolean; dismiss_suggestion?: boolean; window?: unknown; workspace?: number }
+        if (p.workspace !== undefined) c.workspace = Math.min(9, Math.max(1, p.workspace))
         if (p.name !== undefined) {
           c.name = p.name ? p.name.toLowerCase() : null
           c.suggested_name = null
@@ -794,17 +802,30 @@ export function createDemoBridge(): Bridge {
     setTarget: (t) => targets.emit(t),
     onTarget: (cb) => targets.on(cb),
     openBox: async (cid, opts) => {
+      // In focus mode, opening another mate moves the focus to it.
+      if (windows.focus && windows.focus !== cid) windows.focus = cid
       const prev = windows.open.get(cid)
       windows.open.set(cid, { expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
       if (opts?.focus !== false) windows.focused = cid
       publish()
     },
     hideBox: async (cid) => {
+      if (windows.focus === cid) windows.focus = null
       windows.open.delete(cid)
       if (windows.focused === cid) windows.focused = null
       publish()
     },
+    toggleFocus: async (cid) => {
+      if (!windows.open.has(cid)) return
+      windows.focus = windows.focus === cid ? null : cid
+      if (windows.focus) {
+        windows.focused = cid
+        windows.bar = true
+      }
+      publish()
+    },
     toggleExpand: async (cid) => {
+      windows.focus = null
       const w = windows.open.get(cid)
       if (w) w.expanded = !w.expanded
       publish()
@@ -824,14 +845,25 @@ export function createDemoBridge(): Bridge {
       windows.huddle = false
       publish()
     },
-    showBar: async () => {},
-    hideBar: async () => {},
+    showBar: async () => {
+      windows.bar = true
+      publish()
+    },
+    hideBar: async () => {
+      windows.bar = false
+      publish()
+    },
     focusBar: async () => {
+      if (!windows.bar) {
+        windows.bar = true
+        publish()
+      }
       document.querySelector<HTMLTextAreaElement>('.bar textarea')?.focus()
     },
     setHitRegions: () => {},
     arrangeBoxes: async () => {},
     minimizeAll: async () => {
+      windows.focus = null
       windows.open.clear()
       windows.focused = null
       publish()
@@ -847,6 +879,7 @@ export function createDemoBridge(): Bridge {
     onFocusChange: () => () => {},
     showManage: async (tab) => {
       windows.manage = tab ?? windows.manage ?? 'routines'
+      windows.bar = true
       publish()
     },
     hideManage: async () => {

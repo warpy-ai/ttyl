@@ -29,10 +29,18 @@ pub struct MateView {
     pub suggested_name: Option<String>,
     pub unread: u32,
     pub window: Option<WindowState>,
+    /// The workspace the mate belongs to (1-based). The app groups the
+    /// mate icons by it beside the input bar.
+    #[serde(default = "first_workspace")]
+    pub workspace: u32,
     /// Unix milliseconds.
     pub created_at: i64,
     /// Unix milliseconds of the last status change.
     pub status_since: i64,
+}
+
+fn first_workspace() -> u32 {
+    1
 }
 
 /// A mate closed in the last 30 days, which can be reopened.
@@ -81,6 +89,9 @@ pub struct PatchMate {
     /// the recent conversation.
     #[serde(default)]
     pub profile: Option<String>,
+    /// Moves the mate to another workspace (1-based).
+    #[serde(default)]
+    pub workspace: Option<u32>,
 }
 
 /// Who a message goes to. The app resolves mentions, leading names and the
