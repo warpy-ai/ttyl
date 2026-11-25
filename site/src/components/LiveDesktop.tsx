@@ -1,4 +1,5 @@
-// The hero demo: a scripted desktop that shows routing by @name, @all and ⌘N.
+// The hero demo: a scripted desktop that shows routing by @name, @all and ⌘N,
+// in the app's layout: tiled boxes, the input bar, workspaces beside it.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import useMeasure from 'react-use-measure'
@@ -8,6 +9,19 @@ import { Box, Chip, CREW, DockIcon, InputBar, Kbd, Reply, You, type Clippy, type
 
 const W = 1040
 const H = 650
+// The input bar sits centred at the bottom with the workspaces on its right;
+// boxes tile the space above it (docs/DESIGN.md, "Tiling").
+const BAR_W = 400
+const BAR_X = (W - BAR_W) / 2
+const GAP = 8
+const TILE_X = 12
+const TILE_W = W - 24
+const TILE_Y = 36
+const TILE_H = H - 24 - 52 - 16 - TILE_Y
+const WORKSPACES = [
+  { n: 1, mates: [0, 1, 2, 3] },
+  { n: 2, mates: [4] },
+]
 
 type Scene = {
   key: string
@@ -161,6 +175,8 @@ export function LiveDesktop() {
   })
   const focusIdx = s.target[0]!
   const focus = crew[focusIdx]!
+  // ⌘2 opens code's box: it pops in as a third column and the others slide over.
+  const tiles = s.key === 'cmd' && t >= tl.start + 250 ? ['research', 'inbox', 'code'] : ['research', 'inbox']
 
   return (
     <div ref={host} className="relative">
@@ -168,7 +184,7 @@ export function LiveDesktop() {
         ref={ref}
         className="relative w-full overflow-hidden rounded-[18px] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.6)] ring-1 ring-edge"
         style={{ height: H * scale }}
-        aria-label="A demo of the ttyl desktop: a dock of mates top-left, chat boxes and one input bar"
+        aria-label="A demo of the ttyl desktop: mate boxes tiled side by side above one input bar, with the mates in workspaces beside it"
         role="img"
       >
         <div className="wallpaper absolute top-0 left-0 origin-top-left" style={{ width: W, height: H, transform: `scale(${scale})` }}>
@@ -186,109 +202,99 @@ export function LiveDesktop() {
             </span>
           </div>
 
-          {/* dock */}
-          <div className="absolute top-10 left-4 grid grid-cols-3 gap-2">
-            {crew.map((c, i) => (
-              <DockIcon key={c.slot} clippy={c} number={i + 1} active={i === focusIdx && sent} onHover={(on) => setHover(on ? i : null)} />
-            ))}
-          </div>
+          {/* tiled boxes: they share the area above the bar and slide over when one opens */}
+          {tiles.map((k, i) => {
+            const n = tiles.length
+            const w = (TILE_W - GAP * (n - 1)) / n
+            return (
+              <motion.div
+                key={k}
+                initial={{ opacity: 0, scale: 0.85, left: TILE_X + i * (w + GAP), width: w }}
+                animate={{ opacity: 1, scale: 1, left: TILE_X + i * (w + GAP), width: w }}
+                transition={{ duration: 0.38, ease: [0.05, 0.9, 0.1, 1.05] }}
+                className="absolute"
+                style={{ top: TILE_Y, height: TILE_H }}
+              >
+                {k === 'inbox' ? (
+                  <Box
+                    clippy={CREW[2]!}
+                    number={3}
+                    statusText="ask · needs approval"
+                    solid
+                    className="h-full"
+                    footer={
+                      <div className="m-2.5 rounded-xl bg-fill p-3 text-[12.5px]">
+                        <div className="flex items-center gap-2 font-semibold text-ink">
+                          <span className="grid size-4 shrink-0 place-items-center rounded-full bg-ask text-[10px] font-bold text-black">?</span>
+                          inbox wants to run a command
+                        </div>
+                        <div className="mt-1.5 truncate pl-6 font-mono text-[12px] text-ink">Bash git push origin feat/receipts</div>
+                        <div className="mt-2.5 flex items-center justify-between pl-6">
+                          <span className="rounded-md bg-fill px-2 py-1 text-ink">
+                            Deny <span className="font-mono text-[10px] text-dim">⌘⌫</span>
+                          </span>
+                          <span className="rounded-md bg-cta px-2 py-1 text-cta-text">
+                            Allow <span className="font-mono text-[10px] opacity-60">⌘⏎</span>
+                          </span>
+                        </div>
+                      </div>
+                    }
+                  >
+                    <You>push the receipts branch so I can open a PR</You>
+                    <Reply>Rebased on main, tests pass. Pushing now.</Reply>
+                  </Box>
+                ) : k === 'research' && s.key !== 'mention' ? (
+                  <Box clippy={crew[0]!} number={1} statusText={crew[0]!.status} solid className="h-full">
+                    <You>what&apos;s new in Tauri 2.12?</You>
+                    <Reply>Short version: faster cold starts and a proper tray API on macOS.</Reply>
+                  </Box>
+                ) : (
+                  <Box
+                    clippy={focus}
+                    number={focusIdx + 1}
+                    statusText={sent && !replied ? `running · ${s.work.label}` : 'waiting'}
+                    solid
+                    className="h-full"
+                  >
+                    {s.key === 'cmd' && (
+                      <>
+                        <You>fix the date parser</You>
+                        <Reply>Fixed: it assumed every month has 31 days, which is optimistic.</Reply>
+                      </>
+                    )}
+                    <AnimatePresence>
+                      {sent && (
+                        <motion.div key="you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col">
+                          <You>{s.text}</You>
+                        </motion.div>
+                      )}
+                      {sent && !replied && (
+                        <motion.div key="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                          <AiStatus state={s.work.state} detail={s.work.label} timer={false} className="text-[13px]" />
+                        </motion.div>
+                      )}
+                      {replied && (
+                        <motion.div key="reply" initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}>
+                          <Reply>{s.reply}</Reply>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </Box>
+                )}
+              </motion.div>
+            )
+          })}
+
+          {/* the @all huddle: one panel above the bar for everyone's answer */}
           <AnimatePresence>
-            {hover !== null && (
-              <motion.div
-                initial={{ opacity: 0, x: -6 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.16 }}
-                className="glass absolute top-10 left-[156px] rounded-lg px-2.5 py-1.5 text-[12px] leading-4"
-              >
-                <div className="text-ink">
-                  <span className="font-mono">#{hover + 1}</span> {crew[hover]!.name} · {crew[hover]!.status}
-                </div>
-                <div className="text-dim">{crew[hover]!.note}</div>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* right box: an approval waiting */}
-          <Box
-            clippy={CREW[2]!}
-            number={3}
-            statusText="ask · needs approval"
-            idle
-            className="absolute top-[86px] right-6 h-[400px] w-[340px]"
-            footer={
-              <div className="m-2.5 rounded-xl bg-fill p-3 text-[12.5px]">
-                <div className="flex items-center gap-2 font-semibold text-ink">
-                  <span className="grid size-4 place-items-center rounded-full bg-ask text-[10px] font-bold text-black">?</span>
-                  inbox wants to run a command
-                </div>
-                <div className="mt-1.5 pl-6 font-mono text-[12px] text-ink">Bash git push origin feat/receipts</div>
-                <div className="mt-1 pl-6 text-dim">The mate says: push the branch so you can open a PR.</div>
-                <div className="mt-2.5 flex items-center justify-between pl-6">
-                  <span className="rounded-md bg-fill px-2 py-1 text-ink">
-                    Deny <span className="font-mono text-[10px] text-dim">⌘⌫</span>
-                  </span>
-                  <span className="rounded-md bg-cta px-2 py-1 text-cta-text">
-                    Allow <span className="font-mono text-[10px] opacity-60">⌘⏎</span>
-                  </span>
-                </div>
-              </div>
-            }
-          >
-            <You>push the receipts branch so I can open a PR</You>
-            <Reply>Rebased on main, tests pass. Pushing now.</Reply>
-          </Box>
-
-          {/* left: the scene's box or the huddle */}
-          <AnimatePresence mode="wait">
-            {s.key !== 'all' ? (
-              <motion.div
-                key={s.key}
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.26, ease: [0.2, 0.8, 0.2, 1] }}
-                className="absolute top-[70px] left-[250px] h-[420px] w-[420px]"
-              >
-                <Box
-                  clippy={focus}
-                  number={focusIdx + 1}
-                  statusText={sent && !replied ? `running · ${s.work.label}` : 'waiting'}
-                  className="h-full"
-                >
-                  {s.key === 'cmd' && (
-                    <>
-                      <You>fix the date parser</You>
-                      <Reply>Fixed: it assumed every month has 31 days, which is optimistic.</Reply>
-                    </>
-                  )}
-                  <AnimatePresence>
-                    {sent && (
-                      <motion.div key="you" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col">
-                        <You>{s.text}</You>
-                      </motion.div>
-                    )}
-                    {sent && !replied && (
-                      <motion.div key="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                        <AiStatus state={s.work.state} detail={s.work.label} timer={false} className="text-[13px]" />
-                      </motion.div>
-                    )}
-                    {replied && (
-                      <motion.div key="reply" initial={{ opacity: 0, y: 6, filter: 'blur(4px)' }} animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}>
-                        <Reply>{s.reply}</Reply>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </Box>
-              </motion.div>
-            ) : (
+            {s.key === 'all' && sent && (
               <motion.div
                 key="huddle"
                 initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: sent ? 1 : 0.0, y: sent ? 0 : 12 }}
-                exit={{ opacity: 0, y: -8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 8 }}
                 transition={{ duration: 0.26 }}
-                className="glass glass-shadow absolute top-[92px] left-[230px] w-[470px] rounded-2xl p-4 text-[13.5px] leading-5"
+                className="glass-shadow absolute bottom-[92px] left-[300px] w-[440px] rounded-2xl border border-edge bg-[var(--solid)] p-4 text-[13.5px] leading-5"
               >
                 <div className="text-dim">You to 5 mates: how is everyone doing?</div>
                 <div className="mt-3 flex flex-col gap-3">
@@ -307,15 +313,43 @@ export function LiveDesktop() {
                     )
                   })}
                 </div>
-                <div className="mt-3 text-[12px] text-dim">
-                  {HUDDLE.filter((h) => h.at > 0 && t >= tl.sent + 900 + h.at).length} replied
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* workspaces beside the bar: three icons, then +N */}
+          <div className="absolute bottom-6 flex items-center gap-1.5" style={{ left: BAR_X + BAR_W + 12 }}>
+            {WORKSPACES.map((ws) => (
+              <div key={ws.n} className="glass flex h-[52px] items-center gap-[7px] rounded-[14px] pr-1.5 pl-2">
+                <span className="w-3 font-mono text-[12px] text-dim">{ws.n}</span>
+                {ws.mates.slice(0, 3).map((i) => (
+                  <DockIcon key={i} clippy={crew[i]!} number={i + 1} active={i === focusIdx && sent && s.key !== 'all'} onHover={(on) => setHover(on ? i : null)} />
+                ))}
+                {ws.mates.length > 3 && (
+                  <span className="grid size-10 place-items-center rounded-xl bg-fill font-mono text-[11px] text-dim">+{ws.mates.length - 3}</span>
+                )}
+              </div>
+            ))}
+          </div>
+          <AnimatePresence>
+            {hover !== null && (
+              <motion.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                className="glass absolute right-3 bottom-[84px] rounded-lg px-2.5 py-1.5 text-[12px] leading-4"
+              >
+                <div className="text-ink">
+                  <span className="font-mono">#{hover + 1}</span> {crew[hover]!.name} · {crew[hover]!.status}
                 </div>
+                <div className="text-dim">{crew[hover]!.note}</div>
               </motion.div>
             )}
           </AnimatePresence>
 
           {/* input bar */}
-          <div className="absolute bottom-6 left-1/2 w-[600px] -translate-x-1/2">
+          <div className="absolute bottom-6" style={{ left: BAR_X, width: BAR_W }}>
             <AnimatePresence>
               {pressed && (
                 <motion.div
