@@ -314,7 +314,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 
 - [ ] Desktop framework: Tauri (proposed) or Electron
 - [x] Platforms: macOS only for now
-- [ ] Speech-to-text: local whisper.cpp (proposed) or the operating system's dictation
+- [x] Speech-to-text: local whisper.cpp
 - [ ] Public name for the repo, if it goes open source
 - [ ] Host: same Mac (proposed default) or an always-on homelab or VPS
 - [ ] Which plan: Max includes the monthly API credits that make API-key mode cheap
