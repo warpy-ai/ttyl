@@ -19,11 +19,13 @@ import { IntegrationsTab } from './Integrations.tsx'
 import { TeamTab } from './Team.tsx'
 import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
+import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 
 export type { ManageTab }
 
 const TABS: { tab: ManageTab; label: string }[] = [
+  { tab: 'workspaces', label: 'Workspaces' },
   { tab: 'team', label: 'Team' },
   { tab: 'routines', label: 'Routines' },
   { tab: 'profiles', label: 'Profiles' },
@@ -49,7 +51,20 @@ function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path:
   return { items, setItems, error, reload }
 }
 
-export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab; setTab(t: ManageTab): void }) {
+export function Manage({
+  bridge,
+  tab,
+  setTab,
+  workspace = 1,
+  setWorkspace = () => {},
+}: {
+  bridge: Bridge
+  tab: ManageTab
+  setTab(t: ManageTab): void
+  /** The workspace the Workspaces tab shows. */
+  workspace?: number
+  setWorkspace?(n: number): void
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea, select')) bridge.hideManage()
@@ -77,7 +92,9 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
           activeId={tab}
           onSelect={(id) => setTab(id as ManageTab)}
         />
-        {tab === 'team' ? (
+        {tab === 'workspaces' ? (
+          <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} />
+        ) : tab === 'team' ? (
           <TeamTab bridge={bridge} />
         ) : tab === 'routines' ? (
           <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />

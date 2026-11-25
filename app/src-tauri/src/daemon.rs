@@ -400,6 +400,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Message { message } => on_message(app, daemon, message),
         // Handoffs show in the boxes and the stand-up; replies notify.
         StreamEvent::Handoff { .. } => {}
+        // Workspace settings only matter to the pages, which get every event.
+        StreamEvent::Workspace { .. } => {}
         StreamEvent::Merge { merge } => {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());

@@ -61,9 +61,13 @@ export function createTauriBridge(): Bridge {
         .then((u) => (off = u))
       return () => off?.()
     },
-    showManage: (tab) => invoke('show_manage', { tab: tab ?? null }),
+    showManage: (tab, workspace) =>
+      invoke('show_manage', { tab: workspace ? `workspace:${workspace}` : (tab ?? null) }),
     hideManage: () => invoke('hide_manage'),
-    onManage: (cb) => sub<ManageTab>('ttyl://manage', cb),
+    onManage: (cb) =>
+      sub<string>('ttyl://manage', (t) =>
+        t.startsWith('workspace:') ? cb('workspaces', Number(t.slice(10))) : cb(t as ManageTab),
+      ),
     openUrl: (url) => invoke('open_url', { url }),
     voiceSetMode: (mode) => invoke('voice_set_mode', { mode }),
     voicePtt: (down) => invoke('voice_ptt', { down }),

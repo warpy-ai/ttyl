@@ -393,16 +393,21 @@ pub fn show_huddle(app: AppHandle) {
 /// as wide as the bar, created on first use.
 #[tauri::command]
 pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
-    let tab = match tab.as_deref() {
-        Some("profiles") => "profiles",
-        Some("voice") => "voice",
-        Some("integrations") => "integrations",
-        Some("team") => "team",
-        Some("about") => "about",
-        _ => "routines",
+    // `workspace:N` opens one workspace's settings.
+    let tab: String = match tab.as_deref() {
+        Some(t @ ("profiles" | "voice" | "integrations" | "team" | "about" | "workspaces")) => {
+            t.to_owned()
+        }
+        Some(t)
+            if t.strip_prefix("workspace:")
+                .is_some_and(|n| n.len() == 1 && n.chars().all(|c| ('1'..='9').contains(&c))) =>
+        {
+            t.to_owned()
+        }
+        _ => "routines".to_owned(),
     };
     if let Some(w) = app.get_webview_window("manage") {
-        let _ = app.emit_to("manage", "ttyl://manage", tab);
+        let _ = app.emit_to("manage", "ttyl://manage", &tab);
         let _ = w.show();
         let _ = w.set_focus();
         show_bar_now(&app);

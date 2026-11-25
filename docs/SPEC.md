@@ -74,7 +74,7 @@ Requests flow down this picture and replies travel back up the same path. `ttyld
 - **Number.** The lowest free integer from 1, assigned at creation and freed when the mate closes. `⌘1` to `⌘9` reach the first nine.
 - **Name.** Optional, set by the user (`research`, `pr-bot`). Unique among open mates, case-insensitive, letters, digits and dashes.
 - **Profile.** A folder that holds a persona, memory, skills, connectors and permissions (see [Profiles, memory, skills and routines](#profiles-memory-skills-and-routines)). Every mate runs in one profile; a new mate uses the default profile unless you pick another.
-- **Workspace.** A numbered group of mates (1 to 9) that work on the same thing. Every mate belongs to one; new mates join the one you are in. The app shows mate icons grouped by workspace beside the input bar. See [Workspaces, phase 2](#workspaces-phase-2) for what a workspace will carry.
+- **Workspace.** A numbered group of mates (1 to 9) that work on the same thing. Every mate belongs to one; new mates join the one you are in. The app shows mate icons grouped by workspace beside the input bar. A workspace can give its mates a folder, git repositories, environment variables and context; see [Workspaces](#workspaces).
 - **Status.** One of five states, shown on the mate's icon:
 
 | Status | Meaning | Set by |
@@ -286,15 +286,15 @@ A profile is a folder: Claude Code loads everything a mate knows from that folde
 
 **Starting profiles.** Begin with two: `default` (general chat, web search, notes) and `code` (repo checkouts, tests, PR drafts, with Claude Code's sandbox on). `ttyld` installs both on first run. Add more with `POST /v1/profiles` or by copying a folder; moving a mate to another profile restarts its session there with the recent conversation.
 
-### Workspaces, phase 2
+### Workspaces
 
-Phase 1 (shipped) gives each mate a `workspace` number (`PATCH /v1/mates/:id {"workspace": n}`) and the layout around it. Phase 2 makes a workspace a place mates work in:
+Every mate has a `workspace` number (1–9). `PATCH /v1/mates/:id {"workspace": n}` moves it. A workspace's settings live in the `workspaces` table and come back from `GET /v1/workspaces` (every workspace with mates or settings) and `GET /v1/workspaces/:n`; `PUT /v1/workspaces/:n` changes them and emits a `workspace` stream event.
 
-- **Table.** `workspaces (n, name, dir, repos, profile, env, context, created_at)`, with `GET/PUT /v1/workspaces/:n` and a stream event on change. A workspace row is created the first time it gets a setting; workspaces without one behave as today.
-- **Directory or repository.** A mate in a workspace with `repos` gets a detached worktree of each, exactly as a profile's `repos` do for the coding team; a workspace `dir` without git becomes the session's working directory and `--add-dir`. Moving a mate to another workspace restarts its session there, like a profile change.
-- **Environment.** The profile its mates run in, plus extra environment variables kept in a `0600` file beside the workspace record, never in SQLite.
-- **Context.** A Markdown note (and attached files) appended to every mate's first turn in that workspace, and re-sent when it changes.
-- **UI.** Right-click a workspace's number for Rename and Settings…; settings open in the panel above the bar.
+- **Folder** (`dir`): the session's working directory. The mate's own folder (memory, worktrees) is added with `--add-dir` beside it.
+- **Repositories** (`repos`): added to the profile's, so each mate gets a detached worktree of each, exactly as for the coding team, removed on close when clean.
+- **Environment** (`env`): extra variables for the session, stored in `<data>/workspaces/<n>.env` (`0600`), never in SQLite; the API returns names only (`env_keys`). Keys must be UPPER_SNAKE and may not start with `TTYL_`, `ANTHROPIC_` or `CLAUDE_` or be `HOME`, `PATH`, `USER` or `SHELL`, so a workspace can't redirect the channel or carry Claude credentials ([rule 2](#compliance-rules)). In tmux mode the values are passed with `tmux -e`, so they are visible to the owner's own process list.
+- **Context**: a note sent to each mate as a system event when its channel connects (before queued messages) and again when it changes; a session never gets the same version twice.
+- **Applying changes**: a new folder, repository or variable restarts the workspace's `waiting` mates with their last 20 messages; busy ones pick it up on their next restart (the response lists both). Moving a mate between workspaces whose launch settings differ restarts it the same way.
 
 ## Integrations
 

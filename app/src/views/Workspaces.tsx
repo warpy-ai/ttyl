@@ -9,7 +9,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { ago, label, type DaemonState } from '../lib/store.ts'
-import type { MateView } from '../lib/types.ts'
+import type { MateView, WorkspaceView } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 
@@ -56,6 +56,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const [more, setMore] = useState<{ n: number; x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const groups = workspacesOf(state.mates)
+  const names = useWorkspaceNames(bridge)
 
   useEffect(() => {
     if (!menu && !more) return
@@ -160,7 +161,17 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           const needs = hidden.some((c) => c.status === 'ask' || c.status === 'error')
           return (
             <div key={w.n} className={`ws${w.n === active ? ' active' : ''}`} aria-label={`Workspace ${w.n}`}>
-              <button className="ws-num mono" title={`Workspace ${w.n}: show its mates' boxes`} onClick={() => show(w)}>
+              <button
+                className="ws-num mono"
+                title={`${names.get(w.n) ?? `Workspace ${w.n}`}: click to show its mates' boxes, right-click for its settings`}
+                onClick={() => show(w)}
+                onContextMenu={(e) => {
+                  e.preventDefault()
+                  setMenu(null)
+                  setMore(null)
+                  bridge.showManage('workspaces', w.n)
+                }}
+              >
                 {w.n}
               </button>
               {w.mates.slice(0, SHOWN).map(icon)}
@@ -230,7 +241,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 .filter((w) => w.n !== (menu.c.workspace ?? 1))
                 .map((w) => (
                   <button key={w.n} onClick={() => act(`move:${w.n}`, menu.c)}>
-                    <span className="mono">{w.n}</span> · {w.mates.map((c) => label(c)).join(', ')}
+                    <span className="mono">{w.n}</span> · {names.get(w.n) ?? w.mates.map((c) => label(c)).join(', ')}
                   </button>
                 ))}
               {freeWorkspace(state.mates) !== (menu.c.workspace ?? 1) && (
@@ -303,4 +314,21 @@ function RenameField({ mate, onDone }: { mate: MateView; onDone(name: string | n
       />
     </div>
   )
+}
+
+/** Workspace names, kept current from ttyld's stream. */
+function useWorkspaceNames(bridge: Bridge): Map<number, string> {
+  const [names, setNames] = useState(new Map<number, string>())
+  useEffect(() => {
+    const put = (w: WorkspaceView) =>
+      setNames((m) => {
+        const next = new Map(m)
+        if (w.name) next.set(w.n, w.name)
+        else next.delete(w.n)
+        return next
+      })
+    bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then((ws) => ws.forEach(put), () => {})
+    return bridge.onEvent((ev) => ev.type === 'workspace' && put(ev.workspace))
+  }, [bridge])
+  return names
 }
