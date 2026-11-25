@@ -5,18 +5,29 @@ import { useEffect, useRef, useState } from 'react'
 import { GAP, MIN_W, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import { demoWindows, type DemoWindows } from '../lib/demo.ts'
-import { useDaemon, useTarget } from '../lib/store.ts'
+import { useActiveWorkspace, useDaemon, useTarget } from '../lib/store.ts'
 import { Bar } from './Bar.tsx'
 import { Box } from './Box.tsx'
-import { Dock } from './Dock.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
+import { Pill } from './Pill.tsx'
+import { Workspaces } from './Workspaces.tsx'
+
+/** The macOS Dock, faked: 64 px tall, 6 px off the bottom. */
+const MAC_DOCK = 76
+/** Geometry shared with the app (app/src-tauri/src/windows.rs). */
+const BAR_W = 720
+const BAR_BOTTOM = 28
+const BAR_H = 52
+const PANEL_GAP = 10
+const MARGIN = 12
 
 export function Desktop({ bridge }: { bridge: Bridge }) {
   const state = useDaemon(bridge)
   const [target, setTarget] = useTarget(bridge)
+  const [ws, setWs] = useActiveWorkspace(state, target)
   const huddle = useHuddle(bridge)
-  const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false, manage: null })
+  const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false, manage: null, bar: true, focus: null })
   // Every open box has a place, like the app (lib/tiling.ts).
   const tiling = useRef(new Tiling()).current
   const [, relayout] = useState(0)
@@ -34,7 +45,12 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
     const q = new URLSearchParams(location.search)
     const m = q.get('manage')
     if (m === 'team' || m === 'routines' || m === 'profiles' || m === 'integrations' || m === 'voice' || m === 'about') bridge.showManage(m)
-    if (q.has('team')) {
+    if (q.has('closed')) bridge.hideBar()
+    if (q.has('focus')) {
+      bridge.openBox('c_demo1', { focus: false })
+      bridge.openBox('c_demo3', { focus: true })
+      bridge.toggleFocus('c_demo1')
+    } else if (q.has('team')) {
       // The coding team mid-run: pm and eng open, the stand-up up.
       bridge.openBox(q.get('box') ?? 'c_demo2', { focus: true })
       bridge.showHuddle()
@@ -49,13 +65,23 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
-  // Right of the mate dock, under the menu bar, above the input bar.
-  const area: Rect = { x: 172, y: 24 + 12, w: Math.max(MIN_W, view.w - 172 - 12), h: Math.max(240, view.h - 36 - 96) }
+  // Under the menu bar, above the input bar and the macOS Dock.
+  const bottom = view.h - MAC_DOCK
+  const area: Rect = { x: MARGIN, y: 24 + MARGIN, w: Math.max(MIN_W, view.w - 2 * MARGIN), h: Math.max(240, bottom - 36 - 96) }
+  // The panel above the bar: settings, setup and focus mode.
+  const panelW = Math.min(BAR_W, view.w - 2 * MARGIN)
+  const panel: Rect = {
+    x: (view.w - panelW) / 2,
+    y: 24 + MARGIN,
+    w: panelW,
+    h: Math.max(200, bottom - BAR_BOTTOM - BAR_H - PANEL_GAP - 24 - MARGIN),
+  }
 
   // New boxes take a share; hidden ones give theirs back.
   for (const id of tiling.ids()) if (!wins.open.has(id)) tiling.remove(id)
   for (const id of wins.open.keys()) tiling.insert(id, area)
   const zoomed = [...wins.open.entries()].filter(([, w]) => w.expanded).pop()?.[0]
+  const focus = wins.focus && wins.open.has(wins.focus) ? wins.focus : null
 
   useEffect(() => {
     const move = (e: MouseEvent) => {
@@ -99,12 +125,12 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
         </span>
         <span>Wed 10:46</span>
       </div>
-      <div style={{ position: 'absolute', top: 24, left: 0 }}>
-        <Dock bridge={bridge} state={state} target={target} setTarget={setTarget} />
-      </div>
+      <MacDock />
       {tiling.rects(area).map(([id, r]) => {
+        // Focus mode: one box attached above the bar, the rest away.
+        if (focus && id !== focus) return null
         const g = active?.kind === 'drag' && active.id === id && active.moved ? active : null
-        const place = id === zoomed ? area : r
+        const place = id === focus ? panel : id === zoomed ? area : r
         const at = g ? { left: g.x, top: g.y } : { left: place.x, top: place.y }
         return (
           <div
@@ -114,16 +140,16 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
             onMouseDownCapture={(e) => {
               bridge.openBox(id, { focus: true })
               const el = e.target as HTMLElement
-              if (id !== zoomed && el.closest('.box-header') && !el.closest('button, input') && e.detail < 2) {
+              if (id !== zoomed && id !== focus && el.closest('.box-header') && !el.closest('button, input') && e.detail < 2) {
                 gesture.current = { kind: 'drag', id, dx: e.clientX - place.x, dy: e.clientY - place.y, x: place.x, y: place.y, moved: false }
               }
             }}
           >
-            <Box bridge={bridge} state={state} mateId={id} focused={wins.focused === id} expanded={id === zoomed} />
+            <Box bridge={bridge} state={state} mateId={id} focused={wins.focused === id} expanded={id === zoomed} focusMode={id === focus} />
           </div>
         )
       })}
-      {!zoomed &&
+      {!zoomed && !focus &&
         tiling.rects(area).flatMap(([id, r]) => {
           const edges = tiling.edges(id)
           const splits: [Edge, React.CSSProperties][] = []
@@ -144,18 +170,43 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
           ))
         })}
       {wins.huddle && (
-        <div style={{ position: 'absolute', left: '50%', bottom: 100, width: 640, transform: 'translateX(-50%)', zIndex: 8 }}>
+        <div style={{ position: 'absolute', left: '50%', bottom: MAC_DOCK + 100, width: BAR_W, transform: 'translateX(-50%)', zIndex: 8 }}>
           <Huddle bridge={bridge} state={state} view={huddle} />
         </div>
       )}
       {wins.manage && (
-        <div style={{ position: 'absolute', left: '50%', top: 80, width: 736, height: 560, transform: 'translateX(-50%)', zIndex: 10 }}>
+        <div style={{ position: 'absolute', left: panel.x, top: panel.y, width: panel.w, height: panel.h, zIndex: 10 }}>
           <Manage bridge={bridge} tab={wins.manage} setTab={(t) => bridge.showManage(t)} />
         </div>
       )}
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 20, zIndex: 9 }}>
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} />
-      </div>
+      {wins.bar ? (
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: MAC_DOCK + BAR_BOTTOM - 8, zIndex: 9 }}>
+          <Bar
+            bridge={bridge}
+            state={state}
+            target={target}
+            setTarget={setTarget}
+            workspace={ws}
+            aside={<Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={ws} setActive={setWs} />}
+          />
+        </div>
+      ) : (
+        <div style={{ position: 'absolute', left: '50%', bottom: MAC_DOCK + BAR_BOTTOM - 14, width: 240, height: 44, transform: 'translateX(-50%)', zIndex: 9 }}>
+          <Pill bridge={bridge} state={state} />
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** The macOS Dock, faked so screenshots read like the real desktop. */
+function MacDock() {
+  const tiles = ['#3b82f6', '#f5f5f4', '#f97316', '#22c55e', '#10b981', '#18181b', '#a3e635', '#27272a', '#fafafa', '#7c3aed', '#0ea5e9', '#ef4444', '#e4e4e7']
+  return (
+    <div className="mac-dock" aria-hidden>
+      {tiles.map((c, i) => (
+        <span key={i} style={{ background: c }} />
+      ))}
     </div>
   )
 }

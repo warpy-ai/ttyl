@@ -26,6 +26,8 @@ export interface MateView {
   suggested_name: string | null
   unread: number
   window: WindowState | null
+  /** The workspace it belongs to, from 1; older ttyld builds leave it out. */
+  workspace?: number
   created_at: number
   status_since: number
 }

@@ -34,6 +34,9 @@ export interface Bridge {
   /** Hides a box (it stays open as its dock icon). */
   hideBox(id: string): Promise<void>
   toggleExpand(id: string): Promise<void>
+  /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
+   * or end focus mode. */
+  toggleFocus(id: string): Promise<void>
   startDrag(): void
   /** A box's header was pressed: the box follows the pointer, and letting
    * go over another box swaps their places. */

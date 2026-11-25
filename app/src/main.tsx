@@ -5,7 +5,9 @@ import { useDaemon, useTarget } from './lib/store.ts'
 import { Bar } from './views/Bar.tsx'
 import { Box } from './views/Box.tsx'
 import { Desktop } from './views/Desktop.tsx'
-import { Dock } from './views/Dock.tsx'
+import { Pill } from './views/Pill.tsx'
+import { Workspaces } from './views/Workspaces.tsx'
+import { useActiveWorkspace } from './lib/store.ts'
 import { Huddle, useHuddle } from './views/Huddle.tsx'
 import { Manage, type ManageTab } from './views/Manage.tsx'
 import { Onboarding } from './views/Onboarding.tsx'
@@ -27,16 +29,26 @@ if (boot?.expanded) params.set('expanded', '1')
 if (boot?.tab) params.set('tab', boot.tab)
 const view = boot?.view ?? params.get('view') ?? 'demo'
 
-function DockView({ bridge }: { bridge: Bridge }) {
+function PillView({ bridge }: { bridge: Bridge }) {
   const state = useDaemon(bridge)
-  const [target, setTarget] = useTarget(bridge)
-  return <Dock bridge={bridge} state={state} target={target} setTarget={setTarget} />
+  return <Pill bridge={bridge} state={state} />
 }
 
+/** The input bar, with the workspaces beside it. */
 function BarView({ bridge }: { bridge: Bridge }) {
   const state = useDaemon(bridge)
   const [target, setTarget] = useTarget(bridge)
-  return <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} />
+  const [active, setActive] = useActiveWorkspace(state, target)
+  return (
+    <Bar
+      bridge={bridge}
+      state={state}
+      target={target}
+      setTarget={setTarget}
+      workspace={active}
+      aside={<Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={active} setActive={setActive} />}
+    />
+  )
 }
 
 function BoxView({ bridge }: { bridge: Bridge }) {
@@ -83,7 +95,7 @@ function OnboardingView({ bridge }: { bridge: Bridge }) {
 const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
   manage: ManageView,
   onboarding: OnboardingView,
-  dock: DockView,
+  pill: PillView,
   bar: BarView,
   box: BoxView,
   huddle: HuddleView,

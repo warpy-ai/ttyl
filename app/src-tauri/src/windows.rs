@@ -1,6 +1,8 @@
-//! Window management: the dock (top-left), the input bar (bottom centre),
-//! the huddle (above the bar) and one chat box per open mate. Positions
-//! and sizes follow docs/DESIGN.md.
+//! Window management: the input bar with the workspaces beside it (bottom
+//! centre, above the macOS Dock), the pill that stands in for the bar while
+//! it is closed, the panel above the bar (settings, setup, a focused mate),
+//! the huddle and one chat box per open mate. Positions and sizes follow
+//! docs/DESIGN.md.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -20,13 +22,22 @@ use crate::tiling::{self, Edge, Edges, Rect, Tiling};
 
 pub const BOX_SIZE: (f64, f64) = (420.0, 520.0);
 pub const BOX_EXPANDED: (f64, f64) = (720.0, 640.0);
-const BAR_WINDOW: (f64, f64) = (720.0, 340.0);
-/// As wide as the input bar (640 px), so the huddle lines up with it.
-const HUDDLE_WINDOW: (f64, f64) = (640.0, 520.0);
-const MANAGE_WINDOW: (f64, f64) = (760.0, 584.0);
-const ONBOARDING_WINDOW: (f64, f64) = (680.0, 600.0);
+/// The input bar's width (`--bar-w` in styles.css). The panel above it and
+/// the huddle are as wide, so they line up.
+pub const BAR_W: f64 = 720.0;
+/// The bar's window spans the whole screen width, so the workspaces fit
+/// beside the bar; it is click-through outside what the UI draws.
+const BAR_WINDOW_H: f64 = 340.0;
+const HUDDLE_WINDOW: (f64, f64) = (BAR_W, 520.0);
+/// The closed bar's pill (⌥Space), just above the macOS Dock.
+const PILL_WINDOW: (f64, f64) = (240.0, 44.0);
 /// The input bar sits 28 px above the bottom of the work area.
 const BAR_BOTTOM: f64 = 28.0;
+/// The bar's resting height, and the gap between it and the panel above.
+const BAR_H: f64 = 52.0;
+const PANEL_GAP: f64 = 10.0;
+/// Air kept above the panel, under the menu bar.
+const PANEL_TOP: f64 = 12.0;
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct HitRect {
@@ -42,6 +53,11 @@ pub struct Layout {
     tiling: Mutex<Tiling>,
     /// The box covering the whole free area (⌘⇧E), if any.
     zoomed: Mutex<Option<String>>,
+    /// Focus mode (⌘⇧F): one mate attached above the input bar, the
+    /// others hidden until it ends.
+    focus: Mutex<Option<String>>,
+    /// The boxes focus mode hid, to show again when it ends.
+    focus_hidden: Mutex<Vec<String>>,
     /// Bumped on every layout change, so a newer slide stops an older one.
     slide_gen: AtomicU64,
     /// Bumped per drag or resize; the running one stops when it changes.
@@ -141,29 +157,117 @@ fn bottom_centre(s: &Screen, size: (f64, f64), lift: f64) -> (i32, i32) {
     )
 }
 
-fn bar_spot(s: &Screen) -> (i32, i32) {
-    bottom_centre(s, BAR_WINDOW, BAR_BOTTOM - 8.0)
+/// A frame in physical pixels: x, y, width, height.
+type Frame = (i32, i32, u32, u32);
+
+/// The bar's window: the full width of the screen, along its bottom.
+fn bar_frame(s: &Screen) -> Frame {
+    let (x, y, w, h) = s.area;
+    let height = BAR_WINDOW_H * s.scale;
+    (
+        x.round() as i32,
+        (y + h - height - (BAR_BOTTOM - 8.0) * s.scale).round() as i32,
+        w.round() as u32,
+        height.round() as u32,
+    )
 }
 
-fn huddle_spot(s: &Screen) -> (i32, i32) {
-    bottom_centre(s, HUDDLE_WINDOW, BAR_BOTTOM + 72.0)
+fn sized(s: &Screen, size: (f64, f64), lift: f64) -> Frame {
+    let (x, y) = bottom_centre(s, size, lift);
+    (
+        x,
+        y,
+        (size.0 * s.scale).round() as u32,
+        (size.1 * s.scale).round() as u32,
+    )
 }
 
-/// Moves the bar and the huddle next to the Dock if they are not there.
+fn huddle_frame(s: &Screen) -> Frame {
+    sized(s, HUDDLE_WINDOW, BAR_BOTTOM + 72.0)
+}
+
+/// The pill sits where the bar's bottom edge would be, so the bar opens
+/// out of it.
+fn pill_frame(s: &Screen) -> Frame {
+    sized(s, PILL_WINDOW, BAR_BOTTOM - 14.0)
+}
+
+/// The panel above the input bar, as wide as the bar, up to just under the
+/// menu bar: settings, setup and focus mode (docs/DESIGN.md, "Panel").
+fn panel_logical(area: (f64, f64, f64, f64)) -> Rect {
+    let (x, y, w, h) = area;
+    let top = y + PANEL_TOP;
+    let bottom = y + h - BAR_BOTTOM - BAR_H - PANEL_GAP;
+    let width = BAR_W.min(w - 2.0 * TILE_MARGIN);
+    Rect {
+        x: x + (w - width) / 2.0,
+        y: top,
+        w: width,
+        h: (bottom - top).max(tiling::MIN_H),
+    }
+}
+
+/// The settings and setup windows draw their glass 12 px in from the
+/// window edge, so its shadow shows; the window is that much bigger.
+const PANEL_PAD: f64 = 12.0;
+
+fn padded(r: Rect) -> Rect {
+    Rect {
+        x: r.x - PANEL_PAD,
+        y: r.y - PANEL_PAD,
+        w: r.w + 2.0 * PANEL_PAD,
+        h: r.h + 2.0 * PANEL_PAD,
+    }
+}
+
+fn panel_frame(s: &Screen) -> Frame {
+    let (x, y, w, h) = s.area;
+    let r = padded(panel_logical((0.0, 0.0, w / s.scale, h / s.scale)));
+    (
+        (x + r.x * s.scale).round() as i32,
+        (y + r.y * s.scale).round() as i32,
+        (r.w * s.scale).round() as u32,
+        (r.h * s.scale).round() as u32,
+    )
+}
+
+fn put_frame(w: &WebviewWindow, (x, y, width, height): Frame) {
+    let pos = w.outer_position().ok();
+    let size = w.inner_size().ok();
+    let same = pos.is_some_and(|p| (p.x - x).abs() <= 2 && (p.y - y).abs() <= 2)
+        && size.is_some_and(|z| z.width.abs_diff(width) <= 2 && z.height.abs_diff(height) <= 2);
+    if !same {
+        let _ = w.set_size(tauri::PhysicalSize::new(width, height));
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/// Moves the bar, the pill, the huddle and the panels next to the Dock if
+/// they are not there.
 fn place_bar(app: &AppHandle) {
     let Some(screen) = bar_screen(app) else {
         return;
     };
-    for (label, (x, y)) in [("bar", bar_spot(&screen)), ("huddle", huddle_spot(&screen))] {
-        let Some(w) = app.get_webview_window(label) else {
-            continue;
-        };
-        let Ok(pos) = w.outer_position() else {
-            continue;
-        };
-        if (pos.x - x).abs() > 2 || (pos.y - y).abs() > 2 {
-            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+    for (label, frame) in [
+        ("bar", bar_frame(&screen)),
+        ("pill", pill_frame(&screen)),
+        ("huddle", huddle_frame(&screen)),
+        ("manage", panel_frame(&screen)),
+        ("onboarding", panel_frame(&screen)),
+    ] {
+        if let Some(w) = app.get_webview_window(label) {
+            put_frame(&w, frame);
         }
+    }
+}
+
+/// The pill shows exactly while the bar is hidden.
+fn sync_pill(app: &AppHandle) {
+    let bar_open = app
+        .get_webview_window("bar")
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    if let Some(p) = app.get_webview_window("pill") {
+        let _ = if bar_open { p.hide() } else { p.show() };
     }
 }
 
@@ -172,10 +276,12 @@ fn place_bar(app: &AppHandle) {
 pub fn spawn_bar_follow(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_millis(1000));
-        let visible = ["bar", "huddle"].iter().any(|l| {
-            app.get_webview_window(l)
-                .is_some_and(|w| w.is_visible().unwrap_or(false))
-        });
+        let visible = ["bar", "pill", "huddle", "manage", "onboarding"]
+            .iter()
+            .any(|l| {
+                app.get_webview_window(l)
+                    .is_some_and(|w| w.is_visible().unwrap_or(false))
+            });
         if visible {
             place_bar(&app);
         }
@@ -198,29 +304,33 @@ fn overlay<'a>(
         .visible_on_all_workspaces(true)
 }
 
-pub fn create_dock(app: &AppHandle) -> tauri::Result<()> {
-    let (x, y, _, _) = work_area(app);
-    let w = overlay(app, "dock", "dock")
-        .inner_size(460.0, 220.0)
-        .position(x, y)
+/// The closed bar: a small ⌥Space pill above the macOS Dock. It never
+/// takes focus; clicking it opens the bar.
+pub fn create_pill(app: &AppHandle) -> tauri::Result<()> {
+    let (x, y, w, h) = work_area(app);
+    let win = overlay(app, "pill", "pill")
+        .inner_size(PILL_WINDOW.0, PILL_WINDOW.1)
+        .position(
+            x + (w - PILL_WINDOW.0) / 2.0,
+            y + h - PILL_WINDOW.1 - BAR_BOTTOM + 14.0,
+        )
         .focused(false)
+        .visible(false)
         .build()?;
-    w.set_ignore_cursor_events(true)?;
+    win.set_ignore_cursor_events(true)?;
     Ok(())
 }
 
 pub fn create_bar(app: &AppHandle) -> tauri::Result<()> {
     let (x, y, w, h) = work_area(app);
     let win = overlay(app, "bar", "bar")
-        .inner_size(BAR_WINDOW.0, BAR_WINDOW.1)
-        .position(
-            x + (w - BAR_WINDOW.0) / 2.0,
-            y + h - BAR_WINDOW.1 - BAR_BOTTOM + 8.0,
-        )
+        .inner_size(w, BAR_WINDOW_H)
+        .position(x, y + h - BAR_WINDOW_H - BAR_BOTTOM + 8.0)
         .build()?;
     // Then over to whichever screen shows the Dock.
     place_bar(app);
     win.set_focus()?;
+    sync_pill(app);
     Ok(())
 }
 
@@ -241,6 +351,7 @@ pub fn toggle_bar(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("bar") {
         if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
             let _ = w.hide();
+            sync_pill(app);
         } else {
             show_bar_now(app);
         }
@@ -253,6 +364,7 @@ pub fn show_bar_now(app: &AppHandle) {
         let _ = w.show();
         let _ = w.set_focus();
     }
+    sync_pill(app);
 }
 
 #[tauri::command]
@@ -265,6 +377,7 @@ pub fn hide_bar(app: AppHandle) {
     if let Some(w) = app.get_webview_window("bar") {
         let _ = w.hide();
     }
+    sync_pill(&app);
 }
 
 #[tauri::command]
@@ -275,8 +388,9 @@ pub fn show_huddle(app: AppHandle) {
     }
 }
 
-/// The routines, profiles and integrations panel: an ordinary (not always-on-top) glass
-/// window in the middle of the screen, created on first use.
+/// The settings panel (routines, profiles, integrations, voice): an
+/// ordinary (not always-on-top) glass window attached above the input bar,
+/// as wide as the bar, created on first use.
 #[tauri::command]
 pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let tab = match tab.as_deref() {
@@ -291,10 +405,11 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         let _ = app.emit_to("manage", "ttyl://manage", tab);
         let _ = w.show();
         let _ = w.set_focus();
+        show_bar_now(&app);
+        let _ = w.set_focus();
         return Ok(());
     }
-    let (x, y, w, h) = work_area(&app);
-    let (width, height) = MANAGE_WINDOW;
+    let r = padded(panel_logical(work_area(&app)));
     let win = WebviewWindowBuilder::new(&app, "manage", WebviewUrl::App("index.html".into()))
         .initialization_script(format!(
             "window.__TTYL__ = {{ view: 'manage', tab: '{tab}' }};"
@@ -304,10 +419,12 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         .decorations(false)
         .shadow(false)
         .resizable(false)
-        .inner_size(width, height)
-        .position(x + (w - width) / 2.0, y + (h - height) / 3.0)
+        .inner_size(r.w, r.h)
+        .position(r.x, r.y)
         .build()
         .map_err(|e| e.to_string())?;
+    // Then over to the Dock's screen, with the bar under it.
+    show_bar_now(&app);
     let _ = win.set_focus();
     Ok(())
 }
@@ -320,7 +437,7 @@ pub fn hide_manage(app: AppHandle) {
 }
 
 /// The setup window: shown on first run and from "Setup…" in the menu bar
-/// menu. An ordinary focused window in the middle of the screen.
+/// menu. An ordinary focused window in the panel's place, above the bar.
 #[tauri::command]
 pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
     if let Some(w) = app.get_webview_window("onboarding") {
@@ -328,8 +445,7 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
         let _ = w.set_focus();
         return Ok(());
     }
-    let (x, y, w, h) = work_area(&app);
-    let (width, height) = ONBOARDING_WINDOW;
+    let r = padded(panel_logical(work_area(&app)));
     let win = WebviewWindowBuilder::new(&app, "onboarding", WebviewUrl::App("index.html".into()))
         .initialization_script("window.__TTYL__ = { view: 'onboarding' };")
         .title("Set up ttyl")
@@ -337,10 +453,11 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
         .decorations(false)
         .shadow(false)
         .resizable(false)
-        .inner_size(width, height)
-        .position(x + (w - width) / 2.0, y + (h - height) / 3.0)
+        .inner_size(r.w, r.h)
+        .position(r.x, r.y)
         .build()
         .map_err(|e| e.to_string())?;
+    show_bar_now(&app);
     let _ = win.set_focus();
     Ok(())
 }
@@ -387,6 +504,8 @@ pub fn close_box_window(app: &AppHandle, id: &str) {
 #[tauri::command]
 pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> Result<(), String> {
     let label = box_label(&id);
+    // In focus mode, opening another mate moves the focus to it.
+    switch_focus(&app, &id);
     {
         let layout = app.state::<Layout>();
         layout.tiling.lock().unwrap().insert(&id, tile_area(&app));
@@ -447,8 +566,92 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
     Ok(())
 }
 
+/// Focus mode is on another mate: hide that one and attach this one.
+fn switch_focus(app: &AppHandle, id: &str) {
+    let layout = app.state::<Layout>();
+    let mut focus = layout.focus.lock().unwrap();
+    let Some(current) = focus.clone() else {
+        return;
+    };
+    if current == id {
+        return;
+    }
+    if let Some(w) = app.get_webview_window(&box_label(&current)) {
+        let _ = w.hide();
+    }
+    let mut hidden = layout.focus_hidden.lock().unwrap();
+    hidden.retain(|h| h != id);
+    if !hidden.contains(&current) {
+        hidden.push(current);
+    }
+    *focus = Some(id.to_owned());
+}
+
+/// Ends focus mode: the hidden boxes come back to their places.
+fn end_focus(app: &AppHandle) {
+    let layout = app.state::<Layout>();
+    if layout.focus.lock().unwrap().take().is_none() {
+        return;
+    }
+    let hidden = std::mem::take(&mut *layout.focus_hidden.lock().unwrap());
+    let tiling = layout.tiling.lock().unwrap();
+    for id in hidden {
+        if !tiling.contains(&id) {
+            continue;
+        }
+        if let Some(w) = app.get_webview_window(&box_label(&id)) {
+            let _ = w.show();
+        }
+    }
+}
+
+/// ⌘⇧F and the box's focus button: attaches the mate above the input bar,
+/// as wide as the bar, and hides every other box until it is toggled off.
+#[tauri::command]
+pub fn toggle_focus(app: AppHandle, id: String) {
+    let on = {
+        let layout = app.state::<Layout>();
+        if !layout.tiling.lock().unwrap().contains(&id) {
+            return;
+        }
+        let on = layout.focus.lock().unwrap().as_deref() == Some(id.as_str());
+        on
+    };
+    if on {
+        end_focus(&app);
+    } else {
+        end_focus(&app);
+        let layout = app.state::<Layout>();
+        *layout.zoomed.lock().unwrap() = None;
+        let mut hidden = Vec::new();
+        for (label, w) in visible_boxes(&app) {
+            if let Some(other) = label.strip_prefix("box-") {
+                if other != id {
+                    let _ = w.hide();
+                    hidden.push(other.to_owned());
+                }
+            }
+        }
+        *layout.focus_hidden.lock().unwrap() = hidden;
+        *layout.focus.lock().unwrap() = Some(id.clone());
+        show_bar_now(&app);
+    }
+    apply_tiling(&app, true);
+    if let Some(w) = app.get_webview_window(&box_label(&id)) {
+        let _ = w.set_focus();
+    }
+}
+
 /// Takes a box out of the tiling, so its neighbours grow into the space.
 fn untile(app: &AppHandle, id: &str) {
+    {
+        let layout = app.state::<Layout>();
+        layout.focus_hidden.lock().unwrap().retain(|h| h != id);
+        let focused = layout.focus.lock().unwrap().as_deref() == Some(id);
+        if focused {
+            end_focus(app);
+        }
+    }
     let layout = app.state::<Layout>();
     let removed = layout.tiling.lock().unwrap().remove(id);
     let mut zoomed = layout.zoomed.lock().unwrap();
@@ -475,6 +678,7 @@ pub fn hide_box(app: AppHandle, id: String) {
 /// until it is toggled back; the others keep their places behind it.
 #[tauri::command]
 pub fn toggle_expand(app: AppHandle, id: String) {
+    end_focus(&app);
     {
         let layout = app.state::<Layout>();
         if !layout.tiling.lock().unwrap().contains(&id) {
@@ -665,6 +869,7 @@ fn visible_boxes(app: &AppHandle) -> Vec<(String, WebviewWindow)> {
 /// expanded one.
 #[tauri::command]
 pub fn arrange_boxes(app: AppHandle) {
+    end_focus(&app);
     {
         let layout = app.state::<Layout>();
         let area = tile_area(&app);
@@ -690,6 +895,12 @@ pub fn minimize_boxes(app: AppHandle) {
         }
     }
     let layout = app.state::<Layout>();
+    for id in std::mem::take(&mut *layout.focus_hidden.lock().unwrap()) {
+        if let Some(w) = app.get_webview_window(&box_label(&id)) {
+            save_window(&app, &id, &w);
+        }
+    }
+    *layout.focus.lock().unwrap() = None;
     *layout.tiling.lock().unwrap() = Tiling::default();
     *layout.zoomed.lock().unwrap() = None;
 }
@@ -710,22 +921,20 @@ pub fn cycle_boxes(app: AppHandle) {
 
 // ---- tiling ------------------------------------------------------------
 
-/// The mate dock's column (three 40 px icons with 8 px gaps, 16 px in) and
-/// some air: boxes never cover it.
-const DOCK_CLEAR: f64 = 172.0;
 /// The input bar (52 px tall, 28 px up) and some air above it.
 const BAR_CLEAR: f64 = 96.0;
 /// Space kept along the top and right of the screen.
 const TILE_MARGIN: f64 = 12.0;
 
-/// The part of the screen the boxes share: right of the mate dock, above
-/// the input bar, on the main screen (where the dock is).
+/// The part of the screen the boxes share: above the input bar, on the main
+/// screen. Nothing sits along the left any more: the mate icons live
+/// beside the input bar.
 fn tile_area(app: &AppHandle) -> Rect {
     let (x, y, w, h) = work_area(app);
     Rect {
-        x: x + DOCK_CLEAR,
+        x: x + TILE_MARGIN,
         y: y + TILE_MARGIN,
-        w: (w - DOCK_CLEAR - TILE_MARGIN).max(tiling::MIN_W),
+        w: (w - 2.0 * TILE_MARGIN).max(tiling::MIN_W),
         h: (h - TILE_MARGIN - BAR_CLEAR).max(tiling::MIN_H),
     }
 }
@@ -736,12 +945,17 @@ fn tile_area(app: &AppHandle) -> Rect {
 pub struct TileInfo {
     edges: Edges,
     zoomed: bool,
+    /// Attached above the input bar in focus mode.
+    focus: bool,
 }
 
 /// A box's place now, accounting for an expanded box.
 fn place_of(app: &AppHandle, id: &str) -> Option<Rect> {
     let area = tile_area(app);
     let layout = app.state::<Layout>();
+    if layout.focus.lock().unwrap().as_deref() == Some(id) {
+        return Some(panel_logical(work_area(app)));
+    }
     if layout.zoomed.lock().unwrap().as_deref() == Some(id) {
         return Some(area);
     }
@@ -752,13 +966,15 @@ fn place_of(app: &AppHandle, id: &str) -> Option<Rect> {
 fn info_of(app: &AppHandle, id: &str) -> TileInfo {
     let layout = app.state::<Layout>();
     let zoomed = layout.zoomed.lock().unwrap().as_deref() == Some(id);
+    let focus = layout.focus.lock().unwrap().as_deref() == Some(id);
     TileInfo {
-        edges: if zoomed {
+        edges: if zoomed || focus {
             Edges::default()
         } else {
             layout.tiling.lock().unwrap().edges(id)
         },
         zoomed,
+        focus,
     }
 }
 
@@ -961,6 +1177,10 @@ fn start_gesture(window: Window, g: Gesture) {
     };
     let layout = app.state::<Layout>();
     if !layout.tiling.lock().unwrap().contains(&id) {
+        return;
+    }
+    // A focused box is attached to the bar; it doesn't move.
+    if layout.focus.lock().unwrap().is_some() {
         return;
     }
     // An expanded box covers everything; there is nothing to drop it on.

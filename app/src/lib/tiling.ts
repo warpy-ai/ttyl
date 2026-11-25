@@ -22,6 +22,8 @@ export type Edges = Record<Edge, boolean>
 export interface TileInfo {
   edges: Edges
   zoomed: boolean
+  /** Attached above the input bar in focus mode (⌘⇧F). */
+  focus?: boolean
 }
 
 export const GAP = 8

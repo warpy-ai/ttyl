@@ -18,6 +18,9 @@ use ttyl_api::api::{
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
 
+/// Workspaces are numbered 1 to 9, like the ⌘N mate shortcuts.
+pub const MAX_WORKSPACES: u32 = 9;
+
 use crate::engine::{Engine, LaunchSpec};
 use crate::status::{self, Derived, Facts};
 use crate::util::{new_id, new_secret, now_ms, secrets_match, write_private};
@@ -96,6 +99,7 @@ struct Record {
     suggested_name: Option<String>,
     suggested_once: bool,
     created_at: i64,
+    workspace: u32,
 }
 
 struct Live {
@@ -191,7 +195,7 @@ impl Core {
         {
             let mut stmt = db.prepare(
                 "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                        suggested_once, created_at
+                        suggested_once, created_at, workspace
                  FROM mates WHERE closed_at IS NULL",
             )?;
             let rows = stmt.query_map([], row_to_record)?;
@@ -330,6 +334,7 @@ impl Core {
             suggested_name: l.rec.suggested_name.clone(),
             unread,
             window: l.rec.window,
+            workspace: l.rec.workspace,
             created_at: l.rec.created_at,
             status_since: l.status_since,
         }
@@ -456,6 +461,7 @@ impl Core {
                 suggested_name: None,
                 suggested_once: false,
                 created_at: now,
+                workspace: 1,
             };
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at)
@@ -618,6 +624,14 @@ impl Core {
                 self.restart(id)?;
                 inner = self.lock();
             }
+        }
+        if let Some(ws) = req.workspace {
+            let ws = ws.clamp(1, MAX_WORKSPACES);
+            inner.db.execute(
+                "UPDATE mates SET workspace = ?2 WHERE id = ?1",
+                params![id, ws],
+            )?;
+            inner.live.get_mut(id).unwrap().rec.workspace = ws;
         }
         if req.dismiss_suggestion {
             inner
@@ -786,10 +800,10 @@ impl Core {
                 .db
                 .query_row(
                     "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                            suggested_once, created_at, closed_at
+                            suggested_once, created_at, workspace, closed_at
                      FROM mates WHERE id = ?1 AND closed_at IS NOT NULL",
                     [id],
-                    |r| Ok((row_to_record(r)?, r.get(10)?)),
+                    |r| Ok((row_to_record(r)?, r.get(11)?)),
                 )
                 .optional()?;
             let now = now_ms();
@@ -2072,6 +2086,7 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         suggested_name: r.get(7)?,
         suggested_once: r.get::<_, i64>(8)? != 0,
         created_at: r.get(9)?,
+        workspace: r.get::<_, Option<u32>>(10)?.unwrap_or(1).max(1),
     })
 }
 

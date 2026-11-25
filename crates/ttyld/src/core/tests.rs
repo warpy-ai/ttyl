@@ -210,6 +210,37 @@ async fn reply_answers_and_returns_to_waiting() {
 }
 
 #[tokio::test]
+async fn mates_start_in_workspace_one_and_can_move() {
+    let f = fixture();
+    let a = new(&f.core);
+    assert_eq!(a.workspace, 1);
+    let moved = f
+        .core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(3),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(moved.workspace, 3);
+    assert_eq!(f.core.get(&a.id).unwrap().workspace, 3);
+    // Out of range lands on the nearest workspace.
+    let moved = f
+        .core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(40),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(moved.workspace, super::MAX_WORKSPACES);
+}
+
+#[tokio::test]
 async fn a_web_search_is_one_message_that_fills_in() {
     let f = fixture();
     let a = new(&f.core);
