@@ -1,15 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <radialGradient id="a" cx="0.9" cy="0" r="1"><stop offset="0" stop-color="#2b4a7a"/><stop offset="1" stop-color="#2b4a7a" stop-opacity="0"/></radialGradient>
+    <radialGradient id="a" cx="0.9" cy="0" r="1"><stop offset="0" stop-color="#2f5288"/><stop offset="1" stop-color="#2f5288" stop-opacity="0"/></radialGradient>
     <radialGradient id="b" cx="0.05" cy="1" r="0.9"><stop offset="0" stop-color="#7a4580"/><stop offset="1" stop-color="#7a4580" stop-opacity="0"/></radialGradient>
-    <linearGradient id="e" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".24"/><stop offset="1" stop-color="#fff" stop-opacity=".05"/></linearGradient>
-    <path id="s" d="M18 4h28a14 14 0 0 1 14 14v22a14 14 0 0 1-14 14H22l-11 8v-9.6A14 14 0 0 1 4 40V18A14 14 0 0 1 18 4z"/>
+    <linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3d6"/><stop offset="1" stop-color="#d9bf86"/></linearGradient>
+    <radialGradient id="d" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#a9d3ff"/><stop offset="1" stop-color="#3f8fe6"/></radialGradient>
   </defs>
-  <use href="#s" fill="#14161f"/>
-  <use href="#s" fill="url(#a)"/>
-  <use href="#s" fill="url(#b)"/>
-  <path d="M18 4.75h28A13.25 13.25 0 0 1 59.25 18v22A13.25 13.25 0 0 1 46 53.25H21.75L11.75 60.5v-8.5A13.25 13.25 0 0 1 4.75 40V18A13.25 13.25 0 0 1 18 4.75z" fill="none" stroke="url(#e)" stroke-width="1.5"/>
-  <circle cx="20" cy="29" r="5" fill="#6cb4ff"/>
-  <circle cx="32" cy="29" r="5" fill="#5fd3a7"/>
-  <circle cx="44" cy="29" r="5" fill="#f27ba3"/>
+  <rect width="64" height="64" rx="15" fill="#14161f"/>
+  <rect width="64" height="64" rx="15" fill="url(#a)"/>
+  <rect width="64" height="64" rx="15" fill="url(#b)"/>
+  <rect x=".6" y=".6" width="62.8" height="62.8" rx="14.4" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="1.2"/>
+  <path d="M36 11a21 21 0 1 0 17 33A17 17 0 0 1 36 11z" fill="url(#m)"/>
+  <circle cx="41" cy="31" r="6.2" fill="url(#d)"/>
 </svg>
