@@ -1,0 +1,91 @@
+//! SQLite store. Synchronous (rusqlite) behind the core's mutex: one user,
+//! small rows, and every write is a few microseconds.
+
+use rusqlite::Connection;
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS clippys (
+    id              TEXT PRIMARY KEY,
+    number          INTEGER NOT NULL,
+    name            TEXT,
+    profile         TEXT NOT NULL,
+    slot            INTEGER NOT NULL,
+    secret          TEXT NOT NULL,
+    window          TEXT,
+    suggested_name  TEXT,
+    suggested_once  INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL,
+    closed_at       INTEGER
+);
+CREATE INDEX IF NOT EXISTS clippys_open ON clippys(closed_at);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id            TEXT PRIMARY KEY,
+    seq           INTEGER NOT NULL,
+    clippy_id     TEXT NOT NULL,
+    role          TEXT NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'chat',
+    text          TEXT NOT NULL,
+    grp           TEXT,
+    recipients    TEXT,
+    reply_to      TEXT,
+    file_id       TEXT,
+    created_at    INTEGER NOT NULL,
+    delivered_at  INTEGER,
+    answered_at   INTEGER,
+    read          INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS messages_clippy ON messages(clippy_id, seq);
+
+CREATE TABLE IF NOT EXISTS approvals (
+    id             TEXT PRIMARY KEY,
+    clippy_id      TEXT NOT NULL,
+    request_id     TEXT NOT NULL,
+    tool_name      TEXT NOT NULL,
+    description    TEXT NOT NULL,
+    input_preview  TEXT NOT NULL,
+    created_at     INTEGER NOT NULL,
+    resolved_at    INTEGER,
+    behavior       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS files (
+    id          TEXT PRIMARY KEY,
+    clippy_id   TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    size        INTEGER NOT NULL,
+    path        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    clippy_id  TEXT,
+    detail     TEXT NOT NULL
+);
+"#;
+
+pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    init(&conn)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(conn)
+}
+
+pub fn open_memory() -> rusqlite::Result<Connection> {
+    let conn = Connection::open_in_memory()?;
+    init(&conn)?;
+    Ok(conn)
+}
+
+fn init(conn: &Connection) -> rusqlite::Result<()> {
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.execute_batch(SCHEMA)
+}

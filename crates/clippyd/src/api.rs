@@ -1,0 +1,199 @@
+//! The app API on clippyd's Unix socket. See docs/SPEC.md ("App API").
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, State};
+use axum::http::{header, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use clippy_api::api::{AnswerApproval, CreateClippy, ErrorBody, PatchClippy, SendMessage};
+use serde::Deserialize;
+use tokio::sync::broadcast::error::RecvError;
+
+use crate::core::{Core, CoreError};
+
+pub fn router(core: Arc<Core>) -> Router {
+    Router::new()
+        .route("/v1/health", get(|| async { "ok" }))
+        .route("/v1/clippys", get(list).post(create))
+        .route("/v1/clippys/{id}", get(get_one).patch(patch).delete(close))
+        .route("/v1/clippys/{id}/restart", post(restart))
+        .route("/v1/clippys/{id}/attach", get(attach))
+        .route("/v1/clippys/{id}/messages", get(messages))
+        .route("/v1/messages", post(send))
+        .route("/v1/approvals", get(approvals))
+        .route("/v1/approvals/{id}", post(answer))
+        .route("/v1/profiles", get(profiles))
+        .route("/v1/files/{id}", get(file))
+        .route("/v1/stream", get(stream))
+        .with_state(core)
+}
+
+impl IntoResponse for CoreError {
+    fn into_response(self) -> Response {
+        let status = match &self {
+            CoreError::NotFound(_) => StatusCode::NOT_FOUND,
+            CoreError::BadRequest(_) => StatusCode::BAD_REQUEST,
+            CoreError::Conflict(_) => StatusCode::CONFLICT,
+            CoreError::Internal(e) => {
+                tracing::error!("internal error: {e:#}");
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
+        };
+        let error = match &self {
+            CoreError::Internal(_) => "internal error; see clippyd's log".to_string(),
+            other => other.to_string(),
+        };
+        (status, Json(ErrorBody { error })).into_response()
+    }
+}
+
+type ApiResult<T> = Result<T, CoreError>;
+
+async fn list(State(core): State<Arc<Core>>) -> impl IntoResponse {
+    Json(core.list())
+}
+
+async fn create(
+    State(core): State<Arc<Core>>,
+    body: Option<Json<CreateClippy>>,
+) -> ApiResult<impl IntoResponse> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    Ok((StatusCode::CREATED, Json(core.create(req)?)))
+}
+
+async fn get_one(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.get(&id)?))
+}
+
+async fn patch(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<PatchClippy>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.patch(&id, req)?))
+}
+
+async fn close(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.close(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn restart(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.restart(&id)?))
+}
+
+async fn attach(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        serde_json::json!({ "command": core.attach_command(&id)? }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct Page {
+    before: Option<i64>,
+    limit: Option<u32>,
+}
+
+async fn messages(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Query(page): Query<Page>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.messages(
+        &id,
+        page.before,
+        page.limit.unwrap_or(100),
+    )?))
+}
+
+async fn send(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<SendMessage>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.send(req)?))
+}
+
+async fn approvals(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.approvals()?))
+}
+
+async fn answer(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<AnswerApproval>,
+) -> ApiResult<impl IntoResponse> {
+    core.answer(&id, req.behavior)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn profiles(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.profiles()?))
+}
+
+async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Response> {
+    let (name, path) = core.file(&id)?;
+    let data = tokio::fs::read(&path).await?;
+    let safe = name.replace(['"', '\\', '\r', '\n'], "_");
+    Ok(Response::builder()
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{safe}\""),
+        )
+        .body(Body::from(data))
+        .unwrap())
+}
+
+async fn stream(ws: WebSocketUpgrade, State(core): State<Arc<Core>>) -> Response {
+    ws.on_upgrade(move |socket| pump(socket, core))
+}
+
+async fn pump(mut socket: WebSocket, core: Arc<Core>) {
+    let (snapshot, mut rx) = core.subscribe();
+    let send = |ev: &clippy_api::api::StreamEvent| {
+        Message::Text(serde_json::to_string(ev).expect("events serialize").into())
+    };
+    if socket.send(send(&snapshot)).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            ev = rx.recv() => match ev {
+                Ok(ev) => {
+                    if socket.send(send(&ev)).await.is_err() {
+                        return;
+                    }
+                }
+                Err(RecvError::Lagged(_)) => {
+                    // Fell behind: start over with a fresh snapshot.
+                    let (snapshot, fresh) = core.subscribe();
+                    rx = fresh;
+                    if socket.send(send(&snapshot)).await.is_err() {
+                        return;
+                    }
+                }
+                Err(RecvError::Closed) => return,
+            },
+            msg = socket.recv() => match msg {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                _ => {}
+            },
+        }
+    }
+}

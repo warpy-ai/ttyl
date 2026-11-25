@@ -1,0 +1,43 @@
+# Clippy
+
+A personal agent that lives on your Mac. Every conversation is a small "clippy" parked in the top-left corner of the screen, and each clippy is a real Claude Code session running on your own machine. Talk to one, several or all of them from a single input bar, by typing or by voice.
+
+Clippy, powered by Claude. Claude only ever runs as the unmodified Claude Code binary, signed in by you; Clippy never touches Claude credentials. See the [compliance rules](docs/SPEC.md#compliance-rules).
+
+- [docs/SPEC.md](docs/SPEC.md): architecture and milestones
+- [docs/DESIGN.md](docs/DESIGN.md): how the desktop app looks and feels
+- [docs/BEHAVIOR.md](docs/BEHAVIOR.md): how clippys think and talk
+- [profiles/default/CLAUDE.md](profiles/default/CLAUDE.md): the default persona
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `crates/clippy-api` | Types shared by the daemon, the channel and the app |
+| `crates/clippyd` | The daemon (`clippyd`) and a terminal client (`clippy`) |
+| `channel` | `clippy-channel`, the MCP channel each Claude Code session loads (Bun) |
+| `profiles/default` | The default profile's persona |
+
+## Running it
+
+You need Rust, [Bun](https://bun.sh), tmux and Claude Code signed in with `/login`.
+
+```sh
+cargo build
+(cd channel && bun install)
+cargo run -p clippyd            # starts the daemon; keep it running
+cargo run -p clippyd --bin clippy -- send "what's on my calendar?"
+cargo run -p clippyd --bin clippy -- ls
+cargo run -p clippyd --bin clippy -- send @1 "and tomorrow?"
+```
+
+Each new clippy starts `claude` in a tmux session named `clippy-<id>`. The first time, Claude Code asks you to accept the development channel; attach with `tmux attach -t clippy-<id>` and accept it by hand (Clippy never does this for you). The clippy shows `ask` until you do.
+
+To try the plumbing without Claude, run the daemon with `--engine manual` and start the channel yourself with `CLIPPY_ENV_FILE=<data dir>/clippys/<id>/env bun channel/src/index.ts`.
+
+## Tests
+
+```sh
+cargo test --workspace
+cargo build -p clippyd && (cd channel && bun test)   # includes the end-to-end test
+```

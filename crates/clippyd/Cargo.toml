@@ -1,0 +1,37 @@
+[package]
+name = "clippyd"
+description = "The Clippy daemon: clippy registry, message store, routing, approvals and session supervisor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "clippyd"
+path = "src/main.rs"
+
+[[bin]]
+name = "clippy"
+path = "src/bin/clippy.rs"
+
+[dependencies]
+clippy-api = { path = "../clippy-api" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+rand = "0.9"
+rusqlite = { version = "0.37", features = ["bundled"] }
+tokio-tungstenite = "0.27"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"
