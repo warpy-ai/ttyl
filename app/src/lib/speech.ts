@@ -1,5 +1,5 @@
 // Voice output and notification settings, as the shell stores them.
-// Mirrors crates/clippy-desk (speech.rs and alerts.rs).
+// Mirrors crates/ttyl-desk (speech.rs and alerts.rs).
 
 /** When replies are read aloud. */
 export type SpeakMode = 'off' | 'conversation' | 'short' | 'always'
@@ -30,7 +30,7 @@ export interface VoiceOption {
 }
 
 export type SpeechEvent =
-  | { kind: 'speaking'; clippy_id: string | null }
+  | { kind: 'speaking'; mate_id: string | null }
   | { kind: 'idle' }
   | { kind: 'prefs'; prefs: SpeechPrefs }
   | { kind: 'error'; message: string }
@@ -59,12 +59,12 @@ export const PROVIDERS: { id: SpeechProvider; label: string; cloud: boolean }[] 
   { id: 'elevenlabs', label: 'ElevenLabs', cloud: true },
 ]
 
-/** Settings key for a clippy's voice: its name, or its identity slot. */
+/** Settings key for a mate's voice: its name, or its identity slot. */
 export function voiceKey(name: string | null, slot: number): string {
   return name ? name.toLowerCase() : `slot:${slot}`
 }
 
-/** Sets or clears one clippy's voice, keeping choices for other providers. */
+/** Sets or clears one mate's voice, keeping choices for other providers. */
 export function withVoice(prefs: SpeechPrefs, key: string, voice: string | null): SpeechPrefs {
   const voices = { ...prefs.voices }
   if (voice) voices[key] = `${prefs.provider}:${voice}`

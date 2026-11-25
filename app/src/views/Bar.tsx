@@ -1,4 +1,4 @@
-// The input bar: one text field for every clippy. Shows who a message goes
+// The input bar: one text field for every mate. Shows who a message goes
 // to as chips before it is sent (docs/DESIGN.md, "Input bar").
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -8,7 +8,7 @@ import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, type DaemonState } from '../lib/store.ts'
-import type { ClippyView, SendResult } from '../lib/types.ts'
+import type { MateView, SendResult } from '../lib/types.ts'
 import {
   decide,
   meter,
@@ -33,7 +33,7 @@ interface Option {
   hint?: string
 }
 
-function Chip({ t, open, followUp }: { t: Target; open: ClippyView[]; followUp?: FollowUp | null }) {
+function Chip({ t, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
   if (t.kind === 'all') return <span className="chip new">all</span>
   if (t.kind === 'new') return <span className="chip new">new: {t.name}</span>
   const c = open.find((x) => x.id === t.id)
@@ -43,7 +43,7 @@ function Chip({ t, open, followUp }: { t: Target; open: ClippyView[]; followUp?:
       <Glyph slot={c.slot} size={16} />
       <span className="mono">#{c.number}</span>
       {c.name}
-      {followUp?.clippyId === c.id && followUp.until > Date.now() && (
+      {followUp?.mateId === c.id && followUp.until > Date.now() && (
         <svg key={followUp.until} className="follow" width="12" height="12" viewBox="0 0 12 12" aria-label="Still listening for follow-ups">
           <circle cx="6" cy="6" r="4.5" style={{ animationDuration: `${followUp.until - Date.now()}ms` }} />
         </svg>
@@ -61,7 +61,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
-  const open = state.clippys
+  const open = state.mates
   useHitRegions(bridge, root, '.bar, .popover, .bar-error, .review, .voice-note')
 
   // ---- voice (docs/DESIGN.md, "Voice") ----
@@ -174,7 +174,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
 
   const typed = useMemo(() => route(text, open, target), [text, open, target])
   const r = pending?.route ?? typed
-  const closedSticky = target.some((t) => t.kind === 'clippy' && !open.some((c) => c.id === t.id))
+  const closedSticky = target.some((t) => t.kind === 'mate' && !open.some((c) => c.id === t.id))
 
   // Mention autocomplete: an @word being typed in the leading mention run.
   const mention = /^(?:\s*@[\w-]+\s+)*\s*@([\w-]*)$/.exec(text)
@@ -217,7 +217,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
   function targetNumber(n: number) {
     const c = open.find((x) => x.number === n)
     if (!c) return
-    setTarget([{ kind: 'clippy', id: c.id }])
+    setTarget([{ kind: 'mate', id: c.id }])
     bridge.openBox(c.id, { focus: false })
   }
 
@@ -232,7 +232,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
-        const c = open.find((x) => x.id === d.clippy_id)
+        const c = open.find((x) => x.id === d.mate_id)
         return c ? label(c) : req.new_name ? `new: ${req.new_name}` : 'new mate'
       })
       setSent(`→ ${names.join(', ')}`)
@@ -241,9 +241,9 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
       if (res.group) {
         bridge.showHuddle()
       } else if (res.deliveries[0]) {
-        const id = res.deliveries[0].clippy_id
+        const id = res.deliveries[0].mate_id
         bridge.openBox(id, { focus: false })
-        if (res.created.length) setTarget([{ kind: 'clippy', id }])
+        if (res.created.length) setTarget([{ kind: 'mate', id }])
       }
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -306,15 +306,15 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
 
   // In open mic, an idle bar shows who is still listening for a follow-up.
   const listeningTo: Target[] =
-    followUp && !text && !pending && open.some((c) => c.id === followUp.clippyId)
-      ? [{ kind: 'clippy', id: followUp.clippyId }]
+    followUp && !text && !pending && open.some((c) => c.id === followUp.mateId)
+      ? [{ kind: 'mate', id: followUp.mateId }]
       : []
   // While you talk, chips follow the partial transcript ("research …").
   const heard = live && partial && !text ? route(partial, open, vmode === 'open_mic' ? [] : target, { voice: true }).targets : null
   const shown = heard ?? (listeningTo.length ? listeningTo : r.targets)
   const chips = shown.length ? shown : [{ kind: 'new', name: '' } as const]
   const placeholder =
-    r.targets.length === 1 && r.targets[0]!.kind === 'clippy'
+    r.targets.length === 1 && r.targets[0]!.kind === 'mate'
       ? `Message ${label(open.find((c) => c.id === (r.targets[0] as { id: string }).id)!)}…`
       : r.targets.some((t) => t.kind === 'all')
         ? 'Message every mate…'
@@ -422,7 +422,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
         {pending && <div key={pending.id} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
-      {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach clippyd. Is it running?</div>}
+      {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach ttyld. Is it running?</div>}
     </div>
   )
 }
@@ -444,8 +444,8 @@ function VoiceOrb({ state, level }: { state: 'listening' | 'thinking'; level?: n
   )
 }
 
-/** When the dock is full, offer the clippys that have waited longest. */
-function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: ClippyView[]; onClosed(): void }) {
+/** When the dock is full, offer the mates that have waited longest. */
+function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: MateView[]; onClosed(): void }) {
   const idle = open
     .filter((c) => c.status === 'waiting')
     .sort((a, b) => a.status_since - b.status_since)
@@ -459,7 +459,7 @@ function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: Cl
           className="chip answer"
           title="Close this mate (it saves its memory first)"
           onClick={async () => {
-            await bridge.api('DELETE', `/v1/clippys/${c.id}`).catch(() => {})
+            await bridge.api('DELETE', `/v1/mates/${c.id}`).catch(() => {})
             onClosed()
           }}
         >

@@ -1,8 +1,8 @@
-// First-run setup: one glass window that walks through the tools Clippy
-// needs, the macOS permissions it uses, how clippys reach Claude, and the
-// first clippy. Shown on first launch and from "Setup…" in the menu bar menu.
+// First-run setup: one glass window that walks through the tools ttyl
+// needs, the macOS permissions it uses, how mates reach Claude, and the
+// first mate. Shown on first launch and from "Setup…" in the menu bar menu.
 //
-// Clippy never sees Claude credentials (docs/SPEC.md, rule 2). Sign-in opens
+// ttyl never sees Claude credentials (docs/SPEC.md, rule 2). Sign-in opens
 // Claude Code's own `claude auth login` in Terminal; afterwards the window
 // only reads `claude auth status`.
 
@@ -79,7 +79,7 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
       body = <Claude {...props} />
       break
     case 'first':
-      body = <FirstClippy {...props} />
+      body = <FirstMate {...props} />
       break
     default:
       body = Custom ? <Custom {...props} /> : null
@@ -311,7 +311,7 @@ function Tools({ bridge, status, refresh }: PageProps) {
           state={service}
           title="Background service"
           meta={service === 'ok' ? 'running' : undefined}
-          why="clippyd keeps mates and routines going after you close the app. Starts at login."
+          why="ttyld keeps mates and routines going after you close the app. Starts at login."
           detail={service !== 'ok' ? (status.agent.detail ?? (status.daemon ? undefined : 'Not running.')) : undefined}
         >
           {service !== 'ok' && (
@@ -527,9 +527,9 @@ function Claude({ bridge, status, refresh }: PageProps) {
   )
 }
 
-// ---- first clippy -------------------------------------------------------------
+// ---- first mate -------------------------------------------------------------
 
-function FirstClippy({ bridge, status }: PageProps) {
+function FirstMate({ bridge, status }: PageProps) {
   const [name, setName] = useState('')
   const [text, setText] = useState('Hi! What can you help me with?')
   const [created, setCreated] = useState<string | null>(null)
@@ -552,7 +552,7 @@ function FirstClippy({ bridge, status }: PageProps) {
         text: text.trim(),
         new_name: name ? name.toLowerCase() : null,
       })
-      const id = res.created[0] ?? res.deliveries[0]?.clippy_id
+      const id = res.created[0] ?? res.deliveries[0]?.mate_id
       if (id) {
         setCreated(id)
         await bridge.openBox(id, { focus: false })

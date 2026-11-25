@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import type { Bridge } from './bridge.ts'
 
-/** Shortcuts that work from any Clippy window (docs/DESIGN.md). */
+/** Shortcuts that work from any ttyl window (docs/DESIGN.md). */
 export function useWindowShortcuts(bridge: Bridge) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

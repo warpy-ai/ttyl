@@ -1,6 +1,6 @@
-//! The Clippy desktop shell. It owns the windows (dock, input bar, huddle,
-//! one chat box per clippy), the menu bar icon and the global hotkey, and
-//! relays everything else to clippyd over its Unix socket. It never talks to
+//! The ttyl desktop shell. It owns the windows (dock, input bar, huddle,
+//! one chat box per mate), the menu bar icon and the global hotkey, and
+//! relays everything else to ttyld over its Unix socket. It never talks to
 //! Anthropic and holds no Claude credentials (docs/SPEC.md).
 
 mod alerts;
@@ -12,15 +12,15 @@ mod windows;
 
 use std::sync::Arc;
 
-use clippy_desk::speech::SpeakMode;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+use ttyl_desk::speech::SpeakMode;
 
 pub use daemon::Daemon;
 
-pub const TRAY_ID: &str = "clippy";
+pub const TRAY_ID: &str = "ttyl";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -118,14 +118,14 @@ pub fn run() {
             for (shortcut, label) in [(toggle, "⌥Space"), (ptt, "⌃⌥Space"), (open_mic, "⌥⌘V")]
             {
                 if let Err(e) = app.global_shortcut().register(shortcut) {
-                    eprintln!("clippy: could not register {label}: {e}");
+                    eprintln!("ttyl: could not register {label}: {e}");
                 }
             }
 
             daemon::spawn_stream(app.handle().clone(), daemon);
             if setup::needs_onboarding() {
                 if let Err(e) = windows::show_onboarding(app.handle().clone()) {
-                    eprintln!("clippy: could not open setup: {e}");
+                    eprintln!("ttyl: could not open setup: {e}");
                 }
             }
             windows::spawn_hit_test(app.handle().clone());
@@ -137,18 +137,18 @@ pub fn run() {
 }
 
 /// The menu bar menu. Lists approvals waiting on you and recently closed
-/// clippys, so it is rebuilt when those change.
+/// mates, so it is rebuilt when those change.
 pub fn tray_menu(
     app: &AppHandle,
     waiting: &[(String, String)],
-    closed: &[clippy_api::api::ClosedClippy],
+    closed: &[ttyl_api::api::ClosedMate],
 ) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     if !waiting.is_empty() {
-        for (clippy_id, text) in waiting {
+        for (mate_id, text) in waiting {
             menu.append(&MenuItem::with_id(
                 app,
-                format!("open:{clippy_id}"),
+                format!("open:{mate_id}"),
                 text,
                 true,
                 None::<&str>,
@@ -159,7 +159,7 @@ pub fn tray_menu(
     menu.append(&MenuItem::with_id(
         app,
         "new",
-        "New clippy",
+        "New mate",
         true,
         Some("CmdOrCtrl+N"),
     )?)?;
@@ -384,10 +384,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                             let daemon = app.state::<Arc<Daemon>>();
                             let ok = daemon
                                 .client
-                                .post::<serde_json::Value>(
-                                    &format!("/v1/clippys/{cid}/reopen"),
-                                    &(),
-                                )
+                                .post::<serde_json::Value>(&format!("/v1/mates/{cid}/reopen"), &())
                                 .await;
                             if ok.is_ok() {
                                 let _ = windows::open_box(app, cid, true, false).await;
@@ -411,15 +408,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-trait NewClippy {
+trait NewMate {
     fn emit_to_bar_new(&self);
 }
 
-impl NewClippy for AppHandle {
-    /// "New clippy": clear the sticky target and show the bar.
+impl NewMate for AppHandle {
+    /// "New mate": clear the sticky target and show the bar.
     fn emit_to_bar_new(&self) {
         use tauri::Emitter;
-        let _ = self.emit("clippy://target", Vec::<serde_json::Value>::new());
+        let _ = self.emit("ttyl://target", Vec::<serde_json::Value>::new());
         windows::show_bar_now(self);
     }
 }

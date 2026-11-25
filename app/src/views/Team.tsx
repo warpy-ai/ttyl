@@ -40,7 +40,7 @@ export function TeamTab({ bridge }: { bridge: Bridge }) {
   useEffect(() => {
     void reload()
     return bridge.onEvent((ev) => {
-      if (ev.type === 'integration' || ev.type === 'clippy' || ev.type === 'clippy_closed') void reload()
+      if (ev.type === 'integration' || ev.type === 'mate' || ev.type === 'mate_closed') void reload()
       if (ev.type === 'handoff' || ev.type === 'merge') void reload()
     })
   }, [bridge])

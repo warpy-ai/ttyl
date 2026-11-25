@@ -1,5 +1,5 @@
-// Routine schedules in words. clippyd stores five-field cron in local time
-// (crates/clippyd/src/cron.rs); the app offers a few presets and shows any
+// Routine schedules in words. ttyld stores five-field cron in local time
+// (crates/ttyld/src/cron.rs); the app offers a few presets and shows any
 // schedule as a short sentence. Pure, so it is tested.
 
 export type Preset =

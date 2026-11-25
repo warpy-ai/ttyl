@@ -1,6 +1,6 @@
 // Routines and profiles: one glass panel opened from the menu bar
 // ("Routines…", "Profiles…"). Routines are prompts on a schedule for a
-// named clippy; profiles are the folders clippys run in (docs/SPEC.md).
+// named mate; profiles are the folders mates run in (docs/SPEC.md).
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Bridge, ManageTab } from '../lib/bridge.ts'
@@ -163,7 +163,7 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
             <li key={r.id} className={r.enabled ? '' : 'paused'}>
               <button className="main" onClick={() => setEditing(r)} title="Edit">
                 <div className="line1">
-                  <span className="who">@{r.clippy}</span>
+                  <span className="who">@{r.mate}</span>
                   <span className="when">{describe(r.schedule)}</span>
                   {r.profile !== 'default' && <span className="chip">{r.profile}</span>}
                 </div>
@@ -181,7 +181,7 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
                   <input
                     type="checkbox"
                     checked={r.enabled}
-                    aria-label={`${r.enabled ? 'Pause' : 'Resume'} @${r.clippy}`}
+                    aria-label={`${r.enabled ? 'Pause' : 'Resume'} @${r.mate}`}
                     onChange={(e) =>
                       act(() => bridge.api('PATCH', `/v1/routines/${r.id}`, { enabled: e.target.checked }))
                     }
@@ -234,7 +234,7 @@ function RoutineForm({
   )
   const [day, setDay] = useState(initial.kind === 'weekly' ? initial.day : 1)
   const [cron, setCron] = useState(routine?.schedule ?? '0 8 * * 1-5')
-  const [clippy, setClippy] = useState(routine?.clippy ?? '')
+  const [mate, setMate] = useState(routine?.mate ?? '')
   const [profile, setProfile] = useState(routine?.profile ?? 'default')
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
   const [error, setError] = useState<string | null>(null)
@@ -253,7 +253,7 @@ function RoutineForm({
 
   async function save() {
     setError(null)
-    const body = { clippy: clippy.trim(), profile, schedule, prompt: prompt.trim() }
+    const body = { mate: mate.trim(), profile, schedule, prompt: prompt.trim() }
     try {
       if (routine) await bridge.api('PATCH', `/v1/routines/${routine.id}`, body)
       else await bridge.api('POST', '/v1/routines', body)
@@ -276,8 +276,8 @@ function RoutineForm({
         <div className="at">
           <span className="dim">@</span>
           <input
-            value={clippy}
-            onChange={(e) => setClippy(e.target.value.toLowerCase())}
+            value={mate}
+            onChange={(e) => setMate(e.target.value.toLowerCase())}
             placeholder="morning-brief"
             maxLength={16}
             autoFocus={!routine}
@@ -350,7 +350,7 @@ function RoutineForm({
               className="btn danger"
               onClick={() => bridge.api('DELETE', `/v1/routines/${routine.id}`).then(onDone, (e) => setError(String(e.message ?? e)))}
             >
-              Delete @{routine.clippy}'s routine
+              Delete @{routine.mate}'s routine
             </button>
           ) : (
             <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>

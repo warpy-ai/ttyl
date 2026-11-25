@@ -1,6 +1,6 @@
-// End to end: real clippyd, real channel process, an MCP client standing in
+// End to end: real ttyld, real channel process, an MCP client standing in
 // for Claude Code. This is the M1 gate: sender gating and permission relay.
-// Needs a built clippyd (cargo build -p clippyd); skipped without one.
+// Needs a built ttyld (cargo build -p ttyld); skipped without one.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -13,7 +13,7 @@ import { z } from 'zod'
 import { parseEnv } from '../src/env.ts'
 
 const repo = resolve(import.meta.dir, '../..')
-const bin = process.env.CLIPPYD_BIN ?? join(repo, 'target/debug/clippyd')
+const bin = process.env.TTYLD_BIN ?? join(repo, 'target/debug/ttyld')
 const run = existsSync(bin) ? describe : describe.skip
 
 const ChannelNote = z.object({
@@ -29,13 +29,13 @@ let dir: string
 let socket: string
 let daemon: Subprocess
 let client: Client
-let clippyId: string
+let mateId: string
 let envFile: string
 const events: z.infer<typeof ChannelNote>['params'][] = []
 const verdicts: z.infer<typeof VerdictNote>['params'][] = []
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`http://clippyd${path}`, {
+  const res = await fetch(`http://ttyld${path}`, {
     method,
     unix: socket,
     headers: { 'content-type': 'application/json' },
@@ -56,17 +56,17 @@ async function until<T>(f: () => T | undefined | Promise<T | undefined>, ms = 50
   throw new Error('timed out')
 }
 
-interface ClippyView {
+interface MateView {
   id: string
   number: number
   status: string
   name: string | null
 }
 
-run('clippyd + clippy-channel', () => {
+run('ttyld + ttyl-channel', () => {
   beforeAll(async () => {
-    dir = mkdtempSync(join(tmpdir(), 'clippy-e2e-'))
-    socket = join(dir, 'clippyd.sock')
+    dir = mkdtempSync(join(tmpdir(), 'ttyl-e2e-'))
+    socket = join(dir, 'ttyld.sock')
     daemon = Bun.spawn(
       [
         bin,
@@ -85,20 +85,20 @@ run('clippyd + clippy-channel', () => {
     )
     await until(async () => {
       try {
-        const res = await fetch('http://clippyd/v1/health', { unix: socket } as RequestInit)
+        const res = await fetch('http://ttyld/v1/health', { unix: socket } as RequestInit)
         return res.ok || undefined
       } catch {
         return undefined
       }
     })
 
-    const c = await api<ClippyView>('POST', '/v1/clippys', { name: 'scout' })
-    clippyId = c.id
-    envFile = join(dir, 'data/clippys', clippyId, 'env')
+    const c = await api<MateView>('POST', '/v1/mates', { name: 'scout' })
+    mateId = c.id
+    envFile = join(dir, 'data/mates', mateId, 'env')
 
     // Start the channel the way Claude Code would, from the generated config.
-    const mcp = JSON.parse(readFileSync(join(dir, 'data/clippys', clippyId, 'mcp.json'), 'utf8'))
-    const server = mcp.mcpServers.clippy
+    const mcp = JSON.parse(readFileSync(join(dir, 'data/mates', mateId, 'mcp.json'), 'utf8'))
+    const server = mcp.mcpServers.ttyl
     client = new Client({ name: 'fake-claude-code', version: '0' })
     client.setNotificationHandler(ChannelNote, (n) => {
       events.push(n.params)
@@ -111,7 +111,7 @@ run('clippyd + clippy-channel', () => {
         command: server.command,
         args: server.args,
         env: { ...(process.env as Record<string, string>), ...server.env },
-        cwd: join(dir, 'profiles/default/workspaces', clippyId),
+        cwd: join(dir, 'profiles/default/workspaces', mateId),
       }),
     )
   }, 20_000)
@@ -123,7 +123,7 @@ run('clippyd + clippy-channel', () => {
 
   test('the channel connects and the mate goes idle', async () => {
     await until(async () => {
-      const c = await api<ClippyView>('GET', `/v1/clippys/${clippyId}`)
+      const c = await api<MateView>('GET', `/v1/mates/${mateId}`)
       return c.status === 'waiting' ? c : undefined
     })
   })
@@ -138,19 +138,19 @@ run('clippyd + clippy-channel', () => {
     expect(ev.content).toBe('what time is it?')
     expect(ev.meta.kind).toBe('chat')
     expect(ev.meta.sender).toBe('owner')
-    expect((await api<ClippyView>('GET', `/v1/clippys/${clippyId}`)).status).toBe('running')
+    expect((await api<MateView>('GET', `/v1/mates/${mateId}`)).status).toBe('running')
 
     const r = await client.callTool({
       name: 'reply',
       arguments: { text: 'Half past tea.', msg_id: msgId },
     })
     expect(r.isError).toBeFalsy()
-    const log = await api<{ role: string; text: string }[]>('GET', `/v1/clippys/${clippyId}/messages`)
+    const log = await api<{ role: string; text: string }[]>('GET', `/v1/mates/${mateId}/messages`)
     expect(log.map((m) => [m.role, m.text])).toEqual([
       ['user', 'what time is it?'],
-      ['clippy', 'Half past tea.'],
+      ['mate', 'Half past tea.'],
     ])
-    expect((await api<ClippyView>('GET', `/v1/clippys/${clippyId}`)).status).toBe('waiting')
+    expect((await api<MateView>('GET', `/v1/mates/${mateId}`)).status).toBe('waiting')
   })
 
   test('an approval answered in the app unblocks the session', async () => {
@@ -168,7 +168,7 @@ run('clippyd + clippy-channel', () => {
       return list.length ? list : undefined
     })
     expect(pending[0]!.tool_name).toBe('Bash')
-    expect((await api<ClippyView>('GET', `/v1/clippys/${clippyId}`)).status).toBe('ask')
+    expect((await api<MateView>('GET', `/v1/mates/${mateId}`)).status).toBe('ask')
 
     await api('POST', `/v1/approvals/${pending[0]!.id}`, { behavior: 'allow' })
     const v = await until(() => verdicts.find((x) => x.request_id === 'kqzmx'))
@@ -177,11 +177,11 @@ run('clippyd + clippy-channel', () => {
 
   test('a client with the wrong secret is refused', async () => {
     const env = parseEnv(readFileSync(envFile, 'utf8'))
-    const ws = new WebSocket(env.CLIPPY_HUB_URL!)
+    const ws = new WebSocket(env.TTYL_HUB_URL!)
     const frames: string[] = []
     ws.onmessage = (e) => frames.push(String(e.data))
     await new Promise<void>((r) => (ws.onopen = () => r()))
-    ws.send(JSON.stringify({ type: 'hello', clippy_id: clippyId, secret: 'wrong', version: 1 }))
+    ws.send(JSON.stringify({ type: 'hello', mate_id: mateId, secret: 'wrong', version: 1 }))
     await new Promise<void>((r) => (ws.onclose = () => r()))
     expect(frames).toEqual([])
   })

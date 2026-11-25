@@ -1,4 +1,4 @@
-// The clippy dock: a grid of 40 px icons in the top-left of the screen.
+// The mate dock: a grid of 40 px icons in the top-left of the screen.
 // Never takes focus; click-through outside the icons (docs/DESIGN.md).
 
 import { useEffect, useRef, useState } from 'react'
@@ -7,7 +7,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { ago, label, type DaemonState } from '../lib/store.ts'
-import type { ClippyView } from '../lib/types.ts'
+import type { MateView } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 
@@ -21,8 +21,8 @@ interface Props {
 }
 
 export function Dock({ bridge, state, target, setTarget }: Props) {
-  const [hover, setHover] = useState<{ c: ClippyView; x: number; y: number } | null>(null)
-  const [menu, setMenu] = useState<{ c: ClippyView; x: number; y: number } | null>(null)
+  const [hover, setHover] = useState<{ c: MateView; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ c: MateView; x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
@@ -40,34 +40,34 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
     }
   }, [menu])
 
-  const targeted = (id: string) => target.some((t) => t.kind === 'all' || (t.kind === 'clippy' && t.id === id))
+  const targeted = (id: string) => target.some((t) => t.kind === 'all' || (t.kind === 'mate' && t.id === id))
 
-  function click(c: ClippyView, e: React.MouseEvent) {
+  function click(c: MateView, e: React.MouseEvent) {
     setMenu(null)
     if (e.metaKey) {
-      const has = target.some((t) => t.kind === 'clippy' && t.id === c.id)
-      const base = target.filter((t) => t.kind === 'clippy')
-      setTarget(has ? base.filter((t) => t.kind === 'clippy' && t.id !== c.id) : [...base, { kind: 'clippy', id: c.id }])
+      const has = target.some((t) => t.kind === 'mate' && t.id === c.id)
+      const base = target.filter((t) => t.kind === 'mate')
+      setTarget(has ? base.filter((t) => t.kind === 'mate' && t.id !== c.id) : [...base, { kind: 'mate', id: c.id }])
       return
     }
-    setTarget([{ kind: 'clippy', id: c.id }])
+    setTarget([{ kind: 'mate', id: c.id }])
     bridge.openBox(c.id, { focus: true })
   }
 
-  async function act(what: string, c: ClippyView) {
+  async function act(what: string, c: MateView) {
     setMenu(null)
     if (what === 'rename') setRenaming(c.id)
     if (what === 'terminal') bridge.openTerminal(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
     if (what === 'close' && confirm(`Close ${label(c)}? Its session ends after it saves its memory.`)) {
-      await bridge.api('DELETE', `/v1/clippys/${c.id}`)
+      await bridge.api('DELETE', `/v1/mates/${c.id}`)
     }
   }
 
   return (
     <div ref={root} style={{ height: '100%' }} onMouseLeave={() => setHover(null)}>
       <div className="dock" role="toolbar" aria-label="Mates">
-        {state.clippys.map((c) => {
+        {state.mates.map((c) => {
           const dimmed = c.status === 'waiting' && Date.now() - c.status_since > DAY
           return (
             <button
@@ -105,14 +105,14 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
       {hover && !menu && (
         <div className="dock-label glass" style={{ left: hover.x, top: hover.y }}>
           {(() => {
-            const c = state.clippys.find((x) => x.id === hover.c.id) ?? hover.c
+            const c = state.mates.find((x) => x.id === hover.c.id) ?? hover.c
             return (
               <>
                 <div>
                   <span className="mono">#{c.number}</span> {c.name ?? 'unnamed'} · {c.status} · {ago(c.status_since)}
                 </div>
                 {c.status === 'running' || c.status === 'stalled' ? (
-                  <MateStatus clippy={c} className="mate-status" />
+                  <MateStatus mate={c} className="mate-status" />
                 ) : (
                   c.status_note && <div className="note">{c.status_note}</div>
                 )}
@@ -134,11 +134,11 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
 
       {renaming && (
         <RenameField
-          clippy={state.clippys.find((c) => c.id === renaming)!}
+          mate={state.mates.find((c) => c.id === renaming)!}
           onDone={async (name) => {
             const id = renaming
             setRenaming(null)
-            if (name !== null) await bridge.api('PATCH', `/v1/clippys/${id}`, { name }).catch((e) => alert(String(e)))
+            if (name !== null) await bridge.api('PATCH', `/v1/mates/${id}`, { name }).catch((e) => alert(String(e)))
           }}
         />
       )}
@@ -151,7 +151,7 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
  * its amber, so the two states that need the owner read at a glance; a
  * mate's emoji only changes what sits inside (docs/DESIGN.md, "Badge emoji").
  */
-function Badge({ c }: { c: ClippyView }) {
+function Badge({ c }: { c: MateView }) {
   if (c.status === 'error') return <span className="badge error">!</span>
   const emoji = c.status_emoji
   if (c.status === 'ask') {
@@ -171,17 +171,17 @@ function Badge({ c }: { c: ClippyView }) {
   )
 }
 
-function RenameField({ clippy, onDone }: { clippy: ClippyView; onDone(name: string | null): void }) {
-  const [value, setValue] = useState(clippy?.name ?? '')
-  if (!clippy) return null
+function RenameField({ mate, onDone }: { mate: MateView; onDone(name: string | null): void }) {
+  const [value, setValue] = useState(mate?.name ?? '')
+  if (!mate) return null
   return (
-    <div className="menu glass" style={{ left: 16, top: 12 + Math.ceil(clippy.number / 3) * 48 }}>
+    <div className="menu glass" style={{ left: 16, top: 12 + Math.ceil(mate.number / 3) * 48 }}>
       <input
         autoFocus
         className="mono"
         value={value}
         maxLength={16}
-        placeholder={`name for #${clippy.number}`}
+        placeholder={`name for #${mate.number}`}
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') onDone(value.trim())

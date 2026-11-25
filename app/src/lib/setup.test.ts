@@ -16,14 +16,14 @@ const base = (): SetupStatus => ({
     { id: 'tmux', state: 'ok', version: 'tmux 3.4' },
     { id: 'bun', state: 'ok', version: '1.3.2' },
   ],
-  agent: { id: 'clippyd', state: 'ok' },
+  agent: { id: 'ttyld', state: 'ok' },
   daemon: true,
   model: { id: 'model', state: 'missing' },
   auth: { state: 'ok', method: 'claude.ai' },
 })
 
 describe('setup', () => {
-  test('tools are ready when every required tool works and clippyd answers', () => {
+  test('tools are ready when every required tool works and ttyld answers', () => {
     expect(toolsReady(base())).toBe(true)
     const s = base()
     s.tools[1]!.state = 'missing'

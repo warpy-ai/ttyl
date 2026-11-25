@@ -13,15 +13,15 @@ import { useWindowShortcuts } from './lib/shortcuts.ts'
 import './rare.css'
 import './styles.css'
 
-// The Tauri shell sets __CLIPPY__ before the page loads; a browser uses the
+// The Tauri shell sets __TTYL__ before the page loads; a browser uses the
 // query string (and falls back to the demo desktop).
 declare global {
   interface Window {
-    __CLIPPY__?: { view: string; id?: string; expanded?: boolean; tab?: string }
+    __TTYL__?: { view: string; id?: string; expanded?: boolean; tab?: string }
   }
 }
 const params = new URLSearchParams(location.search)
-const boot = window.__CLIPPY__
+const boot = window.__TTYL__
 if (boot?.id) params.set('id', boot.id)
 if (boot?.expanded) params.set('expanded', '1')
 if (boot?.tab) params.set('tab', boot.tab)
@@ -49,7 +49,7 @@ function BoxView({ bridge }: { bridge: Bridge }) {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
-  return <Box bridge={bridge} state={state} clippyId={params.get('id') ?? ''} focused={focused} expanded={expanded} />
+  return <Box bridge={bridge} state={state} mateId={params.get('id') ?? ''} focused={focused} expanded={expanded} />
 }
 
 function HuddleView({ bridge }: { bridge: Bridge }) {

@@ -1,0 +1,42 @@
+[package]
+name = "ttyld"
+description = "The ttyl daemon: mate registry, message store, routing, approvals and session supervisor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ttyld"
+path = "src/main.rs"
+
+[[bin]]
+name = "ttyl"
+path = "src/bin/ttyl.rs"
+
+[dependencies]
+ttyl-api = { path = "../ttyl-api" }
+ttyl-client = { path = "../ttyl-client" }
+ttyl-setup = { path = "../ttyl-setup" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+futures-util = "0.3"
+hyper = { version = "1", features = ["client", "http1"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.10"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[dev-dependencies]
+tempfile = "3"

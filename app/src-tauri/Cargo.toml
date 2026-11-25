@@ -1,25 +1,25 @@
 [package]
-name = "clippy-app"
+name = "ttyl-app"
 description = "The ttyl desktop app"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 
-# Not part of the root workspace, so clippyd builds without GTK/WebKit.
+# Not part of the root workspace, so ttyld builds without GTK/WebKit.
 [workspace]
 
 [lib]
-name = "clippy_app"
+name = "ttyl_app"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-clippy-api = { path = "../../crates/clippy-api" }
-clippy-client = { path = "../../crates/clippy-client" }
-clippy-desk = { path = "../../crates/clippy-desk" }
-clippy-setup = { path = "../../crates/clippy-setup" }
+ttyl-api = { path = "../../crates/ttyl-api" }
+ttyl-client = { path = "../../crates/ttyl-client" }
+ttyl-desk = { path = "../../crates/ttyl-desk" }
+ttyl-setup = { path = "../../crates/ttyl-setup" }
 anyhow = "1"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }

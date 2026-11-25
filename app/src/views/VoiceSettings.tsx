@@ -1,4 +1,4 @@
-// "Voice & alerts" in the routines and profiles panel: when clippys speak,
+// "Voice & alerts" in the routines and profiles panel: when mates speak,
 // in which voices, and which notifications reach you (docs/DESIGN.md,
 // "Voice output" and "Notifications").
 
@@ -59,7 +59,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
     bridge.speechVoices().then(setVoices).catch(fail)
   }, [bridge, provider, keys[provider ?? ''] ?? false])
 
-  const ids = state.clippys.map((c) => `${c.id}:${c.name}`).join(',')
+  const ids = state.mates.map((c) => `${c.id}:${c.name}`).join(',')
   useEffect(() => {
     bridge
       .speechAssigned()
@@ -179,8 +179,8 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
         )}
         {needsKey ? null : (
           <ul className="voice-list">
-            {state.clippys.length === 0 && <li className="dim">Open a mate to pick its voice.</li>}
-            {state.clippys.map((c) => {
+            {state.mates.length === 0 && <li className="dim">Open a mate to pick its voice.</li>}
+            {state.mates.map((c) => {
               const key = voiceKey(c.name, c.slot)
               const chosen = chosenVoice(speech, key)
               const current = chosen ?? assigned.get(c.id) ?? null

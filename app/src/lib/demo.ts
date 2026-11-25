@@ -1,4 +1,4 @@
-// A stand-in for clippyd that runs in the browser, so the design can be
+// A stand-in for ttyld that runs in the browser, so the design can be
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
 import type { Bridge, ManageTab } from './bridge.ts'
@@ -16,7 +16,7 @@ import type {
   ProfileView,
   RoutineView,
   ApprovalView,
-  ClippyView,
+  MateView,
   MessageView,
   SendMessage,
   Status,
@@ -50,13 +50,13 @@ let seq = 0
 const id = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const now = () => Date.now()
 
-function clippy(
+function newMate(
   number: number,
   name: string | null,
   status: Status,
   note: string | null = null,
   emoji: string | null = null,
-): ClippyView {
+): MateView {
   return {
     id: `c_demo${number}`,
     number,
@@ -74,10 +74,10 @@ function clippy(
   }
 }
 
-function msg(clippy_id: string, role: MessageView['role'], text: string, ago = 0, extra: Partial<MessageView> = {}): MessageView {
+function msg(mate_id: string, role: MessageView['role'], text: string, ago = 0, extra: Partial<MessageView> = {}): MessageView {
   return {
     id: id('m'),
-    clippy_id,
+    mate_id,
     role,
     text,
     group: null,
@@ -99,29 +99,29 @@ const WITTY = [
 export function createDemoBridge(): Bridge {
   const events = new Bus<StreamEvent>()
   const targets = new Bus<Target[]>()
-  const clippys = new Map<string, ClippyView>()
+  const mates = new Map<string, MateView>()
   const messages = new Map<string, MessageView[]>()
   const approvals = new Map<string, ApprovalView>()
   let witty = 0
 
-  const seed: ClippyView[] = [
-    clippy(1, 'research', 'waiting', null, '🎉'),
-    clippy(2, 'code', 'running', 'running 212 tests', '🧪'),
-    clippy(3, 'inbox', 'ask', 'needs approval'),
-    clippy(4, null, 'stalled', 'quiet for 10 minutes'),
-    clippy(5, 'deploy', 'error', 'session ended unexpectedly'),
+  const seed: MateView[] = [
+    newMate(1, 'research', 'waiting', null, '🎉'),
+    newMate(2, 'code', 'running', 'running 212 tests', '🧪'),
+    newMate(3, 'inbox', 'ask', 'needs approval'),
+    newMate(4, null, 'stalled', 'quiet for 10 minutes'),
+    newMate(5, 'deploy', 'error', 'session ended unexpectedly'),
   ]
   for (const c of seed) {
-    clippys.set(c.id, c)
+    mates.set(c.id, c)
     messages.set(c.id, [])
   }
-  clippys.get('c_demo1')!.unread = 1
-  clippys.get('c_demo2')!.profile = 'code'
+  mates.get('c_demo1')!.unread = 1
+  mates.get('c_demo2')!.profile = 'code'
   messages.get('c_demo1')!.push(
     msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000),
     msg(
       'c_demo1',
-      'clippy',
+      'mate',
       'Short version: faster cold starts and a proper tray API on macOS. Three details worth knowing:\n\n1. `TrayIconBuilder` now takes a template image directly.\n2. Window vibrancy moved into core.\n3. The updater signs with minisign by default.\n\n```rust\nlet tray = TrayIconBuilder::new()\n    .icon(template)\n    .icon_as_template(true)\n    .build(app)?;\n```',
       840_000,
     ),
@@ -129,11 +129,11 @@ export function createDemoBridge(): Bridge {
   messages.get('c_demo2')!.push(msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000))
   messages.get('c_demo3')!.push(
     msg('c_demo3', 'user', 'push the receipts branch so I can open a PR', 200_000),
-    msg('c_demo3', 'clippy', 'Rebased on main, tests pass. Pushing now.', 150_000),
+    msg('c_demo3', 'mate', 'Rebased on main, tests pass. Pushing now.', 150_000),
   )
   approvals.set('a_demo1', {
     id: 'a_demo1',
-    clippy_id: 'c_demo3',
+    mate_id: 'c_demo3',
     tool_name: 'Bash',
     description: 'Push the receipts branch so you can open a PR.',
     input_preview: 'git push origin feat/receipts',
@@ -151,13 +151,13 @@ export function createDemoBridge(): Bridge {
   const merges = new Map<string, MergeView>()
   let factoryRepo: string | null = null
   const REPO = 'acme/web'
-  const labelOf = (c: ClippyView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
-  const note = (c: ClippyView, text: string, run: string, ago = 0) => {
+  const labelOf = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
+  const note = (c: MateView, text: string, run: string, ago = 0) => {
     const m = msg(c.id, 'system', text, ago, { run })
     messages.get(c.id)!.push(m)
     events.emit({ type: 'message', message: m })
   }
-  const handoff = (from: ClippyView, to: ClippyView, task: string, context: string, run: string, ago = 0) => {
+  const handoff = (from: MateView, to: MateView, task: string, context: string, run: string, ago = 0) => {
     const m = msg(to.id, 'user', `${task}\n\n${context}`, ago, { from: labelOf(from), run })
     messages.get(to.id)!.push(m)
     events.emit({ type: 'message', message: m })
@@ -176,10 +176,10 @@ export function createDemoBridge(): Bridge {
     handoffs.push(h)
     events.emit({ type: 'handoff', handoff: h })
   }
-  const askMerge = (review: ClippyView, number: number, summary: string, run: string, ago = 0) => {
+  const askMerge = (review: MateView, number: number, summary: string, run: string, ago = 0) => {
     const m: MergeView = {
       id: id('pr'),
-      clippy_id: review.id,
+      mate_id: review.id,
       run,
       repo: REPO,
       number,
@@ -204,9 +204,9 @@ export function createDemoBridge(): Bridge {
       })
       .sort((a, b) => b.updated_at - a.updated_at)
   }
-  const mate = (role: string) => [...clippys.values()].find((c) => c.name === role)
+  const mate = (role: string) => [...mates.values()].find((c) => c.name === role)
   /** A scripted run: pm specs, eng builds and opens a PR, review asks you to merge. */
-  const pipeline = (pm: ClippyView, ask: string) => {
+  const pipeline = (pm: MateView, ask: string) => {
     const run = id('r')
     const key = /[A-Z]+-\d+/.exec(ask)?.[0] ?? 'LIN-44'
     const eng = mate('eng') ?? create('eng')
@@ -226,7 +226,7 @@ export function createDemoBridge(): Bridge {
     }, 5600)
     setTimeout(() => {
       askMerge(review, pr, 'Shows each routine\'s last run time. CI green, 214 passed locally; migration is additive.', run)
-      events.emit({ type: 'message', message: (() => { const m = msg(review.id, 'clippy', `PR #${pr} looks good. Asked you to merge.`); messages.get(review.id)!.push(m); return m })() })
+      events.emit({ type: 'message', message: (() => { const m = msg(review.id, 'mate', `PR #${pr} looks good. Asked you to merge.`); messages.get(review.id)!.push(m); return m })() })
     }, 8200)
   }
   const profiles = team ? ['default', 'pm', 'eng', 'review'] : ['default', 'code']
@@ -239,14 +239,14 @@ export function createDemoBridge(): Bridge {
     return d.getTime()
   }
   for (const r of [
-    { clippy: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
-    { clippy: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
-    { clippy: 'deps', schedule: '30 9 1 * *', prompt: 'Check the mate repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false },
+    { mate: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
+    { mate: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
+    { mate: 'deps', schedule: '30 9 1 * *', prompt: 'Check the ttyl repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false },
   ]) {
     const rid = id('r')
     routines.set(rid, {
       id: rid,
-      clippy: r.clippy,
+      mate: r.mate,
       profile: r.profile ?? 'default',
       schedule: r.schedule,
       prompt: r.prompt,
@@ -274,7 +274,7 @@ export function createDemoBridge(): Bridge {
         missing: need.filter((n) => conns.get(`${role}/${n}`) !== 'connected'),
       })),
       ...(() => {
-        const r = [...routines.values()].find((x) => x.clippy === 'pm' && x.profile === 'pm')
+        const r = [...routines.values()].find((x) => x.mate === 'pm' && x.profile === 'pm')
         return r ? { routine_id: r.id } : {}
       })(),
     }
@@ -284,12 +284,12 @@ export function createDemoBridge(): Bridge {
       const mode = modes.get(name) ?? 'subscription'
       return {
         name,
-        open: [...clippys.values()].filter((c) => c.profile === name).length,
+        open: [...mates.values()].filter((c) => c.profile === name).length,
         routines: [...routines.values()].filter((r) => r.profile === name).length,
-        path: `~/Clippy/profiles/${name}`,
+        path: `~/ttyl/profiles/${name}`,
         mode,
         key_set: false,
-        ...(mode === 'api_key' ? { key_file: `~/Clippy/profiles/${name}/.env` } : {}),
+        ...(mode === 'api_key' ? { key_file: `~/ttyl/profiles/${name}/.env` } : {}),
       }
     })
 
@@ -332,16 +332,16 @@ export function createDemoBridge(): Bridge {
   const emitIntegration = (iid: string, profile: string) =>
     events.emit({ type: 'integration', integration: integrationView(iid, profile) })
 
-  const emitClippy = (c: ClippyView) => events.emit({ type: 'clippy', clippy: { ...c } })
-  const setStatus = (c: ClippyView, status: Status, note: string | null) => {
+  const emitMate = (c: MateView) => events.emit({ type: 'mate', mate: { ...c } })
+  const setStatus = (c: MateView, status: Status, note: string | null) => {
     c.status = status
     c.status_note = note
     c.status_emoji = null
     c.status_since = now()
-    emitClippy(c)
+    emitMate(c)
   }
-  const reply = (c: ClippyView, text: string, extra: Partial<MessageView> = {}) => {
-    const m = msg(c.id, 'clippy', text, 0, extra)
+  const reply = (c: MateView, text: string, extra: Partial<MessageView> = {}) => {
+    const m = msg(c.id, 'mate', text, 0, extra)
     messages.get(c.id)!.push(m)
     c.unread += windows.open.has(c.id) ? 0 : 1
     events.emit({ type: 'message', message: m })
@@ -349,34 +349,34 @@ export function createDemoBridge(): Bridge {
   }
 
   function nextNumber(): number {
-    const used = new Set([...clippys.values()].map((c) => c.number))
+    const used = new Set([...mates.values()].map((c) => c.number))
     let n = 1
     while (used.has(n)) n++
     return n
   }
   function nextSlot(): number {
-    const used = new Set([...clippys.values()].map((c) => c.slot))
+    const used = new Set([...mates.values()].map((c) => c.slot))
     let n = 0
     while (used.has(n)) n++
     return n
   }
 
-  function create(name: string | null): ClippyView {
-    if (clippys.size >= 9) throw new Error('9 mates are open; close one first')
-    const c = clippy(nextNumber(), name, 'running', 'starting')
+  function create(name: string | null): MateView {
+    if (mates.size >= 9) throw new Error('9 mates are open; close one first')
+    const c = newMate(nextNumber(), name, 'running', 'starting')
     c.slot = nextSlot()
     c.id = id('c')
     c.created_at = now()
     if (name && ['pm', 'eng', 'review'].includes(name) && profiles.includes(name)) c.profile = name
-    clippys.set(c.id, c)
+    mates.set(c.id, c)
     messages.set(c.id, [])
-    emitClippy(c)
+    emitMate(c)
     return c
   }
 
   function send(req: SendMessage) {
     let ids: string[] = []
-    if (req.targets.all) ids = [...clippys.values()].sort((a, b) => a.number - b.number).map((c) => c.id)
+    if (req.targets.all) ids = [...mates.values()].sort((a, b) => a.number - b.number).map((c) => c.id)
     ids.push(...(req.targets.ids ?? []).filter((x) => !ids.includes(x)))
     const created: string[] = []
     if (!ids.length) {
@@ -386,28 +386,28 @@ export function createDemoBridge(): Bridge {
     }
     const group = ids.length > 1 ? id('g') : null
     const recipients = group
-      ? ids.map((i) => clippys.get(i)!).map((c) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)).join(', ')
+      ? ids.map((i) => mates.get(i)!).map((c) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)).join(', ')
       : null
     const deliveries = ids.map((cid, i) => {
-      const c = clippys.get(cid)!
+      const c = mates.get(cid)!
       if (c.name === 'pm' && !group) {
         const m = msg(cid, 'user', req.text)
         messages.get(cid)!.push(m)
         events.emit({ type: 'message', message: m })
         pipeline(c, req.text)
-        return { clippy_id: cid, msg_id: m.id }
+        return { mate_id: cid, msg_id: m.id }
       }
       const m = msg(cid, 'user', req.text, 0, { group, recipients })
       messages.get(cid)!.push(m)
       events.emit({ type: 'message', message: m })
-      const blocked = () => [...approvals.values()].some((a) => a.clippy_id === cid)
+      const blocked = () => [...approvals.values()].some((a) => a.mate_id === cid)
       if (!blocked()) setStatus(c, 'running', null)
       const delay = 900 + i * 700 + Math.random() * 600
       setTimeout(() => !blocked() && setStatus(c, 'running', 'reading 4 files'), 400)
       setTimeout(() => {
         if (blocked()) return
         if (group && i % 3 === 2) {
-          events.emit({ type: 'passed', clippy_id: cid, msg_id: m.id })
+          events.emit({ type: 'passed', mate_id: cid, msg_id: m.id })
           setStatus(c, 'waiting', null)
           return
         }
@@ -416,17 +416,17 @@ export function createDemoBridge(): Bridge {
         })
         if (!c.name && !c.suggested_name && created.includes(cid)) {
           c.suggested_name = 'invoices'
-          emitClippy(c)
+          emitMate(c)
         }
       }, delay)
-      return { clippy_id: cid, msg_id: m.id }
+      return { mate_id: cid, msg_id: m.id }
     })
     return { group, deliveries, created }
   }
 
   if (team) {
-    for (const c of [...clippys.keys()]) {
-      clippys.delete(c)
+    for (const c of [...mates.keys()]) {
+      mates.delete(c)
       messages.delete(c)
     }
     approvals.clear()
@@ -435,19 +435,19 @@ export function createDemoBridge(): Bridge {
     for (const k of ['pm/linear', 'pm/github', 'eng/github', 'review/github']) conns.set(k, 'connected')
     const triage = id('r')
     routines.set(triage, {
-      id: triage, clippy: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
+      id: triage, mate: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
       prompt: 'Triage: look in Linear for the highest-priority issue assigned to me that nobody has started.',
       enabled: true, created_at: now() - 86_400_000, next_run_at: now() + 64_800_000, last_run_at: null, last_result: null,
     })
-    const pm = clippy(1, 'pm', 'waiting')
-    const eng = clippy(2, 'eng', 'waiting')
-    const review = clippy(3, 'review', 'ask', 'waiting for your merge')
-    const research = clippy(4, 'research', 'waiting')
+    const pm = newMate(1, 'pm', 'waiting')
+    const eng = newMate(2, 'eng', 'waiting')
+    const review = newMate(3, 'review', 'ask', 'waiting for your merge')
+    const research = newMate(4, 'research', 'waiting')
     pm.profile = 'pm'
     eng.profile = 'eng'
     review.profile = 'review'
     for (const c of [pm, eng, review, research]) {
-      clippys.set(c.id, c)
+      mates.set(c.id, c)
       messages.set(c.id, [])
     }
     const done = 'r_done'
@@ -455,7 +455,7 @@ export function createDemoBridge(): Bridge {
     handoff(pm, eng, 'LIN-38: retry routine runs that hit the rate limit', 'spec', done, 7_300_000)
     handoff(eng, review, `Review https://github.com/${REPO}/pull/54`, 'context', done, 6_000_000)
     merges.set('pr_done', {
-      id: 'pr_done', clippy_id: review.id, run: done, repo: REPO, number: 54, url: `https://github.com/${REPO}/pull/54`,
+      id: 'pr_done', mate_id: review.id, run: done, repo: REPO, number: 54, url: `https://github.com/${REPO}/pull/54`,
       summary: 'Retries rate-limited runs once.', state: 'merged', note: '9f3c2a1d', created_at: now() - 5_500_000, resolved_at: now() - 5_400_000,
     })
     const run = 'r_now'
@@ -468,10 +468,10 @@ export function createDemoBridge(): Bridge {
       run,
       1_800_000,
     )
-    messages.get(pm.id)!.push(msg(pm.id, 'clippy', 'Handed LIN-42 to eng: CSV export on reports. Spec is on the issue.', 1_790_000))
-    messages.get(eng.id)!.push(msg(eng.id, 'clippy', 'PR #57 is up: CSV export on reports. 212 passed, 1 skipped.', 600_000))
+    messages.get(pm.id)!.push(msg(pm.id, 'mate', 'Handed LIN-42 to eng: CSV export on reports. Spec is on the issue.', 1_790_000))
+    messages.get(eng.id)!.push(msg(eng.id, 'mate', 'PR #57 is up: CSV export on reports. 212 passed, 1 skipped.', 600_000))
     handoff(eng, review, `Review https://github.com/${REPO}/pull/57`, 'Adds an Export CSV button that reuses the report query. Risk: large reports stream in memory. 212 passed.', run, 590_000)
-    messages.get(review.id)!.push(msg(review.id, 'clippy', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
+    messages.get(review.id)!.push(msg(review.id, 'mate', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
     askMerge(review, 57, 'CSV export on the reports page, respecting filters. CI green; I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
   }
 
@@ -482,12 +482,12 @@ export function createDemoBridge(): Bridge {
     const fail = (m: string) => {
       throw new Error(m)
     }
-    if (res === 'clippys' && !rid && method === 'GET')
-      return [...clippys.values()].sort((a, b) => a.number - b.number) as T
-    if (res === 'clippys' && !rid && method === 'POST')
+    if (res === 'mates' && !rid && method === 'GET')
+      return [...mates.values()].sort((a, b) => a.number - b.number) as T
+    if (res === 'mates' && !rid && method === 'POST')
       return create((body as { name?: string })?.name ?? null) as T
-    if (res === 'clippys' && rid) {
-      const c = clippys.get(rid) ?? fail('no open mate')!
+    if (res === 'mates' && rid) {
+      const c = mates.get(rid) ?? fail('no open mate')!
       if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
       if (sub === 'restart') {
         setStatus(c, 'running', 'starting')
@@ -496,8 +496,8 @@ export function createDemoBridge(): Bridge {
       }
       if (method === 'GET') return c as T
       if (method === 'DELETE') {
-        clippys.delete(rid)
-        events.emit({ type: 'clippy_closed', id: rid })
+        mates.delete(rid)
+        events.emit({ type: 'mate_closed', id: rid })
         return null as T
       }
       if (method === 'PATCH') {
@@ -508,7 +508,7 @@ export function createDemoBridge(): Bridge {
         }
         if (p.read) c.unread = 0
         if (p.dismiss_suggestion) c.suggested_name = null
-        emitClippy(c)
+        emitMate(c)
         return c as T
       }
     }
@@ -519,7 +519,7 @@ export function createDemoBridge(): Bridge {
       const m = merges.get(rid) ?? fail('no such merge request')!
       if (m.state !== 'open') fail(`${m.repo}#${m.number} is already ${m.state}`)
       const { action, note: why } = body as { action: 'merge' | 'decline'; note?: string | null }
-      const review = clippys.get(m.clippy_id)
+      const review = mates.get(m.mate_id)
       if (action === 'decline') {
         Object.assign(m, { state: 'declined', note: why ?? undefined, resolved_at: now() })
         events.emit({ type: 'merge', merge: { ...m } })
@@ -548,10 +548,10 @@ export function createDemoBridge(): Bridge {
       if (!repo.startsWith('/') && !repo.startsWith('~/')) fail('give the full path to a local git checkout')
       factoryRepo = repo
       for (const r of ['pm', 'eng', 'review']) if (!profiles.includes(r)) profiles.push(r)
-      if (![...routines.values()].some((r) => r.clippy === 'pm')) {
+      if (![...routines.values()].some((r) => r.mate === 'pm')) {
         const rid2 = id('r')
         routines.set(rid2, {
-          id: rid2, clippy: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
+          id: rid2, mate: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
           prompt: 'Triage: look in Linear for the highest-priority issue assigned to me that nobody has started.',
           enabled: false, created_at: now(), next_run_at: null, last_run_at: null, last_result: null,
         })
@@ -563,8 +563,8 @@ export function createDemoBridge(): Bridge {
       const a = approvals.get(rid) ?? fail('that approval is no longer pending')!
       approvals.delete(rid)
       const behavior = (body as { behavior: 'allow' | 'deny' }).behavior
-      events.emit({ type: 'approval_resolved', id: rid, clippy_id: a.clippy_id, behavior })
-      const c = clippys.get(a.clippy_id)!
+      events.emit({ type: 'approval_resolved', id: rid, mate_id: a.mate_id, behavior })
+      const c = mates.get(a.mate_id)!
       setStatus(c, 'running', behavior === 'allow' ? 'pushing' : null)
       setTimeout(
         () =>
@@ -632,10 +632,10 @@ export function createDemoBridge(): Bridge {
       if (!rid && method === 'GET') return [...routines.values()] as T
       if (!rid && method === 'POST') {
         const b = body as Partial<RoutineView>
-        if (!b.clippy || !/^[a-z][a-z0-9-]{0,15}$/.test(b.clippy)) fail('names start with a letter: letters, digits or dashes, up to 16')
+        if (!b.mate || !/^[a-z][a-z0-9-]{0,15}$/.test(b.mate)) fail('names start with a letter: letters, digits or dashes, up to 16')
         const r: RoutineView = {
           id: id('r'),
-          clippy: b.clippy!,
+          mate: b.mate!,
           profile: b.profile ?? 'default',
           schedule: b.schedule!,
           prompt: b.prompt!,
@@ -651,7 +651,7 @@ export function createDemoBridge(): Bridge {
       }
       const r = routines.get(rid!) ?? fail('no such routine')!
       if (sub === 'run') {
-        const target = [...clippys.values()].find((c) => c.name === r.clippy) ?? create(r.clippy)
+        const target = [...mates.values()].find((c) => c.name === r.mate) ?? create(r.mate)
         const m = msg(target.id, 'user', r.prompt, 0, { routine: r.id })
         messages.get(target.id)!.push(m)
         events.emit({ type: 'message', message: m })
@@ -714,7 +714,7 @@ export function createDemoBridge(): Bridge {
   let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
   let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
   const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
-  const say = (clippyId: string | null, text: string, voice: string | null) => {
+  const say = (mateId: string | null, text: string, voice: string | null) => {
     if (!synth) return
     synth.cancel()
     const u = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' The code is in the box. ').replace(/[*_`#>]/g, ''))
@@ -722,7 +722,7 @@ export function createDemoBridge(): Bridge {
     if (v) u.voice = v
     u.rate = speechPrefs.rate / 195
     u.onend = () => speechBus.emit({ kind: 'idle' })
-    speechBus.emit({ kind: 'speaking', clippy_id: clippyId })
+    speechBus.emit({ kind: 'speaking', mate_id: mateId })
     synth.speak(u)
   }
 
@@ -832,7 +832,7 @@ export function createDemoBridge(): Bridge {
         : speechPrefs.provider === 'openai'
           ? ['nova', 'onyx', 'coral', 'echo', 'sage'].map((v) => ({ id: v, name: v }))
           : [],
-    speechAssigned: async () => [...clippys.values()].map((c) => [c.id, null] as [string, string | null]),
+    speechAssigned: async () => [...mates.values()].map((c) => [c.id, null] as [string, string | null]),
     speechRead: async (cid, text, speak) => say(cid, speak ?? text, null),
     speechPreview: async (v, text) => say(null, text, v),
     speechStop: async () => {
@@ -875,7 +875,7 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
       { id: 'tmux', state: 'missing', install: 'brew install tmux' },
       { id: 'bun', state: 'ok', path: '/opt/homebrew/bin/bun', version: '1.3.4' },
     ],
-    agent: { id: 'clippyd', state: 'missing', detail: 'Not set to start at login yet.' },
+    agent: { id: 'ttyld', state: 'missing', detail: 'Not set to start at login yet.' },
     daemon: false,
     model: { id: 'model', state: 'missing', detail: 'About 140 MB, downloaded once. Voice works without the internet after that.' },
     auth: { state: 'missing', detail: 'Claude Code isn’t signed in yet.' },
@@ -898,12 +898,12 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
         }, 2500)
       } else if (action === 'agent') {
         await later(700, () => {
-          status.agent = { id: 'clippyd', state: 'ok', path: '/Applications/Clippy.app/Contents/MacOS/clippyd' }
+          status.agent = { id: 'ttyld', state: 'ok', path: '/Applications/ttyl.app/Contents/MacOS/ttyld' }
           status.daemon = true
         })
       } else if (action === 'model') {
         for (let i = 1; i <= 10; i++) await later(250, () => voice.emit({ kind: 'model', progress: i / 10 }))
-        status.model = { id: 'model', state: 'ok', path: '~/Library/Application Support/Clippy/models/ggml-base.en.bin' }
+        status.model = { id: 'model', state: 'ok', path: '~/Library/Application Support/ttyl/models/ggml-base.en.bin' }
       } else if (action === 'sign-in') {
         setTimeout(() => (status.auth = { state: 'ok', method: 'claude.ai' }), 3000)
       }

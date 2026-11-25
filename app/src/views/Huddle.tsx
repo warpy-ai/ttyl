@@ -1,4 +1,4 @@
-// The huddle: one panel for a message sent to several clippys, with a row
+// The huddle: one panel for a message sent to several mates, with a row
 // per recipient instead of every box popping open (docs/BEHAVIOR.md). It
 // also holds the team stand-up: the latest run of handoffs between mates,
 // with its merge card (docs/DESIGN.md, "Team stand-up").
@@ -13,7 +13,7 @@ import type { RunView } from '../lib/types.ts'
 import { MergeCard } from '../components/MergeCard.tsx'
 
 interface Row {
-  clippyId: string
+  mateId: string
   msgId: string
   reply?: string
   passed?: boolean
@@ -58,9 +58,9 @@ export function useHuddle(bridge: Bridge): HuddleView {
             setGroup((g) => {
               const base = g && g.id === m.group ? g : { id: m.group!, text: m.text, rows: [] }
               if (base.rows.some((r) => r.msgId === m.id)) return base
-              return { ...base, rows: [...base.rows, { clippyId: m.clippy_id, msgId: m.id }] }
+              return { ...base, rows: [...base.rows, { mateId: m.mate_id, msgId: m.id }] }
             })
-          } else if (m.role === 'clippy' && m.reply_to) {
+          } else if (m.role === 'mate' && m.reply_to) {
             setGroup((g) =>
               g && g.rows.some((r) => r.msgId === m.reply_to)
                 ? { ...g, rows: g.rows.map((r) => (r.msgId === m.reply_to ? { ...r, reply: m.text } : r)) }
@@ -100,7 +100,7 @@ export function Huddle({ bridge, state, view }: { bridge: Bridge; state: DaemonS
         <span className="dim">You to {group.rows.length} mates:</span> {group.text}
       </div>
       {group.rows.map((r) => {
-        const c = state.clippys.find((x) => x.id === r.clippyId)
+        const c = state.mates.find((x) => x.id === r.mateId)
         if (!c) return null
         return (
           <button
@@ -144,11 +144,11 @@ function Standup({
   root: React.RefObject<HTMLDivElement | null>
 }) {
   const glyph = (id: string) => {
-    const c = state.clippys.find((x) => x.id === id)
+    const c = state.mates.find((x) => x.id === id)
     return c ? <Glyph slot={c.slot} size={18} /> : <span className="gone-dot" aria-hidden />
   }
   const open = (id: string) => {
-    if (!state.clippys.some((c) => c.id === id)) return
+    if (!state.mates.some((c) => c.id === id)) return
     bridge.openBox(id, { focus: true })
     bridge.hideHuddle()
   }
@@ -180,7 +180,7 @@ function Standup({
         </button>
       ))}
       {merges.map((m) => {
-        const c = state.clippys.find((x) => x.id === m.clippy_id)
+        const c = state.mates.find((x) => x.id === m.mate_id)
         return <MergeCard key={m.id} bridge={bridge} merge={m} name={c ? label(c) : 'review'} compact />
       })}
       <div className={`dim footer phase-${phase}`}>{phaseText({ ...run, merges })}</div>
