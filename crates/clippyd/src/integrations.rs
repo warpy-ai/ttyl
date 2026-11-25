@@ -1,4 +1,4 @@
-//! Third-party integrations: Linear, Slack, Gmail, Google Drive and Jira,
+//! Third-party integrations: Linear, GitHub, Slack, Gmail, Google Drive and Jira,
 //! each reached through the provider's own remote MCP server
 //! (docs/SPEC.md, "Integrations").
 //!
@@ -72,9 +72,15 @@ pub struct Provider {
     /// Send the RFC 8707 `resource` parameter (MCP authorization servers
     /// want it; Google and Slack don't know it).
     pub send_resource: bool,
+    /// Fixed authorization and token endpoints, for providers that publish
+    /// no metadata (GitHub). Wins over `auth_metadata`.
+    pub endpoints: Option<(String, String)>,
+    /// The provider's REST API, for the few calls clippyd makes itself
+    /// (GitHub: merging a pull request the owner approved).
+    pub rest_api: Option<String>,
 }
 
-/// The five integrations Clippy ships with.
+/// The integrations ttyl ships with.
 pub fn catalog() -> Vec<Provider> {
     let google = |id: &str, name: &str, blurb: &str, url: &str, scopes: &str| Provider {
         id: id.into(),
@@ -92,6 +98,8 @@ pub fn catalog() -> Vec<Provider> {
             ("prompt".into(), "consent".into()),
         ],
         send_resource: false,
+        endpoints: None,
+        rest_api: None,
     };
     vec![
         Provider {
@@ -104,6 +112,27 @@ pub fn catalog() -> Vec<Provider> {
             scopes: None,
             extra_auth_params: vec![],
             send_resource: true,
+            endpoints: None,
+            rest_api: None,
+        },
+        Provider {
+            id: "github".into(),
+            name: "GitHub".into(),
+            blurb: "Read code and issues, push branches, open and review pull requests".into(),
+            mcp_url: "https://api.githubcopilot.com/mcp/".into(),
+            registration: Registration::App {
+                app: "github".into(),
+                console: "https://github.com/settings/applications/new".into(),
+            },
+            auth_metadata: None,
+            scopes: Some("repo read:org".into()),
+            extra_auth_params: vec![],
+            send_resource: false,
+            endpoints: Some((
+                "https://github.com/login/oauth/authorize".into(),
+                "https://github.com/login/oauth/access_token".into(),
+            )),
+            rest_api: Some("https://api.github.com".into()),
         },
         Provider {
             id: "slack".into(),
@@ -120,6 +149,8 @@ pub fn catalog() -> Vec<Provider> {
             scopes: None,
             extra_auth_params: vec![],
             send_resource: false,
+            endpoints: None,
+            rest_api: None,
         },
         google(
             "gmail",
@@ -147,6 +178,8 @@ pub fn catalog() -> Vec<Provider> {
             scopes: None,
             extra_auth_params: vec![],
             send_resource: true,
+            endpoints: None,
+            rest_api: None,
         },
     ]
 }
@@ -671,6 +704,14 @@ impl Integrations {
     }
 
     async fn discover(&self, p: &Provider) -> anyhow::Result<AuthServer> {
+        if let Some((authorize, token)) = &p.endpoints {
+            return Ok(AuthServer {
+                authorization_endpoint: authorize.clone(),
+                token_endpoint: token.clone(),
+                registration_endpoint: None,
+                scopes_supported: vec![],
+            });
+        }
         let meta = match &p.auth_metadata {
             Some(url) => self
                 .get_json(url)
@@ -866,7 +907,14 @@ impl Integrations {
         endpoint: &str,
         form: &[(&str, &str)],
     ) -> anyhow::Result<TokenResponse> {
-        let res = self.http.post(endpoint).form(form).send().await?;
+        // GitHub answers form-encoded unless asked for JSON.
+        let res = self
+            .http
+            .post(endpoint)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(form)
+            .send()
+            .await?;
         let status = res.status();
         let text = res.text().await?;
         let body: TokenResponse = serde_json::from_str(&text)
@@ -1008,6 +1056,73 @@ impl Integrations {
             Value::String(format!("Bearer {}", grant.access_token)),
         );
         Ok(map)
+    }
+
+    /// Squash-merges a pull request with the profile's GitHub sign-in and
+    /// returns the merge commit. Only ever called for a merge card the
+    /// owner said yes to.
+    pub async fn github_merge(
+        &self,
+        profile: &str,
+        repo: &str,
+        number: u64,
+    ) -> anyhow::Result<String> {
+        let api = self
+            .provider("github")
+            .ok()
+            .and_then(|p| p.rest_api.clone())
+            .ok_or_else(|| anyhow::anyhow!("GitHub isn't available in this build"))?;
+        let headers = self.headers("github", profile).await.map_err(|e| match e {
+            CoreError::NotFound(_) => anyhow::anyhow!(
+                "connect GitHub in the {profile} profile first (Manage, Integrations)"
+            ),
+            other => anyhow::anyhow!("{other}"),
+        })?;
+        let auth = headers
+            .get("Authorization")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let url = format!("{}/repos/{repo}/pulls/{number}", api.trim_end_matches('/'));
+        let get = |u: String| {
+            self.http
+                .get(u)
+                .header(reqwest::header::AUTHORIZATION, &auth)
+                .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        };
+        let pr: Value = get(url.clone())
+            .send()
+            .await?
+            .json()
+            .await
+            .unwrap_or(Value::Null);
+        if pr["merged"].as_bool() == Some(true) {
+            return Ok(pr["merge_commit_sha"]
+                .as_str()
+                .unwrap_or("already merged")
+                .to_owned());
+        }
+        if pr["state"].as_str() == Some("closed") {
+            anyhow::bail!("{repo}#{number} was closed without merging");
+        }
+        let title = pr["title"].as_str().map(|t| format!("{t} (#{number})"));
+        let res = self
+            .http
+            .put(format!("{url}/merge"))
+            .header(reqwest::header::AUTHORIZATION, &auth)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .json(&json!({ "merge_method": "squash", "commit_title": title }))
+            .send()
+            .await?;
+        let status = res.status();
+        let body: Value = res.json().await.unwrap_or(Value::Null);
+        if !status.is_success() || body["merged"].as_bool() == Some(false) {
+            let why = body["message"]
+                .as_str()
+                .unwrap_or("GitHub refused the merge");
+            anyhow::bail!("{why} (HTTP {})", status.as_u16());
+        }
+        Ok(body["sha"].as_str().unwrap_or_default().to_owned())
     }
 
     async fn refresh_grant(

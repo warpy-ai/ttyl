@@ -63,6 +63,25 @@ pub enum ChannelFrame {
         title: Option<String>,
         body: String,
     },
+    /// Hands work to another mate (docs/BEHAVIOR.md, "Mates handing off
+    /// work"). `to` is a name or number; clippyd starts a mate of that name
+    /// in the profile of the same name when none is open.
+    Handoff {
+        req: u64,
+        to: String,
+        task: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        context: Option<String>,
+    },
+    /// Asks the owner to merge a pull request. clippyd shows a merge card
+    /// and merges it itself, with the profile's GitHub sign-in, only when
+    /// the owner says yes.
+    RequestMerge {
+        req: u64,
+        /// `https://github.com/o/r/pull/12` or `o/r#12`.
+        pr: String,
+        summary: String,
+    },
     /// Claude Code asked for permission to run a tool. Every field is
     /// untrusted text and is shown as plain text only.
     PermissionRequest {
@@ -111,6 +130,12 @@ pub struct EventMeta {
     /// Human-readable list of every recipient, e.g. `#1 research, #2 code`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipients: Option<String>,
+    /// For a handoff: the mate that sent it, e.g. `#1 pm`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The run (one chain of handoffs) the message belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +145,8 @@ pub enum EventKind {
     Routine,
     /// Sent by `clippyd` itself: the stalled nudge or the closing turn.
     System,
+    /// Work handed over by another mate.
+    Handoff,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +199,43 @@ mod tests {
     }
 
     #[test]
+    fn handoff_and_merge_frames_match_wire_format() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "handoff", "req": 4, "to": "eng", "task": "fix LIN-12"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Handoff {
+                req: 4,
+                to: "eng".into(),
+                task: "fix LIN-12".into(),
+                context: None
+            }
+        );
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "request_merge", "req": 5, "pr": "o/r#3", "summary": "ok"
+        }))
+        .unwrap();
+        assert!(matches!(f, ChannelFrame::RequestMerge { req: 5, .. }));
+        let m = EventMeta {
+            clippy_id: "c1".into(),
+            msg_id: "m1".into(),
+            kind: EventKind::Handoff,
+            sender: "mate".into(),
+            group: None,
+            recipients: None,
+            from: Some("#1 pm".into()),
+            run: Some("r1".into()),
+        };
+        assert_eq!(
+            serde_json::to_value(&m).unwrap(),
+            json!({"clippy_id": "c1", "msg_id": "m1", "kind": "handoff", "sender": "mate",
+                   "from": "#1 pm", "run": "r1"})
+        );
+    }
+
+    #[test]
     fn daemon_frames_match_wire_format() {
         let f = DaemonFrame::Event {
             content: "hello".into(),
@@ -182,6 +246,8 @@ mod tests {
                 sender: "owner".into(),
                 group: None,
                 recipients: None,
+                from: None,
+                run: None,
             },
         };
         assert_eq!(

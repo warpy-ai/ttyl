@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::ManualEngine;
-use clippy_api::api::Targets;
+use clippy_api::api::{MergeState, Targets};
 
 struct Fixture {
     core: Arc<Core>,
@@ -1191,4 +1191,324 @@ async fn notify_is_rate_limited_per_clippy() {
             (b.id.clone(), "tests pass".into())
         ]
     );
+}
+
+// ---- the coding team ----------------------------------------------------
+
+fn named(core: &Core, name: &str, profile: Option<&str>) -> ClippyView {
+    core.create(CreateClippy {
+        profile: profile.map(Into::into),
+        name: Some(name.into()),
+    })
+    .unwrap()
+}
+
+fn handoff(core: &Core, id: &str, conn: u64, to: &str, task: &str) -> Result<(), String> {
+    match core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: to.into(),
+            task: task.into(),
+            context: Some("the spec".into()),
+        },
+    ) {
+        Some(DaemonFrame::Ack { ok: true, .. }) => Ok(()),
+        Some(DaemonFrame::Ack { error, .. }) => Err(error.unwrap_or_default()),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn handoff_reaches_the_named_mate_with_its_sender() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (pc, mut prx) = connect(&f.core, &pm.id);
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    events(&mut prx);
+    assert_eq!(f.core.get(&pm.id).unwrap().status, Status::Running);
+
+    handoff(&f.core, &pm.id, pc, "@eng", "LIN-42: CSV export").unwrap();
+    let got = events(&mut erx);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].0, "LIN-42: CSV export\n\nthe spec");
+    assert_eq!(got[0].1.kind, EventKind::Handoff);
+    assert_eq!(got[0].1.sender, "mate");
+    assert_eq!(got[0].1.from.as_deref(), Some("#1 pm"));
+    let run = got[0].1.run.clone().expect("a run");
+
+    // Handing off answers the sender's message; the receiver is now busy.
+    assert_eq!(f.core.get(&pm.id).unwrap().status, Status::Waiting);
+    assert_eq!(f.core.get(&eng.id).unwrap().status, Status::Running);
+    let pm_log = f.core.messages(&pm.id, None, 50).unwrap();
+    assert_eq!(pm_log.last().unwrap().role, Role::System);
+    assert!(pm_log.last().unwrap().text.starts_with("Handed to #2 eng"));
+    let eng_log = f.core.messages(&eng.id, None, 50).unwrap();
+    assert_eq!(eng_log[0].from.as_deref(), Some("#1 pm"));
+
+    let runs = f.core.runs(10).unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].id, run);
+    assert_eq!(runs[0].steps[0].to_label, "#2 eng");
+
+    // Errors go back to the sender as the tool result.
+    let err = handoff(&f.core, &pm.id, pc, "pm", "x").unwrap_err();
+    assert!(err.contains("that's you"), "{err}");
+    let err = handoff(&f.core, &pm.id, pc, "design", "x").unwrap_err();
+    assert!(err.contains("Open mates: #2 eng"), "{err}");
+    let err = handoff(&f.core, &pm.id, pc, "#7", "x").unwrap_err();
+    assert!(err.contains("no mate #7"), "{err}");
+}
+
+#[tokio::test]
+async fn handoff_starts_a_mate_in_the_role_profile_and_keeps_the_run() {
+    let f = fixture();
+    f.core
+        .create_profile(clippy_api::api::CreateProfile {
+            name: "review".into(),
+            from: None,
+        })
+        .unwrap();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-42").unwrap();
+    let run = events(&mut erx)[0].1.run.clone().unwrap();
+
+    handoff(&f.core, &eng.id, ec, "review", "Review o/r#7").unwrap();
+    let review = f
+        .core
+        .list()
+        .into_iter()
+        .find(|c| c.name.as_deref() == Some("review"))
+        .expect("review started");
+    assert_eq!(review.profile, "review");
+    // Queued until its session connects.
+    let (_rc, mut rrx) = connect(&f.core, &review.id);
+    let got = events(&mut rrx);
+    assert_eq!(got[0].1.run.as_deref(), Some(run.as_str()));
+    assert_eq!(got[0].1.from.as_deref(), Some("#2 eng"));
+    assert_eq!(f.core.runs(10).unwrap()[0].steps.len(), 2);
+
+    // A new owner message starts a new run.
+    f.core.send(to(&[&pm.id], "take LIN-43")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-43").unwrap();
+    let runs = f.core.runs(10).unwrap();
+    assert_eq!(runs.len(), 2);
+    assert_ne!(runs[0].id, run);
+}
+
+#[tokio::test]
+async fn runs_stop_after_too_many_handoffs() {
+    let f = fixture();
+    let a = named(&f.core, "a", None);
+    let b = named(&f.core, "b", None);
+    let (ac, _arx) = connect(&f.core, &a.id);
+    let (bc, _brx) = connect(&f.core, &b.id);
+    f.core.send(to(&[&a.id], "go")).unwrap();
+    for i in 0..factory::MAX_RUN_HANDOFFS {
+        let (from, conn, target) = if i % 2 == 0 {
+            (&a.id, ac, "b")
+        } else {
+            (&b.id, bc, "a")
+        };
+        handoff(&f.core, from, conn, target, "ping").unwrap();
+    }
+    let err = handoff(&f.core, &a.id, ac, "b", "ping").unwrap_err();
+    assert!(err.contains("reply to the owner"), "{err}");
+}
+
+fn request_merge(core: &Core, id: &str, conn: u64, pr: &str) -> Option<DaemonFrame> {
+    core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::RequestMerge {
+            req: 3,
+            pr: pr.into(),
+            summary: "Adds CSV export; 212 tests pass.".into(),
+        },
+    )
+}
+
+#[tokio::test]
+async fn merge_cards_wait_for_the_owner_and_report_back() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let review = named(&f.core, "review", None);
+    let (pc, mut prx) = connect(&f.core, &pm.id);
+    let (rc, mut rrx) = connect(&f.core, &review.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "review", "Review o/r#7").unwrap();
+    events(&mut prx);
+    let run = events(&mut rrx)[0].1.run.clone();
+
+    let bad = request_merge(&f.core, &review.id, rc, "not a pr");
+    assert!(matches!(bad, Some(DaemonFrame::Ack { ok: false, .. })));
+    let ok = request_merge(&f.core, &review.id, rc, "https://github.com/o/r/pull/7");
+    assert!(matches!(ok, Some(DaemonFrame::Ack { ok: true, .. })));
+    // Asking twice keeps one card.
+    request_merge(&f.core, &review.id, rc, "o/r#7");
+    let merges = f.core.merges().unwrap();
+    assert_eq!(merges.len(), 1);
+    let m = &merges[0];
+    assert_eq!((m.repo.as_str(), m.number), ("o/r", 7));
+    assert_eq!(m.run, run);
+    assert_eq!(m.url, "https://github.com/o/r/pull/7");
+    assert_eq!(f.core.get(&review.id).unwrap().status, Status::Ask);
+
+    // A failed merge leaves the card open with the reason.
+    let (profile, repo, number) = f.core.begin_merge(&m.id).unwrap();
+    assert_eq!(
+        (profile.as_str(), repo.as_str(), number),
+        ("default", "o/r", 7)
+    );
+    assert!(f.core.begin_merge(&m.id).is_err(), "no double merge");
+    let v = f
+        .core
+        .finish_merge(&m.id, Err("checks are failing".into()))
+        .unwrap();
+    assert_eq!(v.state, MergeState::Open);
+    assert_eq!(v.note.as_deref(), Some("checks are failing"));
+
+    f.core.begin_merge(&m.id).unwrap();
+    let v = f.core.finish_merge(&m.id, Ok("deadbeef".into())).unwrap();
+    assert_eq!(v.state, MergeState::Merged);
+    assert_ne!(f.core.get(&review.id).unwrap().status, Status::Ask);
+    // The reviewer and the mate that started the run both hear about it.
+    let r = events(&mut rrx);
+    assert!(r
+        .iter()
+        .any(|(t, m)| m.kind == EventKind::System && t.contains("merged o/r#7")));
+    let p = events(&mut prx);
+    assert!(p
+        .iter()
+        .any(|(t, m)| m.kind == EventKind::System && t.contains("Close out the issue")));
+    assert_eq!(
+        f.core.runs(10).unwrap()[0].merges[0].state,
+        MergeState::Merged
+    );
+}
+
+#[tokio::test]
+async fn declining_a_merge_tells_the_mate() {
+    let f = fixture();
+    let review = named(&f.core, "review", None);
+    let (rc, mut rrx) = connect(&f.core, &review.id);
+    request_merge(&f.core, &review.id, rc, "o/r#9");
+    let id = f.core.merges().unwrap()[0].id.clone();
+    let v = f
+        .core
+        .decline_merge(&id, Some("rename the flag first".into()))
+        .unwrap();
+    assert_eq!(v.state, MergeState::Declined);
+    let got = events(&mut rrx);
+    assert!(got.iter().any(|(t, _)| t.contains("rename the flag first")));
+    assert!(f.core.begin_merge(&id).is_err());
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[tokio::test]
+async fn team_setup_gives_each_mate_its_own_worktree() {
+    let f = fixture();
+    let repo_dir = tempfile::tempdir().unwrap();
+    let repo = repo_dir.path().join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    std::fs::write(repo.join("README.md"), "hi\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "init"]);
+
+    let err = f
+        .core
+        .setup_factory(clippy_api::api::SetupFactory {
+            repo: repo_dir.path().join("nope").display().to_string(),
+        })
+        .unwrap_err();
+    assert!(err.to_string().contains("isn't a git checkout"));
+
+    let view = f
+        .core
+        .setup_factory(clippy_api::api::SetupFactory {
+            repo: repo.display().to_string(),
+        })
+        .unwrap();
+    assert!(view.repo.as_deref().unwrap().ends_with("app"));
+    assert_eq!(
+        view.roles
+            .iter()
+            .map(|r| r.role.as_str())
+            .collect::<Vec<_>>(),
+        ["pm", "eng", "review"]
+    );
+    assert!(view.roles.iter().all(|r| r.installed));
+    let triage = f.core.routines().unwrap();
+    assert_eq!(triage.len(), 1);
+    assert!(!triage[0].enabled, "triage starts paused");
+    // Setting up again changes nothing that exists.
+    f.core
+        .setup_factory(clippy_api::api::SetupFactory {
+            repo: repo.display().to_string(),
+        })
+        .unwrap();
+    assert_eq!(f.core.routines().unwrap().len(), 1);
+
+    let profiles = f.core.config().profiles_dir.clone();
+    let persona = std::fs::read_to_string(profiles.join("eng/CLAUDE.md")).unwrap();
+    assert!(persona.contains("You are an eng mate"));
+    let settings = std::fs::read_to_string(profiles.join("review/.claude/settings.json")).unwrap();
+    assert!(settings.contains("mcp__github__merge_pull_request"));
+
+    let eng = named(&f.core, "eng", Some("eng"));
+    let review = named(&f.core, "review", Some("review"));
+    let wt_eng = profiles.join("eng/workspaces").join(&eng.id).join("app");
+    let wt_review = profiles
+        .join("review/workspaces")
+        .join(&review.id)
+        .join("app");
+    assert!(wt_eng.join("README.md").exists(), "eng has a worktree");
+    assert!(wt_review.join("README.md").exists(), "review has its own");
+    assert_eq!(view.roles[1].mate, None);
+    assert_eq!(
+        f.core.factory().unwrap().roles[1].mate.as_deref(),
+        Some(eng.id.as_str())
+    );
+
+    // Closing removes a clean worktree; dirty ones stay.
+    std::fs::write(wt_review.join("notes.txt"), "wip\n").unwrap();
+    let core = Arc::clone(&f.core);
+    core.close(&eng.id).unwrap();
+    core.close(&review.id).unwrap();
+    for _ in 0..100 {
+        if !wt_eng.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(!wt_eng.exists(), "clean worktree removed");
+    assert!(wt_review.exists(), "dirty worktree kept");
 }

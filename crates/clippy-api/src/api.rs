@@ -153,6 +153,12 @@ pub struct MessageView {
     /// A clippy's own spoken version of its reply, for voice output.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speak: Option<String>,
+    /// Set on work another mate handed over: who sent it, e.g. `#1 pm`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// The run (one chain of handoffs) a handoff belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -334,6 +340,109 @@ pub struct IntegrationApp {
 }
 
 /// Events on `/v1/stream`.
+/// One mate handing work to another.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandoffView {
+    pub id: String,
+    pub run: String,
+    pub from_id: String,
+    pub from_label: String,
+    pub to_id: String,
+    pub to_label: String,
+    pub task: String,
+    /// The message the handoff became in the receiving mate's box.
+    pub msg_id: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeState {
+    /// Waiting for the owner. `note` says why an earlier try failed.
+    Open,
+    Merging,
+    Merged,
+    Declined,
+}
+
+/// A mate asking the owner to merge a pull request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MergeView {
+    pub id: String,
+    pub clippy_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// `owner/name`.
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+    pub summary: String,
+    pub state: MergeState,
+    /// Why the last merge failed, the owner's decline note, or the merge
+    /// commit once merged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeAction {
+    Merge,
+    Decline,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerMerge {
+    pub action: MergeAction,
+    /// Passed on to the mate when declining.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// One chain of handoffs, oldest step first, with its merge requests.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RunView {
+    pub id: String,
+    pub started_at: i64,
+    pub updated_at: i64,
+    pub steps: Vec<HandoffView>,
+    pub merges: Vec<MergeView>,
+}
+
+/// The coding team: role profiles, the repository they work on, and what
+/// each role still needs before a run can go end to end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FactoryView {
+    /// The local checkout every mate gets a worktree of.
+    pub repo: Option<String>,
+    pub roles: Vec<RoleView>,
+    /// The pm's daily triage routine, paused until the owner turns it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoleView {
+    /// `pm`, `eng` or `review`: also the profile and the mate's name.
+    pub role: String,
+    pub blurb: String,
+    pub installed: bool,
+    /// The open mate with this name, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate: Option<String>,
+    /// Integrations this role uses that aren't connected in its profile.
+    pub missing: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SetupFactory {
+    /// Path to a local git checkout.
+    pub repo: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
@@ -381,5 +490,11 @@ pub enum StreamEvent {
     /// An integration changed state in a profile.
     Integration {
         integration: IntegrationView,
+    },
+    Handoff {
+        handoff: HandoffView,
+    },
+    Merge {
+        merge: MergeView,
     },
 }

@@ -253,7 +253,7 @@ impl Core {
         };
         for (id, spec) in specs {
             if self.engine.alive(&id) == Some(false) {
-                if let Err(e) = self.engine.start(&spec) {
+                if let Err(e) = self.start_session(&spec) {
                     self.mark_dead(&id, format!("could not restart: {e:#}"));
                 }
             }
@@ -365,6 +365,7 @@ impl Core {
                 |r| r.get(0),
             )
             .unwrap_or(0);
+        let pending = pending + Self::open_merges_of(inner, id);
         let unanswered: usize = inner
             .db
             .query_row(
@@ -463,7 +464,7 @@ impl Core {
                 .insert(rec.id.clone(), Live::new(rec.clone(), now));
             (rec, spec)
         };
-        if let Err(e) = self.engine.start(&spec) {
+        if let Err(e) = self.start_session(&spec) {
             self.mark_dead(&rec.id, format!("could not start the session: {e:#}"));
         }
         let mut inner = self.lock();
@@ -536,15 +537,25 @@ impl Core {
         let mcp = serde_json::json!({ "mcpServers": servers });
         let mcp_config = dir.join("mcp.json");
         write_private(&mcp_config, &serde_json::to_string_pretty(&mcp).unwrap())?;
+        let repos = factory::profile_repos(&profile_dir);
         Ok(LaunchSpec {
             clippy_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
+            add_dirs: repos.iter().map(|r| r.join(".git")).collect(),
+            repos,
             profile_dir,
             workspace,
             env_file,
             mcp_config,
             sdk_home: dir.join("sdk"),
         })
+    }
+
+    /// Gives the mate its worktrees, then starts its session. Never call
+    /// with the core locked: git can take a moment.
+    fn start_session(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
+        factory::ensure_worktrees(spec);
+        self.engine.start(spec)
     }
 
     fn mark_dead(&self, id: &str, why: String) {
@@ -627,6 +638,8 @@ impl Core {
                     sender: "clippyd".into(),
                     group: None,
                     recipients: None,
+                    from: None,
+                    run: None,
                 },
             });
         }
@@ -661,6 +674,8 @@ impl Core {
                     sender: "clippyd".into(),
                     group: None,
                     recipients: None,
+                    from: None,
+                    run: None,
                 },
             })
         };
@@ -682,12 +697,18 @@ impl Core {
         let removed = {
             let mut inner = self.lock();
             match inner.live.get(id) {
-                Some(l) if l.closing => inner.live.remove(id).is_some(),
-                _ => false,
+                Some(l) if l.closing => inner.live.remove(id).map(|l| l.rec.profile),
+                _ => None,
             }
         };
-        if removed {
+        if let Some(profile) = removed {
             self.engine.stop(id);
+            let profile_dir = self.cfg.profiles_dir.join(profile);
+            let repos = factory::profile_repos(&profile_dir);
+            if !repos.is_empty() {
+                let workspace = profile_dir.join("workspaces").join(id);
+                std::thread::spawn(move || factory::remove_worktrees(&workspace, &repos));
+            }
         }
     }
 
@@ -710,7 +731,7 @@ impl Core {
             spec
         };
         self.engine.stop(id);
-        if let Err(e) = self.engine.start(&spec) {
+        if let Err(e) = self.start_session(&spec) {
             self.mark_dead(id, format!("could not start the session: {e:#}"));
         }
         let mut inner = self.lock();
@@ -820,7 +841,7 @@ impl Core {
             )?;
             spec
         };
-        if let Err(e) = self.engine.start(&spec) {
+        if let Err(e) = self.start_session(&spec) {
             self.mark_dead(id, format!("could not start the session: {e:#}"));
         }
         let mut inner = self.lock();
@@ -1008,7 +1029,8 @@ impl Core {
         }
         let mut stmt = inner.db.prepare(
             "SELECT m.id, m.clippy_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
-                    m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak
+                    m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
+                    m.from_label, m.run
              FROM messages m LEFT JOIN files f ON f.id = m.file_id
              WHERE m.clippy_id = ?1 AND m.kind != 'system' AND m.seq < ?2
              ORDER BY m.seq DESC LIMIT ?3",
@@ -1158,6 +1180,35 @@ impl Core {
         conn: u64,
         frame: ChannelFrame,
     ) -> Option<DaemonFrame> {
+        if let ChannelFrame::Handoff {
+            req,
+            to,
+            task,
+            context,
+        } = frame
+        {
+            {
+                let mut inner = self.lock();
+                if inner
+                    .live
+                    .get(clippy_id)
+                    .and_then(|l| l.channel.as_ref())
+                    .map(|c| c.0)
+                    == Some(conn)
+                {
+                    let l = inner.live.get_mut(clippy_id).unwrap();
+                    l.last_activity_at = now_ms();
+                    l.nudged = false;
+                    self.resolve_in_terminal(&mut inner, clippy_id);
+                }
+            }
+            let result = self.on_handoff(clippy_id, conn, &to, &task, context.as_deref())?;
+            return Some(DaemonFrame::Ack {
+                req,
+                ok: result.is_ok(),
+                error: result.err(),
+            });
+        }
         let (req, result) = {
             let mut inner = self.lock();
             let current = inner
@@ -1180,7 +1231,11 @@ impl Core {
                 self.resolve_in_terminal(&mut inner, clippy_id);
             }
             let out = match frame {
-                ChannelFrame::Hello { .. } => return None,
+                ChannelFrame::Hello { .. } | ChannelFrame::Handoff { .. } => return None,
+                ChannelFrame::RequestMerge { req, pr, summary } => (
+                    req,
+                    self.on_request_merge(&mut inner, clippy_id, &pr, &summary),
+                ),
                 ChannelFrame::Reply {
                     req,
                     text,
@@ -1588,6 +1643,8 @@ impl Core {
                         sender: "clippyd".into(),
                         group: None,
                         recipients: None,
+                        from: None,
+                        run: None,
                     },
                 });
             }
@@ -1680,6 +1737,8 @@ fn insert_message(
         created_at: now_ms(),
         routine: None,
         speak: None,
+        from: None,
+        run: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -1690,6 +1749,7 @@ fn insert_message(
         EventKind::Chat => "chat",
         EventKind::Routine => "routine",
         EventKind::System => "system",
+        EventKind::Handoff => "handoff",
     };
     inner.db.execute(
         "INSERT INTO messages (id, seq, clippy_id, role, kind, text, grp, recipients, reply_to,
@@ -1719,23 +1779,45 @@ fn flush(inner: &mut Inner, clippy_id: &str) -> rusqlite::Result<()> {
     if l.channel.is_none() {
         return Ok(());
     }
-    type Pending = (String, String, String, Option<String>, Option<String>);
+    type Pending = (
+        String,
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
     let pending: Vec<Pending> = {
         let mut stmt = inner.db.prepare(
-            "SELECT id, kind, text, grp, recipients FROM messages
+            "SELECT id, kind, text, grp, recipients, from_label, run FROM messages
              WHERE clippy_id = ?1 AND role = 'user' AND delivered_at IS NULL ORDER BY seq",
         )?;
         let rows = stmt.query_map([clippy_id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     let now = now_ms();
-    for (id, kind, text, group, recipients) in pending {
+    for (id, kind, text, group, recipients, from, run) in pending {
         let kind = match kind.as_str() {
             "routine" => EventKind::Routine,
             "system" => EventKind::System,
+            "handoff" => EventKind::Handoff,
             _ => EventKind::Chat,
+        };
+        let sender = match kind {
+            EventKind::Handoff => "mate",
+            EventKind::System => "clippyd",
+            _ => "owner",
         };
         let sent = l.send(DaemonFrame::Event {
             content: text,
@@ -1743,9 +1825,11 @@ fn flush(inner: &mut Inner, clippy_id: &str) -> rusqlite::Result<()> {
                 clippy_id: clippy_id.into(),
                 msg_id: id.clone(),
                 kind,
-                sender: "owner".into(),
+                sender: sender.into(),
                 group,
                 recipients,
+                from,
+                run,
             },
         });
         if !sent {
@@ -1804,7 +1888,7 @@ fn mark_answered(
 
 fn recent_transcript(db: &Connection, clippy_id: &str, n: u32) -> rusqlite::Result<String> {
     let mut stmt = db.prepare(
-        "SELECT role, text FROM messages WHERE clippy_id = ?1 AND kind = 'chat'
+        "SELECT role, text FROM messages WHERE clippy_id = ?1 AND kind IN ('chat', 'handoff')
          ORDER BY seq DESC LIMIT ?2",
     )?;
     let mut lines: Vec<String> = stmt
@@ -1894,6 +1978,8 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         created_at: r.get(10)?,
         routine: r.get(12)?,
         speak: r.get(13)?,
+        from: r.get(14)?,
+        run: r.get(15)?,
     })
 }
 
@@ -1908,6 +1994,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
     })
 }
 
+mod factory;
 mod profiles;
 mod routines;
 #[cfg(test)]

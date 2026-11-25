@@ -96,6 +96,45 @@ async fn fake_provider(refuse_refresh: bool) -> Fake {
                     }
                 }
             }),
+        )
+        .route(
+            "/repos/o/r/pulls/{n}",
+            get(
+                |axum::extract::Path(n): axum::extract::Path<u64>| async move {
+                    Json(match n {
+                        7 => json!({ "state": "open", "merged": false, "title": "Add CSV export" }),
+                        8 => {
+                            json!({ "state": "closed", "merged": true, "merge_commit_sha": "abc8" })
+                        }
+                        _ => json!({ "state": "open", "merged": false, "title": "Red CI" }),
+                    })
+                },
+            ),
+        )
+        .route(
+            "/repos/o/r/pulls/{n}/merge",
+            axum::routing::put(
+                |axum::extract::Path(n): axum::extract::Path<u64>,
+                 headers: axum::http::HeaderMap,
+                 Json(body): Json<Value>| async move {
+                    assert_eq!(headers["authorization"], "Bearer gh-token");
+                    assert_eq!(body["merge_method"], "squash");
+                    if n == 7 {
+                        assert_eq!(body["commit_title"], "Add CSV export (#7)");
+                        (
+                            axum::http::StatusCode::OK,
+                            Json(json!({ "merged": true, "sha": "deadbeef" })),
+                        )
+                    } else {
+                        (
+                            axum::http::StatusCode::METHOD_NOT_ALLOWED,
+                            Json(
+                                json!({ "message": "Required status check \"test\" is failing." }),
+                            ),
+                        )
+                    }
+                },
+            ),
         );
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Fake { base, refreshes }
@@ -112,6 +151,8 @@ fn provider(id: &str, fake: &Fake, registration: Registration) -> Provider {
         scopes: None,
         extra_auth_params: vec![("prompt".into(), "consent".into())],
         send_resource: true,
+        endpoints: None,
+        rest_api: Some(fake.base.clone()),
     }
 }
 
@@ -386,12 +427,15 @@ async fn unknown_names_are_refused() {
 }
 
 #[test]
-fn the_catalog_has_the_five_services() {
+fn the_catalog_has_the_six_services() {
     let ids: Vec<String> = catalog().into_iter().map(|p| p.id).collect();
-    assert_eq!(ids, ["linear", "slack", "gmail", "drive", "jira"]);
+    assert_eq!(ids, ["linear", "github", "slack", "gmail", "drive", "jira"]);
     for p in catalog() {
         assert!(p.mcp_url.starts_with("https://"));
     }
+    let gh = catalog().into_iter().find(|p| p.id == "github").unwrap();
+    assert!(matches!(gh.registration, Registration::App { .. }));
+    assert_eq!(gh.rest_api.as_deref(), Some("https://api.github.com"));
 }
 
 #[test]
@@ -400,4 +444,48 @@ fn shell_quoting() {
     assert_eq!(shell_quote("has space"), "'has space'");
     assert_eq!(shell_quote("it's"), r"'it'\''s'");
     assert_eq!(shell_quote(""), "''");
+}
+
+#[tokio::test]
+async fn github_merge_uses_the_profile_sign_in() {
+    let fake = fake_provider(false).await;
+    let s = setup(vec![provider(
+        "github",
+        &fake,
+        Registration::App {
+            app: "github".into(),
+            console: "https://github.com/settings/applications/new".into(),
+        },
+    )]);
+    let err = s.integ.github_merge("default", "o/r", 7).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("connect GitHub in the default profile"),
+        "{err}"
+    );
+    s.integ
+        .save_grant(
+            "default",
+            "github",
+            &Grant {
+                access_token: "gh-token".into(),
+                refresh_token: None,
+                expires_at: None,
+                token_endpoint: format!("{}/token", fake.base),
+                client_id: "app".into(),
+                client_secret: Some("shh".into()),
+                resource: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        s.integ.github_merge("default", "o/r", 7).await.unwrap(),
+        "deadbeef"
+    );
+    assert_eq!(
+        s.integ.github_merge("default", "o/r", 8).await.unwrap(),
+        "abc8"
+    );
+    let err = s.integ.github_merge("default", "o/r", 9).await.unwrap_err();
+    assert!(err.to_string().contains("status check"), "{err}");
 }
