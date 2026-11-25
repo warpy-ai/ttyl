@@ -18,7 +18,7 @@ const keyboard: Page = {
   intro: (
     <>
       Every shortcut in one place. The short version: <Kbd>⌥Space</Kbd> to type, <Kbd>@name</Kbd> or <Kbd>⌘1</Kbd>–<Kbd>⌘9</Kbd> to
-      pick a mate, <Kbd>⌘⇧F</Kbd> to focus on one, right-click its icon to close it.
+      pick a mate, <Kbd>⌥1</Kbd>–<Kbd>⌥9</Kbd> or <Kbd>⌘⏎</Kbd> to answer one, <Kbd>⌘⇧F</Kbd> to focus on one.
     </>
   ),
   sections: [
@@ -27,7 +27,7 @@ const keyboard: Page = {
       title: 'Get to the input bar',
       lede: 'One bar talks to every mate. It sits at the bottom centre of your screen, just above the Dock, with your workspaces on its right.',
       rows: [
-        { keys: <Keys k={['⌥Space']} />, what: 'Show the bar with the caret in it, from any app. Press it again to hide it.' },
+        { keys: <Keys k={['⌥Space']} />, what: 'Show the bar with the caret in it, from any app. Press it again to hide it; the mate boxes hide with it and come back in their places.' },
         { keys: <Act>Click the ⌥ space pill</Act>, what: 'While the bar is hidden, a small pill above the Dock stands in for it. Clicking it opens the bar.' },
         { keys: <Keys k={['⌘L']} />, what: 'Back to the bar from a mate’s box, the settings panel or the huddle.' },
         { keys: <Keys k={['Esc']} />, what: 'Clear what you typed, then the target, then hide the bar.' },
@@ -95,14 +95,33 @@ const keyboard: Page = {
       ],
     },
     {
+      id: 'answer',
+      title: 'Answer a mate',
+      lede: 'Whatever a mate is waiting on, you can answer without the mouse. Plain keys always type, so nothing gets answered by accident.',
+      rows: [
+        {
+          keys: <Act>The ask strip</Act>,
+          what: 'When the bar targets a mate that is waiting on you, a strip above the bar shows what it wants (an approval, a merge or its suggested answers) with the keys for each.',
+        },
+        {
+          keys: <Keys k={['⌥1', '…', '⌥9']} />,
+          what: 'Pick that suggested answer, from the input bar or a box. In a box, plain 1 to 9 work too; the answer chips show their numbers.',
+        },
+        { keys: <Keys k={['⌘⏎']} />, what: 'Allow what a mate is asking for, or merge its pull request. Works in the box and in the input bar.' },
+        {
+          keys: <Keys k={['⌘⌫']} />,
+          what: 'Deny it and tell the mate what to do instead, or send the merge back. In the input bar it only works on an empty field, so it never eats a line you are typing.',
+        },
+      ],
+      shot: { src: `${S}/ask-strip.webp`, alt: 'The ask strip above the input bar: inbox wants to use Bash, with ⌘⌫ Deny and ⌘⏎ Allow' },
+    },
+    {
       id: 'voice',
-      title: 'Voice and approvals',
+      title: 'Voice',
       lede: 'Speech is transcribed on your Mac. Approvals never accept on a plain ⏎, so finishing a sentence can’t approve anything.',
       rows: [
         { keys: <Keys k={['⌃⌥Space']} />, what: 'Hold to talk, let go to send. Say a mate’s name first to pick who hears it.' },
         { keys: <Keys k={['⌥⌘V']} />, what: 'Turn open mic on or off.' },
-        { keys: <Keys k={['⌘⏎']} />, what: 'Allow what a mate is asking for.' },
-        { keys: <Keys k={['⌘⌫']} />, what: 'Deny it, and tell the mate what to do instead.' },
       ],
     },
   ],
@@ -147,6 +166,7 @@ const layout: Page = {
       ),
       points: [
         'It shows ⌥ space and one dot per mate: blue running, amber asking, red error, a hollow ring when stalled, grey waiting.',
+        'Mate boxes and the huddle hide with the bar and come back in their places when it opens. Opening a mate from a notification or the menu bar brings the bar back too.',
         'Click it to open the bar again. It never takes focus from the app you are in.',
         'It follows the Dock from screen to screen, like the bar.',
       ],
@@ -321,6 +341,10 @@ const focus: Page = {
       points: [
         'A mate that needs you still pulses beside the bar, and shows as an amber dot on the pill while the bar is hidden.',
         'Click any icon to move the focus to that mate.',
+        <>
+          Target a waiting mate from the bar and answer it from the ask strip without leaving focus: <Kbd>⌥1</Kbd>–<Kbd>⌥9</Kbd>, <Kbd>⌘⏎</Kbd> or{' '}
+          <Kbd>⌘⌫</Kbd>.
+        </>,
       ],
     },
   ],
