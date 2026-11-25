@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { appName, applyIntegration, look, setupSteps } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
+import type { PageProps } from '../onboarding/steps.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -190,5 +191,19 @@ export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles
         Sign-ins are kept in your Keychain for this profile only. Clippys started after you connect can use it.
       </small>
     </div>
+  )
+}
+
+/** The optional "connect your apps" page of first-run setup. */
+export function ConnectTools({ bridge }: PageProps) {
+  return (
+    <>
+      <h2>Connect your apps</h2>
+      <p className="dim intro">
+        Give your clippys Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays in
+        your Keychain. Skip this and connect them later from Integrations… in the menu bar.
+      </p>
+      <IntegrationsList bridge={bridge} profile="default" />
+    </>
   )
 }

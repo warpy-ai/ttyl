@@ -58,5 +58,13 @@ export function createTauriBridge(): Bridge {
     voicePtt: (down) => invoke('voice_ptt', { down }),
     voiceState: () => invoke('voice_state'),
     onVoice: (cb) => sub<VoiceEvent>('clippy://voice', cb),
+    setupStatus: () => invoke('setup_status'),
+    setupRun: (action) => invoke('setup_run', { action }),
+    permissionStatus: (id) => invoke('permission_status', { id }),
+    requestPermission: (id) => invoke('request_permission', { id }),
+    openPermissionSettings: (id) => invoke('open_permission_settings', { id }),
+    setupFinish: () => invoke('setup_finish'),
+    showOnboarding: () => invoke('show_onboarding'),
+    hideOnboarding: () => invoke('hide_onboarding'),
   }
 }
