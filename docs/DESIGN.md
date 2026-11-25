@@ -23,7 +23,7 @@ Every ttyl surface is "smoked glass": a translucent panel with a background blur
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
 | `glass` | `rgba(22, 22, 26, 0.88)` | `rgba(250, 250, 252, 0.9)` | Box, input bar and popover background |
-| `glass-idle` | `rgba(22, 22, 26, 0.82)` | `rgba(250, 250, 252, 0.84)` | Box background while unfocused and the pointer is away |
+| `glass-idle` | `rgba(22, 22, 26, 0.82)` | `rgba(250, 250, 252, 0.84)` | The browser demo's fake menu bar |
 | `blur` | 28 px backdrop blur, 180% saturation | same | All glass surfaces |
 | `edge` | `rgba(255, 255, 255, 0.10)` 1 px inside | `rgba(0, 0, 0, 0.08)` | Hairline around glass |
 | `shadow` | `0 18px 48px rgba(0, 0, 0, 0.35)` | `0 18px 48px rgba(0, 0, 0, 0.12)` | Focused box and input bar only |
@@ -127,7 +127,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 ### Chat box
 
-**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It uses `glass` while focused or hovered and fades to `glass-idle` 3 s after focus and the pointer leave. The step is small on purpose: boxes stay readable and don't visibly flicker as focus moves. It has a 2 px top hairline in the mate's tint.
+**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It always uses `glass`, focused or not, so a box never changes opacity under you. It has a 2 px top hairline in the mate's tint.
 
 **Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle. Double-clicking the header expands the box.
 
@@ -151,7 +151,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 | Floating | Anywhere on screen, at its own size. Position is saved per mate. |
 | Expanded | 720 × 640, staying centred where it was. |
 | Minimized | Not drawn; lives as its dock icon. |
-| Several open | Each box is independent. The focused one is on top with `shadow`; others sit behind at `glass-idle`. ⌘\` cycles focus. |
+| Several open | Each box is independent. The focused one is on top with `shadow`; others sit behind it. ⌘\` cycles focus. |
 
 **Arrange.** ⌥⌘A tiles all open boxes in a grid over the screen's free area and ⌥⌘M minimizes them all.
 
@@ -395,7 +395,6 @@ The **Team** tab in the panel sets the team up: the repository path, one row per
 | Voice mode | Off |
 | Push-to-talk key | ⌃⌥Space (hold) |
 | Review before send (voice) | Off |
-| Box idle transparency | On |
 | Appearance | Follow system |
 | Dock corner | Top-left |
 | Max open mates | 9 |

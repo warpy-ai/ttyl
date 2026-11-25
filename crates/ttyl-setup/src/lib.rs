@@ -238,6 +238,15 @@ pub fn check_tool(env: &Env, id: &str, version_arg: &str) -> Check {
     match env.run(&path, &[version_arg], Duration::from_secs(10)) {
         Some(out) if out.success => {
             c.version = first_line(&out.stdout).or_else(|| first_line(&out.stderr));
+            if id == "bun" && !bun_runs_the_sdk(env, &path) {
+                c.state = State::Problem;
+                c.detail = Some(
+                    "Your Bun is too old to run mates (it has no crypto.X509Certificate). \
+                     Updating it fixes this."
+                        .into(),
+                );
+                c.install = Some("bun upgrade".into());
+            }
         }
         _ => {
             c.state = State::Problem;
@@ -248,6 +257,15 @@ pub fn check_tool(env: &Env, id: &str, version_arg: &str) -> Check {
         }
     }
     c
+}
+
+/// The Agent SDK imports `X509Certificate` from `crypto` at load time, and
+/// older Bun releases don't have it, so every mate dies on start.
+const BUN_SDK_PROBE: &str = "process.exit(require('node:crypto').X509Certificate ? 0 : 1)";
+
+fn bun_runs_the_sdk(env: &Env, bun: &Path) -> bool {
+    env.run(bun, &["-e", BUN_SDK_PROBE], Duration::from_secs(10))
+        .is_some_and(|o| o.success)
 }
 
 pub fn check_tools(env: &Env) -> Vec<Check> {
@@ -567,6 +585,20 @@ mod tests {
         assert!(path.starts_with("/nonexistent:"));
         assert!(path.contains(&format!("{}/.local/bin", t.path().display())));
         assert!(path.contains("/opt/homebrew/bin"));
+    }
+
+    #[test]
+    fn a_bun_too_old_for_the_sdk_is_a_problem_with_an_upgrade() {
+        let t = tempfile::tempdir().unwrap();
+        exe(
+            &t.path().join(".bun/bin"),
+            "bun",
+            "if [ \"$1\" = -e ]; then exit 1; fi; echo 1.0.0",
+        );
+        let c = check_tool(&env_at(t.path()), "bun", "--version");
+        assert_eq!(c.state, State::Problem);
+        assert_eq!(c.version.as_deref(), Some("1.0.0"));
+        assert_eq!(c.install.as_deref(), Some("bun upgrade"));
     }
 
     #[test]

@@ -170,20 +170,9 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
   }
   const list = useRef<HTMLDivElement>(null)
   const [hovered, setHovered] = useState(false)
-  const [idle, setIdle] = useState(false)
   const [editing, setEditing] = useState(false)
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
-
-  // Fade to glass-idle 3 s after focus and the pointer leave.
-  useEffect(() => {
-    if (focused || hovered) {
-      setIdle(false)
-      return
-    }
-    const t = setTimeout(() => setIdle(true), 3000)
-    return () => clearTimeout(t)
-  }, [focused, hovered])
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
@@ -234,7 +223,7 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
 
   return (
     <div
-      className={`box glass${focused ? ' focused' : ''}${idle ? ' idle' : ''}`}
+      className={`box glass${focused ? ' focused' : ''}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       data-expanded={expanded ? 'true' : undefined}
