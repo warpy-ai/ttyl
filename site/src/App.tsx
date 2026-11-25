@@ -42,7 +42,7 @@ function Nav() {
         className={`mx-auto flex h-12 max-w-6xl items-center gap-6 rounded-2xl pr-2 pl-3 transition-all duration-300 ${scrolled ? 'glass glass-shadow' : ''}`}
       >
         <a href="#top" className="flex items-center gap-2" aria-label="ttyl home">
-          <Mark size={26} />
+          <Mark size={28} />
           <Wordmark dots={false} className="text-[21px]" />
         </a>
         <nav className="hidden flex-1 justify-center gap-1 font-mono text-[12.5px] text-dim md:flex">
