@@ -25,6 +25,9 @@ pub enum ChannelFrame {
         text: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         msg_id: Option<String>,
+        /// Up to three short suggested answers when the reply is a question.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<String>,
     },
     SetStatus {
         req: u64,

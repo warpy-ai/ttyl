@@ -35,6 +35,12 @@ export interface Bridge {
   focusBar(): Promise<void>
   /** The dock is click-through outside these rectangles. */
   setHitRegions(rects: HitRect[]): void
+  /** ⌥⌘A: tile every open box. */
+  arrangeBoxes(): Promise<void>
+  /** ⌥⌘M: minimize every box to the dock. */
+  minimizeAll(): Promise<void>
+  /** ⌘`: focus the next open box. */
+  cycleBoxes(): Promise<void>
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
   openTerminal(clippyId: string): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void

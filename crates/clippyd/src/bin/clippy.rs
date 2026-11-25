@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use clippy_api::api::{
-    AnswerApproval, ApprovalView, ClippyView, CreateClippy, MessageView, PatchClippy, Role,
-    SendMessage, SendResult, StreamEvent, Targets,
+    AnswerApproval, ApprovalView, ClippyView, ClosedClippy, CreateClippy, MessageView, PatchClippy,
+    Role, SendMessage, SendResult, StreamEvent, Targets,
 };
 use clippy_api::channel::Behavior;
 use clippy_client::Client;
@@ -53,6 +53,10 @@ enum Cmd {
     Close { target: String },
     /// Restart a clippy whose session died.
     Restart { target: String },
+    /// List clippys closed in the last 30 days.
+    Closed,
+    /// Reopen a closed clippy by id (see `clippy closed`).
+    Reopen { id: String },
     /// Print live events.
     Watch,
 }
@@ -214,6 +218,26 @@ async fn main() -> anyhow::Result<()> {
             let c = resolve(&client, &target).await?;
             let c: ClippyView = client
                 .post(&format!("/v1/clippys/{}/restart", c.id), &())
+                .await?;
+            println!("{}", line(&c));
+        }
+        Cmd::Closed => {
+            let all: Vec<ClosedClippy> = client.get("/v1/closed").await?;
+            if all.is_empty() {
+                println!("Nothing closed recently.");
+            }
+            for c in all {
+                println!(
+                    "{}  {:<16} {}",
+                    c.id,
+                    c.name.as_deref().unwrap_or("-"),
+                    c.last_message.as_deref().unwrap_or("")
+                );
+            }
+        }
+        Cmd::Reopen { id } => {
+            let c: ClippyView = client
+                .post(&format!("/v1/clippys/{id}/reopen"), &())
                 .await?;
             println!("{}", line(&c));
         }

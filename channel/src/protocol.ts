@@ -9,7 +9,7 @@ export type EventKind = 'chat' | 'routine' | 'system'
 
 export type ChannelFrame =
   | { type: 'hello'; clippy_id: string; secret: string; version: number }
-  | { type: 'reply'; req: number; text: string; msg_id?: string }
+  | { type: 'reply'; req: number; text: string; msg_id?: string; options?: string[] }
   | { type: 'set_status'; req: number; state: ChannelState; note?: string }
   | { type: 'pass'; req: number; msg_id: string; reason?: string }
   | { type: 'suggest_name'; req: number; name: string }
@@ -39,7 +39,7 @@ export type DaemonFrame =
 
 /** Frames that get an ack, without the `req` the hub client adds. */
 export type Request =
-  | { type: 'reply'; text: string; msg_id?: string }
+  | { type: 'reply'; text: string; msg_id?: string; options?: string[] }
   | { type: 'set_status'; state: ChannelState; note?: string }
   | { type: 'pass'; msg_id: string; reason?: string }
   | { type: 'suggest_name'; name: string }
