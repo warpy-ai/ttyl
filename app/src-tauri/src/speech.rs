@@ -1,11 +1,11 @@
-//! Voice output: clippys reading their replies aloud (docs/DESIGN.md,
+//! Voice output: mates reading their replies aloud (docs/DESIGN.md,
 //! "Voice output").
 //!
 //! Mac voices go through `say`, so nothing leaves the machine. OpenAI and
 //! ElevenLabs are opt-in: their keys live in the login Keychain and are never
 //! shown to the UI, and the reply text is sent to that provider. One thing is
 //! spoken at a time, in order; push-to-talk or "Stop speaking" cuts it off,
-//! and open mic ignores the speakers while a clippy talks.
+//! and open mic ignores the speakers while a mate talks.
 
 use std::collections::VecDeque;
 use std::io::Write;
@@ -15,12 +15,12 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use clippy_api::api::{ClippyView, MessageView};
-use clippy_desk::speech::{self as rules, Provider, Reply, SpeechPrefs};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
+use ttyl_api::api::{MateView, MessageView};
+use ttyl_desk::speech::{self as rules, Provider, Reply, SpeechPrefs};
 
-/// Open mic stays deaf this long after a clippy stops talking, for the
+/// Open mic stays deaf this long after a mate stops talking, for the
 /// room's echo.
 const ECHO_TAIL_MS: i64 = 600;
 /// Owner messages sent by voice that are remembered for talking back.
@@ -29,26 +29,26 @@ const VOICED_KEEP: usize = 64;
 static SPEAKING: AtomicBool = AtomicBool::new(false);
 static QUIET_UNTIL: AtomicI64 = AtomicI64::new(0);
 
-/// True while a clippy is talking, and briefly after.
+/// True while a mate is talking, and briefly after.
 pub fn mic_should_ignore() -> bool {
     SPEAKING.load(Ordering::SeqCst) || now_ms() < QUIET_UNTIL.load(Ordering::SeqCst)
 }
 
 struct Item {
-    clippy_id: Option<String>,
+    mate_id: Option<String>,
     text: String,
     provider: Provider,
     voice: Option<String>,
     rate: u32,
 }
 
-/// Sent to every window on `clippy://speech`.
+/// Sent to every window on `ttyl://speech`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpeechEvent {
-    /// `clippy_id` is the clippy talking, or none for a preview.
+    /// `mate_id` is the mate talking, or none for a preview.
     Speaking {
-        clippy_id: Option<String>,
+        mate_id: Option<String>,
     },
     Idle,
     Prefs {
@@ -102,13 +102,13 @@ impl Speech {
 }
 
 fn emit(app: &AppHandle, ev: SpeechEvent) {
-    let _ = app.emit("clippy://speech", ev);
+    let _ = app.emit("ttyl://speech", ev);
 }
 
 // ---- deciding what to say -------------------------------------------------
 
-/// Called for every clippy reply. Queues it if the mode says so.
-pub fn on_reply(app: &AppHandle, m: &MessageView, clippy: Option<&ClippyView>, routine: bool) {
+/// Called for every mate reply. Queues it if the mode says so.
+pub fn on_reply(app: &AppHandle, m: &MessageView, mate: Option<&MateView>, routine: bool) {
     let speech = app.state::<Speech>();
     let prefs = speech.prefs();
     let to_voice = m
@@ -119,7 +119,7 @@ pub fn on_reply(app: &AppHandle, m: &MessageView, clippy: Option<&ClippyView>, r
         return;
     }
     let several = app.state::<std::sync::Arc<crate::Daemon>>().open_count() > 1;
-    let speaker = clippy
+    let speaker = mate
         .filter(|_| several || m.group.is_some())
         .map(|c| rules::speaker_name(c.name.as_deref(), c.number));
     let reply = Reply {
@@ -129,19 +129,19 @@ pub fn on_reply(app: &AppHandle, m: &MessageView, clippy: Option<&ClippyView>, r
         routine,
     };
     if let Some(text) = rules::utterance(prefs.mode, reply, speaker.as_deref()) {
-        enqueue(app, Some(m.clippy_id.clone()), clippy, text);
+        enqueue(app, Some(m.mate_id.clone()), mate, text);
     }
 }
 
-fn enqueue(app: &AppHandle, clippy_id: Option<String>, clippy: Option<&ClippyView>, text: String) {
+fn enqueue(app: &AppHandle, mate_id: Option<String>, mate: Option<&MateView>, text: String) {
     let speech = app.state::<Speech>();
     let prefs = speech.prefs();
-    let voice = match clippy {
+    let voice = match mate {
         Some(c) => voice_for(app, &prefs, c.name.as_deref(), c.slot),
         None => voice_for(app, &prefs, None, 0),
     };
     speech.queue.lock().unwrap().push_back(Item {
-        clippy_id,
+        mate_id,
         text,
         provider: prefs.provider,
         voice,
@@ -231,7 +231,7 @@ fn start_worker(app: &AppHandle) {
             emit(
                 &app,
                 SpeechEvent::Speaking {
-                    clippy_id: item.clippy_id.clone(),
+                    mate_id: item.mate_id.clone(),
                 },
             );
             if let Err(message) = speak(&app, &item, gen) {
@@ -256,7 +256,7 @@ fn speak(app: &AppHandle, item: &Item, gen: u64) -> Result<(), String> {
             Err(e) => {
                 // Still say it, in a Mac voice, and say why once.
                 let fallback = Item {
-                    clippy_id: item.clippy_id.clone(),
+                    mate_id: item.mate_id.clone(),
                     text: item.text.clone(),
                     provider: Provider::System,
                     voice: None,
@@ -395,7 +395,7 @@ fn cloud_audio(app: &AppHandle, provider: Provider, item: &Item) -> Result<PathB
         res.bytes().await.map_err(|e| e.to_string())
     })?;
     let path = std::env::temp_dir().join(format!(
-        "clippy-speech-{}-{}.mp3",
+        "ttyl-speech-{}-{}.mp3",
         std::process::id(),
         now_ms()
     ));
@@ -472,19 +472,39 @@ fn urlencode(s: &str) -> String {
 // ---- keys in the Keychain ----------------------------------------------------
 
 fn key_service(p: Provider) -> String {
+    format!("ttyl speech ({})", p.id())
+}
+
+/// Where keys were saved before the rename to ttyl.
+fn old_key_service(p: Provider) -> String {
     format!("Clippy speech ({})", p.id())
 }
 
 fn key_get(p: Provider) -> Option<String> {
+    if let Some(key) = keychain_read("ttyl", &key_service(p)) {
+        return Some(key);
+    }
+    // Move a key saved under the old name, once.
+    let key = keychain_read("clippy", &old_key_service(p))?;
+    if key_set(p, &key).is_ok() {
+        let _ = Command::new("security")
+            .args([
+                "delete-generic-password",
+                "-a",
+                "clippy",
+                "-s",
+                &old_key_service(p),
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    Some(key)
+}
+
+fn keychain_read(account: &str, service: &str) -> Option<String> {
     let out = Command::new("security")
-        .args([
-            "find-generic-password",
-            "-a",
-            "clippy",
-            "-s",
-            &key_service(p),
-            "-w",
-        ])
+        .args(["find-generic-password", "-a", account, "-s", service, "-w"])
         .stderr(Stdio::null())
         .output()
         .ok()?;
@@ -498,7 +518,7 @@ fn key_set(p: Provider, key: &str) -> Result<(), String> {
     let key = key.trim();
     let service = key_service(p);
     let line = if key.is_empty() {
-        format!("delete-generic-password -a clippy -s \"{service}\"\n")
+        format!("delete-generic-password -a ttyl -s \"{service}\"\n")
     } else {
         if !key
             .chars()
@@ -506,7 +526,7 @@ fn key_set(p: Provider, key: &str) -> Result<(), String> {
         {
             return Err("that doesn't look like an API key".into());
         }
-        format!("add-generic-password -U -a clippy -s \"{service}\" -w \"{key}\"\n")
+        format!("add-generic-password -U -a ttyl -s \"{service}\" -w \"{key}\"\n")
     };
     let mut child = Command::new("security")
         .arg("-i")
@@ -519,7 +539,7 @@ fn key_set(p: Provider, key: &str) -> Result<(), String> {
         pipe.write_all(line.as_bytes()).map_err(|e| e.to_string())?;
     }
     child.wait().map_err(|e| e.to_string())?;
-    if !key.is_empty() && key_get(p).is_none() {
+    if !key.is_empty() && keychain_read("ttyl", &service).is_none() {
         return Err("the Keychain didn't keep the key".into());
     }
     Ok(())
@@ -586,7 +606,7 @@ pub async fn speech_voices(app: AppHandle) -> Result<Vec<VoiceOption>, String> {
     }
 }
 
-/// The voice each open clippy speaks with right now.
+/// The voice each open mate speaks with right now.
 #[tauri::command]
 pub fn speech_assigned(app: AppHandle) -> Vec<(String, Option<String>)> {
     let prefs = app.state::<Speech>().prefs();
@@ -602,10 +622,8 @@ pub fn speech_assigned(app: AppHandle) -> Vec<(String, Option<String>)> {
 
 /// Reads a message aloud now ("Read aloud" in a box), whatever the mode.
 #[tauri::command]
-pub fn speech_read(app: AppHandle, clippy_id: String, text: String, speak: Option<String>) {
-    let clippy = app
-        .state::<std::sync::Arc<crate::Daemon>>()
-        .view(&clippy_id);
+pub fn speech_read(app: AppHandle, mate_id: String, text: String, speak: Option<String>) {
+    let mate = app.state::<std::sync::Arc<crate::Daemon>>().view(&mate_id);
     let reply = Reply {
         text: &text,
         speak: speak.as_deref(),
@@ -613,7 +631,7 @@ pub fn speech_read(app: AppHandle, clippy_id: String, text: String, speak: Optio
     };
     stop(&app);
     if let Some(t) = rules::read_aloud(reply, None, rules::ALWAYS_CHARS) {
-        enqueue(&app, Some(clippy_id), clippy.as_ref(), t);
+        enqueue(&app, Some(mate_id), mate.as_ref(), t);
     }
 }
 
@@ -623,7 +641,7 @@ pub fn speech_preview(app: AppHandle, voice: Option<String>, text: String) {
     let prefs = app.state::<Speech>().prefs();
     stop(&app);
     app.state::<Speech>().queue.lock().unwrap().push_back(Item {
-        clippy_id: None,
+        mate_id: None,
         text,
         provider: prefs.provider,
         voice,

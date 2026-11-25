@@ -1,10 +1,10 @@
 //! First-run setup: the checks behind the onboarding window, the fixes it
-//! can apply (installers run visibly in Terminal, the clippyd launch agent,
-//! the speech model) and the macOS permissions Clippy uses.
+//! can apply (installers run visibly in Terminal, the ttyld launch agent,
+//! the speech model) and the macOS permissions ttyl uses.
 //!
-//! Clippy never handles Claude credentials (docs/SPEC.md, rule 2). Sign-in
+//! ttyl never handles Claude credentials (docs/SPEC.md, rule 2). Sign-in
 //! opens Terminal on `claude auth login`, which the owner completes through
-//! Anthropic's own flow; afterwards Clippy only asks `claude auth status`.
+//! Anthropic's own flow; afterwards ttyl only asks `claude auth status`.
 //!
 //! To add a permission (for an integration, text-to-speech, …), add an id to
 //! `PERMISSIONS` in app/src/onboarding/steps.ts and a match arm to
@@ -14,29 +14,29 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use clippy_setup::{Auth, Check, Env, State};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
+use ttyl_setup::{Auth, Check, Env, State};
 
 use crate::daemon::{data_dir, Daemon};
 
 #[derive(Serialize)]
 pub struct SetupStatus {
     tools: Vec<Check>,
-    /// The clippyd launch agent.
+    /// The ttyld launch agent.
     agent: Check,
-    /// clippyd answers on its socket.
+    /// ttyld answers on its socket.
     daemon: bool,
     /// The Whisper model for voice input.
     model: Check,
     auth: Auth,
 }
 
-fn clippyd_bin() -> Option<PathBuf> {
+fn ttyld_bin() -> Option<PathBuf> {
     let beside = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|d| d.to_path_buf()));
-    clippy_setup::find_clippyd(&Env::current(), beside.as_deref())
+    ttyl_setup::find_ttyld(&Env::current(), beside.as_deref())
 }
 
 fn model_check() -> Check {
@@ -60,18 +60,18 @@ fn model_check() -> Check {
 pub async fn setup_status(daemon: tauri::State<'_, Arc<Daemon>>) -> Result<SetupStatus, String> {
     let up = daemon
         .client
-        .raw(clippy_client::Method::GET, "/v1/health", None::<&()>)
+        .raw(ttyl_client::Method::GET, "/v1/health", None::<&()>)
         .await
         .is_ok();
     tauri::async_runtime::spawn_blocking(move || {
         let env = Env::current();
-        let bin = clippyd_bin();
+        let bin = ttyld_bin();
         SetupStatus {
-            tools: clippy_setup::check_tools(&env),
-            agent: clippy_setup::check_agent(&env, bin.as_deref()),
+            tools: ttyl_setup::check_tools(&env),
+            agent: ttyl_setup::check_agent(&env, bin.as_deref()),
             daemon: up,
             model: model_check(),
-            auth: clippy_setup::claude_auth(&env),
+            auth: ttyl_setup::claude_auth(&env),
         }
     })
     .await
@@ -102,10 +102,10 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
     match action.as_str() {
         "agent" => {
             let bin =
-                clippyd_bin().ok_or("ttyl's background service isn't in this copy of the app")?;
-            let log = data_dir().join("clippyd.log");
+                ttyld_bin().ok_or("ttyl's background service isn't in this copy of the app")?;
+            let log = data_dir().join("ttyld.log");
             tauri::async_runtime::spawn_blocking(move || {
-                clippy_setup::install_agent(&env, &bin, &log)
+                ttyl_setup::install_agent(&env, &bin, &log)
             })
             .await
             .map_err(|e| e.to_string())?
@@ -117,12 +117,12 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
         "sign-in" => {
             let claude = env.find("claude").ok_or("Install Claude Code first")?;
             let quoted = format!("'{}'", claude.display().to_string().replace('\'', "'\\''"));
-            run_in_terminal(&clippy_setup::SIGN_IN_COMMAND.replacen("claude", &quoted, 1))
+            run_in_terminal(&ttyl_setup::SIGN_IN_COMMAND.replacen("claude", &quoted, 1))
         }
         other => {
             if let Some(tool) = other.strip_prefix("install:") {
                 let brew = env.find("brew").is_some();
-                let cmd = clippy_setup::install_command(tool, brew).ok_or("unknown tool")?;
+                let cmd = ttyl_setup::install_command(tool, brew).ok_or("unknown tool")?;
                 run_in_terminal(&cmd)
             } else if let Some(profile) = other.strip_prefix("key-file:") {
                 open_key_file(&app, profile).await
@@ -135,7 +135,7 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
 
 /// API-key mode: creates the profile's owner-only `.env` with a placeholder
 /// line if it's missing and opens it in TextEdit. The owner pastes the key;
-/// Clippy never reads it.
+/// ttyl never reads it.
 async fn open_key_file(app: &AppHandle, profile: &str) -> Result<(), String> {
     #[derive(serde::Deserialize)]
     struct P {
@@ -272,7 +272,7 @@ fn touch_microphone() -> Result<(), String> {
             config.config(),
             config.sample_format(),
             |_data: &cpal::Data, _: &cpal::InputCallbackInfo| {},
-            |e| eprintln!("clippy: microphone error: {e}"),
+            |e| eprintln!("ttyl: microphone error: {e}"),
             None,
         )
         .map_err(|e| e.to_string())?;
@@ -291,14 +291,14 @@ pub fn setup_finish(app: AppHandle) -> Result<(), String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    clippy_setup::mark_onboarded(&data_dir(), now).map_err(|e| e.to_string())?;
+    ttyl_setup::mark_onboarded(&data_dir(), now).map_err(|e| e.to_string())?;
     crate::windows::hide_onboarding(app.clone());
     crate::windows::show_bar_now(&app);
     Ok(())
 }
 
 pub fn needs_onboarding() -> bool {
-    !clippy_setup::onboarded(&data_dir())
+    !ttyl_setup::onboarded(&data_dir())
 }
 
 #[cfg(target_os = "macos")]
@@ -394,7 +394,7 @@ mod mac {
     }
 
     /// Permission to tell Terminal to open a window (sign-in, installs and a
-    /// new clippy's channel prompt all open there).
+    /// new mate's channel prompt all open there).
     pub fn automate_terminal(ask: bool) -> &'static str {
         const TYPE_BUNDLE_ID: u32 = u32::from_be_bytes(*b"bund");
         const WILDCARD: u32 = u32::from_be_bytes(*b"****");

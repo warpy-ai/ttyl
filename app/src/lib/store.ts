@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { ApprovalView, ClippyView, MergeView, MessageView, StreamEvent } from './types.ts'
+import type { ApprovalView, MateView, MergeView, MessageView, StreamEvent } from './types.ts'
 
 export interface DaemonState {
-  clippys: ClippyView[]
+  mates: MateView[]
   approvals: ApprovalView[]
   /** Merge cards: open ones, and those answered in the last day. */
   merges: MergeView[]
   connected: boolean
-  /** Clippys that just passed on a group message, for the faint tick. */
+  /** Mates that just passed on a group message, for the faint tick. */
   passed: Set<string>
 }
 
-/** Live view of every open clippy and pending approval. */
+/** Live view of every open mate and pending approval. */
 export function useDaemon(bridge: Bridge): DaemonState {
-  const [clippys, setClippys] = useState<Map<string, ClippyView>>(new Map())
+  const [mates, setMates] = useState<Map<string, MateView>>(new Map())
   const [approvals, setApprovals] = useState<Map<string, ApprovalView>>(new Map())
   const [merges, setMerges] = useState<Map<string, MergeView>>(new Map())
   const [connected, setConnected] = useState(false)
@@ -24,10 +24,10 @@ export function useDaemon(bridge: Bridge): DaemonState {
   const reload = useCallback(async () => {
     try {
       const [cs, as] = await Promise.all([
-        bridge.api<ClippyView[]>('GET', '/v1/clippys'),
+        bridge.api<MateView[]>('GET', '/v1/mates'),
         bridge.api<ApprovalView[]>('GET', '/v1/approvals'),
       ])
-      setClippys(new Map(cs.map((c) => [c.id, c])))
+      setMates(new Map(cs.map((c) => [c.id, c])))
       setApprovals(new Map(as.map((a) => [a.id, a])))
       setConnected(true)
       // Older daemons have no merges; that's not a lost connection.
@@ -47,14 +47,14 @@ export function useDaemon(bridge: Bridge): DaemonState {
     const off = bridge.onEvent((ev: StreamEvent) => {
       switch (ev.type) {
         case 'snapshot':
-          setClippys(new Map(ev.clippys.map((c) => [c.id, c])))
+          setMates(new Map(ev.mates.map((c) => [c.id, c])))
           setApprovals(new Map(ev.approvals.map((a) => [a.id, a])))
           break
-        case 'clippy':
-          setClippys((m) => new Map(m).set(ev.clippy.id, ev.clippy))
+        case 'mate':
+          setMates((m) => new Map(m).set(ev.mate.id, ev.mate))
           break
-        case 'clippy_closed':
-          setClippys((m) => {
+        case 'mate_closed':
+          setMates((m) => {
             const n = new Map(m)
             n.delete(ev.id)
             return n
@@ -74,12 +74,12 @@ export function useDaemon(bridge: Bridge): DaemonState {
           setMerges((m) => new Map(m).set(ev.merge.id, ev.merge))
           break
         case 'passed':
-          setPassed((s) => new Set(s).add(ev.clippy_id))
+          setPassed((s) => new Set(s).add(ev.mate_id))
           setTimeout(
             () =>
               setPassed((s) => {
                 const n = new Set(s)
-                n.delete(ev.clippy_id)
+                n.delete(ev.mate_id)
                 return n
               }),
             3000,
@@ -95,27 +95,27 @@ export function useDaemon(bridge: Bridge): DaemonState {
 
   return useMemo(
     () => ({
-      clippys: [...clippys.values()].sort((a, b) => a.number - b.number),
+      mates: [...mates.values()].sort((a, b) => a.number - b.number),
       approvals: [...approvals.values()].sort((a, b) => a.created_at - b.created_at),
       merges: [...merges.values()].sort((a, b) => a.created_at - b.created_at),
       connected,
       passed,
     }),
-    [clippys, approvals, merges, connected, passed],
+    [mates, approvals, merges, connected, passed],
   )
 }
 
-/** One clippy's conversation, kept current. */
-export function useMessages(bridge: Bridge, clippyId: string): MessageView[] {
+/** One mate's conversation, kept current. */
+export function useMessages(bridge: Bridge, mateId: string): MessageView[] {
   const [messages, setMessages] = useState<MessageView[]>([])
   useEffect(() => {
     let live = true
     bridge
-      .api<MessageView[]>('GET', `/v1/clippys/${clippyId}/messages?limit=200`)
+      .api<MessageView[]>('GET', `/v1/mates/${mateId}/messages?limit=200`)
       .then((ms) => live && setMessages(ms))
       .catch(() => {})
     const off = bridge.onEvent((ev) => {
-      if (ev.type === 'message' && ev.message.clippy_id === clippyId) {
+      if (ev.type === 'message' && ev.message.mate_id === mateId) {
         setMessages((ms) => (ms.some((m) => m.id === ev.message.id) ? ms : [...ms, ev.message]))
       }
     })
@@ -123,7 +123,7 @@ export function useMessages(bridge: Bridge, clippyId: string): MessageView[] {
       live = false
       off()
     }
-  }, [bridge, clippyId])
+  }, [bridge, mateId])
   return messages
 }
 
@@ -143,7 +143,7 @@ export function useTarget(bridge: Bridge): [Target[], (t: Target[]) => void] {
   return [target, set]
 }
 
-export function label(c: Pick<ClippyView, 'number' | 'name'>): string {
+export function label(c: Pick<MateView, 'number' | 'name'>): string {
   return c.name ? `#${c.number} ${c.name}` : `#${c.number}`
 }
 

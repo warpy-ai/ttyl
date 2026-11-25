@@ -1,12 +1,12 @@
 {
-  "name": "clippy-channel",
+  "name": "ttyl-channel",
   "version": "0.1.0",
   "private": true,
-  "description": "MCP channel and Agent SDK worker that connect one clippy to clippyd",
+  "description": "MCP channel and Agent SDK worker that connect one mate to ttyld",
   "type": "module",
   "bin": {
-    "clippy-channel": "src/index.ts",
-    "clippy-sdk": "src/sdk-main.ts"
+    "ttyl-channel": "src/index.ts",
+    "ttyl-sdk": "src/sdk-main.ts"
   },
   "scripts": {
     "start": "bun src/index.ts",

@@ -1,7 +1,7 @@
-// The MCP servers clippyd prepared for this clippy (CLIPPY_MCP_CONFIG):
+// The MCP servers ttyld prepared for this mate (TTYL_MCP_CONFIG):
 // the profile's own connectors and its connected integrations. In API-key
 // mode the SDK takes static headers only, so each `headersHelper` is run
-// here (it asks clippyd for a fresh token) and its output becomes headers.
+// here (it asks ttyld for a fresh token) and its output becomes headers.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -29,8 +29,8 @@ export function loadMcpServers(
   }
   const out: Record<string, McpServerConfig> = {}
   for (const [name, s] of Object.entries(servers)) {
-    // The worker serves its own clippy tools in-process.
-    if (name === 'clippy' || !s || typeof s !== 'object') continue
+    // The worker serves its own mate tools in-process.
+    if (name === 'ttyl' || !s || typeof s !== 'object') continue
     const type = s.type
     if (type === 'http' || type === 'sse') {
       if (typeof s.url !== 'string') continue

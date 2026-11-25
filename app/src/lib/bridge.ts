@@ -1,5 +1,5 @@
 // Everything the UI needs from the outside world. In the app this is the
-// Tauri shell (which talks to clippyd); in a plain browser it is the demo
+// Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
 import type { StreamEvent } from './types.ts'
@@ -21,7 +21,7 @@ export interface HitRect {
 export interface Bridge {
   readonly demo: boolean
   api<T>(method: string, path: string, body?: unknown): Promise<T>
-  /** clippyd stream events, plus `null` when the connection drops. */
+  /** ttyld stream events, plus `null` when the connection drops. */
   onEvent(cb: (ev: StreamEvent) => void): () => void
   onConnection(cb: (connected: boolean) => void): () => void
 
@@ -48,7 +48,7 @@ export interface Bridge {
   /** ⌘`: focus the next open box. */
   cycleBoxes(): Promise<void>
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
-  openTerminal(clippyId: string): Promise<void>
+  openTerminal(mateId: string): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
 
   /** The routines, profiles, integrations and voice panel. */
@@ -71,10 +71,10 @@ export interface Bridge {
   speechSetPrefs(prefs: SpeechPrefs): Promise<void>
   /** Voices for the current provider, best first. */
   speechVoices(): Promise<VoiceOption[]>
-  /** The voice each open clippy speaks with now, by clippy id. */
+  /** The voice each open mate speaks with now, by mate id. */
   speechAssigned(): Promise<[string, string | null][]>
   /** Reads one message aloud now, whatever the mode. */
-  speechRead(clippyId: string, text: string, speak?: string): Promise<void>
+  speechRead(mateId: string, text: string, speak?: string): Promise<void>
   speechPreview(voice: string | null, text: string): Promise<void>
   speechStop(): Promise<void>
   /** Marks messages the owner said out loud, so replies can talk back. */

@@ -201,7 +201,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel (680 × 600) with a step row across the top: Welcome · Tools · Permissions · Claude · First mate. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
 
-- **Tools.** One row each for Claude Code, tmux, Bun, the background service (the clippyd launch agent, `ai.warpy.clippy.clippyd`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
+- **Tools.** One row each for Claude Code, tmux, Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
 - **Permissions.** Notifications, Terminal (Automation), Microphone (optional) and Input Monitoring (optional, only for an Fn push-to-talk key). Each row says why ttyl wants it. **Allow** shows the macOS prompt; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. The page re-checks when the window regains focus.
 - **Claude.** Two cards for the default profile: your Claude plan (recommended) or a Console API key. The plan path opens `claude auth login` in Terminal so the owner signs in through Anthropic's own flow, then reads `claude auth status` until it reports a Claude account ([rule 2](SPEC.md#compliance-rules)). The key path opens the profile's `0600` `.env` in TextEdit; ttyl never reads the key.
 - **First mate.** An optional name and a first message start a mate and open its box. In plan mode a note explains the one-time channel prompt in Terminal, with **Open its terminal**; the owner answers it by hand ([rule 6](SPEC.md#compliance-rules)).
@@ -224,13 +224,13 @@ Native macOS notifications appear only when the mate's box is not visible. Click
 | Heads-up | `research: Deploy` | What the mate sent with `notify` | Pop |
 | Integration | `Linear is connected` / `Slack needs you to sign in again` / `Jira didn't connect` | The profile, or the reason | Pop, or Basso when it failed |
 
-**Noise rules.** The shell applies these on top of the settings (the logic lives in `crates/clippy-desk`):
+**Noise rules.** The shell applies these on top of the settings (the logic lives in `crates/ttyl-desk`):
 
 - Several replies from one `@all` message produce a single notification ("4 mates replied").
 - A question and the reply that carries it are the same news: whichever comes second within 15 seconds is dropped.
 - At most six notifications a minute across all mates. Errors and approvals always get through.
 - A question or approval gets one reminder after 5 minutes, then nothing more.
-- `notify` from a mate is limited by `clippyd` to one every two minutes and six an hour. Mates are told to use it only for time-sensitive news while they keep working, never for results (a reply already notifies) or progress.
+- `notify` from a mate is limited by `ttyld` to one every two minutes and six an hour. Mates are told to use it only for time-sensitive news while they keep working, never for results (a reply already notifies) or progress.
 
 **Settings** (Voice & alerts tab): a master switch, then switches for replies, questions and approvals, problems, routines, heads-ups and sound, plus **Send a test**. Whether macOS allows ttyl's notifications at all is part of onboarding.
 

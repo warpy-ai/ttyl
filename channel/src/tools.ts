@@ -1,4 +1,4 @@
-// The clippy tools, shared by both engines: the MCP channel (subscription
+// The mate tools, shared by both engines: the MCP channel (subscription
 // mode) lists them over stdio, the Agent SDK worker (API-key mode) serves
 // them in process. Either way each call becomes one acked hub frame.
 
@@ -8,7 +8,7 @@ import { z } from 'zod'
 import type { ChannelFrame, Request } from './protocol.ts'
 
 export const INSTRUCTIONS = [
-  'Messages from the ttyl app arrive as <channel source="clippy" clippy_id="..." msg_id="..." kind="...">.',
+  'Messages from the ttyl app arrive as <channel source="ttyl" mate_id="..." msg_id="..." kind="...">.',
   'Answer with the reply tool, passing msg_id. The person reads replies in a small box, so keep them short.',
   'kind="routine" is a scheduled task: do it, then reply with the result. kind="system" comes from ttyl itself.',
   'If group is set, the same message went to every mate listed in recipients: answer only your part,',
@@ -176,8 +176,8 @@ export const ArgsSchemas = {
 }
 
 // One emoji: a flag, a keycap, or pictographs joined by ZWJ with optional
-// VS16, skin tones and tag sequence. clippyd re-checks it
-// (crates/clippy-api/src/emoji.rs) and drops anything else.
+// VS16, skin tones and tag sequence. ttyld re-checks it
+// (crates/ttyl-api/src/emoji.rs) and drops anything else.
 const ONE_EMOJI =
   /^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]*)*(?:[\u{E0020}-\u{E007E}]+\u{E007F})?)$/u
 

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { route, toRequest } from './routing.ts'
-import type { ClippyView } from './types.ts'
+import type { MateView } from './types.ts'
 
-function c(number: number, name: string | null): ClippyView {
+function c(number: number, name: string | null): MateView {
   return {
     id: `c${number}`,
     number,
@@ -26,8 +26,8 @@ describe('mentions', () => {
     const r = route('@2 @research run the tests', open)
     expect(r.source).toBe('mention')
     expect(r.targets).toEqual([
-      { kind: 'clippy', id: 'c2' },
-      { kind: 'clippy', id: 'c1' },
+      { kind: 'mate', id: 'c2' },
+      { kind: 'mate', id: 'c1' },
     ])
     expect(r.text).toBe('run the tests')
   })
@@ -36,42 +36,42 @@ describe('mentions', () => {
     expect(route('@all status?', open).targets).toEqual([{ kind: 'all' }])
   })
 
-  test('@all with nobody open starts a new clippy', () => {
+  test('@all with nobody open starts a new mate', () => {
     const r = route('@all hello', [])
     expect(r.targets).toEqual([])
     expect(r.text).toBe('hello')
   })
 
-  test('unknown name creates a named clippy', () => {
+  test('unknown name creates a named mate', () => {
     const r = route('@invoices sort these', open)
     expect(r.targets).toEqual([{ kind: 'new', name: 'invoices' }])
     expect(toRequest(r).new_name).toBe('invoices')
   })
 
   test('mention beats sticky for this message', () => {
-    const r = route('@code hi', open, [{ kind: 'clippy', id: 'c1' }])
-    expect(r.targets).toEqual([{ kind: 'clippy', id: 'c2' }])
+    const r = route('@code hi', open, [{ kind: 'mate', id: 'c1' }])
+    expect(r.targets).toEqual([{ kind: 'mate', id: 'c2' }])
   })
 
   test('mentions are case-insensitive', () => {
-    expect(route('@Research hi', open).targets).toEqual([{ kind: 'clippy', id: 'c1' }])
+    expect(route('@Research hi', open).targets).toEqual([{ kind: 'mate', id: 'c1' }])
   })
 })
 
 describe('leading names', () => {
   test('comma or colon', () => {
     expect(route('research, find the latest Tauri release', open)).toMatchObject({
-      targets: [{ kind: 'clippy', id: 'c1' }],
+      targets: [{ kind: 'mate', id: 'c1' }],
       text: 'find the latest Tauri release',
       source: 'leading',
     })
-    expect(route('code: fix it', open).targets).toEqual([{ kind: 'clippy', id: 'c2' }])
+    expect(route('code: fix it', open).targets).toEqual([{ kind: 'mate', id: 'c2' }])
   })
 
   test('several leading names', () => {
     expect(route('research, code: look', open).targets).toEqual([
-      { kind: 'clippy', id: 'c1' },
-      { kind: 'clippy', id: 'c2' },
+      { kind: 'mate', id: 'c1' },
+      { kind: 'mate', id: 'c2' },
     ])
   })
 
@@ -82,7 +82,7 @@ describe('leading names', () => {
   })
 
   test('a name that is also a word routes, unless escaped', () => {
-    expect(route('note, buy milk', open).targets).toEqual([{ kind: 'clippy', id: 'c4' }])
+    expect(route('note, buy milk', open).targets).toEqual([{ kind: 'mate', id: 'c4' }])
     const escaped = route('\\note, buy milk', open)
     expect(escaped.targets).toEqual([])
     expect(escaped.text).toBe('note, buy milk')
@@ -98,7 +98,7 @@ describe('voice', () => {
   const v = { voice: true }
   test('name without a comma, after hey', () => {
     expect(route('Hey research check my PRs', open, [], v)).toMatchObject({
-      targets: [{ kind: 'clippy', id: 'c1' }],
+      targets: [{ kind: 'mate', id: 'c1' }],
       text: 'check my PRs',
     })
   })
@@ -106,8 +106,8 @@ describe('voice', () => {
     expect(route('everyone, what are you doing', open, [], v).targets).toEqual([{ kind: 'all' }])
   })
   test('numbers as words', () => {
-    expect(route('number three stop', open, [], v).targets).toEqual([{ kind: 'clippy', id: 'c3' }])
-    expect(route('two run it', open, [], v).targets).toEqual([{ kind: 'clippy', id: 'c2' }])
+    expect(route('number three stop', open, [], v).targets).toEqual([{ kind: 'mate', id: 'c3' }])
+    expect(route('two run it', open, [], v).targets).toEqual([{ kind: 'mate', id: 'c2' }])
   })
   test('number words do nothing when typed', () => {
     expect(route('two, run it', open).source).toBe('none')
@@ -116,15 +116,15 @@ describe('voice', () => {
 
 describe('sticky and none', () => {
   test('sticky target applies with no mention', () => {
-    expect(route('and tomorrow?', open, [{ kind: 'clippy', id: 'c3' }])).toMatchObject({
-      targets: [{ kind: 'clippy', id: 'c3' }],
+    expect(route('and tomorrow?', open, [{ kind: 'mate', id: 'c3' }])).toMatchObject({
+      targets: [{ kind: 'mate', id: 'c3' }],
       source: 'sticky',
     })
   })
   test('a closed sticky target is dropped', () => {
-    expect(route('hi', open, [{ kind: 'clippy', id: 'gone' }]).targets).toEqual([])
+    expect(route('hi', open, [{ kind: 'mate', id: 'gone' }]).targets).toEqual([])
   })
-  test('nothing means a new clippy', () => {
+  test('nothing means a new mate', () => {
     const r = route('sort my invoices', open)
     expect(r.targets).toEqual([])
     expect(toRequest(r)).toEqual({

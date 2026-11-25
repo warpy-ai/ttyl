@@ -704,8 +704,8 @@ html[data-view='demo'] body {
 .about ul { list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
 .about .link { border: 0; background: none; padding: 0; color: var(--text); font: 500 13px var(--font); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
-/* Read aloud on a clippy message. */
-.msg.clippy { position: relative; }
+/* Read aloud on a mate message. */
+.msg.mate { position: relative; }
 .msg .speak-btn {
   position: absolute; top: -4px; right: -4px;
   width: 22px; height: 22px; border: 0; border-radius: 6px;
@@ -713,7 +713,7 @@ html[data-view='demo'] body {
   color: var(--text-dim); font-size: 11px; line-height: 1;
   opacity: 0; transition: opacity 0.12s var(--ease);
 }
-.msg.clippy:hover .speak-btn, .msg .speak-btn:focus-visible, .msg .speak-btn.on { opacity: 1; }
+.msg.mate:hover .speak-btn, .msg .speak-btn:focus-visible, .msg .speak-btn.on { opacity: 1; }
 .msg .speak-btn.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .msg .speak-btn { transition: none; } }
 

@@ -1,19 +1,19 @@
 // Decides who a message from the input bar goes to. The order and edge
 // cases follow docs/DESIGN.md ("Addressing rules and conflicts"):
 // inline mentions, then leading names, then the sticky target, then a new
-// clippy. Pure, so the rules are easy to test.
+// mate. Pure, so the rules are easy to test.
 
-import type { ClippyView } from './types.ts'
+import type { MateView } from './types.ts'
 
 export type Target =
   | { kind: 'all' }
-  | { kind: 'clippy'; id: string }
-  /** A mention of a name nobody has: starts a new clippy with that name. */
+  | { kind: 'mate'; id: string }
+  /** A mention of a name nobody has: starts a new mate with that name. */
   | { kind: 'new'; name: string }
 
 export interface Route {
   targets: Target[]
-  /** The text the clippy receives, with mentions and leading names removed. */
+  /** The text the mate receives, with mentions and leading names removed. */
   text: string
   /** Where the targets came from, for the chips and hints. */
   source: 'mention' | 'leading' | 'sticky' | 'none'
@@ -29,12 +29,12 @@ export interface RouteOptions {
 const NAME = /^[a-z][a-z0-9-]{0,15}$/i
 const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 
-function byName(open: ClippyView[], name: string): ClippyView | undefined {
+function byName(open: MateView[], name: string): MateView | undefined {
   const lower = name.toLowerCase()
   return open.find((c) => c.name === lower)
 }
 
-function byNumber(open: ClippyView[], n: number): ClippyView | undefined {
+function byNumber(open: MateView[], n: number): MateView | undefined {
   return open.find((c) => c.number === n)
 }
 
@@ -42,7 +42,7 @@ function dedupe(targets: Target[]): Target[] {
   const seen = new Set<string>()
   const out: Target[] = []
   for (const t of targets) {
-    const key = t.kind === 'all' ? 'all' : t.kind === 'clippy' ? t.id : `new:${t.name}`
+    const key = t.kind === 'all' ? 'all' : t.kind === 'mate' ? t.id : `new:${t.name}`
     if (!seen.has(key)) {
       seen.add(key)
       out.push(t)
@@ -52,7 +52,7 @@ function dedupe(targets: Target[]): Target[] {
 }
 
 /** `@2 @research @all` at the start of the message. */
-function mentions(input: string, open: ClippyView[]): Route | null {
+function mentions(input: string, open: MateView[]): Route | null {
   const re = /^@([A-Za-z0-9-]+)\s*/
   let rest = input.replace(/^\s+/, '')
   const targets: Target[] = []
@@ -64,15 +64,15 @@ function mentions(input: string, open: ClippyView[]): Route | null {
       targets.push(open.length ? { kind: 'all' } : { kind: 'new', name: '' })
     } else if (/^\d+$/.test(word)) {
       const c = byNumber(open, Number(word))
-      if (c) targets.push({ kind: 'clippy', id: c.id })
+      if (c) targets.push({ kind: 'mate', id: c.id })
     } else {
       const c = byName(open, word)
-      if (c) targets.push({ kind: 'clippy', id: c.id })
+      if (c) targets.push({ kind: 'mate', id: c.id })
       else if (NAME.test(word)) targets.push({ kind: 'new', name: word.toLowerCase() })
     }
   }
   if (!targets.length) return null
-  // `@all` with nobody open means "no target": a new unnamed clippy.
+  // `@all` with nobody open means "no target": a new unnamed mate.
   const cleaned = targets.filter((t) => !(t.kind === 'new' && t.name === ''))
   return {
     targets: dedupe(cleaned),
@@ -83,7 +83,7 @@ function mentions(input: string, open: ClippyView[]): Route | null {
 }
 
 /** `research, find...`, `research: ...`, `research, code: ...`. */
-function leadingNames(input: string, open: ClippyView[], voice: boolean): Route | null {
+function leadingNames(input: string, open: MateView[], voice: boolean): Route | null {
   // A leading space or backslash sends the text literally.
   if (/^[\s\\]/.test(input)) return null
   let rest = input
@@ -91,7 +91,7 @@ function leadingNames(input: string, open: ClippyView[], voice: boolean): Route 
 
   if (voice) {
     rest = rest.replace(/^(hey|ok|okay)[,\s]+/i, '')
-    const all = /^(everyone|all of you|all mates|all clippys)\b[,:]?\s*/i.exec(rest)
+    const all = /^(everyone|all of you|all mates|all mates)\b[,:]?\s*/i.exec(rest)
     if (all && open.length) {
       return { targets: [{ kind: 'all' }], text: rest.slice(all[0].length), source: 'leading', prefixLength: input.length - rest.length + all[0].length }
     }
@@ -111,14 +111,14 @@ function leadingNames(input: string, open: ClippyView[], voice: boolean): Route 
         const i = n ? NUMBER_WORDS.indexOf(n[1]!.toLowerCase()) : -1
         const hit = i >= 0 ? byNumber(open, i + 1) : undefined
         if (n && hit) {
-          targets.push({ kind: 'clippy', id: hit.id })
+          targets.push({ kind: 'mate', id: hit.id })
           rest = rest.slice(n[0].length)
           continue
         }
       }
     }
     if (!c) break
-    targets.push({ kind: 'clippy', id: c.id })
+    targets.push({ kind: 'mate', id: c.id })
     rest = rest.slice(m[0].length)
   }
   if (!targets.length) return null
@@ -127,7 +127,7 @@ function leadingNames(input: string, open: ClippyView[], voice: boolean): Route 
 
 export function route(
   input: string,
-  open: ClippyView[],
+  open: MateView[],
   sticky: Target[] = [],
   opts: RouteOptions = {},
 ): Route {
@@ -140,7 +140,7 @@ export function route(
   }
   const text = (literal ?? input).trim()
   const live = sticky.filter(
-    (t) => t.kind !== 'clippy' || open.some((c) => c.id === t.id),
+    (t) => t.kind !== 'mate' || open.some((c) => c.id === t.id),
   )
   if (live.length) return { targets: live, text, source: 'sticky', prefixLength: 0 }
   return { targets: [], text, source: 'none', prefixLength: 0 }
@@ -153,7 +153,7 @@ export function toRequest(r: Route): { targets: { all: boolean; ids: string[]; n
   let newName: string | null = null
   for (const t of r.targets) {
     if (t.kind === 'all') all = true
-    else if (t.kind === 'clippy') ids.push(t.id)
+    else if (t.kind === 'mate') ids.push(t.id)
     else newName = t.name
   }
   return { targets: { all, ids, names: [] }, text: r.text.trim(), new_name: newName }

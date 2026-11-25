@@ -45,14 +45,14 @@ ttyl never touches Claude credentials and never pretends to be Claude Code: Clau
 
 ## Architecture
 
-The desktop app only ever talks to `clippyd`, and only Claude Code, or the Agent SDK it powers, talks to Anthropic. By default everything runs on the same Mac: `clippyd` is a background daemon, so sessions and routines keep running when the app window is closed.
+The desktop app only ever talks to `ttyld`, and only Claude Code, or the Agent SDK it powers, talks to Anthropic. By default everything runs on the same Mac: `ttyld` is a background daemon, so sessions and routines keep running when the app window is closed.
 
 ```mermaid
 flowchart TB
   subgraph mac["Your Mac"]
     app["ttyl desktop app (Tauri)<br/>Menu bar icon, mate dock, floating boxes,<br/>input bar, voice capture and transcription<br/>Holds no Claude credentials"]
-    gw["clippyd daemon (Rust, launchd)<br/>ttyl registry, message store, routing,<br/>approvals, audit, scheduler"]
-    ch["clippy-channel (Bun, MCP)<br/>One per clippy: events in,<br/>reply tools out, approvals relayed"]
+    gw["ttyld daemon (Rust, launchd)<br/>mate registry, message store, routing,<br/>approvals, audit, scheduler"]
+    ch["ttyl-channel (Bun, MCP)<br/>One per mate: events in,<br/>reply tools out, approvals relayed"]
     cc["Claude Code session, one per mate<br/>Unmodified binary in its profile folder<br/>Signed in by you through /login"]
     sdk["Agent SDK worker<br/>API-key mode only"]
   end
@@ -66,7 +66,7 @@ flowchart TB
   sdk -- "Console API key" --> api
 ```
 
-Requests flow down this picture and replies travel back up the same path. `clippyd` can also run on another machine (a homelab or VPS) and the app connects to it over Tailscale; see [Remote host](#remote-host). Remote Control stays available as a backup path to any subscription-mode session.
+Requests flow down this picture and replies travel back up the same path. `ttyld` can also run on another machine (a homelab or VPS) and the app connects to it over Tailscale; see [Remote host](#remote-host). Remote Control stays available as a backup path to any subscription-mode session.
 
 ## Concepts
 
@@ -81,14 +81,14 @@ Requests flow down this picture and replies travel back up the same path. `clipp
 | `running` | Working on a message or routine | Message delivered, or `set_status working` |
 | `waiting` | Done; waiting for your next message | `reply` with no pending work, or `set_status done` |
 | `ask` | Needs you: a tool approval or a question | Permission request relayed, or `set_status blocked` |
-| `stalled` | Running but silent for too long (default 10 minutes with no tool call, reply or status) | `clippyd` watchdog |
+| `stalled` | Running but silent for too long (default 10 minutes with no tool call, reply or status) | `ttyld` watchdog |
 
-The exact rules and their priority are in [BEHAVIOR.md](BEHAVIOR.md#how-clippyd-decides-the-status).
-| `error` | Session exited, channel disconnected, or the API returned an error | `clippyd` supervisor |
+The exact rules and their priority are in [BEHAVIOR.md](BEHAVIOR.md#how-ttyld-decides-the-status).
+| `error` | Session exited, channel disconnected, or the API returned an error | `ttyld` supervisor |
 
 ## Desktop app
 
-The desktop app is a Tauri 2 app (Rust shell, TypeScript and React UI) that only talks to `clippyd`. It never talks to Anthropic and holds no Claude credentials. macOS is the first target.
+The desktop app is a Tauri 2 app (Rust shell, TypeScript and React UI) that only talks to `ttyld`. It never talks to Anthropic and holds no Claude credentials. macOS is the first target.
 
 ### Surfaces
 
@@ -132,16 +132,16 @@ Voice is transcribed on the Mac and never leaves it. The app captures audio, run
 
 - **Push-to-talk.** Hold the push-to-talk key or the mic button. The transcript lands in the input bar for a quick look and is sent on release, or after a confirmation if "review before send" is on.
 - **Open mic.** A toggle in the input bar and the menu bar. Voice activity detection splits speech into utterances; each one is transcribed, routed and sent. A visible indicator in the menu bar and the input bar shows whenever the mic is live. Open mic turns off after a configurable idle time and whenever the screen locks.
-- The default model is a small English Whisper model (`ggml-base.en.bin`, about 140 MB), downloaded on first use into `~/Library/Application Support/Clippy/models`; a larger multilingual model is an option in settings. Audio is never written to disk.
+- The default model is a small English Whisper model (`ggml-base.en.bin`, about 140 MB), downloaded on first use into `~/Library/Application Support/ttyl/models`; a larger multilingual model is an option in settings. Audio is never written to disk.
 - macOS microphone permission is requested the first time voice is used.
 
 ### Notifications
 
 When a mate changes to `waiting`, `ask` or `error` while its box is not visible, the app shows a native macOS notification with the mate's name and the event ("research replied", "pr-bot needs approval"). Clicking it opens the box.
 
-## clippy-channel
+## ttyl-channel
 
-`clippy-channel` is a small two-way MCP server, written in TypeScript on Bun, that Claude Code spawns over stdio for each mate. It bridges one session to `clippyd`: messages come in as channel events, replies go out through tools, and tool approvals are relayed to the desktop app. It follows the [Channels reference](https://code.claude.com/docs/en/channels-reference) contract exactly.
+`ttyl-channel` is a small two-way MCP server, written in TypeScript on Bun, that Claude Code spawns over stdio for each mate. It bridges one session to `ttyld`: messages come in as channel events, replies go out through tools, and tool approvals are relayed to the desktop app. It follows the [Channels reference](https://code.claude.com/docs/en/channels-reference) contract exactly.
 
 **Capabilities declared**
 
@@ -149,91 +149,91 @@ When a mate changes to `waiting`, `ask` or `error` while its box is not visible,
 - `experimental['claude/channel/permission']: {}` opts in to permission relay. Declared only because every sender is authenticated (see gating).
 - `tools: {}` exposes the reply tools.
 
-**Inbound events.** The channel emits `notifications/claude/channel` with `content` (the message text) and `meta` keys `clippy_id`, `msg_id`, `kind` (`chat` or `routine`), `sender` and `group` (set when one message went to several mates, so a mate knows it is one of many). Meta keys use only letters, digits and underscores; others are dropped silently. Claude Code does not acknowledge events, so `clippyd` marks a message `delivered` when written and `answered` when a reply tool call arrives with its `msg_id`.
+**Inbound events.** The channel emits `notifications/claude/channel` with `content` (the message text) and `meta` keys `mate_id`, `msg_id`, `kind` (`chat` or `routine`), `sender` and `group` (set when one message went to several mates, so a mate knows it is one of many). Meta keys use only letters, digits and underscores; others are dropped silently. Claude Code does not acknowledge events, so `ttyld` marks a message `delivered` when written and `answered` when a reply tool call arrives with its `msg_id`.
 
 **Tools exposed**
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
 | `reply` | `text`, `msg_id`?, `options`?, `speak`? | Sends a message to the mate's box; notifies if the box is hidden. `options` are up to three suggested answers, shown as chips. `speak` is a short plain-text version for voice output |
-| `send_file` | `path` | Uploads a file from the mate's workspace to `clippyd` for the app to open or save |
+| `send_file` | `path` | Uploads a file from the mate's workspace to `ttyld` for the app to open or save |
 | `set_status` | `state`, `note`?, `emoji`? | Sets `working`, `blocked` or `done`, which drive `running`, `ask` and `waiting` on the icon. `emoji` is one emoji for the icon's corner badge until the next `set_status` (never shown over `error`) |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add; no message is shown |
 | `suggest_name` | `name` | Offers a one-time name suggestion in the box header |
-| `notify` | `body`, `title`? | Shows a desktop notification without a reply, for time-sensitive news mid-task. `clippyd` allows one every two minutes and six an hour per mate, and the refusal says why |
+| `notify` | `body`, `title`? | Shows a desktop notification without a reply, for time-sensitive news mid-task. `ttyld` allows one every two minutes and six an hour per mate, and the refusal says why |
 | `handoff` | `to`, `task`, `context`? | Hands the next step to another mate (see [Coding team](#coding-team)) |
 | `request_merge` | `pr`, `summary` | Asks the owner to merge a reviewed pull request; ttyl shows a merge card and merges it on a yes |
 
-The channel knows its own `clippy_id` from its launch environment, so tools do not take one.
+The channel knows its own `mate_id` from its launch environment, so tools do not take one.
 
-**Gating.** The channel accepts frames only from `clippyd`, over a WebSocket on `127.0.0.1` authenticated with a per-clippy secret from a `0600` env file. It also checks each frame's `sender` against the registered clients before emitting anything, per the reference's advice to gate on sender identity.
+**Gating.** The channel accepts frames only from `ttyld`, over a WebSocket on `127.0.0.1` authenticated with a per-mate secret from a `0600` env file. It also checks each frame's `sender` against the registered clients before emitting anything, per the reference's advice to gate on sender identity.
 
-**Permission relay.** On `notifications/claude/channel/permission_request` the channel forwards `request_id`, `tool_name`, `description` and `input_preview` to `clippyd`, which files an approval and shows it in the mate's box. When the owner clicks Allow or Deny, the channel emits `notifications/claude/channel/permission` with that `request_id` and `behavior` set to `allow` or `deny`. The terminal dialog stays live in parallel, and Claude Code applies whichever answer arrives first. Both text fields are treated as untrusted and rendered as plain text.
+**Permission relay.** On `notifications/claude/channel/permission_request` the channel forwards `request_id`, `tool_name`, `description` and `input_preview` to `ttyld`, which files an approval and shows it in the mate's box. When the owner clicks Allow or Deny, the channel emits `notifications/claude/channel/permission` with that `request_id` and `behavior` set to `allow` or `deny`. The terminal dialog stays live in parallel, and Claude Code applies whichever answer arrives first. Both text fields are treated as untrusted and rendered as plain text.
 
 **Ordering.** Events queue and are processed in order within a session. Parallel work happens across mates, never within one.
 
 ```ts
 const mcp = new Server(
-  { name: 'clippy', version: '0.1.0' },
+  { name: 'ttyl', version: '0.1.0' },
   {
     capabilities: {
       experimental: { 'claude/channel': {}, 'claude/channel/permission': {} },
       tools: {},
     },
     instructions:
-      'Messages from the ttyl app arrive as <channel source="clippy" clippy_id="..." msg_id="..." kind="...">. ' +
+      'Messages from the ttyl app arrive as <channel source="ttyl" mate_id="..." msg_id="..." kind="...">. ' +
       'Answer with the reply tool, passing msg_id. kind="routine" is a scheduled task: do it, then reply with the result. ' +
       'If group is set, the same message went to several mates; answer for yourself.',
   },
 )
 ```
 
-**Loading it.** Registered in the profile's `.mcp.json` as `clippy`, then started with `claude --dangerously-load-development-channels server:clippy`.
+**Loading it.** Registered in the profile's `.mcp.json` as `ttyl`, then started with `claude --dangerously-load-development-channels server:ttyl`.
 
 ## Gateway service
 
-`clippyd` is a single Rust binary that owns everything except Claude itself: the mate registry, the message store, routing, approvals, routines and the session processes. It runs as a per-user launchd agent. Stack: tokio, axum (HTTP and WebSocket over a Unix socket), sqlx on SQLite, and a cron scheduler. It shares crates with the Tauri app (API types, client).
+`ttyld` is a single Rust binary that owns everything except Claude itself: the mate registry, the message store, routing, approvals, routines and the session processes. It runs as a per-user launchd agent. Stack: tokio, axum (HTTP and WebSocket over a Unix socket), sqlx on SQLite, and a cron scheduler. It shares crates with the Tauri app (API types, client).
 
 **Responsibilities**
 
-1. **ttyl supervisor.** Creating a mate starts `claude` in a named tmux session (`clippy-<id>`) in the profile folder, with a per-clippy workspace. The first start of each session shows the development-channel dialog; the app opens that terminal in the new mate's box so the owner can accept it by hand. The supervisor never types into that dialog. Closing a mate ends its session.
+1. **ttyl supervisor.** Creating a mate starts `claude` in a named tmux session (`ttyl-<id>`) in the profile folder, with a per-mate workspace. The first start of each session shows the development-channel dialog; the app opens that terminal in the new mate's box so the owner can accept it by hand. The supervisor never types into that dialog. Closing a mate ends its session.
 2. **Router.** Turns one input-bar message into one event per target mate, tagged with a shared `group` when there are several.
-3. **Channel hub.** Holds one local WebSocket per running `clippy-channel` and routes frames by mate.
+3. **Channel hub.** Holds one local WebSocket per running `ttyl-channel` and routes frames by mate.
 4. **Status and watchdog.** Derives each mate's status from channel traffic and process state, and marks `stalled` after the silence threshold.
 5. **Agent SDK worker.** For API-key profiles, runs a small Node sidecar that calls the Agent SDK and streams results back.
 6. **Scheduler.** Fires routines as channel events with `kind="routine"`.
 7. **Audit log.** Records every inbound message, approval verdict, mate start and close, and routine run.
 
-**App API** (Unix socket at `~/Library/Application Support/Clippy/clippyd.sock`, mode `0600`)
+**App API** (Unix socket at `~/Library/Application Support/ttyl/ttyld.sock`, mode `0600`)
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/v1/clippys` | List open mates with number, name, profile, status and unread count |
-| POST | `/v1/clippys` | Start a mate in a profile |
-| PATCH | `/v1/clippys/{id}` | Rename, change profile, or save window state |
-| DELETE | `/v1/clippys/{id}` | Close a mate and end its session |
-| POST | `/v1/clippys/{id}/restart` | Start a new session for a mate in `error`, replaying the last 20 messages |
+| GET | `/v1/mates` | List open mates with number, name, profile, status and unread count |
+| POST | `/v1/mates` | Start a mate in a profile |
+| PATCH | `/v1/mates/{id}` | Rename, change profile, or save window state |
+| DELETE | `/v1/mates/{id}` | Close a mate and end its session |
+| POST | `/v1/mates/{id}/restart` | Start a new session for a mate in `error`, replaying the last 20 messages |
 | GET | `/v1/closed` | Mates closed in the last 30 days |
-| POST | `/v1/clippys/{id}/reopen` | Reopen a closed mate with the last 20 messages as context |
+| POST | `/v1/mates/{id}/reopen` | Reopen a closed mate with the last 20 messages as context |
 | POST | `/v1/messages` | Send a message to targets (`ids`, `names`, or `all`); with no targets, starts a new mate |
-| GET | `/v1/clippys/{id}/messages` | Page through a mate's history |
+| GET | `/v1/mates/{id}/messages` | Page through a mate's history |
 | GET | `/v1/approvals` | Open approval requests |
 | POST | `/v1/approvals/{id}` | Answer with `allow` or `deny` |
 | GET, POST | `/v1/profiles` | List profiles (with open mates and routines), or create one by copying another's persona, skills, connectors and settings (not memory or tokens) |
-| PATCH, DELETE | `/v1/profiles/{name}` | Switch the profile's mode (`subscription` or `api_key`, kept in its `clippy.json`), or move an unused profile to `profiles/.trash/` |
+| PATCH, DELETE | `/v1/profiles/{name}` | Switch the profile's mode (`subscription` or `api_key`, kept in its `ttyl.json`), or move an unused profile to `profiles/.trash/` |
 | GET, POST | `/v1/routines` | List or create routines |
 | PATCH, DELETE | `/v1/routines/{id}` | Change, pause or delete a routine |
 | POST | `/v1/routines/{id}/run` | Run a routine now |
 | GET | `/v1/files/{id}` | Download a file a mate sent |
 | WS | `/v1/stream` | Live replies, status changes and approvals |
 
-Routing (mentions, leading names, sticky target) is parsed in the app, which sends explicit targets; `clippyd` validates them.
+Routing (mentions, leading names, sticky target) is parsed in the app, which sends explicit targets; `ttyld` validates them.
 
-**Data model**: `clients`, `profiles`, `clippys` (number, name, profile, status, session, window state, created and closed timestamps), `messages` (with `group`, `delivered`, `answered`, and `from_label` and `run` for handoffs), `approvals`, `routines`, `files`, `handoffs`, `merges`, `audit_log`.
+**Data model**: `clients`, `profiles`, `mates` (number, name, profile, status, session, window state, created and closed timestamps), `messages` (with `group`, `delivered`, `answered`, and `from_label` and `run` for handoffs), `approvals`, `routines`, `files`, `handoffs`, `merges`, `audit_log`.
 
 ### Remote host
 
-`clippyd` can run on a separate always-on machine instead. It then listens on its Tailscale interface only, and the app pairs once by scanning or pasting a one-time code; later requests are signed with a device key kept in the macOS Keychain. Everything else is the same. Voice is still transcribed on the Mac.
+`ttyld` can run on a separate always-on machine instead. It then listens on its Tailscale interface only, and the app pairs once by scanning or pasting a one-time code; later requests are signed with a device key kept in the macOS Keychain. Everything else is the same. Voice is still transcribed on the Mac.
 
 ## Engine modes
 
@@ -241,17 +241,17 @@ Each profile runs in one of two modes: subscription mode keeps an interactive Cl
 
 |  | Subscription mode | API-key mode |
 | --- | --- | --- |
-| Runs as | Interactive `claude` session per mate, kept alive under tmux | Agent SDK (TypeScript) worker managed by `clippyd` |
+| Runs as | Interactive `claude` session per mate, kept alive under tmux | Agent SDK (TypeScript) worker managed by `ttyld` |
 | Sign-in | Owner runs `/login` in Claude Code once | `ANTHROPIC_API_KEY` from your Console organization |
 | Billing | Your plan's normal usage limits | Console usage; Max, Ultra and Team plans include monthly API credits for this ([help article](https://support.claude.com/en/articles/15036540)) |
-| Path | `clippyd`, then ttyl channel (MCP over stdio), then session | `clippyd` calls the SDK directly |
+| Path | `ttyld`, then ttyl channel (MCP over stdio), then session | `ttyld` calls the SDK directly |
 | Replies | Whole messages through the channel's `reply` tool | Streamed messages from the SDK |
 | Approvals | Channel permission relay | SDK `canUseTool` callback |
 | New mate | One click to accept the development-channel dialog while Channels is in preview | Instant |
 | Terms | Consumer Terms (Pro, Max) | Commercial Terms |
 | Limits | Session must stay running; custom channel needs the development flag while Channels is in preview | Pay per token beyond the monthly credit |
 
-**API-key mode in practice.** The mode lives in the profile's `clippy.json` (`{"mode": "api_key"}`, optionally `"model"`) and the key in the profile's owner-only `.env` as `ANTHROPIC_API_KEY`. `clippyd` never reads the key; it starts one worker per mate (`channel/src/sdk-main.ts`) that speaks the same hub protocol as the channel, so status, replies, groups, files and approvals work the same in both modes. The worker runs one streaming `query()` with the `claude_code` system prompt plus the channel instructions, the profile's `CLAUDE.md` and settings, and the five mate tools as an in-process MCP server. It answers turns one at a time, sends the final text as a reply when a turn ends without the `reply` tool, relays every other tool through `canUseTool` to the app's approval card, and resumes the same SDK session after a restart. It passes the SDK only the key, `PATH`-style basics and its own `CLAUDE_CONFIG_DIR`, so a plan login is never used (rule 3), and it starts nothing without a key. A mode change applies to mates started after it.
+**API-key mode in practice.** The mode lives in the profile's `ttyl.json` (`{"mode": "api_key"}`, optionally `"model"`) and the key in the profile's owner-only `.env` as `ANTHROPIC_API_KEY`. `ttyld` never reads the key; it starts one worker per mate (`channel/src/sdk-main.ts`) that speaks the same hub protocol as the channel, so status, replies, groups, files and approvals work the same in both modes. The worker runs one streaming `query()` with the `claude_code` system prompt plus the channel instructions, the profile's `CLAUDE.md` and settings, and the five mate tools as an in-process MCP server. It answers turns one at a time, sends the final text as a reply when a turn ends without the `reply` tool, relays every other tool through `canUseTool` to the app's approval card, and resumes the same SDK session after a restart. It passes the SDK only the key, `PATH`-style basics and its own `CLAUDE_CONFIG_DIR`, so a plan login is never used (rule 3), and it starts nothing without a key. A mode change applies to mates started after it.
 
 **Zero-code fallback.** `claude --remote-control` on the host lets the official Claude mobile app drive the same session. It needs a Pro, Max, Team or Enterprise sign-in; API keys are not supported ([Remote Control](https://code.claude.com/docs/en/remote-control)). ttyl keeps this working as a backup path for every subscription-mode mate.
 
@@ -260,26 +260,26 @@ Each profile runs in one of two modes: subscription mode keeps an interactive Cl
 A profile is a folder: Claude Code loads everything a mate knows from that folder, so its persona, memory, skills, connectors and permissions all live as plain files you can version in git. Many mates can run in the same profile at once; each gets its own workspace.
 
 ```text
-~/Clippy/profiles/research/
+~/ttyl/profiles/research/
   CLAUDE.md               persona, rules, and an index of memory files
   memory/                 notes mates write and reread (people, projects, decisions)
   .claude/settings.json   permission allow and deny lists, sandbox settings
   .claude/skills/         skills this profile can use
-  .mcp.json               connectors, plus the mate channel server
-  workspaces/<clippy-id>/ scratch space and repo checkouts, one per mate
+  .mcp.json               connectors, plus the ttyl channel server
+  workspaces/<mate-id>/ scratch space and repo checkouts, one per mate
 ```
 
-**Memory.** Claude Code reads `CLAUDE.md` at session start. Its instructions tell the mate to append lasting facts to `memory/*.md` and keep the index in `CLAUDE.md` current. Mates in the same profile share memory. `clippyd` commits the profiles folder to a local git repo nightly (the first watchdog tick after 03:00), so memory changes can be reviewed and rolled back. Env files and workspaces are in its `.gitignore`, so tokens never enter history, and a night with no changes makes no commit.
+**Memory.** Claude Code reads `CLAUDE.md` at session start. Its instructions tell the mate to append lasting facts to `memory/*.md` and keep the index in `CLAUDE.md` current. Mates in the same profile share memory. `ttyld` commits the profiles folder to a local git repo nightly (the first watchdog tick after 03:00), so memory changes can be reviewed and rolled back. Env files and workspaces are in its `.gitignore`, so tokens never enter history, and a night with no changes makes no commit.
 
-**Skills and connectors.** Skills are standard Claude Code skills in `.claude/skills/`. Connectors are MCP servers in the profile's `.mcp.json`; `clippyd` passes them to each session with `--mcp-config` (and to API-key workers), so they load without Claude Code's project-approval prompt. Built-in services are integrations, below.
+**Skills and connectors.** Skills are standard Claude Code skills in `.claude/skills/`. Connectors are MCP servers in the profile's `.mcp.json`; `ttyld` passes them to each session with `--mcp-config` (and to API-key workers), so they load without Claude Code's project-approval prompt. Built-in services are integrations, below.
 
 **Routines.** A routine is a row of profile, mate name, cron schedule, prompt and an enabled flag. Schedules are five-field cron in the Mac's local time (`0 8 * * 1-5`), or `@hourly`, `@daily`, `@weekly`, `@monthly`. At fire time the scheduler sends the prompt to the mate with that name, starting it in the routine's profile if it is not open, as a channel event with `kind="routine"`. The reply lands in that mate's box and triggers a notification. A routine waits in the queue if the mate is busy. In an API-key profile the routine's mate is an Agent SDK conversation; the prompt arrives the same way.
 
-- A run missed by more than two hours (the Mac was asleep, or `clippyd` was off) is skipped, not fired late.
+- A run missed by more than two hours (the Mac was asleep, or `ttyld` was off) is skipped, not fired late.
 - Each profile gets at most 30 routine runs a day, so a schedule typo can't eat the plan's limits. Skipped runs say why in the routine's `last_result` and in a notification.
 - Every run is logged in `routine_runs` and the audit log.
 
-**Starting profiles.** Begin with two: `default` (general chat, web search, notes) and `code` (repo checkouts, tests, PR drafts, with Claude Code's sandbox on). `clippyd` installs both on first run. Add more with `POST /v1/profiles` or by copying a folder; moving a mate to another profile restarts its session there with the recent conversation.
+**Starting profiles.** Begin with two: `default` (general chat, web search, notes) and `code` (repo checkouts, tests, PR drafts, with Claude Code's sandbox on). `ttyld` installs both on first run. Add more with `POST /v1/profiles` or by copying a folder; moving a mate to another profile restarts its session there with the recent conversation.
 
 ## Integrations
 
@@ -295,9 +295,9 @@ Mates reach Linear, Slack, Gmail, Google Drive and Jira through each provider's 
 | Google Drive | `https://drivemcp.googleapis.com/mcp/v1` | The same Google client |
 
 - **Per profile.** An integration is connected to one profile. Each profile signs in separately, so a work profile's Slack never reaches a personal profile. Copying a profile copies no sign-ins.
-- **Sign-in.** `POST /v1/integrations/{id}/connect` makes `clippyd` discover the authorization server (RFC 9728 and 8414, or the provider's published metadata), register a public client where it can, and return an authorization URL with PKCE (S256). The app opens it in the browser, which comes back to a loopback listener at `http://localhost:47615/callback` that lives only during the sign-in (10 minutes at most). Slack and Google apps register that redirect URL.
-- **Tokens.** Access and refresh tokens go to the macOS Keychain (service `ai.warpy.clippy`, one item per profile and integration), and the owner's Slack or Google app credentials to one item per app. Nothing lands in a profile folder, its git history or its copies. `clippyd` keeps only names and dates in `integrations/state.json`.
-- **Sessions.** For each connected integration, `clippyd` adds an HTTP server to the mate's `--mcp-config` whose `headersHelper` runs `clippyd header <id> <profile>`. That asks the running daemon for the header, and the daemon refreshes the token first when it is within two minutes of expiry. Claude Code's own credential storage is never used. API-key workers run the same helper and swap refreshed headers in before each turn. Integrations connected later reach mates started after that.
+- **Sign-in.** `POST /v1/integrations/{id}/connect` makes `ttyld` discover the authorization server (RFC 9728 and 8414, or the provider's published metadata), register a public client where it can, and return an authorization URL with PKCE (S256). The app opens it in the browser, which comes back to a loopback listener at `http://localhost:47615/callback` that lives only during the sign-in (10 minutes at most). Slack and Google apps register that redirect URL.
+- **Tokens.** Access and refresh tokens go to the macOS Keychain (service `ai.warpy.ttyl`, one item per profile and integration), and the owner's Slack or Google app credentials to one item per app. Nothing lands in a profile folder, its git history or its copies. `ttyld` keeps only names and dates in `integrations/state.json`.
+- **Sessions.** For each connected integration, `ttyld` adds an HTTP server to the mate's `--mcp-config` whose `headersHelper` runs `ttyld header <id> <profile>`. That asks the running daemon for the header, and the daemon refreshes the token first when it is within two minutes of expiry. Claude Code's own credential storage is never used. API-key workers run the same helper and swap refreshed headers in before each turn. Integrations connected later reach mates started after that.
 - **Expiry.** When a provider refuses a refresh, the integration turns `expired`, leaves new sessions, and the app notifies the owner to sign in again.
 - **Approvals.** Integration tools go through the normal permission flow, so every call shows an approval card until the owner allows it. Sending, posting and changing things always need a yes (see BEHAVIOR.md).
 - **API.** `GET /v1/integrations?profile=`, `POST /v1/integrations/{id}/connect`, `DELETE /v1/integrations/{id}?profile=` (also cancels a sign-in), `PUT /v1/integrations/{id}/app`, and `GET /v1/integrations/{id}/headers?profile=` for the helper only (the app shell refuses it). Changes arrive as `integration` stream events. The CLI mirrors them: `ttyl integrations [connect|disconnect|app]`.
@@ -317,13 +317,13 @@ flowchart LR
   merge --> standup["pm closes the issue<br/>and posts the stand-up"]
 ```
 
-**Setup.** `POST /v1/factory` with a local checkout (Team tab, or `ttyl team setup <path>`) installs the `pm`, `eng` and `review` profiles from `profiles/<role>/`, writes `{"role": …, "repos": [<path>]}` into each `clippy.json`, and adds a paused weekday triage routine for pm. Running it again only updates the repository. The Team tab shows what each role still needs: Linear and GitHub in pm, GitHub in eng and review. `@pm …` with no pm open starts pm in its own profile.
+**Setup.** `POST /v1/factory` with a local checkout (Team tab, or `ttyl team setup <path>`) installs the `pm`, `eng` and `review` profiles from `profiles/<role>/`, writes `{"role": …, "repos": [<path>]}` into each `ttyl.json`, and adds a paused weekday triage routine for pm. Running it again only updates the repository. The Team tab shows what each role still needs: Linear and GitHub in pm, GitHub in eng and review. `@pm …` with no pm open starts pm in its own profile.
 
-**Handoffs.** A mate calls `handoff` with `to` (a name or number), a one-line `task` and optional `context`. clippyd delivers it to the named mate as an event with `kind="handoff"`, `sender="mate"`, `from` (the sender's label) and `run`, and starts a mate of that name in the profile of the same name if none is open. Every handoff is stored in `handoffs`, shows in the receiving box with the sender's name, leaves a "Handed to …" note in the sender's box, answers the sender's current message, and appears in the huddle. A run is one chain of handoffs: a handoff continues the run of the message its sender is working on, and an owner message or routine starts a new one. Limits: 12 handoffs per run and 30 per mate per hour, after which the tool tells the mate to report to the owner instead.
+**Handoffs.** A mate calls `handoff` with `to` (a name or number), a one-line `task` and optional `context`. ttyld delivers it to the named mate as an event with `kind="handoff"`, `sender="mate"`, `from` (the sender's label) and `run`, and starts a mate of that name in the profile of the same name if none is open. Every handoff is stored in `handoffs`, shows in the receiving box with the sender's name, leaves a "Handed to …" note in the sender's box, answers the sender's current message, and appears in the huddle. A run is one chain of handoffs: a handoff continues the run of the message its sender is working on, and an owner message or routine starts a new one. Limits: 12 handoffs per run and 30 per mate per hour, after which the tool tells the mate to report to the owner instead.
 
 **Worktrees.** A mate in a profile with `repos` gets `git worktree add --detach <workspace>/<repo>` for each one before its session starts, so every mate has its own checkout and none touches the owner's. The repository's `.git` folder is added to the session with `--add-dir` (and to the Agent SDK's `additionalDirectories`) so commits work with the sandbox on. Closing a mate removes its worktree only when it is clean and its HEAD is on a branch or already in one.
 
-**Merging.** Only ttyl merges. review calls `request_merge` with the PR and a two-line summary; clippyd stores a merge card (`merges`, one open card per PR), sets the mate to `ask` ("waiting for your merge") and shows the card in the mate's box and the huddle. On **Squash and merge** (`POST /v1/merges/{id}` with `{"action": "merge"}`) clippyd merges through the GitHub REST API with the requesting profile's GitHub sign-in, then tells review and the mate that started the run, which closes the issue and replies with a one-line stand-up. If GitHub refuses (checks failing, conflicts), the card stays open with the reason. **Not yet** (`{"action": "decline", "note": …}`) sends the note back to the mate. Every role's settings deny `mcp__github__merge_pull_request` and force pushes, and pm and review cannot commit or push.
+**Merging.** Only ttyl merges. review calls `request_merge` with the PR and a two-line summary; ttyld stores a merge card (`merges`, one open card per PR), sets the mate to `ask` ("waiting for your merge") and shows the card in the mate's box and the huddle. On **Squash and merge** (`POST /v1/merges/{id}` with `{"action": "merge"}`) ttyld merges through the GitHub REST API with the requesting profile's GitHub sign-in, then tells review and the mate that started the run, which closes the issue and replies with a one-line stand-up. If GitHub refuses (checks failing, conflicts), the card stays open with the reason. **Not yet** (`{"action": "decline", "note": …}`) sends the note back to the mate. Every role's settings deny `mcp__github__merge_pull_request` and force pushes, and pm and review cannot commit or push.
 
 **API.** `GET, POST /v1/factory`, `GET /v1/runs?limit=`, `GET /v1/merges`, `POST /v1/merges/{id}`; stream events `handoff` and `merge`. The CLI mirrors them: `ttyl team [setup|runs|merges|merge|decline]`.
 
@@ -331,7 +331,7 @@ flowchart LR
 
 Nothing about ttyl is reachable from the network by default, and anything that changes the outside world waits for an approval in the mate's box. The specific controls:
 
-- **Local only.** The app talks to `clippyd` over a `0600` Unix socket owned by your user. Each channel's WebSocket binds to `127.0.0.1`. In remote-host mode, `clippyd` listens only on Tailscale and requires a paired device key.
+- **Local only.** The app talks to `ttyld` over a `0600` Unix socket owned by your user. Each channel's WebSocket binds to `127.0.0.1`. In remote-host mode, `ttyld` listens only on Tailscale and requires a paired device key.
 - **Credentials.** Claude credentials are owned by Claude Code alone. ttyl's code, logs and backups exclude Claude Code's credential storage entirely. Integration tokens and app credentials live in the macOS Keychain, per profile; tokens for connectors you add yourself go in the profile's own `0600` env file.
 - **Permissions.** Mates run in the default permission mode with narrow allow lists in `.claude/settings.json` (read-only tools, named test commands). Writes outside the mate's workspace, network calls that send data, and git pushes need approval. `--dangerously-skip-permissions` is never used.
 - **Sandboxing.** Turn on Claude Code's sandbox settings for profiles that run shell commands.
@@ -346,7 +346,7 @@ Build ttyl in six milestones, each usable on its own.
 
 ```mermaid
 flowchart TB
-  m1["<b>M1 · Gateway and channel</b><br/>clippyd (Rust) with mate registry, message store, routing and audit;<br/>clippy-channel (Bun) with reply tools;<br/>driven from a CLI"]
+  m1["<b>M1 · Gateway and channel</b><br/>ttyld (Rust) with mate registry, message store, routing and audit;<br/>ttyl-channel (Bun) with reply tools;<br/>driven from a CLI"]
   m2["<b>M2 · Desktop shell</b><br/>Tauri app: menu bar icon, input bar, one chat box,<br/>mate dock with status icons, new mate per conversation,<br/>approvals in the box, native notifications"]
   m3["<b>M3 · Many mates</b><br/>Detached, movable, resizable boxes; minimize to the dock;<br/>⌘1–⌘9, names, @mentions, @all fan-out; close and rename;<br/>window layout saved across restarts"]
   m4["<b>M4 · Voice</b><br/>Local whisper transcription, push-to-talk and open mic,<br/>routing by spoken name"]
@@ -368,7 +368,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
-| Channels protocol or flags change during the preview | `clippy-channel` breaks after a Claude Code update | Pin the Claude Code version; keep the channel thin; switch profiles to API-key mode if needed |
+| Channels protocol or flags change during the preview | `ttyl-channel` breaks after a Claude Code update | Pin the Claude Code version; keep the channel thin; switch profiles to API-key mode if needed |
 | Custom channels stay off the approved allowlist | Every new mate needs the development-flag dialog accepted by hand | Show the dialog in the new mate's box so it is one click; use API-key mode where instant mates matter |
 | Many open mates | Each one is a full Claude Code process using memory and plan limits | Cap open mates (default 9); suggest closing ones that have been `waiting` for a day |
 | Anthropic's subscription rules change again | Subscription mode may need to change | Rules 1 to 5 keep ttyl on officially supported paths; API-key mode is ready |

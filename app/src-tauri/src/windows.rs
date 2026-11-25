@@ -1,18 +1,18 @@
 //! Window management: the dock (top-left), the input bar (bottom centre),
-//! the huddle (above the bar) and one chat box per open clippy. Positions
+//! the huddle (above the bar) and one chat box per open mate. Positions
 //! and sizes follow docs/DESIGN.md.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use clippy_api::api::{PatchClippy, WindowState};
-use clippy_client::Method;
 use serde::Deserialize;
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
+use ttyl_api::api::{PatchMate, WindowState};
+use ttyl_client::Method;
 
 use crate::daemon::Daemon;
 
@@ -46,7 +46,7 @@ fn boot_script(view: &str, id: Option<&str>, expanded: bool) -> String {
     let id = id
         .map(|i| format!("'{}'", i.replace(['\'', '\\'], "")))
         .unwrap_or("undefined".into());
-    format!("window.__CLIPPY__ = {{ view: '{view}', id: {id}, expanded: {expanded} }};")
+    format!("window.__TTYL__ = {{ view: '{view}', id: {id}, expanded: {expanded} }};")
 }
 
 /// The primary screen's work area (excluding the menu bar and Dock), in
@@ -167,7 +167,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         _ => "routines",
     };
     if let Some(w) = app.get_webview_window("manage") {
-        let _ = app.emit_to("manage", "clippy://manage", tab);
+        let _ = app.emit_to("manage", "ttyl://manage", tab);
         let _ = w.show();
         let _ = w.set_focus();
         return Ok(());
@@ -176,7 +176,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let (width, height) = MANAGE_WINDOW;
     let win = WebviewWindowBuilder::new(&app, "manage", WebviewUrl::App("index.html".into()))
         .initialization_script(format!(
-            "window.__CLIPPY__ = {{ view: 'manage', tab: '{tab}' }};"
+            "window.__TTYL__ = {{ view: 'manage', tab: '{tab}' }};"
         ))
         .title("ttyl routines, profiles and integrations")
         .transparent(true)
@@ -210,7 +210,7 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
     let (x, y, w, h) = work_area(&app);
     let (width, height) = ONBOARDING_WINDOW;
     let win = WebviewWindowBuilder::new(&app, "onboarding", WebviewUrl::App("index.html".into()))
-        .initialization_script("window.__CLIPPY__ = { view: 'onboarding' };")
+        .initialization_script("window.__TTYL__ = { view: 'onboarding' };")
         .title("Set up ttyl")
         .transparent(true)
         .decorations(false)
@@ -260,7 +260,7 @@ pub fn close_box_window(app: &AppHandle, id: &str) {
     }
 }
 
-/// Opens or focuses a clippy's box, at its saved place if it has one.
+/// Opens or focuses a mate's box, at its saved place if it has one.
 #[tauri::command]
 pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> Result<(), String> {
     let label = box_label(&id);
@@ -279,7 +279,7 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
     let daemon = app.state::<Arc<Daemon>>();
     let saved: Option<WindowState> = daemon
         .client
-        .get::<clippy_api::api::ClippyView>(&format!("/v1/clippys/{id}"))
+        .get::<ttyl_api::api::MateView>(&format!("/v1/mates/{id}"))
         .await
         .ok()
         .and_then(|c| c.window);
@@ -330,7 +330,7 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
     Ok(())
 }
 
-/// Hides a box; the clippy keeps running in the dock.
+/// Hides a box; the mate keeps running in the dock.
 #[tauri::command]
 pub fn hide_box(app: AppHandle, id: String) {
     if let Some(w) = app.get_webview_window(&box_label(&id)) {
@@ -414,8 +414,8 @@ fn save_window(app: &AppHandle, id: &str, w: &WebviewWindow) {
             .client
             .request::<serde_json::Value>(
                 Method::PATCH,
-                &format!("/v1/clippys/{id}"),
-                Some(&PatchClippy {
+                &format!("/v1/mates/{id}"),
+                Some(&PatchMate {
                     window: Some(state),
                     ..Default::default()
                 }),
@@ -449,7 +449,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             }
         }
         WindowEvent::CloseRequested { api, .. } => {
-            // ⌘W hides the box; the clippy keeps running.
+            // ⌘W hides the box; the mate keeps running.
             api.prevent_close();
             let _ = window.hide();
             if let Some(w) = app.get_webview_window(&label) {
@@ -506,8 +506,8 @@ pub fn spawn_hit_test(app: AppHandle) {
 }
 
 /// Reopens the boxes that were open when the app last quit.
-pub fn restore_boxes(app: &AppHandle, clippys: &[clippy_api::api::ClippyView]) {
-    for c in clippys {
+pub fn restore_boxes(app: &AppHandle, mates: &[ttyl_api::api::MateView]) {
+    for c in mates {
         if c.window.is_some_and(|w| w.open) && app.get_webview_window(&box_label(&c.id)).is_none() {
             let app = app.clone();
             let id = c.id.clone();

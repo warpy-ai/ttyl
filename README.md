@@ -6,8 +6,6 @@ A personal agent that lives on your Mac. Every conversation is a small "mate" pa
 
 ttyl, powered by Claude. Claude only ever runs as the unmodified Claude Code binary, signed in by you; ttyl never touches Claude credentials. See the [compliance rules](docs/SPEC.md#compliance-rules).
 
-Inside the code the project is still called Clippy: the repo, the crates, `clippyd`, `clippy-channel`, API paths and environment variables keep that name. The `clippy` command still works as an alias for `ttyl`.
-
 - [docs/SPEC.md](docs/SPEC.md): architecture and milestones
 - [docs/DESIGN.md](docs/DESIGN.md): how the desktop app looks and feels
 - [docs/BEHAVIOR.md](docs/BEHAVIOR.md): how mates think and talk
@@ -17,12 +15,12 @@ Inside the code the project is still called Clippy: the repo, the crates, `clipp
 
 | Path | What |
 | --- | --- |
-| `crates/clippy-api` | Types shared by the daemon, the channel and the app |
-| `crates/clippy-client` | Client for clippyd's socket API |
-| `crates/clippy-setup` | First-run checks shared by the app's setup window and `ttyl doctor` |
-| `crates/clippyd` | The daemon (`clippyd`) and a terminal client (`clippy`) |
+| `crates/ttyl-api` | Types shared by the daemon, the channel and the app |
+| `crates/ttyl-client` | Client for ttyld's socket API |
+| `crates/ttyl-setup` | First-run checks shared by the app's setup window and `ttyl doctor` |
+| `crates/ttyld` | The daemon (`ttyld`) and a terminal client (`ttyl`) |
 | `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
-| `channel` | `clippy-channel`, the MCP channel each Claude Code session loads (Bun) |
+| `channel` | `ttyl-channel`, the MCP channel each Claude Code session loads (Bun) |
 | `profiles/default` | The default profile's persona |
 | `site` | The website (Vite, React, Tailwind), deployed to Vercel by `.github/workflows/deploy-site.yml` |
 
@@ -33,15 +31,15 @@ You need Rust, [Bun](https://bun.sh), tmux and Claude Code signed in with `/logi
 ```sh
 cargo build
 (cd channel && bun install)
-cargo run -p clippyd            # starts the daemon; keep it running
-cargo run -p clippyd --bin ttyl -- send "what's on my calendar?"
-cargo run -p clippyd --bin ttyl -- ls
-cargo run -p clippyd --bin ttyl -- send @1 "and tomorrow?"
+cargo run -p ttyld            # starts the daemon; keep it running
+cargo run -p ttyld --bin ttyl -- send "what's on my calendar?"
+cargo run -p ttyld --bin ttyl -- ls
+cargo run -p ttyld --bin ttyl -- send @1 "and tomorrow?"
 ```
 
-Each new mate starts `claude` in a tmux session named `clippy-<id>`. The first time, Claude Code asks you to accept the development channel; attach with `tmux attach -t clippy-<id>` and accept it by hand (ttyl never does this for you). The mate shows `ask` until you do.
+Each new mate starts `claude` in a tmux session named `ttyl-<id>`. The first time, Claude Code asks you to accept the development channel; attach with `tmux attach -t ttyl-<id>` and accept it by hand (ttyl never does this for you). The mate shows `ask` until you do.
 
-To try the plumbing without Claude, run the daemon with `--engine manual` and start the channel yourself with `CLIPPY_ENV_FILE=<data dir>/clippys/<id>/env bun channel/src/index.ts`.
+To try the plumbing without Claude, run the daemon with `--engine manual` and start the channel yourself with `TTYL_ENV_FILE=<data dir>/mates/<id>/env bun channel/src/index.ts`.
 
 ### Profiles and routines
 
@@ -54,7 +52,7 @@ ttyl routines                                    # next run, last result
 ttyl routines run <id>                           # now, ignoring the schedule
 ```
 
-A routine sends its prompt to the mate with its name, starting it if needed. Profiles live in `~/Clippy/profiles` and are committed to a local git repo every night.
+A routine sends its prompt to the mate with its name, starting it if needed. Profiles live in `~/ttyl/profiles` and are committed to a local git repo every night.
 
 ### Integrations
 
@@ -75,23 +73,27 @@ A profile can run its mates on the Agent SDK with a Console API key instead of o
 
 ```sh
 ttyl profiles mode work api-key                  # or: subscription
-printf 'ANTHROPIC_API_KEY=sk-ant-...\n' > ~/Clippy/profiles/work/.env
-chmod 600 ~/Clippy/profiles/work/.env
+printf 'ANTHROPIC_API_KEY=sk-ant-...\n' > ~/ttyl/profiles/work/.env
+chmod 600 ~/ttyl/profiles/work/.env
 ```
 
-You can also switch it in the app under Profiles. The key stays in that file: `clippyd` only checks that it exists, the snapshot never commits it and a profile copy never takes it. The worker (`channel/src/sdk-main.ts`) gives the SDK only that key and its own config folder, so it never uses a plan login. Without a key, the mate answers with where to put one.
+You can also switch it in the app under Profiles. The key stays in that file: `ttyld` only checks that it exists, the snapshot never commits it and a profile copy never takes it. The worker (`channel/src/sdk-main.ts`) gives the SDK only that key and its own config folder, so it never uses a plan login. Without a key, the mate answers with where to put one.
 
 ## The desktop app
 
 ```sh
 cd app && bun install
 bun run dev                      # the UI alone in a browser, against a demo daemon
-bun run tauri dev                # the real app (macOS); starts clippyd if it isn't running
+bun run tauri dev                # the real app (macOS): builds ttyld, then starts it if it isn't running
 ```
+
+`bun run tauri dev` builds `ttyld` first and points the app at it, so there is nothing else to start. If the app logs `can't reach ttyld`, check `~/Library/Application Support/ttyl/ttyld.log`, or run `cargo run -p ttyld` in another terminal to see the daemon's own output.
+
+Installs from before the rename to ttyl move over on the first start: the data folder, `~/Clippy/profiles` (now `~/ttyl/profiles`), saved keys in the Keychain and the old launch agent (replaced the next time setup installs it).
 
 The app puts the dock in the top-left corner, the input bar at the bottom (⌥Space shows and hides it), and a chat box per mate. Type `@` to pick a mate, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target a mate, ⌘0 targets all, ⌘N starts fresh.
 
-On first launch a setup window walks through the tools (installs run visibly in Terminal), the clippyd launch agent, macOS permissions, Claude Code sign-in or an API key, and a first mate. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?view=onboarding`.
+On first launch a setup window walks through the tools (installs run visibly in Terminal), the ttyld launch agent, macOS permissions, Claude Code sign-in or an API key, and a first mate. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?view=onboarding`.
 
 Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) downloads the first time you use it. Hold ⌃⌥Space or the mic button to talk, and release to send after a short pause (Esc cancels). ⌥⌘V, or ⌥-click on the mic, toggles open mic: say a mate's name ("research, check my PRs") and it goes there, follow-ups within 20 seconds go to the same mate, and anything unaddressed waits in a tray above the bar. In the browser demo the mic is simulated.
 
@@ -99,7 +101,7 @@ Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) down
 
 ```sh
 cargo test --workspace
-cargo build -p clippyd && (cd channel && bun test)   # includes the end-to-end test
+cargo build -p ttyld && (cd channel && bun test)   # includes the end-to-end test
 (cd app && bun test src)                              # input-bar routing and voice rules
 (cd app/src-tauri && cargo test)                      # resampler, speech detector
 ```

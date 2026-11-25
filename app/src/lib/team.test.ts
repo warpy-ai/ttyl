@@ -16,7 +16,7 @@ const h = (id: string, run: string, from: string, to: string, task: string, at: 
 
 const merge = (state: MergeView['state'], run = 'r1'): MergeView => ({
   id: 'pr1',
-  clippy_id: 'c_review',
+  mate_id: 'c_review',
   run,
   repo: 'o/r',
   number: 7,

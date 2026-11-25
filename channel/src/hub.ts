@@ -1,4 +1,4 @@
-// The channel's connection to clippyd's hub. Authenticates with the clippy's
+// The channel's connection to ttyld's hub. Authenticates with the mate's
 // secret, reconnects with backoff, and turns acked frames into promises.
 
 import type { ChannelEnv } from './env.ts'
@@ -57,7 +57,7 @@ export class HubClient {
     this.pending.clear()
   }
 
-  /** Sends a frame that clippyd acknowledges; rejects with its error. */
+  /** Sends a frame that ttyld acknowledges; rejects with its error. */
   request(req: Request): Promise<void> {
     const n = this.nextReq++
     const frame = { ...req, req: n } as ChannelFrame
@@ -99,7 +99,7 @@ export class HubClient {
     ws.onopen = () => {
       const hello: ChannelFrame = {
         type: 'hello',
-        clippy_id: env.clippyId,
+        mate_id: env.mateId,
         secret: env.secret,
         version: PROTOCOL_VERSION,
       }
@@ -112,7 +112,7 @@ export class HubClient {
       } catch {
         return
       }
-      this.handle(frame, env.clippyId)
+      this.handle(frame, env.mateId)
     }
     ws.onclose = () => {
       if (this.ws !== ws) return
@@ -132,17 +132,17 @@ export class HubClient {
     setTimeout(() => this.connect(), wait)
   }
 
-  private handle(frame: DaemonFrame, clippyId: string): void {
+  private handle(frame: DaemonFrame, mateId: string): void {
     switch (frame.type) {
       case 'welcome': {
-        if (frame.clippy_id !== clippyId) {
+        if (frame.mate_id !== mateId) {
           this.log('hub welcomed a different mate; disconnecting')
           this.ws?.close()
           return
         }
         this.ready = true
         this.backoff = 250
-        this.log('connected to clippyd')
+        this.log('connected to ttyld')
         const queued = this.outbox
         this.outbox = []
         for (const f of queued) this.send(f)

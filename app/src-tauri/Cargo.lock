@@ -582,71 +582,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clippy-api"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "clippy-app"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clippy-api",
- "clippy-client",
- "clippy-desk",
- "clippy-setup",
- "core-foundation",
- "cpal",
- "futures-util",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-global-shortcut",
- "tauri-plugin-notification",
- "tokio",
- "whisper-rs",
- "window-vibrancy 0.6.0",
-]
-
-[[package]]
-name = "clippy-client"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clippy-api",
- "futures-util",
- "http-body-util",
- "hyper",
- "hyper-util",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "clippy-desk"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "clippy-setup"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4999,6 +4934,71 @@ name = "try-lock"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
+
+[[package]]
+name = "ttyl-api"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ttyl-app"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "core-foundation",
+ "cpal",
+ "futures-util",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-global-shortcut",
+ "tauri-plugin-notification",
+ "tokio",
+ "ttyl-api",
+ "ttyl-client",
+ "ttyl-desk",
+ "ttyl-setup",
+ "whisper-rs",
+ "window-vibrancy 0.6.0",
+]
+
+[[package]]
+name = "ttyl-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "ttyl-api",
+]
+
+[[package]]
+name = "ttyl-desk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ttyl-setup"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "tungstenite"

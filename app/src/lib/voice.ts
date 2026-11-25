@@ -4,7 +4,7 @@
 // The rules here follow docs/DESIGN.md ("Voice"). Pure, so they are tested.
 
 import { route, type Route, type Target } from './routing.ts'
-import type { ClippyView } from './types.ts'
+import type { MateView } from './types.ts'
 
 export type VoiceMode = 'off' | 'push_to_talk' | 'open_mic'
 
@@ -18,13 +18,13 @@ export type VoiceEvent =
 
 /** Push-to-talk waits this long after release before sending. */
 export const SEND_WINDOW_MS = 600
-/** In open mic, a clippy you just addressed keeps listening this long. */
+/** In open mic, a mate you just addressed keeps listening this long. */
 export const FOLLOW_UP_MS = 20_000
 /** Unaddressed open-mic speech fades from the review tray after this. */
 export const REVIEW_TTL_MS = 30_000
 
 export interface FollowUp {
-  clippyId: string
+  mateId: string
   until: number
 }
 
@@ -41,14 +41,14 @@ export type Decision =
  * Decides what a final transcript does.
  *
  * Push-to-talk is deliberate, so it routes like typing (sticky target, then
- * a new clippy). Open mic only acts on speech that names a clippy, or that
+ * a new mate). Open mic only acts on speech that names a mate, or that
  * falls inside the follow-up window of the last one it addressed; anything
- * else goes to the review tray and never starts a clippy.
+ * else goes to the review tray and never starts a mate.
  */
 export function decide(
   text: string,
   mode: VoiceMode,
-  open: ClippyView[],
+  open: MateView[],
   sticky: Target[],
   followUp: FollowUp | null,
   now: number,
@@ -61,14 +61,14 @@ export function decide(
   const addressed = r.source === 'mention' || r.source === 'leading'
   if (addressed) {
     if (!r.text.trim()) return { kind: 'ignore' }
-    const only = r.targets.length === 1 && r.targets[0]!.kind === 'clippy' ? r.targets[0]!.id : null
-    return { kind: 'send', route: r, followUp: only ? { clippyId: only, until: now + FOLLOW_UP_MS } : null }
+    const only = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? r.targets[0]!.id : null
+    return { kind: 'send', route: r, followUp: only ? { mateId: only, until: now + FOLLOW_UP_MS } : null }
   }
-  if (followUp && now < followUp.until && open.some((c) => c.id === followUp.clippyId)) {
+  if (followUp && now < followUp.until && open.some((c) => c.id === followUp.mateId)) {
     return {
       kind: 'send',
-      route: { targets: [{ kind: 'clippy', id: followUp.clippyId }], text: r.text, source: 'sticky', prefixLength: 0 },
-      followUp: { clippyId: followUp.clippyId, until: now + FOLLOW_UP_MS },
+      route: { targets: [{ kind: 'mate', id: followUp.mateId }], text: r.text, source: 'sticky', prefixLength: 0 },
+      followUp: { mateId: followUp.mateId, until: now + FOLLOW_UP_MS },
     }
   }
   return { kind: 'review' }

@@ -27,7 +27,7 @@ class FakeHub implements Hub {
 }
 
 interface Ctx {
-  /** Calls one of the clippy tools as the model would. */
+  /** Calls one of the mate tools as the model would. */
   call(name: string, args: Record<string, unknown>): Promise<unknown>
   /** Asks for a built-in tool, as Claude Code does before running it. */
   ask(tool: string, input: Record<string, unknown>): Promise<{ behavior: string }>
@@ -42,12 +42,12 @@ function fakeSdk(script: Script) {
     tool: (name: string, _d: string, _s: unknown, handler: (a: unknown) => Promise<unknown>) => ({ name, handler }),
     createSdkMcpServer: (o: { tools: { name: string; handler: (a: unknown) => Promise<unknown> }[] }) => ({
       type: 'sdk',
-      name: 'clippy',
+      name: 'ttyl',
       tools: o.tools,
     }),
     query: ({ prompt, options }: { prompt: AsyncIterable<any>; options: Options }) => {
       runs.push(options)
-      const server = (options.mcpServers!.clippy as any).tools as { name: string; handler: (a: unknown) => Promise<unknown> }[]
+      const server = (options.mcpServers!.ttyl as any).tools as { name: string; handler: (a: unknown) => Promise<unknown> }[]
       return (async function* () {
         yield { type: 'system', subtype: 'init', session_id: `s${runs.length}` }
         for await (const m of prompt) {
@@ -67,7 +67,7 @@ function fakeSdk(script: Script) {
 }
 
 const meta = (msg_id: string, extra: Partial<EventMeta> = {}): EventMeta => ({
-  clippy_id: 'c_1',
+  mate_id: 'c_1',
   msg_id,
   kind: 'chat',
   sender: 'owner',
@@ -75,7 +75,7 @@ const meta = (msg_id: string, extra: Partial<EventMeta> = {}): EventMeta => ({
 })
 
 function setup(script: Script, key: KeyLookup = { ok: true, key: 'sk-ant-test' }) {
-  const dir = mkdtempSync(join(tmpdir(), 'clippy-sdk-'))
+  const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
   const profileDir = join(dir, 'profile')
   const workspace = join(profileDir, 'workspaces', 'c_1')
   const home = join(dir, 'home')
@@ -173,7 +173,7 @@ describe('approvals', () => {
     let answer: string | undefined
     const { hub, worker } = setup(async (_t, ctx) => {
       const p = ctx.ask('Bash', { command: 'rm -rf build', description: 'Clean the build folder' })
-      // A status update during the prompt waits, so clippyd keeps the card.
+      // A status update during the prompt waits, so ttyld keeps the card.
       const status = ctx.call('set_status', { state: 'working', note: 'cleaning' })
       answer = (await p).behavior
       await status
@@ -195,11 +195,11 @@ describe('approvals', () => {
     expect(hub.requests.map((r) => r.type)).toEqual(['set_status', 'reply'])
   })
 
-  test('clippy tools never ask', async () => {
+  test('mate tools never ask', async () => {
     const { hub, worker } = setup(async (_t, ctx) => {
-      const r = await ctx.options.canUseTool!('mcp__clippy__reply', { text: 'x' }, {
+      const r = await ctx.options.canUseTool!('mcp__ttyl__reply', { text: 'x' }, {
         signal: new AbortController().signal,
-        mcpServer: { name: 'clippy', source: 'sdk' },
+        mcpServer: { name: 'ttyl', source: 'sdk' },
       } as any)
       return r?.behavior
     })
@@ -238,14 +238,14 @@ describe('compliance', () => {
     expect(o.settingSources).toEqual(['project'])
     expect(o.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' })
     expect(o.allowedTools).toEqual([
-      'mcp__clippy__reply',
-      'mcp__clippy__set_status',
-      'mcp__clippy__pass',
-      'mcp__clippy__suggest_name',
-      'mcp__clippy__send_file',
-      'mcp__clippy__notify',
-      'mcp__clippy__handoff',
-      'mcp__clippy__request_merge',
+      'mcp__ttyl__reply',
+      'mcp__ttyl__set_status',
+      'mcp__ttyl__pass',
+      'mcp__ttyl__suggest_name',
+      'mcp__ttyl__send_file',
+      'mcp__ttyl__notify',
+      'mcp__ttyl__handoff',
+      'mcp__ttyl__request_merge',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')
   })
@@ -286,7 +286,7 @@ describe('profile files', () => {
     const { runs, worker, profileDir } = setup(async () => 'ok')
     mkdirSync(join(profileDir, '.claude'))
     writeFileSync(join(profileDir, '.claude/settings.json'), '{"sandbox":{"enabled":true}}')
-    writeFileSync(join(profileDir, 'clippy.json'), '{"mode":"api_key","model":"claude-sonnet-5-5"}')
+    writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key","model":"claude-sonnet-5-5"}')
     worker.deliver('hi', meta('m_1'))
     await worker.idle()
     expect(runs[0]!.settings).toBe(join(profileDir, '.claude/settings.json'))
@@ -296,7 +296,7 @@ describe('profile files', () => {
   })
 
   test('readApiKey wants an owner-only file with the key', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'clippy-key-'))
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-key-'))
     expect(readApiKey(dir)).toMatchObject({ ok: false })
     const f = join(dir, '.env')
     writeFileSync(f, 'ANTHROPIC_API_KEY=sk-ant-x\n')
@@ -309,14 +309,14 @@ describe('profile files', () => {
 
   test('channelTag matches the channel notification shape', () => {
     expect(channelTag('hi "you"', meta('m_1', { group: 'g"1' }))).toBe(
-      '<channel source="clippy" clippy_id="c_1" msg_id="m_1" kind="chat" group="g&quot;1">\nhi "you"\n</channel>',
+      '<channel source="ttyl" mate_id="c_1" msg_id="m_1" kind="chat" group="g&quot;1">\nhi "you"\n</channel>',
     )
   })
 })
 
 describe('integrations', () => {
   test('outside servers are passed in and refreshed headers swapped in before a turn', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'clippy-sdk-'))
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
     const profileDir = join(dir, 'profile')
     const workspace = join(profileDir, 'workspaces', 'c_1')
     mkdirSync(workspace, { recursive: true })
@@ -351,7 +351,7 @@ describe('integrations', () => {
       url: 'https://mcp.linear.app/mcp',
       headers: { Authorization: 'Bearer t1' },
     })
-    expect(runs[0].mcpServers!.clippy).toBeDefined()
+    expect(runs[0].mcpServers!.ttyl).toBeDefined()
     expect(swaps).toEqual([])
 
     token = 't2'
@@ -360,7 +360,7 @@ describe('integrations', () => {
     expect(runs.length).toBe(1)
     expect(swaps.length).toBe(1)
     expect((swaps[0].linear as any).headers.Authorization).toBe('Bearer t2')
-    expect(swaps[0].clippy).toBe(runs[0].mcpServers!.clippy)
+    expect(swaps[0].ttyl).toBe(runs[0].mcpServers!.ttyl)
     worker.close()
   })
 })
