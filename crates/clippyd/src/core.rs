@@ -365,7 +365,7 @@ impl Core {
                 |r| r.get(0),
             )
             .unwrap_or(0);
-        let pending = pending + Self::open_merges_of(inner, id);
+        let pending_merges = Self::open_merges_of(inner, id);
         let unanswered: usize = inner
             .db
             .query_row(
@@ -383,6 +383,7 @@ impl Core {
             disconnected_since: l.disconnected_since,
             api_error: l.api_error.clone(),
             pending_permissions: pending,
+            pending_merges,
             reported: l.reported,
             reported_note: l.reported_note.clone(),
             last_user_msg_at: l.last_user_msg_at,
@@ -864,8 +865,14 @@ impl Core {
         let mut created = Vec::new();
         let mut targets = self.resolve_targets(&req)?;
         if targets.is_empty() {
+            // `@pm …` with no pm open starts the pm mate in its own profile.
+            let profile = req
+                .new_name
+                .as_deref()
+                .map(|n| n.trim().to_ascii_lowercase())
+                .filter(|n| factory::is_role_profile(&self.cfg.profiles_dir, n));
             let view = self.create(CreateClippy {
-                profile: None,
+                profile,
                 name: req.new_name.clone(),
             })?;
             created.push(view.id.clone());

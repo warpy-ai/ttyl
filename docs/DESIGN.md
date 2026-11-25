@@ -329,6 +329,40 @@ A question is an ordinary clippy message with a short footer:
 - Up to three suggested answers as chips, if the clippy offered them. Click one to send it as your reply.
 - The clippy's default, if it has one: "I'll go with A in 10 min unless you say otherwise". A timer chip shows the time left (see [BEHAVIOR.md](BEHAVIOR.md#ask-or-act)).
 
+### The merge card
+
+When review asks to merge, a merge card appears in its box and in the huddle, and the huddle opens. It reads like an approval card, with a green merge mark instead of the "?":
+
+```text
+┌───────────────────────────────────────────────────┐
+│ ⑂  #3 review asks you to merge                    │
+│                                                   │
+│    warpy-ai/clippy#57 ↗                           │
+│    CSV export on the reports page. CI green;      │
+│    212 tests pass on the branch.                  │
+│                                                   │
+│    [ Not yet ]               [ Squash and merge ] │
+└───────────────────────────────────────────────────┘
+```
+
+- The PR reference opens the pull request in the browser. The summary is the mate's words, shown as plain text.
+- **Squash and merge** turns into "Merging…" and then a one-line "✓ Merged warpy-ai/clippy#57 a41c09e". No keyboard shortcut: a merge is always a deliberate click.
+- **Not yet** opens a one-line field ("What should change?"); the note goes back to review.
+- If GitHub refuses, the card stays with the reason in red ("Couldn't merge: Required status check is failing") and can be tried again.
+- While a card waits, review's icon shows `ask` with the note "waiting for your merge", and one notification says "review asks you to merge warpy-ai/clippy#57".
+
+### Team stand-up
+
+The huddle doubles as the team's stand-up. It shows the latest run when that changed last, and a group message otherwise:
+
+- A header: "Team · LIN-42: CSV export on the reports page" (the first task handed over).
+- One row per handoff: the sender's and receiver's glyphs with an arrow, "pm to eng · 30 min", and the task. Click a row to open the receiving mate's box.
+- The merge card, compact, under the steps; after the merge, the one-line merged state.
+- A footer: "2 handoffs · in progress", "waiting for your merge" in amber, or "shipped" in green.
+- It opens by itself only for a merge card. "Team stand-up" in the menu bar menu opens it any time.
+
+The **Team** tab in the panel sets the team up: the repository path, one row per role with "ready" or a Connect button for what it is missing (Linear, GitHub), the weekday triage switch, and the last five runs.
+
 ## Accessibility
 
 - Every surface is reachable by keyboard. VoiceOver reads dock icons as "Clippy 3, research, running, reading 4 files".

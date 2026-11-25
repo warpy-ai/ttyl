@@ -25,8 +25,12 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     const m = q.get('manage')
-    if (m === 'routines' || m === 'profiles' || m === 'integrations') bridge.showManage(m)
-    if (q.get('empty') == null) {
+    if (m === 'team' || m === 'routines' || m === 'profiles' || m === 'integrations') bridge.showManage(m)
+    if (q.has('team')) {
+      // The coding team mid-run: pm and eng open, the stand-up up.
+      bridge.openBox(q.get('box') ?? 'c_demo2', { focus: true })
+      bridge.showHuddle()
+    } else if (q.get('empty') == null) {
       bridge.openBox('c_demo1', { focus: false })
       bridge.openBox('c_demo3', { focus: true })
     }
@@ -84,7 +88,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
       })}
       {wins.huddle && (
         <div style={{ position: 'absolute', left: '50%', bottom: 100, width: 520, transform: 'translateX(-50%)', zIndex: 8 }}>
-          <Huddle bridge={bridge} state={state} group={huddle} />
+          <Huddle bridge={bridge} state={state} view={huddle} />
         </div>
       )}
       {wins.manage && (

@@ -7,6 +7,7 @@ import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import type { ApprovalView, ClippyView, MessageView } from '../lib/types.ts'
 import { Markdown } from '../components/Markdown.tsx'
+import { MergeCard } from '../components/MergeCard.tsx'
 
 const TEN_MIN = 10 * 60_000
 
@@ -103,7 +104,17 @@ function Message({
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
-      <div className={`msg ${m.role}`} title={time}>
+      {m.role === 'system' && m.run ? (
+        // A handoff this mate made, or a merge it asked for.
+        <div className="msg handoff-note" title={time}>
+          <span className="arrow" aria-hidden>
+            →
+          </span>
+          {m.text}
+        </div>
+      ) : (
+      <div className={`msg ${m.role}${m.from ? ' from-mate' : ''}`} title={time}>
+        {m.role === 'user' && m.from && <div className="to">from {m.from}</div>}
         {m.role === 'user' && m.recipients && <div className="to">to {m.recipients}</div>}
         {m.role === 'user' && m.routine && <div className="to">routine</div>}
         {m.file ? (
@@ -128,6 +139,7 @@ function Message({
           m.text
         )}
       </div>
+      )}
     </>
   )
 }
@@ -158,6 +170,7 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
   const [idle, setIdle] = useState(false)
   const [editing, setEditing] = useState(false)
   const approval = state.approvals.find((a) => a.clippy_id === clippyId)
+  const merges = state.merges.filter((m) => m.clippy_id === clippyId && (m.state === 'open' || m.state === 'merging'))
 
   // Fade to glass-idle 3 s after focus and the pointer leave.
   useEffect(() => {
@@ -171,7 +184,7 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
-  }, [messages.length, approval?.id])
+  }, [messages.length, approval?.id, merges.length])
 
   // Reading the box marks replies read.
   useEffect(() => {
@@ -337,6 +350,9 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
           </div>
         </div>
       )}
+      {merges.map((m) => (
+        <MergeCard key={m.id} bridge={bridge} merge={m} name={name} />
+      ))}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
     </div>
   )

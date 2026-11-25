@@ -41,7 +41,7 @@ export function applyIntegration(list: IntegrationView[], ev: IntegrationView, p
 
 /** Which providers share one OAuth app (Gmail and Drive share Google's). */
 export function appName(id: string): string {
-  return id === 'gmail' || id === 'drive' ? 'Google' : id === 'slack' ? 'Slack' : id
+  return id === 'gmail' || id === 'drive' ? 'Google' : id === 'slack' ? 'Slack' : id === 'github' ? 'GitHub' : id
 }
 
 /** Short setup steps for a provider without dynamic client registration. */
@@ -53,6 +53,13 @@ export function setupSteps(i: IntegrationView): string[] {
       'Set up the OAuth consent screen (External, add yourself as a test user).',
       `Create an OAuth client ID of type Desktop app. Clippy signs in at ${redirect}.`,
       'Paste the client ID and secret below. One Google app covers Gmail and Drive.',
+    ]
+  }
+  if (i.id === 'github') {
+    return [
+      'On GitHub, open Settings, Developer settings, OAuth Apps, and register a new app named ttyl.',
+      `Use any homepage URL and set the callback URL to ${redirect}.`,
+      'Generate a client secret, then paste the client ID and secret below. One app covers every profile.',
     ]
   }
   return [

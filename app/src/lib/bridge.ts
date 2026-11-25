@@ -9,7 +9,7 @@ import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption 
 
 import type { PermissionState, SetupStatus } from './setup.ts'
 
-export type ManageTab = 'routines' | 'profiles' | 'integrations' | 'voice'
+export type ManageTab = 'team' | 'routines' | 'profiles' | 'integrations' | 'voice'
 
 export interface HitRect {
   x: number

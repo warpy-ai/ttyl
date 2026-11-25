@@ -857,3 +857,77 @@ html[data-view='demo'] body {
 .first-done { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
 .heads-up { padding: 12px; border-radius: 12px; background: var(--fill-soft); line-height: 20px; box-shadow: inset 3px 0 0 var(--ask); }
 .heads-up .actions { margin-top: 10px; display: flex; }
+
+/* ---- the coding team ---------------------------------------------- */
+
+/* Work another mate handed over: a bubble with an edge instead of a fill. */
+.msg.user.from-mate { background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge); }
+/* What this mate handed on, or a merge it asked for. */
+.msg.handoff-note {
+  flex: none;
+  align-self: center;
+  max-width: 92%;
+  font-size: 12px;
+  color: var(--text-dim);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--fill-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.msg.handoff-note .arrow { margin-right: 6px; }
+
+.merge-card .merge-q { background: var(--tint-2); color: white; display: grid; place-items: center; }
+.merge-card .pr-link, .merge-done .pr-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+.merge-card .pr-link:hover { text-decoration-color: currentColor; }
+.merge-card .why { white-space: pre-wrap; }
+.merge-card .why.fail { color: var(--error); }
+.merge-card .decline { display: flex; gap: 8px; margin: 10px 0 0 26px; }
+.merge-card .decline input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--fill);
+  color: var(--text);
+  font: 13px var(--font);
+  outline: none;
+}
+.merge-card.compact { margin: 0; }
+.merge-done { display: flex; gap: 8px; align-items: baseline; font-size: 13px; padding: 4px 8px; }
+.merge-done .tick { width: 18px; text-align: center; flex: none; }
+.merge-done.merged .tick { color: var(--tint-2); font-weight: 700; }
+
+.huddle.standup .row.step { align-items: center; }
+.huddle.standup .pair { display: flex; align-items: center; gap: 4px; flex: none; }
+.huddle.standup .who .when { font-weight: 400; }
+.huddle .gone-dot { width: 10px; height: 10px; margin: 4px; border-radius: 5px; background: var(--fill); }
+.huddle .footer { font-size: 12px; padding: 0 4px; }
+.huddle .footer.phase-needs-you { color: color-mix(in srgb, var(--ask) 55%, var(--text)); }
+.huddle .footer.phase-shipped { color: color-mix(in srgb, var(--tint-2) 75%, var(--text)); }
+
+.team .intro b { color: var(--text); font-weight: 600; }
+.team-repo { display: flex; gap: 6px; align-items: baseline; font-size: 13px; padding: 2px; }
+.team-repo .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.team-repo .link { border: 0; background: none; color: var(--text-dim); font-size: 12px; padding: 0; text-decoration: underline; margin-left: auto; }
+.profiles.roles li { flex-direction: column; align-items: stretch; }
+.roles .role-row { display: flex; align-items: center; gap: 10px; }
+.roles .role-blurb { font-size: 12px; }
+.roles .chip { height: 18px; font-size: 11px; padding: 0 6px; }
+.roles .role-connect { padding-top: 8px; }
+.team-routine { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--fill-soft); font-size: 13px; }
+.team-heading { font-size: 12px; margin: 6px 2px 0; }
+.team-runs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.team-runs li { display: flex; gap: 8px; font-size: 13px; padding: 4px 2px; }
+.team-runs .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-runs .dim { font-size: 12px; flex: none; }

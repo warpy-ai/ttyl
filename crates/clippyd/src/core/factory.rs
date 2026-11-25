@@ -94,6 +94,15 @@ pub fn profile_repos(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
+/// Whether `name` is a team role profile (its `clippy.json` names a role).
+pub fn is_role_profile(profiles_dir: &Path, name: &str) -> bool {
+    let valid = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    valid && read_profile_config(&profiles_dir.join(name)).get("role").is_some()
+}
+
 /// Where a mate's worktree of `repo` lives: `<workspace>/<repo folder>`.
 pub fn worktree_path(workspace: &Path, repo: &Path) -> PathBuf {
     let name = repo

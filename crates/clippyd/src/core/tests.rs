@@ -1483,6 +1483,16 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     let settings = std::fs::read_to_string(profiles.join("review/.claude/settings.json")).unwrap();
     assert!(settings.contains("mcp__github__merge_pull_request"));
 
+    // `@pm …` with no pm open starts pm in its profile.
+    let sent = f
+        .core
+        .send(SendMessage {
+            targets: Targets::default(),
+            text: "take LIN-42".into(),
+            new_name: Some("pm".into()),
+        })
+        .unwrap();
+    assert_eq!(f.core.get(&sent.created[0]).unwrap().profile, "pm");
     let eng = named(&f.core, "eng", Some("eng"));
     let review = named(&f.core, "review", Some("review"));
     let wt_eng = profiles.join("eng/workspaces").join(&eng.id).join("app");
