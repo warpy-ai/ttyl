@@ -2,6 +2,9 @@
 
 /* Tokens follow docs/DESIGN.md ("Visual language"). Dark is the default look. */
 :root {
+  /* Names Rare UI's rail TOC reads directly. */
+  --foreground: var(--text);
+  --background: var(--bg);
   --bg: #f6f6f8;
   --bg-2: #ececf1;
   --glass: rgba(250, 250, 252, 0.74);
