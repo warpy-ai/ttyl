@@ -266,7 +266,7 @@ export function createDemoBridge(): Bridge {
       )
       return null as T
     }
-    if (res === 'profiles') return ['default'] as T
+    if (res === 'profiles') return [{ name: 'default', open: clippys.size, routines: 0, path: '~/Clippy/profiles/default' }] as T
     throw new Error(`demo: ${method} ${path} not handled`)
   }
 

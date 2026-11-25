@@ -73,6 +73,10 @@ pub struct PatchClippy {
     /// Drops the pending name suggestion.
     #[serde(default)]
     pub dismiss_suggestion: bool,
+    /// Moves the clippy to another profile. Its session restarts there with
+    /// the recent conversation.
+    #[serde(default)]
+    pub profile: Option<String>,
 }
 
 /// Who a message goes to. The app resolves mentions, leading names and the
@@ -143,6 +147,9 @@ pub struct MessageView {
     pub options: Vec<String>,
     pub file: Option<FileRef>,
     pub created_at: i64,
+    /// Set on the prompt a routine sent: the routine's id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routine: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +177,67 @@ pub struct AnswerApproval {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ErrorBody {
     pub error: String,
+}
+
+/// A scheduled prompt for a named clippy (docs/SPEC.md, "Routines").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoutineView {
+    pub id: String,
+    /// The clippy it runs in, started in `profile` when it isn't open.
+    pub clippy: String,
+    pub profile: String,
+    /// Five-field cron in local time, or `@daily` and friends.
+    pub schedule: String,
+    pub prompt: String,
+    pub enabled: bool,
+    pub created_at: i64,
+    pub next_run_at: Option<i64>,
+    pub last_run_at: Option<i64>,
+    /// What happened last time: `sent`, or why it was skipped.
+    pub last_result: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CreateRoutine {
+    pub clippy: String,
+    #[serde(default)]
+    pub profile: Option<String>,
+    pub schedule: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchRoutine {
+    #[serde(default)]
+    pub clippy: Option<String>,
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub schedule: Option<String>,
+    #[serde(default)]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileView {
+    pub name: String,
+    /// Open clippys running in it.
+    pub open: u32,
+    pub routines: u32,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CreateProfile {
+    pub name: String,
+    /// The profile to copy persona, skills, connectors and settings from
+    /// (not memory). Defaults to `default`.
+    #[serde(default)]
+    pub from: Option<String>,
 }
 
 /// Events on `/v1/stream`.
@@ -203,5 +271,11 @@ pub enum StreamEvent {
     Passed {
         clippy_id: String,
         msg_id: String,
+    },
+    Routine {
+        routine: RoutineView,
+    },
+    RoutineDeleted {
+        id: String,
     },
 }

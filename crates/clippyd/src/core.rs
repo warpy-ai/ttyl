@@ -31,6 +31,8 @@ pub const CLOSE_GRACE_MS: u64 = 45_000;
 pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 
 const DEFAULT_PERSONA: &str = include_str!("../../../profiles/default/CLAUDE.md");
+const CODE_PERSONA: &str = include_str!("../../../profiles/code/CLAUDE.md");
+const CODE_SETTINGS: &str = include_str!("../../../profiles/code/.claude/settings.json");
 
 pub const NUDGE_TEXT: &str = "You've been quiet for 10 minutes. If you're stuck, say so; \
 if you're working, update your status.";
@@ -234,11 +236,12 @@ impl Core {
     // ---- profiles -------------------------------------------------------
 
     fn ensure_default_profile(&self) -> Result<()> {
-        let dir = self.cfg.profiles_dir.join("default");
-        std::fs::create_dir_all(dir.join("memory"))?;
-        let persona = dir.join("CLAUDE.md");
-        if !persona.exists() {
-            std::fs::write(persona, DEFAULT_PERSONA)?;
+        let fresh = !self.cfg.profiles_dir.join("default").exists();
+        self.install_profile("default", DEFAULT_PERSONA, None)?;
+        // The two starting profiles from docs/SPEC.md, on first run only so a
+        // deleted `code` profile stays deleted.
+        if fresh {
+            self.install_profile("code", CODE_PERSONA, Some(CODE_SETTINGS))?;
         }
         Ok(())
     }
@@ -526,6 +529,21 @@ impl Core {
                 "UPDATE messages SET read = 1 WHERE clippy_id = ?1 AND read = 0",
                 [id],
             )?;
+        }
+        if let Some(profile) = req.profile.as_deref() {
+            let current = &inner.live.get(id).unwrap().rec.profile;
+            if profile != current {
+                self.profile_dir(profile)?;
+                inner.db.execute(
+                    "UPDATE clippys SET profile = ?2 WHERE id = ?1",
+                    params![id, profile],
+                )?;
+                inner.live.get_mut(id).unwrap().rec.profile = profile.to_owned();
+                Self::audit(&inner, "clippy_profile", Some(id), profile);
+                drop(inner);
+                self.restart(id)?;
+                inner = self.lock();
+            }
         }
         if req.dismiss_suggestion {
             inner.db.execute(
@@ -837,29 +855,20 @@ impl Core {
         let mut deliveries = Vec::new();
         let now = now_ms();
         for id in &targets {
-            let msg = insert_message(
+            let msg = self.deliver(
                 &mut inner,
                 id,
-                Role::User,
                 EventKind::Chat,
                 &text,
                 group.as_deref(),
                 recipients.as_deref(),
                 None,
+                now,
             )?;
-            let l = inner.live.get_mut(id).unwrap();
-            l.last_user_msg_at = Some(now);
-            l.last_activity_at = now;
-            l.nudged = false;
-            self.emit(StreamEvent::Message {
-                message: msg.clone(),
-            });
             deliveries.push(Delivery {
                 clippy_id: id.clone(),
                 msg_id: msg.id,
             });
-            flush(&mut inner, id)?;
-            self.refresh(&mut inner, id, false);
         }
         Self::audit(
             &inner,
@@ -872,6 +881,40 @@ impl Core {
             deliveries,
             created,
         })
+    }
+
+    /// Stores an owner message for one clippy, publishes it and sends it to
+    /// the session if its channel is connected.
+    #[allow(clippy::too_many_arguments)]
+    fn deliver(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        kind: EventKind,
+        text: &str,
+        group: Option<&str>,
+        recipients: Option<&str>,
+        routine: Option<&str>,
+        now: i64,
+    ) -> Result<MessageView> {
+        let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
+        if let Some(r) = routine {
+            inner.db.execute(
+                "UPDATE messages SET routine_id = ?2 WHERE id = ?1",
+                params![msg.id, r],
+            )?;
+            msg.routine = Some(r.to_owned());
+        }
+        let l = inner.live.get_mut(id).unwrap();
+        l.last_user_msg_at = Some(now);
+        l.last_activity_at = now;
+        l.nudged = false;
+        self.emit(StreamEvent::Message {
+            message: msg.clone(),
+        });
+        flush(inner, id)?;
+        self.refresh(inner, id, false);
+        Ok(msg)
     }
 
     fn resolve_targets(&self, req: &SendMessage) -> Result<Vec<String>> {
@@ -915,7 +958,7 @@ impl Core {
         }
         let mut stmt = inner.db.prepare(
             "SELECT m.id, m.clippy_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
-                    m.file_id, f.name, f.size, m.created_at, m.options
+                    m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id
              FROM messages m LEFT JOIN files f ON f.id = m.file_id
              WHERE m.clippy_id = ?1 AND m.kind != 'system' AND m.seq < ?2
              ORDER BY m.seq DESC LIMIT ?3",
@@ -1388,6 +1431,9 @@ impl Core {
     /// Runs every few seconds: notices dead sessions, dropped channels and
     /// silence, and nudges a stalled clippy once.
     pub fn tick(&self) {
+        let now = now_ms();
+        self.tick_routines(now);
+        self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
             let inner = self.lock();
             inner
@@ -1515,6 +1561,7 @@ fn insert_message(
         options: Vec::new(),
         file: None,
         created_at: now_ms(),
+        routine: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -1727,6 +1774,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
             .unwrap_or_default(),
         file,
         created_at: r.get(10)?,
+        routine: r.get(12)?,
     })
 }
 
@@ -1741,5 +1789,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
     })
 }
 
+mod profiles;
+mod routines;
 #[cfg(test)]
 mod tests;

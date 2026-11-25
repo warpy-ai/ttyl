@@ -37,6 +37,19 @@ Each new clippy starts `claude` in a tmux session named `clippy-<id>`. The first
 
 To try the plumbing without Claude, run the daemon with `--engine manual` and start the channel yourself with `CLIPPY_ENV_FILE=<data dir>/clippys/<id>/env bun channel/src/index.ts`.
 
+### Profiles and routines
+
+```sh
+clippy profiles                                    # default and code come built in
+clippy profiles new work --from code               # copies rules, skills, connectors; not memory
+clippy move research work                          # restart a clippy in another profile
+clippy routines add morning-brief "0 8 * * 1-5" "Summarise my inbox and calendar"
+clippy routines                                    # next run, last result
+clippy routines run <id>                           # now, ignoring the schedule
+```
+
+A routine sends its prompt to the clippy with its name, starting it if needed. Profiles live in `~/Clippy/profiles` and are committed to a local git repo every night.
+
 ## The desktop app
 
 ```sh

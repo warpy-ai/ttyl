@@ -739,3 +739,305 @@ async fn reopen_drops_a_name_that_was_taken() {
         .unwrap();
     assert_eq!(f.core.reopen(&a.id).unwrap().name, None);
 }
+
+// ---- routines -------------------------------------------------------------
+
+fn routine(core: &Core, clippy: &str, schedule: &str) -> clippy_api::api::RoutineView {
+    core.create_routine(clippy_api::api::CreateRoutine {
+        clippy: clippy.into(),
+        profile: None,
+        schedule: schedule.into(),
+        prompt: "Summarise my inbox".into(),
+        enabled: None,
+    })
+    .unwrap()
+}
+
+fn set_next(core: &Core, id: &str, at: i64) {
+    core.lock()
+        .db
+        .execute(
+            "UPDATE routines SET next_run_at = ?2 WHERE id = ?1",
+            params![id, at],
+        )
+        .unwrap();
+}
+
+#[test]
+fn routines_are_validated() {
+    let f = fixture();
+    let bad = |clippy: &str, profile: Option<&str>, schedule: &str, prompt: &str| {
+        f.core
+            .create_routine(clippy_api::api::CreateRoutine {
+                clippy: clippy.into(),
+                profile: profile.map(Into::into),
+                schedule: schedule.into(),
+                prompt: prompt.into(),
+                enabled: None,
+            })
+            .unwrap_err()
+    };
+    assert!(matches!(
+        bad("brief", None, "0 8 * *", "x"),
+        CoreError::BadRequest(_)
+    ));
+    assert!(matches!(
+        bad("9lives", None, "@daily", "x"),
+        CoreError::BadRequest(_)
+    ));
+    assert!(matches!(
+        bad("brief", None, "@daily", "  "),
+        CoreError::BadRequest(_)
+    ));
+    assert!(matches!(
+        bad("brief", Some("nope"), "@daily", "x"),
+        CoreError::NotFound(_)
+    ));
+    let r = routine(&f.core, "Morning-Brief", "0 8 * * 1-5");
+    assert_eq!(r.clippy, "morning-brief");
+    assert!(r.enabled);
+    assert!(r.next_run_at.unwrap() > now_ms());
+}
+
+#[test]
+fn a_routine_starts_its_clippy_and_sends_a_routine_event() {
+    let f = fixture();
+    let r = routine(&f.core, "brief", "@daily");
+    let ran = f.core.run_routine(&r.id).unwrap();
+    assert_eq!(ran.last_result.as_deref(), Some("sent"));
+    let c = f
+        .core
+        .list()
+        .into_iter()
+        .find(|c| c.name.as_deref() == Some("brief"))
+        .unwrap();
+    assert_eq!(c.profile, "default");
+
+    let (_conn, mut rx) = connect(&f.core, &c.id);
+    let evs = events(&mut rx);
+    assert_eq!(evs.len(), 1);
+    assert_eq!(evs[0].0, "Summarise my inbox");
+    assert_eq!(evs[0].1.kind, EventKind::Routine);
+    let msgs = f.core.messages(&c.id, None, 10).unwrap();
+    assert_eq!(msgs[0].routine.as_deref(), Some(r.id.as_str()));
+
+    // The next run goes to the same clippy instead of starting another.
+    f.core.run_routine(&r.id).unwrap();
+    assert_eq!(f.core.list().len(), 1);
+    assert_eq!(events(&mut rx).len(), 1);
+}
+
+#[test]
+fn due_routines_fire_and_reschedule_missed_ones_skip() {
+    let f = fixture();
+    let now = now_ms();
+    let due = routine(&f.core, "brief", "@hourly");
+    let missed = routine(&f.core, "late", "@hourly");
+    let off = routine(&f.core, "paused", "@hourly");
+    f.core
+        .patch_routine(
+            &off.id,
+            clippy_api::api::PatchRoutine {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    set_next(&f.core, &due.id, now - 1000);
+    set_next(&f.core, &missed.id, now - 3 * 3_600_000);
+    f.core.tick_routines(now);
+
+    let all = f.core.routines().unwrap();
+    let get = |id: &str| all.iter().find(|r| r.id == id).unwrap().clone();
+    assert_eq!(get(&due.id).last_result.as_deref(), Some("sent"));
+    assert!(get(&due.id).next_run_at.unwrap() > now);
+    assert!(get(&missed.id)
+        .last_result
+        .unwrap()
+        .starts_with("skipped: missed"));
+    assert!(get(&missed.id).next_run_at.unwrap() > now);
+    assert_eq!(get(&off.id).next_run_at, None);
+    let names: Vec<_> = f.core.list().into_iter().filter_map(|c| c.name).collect();
+    assert_eq!(names, vec!["brief".to_string()]);
+}
+
+#[test]
+fn routine_runs_are_capped_per_profile_per_day() {
+    let f = fixture();
+    let r = routine(&f.core, "brief", "@hourly");
+    {
+        let inner = f.core.lock();
+        for i in 0..super::routines::ROUTINES_PER_DAY {
+            inner
+                .db
+                .execute(
+                    "INSERT INTO routine_runs (id, routine_id, profile, at, outcome)
+                     VALUES (?1, 'x', 'default', ?2, 'sent')",
+                    params![format!("rr{i}"), now_ms()],
+                )
+                .unwrap();
+        }
+    }
+    let ran = f.core.run_routine(&r.id).unwrap();
+    assert!(ran.last_result.unwrap().contains("routine runs today"));
+    assert!(f.core.list().is_empty());
+}
+
+#[test]
+fn deleting_a_routine_is_published() {
+    let f = fixture();
+    let r = routine(&f.core, "brief", "@daily");
+    let (_, mut rx) = f.core.subscribe();
+    f.core.delete_routine(&r.id).unwrap();
+    assert!(matches!(rx.try_recv(), Ok(StreamEvent::RoutineDeleted { id }) if id == r.id));
+    assert!(f.core.routines().unwrap().is_empty());
+    assert!(matches!(
+        f.core.delete_routine(&r.id),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+// ---- profiles -------------------------------------------------------------
+
+#[test]
+fn first_run_installs_default_and_code_profiles() {
+    let f = fixture();
+    let names: Vec<_> = f
+        .core
+        .profile_views()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.name)
+        .collect();
+    assert_eq!(names, vec!["code".to_string(), "default".to_string()]);
+    let code = f.core.config().profiles_dir.join("code");
+    assert!(std::fs::read_to_string(code.join("CLAUDE.md"))
+        .unwrap()
+        .contains("## Code work"));
+    assert!(code.join(".claude/settings.json").exists());
+}
+
+#[test]
+fn new_profiles_copy_rules_but_not_memory_or_tokens() {
+    let f = fixture();
+    let root = f.core.config().profiles_dir.clone();
+    let code = root.join("code");
+    std::fs::write(code.join("memory/people.md"), "Ana runs infra").unwrap();
+    std::fs::write(code.join(".env"), "GITHUB_TOKEN=secret").unwrap();
+    std::fs::create_dir_all(code.join(".claude/skills/review")).unwrap();
+    std::fs::write(code.join(".claude/skills/review/SKILL.md"), "review").unwrap();
+    let persona = std::fs::read_to_string(code.join("CLAUDE.md")).unwrap();
+    std::fs::write(
+        code.join("CLAUDE.md"),
+        persona.replace("- (empty)", "- [people](memory/people.md)"),
+    )
+    .unwrap();
+
+    let p = f
+        .core
+        .create_profile(clippy_api::api::CreateProfile {
+            name: "Work".into(),
+            from: Some("code".into()),
+        })
+        .unwrap();
+    assert_eq!(p.name, "work");
+    let work = root.join("work");
+    assert!(work.join(".claude/skills/review/SKILL.md").exists());
+    assert!(work.join(".claude/settings.json").exists());
+    assert!(!work.join(".env").exists());
+    assert!(!work.join("memory/people.md").exists());
+    let copied = std::fs::read_to_string(work.join("CLAUDE.md")).unwrap();
+    assert!(copied.contains("## Code work"));
+    assert!(copied.trim_end().ends_with("### Memory index\n\n- (empty)"));
+
+    assert!(matches!(
+        f.core.create_profile(clippy_api::api::CreateProfile {
+            name: "work".into(),
+            from: None
+        }),
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(matches!(
+        f.core.create_profile(clippy_api::api::CreateProfile {
+            name: "../x".into(),
+            from: None
+        }),
+        Err(CoreError::BadRequest(_))
+    ));
+}
+
+#[test]
+fn profiles_in_use_are_not_removed() {
+    let f = fixture();
+    assert!(matches!(
+        f.core.delete_profile("default"),
+        Err(CoreError::Conflict(_))
+    ));
+    let c = f
+        .core
+        .create(CreateClippy {
+            profile: Some("code".into()),
+            name: None,
+        })
+        .unwrap();
+    assert!(matches!(
+        f.core.delete_profile("code"),
+        Err(CoreError::Conflict(_))
+    ));
+    // Moving the clippy out restarts it in the new profile.
+    let moved = f
+        .core
+        .patch(
+            &c.id,
+            PatchClippy {
+                profile: Some("default".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(moved.profile, "default");
+    f.core.delete_profile("code").unwrap();
+    let root = f.core.config().profiles_dir.clone();
+    assert!(!root.join("code").exists());
+    assert_eq!(std::fs::read_dir(root.join(".trash")).unwrap().count(), 1);
+    assert!(f.core.profiles().unwrap() == vec!["default".to_string()]);
+}
+
+#[test]
+fn nightly_snapshot_commits_profiles_without_tokens() {
+    if std::process::Command::new("git")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let f = fixture();
+    let root = f.core.config().profiles_dir.clone();
+    std::fs::write(root.join("default/.env"), "TOKEN=secret").unwrap();
+    std::fs::write(root.join("default/memory/lucas.md"), "likes short replies").unwrap();
+    assert!(super::profiles::snapshot(&root).unwrap());
+    let tracked = std::process::Command::new("git")
+        .current_dir(&root)
+        .args(["ls-files"])
+        .output()
+        .unwrap();
+    let tracked = String::from_utf8(tracked.stdout).unwrap();
+    assert!(tracked.contains("default/memory/lucas.md"));
+    assert!(tracked.contains("code/CLAUDE.md"));
+    assert!(!tracked.contains(".env"));
+    // Nothing changed: no empty commit.
+    assert!(!super::profiles::snapshot(&root).unwrap());
+}
+
+#[test]
+fn snapshot_runs_once_a_day_after_three() {
+    let f = fixture();
+    let three = crate::cron::local_today_at_ms(now_ms(), 3);
+    assert!(!f.core.snapshot_profiles_if_due(three - 60_000) || three - 60_000 < 0);
+    assert!(f.core.snapshot_profiles_if_due(three + 60_000));
+    assert!(!f.core.snapshot_profiles_if_due(three + 120_000));
+    assert!(f
+        .core
+        .snapshot_profiles_if_due(three + 24 * 3_600_000 + 60_000));
+}

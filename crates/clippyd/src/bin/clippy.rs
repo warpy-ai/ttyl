@@ -4,8 +4,9 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use clippy_api::api::{
-    AnswerApproval, ApprovalView, ClippyView, ClosedClippy, CreateClippy, MessageView, PatchClippy,
-    Role, SendMessage, SendResult, StreamEvent, Targets,
+    AnswerApproval, ApprovalView, ClippyView, ClosedClippy, CreateClippy, CreateProfile,
+    CreateRoutine, MessageView, PatchClippy, PatchRoutine, ProfileView, Role, RoutineView,
+    SendMessage, SendResult, StreamEvent, Targets,
 };
 use clippy_api::channel::Behavior;
 use clippy_client::Client;
@@ -59,6 +60,78 @@ enum Cmd {
     Reopen { id: String },
     /// Print live events.
     Watch,
+    /// Profiles: list, or `new`/`rm`.
+    Profiles {
+        #[command(subcommand)]
+        cmd: Option<ProfileCmd>,
+    },
+    /// Move a clippy to another profile (its session restarts there).
+    Move { target: String, profile: String },
+    /// Routines: list, or `add`/`rm`/`run`/`on`/`off`.
+    Routines {
+        #[command(subcommand)]
+        cmd: Option<RoutineCmd>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ProfileCmd {
+    /// Copy a profile's persona, skills and connectors (not memory).
+    New {
+        name: String,
+        #[arg(long)]
+        from: Option<String>,
+    },
+    /// Move a profile to the trash folder.
+    Rm { name: String },
+}
+
+#[derive(Debug, Subcommand)]
+enum RoutineCmd {
+    /// `clippy routines add morning-brief "0 8 * * 1-5" "Summarise my inbox"`
+    Add {
+        /// The clippy it runs in (started if it isn't open).
+        clippy: String,
+        /// Cron in local time (`minute hour day month weekday`) or `@daily`.
+        schedule: String,
+        #[arg(required = true, trailing_var_arg = true)]
+        prompt: Vec<String>,
+        #[arg(long)]
+        profile: Option<String>,
+    },
+    Rm {
+        id: String,
+    },
+    /// Run now, ignoring the schedule.
+    Run {
+        id: String,
+    },
+    On {
+        id: String,
+    },
+    Off {
+        id: String,
+    },
+}
+
+fn when(ms: Option<i64>) -> String {
+    use chrono::TimeZone;
+    ms.and_then(|ms| chrono::Local.timestamp_millis_opt(ms).single())
+        .map(|t| t.format("%a %d %b %H:%M").to_string())
+        .unwrap_or_else(|| "-".into())
+}
+
+fn routine_line(r: &RoutineView) -> String {
+    format!(
+        "{}  {:<14} {:<16} {:<3} next {:<16} last {}  {}",
+        r.id,
+        r.clippy,
+        r.schedule,
+        if r.enabled { "on" } else { "off" },
+        when(r.next_run_at),
+        r.last_result.as_deref().unwrap_or("-"),
+        r.prompt.chars().take(40).collect::<String>()
+    )
 }
 
 fn line(c: &ClippyView) -> String {
@@ -241,6 +314,92 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             println!("{}", line(&c));
         }
+        Cmd::Profiles { cmd: None } => {
+            let all: Vec<ProfileView> = client.get("/v1/profiles").await?;
+            for p in all {
+                println!(
+                    "{:<16} {} open, {} routines  {}",
+                    p.name, p.open, p.routines, p.path
+                );
+            }
+        }
+        Cmd::Profiles {
+            cmd: Some(ProfileCmd::New { name, from }),
+        } => {
+            let p: ProfileView = client
+                .post("/v1/profiles", &CreateProfile { name, from })
+                .await?;
+            println!("Created {} at {}", p.name, p.path);
+        }
+        Cmd::Profiles {
+            cmd: Some(ProfileCmd::Rm { name }),
+        } => {
+            client
+                .raw(Method::DELETE, &format!("/v1/profiles/{name}"), None::<&()>)
+                .await?;
+            println!("Moved {name} to the trash folder.");
+        }
+        Cmd::Move { target, profile } => {
+            let c = resolve(&client, &target).await?;
+            let c: ClippyView = client
+                .request(
+                    Method::PATCH,
+                    &format!("/v1/clippys/{}", c.id),
+                    Some(&PatchClippy {
+                        profile: Some(profile),
+                        ..Default::default()
+                    }),
+                )
+                .await?;
+            println!("{}  ({})", line(&c), c.profile);
+        }
+        Cmd::Routines { cmd: None } => {
+            let all: Vec<RoutineView> = client.get("/v1/routines").await?;
+            if all.is_empty() {
+                println!("No routines. Add one with `clippy routines add`.");
+            }
+            for r in all {
+                println!("{}", routine_line(&r));
+            }
+        }
+        Cmd::Routines { cmd: Some(cmd) } => {
+            let r: Option<RoutineView> = match cmd {
+                RoutineCmd::Add {
+                    clippy,
+                    schedule,
+                    prompt,
+                    profile,
+                } => Some(
+                    client
+                        .post(
+                            "/v1/routines",
+                            &CreateRoutine {
+                                clippy,
+                                profile,
+                                schedule,
+                                prompt: prompt.join(" "),
+                                enabled: None,
+                            },
+                        )
+                        .await?,
+                ),
+                RoutineCmd::Rm { id } => {
+                    client
+                        .raw(Method::DELETE, &format!("/v1/routines/{id}"), None::<&()>)
+                        .await?;
+                    println!("Deleted.");
+                    None
+                }
+                RoutineCmd::Run { id } => {
+                    Some(client.post(&format!("/v1/routines/{id}/run"), &()).await?)
+                }
+                RoutineCmd::On { id } => Some(toggle(&client, &id, true).await?),
+                RoutineCmd::Off { id } => Some(toggle(&client, &id, false).await?),
+            };
+            if let Some(r) = r {
+                println!("{}", routine_line(&r));
+            }
+        }
         Cmd::Watch => {
             let mut events = client.stream().await?;
             while let Some(ev) = events.next().await {
@@ -269,11 +428,26 @@ async fn main() -> anyhow::Result<()> {
                         println!("approval {id}: {behavior:?}")
                     }
                     StreamEvent::Passed { clippy_id, .. } => println!("{clippy_id} passed"),
+                    StreamEvent::Routine { routine } => println!("{}", routine_line(&routine)),
+                    StreamEvent::RoutineDeleted { id } => println!("routine {id} deleted"),
                 }
             }
         }
     }
     Ok(())
+}
+
+async fn toggle(client: &Client, id: &str, enabled: bool) -> anyhow::Result<RoutineView> {
+    client
+        .request(
+            Method::PATCH,
+            &format!("/v1/routines/{id}"),
+            Some(&PatchRoutine {
+                enabled: Some(enabled),
+                ..Default::default()
+            }),
+        )
+        .await
 }
 
 async fn answer(client: &Client, id: &str, behavior: Behavior) -> anyhow::Result<()> {
