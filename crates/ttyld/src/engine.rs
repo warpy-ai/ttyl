@@ -210,8 +210,13 @@ impl Engine for CommandEngine {
     }
 
     fn alive(&self, mate_id: &str) -> Option<bool> {
+        // A worker lives only as long as the ttyld that started it, so a
+        // mate this ttyld never started isn't running: say so, and it gets
+        // started (after a daemon restart, for example).
         let mut children = self.children.lock().unwrap();
-        let child = children.get_mut(mate_id)?;
+        let Some(child) = children.get_mut(mate_id) else {
+            return Some(false);
+        };
         Some(matches!(child.try_wait(), Ok(None)))
     }
 }
@@ -388,5 +393,11 @@ mod tests {
                 "tmux stop c_old"
             ]
         );
+    }
+
+    #[test]
+    fn a_worker_this_ttyld_never_started_is_not_alive() {
+        let e = CommandEngine::new("true".into(), vec![]);
+        assert_eq!(e.alive("c_from_last_run"), Some(false));
     }
 }
