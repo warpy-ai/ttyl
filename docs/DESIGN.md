@@ -127,7 +127,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 ### Chat box
 
-**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It always uses `glass`, focused or not, so a box never changes opacity under you. It has a 2 px top hairline in the mate's tint.
+**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It is opaque (`solid`: `rgb(22, 22, 26)` dark, `rgb(250, 250, 252)` light, no blur or vibrancy), focused or not, so nothing behind it shows through. Its messages have no scrollbar: the rail down the right edge stands in for it. It has a 2 px top hairline in the mate's tint.
 
 **Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle: drop the box on another to swap their places. Double-clicking the header expands the box.
 
@@ -158,7 +158,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 | Minimized | Not drawn; lives as its dock icon. |
 | Several open | They share the screen side by side. ⌘\` cycles focus. |
 
-**Tiling.** Boxes never float or overlap. They share the free area of the main screen: right of the mate dock (172 pt), 12 pt under the menu bar and from the right edge, and 96 pt above the bottom so the input bar stays clear. Boxes sit in columns side by side with 10 pt gaps; a column can hold several boxes stacked.
+**Tiling.** Boxes never float or overlap. They share the free area of the main screen: right of the mate dock (172 pt), 12 pt under the menu bar and from the right edge, and 96 pt above the bottom so the input bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked.
 
 - **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). The others slide over to make room (about 150 ms, ease-out).
 - **Hiding or closing** a box gives its space back to its neighbours.

@@ -46,7 +46,7 @@ pub enum Edge {
 }
 
 /// Space between tiles.
-pub const GAP: f64 = 10.0;
+pub const GAP: f64 = 8.0;
 /// No tile gets narrower or shorter than this.
 pub const MIN_W: f64 = 320.0;
 pub const MIN_H: f64 = 200.0;
