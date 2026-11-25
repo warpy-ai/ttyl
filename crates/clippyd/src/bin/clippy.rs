@@ -1,4 +1,4 @@
-//! `clippy`: drive clippyd from a terminal.
+//! `ttyl` (alias `clippy`): drive clippyd from a terminal.
 
 use std::path::PathBuf;
 
@@ -16,7 +16,7 @@ use futures_util::StreamExt;
 use hyper::Method;
 
 #[derive(Debug, Parser)]
-#[command(version, about = "Talk to your clippys from the terminal")]
+#[command(name = "ttyl", version, about = "Talk to your mates from the terminal")]
 struct Cli {
     #[arg(long, env = "CLIPPY_SOCKET")]
     socket: Option<PathBuf>,
@@ -28,7 +28,7 @@ struct Cli {
 enum Cmd {
     /// List open clippys.
     Ls,
-    /// Start a clippy.
+    /// Start a mate.
     New {
         #[arg(long)]
         name: Option<String>,
@@ -36,12 +36,12 @@ enum Cmd {
         profile: Option<String>,
     },
     /// Send a message. Start it with @3, @research or @all to pick targets;
-    /// with none, a new clippy starts.
+    /// with none, a new mate starts.
     Send {
         #[arg(required = true, trailing_var_arg = true)]
         text: Vec<String>,
     },
-    /// Show a clippy's conversation.
+    /// Show a mate's conversation.
     Log { target: String },
     /// List pending approvals.
     Approvals,
@@ -49,15 +49,15 @@ enum Cmd {
     Allow { approval: String },
     /// Deny a pending tool call.
     Deny { approval: String },
-    /// Rename a clippy.
+    /// Rename a mate.
     Rename { target: String, name: String },
-    /// Close a clippy and end its session.
+    /// Close a mate and end its session.
     Close { target: String },
-    /// Restart a clippy whose session died.
+    /// Restart a mate whose session died.
     Restart { target: String },
-    /// List clippys closed in the last 30 days.
+    /// List mates closed in the last 30 days.
     Closed,
-    /// Reopen a closed clippy by id (see `clippy closed`).
+    /// Reopen a closed mate by id (see `ttyl closed`).
     Reopen { id: String },
     /// Print live events.
     Watch,
@@ -66,7 +66,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<ProfileCmd>,
     },
-    /// Move a clippy to another profile (its session restarts there).
+    /// Move a mate to another profile (its session restarts there).
     Move { target: String, profile: String },
     /// Routines: list, or `add`/`rm`/`run`/`on`/`off`.
     Routines {
@@ -81,7 +81,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<IntegrationCmd>,
     },
-    /// Check what Clippy needs: Claude Code, tmux, Bun, the background
+    /// Check what ttyl needs: Claude Code, tmux, Bun, the background
     /// service and Claude Code's sign-in.
     Doctor,
 }
@@ -128,7 +128,7 @@ enum ProfileCmd {
     },
     /// Move a profile to the trash folder.
     Rm { name: String },
-    /// Run a profile's new clippys on your plan (`subscription`) or on a
+    /// Run a profile's new mates on your plan (`subscription`) or on a
     /// Console API key (`api-key`).
     Mode { name: String, mode: ModeArg },
 }
@@ -141,9 +141,9 @@ enum ModeArg {
 
 #[derive(Debug, Subcommand)]
 enum RoutineCmd {
-    /// `clippy routines add morning-brief "0 8 * * 1-5" "Summarise my inbox"`
+    /// `ttyl routines add morning-brief "0 8 * * 1-5" "Summarise my inbox"`
     Add {
-        /// The clippy it runs in (started if it isn't open).
+        /// The mate it runs in (started if it isn't open).
         clippy: String,
         /// Cron in local time (`minute hour day month weekday`) or `@daily`.
         schedule: String,
@@ -207,7 +207,7 @@ async fn resolve(client: &Client, target: &str) -> anyhow::Result<ClippyView> {
     let t = target.trim_start_matches(['#', '@']).to_ascii_lowercase();
     all.into_iter()
         .find(|c| c.number.to_string() == t || c.name.as_deref() == Some(&t) || c.id == t)
-        .ok_or_else(|| anyhow::anyhow!("no open clippy matches `{target}`"))
+        .ok_or_else(|| anyhow::anyhow!("no open mate matches `{target}`"))
 }
 
 /// Splits leading `@` mentions off a message.
@@ -231,7 +231,7 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Ls => {
             let all: Vec<ClippyView> = client.get("/v1/clippys").await?;
             if all.is_empty() {
-                println!("No clippys open.");
+                println!("No mates open.");
             }
             for c in &all {
                 println!("{}", line(c));
@@ -419,9 +419,9 @@ async fn main() -> anyhow::Result<()> {
                     p.name
                 ),
                 (ProfileMode::ApiKey, _) => {
-                    println!("{} now runs new clippys on its Console API key.", p.name)
+                    println!("{} now runs new mates on its Console API key.", p.name)
                 }
-                _ => println!("{} now runs new clippys on your plan.", p.name),
+                _ => println!("{} now runs new mates on your plan.", p.name),
             }
         }
         Cmd::Move { target, profile } => {
@@ -441,7 +441,7 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Routines { cmd: None } => {
             let all: Vec<RoutineView> = client.get("/v1/routines").await?;
             if all.is_empty() {
-                println!("No routines. Add one with `clippy routines add`.");
+                println!("No routines. Add one with `ttyl routines add`.");
             }
             for r in all {
                 println!("{}", routine_line(&r));
@@ -495,7 +495,7 @@ async fn main() -> anyhow::Result<()> {
             if let Some(i) = all.iter().find(|i| i.needs_app) {
                 println!(
                     "\nSlack and Google need an OAuth app you register once (redirect URL {}). \
-                     Save it with `clippy integrations app <id> --client-id ...`.",
+                     Save it with `ttyl integrations app <id> --client-id ...`.",
                     i.redirect_uri.as_deref().unwrap_or("-")
                 );
             }
@@ -531,7 +531,7 @@ async fn main() -> anyhow::Result<()> {
                         IntegrationState::Connecting => continue,
                         IntegrationState::Connected => {
                             println!(
-                                "{} is connected to {profile}. New clippys there can use it.",
+                                "{} is connected to {profile}. New mates there can use it.",
                                 i.name
                             );
                             break;
@@ -655,7 +655,7 @@ async fn answer(client: &Client, id: &str, behavior: Behavior) -> anyhow::Result
     Ok(())
 }
 
-/// `clippy doctor`: the same checks as the app's setup window.
+/// `ttyl doctor`: the same checks as the app's setup window.
 async fn doctor(client: &Client) {
     use clippy_setup::{Env, State};
     let env = Env::current();

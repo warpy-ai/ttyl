@@ -91,7 +91,7 @@ function leadingNames(input: string, open: ClippyView[], voice: boolean): Route 
 
   if (voice) {
     rest = rest.replace(/^(hey|ok|okay)[,\s]+/i, '')
-    const all = /^(everyone|all of you|all clippys)\b[,:]?\s*/i.exec(rest)
+    const all = /^(everyone|all of you|all mates|all clippys)\b[,:]?\s*/i.exec(rest)
     if (all && open.length) {
       return { targets: [{ kind: 'all' }], text: rest.slice(all[0].length), source: 'leading', prefixLength: input.length - rest.length + all[0].length }
     }

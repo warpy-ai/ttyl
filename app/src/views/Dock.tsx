@@ -65,14 +65,14 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
 
   return (
     <div ref={root} style={{ height: '100%' }} onMouseLeave={() => setHover(null)}>
-      <div className="dock" role="toolbar" aria-label="Clippys">
+      <div className="dock" role="toolbar" aria-label="Mates">
         {state.clippys.map((c) => {
           const dimmed = c.status === 'waiting' && Date.now() - c.status_since > DAY
           return (
             <button
               key={c.id}
               className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${dimmed ? ' dimmed' : ''}`}
-              aria-label={`Clippy ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.status_note ? `, ${c.status_note}` : ''}`}
+              aria-label={`ttyl ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.status_note ? `, ${c.status_note}` : ''}`}
               onClick={(e) => click(c, e)}
               onDoubleClick={() => bridge.openBox(c.id, { focus: true, expand: true })}
               onContextMenu={(e) => {
@@ -124,7 +124,7 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
           <button onClick={() => act('terminal', menu.c)}>Open in terminal</button>
           <button onClick={() => act('minimize', menu.c)}>Minimize</button>
           <hr />
-          <button onClick={() => act('close', menu.c)}>Close clippy…</button>
+          <button onClick={() => act('close', menu.c)}>Close mate…</button>
         </div>
       )}
 

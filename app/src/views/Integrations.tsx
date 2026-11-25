@@ -173,7 +173,7 @@ export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles
     <div className="manage-body">
       <div className="integrations-head">
         <p className="dim intro">
-          Clippys in a profile can use the services connected to it. They ask you before each use of a service, so
+          Mates in a profile can use the services connected to it. They ask you before each use of a service, so
           nothing is read, sent or changed without your yes.
         </p>
         {profiles.length > 1 && (
@@ -188,7 +188,7 @@ export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles
       </div>
       <IntegrationsList bridge={bridge} profile={profile} />
       <small className="dim">
-        Sign-ins are kept in your Keychain for this profile only. Clippys started after you connect can use it.
+        Sign-ins are kept in your Keychain for this profile only. Mates started after you connect can use it.
       </small>
     </div>
   )
@@ -200,7 +200,7 @@ export function ConnectTools({ bridge }: PageProps) {
     <>
       <h2>Connect your apps</h2>
       <p className="dim intro">
-        Give your clippys Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays in
+        Give your mates Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays in
         your Keychain. Skip this and connect them later from Integrations… in the menu bar.
       </p>
       <IntegrationsList bridge={bridge} profile="default" />

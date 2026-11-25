@@ -143,7 +143,7 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
         <div className="empty">
           <p>No routines yet.</p>
           <p className="dim">
-            A routine sends a prompt to a named clippy on a schedule, like a morning brief on weekdays at 08:00. It
+            A routine sends a prompt to a named mate on a schedule, like a morning brief on weekdays at 08:00. It
             runs while the app is closed, as long as your Mac is awake.
           </p>
         </div>
@@ -264,7 +264,7 @@ function RoutineForm({
       }}
     >
       <label>
-        <span>Clippy</span>
+        <span>Mate</span>
         <div className="at">
           <span className="dim">@</span>
           <input
@@ -276,7 +276,7 @@ function RoutineForm({
             required
           />
         </div>
-        <small className="dim">Runs in the clippy with this name, and starts it if it isn't open.</small>
+        <small className="dim">Runs in the mate with this name, and starts it if it isn't open.</small>
       </label>
       <label>
         <span>When</span>
@@ -387,7 +387,7 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
   return (
     <div className="manage-body">
       <p className="dim intro">
-        A profile is a folder with a persona, memory, skills and connectors. Clippys in the same profile share its
+        A profile is a folder with a persona, memory, skills and connectors. Mates in the same profile share its
         memory.
       </p>
       {list.error && <div className="manage-error">{list.error}</div>}
@@ -408,7 +408,7 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
                   <div className="key-hint">
                     Add <span className="mono">ANTHROPIC_API_KEY=…</span> to{' '}
                     <span className="mono">{p.key_file}</span> and make it private (
-                    <span className="mono">chmod 600</span>). Clippy never reads or stores it.
+                    <span className="mono">chmod 600</span>). ttyl never reads or stores it.
                   </div>
                 )}
               </div>
@@ -438,7 +438,7 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
                     <button
                       className="btn"
                       disabled={busy}
-                      title={busy ? 'Close its clippys and move its routines first' : 'Moves the folder to profiles/.trash'}
+                      title={busy ? 'Close its mates and move its routines first' : 'Moves the folder to profiles/.trash'}
                       onClick={() => setConfirm(p.name)}
                     >
                       Remove…
@@ -478,7 +478,7 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
       </form>
       <small className="dim">
         Copies the persona, skills, connectors, settings and mode. Memory and keys stay behind. A mode change applies
-        to clippys started after it.
+        to mates started after it.
       </small>
     </div>
   )

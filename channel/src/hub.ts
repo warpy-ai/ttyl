@@ -64,7 +64,7 @@ export class HubClient {
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(n)
-        reject(new Error('the Clippy app did not answer; it may not be running'))
+        reject(new Error('the ttyl app did not answer; it may not be running'))
       }, this.ackTimeoutMs)
       this.pending.set(n, { resolve, reject, timer })
       this.send(frame)
@@ -136,7 +136,7 @@ export class HubClient {
     switch (frame.type) {
       case 'welcome': {
         if (frame.clippy_id !== clippyId) {
-          this.log('hub welcomed a different clippy; disconnecting')
+          this.log('hub welcomed a different mate; disconnecting')
           this.ws?.close()
           return
         }

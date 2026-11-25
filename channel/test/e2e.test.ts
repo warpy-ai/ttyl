@@ -121,7 +121,7 @@ run('clippyd + clippy-channel', () => {
     daemon?.kill()
   })
 
-  test('the channel connects and the clippy goes idle', async () => {
+  test('the channel connects and the mate goes idle', async () => {
     await until(async () => {
       const c = await api<ClippyView>('GET', `/v1/clippys/${clippyId}`)
       return c.status === 'waiting' ? c : undefined

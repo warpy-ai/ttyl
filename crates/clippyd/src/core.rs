@@ -42,7 +42,7 @@ const CODE_SETTINGS: &str = include_str!("../../../profiles/code/.claude/setting
 
 pub const NUDGE_TEXT: &str = "You've been quiet for 10 minutes. If you're stuck, say so; \
 if you're working, update your status.";
-pub const CLOSING_TEXT: &str = "This clippy is closing. Save anything lasting from this \
+pub const CLOSING_TEXT: &str = "This mate is closing. Save anything lasting from this \
 conversation to memory in one turn, then reply with one line saying what you noted.";
 
 #[derive(Debug, Clone)]
@@ -418,7 +418,7 @@ impl Core {
             let open: Vec<&Live> = inner.live.values().filter(|l| !l.closing).collect();
             if open.len() as u32 >= MAX_OPEN_CLIPPYS {
                 return Err(CoreError::Conflict(format!(
-                    "{MAX_OPEN_CLIPPYS} clippys are open; close one first"
+                    "{MAX_OPEN_CLIPPYS} mates are open; close one first"
                 )));
             }
             let name = match req.name.as_deref().filter(|n| !n.trim().is_empty()) {
@@ -479,7 +479,7 @@ impl Core {
         });
         if taken {
             return Err(CoreError::Conflict(format!(
-                "a clippy named `{name}` is open"
+                "a mate named `{name}` is open"
             )));
         }
         Ok(name)
@@ -749,7 +749,7 @@ impl Core {
         let spec = {
             let mut inner = self.lock();
             if inner.live.contains_key(id) {
-                return Err(CoreError::Conflict("that clippy is still open".into()));
+                return Err(CoreError::Conflict("that mate is still open".into()));
             }
             let row: Option<(Record, i64)> = inner
                 .db
@@ -765,12 +765,12 @@ impl Core {
             let (mut rec, closed_at) = row
                 .filter(|(_, at)| now - at < REOPEN_WINDOW_MS)
                 .ok_or_else(|| {
-                    CoreError::NotFound("no recently closed clippy with that id".into())
+                    CoreError::NotFound("no recently closed mate with that id".into())
                 })?;
             let _ = closed_at;
             if inner.live.values().filter(|l| !l.closing).count() as u32 >= MAX_OPEN_CLIPPYS {
                 return Err(CoreError::Conflict(format!(
-                    "{MAX_OPEN_CLIPPYS} clippys are open; close one first"
+                    "{MAX_OPEN_CLIPPYS} mates are open; close one first"
                 )));
             }
             // Its old name may have been taken in the meantime.
@@ -991,7 +991,7 @@ impl Core {
             let lower = name.trim().to_ascii_lowercase();
             let l = open()
                 .find(|l| l.rec.name.as_deref() == Some(&lower))
-                .ok_or_else(|| CoreError::NotFound(format!("no open clippy named `{lower}`")))?;
+                .ok_or_else(|| CoreError::NotFound(format!("no open mate named `{lower}`")))?;
             push(&l.rec.id);
         }
         Ok(out)
@@ -1004,7 +1004,7 @@ impl Core {
             .query_row("SELECT id FROM clippys WHERE id = ?1", [id], |r| r.get(0))
             .optional()?;
         if exists.is_none() {
-            return Err(CoreError::NotFound(format!("no clippy `{id}`")));
+            return Err(CoreError::NotFound(format!("no mate `{id}`")));
         }
         let mut stmt = inner.db.prepare(
             "SELECT m.id, m.clippy_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
@@ -1053,7 +1053,7 @@ impl Core {
             behavior,
         }) {
             return Err(CoreError::Conflict(
-                "the clippy's channel is offline; answer in its terminal".into(),
+                "the mate's channel is offline; answer in its terminal".into(),
             ));
         }
         let b = match behavior {
@@ -1382,7 +1382,7 @@ impl Core {
             .filter(|t| !t.is_empty());
         let l = inner.live.get_mut(clippy_id).unwrap();
         if l.closing {
-            return Err("this clippy is closing".into());
+            return Err("this mate is closing".into());
         }
         l.notified.retain(|t| now - t < 3_600_000);
         if let Some(last) = l.notified.last() {
@@ -1455,7 +1455,7 @@ impl Core {
             return Err("you already have a name".into());
         }
         if l.rec.suggested_once {
-            return Err("you already suggested a name; a clippy suggests only once".into());
+            return Err("you already suggested a name; a mate suggests only once".into());
         }
         let name = self
             .check_name(inner, &raw, Some(clippy_id))
@@ -1637,7 +1637,7 @@ fn open_live<'a>(inner: &'a Inner, id: &str) -> Result<&'a Live> {
         .live
         .get(id)
         .filter(|l| !l.closing)
-        .ok_or_else(|| CoreError::NotFound(format!("no open clippy `{id}`")))
+        .ok_or_else(|| CoreError::NotFound(format!("no open mate `{id}`")))
 }
 
 /// Lowest number not in use and not reserved; falls back to the lowest not

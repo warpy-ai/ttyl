@@ -66,7 +66,7 @@ export function Huddle({ bridge, state, group }: { bridge: Bridge; state: Daemon
   return (
     <div className="huddle glass" role="dialog" aria-label="Group replies" ref={root}>
       <div className="original">
-        <span className="dim">You to {group.rows.length} clippys:</span> {group.text}
+        <span className="dim">You to {group.rows.length} mates:</span> {group.text}
       </div>
       {group.rows.map((r) => {
         const c = state.clippys.find((x) => x.id === r.clippyId)

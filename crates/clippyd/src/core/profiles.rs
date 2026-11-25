@@ -66,7 +66,7 @@ fn git(dir: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
         .current_dir(dir)
         .args([
             "-c",
-            "user.name=Clippy",
+            "user.name=ttyl",
             "-c",
             "user.email=clippy@localhost",
             "-c",

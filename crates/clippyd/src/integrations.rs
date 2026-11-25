@@ -280,7 +280,7 @@ impl Integrations {
         events: broadcast::Sender<StreamEvent>,
     ) -> Arc<Self> {
         let mut http = reqwest::Client::builder()
-            .user_agent("Clippy")
+            .user_agent("ttyl")
             .timeout(Duration::from_secs(20));
         if cfg!(test) {
             http = http.no_proxy();
@@ -451,7 +451,7 @@ impl Integrations {
         let p = self.provider(id)?.clone();
         let Registration::App { app: name, .. } = &p.registration else {
             return Err(CoreError::BadRequest(format!(
-                "{} registers Clippy by itself; there's no app to set",
+                "{} registers ttyl by itself; there's no app to set",
                 p.name
             )));
         };
@@ -615,7 +615,7 @@ impl Integrations {
         let (client_id, client_secret) = match app {
             Some(a) => (a.client_id, a.client_secret),
             None => self.register(p, &server, redirect).await.map_err(|e| {
-                CoreError::Conflict(format!("{} refused to register Clippy: {e:#}", p.name))
+                CoreError::Conflict(format!("{} refused to register ttyl: {e:#}", p.name))
             })?,
         };
         let verifier = random_token(64);
@@ -757,7 +757,7 @@ impl Integrations {
             .http
             .post(endpoint)
             .json(&json!({
-                "client_name": "Clippy",
+                "client_name": "ttyl",
                 "redirect_uris": [redirect],
                 "grant_types": ["authorization_code", "refresh_token"],
                 "response_types": ["code"],
@@ -796,7 +796,7 @@ impl Integrations {
             }
         };
         let Some(mut pending) = pending else {
-            return Err("This sign-in link is stale. Start again from Clippy.".into());
+            return Err("This sign-in link is stale. Start again from ttyl.".into());
         };
         if let Some(stop) = pending.stop.take() {
             let _ = stop.send(());
@@ -1124,7 +1124,7 @@ async fn callback(
         Err(msg) => ("Not connected", msg),
     };
     Html(format!(
-        "<!doctype html><meta charset=utf-8><title>Clippy · {title}</title>\
+        "<!doctype html><meta charset=utf-8><title>ttyl · {title}</title>\
          <body style=\"font:15px -apple-system,system-ui,sans-serif;margin:15vh auto;\
          max-width:28em;text-align:center;color:#222\"><h2>{title}</h2><p>{}</p></body>",
         escape_html(&body)

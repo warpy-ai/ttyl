@@ -1,24 +1,24 @@
-# Clippy — Interaction and Visual Design
+# ttyl — Interaction and Visual Design
 
 Status: draft · Last updated: 2026-11-25 · Companion to [SPEC.md](SPEC.md) and [BEHAVIOR.md](BEHAVIOR.md)
 
-Mockups: [Clippy desktop mockups](https://claude.ai/artifact/6qq37yserDSpbXxboHyrBE) (desktop overview, approval card, `@all` huddle, open mic, glyph and status kit).
+Mockups: [ttyl desktop mockups](https://claude.ai/artifact/6qq37yserDSpbXxboHyrBE) (desktop overview, approval card, `@all` huddle, open mic, glyph and status kit).
 
-This document covers how Clippy looks and feels on the desktop: the menu bar icon, the clippy dock, chat boxes, the input bar, voice, and the moments when a clippy needs you. [SPEC.md](SPEC.md) covers the plumbing, and [BEHAVIOR.md](BEHAVIOR.md) covers how clippys think and talk.
+This document covers how ttyl looks and feels on the desktop: the menu bar icon, the mate dock, chat boxes, the input bar, voice, and the moments when a mate needs you. [SPEC.md](SPEC.md) covers the plumbing, and [BEHAVIOR.md](BEHAVIOR.md) covers how mates think and talk.
 
 ## Principles
 
-1. **Stay out of the way.** Clippy floats over your work and never takes focus. Nothing opens over what you are typing unless you asked for it.
-2. **One glance tells you everything.** The dock shows every clippy's state without opening anything. You open a box only when you want to read.
+1. **Stay out of the way.** ttyl floats over your work and never takes focus. Nothing opens over what you are typing unless you asked for it.
+2. **One glance tells you everything.** The dock shows every mate's state without opening anything. You open a box only when you want to read.
 3. **Keyboard and voice first.** Every action has a shortcut, and the input bar handles both typing and speaking. The mouse is optional.
-4. **Calm by default, loud when it matters.** Running work is quiet. A clippy that needs you is the only thing that pulses.
+4. **Calm by default, loud when it matters.** Running work is quiet. A mate that needs you is the only thing that pulses.
 5. **Glass, not chrome.** Surfaces are translucent and borderless so the desktop shows through. There are no title bars and no window chrome.
 
 ## Visual language
 
 ### Surfaces
 
-Every Clippy surface is "smoked glass": a translucent panel with a background blur, a hairline edge and soft depth. It follows the system light or dark appearance.
+Every ttyl surface is "smoked glass": a translucent panel with a background blur, a hairline edge and soft depth. It follows the system light or dark appearance.
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
@@ -36,14 +36,14 @@ Radii: 16 px for boxes, 14 px for the input bar, 12 px for dock icons, 8 px for 
 
 - **UI and messages:** Inter, 14 px over 20 px for messages and 12 px over 16 px for meta.
 - **Numbers, code, tool names and arguments:** JetBrains Mono, 13 px.
-- A clippy's number always renders in mono (`#3`), so numbers line up in the dock and in chips.
+- A mate's number always renders in mono (`#3`), so numbers line up in the dock and in chips.
 
-### Clippy identity
+### Mate identity
 
-Each clippy gets two things at creation that stay with it until it closes:
+Each mate gets two things at creation that stay with it until it closes:
 
 - **A clip glyph.** It is one of nine original clip silhouettes: loop, binder, bulldog, butterfly, hair pin, bag clip, cable clip, money clip and spring clip. Glyphs are assigned in that order, skipping ones in use. They are drawn as 2 px strokes on a 24 px grid, with no faces, eyes or animation of the glyph itself ([compliance rule 7](SPEC.md#compliance-rules)).
-- **A tint.** It is one of nine hues with matched lightness, used only for the glyph stroke, the box's top hairline and the clippy's chips. Tints never carry status.
+- **A tint.** It is one of nine hues with matched lightness, used only for the glyph stroke, the box's top hairline and the mate's chips. Tints never carry status.
 
 | Slot | Tint | Hex (dark / light) |
 | --- | --- | --- |
@@ -64,19 +64,19 @@ Status is drawn as a ring or badge on the dock icon. Each state has a distinct s
 | Status | Shape | Colour | Motion |
 | --- | --- | --- | --- |
 | `running` | A 90° arc that orbits the icon | White (dark) or ink (light) at 80% | One turn every 1.6 s; it stops under Reduce Motion and shows a static three-quarter ring |
-| `waiting` | No ring; a small dot bottom-right if there are unread replies | Tint of the clippy | None |
+| `waiting` | No ring; a small dot bottom-right if there are unread replies | Tint of the mate | None |
 | `ask` | A filled "?" badge top-right, plus a full ring | Amber `#FFB020` | The ring breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
 | `stalled` | A dashed ring | `text-dim` | None |
 | `error` | A filled "!" badge top-right | Red `#FF5A5F` | A single shake when it first appears |
 
-The menu bar icon mirrors the most urgent state across all clippys: `ask` beats `error`, which beats everything else. It shows a small badge with a count of clippys in that state.
+The menu bar icon mirrors the most urgent state across all mates: `ask` beats `error`, which beats everything else. It shows a small badge with a count of mates in that state.
 
 ### Motion
 
 - Default easing is `cubic-bezier(0.2, 0.8, 0.2, 1)`. Durations are 160 ms for small changes and 260 ms for boxes moving.
 - **Minimize:** the box scales down and travels to its dock icon (260 ms), and the icon does one soft pulse when it lands.
 - **Detach:** on the first sent message the box lifts 12 px off the input bar and separates with a 4 px gap that grows to its own position (260 ms).
-- **New clippy:** the icon drops into the next dock slot with a small overshoot (220 ms).
+- **New mate:** the icon drops into the next dock slot with a small overshoot (220 ms).
 - Under macOS Reduce Motion every animation is replaced by a 120 ms cross-fade.
 
 ## Surfaces in detail
@@ -87,11 +87,11 @@ A speech bubble with a small clip on its tail, drawn as an 18 px template image 
 
 | Input | Result |
 | --- | --- |
-| Click | Toggle the input bar. If a clippy is targeted, also toggle its box. |
-| Right-click or ⌥-click | Menu: New clippy · Voice: Off / Push-to-talk / Open mic · Routines… · Profiles… · Integrations… · Settings… · Quit Clippy |
-| Badge | Count of clippys in `ask` (amber) or `error` (red) |
+| Click | Toggle the input bar. If a mate is targeted, also toggle its box. |
+| Right-click or ⌥-click | Menu: New mate · Voice: Off / Push-to-talk / Open mic · Routines… · Profiles… · Integrations… · Settings… · Quit ttyl |
+| Badge | Count of mates in `ask` (amber) or `error` (red) |
 
-### Clippy dock
+### Mate dock
 
 The dock is a grid of 40 px icons in the top-left of the screen, 16 px in from the left edge and 12 px below the menu bar, with an 8 px gap. It holds three columns and as many rows as needed, up to nine icons.
 
@@ -101,26 +101,26 @@ The dock is a grid of 40 px icons in the top-left of the screen, 16 px in from t
 | --- | --- |
 | Hover | A label slides out to the right: `#3 research · running · 2 min`. The note from `set_status`, if any, shows on a second line. |
 | Click | Open the box, or focus it if it is open. Also sets the sticky target. |
-| ⌘-click | Add this clippy to the sticky target, or remove it. This is how you target a group. |
+| ⌘-click | Add this mate to the sticky target, or remove it. This is how you target a group. |
 | Double-click | Expand the box to a larger size, 720 × 640. |
 | Drag | Reorder within the dock. Numbers do not change. |
-| Right-click | Rename · Change profile · Open in terminal · Minimize · Close clippy |
-| Drop a file on it | Attach the file to the next message for that clippy. |
+| Right-click | Rename · Change profile · Open in terminal · Minimize · Close mate |
+| Drop a file on it | Attach the file to the next message for that mate. |
 
-The dock never takes focus and is click-through outside the icons. When more than nine clippys would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-clippys)).
+The dock never takes focus and is click-through outside the icons. When more than nine mates would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
 
 ### Chat box
 
-**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It uses `glass` while focused or hovered and fades to `glass-idle` 3 s after focus and the pointer leave, so the desktop shows through boxes you are not using. It has a 2 px top hairline in the clippy's tint.
+**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It uses `glass` while focused or hovered and fades to `glass-idle` 3 s after focus and the pointer leave, so the desktop shows through boxes you are not using. It has a 2 px top hairline in the mate's tint.
 
 **Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle. Double-clicking the header expands the box.
 
 **Messages.**
 - Your messages are right-aligned in a subtle bubble (`text` on 8% white or black).
-- A clippy's messages have no bubble: plain text, left-aligned, so long answers read like a note rather than a chat log.
+- A mate's messages have no bubble: plain text, left-aligned, so long answers read like a note rather than a chat log.
 - Code blocks use mono on 6% fill and have a copy button on hover.
-- A message that was sent to several clippys shows a small "to #2 #4 #5" line above it.
-- Files the clippy sent appear as chips (icon, name and size). Click to open and ⌥-click to reveal in Finder.
+- A message that was sent to several mates shows a small "to #2 #4 #5" line above it.
+- Files the mate sent appear as chips (icon, name and size). Click to open and ⌥-click to reveal in Finder.
 - Timestamps appear only on hover and between messages more than 10 minutes apart.
 
 **Status line.** A single line pinned under the header while `running` shows the latest `set_status` note, with a thin progress shimmer. Progress never adds chat messages.
@@ -131,8 +131,8 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 | Box state | What it looks like |
 | --- | --- |
-| Attached | Sits directly above the input bar, centred. Only before the first message of a new clippy. |
-| Floating | Anywhere on screen, at its own size. Position is saved per clippy. |
+| Attached | Sits directly above the input bar, centred. Only before the first message of a new mate. |
+| Floating | Anywhere on screen, at its own size. Position is saved per mate. |
 | Expanded | 720 × 640, staying centred where it was. |
 | Minimized | Not drawn; lives as its dock icon. |
 | Several open | Each box is independent. The focused one is on top with `shadow`; others sit behind at `glass-idle`. ⌘\` cycles focus. |
@@ -149,24 +149,24 @@ From left to right it holds:
 2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line.
 3. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
 
-**Mention autocomplete.** Typing `@` opens a popover above the bar listing open clippys (glyph, number, name, status), then `all`, then "new clippy named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
+**Mention autocomplete.** Typing `@` opens a popover above the bar listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
 
-**Leading-name hint.** When the text starts with the name of an open clippy followed by a comma or colon, that name gets a tinted underline and a matching chip appears, so you see the route before you send.
+**Leading-name hint.** When the text starts with the name of an open mate followed by a comma or colon, that name gets a tinted underline and a matching chip appears, so you see the route before you send.
 
 ### Addressing rules and conflicts
 
-The order is the one in [SPEC.md](SPEC.md#talking-to-clippys): inline mentions, then a leading name, then the sticky target, then a new clippy. These rules settle the edge cases:
+The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, then a leading name, then the sticky target, then a new mate. These rules settle the edge cases:
 
 | Case | Rule |
 | --- | --- |
 | A mention and a sticky target together | The mention wins for this message only. The sticky target stays as it was. |
-| A mention of a name nobody has, like `@invoices` | Creates a new clippy named `invoices`, after the chip shows "new: invoices" so you can see it first. |
-| A leading name that is also an ordinary word, like `note, buy milk` with a clippy named `note` | Routes to `note`. To send it literally, start with a space or escape it as `\note,`. The underline hint shows this before you send. |
+| A mention of a name nobody has, like `@invoices` | Creates a new mate named `invoices`, after the chip shows "new: invoices" so you can see it first. |
+| A leading name that is also an ordinary word, like `note, buy milk` with a mate named `note` | Routes to `note`. To send it literally, start with a space or escape it as `\note,`. The underline hint shows this before you send. |
 | A name that looks like a number | Not allowed. Names must start with a letter. |
-| Two clippys whose names differ only in case | Not allowed. Names are unique, ignoring case. |
-| A number whose clippy just closed | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
-| `@all` with some clippys in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
-| `@all` with no clippys open | Treated as no target: starts a new clippy. |
+| Two mates whose names differ only in case | Not allowed. Names are unique, ignoring case. |
+| A number whose mate just closed | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
+| `@all` with some mates in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
+| `@all` with no mates open | Treated as no target: starts a new mate. |
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
 | More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
 
@@ -174,27 +174,27 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-clippys): inline mentions, 
 
 "Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel with three tabs. It is an ordinary window, not always on top, and Esc or × hides it.
 
-- **Routines.** One row per routine: `@clippy`, the schedule in words ("Weekdays at 08:00"), a `profile` chip when it isn't `default`, the prompt on one line, then "next tomorrow 08:00 · sent". A skipped run shows its reason in amber. Each row has a pause switch and **Run now**; clicking a row edits it.
-- **New routine.** Clippy name, then When: Weekdays, Every day, Once a week (with a day), Every hour (at :00/:15/:30/:45) or Custom cron, then the prompt and the profile. The line under When reads the schedule back in words.
-- **Profiles.** One row per profile with its open clippys, routines and folder path. **Remove…** moves an unused profile to the trash folder; it is disabled while clippys or routines use it. A new profile copies another's persona, skills, connectors and settings, never its memory or tokens.
+- **Routines.** One row per routine: `@mate`, the schedule in words ("Weekdays at 08:00"), a `profile` chip when it isn't `default`, the prompt on one line, then "next tomorrow 08:00 · sent". A skipped run shows its reason in amber. Each row has a pause switch and **Run now**; clicking a row edits it.
+- **New routine.** Mate name, then When: Weekdays, Every day, Once a week (with a day), Every hour (at :00/:15/:30/:45) or Custom cron, then the prompt and the profile. The line under When reads the schedule back in words.
+- **Profiles.** One row per profile with its open mates, routines and folder path. **Remove…** moves an unused profile to the trash folder; it is disabled while mates or routines use it. A new profile copies another's persona, skills, connectors and settings, never its memory or tokens.
 - In a box, a prompt sent by a routine is labelled "routine" above the bubble.
 - **Integrations.** A profile picker (when there is more than one), then one row per service: name, a status pill (Connected in green, "Finish signing in in your browser…" or "Sign in again" in amber, "Couldn't connect" in red, otherwise grey) and one button: Connect, Cancel, Sign in, Try again or Disconnect. A failure or expiry shows its reason under the row. Connect opens the browser; the row flips to Connected on its own when the sign-in finishes.
 - **One-time app.** Slack, Gmail and Drive show "Needs a one-time app setup" and a **Set up…** button until the owner saves an OAuth app. It expands under the row with numbered steps, a link to the provider's console, the redirect URL, and client ID and secret fields. **Save and connect** stores them in the Keychain and starts the sign-in. One Google app serves Gmail and Drive. The same list is the "connect your tools" step of first-run setup.
 
 ### Setup window
 
-The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel (680 × 600) with a step row across the top: Welcome · Tools · Permissions · Claude · First clippy. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
+The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel (680 × 600) with a step row across the top: Welcome · Tools · Permissions · Claude · First mate. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
 
 - **Tools.** One row each for Claude Code, tmux, Bun, the background service (the clippyd launch agent, `ai.warpy.clippy.clippyd`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
-- **Permissions.** Notifications, Terminal (Automation), Microphone (optional) and Input Monitoring (optional, only for an Fn push-to-talk key). Each row says why Clippy wants it. **Allow** shows the macOS prompt; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. The page re-checks when the window regains focus.
-- **Claude.** Two cards for the default profile: your Claude plan (recommended) or a Console API key. The plan path opens `claude auth login` in Terminal so the owner signs in through Anthropic's own flow, then reads `claude auth status` until it reports a Claude account ([rule 2](SPEC.md#compliance-rules)). The key path opens the profile's `0600` `.env` in TextEdit; Clippy never reads the key.
-- **First clippy.** An optional name and a first message start a clippy and open its box. In plan mode a note explains the one-time channel prompt in Terminal, with **Open its terminal**; the owner answers it by hand ([rule 6](SPEC.md#compliance-rules)).
+- **Permissions.** Notifications, Terminal (Automation), Microphone (optional) and Input Monitoring (optional, only for an Fn push-to-talk key). Each row says why ttyl wants it. **Allow** shows the macOS prompt; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. The page re-checks when the window regains focus.
+- **Claude.** Two cards for the default profile: your Claude plan (recommended) or a Console API key. The plan path opens `claude auth login` in Terminal so the owner signs in through Anthropic's own flow, then reads `claude auth status` until it reports a Claude account ([rule 2](SPEC.md#compliance-rules)). The key path opens the profile's `0600` `.env` in TextEdit; ttyl never reads the key.
+- **First mate.** An optional name and a first message start a mate and open its box. In plan mode a note explains the one-time channel prompt in Terminal, with **Open its terminal**; the owner answers it by hand ([rule 6](SPEC.md#compliance-rules)).
 
-Finishing writes `onboarding.json` in the data folder, closes the window and shows the input bar. `clippy doctor` runs the same checks in a terminal.
+Finishing writes `onboarding.json` in the data folder, closes the window and shows the input bar. `ttyl doctor` runs the same checks in a terminal.
 
 ### Notifications
 
-Native macOS notifications appear only when the clippy's box is not visible. Clicking one opens the box.
+Native macOS notifications appear only when the mate's box is not visible. Clicking one opens the box.
 
 | Event | Title | Body | Sound |
 | --- | --- | --- | --- |
@@ -205,18 +205,18 @@ Native macOS notifications appear only when the clippy's box is not visible. Cli
 | Error | `research hit a problem` | One line on what failed | Basso |
 | Routine done | `morning-brief is ready` | The first line | Pop |
 | Routine skipped | `Routine for morning-brief didn't run` | Why | Pop |
-| Heads-up | `research: Deploy` | What the clippy sent with `notify` | Pop |
+| Heads-up | `research: Deploy` | What the mate sent with `notify` | Pop |
 | Integration | `Linear is connected` / `Slack needs you to sign in again` / `Jira didn't connect` | The profile, or the reason | Pop, or Basso when it failed |
 
 **Noise rules.** The shell applies these on top of the settings (the logic lives in `crates/clippy-desk`):
 
-- Several replies from one `@all` message produce a single notification ("4 clippys replied").
+- Several replies from one `@all` message produce a single notification ("4 mates replied").
 - A question and the reply that carries it are the same news: whichever comes second within 15 seconds is dropped.
-- At most six notifications a minute across all clippys. Errors and approvals always get through.
+- At most six notifications a minute across all mates. Errors and approvals always get through.
 - A question or approval gets one reminder after 5 minutes, then nothing more.
-- `notify` from a clippy is limited by `clippyd` to one every two minutes and six an hour. Clippys are told to use it only for time-sensitive news while they keep working, never for results (a reply already notifies) or progress.
+- `notify` from a mate is limited by `clippyd` to one every two minutes and six an hour. Mates are told to use it only for time-sensitive news while they keep working, never for results (a reply already notifies) or progress.
 
-**Settings** (Voice & alerts tab): a master switch, then switches for replies, questions and approvals, problems, routines, heads-ups and sound, plus **Send a test**. Whether macOS allows Clippy's notifications at all is part of onboarding.
+**Settings** (Voice & alerts tab): a master switch, then switches for replies, questions and approvals, problems, routines, heads-ups and sound, plus **Send a test**. Whether macOS allows ttyl's notifications at all is part of onboarding.
 
 ## Voice
 
@@ -241,18 +241,18 @@ Native macOS notifications appear only when the clippy's box is not visible. Cli
 Voice uses the same rules as typing, with three additions for speech:
 
 - A leading name matches without a comma, because transcripts often drop it: "research check my PRs" routes to `research`. "Hey" or "OK" before the name is ignored.
-- "Everyone", "all of you" or "all clippys" at the start means `@all`.
-- "Number three" or "three" at the start means `#3`, only in voice and only for open clippys.
+- "Everyone", "all of you" or "all mates" at the start means `@all`.
+- "Number three" or "three" at the start means `#3`, only in voice and only for open mates.
 
-**Follow-up window (open mic).** After an utterance routes to a clippy, the next utterances within 20 seconds go to the same clippy without its name. A small countdown ring on that clippy's chip shows the window.
+**Follow-up window (open mic).** After an utterance routes to a mate, the next utterances within 20 seconds go to the same mate without its name. A small countdown ring on that mate's chip shows the window.
 
-**Unaddressed speech (open mic).** An utterance with no name, outside a follow-up window, never starts a clippy and never goes to the sticky target. It goes to a review tray above the input bar, a stack of dim one-line chips. Click one to send it, or let it fade after 30 seconds. This keeps stray conversation in the room from becoming work.
+**Unaddressed speech (open mic).** An utterance with no name, outside a follow-up window, never starts a mate and never goes to the sticky target. It goes to a review tray above the input bar, a stack of dim one-line chips. Click one to send it, or let it fade after 30 seconds. This keeps stray conversation in the room from becoming work.
 
 ## Voice output
 
-Clippys can read their replies aloud. It pairs with voice input, so a spoken conversation feels like one.
+Mates can read their replies aloud. It pairs with voice input, so a spoken conversation feels like one.
 
-### When a clippy speaks
+### When a mate speaks
 
 | Mode | What is read aloud |
 | --- | --- |
@@ -265,27 +265,27 @@ Switch modes in the menu bar (**Speak replies**) or the **Voice & alerts** tab. 
 
 ### What is said
 
-- If the clippy passed `speak` with its reply, that is read. Clippys are told to add it when the reply has code, a table, links, or more than two sentences.
+- If the mate passed `speak` with its reply, that is read. Mates are told to add it when the reply has code, a table, links, or more than two sentences.
 - Otherwise the reply is cleaned for the ear: code blocks and tables become "The code is in the box.", links read their words, bare URLs read "a link", and formatting marks are dropped.
 - A reply cut short ends with "The rest is in the box."
-- When more than one clippy is open, or for a group reply, the name comes first: "research says: …".
+- When more than one mate is open, or for a group reply, the name comes first: "research says: …".
 - One voice at a time, in arrival order.
 
 ### Voices
 
-- **Mac voices** (default): spoken by macOS with `say`, nothing leaves the Mac. Each clippy gets a different voice by its identity slot, preferring downloaded Premium and Enhanced voices, then the familiar ones (Samantha, Daniel, Karen…), and never the novelty voices. A speed slider sets words per minute.
-- **OpenAI** or **ElevenLabs**, opt in: better voices, but the text being spoken is sent to that provider. Keys go in the macOS Keychain from the settings tab and are never shown again or written to disk by Clippy. If a request fails, a Mac voice reads the reply and the tab says why.
-- Pick a voice per clippy in the tab, with ▶ to hear it. Choices follow the clippy's name, so a routine's clippy keeps its voice across days.
+- **Mac voices** (default): spoken by macOS with `say`, nothing leaves the Mac. Each mate gets a different voice by its identity slot, preferring downloaded Premium and Enhanced voices, then the familiar ones (Samantha, Daniel, Karen…), and never the novelty voices. A speed slider sets words per minute.
+- **OpenAI** or **ElevenLabs**, opt in: better voices, but the text being spoken is sent to that provider. Keys go in the macOS Keychain from the settings tab and are never shown again or written to disk by ttyl. If a request fails, a Mac voice reads the reply and the tab says why.
+- Pick a voice per mate in the tab, with ▶ to hear it. Choices follow the mate's name, so a routine's mate keeps its voice across days.
 
 ### Interrupting
 
-- Starting push-to-talk stops the clippy mid-sentence and clears what was queued, like talking over a person.
+- Starting push-to-talk stops the mate mid-sentence and clears what was queued, like talking over a person.
 - **Stop speaking** in the menu bar does the same. ■ on the reply being read stops it too.
-- Open mic ignores audio while a clippy is speaking and for 0.6 s after, so clippys don't hear themselves.
+- Open mic ignores audio while a mate is speaking and for 0.6 s after, so mates don't hear themselves.
 
 ## Ask moments
 
-A clippy needs you in two ways: a **tool approval** (Claude Code wants to run something that needs permission) and a **question** (the clippy chose to ask before going on). Both set `ask`.
+A mate needs you in two ways: a **tool approval** (Claude Code wants to run something that needs permission) and a **question** (the mate chose to ask before going on). Both set `ask`.
 
 ### Escalation
 
@@ -312,26 +312,26 @@ The card is pinned to the box footer, above the box edge.
 └───────────────────────────────────────────────────┘
 ```
 
-- The first line is written by Clippy from the tool category, never from model text: "wants to run a command", "wants to edit a file outside its workspace", "wants to send data to the internet", "wants to use GitHub".
+- The first line is written by ttyl from the tool category, never from model text: "wants to run a command", "wants to edit a file outside its workspace", "wants to send data to the internet", "wants to use GitHub".
 - The second line is the tool name in mono and the argument preview, as plain text, truncated at two lines.
-- The third line is the clippy's own one-line reason, if it gave one, shown in `text-dim` and plainly labelled as the clippy's words.
+- The third line is the mate's own one-line reason, if it gave one, shown in `text-dim` and plainly labelled as the mate's words.
 - **Details** expands the full `input_preview` in a scrollable mono block. Nothing in it is a link or rendered markdown.
 - **Allow** is ⌘⏎ or a click, never plain ⏎, so an approval can't be accepted by finishing a sentence in the input bar. For profiles that require it, Allow asks for Touch ID.
-- **Deny** is ⌘⌫ or a click. After denying, the input bar targets this clippy with the placeholder "Tell research what to do instead…".
+- **Deny** is ⌘⌫ or a click. After denying, the input bar targets this mate with the placeholder "Tell research what to do instead…".
 - An approval answered in the terminal first disappears from the card with "answered in terminal".
-- Several pending approvals across clippys are answered one at a time, each in its own box. The menu bar menu lists them all.
+- Several pending approvals across mates are answered one at a time, each in its own box. The menu bar menu lists them all.
 
 ### The question card
 
-A question is an ordinary clippy message with a short footer:
+A question is an ordinary mate message with a short footer:
 
 - The question text in the message.
-- Up to three suggested answers as chips, if the clippy offered them. Click one to send it as your reply.
-- The clippy's default, if it has one: "I'll go with A in 10 min unless you say otherwise". A timer chip shows the time left (see [BEHAVIOR.md](BEHAVIOR.md#ask-or-act)).
+- Up to three suggested answers as chips, if the mate offered them. Click one to send it as your reply.
+- The mate's default, if it has one: "I'll go with A in 10 min unless you say otherwise". A timer chip shows the time left (see [BEHAVIOR.md](BEHAVIOR.md#ask-or-act)).
 
 ## Accessibility
 
-- Every surface is reachable by keyboard. VoiceOver reads dock icons as "Clippy 3, research, running, reading 4 files".
+- Every surface is reachable by keyboard. VoiceOver reads dock icons as "Mate 3, research, running, reading 4 files".
 - Status never relies on colour alone (see [Status](#status)).
 - All text meets 4.5:1 contrast on its glass surface in both appearances. If a busy wallpaper drops contrast, the user can turn on Reduce Transparency, and glass becomes opaque.
 - Reduce Motion replaces all motion with cross-fades.
@@ -348,8 +348,8 @@ A question is an ordinary clippy message with a short footer:
 | Box idle transparency | On |
 | Appearance | Follow system |
 | Dock corner | Top-left |
-| Max open clippys | 9 |
+| Max open mates | 9 |
 | Notifications | On, except when the box is visible |
 | Speak replies | When I talk |
-| Voices | Mac voices, a different one per clippy |
+| Voices | Mac voices, a different one per mate |
 | Touch ID for Allow | Per profile, off by default |

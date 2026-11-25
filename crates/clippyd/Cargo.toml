@@ -1,6 +1,6 @@
 [package]
 name = "clippyd"
-description = "The Clippy daemon: clippy registry, message store, routing, approvals and session supervisor"
+description = "The ttyl daemon (internal name clippyd): mate registry, message store, routing, approvals and session supervisor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,6 +9,11 @@ license.workspace = true
 name = "clippyd"
 path = "src/main.rs"
 
+[[bin]]
+name = "ttyl"
+path = "src/bin/clippy.rs"
+
+# The old command name, kept as an alias for `ttyl`.
 [[bin]]
 name = "clippy"
 path = "src/bin/clippy.rs"
