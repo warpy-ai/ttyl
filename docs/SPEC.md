@@ -32,7 +32,7 @@ Clippy never touches Claude credentials and never pretends to be Claude Code: Cl
 | 3 | Agent SDK mode authenticates with a Console API key only, never with a plan login. | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) |
 | 4 | Clippy's own code never calls the Claude API with a subscription token and never copies Claude Code headers, user agent or system-prompt identity. | The pattern Anthropic shut down in third-party harnesses in 2026 |
 | 5 | One person per subscription, used at ordinary individual levels. Anyone else self-hosts their own copy and signs in with their own account or key. | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
-| 6 | Official channel plugins load with `--channels`. Clippy's own channel loads with `--dangerously-load-development-channels` during the research preview, and the owner accepts its warning dialog by hand, never by script. | [Channels reference](https://code.claude.com/docs/en/channels-reference) |
+| 6 | Clippy's channel loads with `--dangerously-load-development-channels` during the research preview, and the owner accepts its warning dialog by hand, never by script. | [Channels reference](https://code.claude.com/docs/en/channels-reference) |
 | 7 | The product is never called "Claude Code" and never mimics Claude Code visuals; "Clippy, powered by Claude" is fine. No paperclip mascot, since Microsoft owns the Clippy character. | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview): branding guidelines |
 | 8 | Everything a bot does falls under Anthropic's Usage Policy. | [Usage Policy](https://www.anthropic.com/legal/aup) |
 
@@ -62,7 +62,7 @@ flowchart TB
   sdk -- "Console API key" --> api
 ```
 
-Requests flow down this picture; replies travel back up the same path, and a push tells the phone when to fetch them. Telegram (milestone 0) and Remote Control are drop-in alternatives to the app and channel.
+Requests flow down this picture; replies travel back up the same path, and a push tells the phone when to fetch them. Remote Control is a backup path to the same session if the app or channel is down.
 
 ## Engine modes
 
@@ -122,7 +122,7 @@ const mcp = new Server(
 )
 ```
 
-**Loading it.** Registered in the bot's `.mcp.json` as `clippy`, then started with `claude --dangerously-load-development-channels server:clippy`. Milestone 0 uses the official Telegram plugin through `--channels` instead and needs no custom code.
+**Loading it.** Registered in the bot's `.mcp.json` as `clippy`, then started with `claude --dangerously-load-development-channels server:clippy`.
 
 ## Gateway service
 
@@ -209,17 +209,15 @@ Nothing about Clippy is reachable from the public internet, and anything that ch
 
 ## Milestones
 
-Build Clippy in five milestones, each usable on its own; M0 takes an evening and needs no custom code.
+Build Clippy in four milestones, each usable on its own.
 
 ```mermaid
 flowchart TB
-  m0["<b>M0 · Telegram Clippy, one evening</b><br/>Official Telegram channel plugin, one bot,<br/>Claude Code kept running in tmux on the host"]
   m1["<b>M1 · Gateway and channel</b><br/>clippyd (Rust) with pairing, message store and audit;<br/>clippy-channel (Bun) with reply tools,<br/>tested from a local web page"]
   m2["<b>M2 · Mobile app</b><br/>Expo app: QR pairing, chat, approvals behind biometrics,<br/>push notifications, Tailscale only"]
   m3["<b>M3 · Bots and routines</b><br/>Several bot folders with their own memory, skills, connectors;<br/>routines from the app, nightly git commit of every bot folder"]
   m4["<b>M4 · API-key mode</b><br/>Agent SDK worker with a Console key, streamed replies,<br/>approvals through canUseTool; optional X mentions as events"]
 
-  m0 -- "Gate: the sender allowlist accepts only your Telegram account" --> m1
   m1 -- "Gate: sender gating and permission relay pass end-to-end tests" --> m2
   m2 -- "Gate: an approval answered on the phone unblocks a real tool call" --> m3
   m3 -- "Gate: a routine runs and reports while the phone is closed" --> m4
@@ -234,7 +232,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
 | Channels protocol or flags change during the preview | `clippy-channel` breaks after a Claude Code update | Pin the Claude Code version on the host; keep the channel thin; switch bots to API-key mode if needed |
-| Custom channels stay off the approved allowlist | Every restart needs the development-flag dialog accepted by hand | Restart rarely; use Telegram (official) or Remote Control as fallbacks |
+| Custom channels stay off the approved allowlist | Every restart needs the development-flag dialog accepted by hand | Restart rarely; use Remote Control as a fallback or move the bot to API-key mode |
 | Anthropic's subscription rules change again | Subscription mode may need to change | Rules 1 to 5 keep Clippy on officially supported paths; API-key mode is ready |
 | A bot burns through plan limits with routines | Interactive Claude use gets rate limited | Cap routines per day per bot; show usage in the app |
 | Prompt injection from pages or emails | A bot attempts an unwanted action | Approval required for outbound actions; narrow allow lists |
