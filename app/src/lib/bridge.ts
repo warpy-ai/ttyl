@@ -7,8 +7,9 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
 
-export type ManageTab = 'routines' | 'profiles' | 'voice'
 import type { PermissionState, SetupStatus } from './setup.ts'
+
+export type ManageTab = 'routines' | 'profiles' | 'integrations' | 'voice'
 
 export interface HitRect {
   x: number
@@ -50,11 +51,13 @@ export interface Bridge {
   openTerminal(clippyId: string): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
 
-  /** The routines, profiles and voice panel. */
+  /** The routines, profiles, integrations and voice panel. */
   showManage(tab?: ManageTab): Promise<void>
   hideManage(): Promise<void>
   /** Fires when the panel is asked to show a tab. */
   onManage(cb: (tab: ManageTab) => void): () => void
+  /** Opens an https URL in the default browser (sign-ins, consoles). */
+  openUrl(url: string): Promise<void>
 
   /** Off, push-to-talk or open mic. Loads (or downloads) the model first. */
   voiceSetMode(mode: VoiceMode): Promise<void>

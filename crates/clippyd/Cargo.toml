@@ -29,9 +29,14 @@ futures-util = "0.3"
 hyper = { version = "1", features = ["client", "http1"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
+sha2 = "0.10"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,10 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use clippyd::core::{Config, Core};
 use clippyd::engine::{CommandEngine, Engine, ManualEngine, ModeEngine, TmuxEngine};
-use clippyd::{db, hub, paths};
+use clippyd::integrations::{self, Integrations, IntegrationsConfig};
+use clippyd::{db, hub, paths, secrets};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum EngineKind {
@@ -47,6 +48,39 @@ struct Args {
     /// space separated.
     #[arg(long, env = "CLIPPY_SDK_COMMAND")]
     sdk_command: Option<String>,
+    #[command(subcommand)]
+    cmd: Option<Sub>,
+}
+
+#[derive(Debug, Subcommand)]
+enum Sub {
+    /// Prints the HTTP headers for an integration's MCP server as JSON.
+    /// Sessions run this as their `headersHelper`; it asks the running
+    /// clippyd, which refreshes the token if needed.
+    #[command(hide = true)]
+    Header { id: String, profile: String },
+}
+
+/// `clippyd header`: one request to the running daemon.
+async fn print_headers(socket: PathBuf, id: &str, profile: &str) -> anyhow::Result<()> {
+    let client = clippy_client::Client::new(socket);
+    let enc = |s: &str| -> String {
+        s.bytes()
+            .map(|b| match b {
+                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    };
+    let headers: serde_json::Value = client
+        .get(&format!(
+            "/v1/integrations/{}/headers?profile={}",
+            enc(id),
+            enc(profile)
+        ))
+        .await?;
+    println!("{headers}");
+    Ok(())
 }
 
 /// `bun <script>` from the release bundle, or from the repo in development.
@@ -85,6 +119,19 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let args = Args::parse();
+    if let Some(Sub::Header { id, profile }) = &args.cmd {
+        let socket = args.socket.clone().unwrap_or_else(|| {
+            args.data_dir
+                .clone()
+                .unwrap_or_else(paths::data_dir)
+                .join("clippyd.sock")
+        });
+        if let Err(e) = print_headers(socket, id, profile).await {
+            eprintln!("clippyd header: {e:#}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
 
     let data_dir = args.data_dir.unwrap_or_else(paths::data_dir);
     let socket = args.socket.unwrap_or_else(|| data_dir.join("clippyd.sock"));
@@ -128,13 +175,31 @@ async fn main() -> anyhow::Result<()> {
     let conn = db::open(&data_dir.join("clippy.db"))?;
     let core = Core::new(
         Config {
-            data_dir,
-            profiles_dir,
+            data_dir: data_dir.clone(),
+            profiles_dir: profiles_dir.clone(),
             channel_command,
         },
         engine,
         conn,
     )?;
+    let exe = std::env::current_exe()?;
+    let store: Arc<dyn secrets::SecretStore> = Arc::from(secrets::platform_store(&data_dir));
+    core.set_integrations(Integrations::new(
+        IntegrationsConfig {
+            data_dir: data_dir.clone(),
+            profiles_dir,
+            helper: vec![
+                exe.display().to_string(),
+                "--socket".into(),
+                socket.display().to_string(),
+                "header".into(),
+            ],
+            callback_port: integrations::CALLBACK_PORT,
+            providers: integrations::catalog(),
+        },
+        store,
+        core.event_sender(),
+    ));
     let hub_url = hub::serve(Arc::clone(&core), args.hub_port).await?;
     core.set_hub_url(hub_url.clone())?;
     tracing::info!("channel hub at {hub_url}");

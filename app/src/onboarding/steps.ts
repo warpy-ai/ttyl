@@ -10,6 +10,7 @@
 import type { ComponentType } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { SetupStatus } from '../lib/setup.ts'
+import { ConnectTools } from '../views/Integrations.tsx'
 
 export interface PageProps {
   bridge: Bridge
@@ -32,6 +33,7 @@ export const PAGES: PageSpec[] = [
   { id: 'tools', title: 'Tools' },
   { id: 'permissions', title: 'Permissions' },
   { id: 'claude', title: 'Claude' },
+  { id: 'integrations', title: 'Your apps', optional: true, Component: ConnectTools },
   { id: 'first', title: 'First clippy' },
 ]
 

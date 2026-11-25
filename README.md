@@ -51,6 +51,19 @@ clippy routines run <id>                           # now, ignoring the schedule
 
 A routine sends its prompt to the clippy with its name, starting it if needed. Profiles live in `~/Clippy/profiles` and are committed to a local git repo every night.
 
+### Integrations
+
+Linear, Slack, Gmail, Google Drive and Jira connect per profile, from **Integrations…** in the menu bar or the CLI. Sign-ins run in your browser and the tokens stay in your macOS Keychain.
+
+```sh
+clippy integrations                                 # status in the default profile
+clippy integrations connect linear --profile work   # opens the browser to sign in
+clippy integrations app slack --client-id 123.456   # Slack and Google need your own OAuth app once
+clippy integrations disconnect linear --profile work
+```
+
+For Slack and Google, register an app once with the redirect URL `http://localhost:47615/callback` (Google: an OAuth client of type Desktop app, with the Gmail and Drive APIs turned on). See docs/SPEC.md, "Integrations".
+
 ### API-key mode
 
 A profile can run its clippys on the Agent SDK with a Console API key instead of on your plan. New clippys then start instantly, with no tmux and no channel dialog, and are billed per token on your Console organization.

@@ -13,6 +13,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   CanUseTool,
+  McpServerConfig,
   Options,
   PermissionResult,
   Query,
@@ -122,6 +123,12 @@ export interface WorkerOptions {
   home: string
   /** Read on each start so a key added later is picked up. */
   apiKey?: () => KeyLookup
+  /**
+   * The profile's connectors and integrations, with fresh headers. Read when
+   * a query starts and again before each turn, so refreshed tokens reach
+   * the SDK.
+   */
+  mcpServers?: () => Record<string, McpServerConfig>
   /** The environment passed to the SDK, before Clippy adds its own keys. */
   baseEnv?: Record<string, string | undefined>
   log?(msg: string): void
@@ -166,6 +173,10 @@ export function createWorker(o: WorkerOptions): Worker {
   /** Telling the person a key is missing. */
   let telling: Promise<void> | null = null
   const idleWaiters: (() => void)[] = []
+  /** The running query, its clippy server and the outside servers it got. */
+  let activeQuery: Query | null = null
+  let clippyServer: McpServerConfig | null = null
+  let outsideJson = ''
 
   // Approvals: while one is open, other frames wait, because clippyd takes
   // any other frame as a sign the prompt was answered elsewhere.
@@ -233,6 +244,7 @@ export function createWorker(o: WorkerOptions): Worker {
         continue
       }
       current = next
+      await refreshServers()
       const done = new Promise<void>((r) => (turnDone = r))
       yield next.message
       await done
@@ -244,6 +256,9 @@ export function createWorker(o: WorkerOptions): Worker {
     const cfg = readProfileConfig(o.profileDir)
     const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
     abort = new AbortController()
+    const outside = o.mcpServers?.() ?? {}
+    outsideJson = JSON.stringify(outside)
+    clippyServer = o.sdk.createSdkMcpServer({ name: 'clippy', version: '0.1.0', tools })
     return {
       cwd: o.workspace,
       additionalDirectories: [o.profileDir],
@@ -251,9 +266,7 @@ export function createWorker(o: WorkerOptions): Worker {
       settingSources: ['project'],
       ...(existsSync(settings) ? { settings } : {}),
       systemPrompt: { type: 'preset', preset: 'claude_code', append: INSTRUCTIONS },
-      mcpServers: {
-        clippy: o.sdk.createSdkMcpServer({ name: 'clippy', version: '0.1.0', tools }),
-      },
+      mcpServers: { ...outside, clippy: clippyServer },
       allowedTools: TOOLS.map((t) => `mcp__clippy__${t.name}`),
       // Questions go through reply with options, so the person sees them.
       disallowedTools: ['AskUserQuestion'],
@@ -288,8 +301,27 @@ export function createWorker(o: WorkerOptions): Worker {
     if (!current && inbox.length === 0 && !telling) for (const w of idleWaiters.splice(0)) w()
   }
 
+  /** Swaps in refreshed integration headers before a turn, if any changed. */
+  async function refreshServers() {
+    const q = activeQuery
+    if (!o.mcpServers || !q || !clippyServer || typeof q.setMcpServers !== 'function') return
+    const outside = o.mcpServers()
+    const json = JSON.stringify(outside)
+    if (json === outsideJson) return
+    outsideJson = json
+    try {
+      await Promise.race([
+        q.setMcpServers({ ...outside, clippy: clippyServer }),
+        new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 5000)),
+      ])
+    } catch (e) {
+      log(`couldn't refresh MCP servers: ${(e as Error).message}`)
+    }
+  }
+
   async function run(key: string) {
     const q = o.sdk.query({ prompt: prompts(), options: options(key) })
+    activeQuery = 'setMcpServers' in q ? (q as Query) : null
     try {
       for await (const m of q as AsyncIterable<SDKMessage>) {
         if (m.type === 'system' && m.subtype === 'init') {
@@ -306,6 +338,7 @@ export function createWorker(o: WorkerOptions): Worker {
       }
     } finally {
       running = null
+      activeQuery = null
       // A turn queued while the query was failing starts a fresh one.
       if (!closed && inbox.length > 0) start()
     }

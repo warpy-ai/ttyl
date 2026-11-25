@@ -7,6 +7,7 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
 import type {
+  IntegrationView,
   ProfileMode,
   ProfileView,
   RoutineView,
@@ -176,6 +177,39 @@ export function createDemoBridge(): Bridge {
       }
     })
 
+  // Integrations: Linear starts connected; the browser sign-in is simulated.
+  const CATALOG: [string, string, string, boolean][] = [
+    ['linear', 'Linear', 'Find, create and update issues, projects and comments', false],
+    ['slack', 'Slack', 'Search messages and channels, read threads, draft and send messages', true],
+    ['gmail', 'Gmail', 'Search and read mail, and write drafts for you to send', true],
+    ['drive', 'Google Drive', 'Search and read Docs, Sheets and files, and create new ones', true],
+    ['jira', 'Jira', 'Search, create and update Jira issues (and Confluence pages)', false],
+  ]
+  const apps = new Set<string>()
+  const conns = new Map<string, IntegrationView['state']>([['default/linear', 'connected']])
+  const integrationView = (iid: string, profile: string): IntegrationView => {
+    const [, name, blurb, needsApp] = CATALOG.find((c) => c[0] === iid)!
+    const app = iid === 'slack' ? 'slack' : 'google'
+    const state = conns.get(`${profile}/${iid}`) ?? 'disconnected'
+    return {
+      id: iid,
+      name,
+      blurb,
+      profile,
+      state,
+      needs_app: needsApp && !apps.has(app),
+      ...(needsApp
+        ? {
+            app_console: iid === 'slack' ? 'https://api.slack.com/apps' : 'https://console.cloud.google.com/apis/credentials',
+            redirect_uri: 'http://localhost:47615/callback',
+          }
+        : {}),
+      ...(state === 'connected' ? { connected_at: now() - 86_400_000 } : {}),
+    }
+  }
+  const emitIntegration = (iid: string, profile: string) =>
+    events.emit({ type: 'integration', integration: integrationView(iid, profile) })
+
   const emitClippy = (c: ClippyView) => events.emit({ type: 'clippy', clippy: { ...c } })
   const setStatus = (c: ClippyView, status: Status, note: string | null) => {
     c.status = status
@@ -315,6 +349,37 @@ export function createDemoBridge(): Bridge {
         1400,
       )
       return null as T
+    }
+    if (res === 'integrations') {
+      const q = new URLSearchParams(path.split('?')[1] ?? '')
+      const b = (body ?? {}) as { profile?: string; client_id?: string }
+      const profile = q.get('profile') ?? b.profile ?? 'default'
+      if (!rid && method === 'GET') return CATALOG.map(([iid]) => integrationView(iid, profile)) as T
+      if (!CATALOG.some((c) => c[0] === rid)) fail(`no integration named \`${rid}\``)
+      if (sub === 'connect') {
+        const v = integrationView(rid!, profile)
+        if (v.needs_app) fail(`${v.name} needs an OAuth app first`)
+        conns.set(`${profile}/${rid}`, 'connecting')
+        emitIntegration(rid!, profile)
+        setTimeout(() => {
+          if (conns.get(`${profile}/${rid}`) !== 'connecting') return
+          conns.set(`${profile}/${rid}`, 'connected')
+          emitIntegration(rid!, profile)
+        }, 2500)
+        return { auth_url: `https://example.com/oauth/${rid}` } as T
+      }
+      if (sub === 'app' && method === 'PUT') {
+        if (!b.client_id?.trim()) fail('the client id is empty')
+        apps.add(rid === 'slack' ? 'slack' : 'google')
+        const shared = rid === 'slack' ? ['slack'] : ['gmail', 'drive']
+        for (const s of shared) emitIntegration(s, 'default')
+        return shared.map((s) => integrationView(s, 'default')) as T
+      }
+      if (method === 'DELETE') {
+        conns.delete(`${profile}/${rid}`)
+        emitIntegration(rid!, profile)
+        return integrationView(rid!, profile) as T
+      }
     }
     if (res === 'profiles' && method === 'GET') return profileViews() as T
     if (res === 'profiles' && method === 'POST') {
@@ -499,6 +564,10 @@ export function createDemoBridge(): Bridge {
       publish()
     },
     onManage: (cb) => demoWindows.on((w) => w.manage && cb(w.manage)),
+    openUrl: async (url) => {
+      // The demo has no browser sign-in; the connect call simulates one.
+      if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')
+    },
     voiceSetMode: async (mode) => setVoice(mode),
     voicePtt: async (down) => {
       if (voiceMode === 'open_mic') return

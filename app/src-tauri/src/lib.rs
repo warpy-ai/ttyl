@@ -58,6 +58,7 @@ pub fn run() {
             daemon::api,
             daemon::open_file,
             daemon::open_terminal,
+            daemon::open_url,
             windows::open_box,
             windows::hide_box,
             windows::toggle_expand,
@@ -187,6 +188,13 @@ pub fn tray_menu(
         app,
         "profiles",
         "Profiles…",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "integrations",
+        "Integrations…",
         true,
         None::<&str>,
     )?)?;
@@ -327,7 +335,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "setup" => {
                     let _ = windows::show_onboarding(app.clone());
                 }
-                "routines" | "profiles" => {
+                "routines" | "profiles" | "integrations" => {
                     let _ = windows::show_manage(app.clone(), Some(id.clone()));
                 }
                 "voice:off" => set_voice(app, voice::Mode::Off),

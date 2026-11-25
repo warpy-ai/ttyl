@@ -627,7 +627,7 @@ html[data-view='demo'] body {
 .routine-form label { display: flex; flex-direction: column; gap: 4px; }
 .routine-form label > span { font-size: 12px; font-weight: 600; color: var(--text-dim); }
 .routine-form small, .manage-body > small { font-size: 12px; }
-.manage input, .manage select, .manage textarea {
+.manage input, .manage select, .manage textarea, .integrations input {
   font: inherit;
   color: var(--text);
   background: var(--fill-soft);
@@ -695,6 +695,28 @@ html[data-view='demo'] body {
 .msg.clippy:hover .speak-btn, .msg .speak-btn:focus-visible, .msg .speak-btn.on { opacity: 1; }
 .msg .speak-btn.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .msg .speak-btn { transition: none; } }
+
+/* ---- integrations ------------------------------------------------- */
+
+.integrations-head { display: flex; align-items: flex-start; gap: 8px; }
+.integrations-head .intro { flex: 1; }
+.profiles li.integration { flex-direction: column; align-items: stretch; gap: 8px; }
+.integration .row { display: flex; align-items: center; gap: 10px; }
+.integration .blurb { font-size: 12px; }
+.pill {
+  font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 9px;
+  background: var(--fill); color: var(--text-dim); white-space: nowrap;
+}
+.pill.ok { background: color-mix(in srgb, var(--tint-2) 18%, transparent); color: color-mix(in srgb, var(--tint-2) 75%, var(--text)); }
+.pill.warn { background: color-mix(in srgb, var(--ask) 22%, transparent); color: color-mix(in srgb, var(--ask) 55%, var(--text)); }
+.pill.error { background: color-mix(in srgb, var(--error) 18%, transparent); color: var(--error); }
+.btn.link { background: none; box-shadow: none; color: var(--text-dim); padding-left: 4px; padding-right: 4px; }
+.btn.link:hover { color: var(--text); }
+.app-form { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 2px; border-top: 1px solid var(--edge); }
+.app-form ol { margin: 0; padding-left: 18px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
+.profiles .app-form li { display: list-item; padding: 0; border-radius: 0; background: none; }
+.app-form .btn.link { align-self: flex-start; }
+.app-form small { font-size: 11px; }
 
 /* ---- setup (onboarding) ---------------------------------------------- */
 

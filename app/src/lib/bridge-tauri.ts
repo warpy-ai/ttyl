@@ -54,6 +54,7 @@ export function createTauriBridge(): Bridge {
     showManage: (tab) => invoke('show_manage', { tab: tab ?? null }),
     hideManage: () => invoke('hide_manage'),
     onManage: (cb) => sub<ManageTab>('clippy://manage', cb),
+    openUrl: (url) => invoke('open_url', { url }),
     voiceSetMode: (mode) => invoke('voice_set_mode', { mode }),
     voicePtt: (down) => invoke('voice_ptt', { down }),
     voiceState: () => invoke('voice_state'),

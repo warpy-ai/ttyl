@@ -168,6 +168,7 @@ pub struct Core {
     engine: Arc<dyn Engine>,
     cfg: Config,
     hub_url: Mutex<String>,
+    integrations: std::sync::OnceLock<Arc<crate::integrations::Integrations>>,
 }
 
 impl Core {
@@ -202,6 +203,7 @@ impl Core {
             engine,
             cfg,
             hub_url: Mutex::new(String::new()),
+            integrations: std::sync::OnceLock::new(),
         });
         core.ensure_default_profile()?;
         Ok(core)
@@ -217,6 +219,23 @@ impl Core {
 
     pub fn config(&self) -> &Config {
         &self.cfg
+    }
+
+    /// The sender behind `/v1/stream`, for parts of clippyd that publish
+    /// their own events.
+    pub fn event_sender(&self) -> broadcast::Sender<StreamEvent> {
+        self.events.clone()
+    }
+
+    /// Hooks up third-party integrations (once, at startup).
+    pub fn set_integrations(&self, integrations: Arc<crate::integrations::Integrations>) {
+        let _ = self.integrations.set(integrations);
+    }
+
+    pub fn integrations(&self) -> Result<&Arc<crate::integrations::Integrations>> {
+        self.integrations
+            .get()
+            .ok_or_else(|| CoreError::NotFound("integrations are off in this clippyd".into()))
     }
 
     /// Called once the channel hub has bound its port. Rewrites every open
@@ -486,15 +505,35 @@ impl Core {
             .channel_command
             .split_first()
             .ok_or_else(|| CoreError::Internal(anyhow::anyhow!("no channel command set")))?;
-        let mcp = serde_json::json!({
-            "mcpServers": {
-                "clippy": {
-                    "command": command,
-                    "args": args,
-                    "env": { "CLIPPY_ENV_FILE": env_file.display().to_string() }
+        // The profile's own connectors, then its connected integrations,
+        // then the channel. `--mcp-config` loads them without the project
+        // approval prompt `.mcp.json` would need.
+        let mut servers = serde_json::Map::new();
+        for file in [
+            profile_dir.join(".mcp.json"),
+            crate::integrations::Integrations::fragment_path(&self.cfg.data_dir, &rec.profile),
+        ] {
+            let Ok(text) = std::fs::read_to_string(&file) else {
+                continue;
+            };
+            match serde_json::from_str::<serde_json::Value>(&text) {
+                Ok(serde_json::Value::Object(mut v)) => {
+                    if let Some(serde_json::Value::Object(m)) = v.remove("mcpServers") {
+                        servers.extend(m);
+                    }
                 }
+                _ => tracing::warn!("ignoring {}: not an MCP config", file.display()),
             }
-        });
+        }
+        servers.insert(
+            "clippy".into(),
+            serde_json::json!({
+                "command": command,
+                "args": args,
+                "env": { "CLIPPY_ENV_FILE": env_file.display().to_string() }
+            }),
+        );
+        let mcp = serde_json::json!({ "mcpServers": servers });
         let mcp_config = dir.join("mcp.json");
         write_private(&mcp_config, &serde_json::to_string_pretty(&mcp).unwrap())?;
         Ok(LaunchSpec {

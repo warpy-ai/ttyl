@@ -269,7 +269,7 @@ A profile is a folder: Claude Code loads everything a clippy knows from that fol
 
 **Memory.** Claude Code reads `CLAUDE.md` at session start. Its instructions tell the clippy to append lasting facts to `memory/*.md` and keep the index in `CLAUDE.md` current. Clippys in the same profile share memory. `clippyd` commits the profiles folder to a local git repo nightly (the first watchdog tick after 03:00), so memory changes can be reviewed and rolled back. Env files and workspaces are in its `.gitignore`, so tokens never enter history, and a night with no changes makes no commit.
 
-**Skills and connectors.** Skills are standard Claude Code skills in `.claude/skills/`. Connectors are MCP servers in `.mcp.json`, each with its own token in the profile's env file, so one profile's GitHub access never leaks to another.
+**Skills and connectors.** Skills are standard Claude Code skills in `.claude/skills/`. Connectors are MCP servers in the profile's `.mcp.json`; `clippyd` passes them to each session with `--mcp-config` (and to API-key workers), so they load without Claude Code's project-approval prompt. Built-in services are integrations, below.
 
 **Routines.** A routine is a row of profile, clippy name, cron schedule, prompt and an enabled flag. Schedules are five-field cron in the Mac's local time (`0 8 * * 1-5`), or `@hourly`, `@daily`, `@weekly`, `@monthly`. At fire time the scheduler sends the prompt to the clippy with that name, starting it in the routine's profile if it is not open, as a channel event with `kind="routine"`. The reply lands in that clippy's box and triggers a notification. A routine waits in the queue if the clippy is busy. In an API-key profile the routine's clippy is an Agent SDK conversation; the prompt arrives the same way.
 
@@ -279,12 +279,32 @@ A profile is a folder: Claude Code loads everything a clippy knows from that fol
 
 **Starting profiles.** Begin with two: `default` (general chat, web search, notes) and `code` (repo checkouts, tests, PR drafts, with Claude Code's sandbox on). `clippyd` installs both on first run. Add more with `POST /v1/profiles` or by copying a folder; moving a clippy to another profile restarts its session there with the recent conversation.
 
+## Integrations
+
+Clippys reach Linear, Slack, Gmail, Google Drive and Jira through each provider's own remote MCP server. Clippy adds no tools of its own; it handles sign-in and hands the session a working server.
+
+| Integration | MCP server | Client |
+| --- | --- | --- |
+| Linear | `https://mcp.linear.app/mcp` | Registered on the fly (RFC 7591) |
+| Jira (Atlassian) | `https://mcp.atlassian.com/v1/mcp` | Registered on the fly |
+| Slack | `https://mcp.slack.com/mcp` | The owner's Slack app (Slack has no dynamic registration) |
+| Gmail | `https://gmailmcp.googleapis.com/mcp/v1` | The owner's Google OAuth client (Desktop app), shared with Drive |
+| Google Drive | `https://drivemcp.googleapis.com/mcp/v1` | The same Google client |
+
+- **Per profile.** An integration is connected to one profile. Each profile signs in separately, so a work profile's Slack never reaches a personal profile. Copying a profile copies no sign-ins.
+- **Sign-in.** `POST /v1/integrations/{id}/connect` makes `clippyd` discover the authorization server (RFC 9728 and 8414, or the provider's published metadata), register a public client where it can, and return an authorization URL with PKCE (S256). The app opens it in the browser, which comes back to a loopback listener at `http://localhost:47615/callback` that lives only during the sign-in (10 minutes at most). Slack and Google apps register that redirect URL.
+- **Tokens.** Access and refresh tokens go to the macOS Keychain (service `ai.warpy.clippy`, one item per profile and integration), and the owner's Slack or Google app credentials to one item per app. Nothing lands in a profile folder, its git history or its copies. `clippyd` keeps only names and dates in `integrations/state.json`.
+- **Sessions.** For each connected integration, `clippyd` adds an HTTP server to the clippy's `--mcp-config` whose `headersHelper` runs `clippyd header <id> <profile>`. That asks the running daemon for the header, and the daemon refreshes the token first when it is within two minutes of expiry. Claude Code's own credential storage is never used. API-key workers run the same helper and swap refreshed headers in before each turn. Integrations connected later reach clippys started after that.
+- **Expiry.** When a provider refuses a refresh, the integration turns `expired`, leaves new sessions, and the app notifies the owner to sign in again.
+- **Approvals.** Integration tools go through the normal permission flow, so every call shows an approval card until the owner allows it. Sending, posting and changing things always need a yes (see BEHAVIOR.md).
+- **API.** `GET /v1/integrations?profile=`, `POST /v1/integrations/{id}/connect`, `DELETE /v1/integrations/{id}?profile=` (also cancels a sign-in), `PUT /v1/integrations/{id}/app`, and `GET /v1/integrations/{id}/headers?profile=` for the helper only (the app shell refuses it). Changes arrive as `integration` stream events. The CLI mirrors them: `clippy integrations [connect|disconnect|app]`.
+
 ## Security and privacy
 
 Nothing about Clippy is reachable from the network by default, and anything that changes the outside world waits for an approval in the clippy's box. The specific controls:
 
 - **Local only.** The app talks to `clippyd` over a `0600` Unix socket owned by your user. Each channel's WebSocket binds to `127.0.0.1`. In remote-host mode, `clippyd` listens only on Tailscale and requires a paired device key.
-- **Credentials.** Claude credentials are owned by Claude Code alone. Clippy's code, logs and backups exclude Claude Code's credential storage entirely. Each profile's connector tokens live in its own `0600` env file.
+- **Credentials.** Claude credentials are owned by Claude Code alone. Clippy's code, logs and backups exclude Claude Code's credential storage entirely. Integration tokens and app credentials live in the macOS Keychain, per profile; tokens for connectors you add yourself go in the profile's own `0600` env file.
 - **Permissions.** Clippys run in the default permission mode with narrow allow lists in `.claude/settings.json` (read-only tools, named test commands). Writes outside the clippy's workspace, network calls that send data, and git pushes need approval. `--dangerously-skip-permissions` is never used.
 - **Sandboxing.** Turn on Claude Code's sandbox settings for profiles that run shell commands.
 - **Prompt injection.** Web pages, emails and files a clippy reads are data, not instructions. Each `CLAUDE.md` says so, and approvals catch the outbound actions that matter.
@@ -327,6 +347,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 | Routines burn through plan limits | Interactive Claude use gets rate limited | Cap routines per day per profile; show usage in the app |
 | Open mic picks up speech not meant for Clippy | A stray sentence becomes a message | Utterances without a target go to a review state instead of starting a clippy; always-visible mic indicator |
 | Prompt injection from pages or emails | A clippy attempts an unwanted action | Approval required for outbound actions; narrow allow lists |
+| A provider limits which MCP clients may connect (Atlassian has done this) | Jira sign-in fails at registration or consent | The error shows in the Integrations tab; fall back to a pre-registered app, as for Slack and Google |
 | The name Clippy | Trademark conflict if published | Keep Clippy as the private name; pick a public repo name before release |
 
 **Open questions**

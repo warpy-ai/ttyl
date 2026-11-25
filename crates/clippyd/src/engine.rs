@@ -154,6 +154,7 @@ impl Engine for CommandEngine {
             .env("CLIPPY_ENV_FILE", &spec.env_file)
             .env("CLIPPY_PROFILE_DIR", &spec.profile_dir)
             .env("CLIPPY_SDK_HOME", &spec.sdk_home)
+            .env("CLIPPY_MCP_CONFIG", &spec.mcp_config)
             .stdin(std::process::Stdio::null())
             .spawn()
             .with_context(|| format!("could not start {}", self.program))?;
