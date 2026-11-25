@@ -427,6 +427,9 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
         .visible_on_all_workspaces(true)
         // Tiles resize from the splits between them, not the window edges.
         .resizable(false)
+        // The first click on a box that isn't focused still grabs a split
+        // or a header, instead of only focusing the box.
+        .accept_first_mouse(true)
         .inner_size(r.w, r.h)
         .position(r.x, r.y)
         .focused(focus);

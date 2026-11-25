@@ -24,7 +24,7 @@ export interface TileInfo {
   zoomed: boolean
 }
 
-export const GAP = 10
+export const GAP = 8
 export const MIN_W = 320
 export const MIN_H = 200
 

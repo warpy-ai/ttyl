@@ -984,9 +984,20 @@ html[data-view='demo'] body {
 /* ---- tiling -------------------------------------------------------- */
 
 /* The splits between tiled boxes: a thin strip along each inner edge. */
-.tile-edge { position: absolute; z-index: 20; }
-.tile-edge.left, .tile-edge.right { top: 12px; bottom: 12px; width: 6px; cursor: col-resize; }
-.tile-edge.top, .tile-edge.bottom { left: 12px; right: 12px; height: 6px; cursor: row-resize; }
+.tile-edge { position: absolute; z-index: 20; display: grid; place-items: center; }
+.tile-edge.left, .tile-edge.right { top: 16px; bottom: 16px; width: 12px; cursor: col-resize; }
+.tile-edge.top, .tile-edge.bottom { left: 16px; right: 16px; height: 12px; cursor: row-resize; }
+/* A pill shows where to grab. */
+.tile-edge::before {
+  content: '';
+  border-radius: 2px;
+  background: var(--text-dim);
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+.tile-edge.left::before, .tile-edge.right::before { width: 3px; height: 44px; }
+.tile-edge.top::before, .tile-edge.bottom::before { width: 44px; height: 3px; }
+.tile-edge:hover::before, .tile-edge:active::before { opacity: 0.8; }
 .tile-edge.left { left: 0; }
 .tile-edge.right { right: 0; }
 .tile-edge.top { top: 0; }
