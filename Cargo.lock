@@ -269,6 +269,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clippy-desk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "clippyd"
 version = "0.1.0"
 dependencies = [

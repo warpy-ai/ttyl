@@ -74,7 +74,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
   const [modelNote, setModelNote] = useState<string | null>(null)
   const ctx = useRef({ open, target, followUp, vmode })
   ctx.current = { open, target, followUp, vmode }
-  const sendRef = useRef<(r: Route) => Promise<void>>(async () => {})
+  const sendRef = useRef<(r: Route, spoken?: boolean) => Promise<void>>(async () => {})
 
   useEffect(() => {
     bridge.voiceState().then((s) => {
@@ -107,7 +107,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
             setPending({ route: d.route, id: Date.now() })
           } else if (d.kind === 'send') {
             if (d.followUp) setFollowUp(d.followUp)
-            void sendRef.current(d.route)
+            void sendRef.current(d.route, true)
           } else if (d.kind === 'review') {
             setReview((items) => pruneReview([...items, { id: Date.now(), text: ev.text, at: Date.now() }], Date.now()))
           }
@@ -121,7 +121,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     if (!pending) return
     const t = setTimeout(() => {
       setPending(null)
-      void sendRef.current(pending.route)
+      void sendRef.current(pending.route, true)
     }, SEND_WINDOW_MS)
     return () => clearTimeout(t)
   }, [pending])
@@ -205,7 +205,8 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     bridge.openBox(c.id, { focus: false })
   }
 
-  async function send(via: Route = r) {
+  /** `spoken` marks a voice transcript, so replies to it can talk back. */
+  async function send(via: Route = r, spoken = false) {
     if (busy || !via.text.trim() || (closedSticky && via === typed)) return
     setBusy(true)
     setError(null)
@@ -213,6 +214,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     try {
       const req = toRequest(via)
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
+      if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.clippy_id)
         return c ? label(c) : req.new_name ? `new: ${req.new_name}` : 'new clippy'
@@ -320,7 +322,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
               title="Nobody was named. Click to send it."
               onClick={() => {
                 setReview((items) => items.filter((x) => x.id !== i.id))
-                void send(route(i.text, open, target, { voice: true }))
+                void send(route(i.text, open, target, { voice: true }), true)
               }}
             >
               “{i.text}”

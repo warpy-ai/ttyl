@@ -3,12 +3,15 @@
 //! relays everything else to clippyd over its Unix socket. It never talks to
 //! Anthropic and holds no Claude credentials (docs/SPEC.md).
 
+mod alerts;
 mod daemon;
+mod speech;
 mod voice;
 mod windows;
 
 use std::sync::Arc;
 
+use clippy_desk::speech::SpeakMode;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
@@ -70,6 +73,19 @@ pub fn run() {
             voice::voice_set_mode,
             voice::voice_ptt,
             voice::voice_state,
+            speech::speech_prefs,
+            speech::speech_set_prefs,
+            speech::speech_voices,
+            speech::speech_assigned,
+            speech::speech_read,
+            speech::speech_preview,
+            speech::speech_stop,
+            speech::speech_expect,
+            speech::speech_keys,
+            speech::speech_set_key,
+            alerts::alert_prefs,
+            alerts::alert_set_prefs,
+            alerts::alert_test,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -79,6 +95,9 @@ pub fn run() {
             app.manage(Arc::clone(&daemon));
             app.manage(windows::Layout::default());
             app.manage(voice::Voice::default());
+            app.manage(speech::Speech::load());
+            app.manage(alerts::Alerts::load());
+            alerts::handle_clicks(app.handle());
 
             windows::create_dock(app.handle())?;
             windows::create_bar(app.handle())?;
@@ -217,6 +236,46 @@ pub fn tray_menu(
         )?)?;
     }
     menu.append(&voice_menu)?;
+    let speak = app
+        .try_state::<speech::Speech>()
+        .map(|s| s.prefs().mode)
+        .unwrap_or_default();
+    let speak_menu = Submenu::with_id(app, "speak", "Speak replies", true)?;
+    for (id, text, m) in [
+        ("speak:off", "Off", SpeakMode::Off),
+        ("speak:conversation", "When I talk", SpeakMode::Conversation),
+        (
+            "speak:short",
+            "Short version of every reply",
+            SpeakMode::Short,
+        ),
+        ("speak:always", "Every reply in full", SpeakMode::Always),
+    ] {
+        speak_menu.append(&CheckMenuItem::with_id(
+            app,
+            id,
+            text,
+            true,
+            speak == m,
+            None::<&str>,
+        )?)?;
+    }
+    speak_menu.append(&PredefinedMenuItem::separator(app)?)?;
+    speak_menu.append(&MenuItem::with_id(
+        app,
+        "speak:stop",
+        "Stop speaking",
+        true,
+        None::<&str>,
+    )?)?;
+    speak_menu.append(&MenuItem::with_id(
+        app,
+        "speak:settings",
+        "Voices and notifications…",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&speak_menu)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -250,6 +309,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "voice:off" => set_voice(app, voice::Mode::Off),
                 "voice:ptt" => set_voice(app, voice::Mode::PushToTalk),
                 "voice:open" => set_voice(app, voice::Mode::OpenMic),
+                "speak:off" => speech::set_mode(app, SpeakMode::Off),
+                "speak:conversation" => speech::set_mode(app, SpeakMode::Conversation),
+                "speak:short" => speech::set_mode(app, SpeakMode::Short),
+                "speak:always" => speech::set_mode(app, SpeakMode::Always),
+                "speak:stop" => speech::stop(app),
+                "speak:settings" => {
+                    let _ = windows::show_manage(app.clone(), Some("voice".into()));
+                }
                 other => {
                     let app = app.clone();
                     if let Some(cid) = other.strip_prefix("open:") {

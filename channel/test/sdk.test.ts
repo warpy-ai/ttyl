@@ -243,6 +243,7 @@ describe('compliance', () => {
       'mcp__clippy__pass',
       'mcp__clippy__suggest_name',
       'mcp__clippy__send_file',
+      'mcp__clippy__notify',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')
   })

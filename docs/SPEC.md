@@ -155,11 +155,12 @@ When a clippy changes to `waiting`, `ask` or `error` while its box is not visibl
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
-| `reply` | `text`, `msg_id`?, `options`? | Sends a message to the clippy's box; notifies if the box is hidden. `options` are up to three suggested answers, shown as chips |
+| `reply` | `text`, `msg_id`?, `options`?, `speak`? | Sends a message to the clippy's box; notifies if the box is hidden. `options` are up to three suggested answers, shown as chips. `speak` is a short plain-text version for voice output |
 | `send_file` | `path` | Uploads a file from the clippy's workspace to `clippyd` for the app to open or save |
 | `set_status` | `state`, `note`? | Sets `working`, `blocked` or `done`, which drive `running`, `ask` and `waiting` on the icon |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add; no message is shown |
 | `suggest_name` | `name` | Offers a one-time name suggestion in the box header |
+| `notify` | `body`, `title`? | Shows a desktop notification without a reply, for time-sensitive news mid-task. `clippyd` allows one every two minutes and six an hour per clippy, and the refusal says why |
 
 The channel knows its own `clippy_id` from its launch environment, so tools do not take one.
 

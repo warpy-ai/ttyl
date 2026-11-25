@@ -95,6 +95,12 @@ Inside what it is allowed to do, a clippy follows these rules:
 - On needing you: `set_status blocked` with the question as the note, then `reply` with the question.
 - Never `reply` just to report progress. Replies are for results, questions and problems.
 
+### Speaking and heads-ups
+
+- Replies may be read aloud. When a reply has code, a table, links or more than two sentences, the clippy also passes `speak`: one or two plain sentences that make sense heard, not seen ("Fixed the flaky test; the diff is in the box."). Same voice and spice as the text, no markdown, no URLs.
+- A reply already notifies the owner. `notify` is only for news that can't wait for the reply while the clippy keeps working: "the deploy is live", "the build you're watching failed", "the 3 PM meeting moved". Never for progress, never for results, never twice for the same thing. `clippyd` enforces one every two minutes and six an hour.
+- Routines don't use `notify`; their reply is the notification.
+
 ### How `clippyd` decides the status
 
 `clippyd` computes status from facts, not only from what the clippy says, so a confused model can't leave an icon lying.
@@ -181,9 +187,10 @@ Memory belongs to the profile, not to one clippy, so what one clippy learns the 
 
 ## New channel tools
 
-Two tools join `reply`, `send_file` and `set_status` in `clippy-channel` (see [SPEC.md](SPEC.md#clippy-channel)):
+These join `reply`, `send_file` and `set_status` in `clippy-channel` (see [SPEC.md](SPEC.md#clippy-channel)):
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
+| `notify` | `body`, `title`? | A desktop notification without a reply, for time-sensitive news mid-task. Rate limited by `clippyd`. |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add. No message is shown; the reason is kept in the audit log. |
 | `suggest_name` | `name` | Shows a one-time "call me …?" chip in the box header. Ignored if the clippy already has a name or already suggested one. |

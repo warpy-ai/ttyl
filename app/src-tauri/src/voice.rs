@@ -479,6 +479,12 @@ fn start_open_mic(app: &AppHandle) -> anyhow::Result<()> {
             if voice.state.lock().unwrap().generation != gen {
                 return;
             }
+            // A clippy talking through the speakers isn't the owner talking.
+            if crate::speech::mic_should_ignore() {
+                vad = Vad::default();
+                last_speech = Instant::now();
+                continue;
+            }
             if last_level.elapsed() > Duration::from_millis(50) && !chunk.is_empty() {
                 last_level = Instant::now();
                 Voice::emit(&app, VoiceEvent::Level { level: rms(&chunk) });
@@ -551,6 +557,8 @@ pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
         if voice.state.lock().unwrap().held.is_some() {
             return Ok(());
         }
+        // Talking over a clippy stops it, like interrupting a person.
+        crate::speech::stop(&app);
         let t = voice.transcriber(&app).await.map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel::<Vec<f32>>();
         let capture = start_capture(tx).map_err(|e| e.to_string())?;
@@ -632,7 +640,7 @@ pub fn voice_state(voice: tauri::State<'_, Voice>) -> serde_json::Value {
 }
 
 #[cfg(target_os = "macos")]
-fn screen_locked() -> bool {
+pub(crate) fn screen_locked() -> bool {
     use core_foundation::base::{CFType, TCFType};
     use core_foundation::boolean::CFBoolean;
     use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
@@ -657,7 +665,7 @@ fn screen_locked() -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn screen_locked() -> bool {
+pub(crate) fn screen_locked() -> bool {
     false
 }
 

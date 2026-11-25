@@ -15,6 +15,9 @@ export const INSTRUCTIONS = [
   'or call pass with the msg_id when you have nothing to add.',
   'For work longer than a few seconds call set_status working with a short note; never reply just to report progress.',
   'If you cannot continue without the person, call set_status blocked with the question, then reply with it.',
+  'Replies may be read aloud: when a reply has code, tables, links or more than two sentences, also pass speak,',
+  'a one or two sentence plain-text version for the ear. A reply already notifies the person; use notify only',
+  'for something time-sensitive that happens while you keep working, never for progress.',
 ].join(' ')
 
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -40,6 +43,11 @@ export const TOOLS = [
           items: { type: 'string' },
           maxItems: 3,
           description: 'When the reply asks a question: up to three short suggested answers, shown as buttons.',
+        },
+        speak: {
+          type: 'string',
+          description:
+            'What to say out loud if the person has spoken replies on: one or two plain sentences, no markdown, no code, no URLs. Omit when text already reads well aloud.',
         },
       },
       required: ['text'],
@@ -90,6 +98,19 @@ export const TOOLS = [
       required: ['path'],
     },
   },
+  {
+    name: 'notify',
+    description:
+      'Show a desktop notification now, without replying: only for something time-sensitive while you keep working (a deploy went live, a watched build failed). Replies already notify, so never use it for results or progress. At most one every two minutes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'Optional short title; defaults to your name.' },
+        body: { type: 'string', description: 'One line, under 200 characters.' },
+      },
+      required: ['body'],
+    },
+  },
 ] as const
 
 export const ArgsSchemas = {
@@ -97,6 +118,7 @@ export const ArgsSchemas = {
     text: z.string().min(1),
     msg_id: z.string().optional(),
     options: z.array(z.string()).max(3).optional(),
+    speak: z.string().optional(),
   }),
   set_status: z.object({
     state: z.enum(['working', 'blocked', 'done']),
@@ -105,6 +127,7 @@ export const ArgsSchemas = {
   pass: z.object({ msg_id: z.string(), reason: z.string().optional() }),
   suggest_name: z.object({ name: z.string() }),
   send_file: z.object({ path: z.string() }),
+  notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
 }
 
 /** Resolves a path and checks it stays inside the workspace. */
@@ -131,6 +154,7 @@ args: unknown,
         text: a.text,
         msg_id: a.msg_id,
         ...(a.options?.length ? { options: a.options } : {}),
+        ...(a.speak?.trim() ? { speak: a.speak.trim() } : {}),
       })
       return 'sent'
     }
@@ -158,6 +182,11 @@ args: unknown,
       const data_b64 = readFileSync(full).toString('base64')
       await hub.request({ type: 'send_file', name: basename(full), data_b64 })
       return 'sent'
+    }
+    case 'notify': {
+      const a = ArgsSchemas.notify.parse(args)
+      await hub.request({ type: 'notify', body: a.body, ...(a.title ? { title: a.title } : {}) })
+      return 'notified (the app skips it if your box is already on screen)'
     }
     default:
       throw new Error(`unknown tool ${name}`)

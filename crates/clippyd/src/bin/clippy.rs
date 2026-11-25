@@ -470,6 +470,9 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Passed { clippy_id, .. } => println!("{clippy_id} passed"),
                     StreamEvent::Routine { routine } => println!("{}", routine_line(&routine)),
                     StreamEvent::RoutineDeleted { id } => println!("routine {id} deleted"),
+                    StreamEvent::Notify {
+                        clippy_id, body, ..
+                    } => println!("[{clippy_id}] notify: {body}"),
                 }
             }
         }

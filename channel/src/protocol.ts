@@ -9,11 +9,12 @@ export type EventKind = 'chat' | 'routine' | 'system'
 
 export type ChannelFrame =
   | { type: 'hello'; clippy_id: string; secret: string; version: number }
-  | { type: 'reply'; req: number; text: string; msg_id?: string; options?: string[] }
+  | { type: 'reply'; req: number; text: string; msg_id?: string; options?: string[]; speak?: string }
   | { type: 'set_status'; req: number; state: ChannelState; note?: string }
   | { type: 'pass'; req: number; msg_id: string; reason?: string }
   | { type: 'suggest_name'; req: number; name: string }
   | { type: 'send_file'; req: number; name: string; data_b64: string }
+  | { type: 'notify'; req: number; title?: string; body: string }
   | {
       type: 'permission_request'
       request_id: string
@@ -39,11 +40,12 @@ export type DaemonFrame =
 
 /** Frames that get an ack, without the `req` the hub client adds. */
 export type Request =
-  | { type: 'reply'; text: string; msg_id?: string; options?: string[] }
+  | { type: 'reply'; text: string; msg_id?: string; options?: string[]; speak?: string }
   | { type: 'set_status'; state: ChannelState; note?: string }
   | { type: 'pass'; msg_id: string; reason?: string }
   | { type: 'suggest_name'; name: string }
   | { type: 'send_file'; name: string; data_b64: string }
+  | { type: 'notify'; title?: string; body: string }
 
 /** Senders the channel accepts events from. Anything else is dropped. */
 export const TRUSTED_SENDERS = new Set(['owner', 'clippyd'])

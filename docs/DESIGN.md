@@ -181,17 +181,28 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-clippys): inline mentions, 
 
 ### Notifications
 
-Native macOS notifications appear only when the clippy's box is not visible.
+Native macOS notifications appear only when the clippy's box is not visible. Clicking one opens the box.
 
-| Event | Title | Body | Click |
+| Event | Title | Body | Sound |
 | --- | --- | --- | --- |
-| Reply | `research` | The first line of the reply | Opens the box |
-| Approval | `research needs a yes` | Tool and a short summary | Opens the box at the approval card |
-| Question | `research has a question` | The question | Opens the box |
-| Error | `research hit a problem` | One line on what failed | Opens the box with the error |
-| Routine done | `morning-brief is ready` | The first line | Opens the box |
+| Reply | `research` | The first line of the reply | Pop |
+| Approval | `research needs a yes` | Tool and a short summary | Glass |
+| Question | `research has a question` | The question (the `set_status blocked` note) | Glass |
+| Reminder | `research is still waiting` | The question, or "An approval is still waiting" | Glass |
+| Error | `research hit a problem` | One line on what failed | Basso |
+| Routine done | `morning-brief is ready` | The first line | Pop |
+| Routine skipped | `Routine for morning-brief didn't run` | Why | Pop |
+| Heads-up | `research: Deploy` | What the clippy sent with `notify` | Pop |
 
-Several replies from one `@all` message produce a single notification ("4 clippys replied").
+**Noise rules.** The shell applies these on top of the settings (the logic lives in `crates/clippy-desk`):
+
+- Several replies from one `@all` message produce a single notification ("4 clippys replied").
+- A question and the reply that carries it are the same news: whichever comes second within 15 seconds is dropped.
+- At most six notifications a minute across all clippys. Errors and approvals always get through.
+- A question or approval gets one reminder after 5 minutes, then nothing more.
+- `notify` from a clippy is limited by `clippyd` to one every two minutes and six an hour. Clippys are told to use it only for time-sensitive news while they keep working, never for results (a reply already notifies) or progress.
+
+**Settings** (Voice & alerts tab): a master switch, then switches for replies, questions and approvals, problems, routines, heads-ups and sound, plus **Send a test**. Whether macOS allows Clippy's notifications at all is part of onboarding.
 
 ## Voice
 
@@ -222,6 +233,41 @@ Voice uses the same rules as typing, with three additions for speech:
 **Follow-up window (open mic).** After an utterance routes to a clippy, the next utterances within 20 seconds go to the same clippy without its name. A small countdown ring on that clippy's chip shows the window.
 
 **Unaddressed speech (open mic).** An utterance with no name, outside a follow-up window, never starts a clippy and never goes to the sticky target. It goes to a review tray above the input bar, a stack of dim one-line chips. Click one to send it, or let it fade after 30 seconds. This keeps stray conversation in the room from becoming work.
+
+## Voice output
+
+Clippys can read their replies aloud. It pairs with voice input, so a spoken conversation feels like one.
+
+### When a clippy speaks
+
+| Mode | What is read aloud |
+| --- | --- |
+| Off | Nothing on its own. **Read aloud** (▶ on a reply in a box) still works. |
+| When I talk (default) | Replies to something you said out loud, up to about 400 characters. Typed messages get quiet replies. |
+| Short | A sentence or two of every reply to you. Routines stay quiet. |
+| Everything | Every reply, routines included, up to about a minute. |
+
+Switch modes in the menu bar (**Speak replies**) or the **Voice & alerts** tab. Nothing is spoken while the screen is locked.
+
+### What is said
+
+- If the clippy passed `speak` with its reply, that is read. Clippys are told to add it when the reply has code, a table, links, or more than two sentences.
+- Otherwise the reply is cleaned for the ear: code blocks and tables become "The code is in the box.", links read their words, bare URLs read "a link", and formatting marks are dropped.
+- A reply cut short ends with "The rest is in the box."
+- When more than one clippy is open, or for a group reply, the name comes first: "research says: …".
+- One voice at a time, in arrival order.
+
+### Voices
+
+- **Mac voices** (default): spoken by macOS with `say`, nothing leaves the Mac. Each clippy gets a different voice by its identity slot, preferring downloaded Premium and Enhanced voices, then the familiar ones (Samantha, Daniel, Karen…), and never the novelty voices. A speed slider sets words per minute.
+- **OpenAI** or **ElevenLabs**, opt in: better voices, but the text being spoken is sent to that provider. Keys go in the macOS Keychain from the settings tab and are never shown again or written to disk by Clippy. If a request fails, a Mac voice reads the reply and the tab says why.
+- Pick a voice per clippy in the tab, with ▶ to hear it. Choices follow the clippy's name, so a routine's clippy keeps its voice across days.
+
+### Interrupting
+
+- Starting push-to-talk stops the clippy mid-sentence and clears what was queued, like talking over a person.
+- **Stop speaking** in the menu bar does the same. ■ on the reply being read stops it too.
+- Open mic ignores audio while a clippy is speaking and for 0.6 s after, so clippys don't hear themselves.
 
 ## Ask moments
 
@@ -290,4 +336,6 @@ A question is an ordinary clippy message with a short footer:
 | Dock corner | Top-left |
 | Max open clippys | 9 |
 | Notifications | On, except when the box is visible |
+| Speak replies | When I talk |
+| Voices | Mac voices, a different one per clippy |
 | Touch ID for Allow | Per profile, off by default |

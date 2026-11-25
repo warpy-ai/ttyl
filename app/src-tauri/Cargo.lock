@@ -597,6 +597,7 @@ dependencies = [
  "anyhow",
  "clippy-api",
  "clippy-client",
+ "clippy-desk",
  "core-foundation",
  "cpal",
  "futures-util",
@@ -626,6 +627,14 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "clippy-desk"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

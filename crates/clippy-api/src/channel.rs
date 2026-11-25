@@ -28,6 +28,10 @@ pub enum ChannelFrame {
         /// Up to three short suggested answers when the reply is a question.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         options: Vec<String>,
+        /// What to say out loud when the owner has spoken replies on: plain
+        /// sentences, no markdown. The app falls back to a cleaned `text`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        speak: Option<String>,
     },
     SetStatus {
         req: u64,
@@ -50,6 +54,14 @@ pub enum ChannelFrame {
         name: String,
         /// File contents, base64 (standard alphabet, padded).
         data_b64: String,
+    },
+    /// Asks for a desktop notification outside a reply. Rate limited by
+    /// `clippyd`; the ack says why when one is refused.
+    Notify {
+        req: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        body: String,
     },
     /// Claude Code asked for permission to run a tool. Every field is
     /// untrusted text and is shown as plain text only.
@@ -138,7 +150,25 @@ mod tests {
         );
         let f: ChannelFrame =
             serde_json::from_value(json!({"type": "reply", "req": 1, "text": "hi"})).unwrap();
-        assert!(matches!(f, ChannelFrame::Reply { msg_id: None, .. }));
+        assert!(matches!(
+            f,
+            ChannelFrame::Reply {
+                msg_id: None,
+                speak: None,
+                ..
+            }
+        ));
+        let f: ChannelFrame =
+            serde_json::from_value(json!({"type": "notify", "req": 2, "body": "deploy is live"}))
+                .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Notify {
+                req: 2,
+                title: None,
+                body: "deploy is live".into()
+            }
+        );
     }
 
     #[test]

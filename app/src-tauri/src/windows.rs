@@ -159,6 +159,7 @@ pub fn show_huddle(app: AppHandle) {
 pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let tab = match tab.as_deref() {
         Some("profiles") => "profiles",
+        Some("voice") => "voice",
         _ => "routines",
     };
     if let Some(w) = app.get_webview_window("manage") {

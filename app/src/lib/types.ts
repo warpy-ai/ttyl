@@ -47,6 +47,8 @@ export interface MessageView {
   created_at: number
   /** Set on a prompt a routine sent: the routine's id. */
   routine?: string
+  /** A clippy's own spoken version of its reply. */
+  speak?: string
 }
 
 export interface ApprovalView {
@@ -115,3 +117,4 @@ export type StreamEvent =
   | { type: 'passed'; clippy_id: string; msg_id: string }
   | { type: 'routine'; routine: RoutineView }
   | { type: 'routine_deleted'; id: string }
+  | { type: 'notify'; clippy_id: string; title: string | null; body: string }

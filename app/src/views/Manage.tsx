@@ -3,7 +3,7 @@
 // named clippy; profiles are the folders clippys run in (docs/SPEC.md).
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Bridge } from '../lib/bridge.ts'
+import type { Bridge, ManageTab } from '../lib/bridge.ts'
 import {
   clock,
   DAYS,
@@ -15,8 +15,15 @@ import {
   type Preset,
 } from '../lib/schedule.ts'
 import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
+import { VoiceSettings } from './VoiceSettings.tsx'
 
-export type ManageTab = 'routines' | 'profiles'
+export type { ManageTab }
+
+const TABS: { tab: ManageTab; label: string }[] = [
+  { tab: 'routines', label: 'Routines' },
+  { tab: 'profiles', label: 'Profiles' },
+  { tab: 'voice', label: 'Voice & alerts' },
+]
 
 function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path: string, deps: unknown[] = []) {
   const [items, setItems] = useState<T[] | null>(null)
@@ -47,12 +54,12 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
   const profiles = useList<ProfileView>(bridge, '/v1/profiles', [profilesVersion])
 
   return (
-    <div className="manage glass" role="dialog" aria-label="Routines and profiles">
+    <div className="manage glass" role="dialog" aria-label="Routines, profiles and voice">
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
         <div className="tabs" role="tablist">
-          {(['routines', 'profiles'] as const).map((t) => (
+          {TABS.map(({ tab: t, label }) => (
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {t === 'routines' ? 'Routines' : 'Profiles'}
+              {label}
             </button>
           ))}
         </div>
@@ -62,8 +69,10 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
       </header>
       {tab === 'routines' ? (
         <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
-      ) : (
+      ) : tab === 'profiles' ? (
         <Profiles bridge={bridge} list={profiles} />
+      ) : (
+        <VoiceSettings bridge={bridge} />
       )}
     </div>
   )
