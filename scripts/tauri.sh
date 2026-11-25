@@ -41,6 +41,11 @@ case "${1:-}" in
       echo "ttyl: installing the channel's dependencies"
       (cd "$root/channel" && bun install)
     fi
+    # The Agent SDK needs crypto.X509Certificate; older Bun crashes every mate.
+    if ! bun -e "process.exit(require('node:crypto').X509Certificate ? 0 : 1)" 2>/dev/null; then
+      echo "ttyl: your Bun ($(bun --version)) is too old to run mates. Run: bun upgrade" >&2
+      exit 1
+    fi
     ;;
 esac
 
