@@ -103,15 +103,13 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   )
 }
 
-/** The ttyl mark: a speech bubble with three typing dots; a template image in the app. */
+/** The ttyl mark's crescent; a template image in the app. */
 export function TrayIcon({ count }: { count: number }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
-        <path d="M4.5 2.5h9a3 3 0 0 1 3 3v4.5a3 3 0 0 1-3 3H7.5L4 15.5v-2.7A3 3 0 0 1 1.5 10V5.5a3 3 0 0 1 3-3z" />
-        <circle cx="5.6" cy="7.75" r="1.15" fill="currentColor" stroke="none" />
-        <circle cx="9" cy="7.75" r="1.15" fill="currentColor" stroke="none" />
-        <circle cx="12.4" cy="7.75" r="1.15" fill="currentColor" stroke="none" />
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor">
+        <path d="M10.2 2.6a6.6 6.6 0 1 0 4.8 9.9 5.2 5.2 0 0 1-4.8-9.9z" />
+        <circle cx="14" cy="4" r=".9" />
       </svg>
       {count > 0 && (
         <span style={{ background: 'var(--ask)', color: '#17171a', borderRadius: 7, font: '700 10px/14px var(--font)', padding: '0 4px' }}>{count}</span>

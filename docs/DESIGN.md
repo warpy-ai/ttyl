@@ -99,7 +99,7 @@ The menu bar icon mirrors the most urgent state across all mates: `ask` beats `e
 
 ### Menu bar icon
 
-The ttyl mark: a speech bubble with three typing dots, drawn as an 18 px template image so macOS tints it. The app icon is the same bubble in smoked glass with the dots in sky, mint and rose, on a dark tile (sources: `site/src/components/brand.tsx` and `site/public/favicon.svg`).
+The ttyl crescent: a moon with one small star, drawn as an 18 px template image so macOS tints it. The full mark (app icon, site, favicon) is a warm crescent with a sky-blue mate tucked in its curve, on the wallpaper tile: the "later" in ttyl, with someone still up working (sources: `site/src/components/brand.tsx` and `site/public/favicon.svg`).
 
 | Input | Result |
 | --- | --- |
