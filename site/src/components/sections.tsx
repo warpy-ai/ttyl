@@ -111,7 +111,7 @@ const ROUTES: { key: string; label: string; chips: ReactNode; text: ReactNode; r
         <span className="underline decoration-[var(--tint-2)] decoration-2 underline-offset-4">code</span>, the build is red again
       </>
     ),
-    result: 'Starts with a clippy’s name and a comma, so it goes to code.',
+    result: 'Starts with a mate’s name and a comma, so it goes to code.',
     note: 'The name gets a tinted underline before you send, so you see the route.',
   },
   {
@@ -127,7 +127,7 @@ const ROUTES: { key: string; label: string; chips: ReactNode; text: ReactNode; r
     label: '@all',
     chips: <Chip label="all" />,
     text: 'stand-up: one line each',
-    result: 'One huddle panel, one notification: “4 clippys replied”.',
+    result: 'One huddle panel, one notification: “4 mates replied”.',
     note: 'Replies stack in arrival order. Nobody floods your screen.',
   },
   {
@@ -135,7 +135,7 @@ const ROUTES: { key: string; label: string; chips: ReactNode; text: ReactNode; r
     label: 'Nothing',
     chips: <Chip label="new" className="text-dim" />,
     text: 'find me a cheap flight to Lisbon in March',
-    result: 'Starts a fresh clippy, which suggests its own name once.',
+    result: 'Starts a fresh mate, which suggests its own name once.',
     note: '“I’ll go by travel, unless you have a better one.”',
   },
 ]
@@ -274,13 +274,13 @@ export function Voice() {
           <Panel>
             <div className="text-[15px] font-semibold">Local speech</div>
             <p className="mt-1.5 text-[14px] leading-6 text-dim">
-              Whisper runs on your Mac. Push-to-talk, or open mic that ignores chatter until you say a clippy’s name.
+              Whisper runs on your Mac. Push-to-talk, or open mic that ignores chatter until you say a mate’s name.
             </p>
           </Panel>
           <Panel>
             <div className="text-[15px] font-semibold">They talk back</div>
             <p className="mt-1.5 text-[14px] leading-6 text-dim">
-              Replies to what you said out loud are read aloud, each clippy in its own Mac voice. Talk over one to stop it.
+              Replies to what you said out loud are read aloud, each mate in its own Mac voice. Talk over one to stop it.
             </p>
           </Panel>
         </div>
@@ -326,7 +326,7 @@ export function Approval() {
               <div className="mt-2 pl-7 font-mono text-[13px] text-ink">
                 <span className="text-dim">Bash</span> git push origin feat/receipts
               </div>
-              <div className="mt-1 pl-7 text-[13px] text-dim">The clippy says: push the branch so you can open a PR.</div>
+              <div className="mt-1 pl-7 text-[13px] text-dim">The mate says: push the branch so you can open a PR.</div>
               <div className="mt-4 flex items-center justify-between pl-7">
                 <button type="button" onClick={() => setAnswer('deny')} className="cursor-pointer rounded-lg bg-fill px-3 py-1.5 text-ink hover:bg-fill-strong">
                   Deny <span className="font-mono text-[11px] text-dim">⌘⌫</span>
@@ -509,10 +509,10 @@ export function Routines() {
 
 export function Architecture() {
   const steps = [
-    { name: 'Clippy app', what: 'Menu bar, dock, boxes, input bar, voice. Holds no Claude credentials.' },
+    { name: 'ttyl app', what: 'Menu bar, dock, boxes, input bar, voice. Holds no Claude credentials.' },
     { name: 'clippyd', what: 'A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.' },
     { name: 'clippy-channel', what: 'One MCP channel per clippy: messages in, replies and approvals out.' },
-    { name: 'Claude Code', what: 'The unmodified binary, one session per clippy, signed in by you with /login.' },
+    { name: 'Claude Code', what: 'The unmodified binary, one session per mate, signed in by you with /login.' },
   ]
   return (
     <div className="grid gap-4 md:grid-cols-[1fr_1fr]">
@@ -529,14 +529,14 @@ export function Architecture() {
         ))}
       </div>
       <Panel className="overflow-x-auto bg-[#0e0e12] font-mono text-[12.5px] leading-6 text-[#d6d6de] dark:bg-black/40">
-        <div className="text-[#8b8b96]">$ clippy ls</div>
+        <div className="text-[#8b8b96]">$ ttyl ls</div>
         <pre className="whitespace-pre">{`#  NAME      PROFILE  STATUS    NOTE
 1  research  default  waiting   read 4 pages
 2  code      code     running   running 212 tests
 3  inbox     default  ask       wants to push a branch
 4  deploy    code     stalled   no output for 6 min
 5  notes     default  error     git: permission denied`}</pre>
-        <div className="mt-3 text-[#8b8b96]">$ clippy send @all "wrap up, I'm going for lunch"</div>
+        <div className="mt-3 text-[#8b8b96]">$ ttyl send @all "wrap up, I'm going for lunch"</div>
         <div>→ delivered to 5 · 1 queued behind an approval</div>
       </Panel>
     </div>

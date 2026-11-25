@@ -47,8 +47,8 @@ export const DEFAULT_ALERTS: AlertPrefs = {
 }
 
 export const SPEAK_MODES: { mode: SpeakMode; label: string; detail: string }[] = [
-  { mode: 'off', label: 'Off', detail: 'Clippys stay quiet. "Read aloud" in a box still works.' },
-  { mode: 'conversation', label: 'When I talk', detail: 'Talk to a clippy and it talks back. Type, and it stays quiet.' },
+  { mode: 'off', label: 'Off', detail: 'Mates stay quiet. "Read aloud" in a box still works.' },
+  { mode: 'conversation', label: 'When I talk', detail: 'Talk to a mate and it talks back. Type, and it stays quiet.' },
   { mode: 'short', label: 'Short', detail: 'A sentence or two of every reply to you. Routines stay quiet.' },
   { mode: 'always', label: 'Everything', detail: 'Every reply, routines included, up to about a minute.' },
 ]

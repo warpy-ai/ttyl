@@ -43,7 +43,7 @@ describe('push-to-talk', () => {
 })
 
 describe('open mic', () => {
-  test('a named clippy gets it at once and opens a follow-up window', () => {
+  test('a named mate gets it at once and opens a follow-up window', () => {
     const d = decide('hey research check my PRs', 'open_mic', open, [], null, 1000)
     expect(d.kind).toBe('send')
     if (d.kind !== 'send') return
@@ -59,7 +59,7 @@ describe('open mic', () => {
     expect(all.kind === 'send' && all.followUp).toBeNull()
   })
 
-  test('follow-ups go to the same clippy without its name', () => {
+  test('follow-ups go to the same mate without its name', () => {
     const f = { clippyId: 'c2', until: 5000 }
     const d = decide('and the lint too', 'open_mic', open, [], f, 4000)
     expect(d.kind).toBe('send')
@@ -68,13 +68,13 @@ describe('open mic', () => {
     expect(d.followUp?.until).toBe(4000 + FOLLOW_UP_MS)
   })
 
-  test('unaddressed speech goes to review, never to a new clippy or the sticky target', () => {
+  test('unaddressed speech goes to review, never to a new mate or the sticky target', () => {
     expect(decide('can you pass the salt', 'open_mic', open, [], null, 0).kind).toBe('review')
     expect(decide('can you pass the salt', 'open_mic', open, [{ kind: 'clippy', id: 'c1' }], null, 0).kind).toBe('review')
     expect(decide('later', 'open_mic', open, [], { clippyId: 'c2', until: 10 }, 20).kind).toBe('review')
   })
 
-  test('a follow-up to a closed clippy is dropped', () => {
+  test('a follow-up to a closed mate is dropped', () => {
     expect(decide('more', 'open_mic', open, [], { clippyId: 'c9', until: 99 }, 0).kind).toBe('review')
   })
 })

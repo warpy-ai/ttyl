@@ -427,9 +427,8 @@ pub fn check_agent(env: &Env, clippyd: Option<&Path>) -> Check {
     let mut c = Check::new("clippyd", State::Ok);
     let Some(program) = clippyd else {
         c.state = State::Missing;
-        c.detail = Some(
-            "Clippy's background service isn't in this copy of the app. Reinstall Clippy.".into(),
-        );
+        c.detail =
+            Some("ttyl's background service isn't in this copy of the app. Reinstall ttyl.".into());
         return c;
     };
     c.path = Some(program.display().to_string());
@@ -441,7 +440,7 @@ pub fn check_agent(env: &Env, clippyd: Option<&Path>) -> Check {
     };
     if agent_program(&text).as_deref() != Some(&program.display().to_string()) {
         c.state = State::Problem;
-        c.detail = Some("Set up for an older copy of Clippy. Setting it up again fixes it.".into());
+        c.detail = Some("Set up for an older copy of ttyl. Setting it up again fixes it.".into());
         return c;
     }
     let loaded = uid(env)

@@ -143,7 +143,7 @@ export function createDemoBridge(): Bridge {
   const handoffs: HandoffView[] = []
   const merges = new Map<string, MergeView>()
   let factoryRepo: string | null = null
-  const REPO = 'warpy-ai/clippy'
+  const REPO = 'acme/web'
   const labelOf = (c: ClippyView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
   const note = (c: ClippyView, text: string, run: string, ago = 0) => {
     const m = msg(c.id, 'system', text, ago, { run })
@@ -234,7 +234,7 @@ export function createDemoBridge(): Bridge {
   for (const r of [
     { clippy: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
     { clippy: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
-    { clippy: 'deps', schedule: '30 9 1 * *', prompt: 'Check the clippy repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 clippys are open; close one first', profile: 'code', enabled: false },
+    { clippy: 'deps', schedule: '30 9 1 * *', prompt: 'Check the mate repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 mates are open; close one first', profile: 'code', enabled: false },
   ]) {
     const rid = id('r')
     routines.set(rid, {
@@ -354,7 +354,7 @@ export function createDemoBridge(): Bridge {
   }
 
   function create(name: string | null): ClippyView {
-    if (clippys.size >= 9) throw new Error('9 clippys are open; close one first')
+    if (clippys.size >= 9) throw new Error('9 mates are open; close one first')
     const c = clippy(nextNumber(), name, 'running', 'starting')
     c.slot = nextSlot()
     c.id = id('c')
@@ -422,7 +422,7 @@ export function createDemoBridge(): Bridge {
       messages.delete(c)
     }
     approvals.clear()
-    factoryRepo = '~/code/clippy'
+    factoryRepo = '~/code/web'
     apps.add('github')
     for (const k of ['pm/linear', 'pm/github', 'eng/github', 'review/github']) conns.set(k, 'connected')
     const triage = id('r')
@@ -479,7 +479,7 @@ export function createDemoBridge(): Bridge {
     if (res === 'clippys' && !rid && method === 'POST')
       return create((body as { name?: string })?.name ?? null) as T
     if (res === 'clippys' && rid) {
-      const c = clippys.get(rid) ?? fail('no open clippy')!
+      const c = clippys.get(rid) ?? fail('no open mate')!
       if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
       if (sub === 'restart') {
         setStatus(c, 'running', 'starting')

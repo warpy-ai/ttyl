@@ -51,7 +51,7 @@ export function setupSteps(i: IntegrationView): string[] {
     return [
       'In Google Cloud, pick or create a project, then enable the Gmail API and the Google Drive API.',
       'Set up the OAuth consent screen (External, add yourself as a test user).',
-      `Create an OAuth client ID of type Desktop app. Clippy signs in at ${redirect}.`,
+      `Create an OAuth client ID of type Desktop app. ttyl signs in at ${redirect}.`,
       'Paste the client ID and secret below. One Google app covers Gmail and Drive.',
     ]
   }

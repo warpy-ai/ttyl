@@ -133,7 +133,7 @@ pub fn run() {
         })
         .on_window_event(windows::on_window_event)
         .run(tauri::generate_context!())
-        .expect("error while running Clippy");
+        .expect("error while running ttyl");
 }
 
 /// The menu bar menu. Lists approvals waiting on you and recently closed
@@ -323,7 +323,7 @@ pub fn tray_menu(
     menu.append(&MenuItem::with_id(
         app,
         "quit",
-        "Quit Clippy",
+        "Quit ttyl",
         true,
         Some("CmdOrCtrl+Q"),
     )?)?;
@@ -336,7 +336,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id(TRAY_ID)
         .icon(icon)
         .icon_as_template(true)
-        .tooltip("Clippy")
+        .tooltip("ttyl")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {

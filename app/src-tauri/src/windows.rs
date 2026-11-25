@@ -177,7 +177,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         .initialization_script(format!(
             "window.__CLIPPY__ = {{ view: 'manage', tab: '{tab}' }};"
         ))
-        .title("Clippy routines, profiles and integrations")
+        .title("ttyl routines, profiles and integrations")
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -210,7 +210,7 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
     let (width, height) = ONBOARDING_WINDOW;
     let win = WebviewWindowBuilder::new(&app, "onboarding", WebviewUrl::App("index.html".into()))
         .initialization_script("window.__CLIPPY__ = { view: 'onboarding' };")
-        .title("Set up Clippy")
+        .title("Set up ttyl")
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -303,7 +303,7 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
     };
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
         .initialization_script(boot_script("box", Some(&id), expanded))
-        .title("Clippy")
+        .title("ttyl")
         .transparent(true)
         .decorations(false)
         .shadow(true)

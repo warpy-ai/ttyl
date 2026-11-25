@@ -102,7 +102,7 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
     match action.as_str() {
         "agent" => {
             let bin =
-                clippyd_bin().ok_or("Clippy's background service isn't in this copy of the app")?;
+                clippyd_bin().ok_or("ttyl's background service isn't in this copy of the app")?;
             let log = data_dir().join("clippyd.log");
             tauri::async_runtime::spawn_blocking(move || {
                 clippy_setup::install_agent(&env, &bin, &log)
@@ -157,7 +157,7 @@ async fn open_key_file(app: &AppHandle, profile: &str) -> Result<(), String> {
     if !path.exists() {
         std::fs::write(
             &path,
-            "# Paste your Anthropic Console API key after the = sign, then save.\n# Only you can read this file. Clippy never reads or stores the key.\nANTHROPIC_API_KEY=\n",
+            "# Paste your Anthropic Console API key after the = sign, then save.\n# Only you can read this file. ttyl never reads or stores the key.\nANTHROPIC_API_KEY=\n",
         )
         .map_err(|e| e.to_string())?;
     }
@@ -224,8 +224,8 @@ pub async fn request_permission(app: AppHandle, id: String) -> Result<String, St
             use tauri_plugin_notification::NotificationExt;
             app.notification()
                 .builder()
-                .title("Clippy")
-                .body("This is how your clippys will reach you.")
+                .title("ttyl")
+                .body("This is how your mates will reach you.")
                 .show()
                 .map_err(|e| e.to_string())?;
         }

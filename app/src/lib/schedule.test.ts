@@ -51,5 +51,5 @@ test('outcome', () => {
   expect(outcome(null)).toEqual({ tone: 'none', text: 'never run' })
   expect(outcome('sent')).toEqual({ tone: 'ok', text: 'sent' })
   expect(outcome('skipped: 30 routine runs today in `default`').tone).toBe('warn')
-  expect(outcome('skipped: 9 clippys are open; close one first').text).toBe('9 clippys are open; close one first')
+  expect(outcome('skipped: 9 mates are open; close one first').text).toBe('9 mates are open; close one first')
 })

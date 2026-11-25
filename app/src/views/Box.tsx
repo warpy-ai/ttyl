@@ -69,7 +69,7 @@ function ApprovalCard({ bridge, approval, name }: { bridge: Bridge; approval: Ap
       <div className="call">
         <span className="mono">{approval.tool_name}</span> <span className="mono">{approval.input_preview}</span>
       </div>
-      {approval.description && <div className="why">The clippy says: {approval.description}</div>}
+      {approval.description && <div className="why">The mate says: {approval.description}</div>}
       {details && <div className="details mono">{approval.input_preview}</div>}
       <div className="actions">
         <button className="btn" disabled={busy} onClick={() => answer('deny')}>
@@ -217,7 +217,7 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
   if (!clippy) {
     return (
       <div className="box glass">
-        <div className="empty">This clippy has closed.</div>
+        <div className="empty">This mate has closed.</div>
       </div>
     )
   }
@@ -342,7 +342,7 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
             <span className="q">?</span>
             {name} needs you to accept the channel
           </div>
-          <div className="why">Claude Code asks once whether to load Clippy's channel. Accept it in the terminal.</div>
+          <div className="why">Claude Code asks once whether to load ttyl's channel. Accept it in the terminal.</div>
           <div className="actions" style={{ justifyContent: 'flex-end' }}>
             <button className="btn primary" onClick={() => bridge.openTerminal(clippyId)}>
               Open terminal

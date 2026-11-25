@@ -57,7 +57,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
         <span style={{ fontWeight: 600 }}>Finder</span>
         <span
           style={{ marginLeft: 'auto', cursor: 'default' }}
-          title="Clippy: click for routines and profiles"
+          title="ttyl: click for routines and profiles"
           onClick={() => (wins.manage ? bridge.hideManage() : bridge.showManage('routines'))}
         >
           <TrayIcon count={state.clippys.filter((c) => c.status === 'ask').length} />

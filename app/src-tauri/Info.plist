@@ -5,8 +5,8 @@
   <key>LSUIElement</key>
   <true/>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Clippy transcribes your voice on this Mac. Audio never leaves it.</string>
+  <string>ttyl transcribes your voice on this Mac. Audio never leaves it.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Clippy opens Terminal windows for installs, Claude Code sign-in and each new clippy's one-time channel prompt.</string>
+  <string>ttyl opens Terminal windows for installs, Claude Code sign-in and each new mate's one-time channel prompt.</string>
 </dict>
 </plist>

@@ -25,7 +25,7 @@ const ALERT_ROWS: { key: keyof AlertPrefs; label: string; detail: string }[] = [
   { key: 'asks', label: 'Questions and approvals', detail: 'Plus one reminder if it waits five minutes.' },
   { key: 'errors', label: 'Problems', detail: 'A session ended or hit a limit.' },
   { key: 'routines', label: 'Routines', detail: 'A routine finished, or could not run.' },
-  { key: 'notes', label: 'Heads-ups from clippys', detail: 'Time-sensitive notes while they keep working.' },
+  { key: 'notes', label: 'Heads-ups from mates', detail: 'Time-sensitive notes while they keep working.' },
   { key: 'sound', label: 'Sound', detail: 'A soft pop, a chime when something needs you.' },
 ]
 
@@ -87,7 +87,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
     <div className="manage-body voice-settings">
       <section>
         <h3>Speak replies</h3>
-        <div className="seg wide" role="radiogroup" aria-label="When clippys speak">
+        <div className="seg wide" role="radiogroup" aria-label="When mates speak">
           {SPEAK_MODES.map((m) => (
             <button
               key={m.mode}
@@ -139,7 +139,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
         {speech.provider === 'system' ? (
           <small className="dim">
             Spoken on this Mac; nothing leaves it. For better voices, download a Premium or Enhanced voice in System
-            Settings › Accessibility › Spoken Content, and Clippy picks it up.
+            Settings › Accessibility › Spoken Content, and ttyl picks it up.
           </small>
         ) : (
           <>
@@ -179,7 +179,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
         )}
         {needsKey ? null : (
           <ul className="voice-list">
-            {state.clippys.length === 0 && <li className="dim">Open a clippy to pick its voice.</li>}
+            {state.clippys.length === 0 && <li className="dim">Open a mate to pick its voice.</li>}
             {state.clippys.map((c) => {
               const key = voiceKey(c.name, c.slot)
               const chosen = chosenVoice(speech, key)
@@ -213,7 +213,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
           </ul>
         )}
         <small className="dim">
-          Push-to-talk, or Stop speaking in the menu bar, cuts a clippy off. Open mic ignores the speakers while one
+          Push-to-talk, or Stop speaking in the menu bar, cuts a mate off. Open mic ignores the speakers while one
           talks.
         </small>
       </section>
@@ -231,7 +231,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
             <span />
           </label>
         </div>
-        <small className="dim">Never while that clippy's box is on screen. Click one to open the box.</small>
+        <small className="dim">Never while that mate's box is on screen. Click one to open the box.</small>
         <ul className="alert-list">
           {ALERT_ROWS.map((r) => (
             <li key={r.key} className={alerts.enabled ? '' : 'off'}>
@@ -260,7 +260,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
             onClick={() =>
               bridge
                 .alertTest()
-                .then(() => setNote('Sent. If nothing showed up, allow Clippy in System Settings › Notifications.'))
+                .then(() => setNote('Sent. If nothing showed up, allow ttyl in System Settings › Notifications.'))
                 .catch(fail)
             }
           >

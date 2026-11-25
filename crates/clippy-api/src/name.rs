@@ -5,7 +5,7 @@
 
 use thiserror::Error;
 
-pub const RESERVED_NAMES: &[&str] = &["all", "new", "everyone", "clippy"];
+pub const RESERVED_NAMES: &[&str] = &["all", "new", "everyone", "clippy", "ttyl", "mates"];
 pub const MAX_NAME_LEN: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
