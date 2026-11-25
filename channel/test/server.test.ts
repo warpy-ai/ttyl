@@ -68,10 +68,10 @@ describe('capabilities', () => {
     expect(client.getInstructions()).toContain('reply tool')
   })
 
-  test('lists the six tools', async () => {
+  test('lists the eight tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['notify', 'pass', 'reply', 'send_file', 'set_status', 'suggest_name'].sort(),
+      ['handoff', 'notify', 'pass', 'reply', 'request_merge', 'send_file', 'set_status', 'suggest_name'].sort(),
     )
   })
 })
@@ -110,6 +110,32 @@ describe('tools', () => {
     const ok = await client.callTool({ name: 'notify', arguments: { body: 'Deploy is live' } })
     expect(ok.isError).toBeFalsy()
     expect(hub.requests).toEqual([{ type: 'notify', body: 'Deploy is live' }])
+  })
+
+  test('handoff names a mate and a task', async () => {
+    const bad = await client.callTool({ name: 'handoff', arguments: { to: 'eng', task: '' } })
+    expect(bad.isError).toBe(true)
+    const ok = await client.callTool({
+      name: 'handoff',
+      arguments: { to: 'eng', task: 'LIN-42: CSV export', context: 'the spec' },
+    })
+    expect(ok.isError).toBeFalsy()
+    await client.callTool({ name: 'handoff', arguments: { to: 'review', task: 'Review o/r#7', context: '  ' } })
+    expect(hub.requests).toEqual([
+      { type: 'handoff', to: 'eng', task: 'LIN-42: CSV export', context: 'the spec' },
+      { type: 'handoff', to: 'review', task: 'Review o/r#7' },
+    ])
+  })
+
+  test('request_merge goes to the hub', async () => {
+    const r = await client.callTool({
+      name: 'request_merge',
+      arguments: { pr: 'https://github.com/o/r/pull/7', summary: 'CSV export; tests pass.' },
+    })
+    expect(r.isError).toBeFalsy()
+    expect(hub.requests).toEqual([
+      { type: 'request_merge', pr: 'https://github.com/o/r/pull/7', summary: 'CSV export; tests pass.' },
+    ])
   })
 
   test('set_status validates its state', async () => {
@@ -180,6 +206,26 @@ describe('events', () => {
         },
       },
     ])
+  })
+
+  test('delivers handoffs from mates with who sent them', async () => {
+    await channel.deliver('LIN-42: CSV export', {
+      clippy_id: 'c_2',
+      msg_id: 'm_3',
+      kind: 'handoff',
+      sender: 'mate',
+      from: '#1 pm',
+      run: 'r_1',
+    })
+    await tick()
+    expect(received[0]?.meta).toEqual({
+      clippy_id: 'c_2',
+      msg_id: 'm_3',
+      kind: 'handoff',
+      sender: 'mate',
+      from: '#1 pm',
+      run: 'r_1',
+    })
   })
 
   test('drops events from untrusted senders', async () => {
