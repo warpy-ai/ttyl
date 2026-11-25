@@ -54,6 +54,7 @@ pub fn run() {
             daemon::api,
             daemon::open_file,
             daemon::open_terminal,
+            daemon::open_url,
             windows::open_box,
             windows::hide_box,
             windows::toggle_expand,
@@ -157,6 +158,13 @@ pub fn tray_menu(
         true,
         None::<&str>,
     )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "integrations",
+        "Integrations…",
+        true,
+        None::<&str>,
+    )?)?;
     let recent = Submenu::with_id(app, "recent", "Reopen", !closed.is_empty())?;
     for c in closed.iter().take(10) {
         let name = c.name.clone().unwrap_or_else(|| "unnamed".into());
@@ -244,7 +252,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "bar" => windows::toggle_bar(app),
                 "arrange" => windows::arrange_boxes(app.clone()),
                 "quit" => app.exit(0),
-                "routines" | "profiles" => {
+                "routines" | "profiles" | "integrations" => {
                     let _ = windows::show_manage(app.clone(), Some(id.clone()));
                 }
                 "voice:off" => set_voice(app, voice::Mode::Off),

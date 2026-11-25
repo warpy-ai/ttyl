@@ -88,6 +88,10 @@ pub async fn api(
     if !path.starts_with("/v1/") {
         return Err("only /v1 paths".into());
     }
+    // Integration tokens are for sessions' header helpers, never the UI.
+    if path.split('?').next().unwrap_or("").ends_with("/headers") {
+        return Err("not available to the app".into());
+    }
     let bytes = daemon
         .client
         .raw(self::method(&method)?, &path, body.as_ref())
@@ -133,6 +137,20 @@ pub async fn open_file(
         cmd.arg("-R");
     }
     cmd.arg(&path).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Opens an https URL (an integration sign-in or a provider's console) in
+/// the default browser.
+#[tauri::command]
+pub fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") || url.chars().any(|c| c.is_control() || c == ' ') {
+        return Err("only https links open from Clippy".into());
+    }
+    std::process::Command::new("open")
+        .arg(&url)
+        .spawn()
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -315,6 +333,24 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             }
         }
         StreamEvent::RoutineDeleted { .. } => {}
+        StreamEvent::Integration { integration: i } => {
+            use clippy_api::api::IntegrationState;
+            let title = match i.state {
+                IntegrationState::Connected => Some(format!("{} is connected", i.name)),
+                IntegrationState::Expired => Some(format!("{} needs you to sign in again", i.name)),
+                IntegrationState::Error => Some(format!("{} didn't connect", i.name)),
+                _ => None,
+            };
+            if let Some(title) = title {
+                let body = match (&i.note, i.state) {
+                    (Some(note), IntegrationState::Expired | IntegrationState::Error) => {
+                        first_line(note).to_owned()
+                    }
+                    _ => format!("Clippys in {} can use it from now on.", i.profile),
+                };
+                let _ = app.notification().builder().title(title).body(body).show();
+            }
+        }
         StreamEvent::Passed { msg_id, .. } => {
             let group = {
                 let groups = daemon.groups.lock().unwrap();

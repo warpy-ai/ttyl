@@ -88,7 +88,7 @@ A speech bubble with a small clip on its tail, drawn as an 18 px template image 
 | Input | Result |
 | --- | --- |
 | Click | Toggle the input bar. If a clippy is targeted, also toggle its box. |
-| Right-click or ⌥-click | Menu: New clippy · Voice: Off / Push-to-talk / Open mic · Profiles… · Routines… · Settings… · Quit Clippy |
+| Right-click or ⌥-click | Menu: New clippy · Voice: Off / Push-to-talk / Open mic · Routines… · Profiles… · Integrations… · Settings… · Quit Clippy |
 | Badge | Count of clippys in `ask` (amber) or `error` (red) |
 
 ### Clippy dock
@@ -170,14 +170,16 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-clippys): inline mentions, 
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
 | More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
 
-### Routines and profiles panel
+### Routines, profiles and integrations panel
 
-"Routines…" and "Profiles…" in the menu bar menu open one glass panel with two tabs. It is an ordinary window, not always on top, and Esc or × hides it.
+"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel with three tabs. It is an ordinary window, not always on top, and Esc or × hides it.
 
 - **Routines.** One row per routine: `@clippy`, the schedule in words ("Weekdays at 08:00"), a `profile` chip when it isn't `default`, the prompt on one line, then "next tomorrow 08:00 · sent". A skipped run shows its reason in amber. Each row has a pause switch and **Run now**; clicking a row edits it.
 - **New routine.** Clippy name, then When: Weekdays, Every day, Once a week (with a day), Every hour (at :00/:15/:30/:45) or Custom cron, then the prompt and the profile. The line under When reads the schedule back in words.
 - **Profiles.** One row per profile with its open clippys, routines and folder path. **Remove…** moves an unused profile to the trash folder; it is disabled while clippys or routines use it. A new profile copies another's persona, skills, connectors and settings, never its memory or tokens.
 - In a box, a prompt sent by a routine is labelled "routine" above the bubble.
+- **Integrations.** A profile picker (when there is more than one), then one row per service: name, a status pill (Connected in green, "Finish signing in in your browser…" or "Sign in again" in amber, "Couldn't connect" in red, otherwise grey) and one button: Connect, Cancel, Sign in, Try again or Disconnect. A failure or expiry shows its reason under the row. Connect opens the browser; the row flips to Connected on its own when the sign-in finishes.
+- **One-time app.** Slack, Gmail and Drive show "Needs a one-time app setup" and a **Set up…** button until the owner saves an OAuth app. It expands under the row with numbered steps, a link to the provider's console, the redirect URL, and client ID and secret fields. **Save and connect** stores them in the Keychain and starts the sign-in. One Google app serves Gmail and Drive. The same list is the "connect your tools" step of first-run setup.
 
 ### Notifications
 
@@ -190,6 +192,7 @@ Native macOS notifications appear only when the clippy's box is not visible.
 | Question | `research has a question` | The question | Opens the box |
 | Error | `research hit a problem` | One line on what failed | Opens the box with the error |
 | Routine done | `morning-brief is ready` | The first line | Opens the box |
+| Integration | `Linear is connected` / `Slack needs you to sign in again` / `Jira didn't connect` | The profile, or the reason | – |
 
 Several replies from one `@all` message produce a single notification ("4 clippys replied").
 

@@ -4,9 +4,10 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use clippy_api::api::{
-    AnswerApproval, ApprovalView, ClippyView, ClosedClippy, CreateClippy, CreateProfile,
-    CreateRoutine, MessageView, PatchClippy, PatchProfile, PatchRoutine, ProfileMode, ProfileView,
-    Role, RoutineView, SendMessage, SendResult, StreamEvent, Targets,
+    AnswerApproval, ApprovalView, ClippyView, ClosedClippy, ConnectIntegration, ConnectStarted,
+    CreateClippy, CreateProfile, CreateRoutine, IntegrationApp, IntegrationState, IntegrationView,
+    MessageView, PatchClippy, PatchProfile, PatchRoutine, ProfileMode, ProfileView, Role,
+    RoutineView, SendMessage, SendResult, StreamEvent, Targets,
 };
 use clippy_api::channel::Behavior;
 use clippy_client::Client;
@@ -72,6 +73,46 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<RoutineCmd>,
     },
+    /// Linear, Slack, Gmail, Drive and Jira: list, or
+    /// `connect`/`disconnect`/`app`.
+    Integrations {
+        #[arg(long, global = true, default_value = "default")]
+        profile: String,
+        #[command(subcommand)]
+        cmd: Option<IntegrationCmd>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum IntegrationCmd {
+    /// Sign in in the browser and connect it to the profile.
+    Connect { id: String },
+    /// Forget the profile's sign-in.
+    Disconnect { id: String },
+    /// Save the OAuth app you registered for Slack or Google. The secret is
+    /// read from the CLIPPY_CLIENT_SECRET environment variable or stdin.
+    App {
+        id: String,
+        #[arg(long)]
+        client_id: String,
+    },
+}
+
+fn integration_line(i: &IntegrationView) -> String {
+    let state = match (i.state, i.needs_app) {
+        (IntegrationState::Disconnected, true) => "needs an app".to_string(),
+        (IntegrationState::Disconnected, false) => "not connected".to_string(),
+        (IntegrationState::Connecting, _) => "signing in…".to_string(),
+        (IntegrationState::Connected, _) => "connected".to_string(),
+        (IntegrationState::Expired, _) => "sign in again".to_string(),
+        (IntegrationState::Error, _) => "failed".to_string(),
+    };
+    let note = i
+        .note
+        .as_deref()
+        .map(|n| format!("  ({n})"))
+        .unwrap_or_default();
+    format!("{:<8} {:<14} {:<15}{}", i.id, i.name, state, note)
 }
 
 #[derive(Debug, Subcommand)]
@@ -440,6 +481,104 @@ async fn main() -> anyhow::Result<()> {
                 println!("{}", routine_line(&r));
             }
         }
+        Cmd::Integrations { profile, cmd: None } => {
+            let all: Vec<IntegrationView> = client
+                .get(&format!("/v1/integrations?profile={profile}"))
+                .await?;
+            for i in &all {
+                println!("{}", integration_line(i));
+            }
+            if let Some(i) = all.iter().find(|i| i.needs_app) {
+                println!(
+                    "\nSlack and Google need an OAuth app you register once (redirect URL {}). \
+                     Save it with `clippy integrations app <id> --client-id ...`.",
+                    i.redirect_uri.as_deref().unwrap_or("-")
+                );
+            }
+        }
+        Cmd::Integrations {
+            profile,
+            cmd: Some(IntegrationCmd::Connect { id }),
+        } => {
+            let mut events = client.stream().await?;
+            let started: ConnectStarted = client
+                .post(
+                    &format!("/v1/integrations/{id}/connect"),
+                    &ConnectIntegration {
+                        profile: Some(profile.clone()),
+                    },
+                )
+                .await?;
+            println!(
+                "Opening your browser to sign in. If it doesn't open, visit:\n{}",
+                started.auth_url
+            );
+            if cfg!(target_os = "macos") {
+                let _ = std::process::Command::new("open")
+                    .arg(&started.auth_url)
+                    .spawn();
+            }
+            while let Some(ev) = events.next().await {
+                if let StreamEvent::Integration { integration: i } = ev? {
+                    if i.id != id || i.profile != profile {
+                        continue;
+                    }
+                    match i.state {
+                        IntegrationState::Connecting => continue,
+                        IntegrationState::Connected => {
+                            println!(
+                                "{} is connected to {profile}. New clippys there can use it.",
+                                i.name
+                            );
+                            break;
+                        }
+                        _ => anyhow::bail!("{}", integration_line(&i)),
+                    }
+                }
+            }
+        }
+        Cmd::Integrations {
+            profile,
+            cmd: Some(IntegrationCmd::Disconnect { id }),
+        } => {
+            let i: IntegrationView = client
+                .request(
+                    Method::DELETE,
+                    &format!("/v1/integrations/{id}?profile={profile}"),
+                    None::<&()>,
+                )
+                .await?;
+            println!("Disconnected {} from {profile}.", i.name);
+        }
+        Cmd::Integrations {
+            cmd: Some(IntegrationCmd::App { id, client_id }),
+            ..
+        } => {
+            let secret = match std::env::var("CLIPPY_CLIENT_SECRET") {
+                Ok(s) => s,
+                Err(_) => {
+                    eprintln!("Client secret (then Enter; leave empty for none):");
+                    let mut line = String::new();
+                    std::io::stdin().read_line(&mut line)?;
+                    line
+                }
+            };
+            let views: Vec<IntegrationView> = client
+                .request(
+                    Method::PUT,
+                    &format!("/v1/integrations/{id}/app"),
+                    Some(&IntegrationApp {
+                        client_id,
+                        client_secret: Some(secret.trim().to_owned()).filter(|s| !s.is_empty()),
+                    }),
+                )
+                .await?;
+            let names: Vec<&str> = views.iter().map(|v| v.name.as_str()).collect();
+            println!(
+                "Saved the app in the Keychain. Connect {} next.",
+                names.join(" or ")
+            );
+        }
         Cmd::Watch => {
             let mut events = client.stream().await?;
             while let Some(ev) = events.next().await {
@@ -470,6 +609,13 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Passed { clippy_id, .. } => println!("{clippy_id} passed"),
                     StreamEvent::Routine { routine } => println!("{}", routine_line(&routine)),
                     StreamEvent::RoutineDeleted { id } => println!("routine {id} deleted"),
+                    StreamEvent::Integration { integration } => {
+                        println!(
+                            "{}: {}",
+                            integration.profile,
+                            integration_line(&integration)
+                        )
+                    }
                 }
             }
         }

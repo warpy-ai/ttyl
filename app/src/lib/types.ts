@@ -105,6 +105,30 @@ export interface ProfileView {
   key_set: boolean
 }
 
+export type IntegrationState = 'disconnected' | 'connecting' | 'connected' | 'expired' | 'error'
+
+/** A third-party service a profile's clippys use through its MCP server. */
+export interface IntegrationView {
+  /** `linear`, `slack`, `gmail`, `drive` or `jira`. */
+  id: string
+  name: string
+  blurb: string
+  profile: string
+  state: IntegrationState
+  /** Slack and Google need an OAuth app the owner registers once. */
+  needs_app: boolean
+  app_console?: string
+  redirect_uri?: string
+  connected_at?: number
+  /** Why it is expired or failed. */
+  note?: string
+}
+
+export interface ConnectStarted {
+  /** Open this to sign in; the result arrives as an `integration` event. */
+  auth_url: string
+}
+
 export type StreamEvent =
   | { type: 'snapshot'; clippys: ClippyView[]; approvals: ApprovalView[] }
   | { type: 'clippy'; clippy: ClippyView }
@@ -115,3 +139,4 @@ export type StreamEvent =
   | { type: 'passed'; clippy_id: string; msg_id: string }
   | { type: 'routine'; routine: RoutineView }
   | { type: 'routine_deleted'; id: string }
+  | { type: 'integration'; integration: IntegrationView }

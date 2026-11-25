@@ -1,0 +1,194 @@
+// Integrations: Linear, Slack, Gmail, Google Drive and Jira, per profile.
+// Shown as a tab of the routines and profiles panel, and reusable as a
+// step of first-run setup (`IntegrationsList`).
+
+import { useEffect, useState } from 'react'
+import type { Bridge } from '../lib/bridge.ts'
+import { appName, applyIntegration, look, setupSteps } from '../lib/integrations.ts'
+import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
+
+const errText = (e: unknown) => String((e as Error).message ?? e)
+
+/** Connect, disconnect and status for every integration in one profile. */
+export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Bridge; profile?: string }) {
+  const [items, setItems] = useState<IntegrationView[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [setup, setSetup] = useState<string | null>(null)
+
+  useEffect(() => {
+    setItems(null)
+    bridge
+      .api<IntegrationView[]>('GET', `/v1/integrations?profile=${encodeURIComponent(profile)}`)
+      .then((xs) => {
+        setItems(xs)
+        setError(null)
+      })
+      .catch((e) => setError(errText(e)))
+    return bridge.onEvent((ev) => {
+      if (ev.type === 'integration') setItems((xs) => (xs ? applyIntegration(xs, ev.integration, profile) : xs))
+    })
+  }, [bridge, profile])
+
+  const act = async (i: IntegrationView) => {
+    setError(null)
+    try {
+      switch (look(i).action) {
+        case 'setup':
+          setSetup(setup === i.id ? null : i.id)
+          return
+        case 'connect':
+        case 'reconnect': {
+          const r = await bridge.api<ConnectStarted>('POST', `/v1/integrations/${i.id}/connect`, { profile })
+          await bridge.openUrl(r.auth_url)
+          return
+        }
+        case 'cancel':
+        case 'disconnect':
+          await bridge.api('DELETE', `/v1/integrations/${i.id}?profile=${encodeURIComponent(profile)}`)
+          return
+      }
+    } catch (e) {
+      setError(errText(e))
+    }
+  }
+
+  return (
+    <div className="integrations">
+      {error && <div className="manage-error">{error}</div>}
+      <ul className="profiles">
+        {(items ?? []).map((i) => {
+          const l = look(i)
+          return (
+            <li key={i.id} className="integration">
+              <div className="row">
+                <div className="main">
+                  <div className="line1">
+                    <span className="who">{i.name}</span>
+                    <span className={`pill ${l.tone}`}>{l.label}</span>
+                  </div>
+                  <div className="dim blurb">{i.blurb}</div>
+                  {i.note && i.state !== 'connected' && <div className="key-hint">{i.note}</div>}
+                </div>
+                <div className="row-actions">
+                  {i.state === 'disconnected' && !i.needs_app && i.app_console && (
+                    <button className="btn link" onClick={() => setSetup(setup === i.id ? null : i.id)}>
+                      App…
+                    </button>
+                  )}
+                  <button
+                    className={`btn ${l.action === 'connect' || l.action === 'reconnect' ? 'primary' : ''}`}
+                    onClick={() => act(i)}
+                  >
+                    {l.actionLabel}
+                  </button>
+                </div>
+              </div>
+              {setup === i.id && (
+                <AppForm
+                  bridge={bridge}
+                  integration={i}
+                  onSaved={() => {
+                    setSetup(null)
+                    void act({ ...i, needs_app: false })
+                  }}
+                />
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+/** The one-time OAuth app for Slack or Google. */
+function AppForm({
+  bridge,
+  integration: i,
+  onSaved,
+}: {
+  bridge: Bridge
+  integration: IntegrationView
+  onSaved(): void
+}) {
+  const [clientId, setClientId] = useState('')
+  const [secret, setSecret] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const app = appName(i.id)
+  return (
+    <form
+      className="app-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        setError(null)
+        bridge
+          .api('PUT', `/v1/integrations/${i.id}/app`, { client_id: clientId, client_secret: secret || null })
+          .then(onSaved, (e) => setError(errText(e)))
+      }}
+    >
+      <ol className="dim">
+        {setupSteps(i).map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
+      {i.app_console && (
+        <button type="button" className="btn link" onClick={() => bridge.openUrl(i.app_console!)}>
+          Open the {app} console ↗
+        </button>
+      )}
+      <input
+        value={clientId}
+        onChange={(e) => setClientId(e.target.value)}
+        placeholder="Client ID"
+        aria-label={`${app} client ID`}
+        autoComplete="off"
+        spellCheck={false}
+        required
+      />
+      <input
+        value={secret}
+        onChange={(e) => setSecret(e.target.value)}
+        placeholder="Client secret"
+        aria-label={`${app} client secret`}
+        type="password"
+        autoComplete="off"
+      />
+      {error && <div className="manage-error">{error}</div>}
+      <div className="row-actions">
+        <small className="dim">Saved in your macOS Keychain, never in a profile folder.</small>
+        <span style={{ flex: 1 }} />
+        <button className="btn primary" type="submit">
+          Save and connect
+        </button>
+      </div>
+    </form>
+  )
+}
+
+/** The Integrations tab: pick a profile, then connect services to it. */
+export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles: ProfileView[] }) {
+  const [profile, setProfile] = useState('default')
+  return (
+    <div className="manage-body">
+      <div className="integrations-head">
+        <p className="dim intro">
+          Clippys in a profile can use the services connected to it. They ask you before each use of a service, so
+          nothing is read, sent or changed without your yes.
+        </p>
+        {profiles.length > 1 && (
+          <select value={profile} onChange={(e) => setProfile(e.target.value)} aria-label="Profile">
+            {profiles.map((p) => (
+              <option key={p.name} value={p.name}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <IntegrationsList bridge={bridge} profile={profile} />
+      <small className="dim">
+        Sign-ins are kept in your Keychain for this profile only. Clippys started after you connect can use it.
+      </small>
+    </div>
+  )
+}

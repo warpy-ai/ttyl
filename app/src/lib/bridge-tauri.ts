@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import type { Bridge } from './bridge.ts'
+import type { Bridge, ManageTab } from './bridge.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent } from './voice.ts'
@@ -52,7 +52,8 @@ export function createTauriBridge(): Bridge {
     },
     showManage: (tab) => invoke('show_manage', { tab: tab ?? null }),
     hideManage: () => invoke('hide_manage'),
-    onManage: (cb) => sub<'routines' | 'profiles'>('clippy://manage', cb),
+    onManage: (cb) => sub<ManageTab>('clippy://manage', cb),
+    openUrl: (url) => invoke('open_url', { url }),
     voiceSetMode: (mode) => invoke('voice_set_mode', { mode }),
     voicePtt: (down) => invoke('voice_ptt', { down }),
     voiceState: () => invoke('voice_state'),

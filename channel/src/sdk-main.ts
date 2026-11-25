@@ -2,12 +2,14 @@
 // clippy-sdk: started by clippyd for one clippy in an API-key profile.
 // CLIPPY_ENV_FILE holds the clippy's id, secret and hub address;
 // CLIPPY_PROFILE_DIR is its profile; CLIPPY_SDK_HOME is a private folder for
-// the SDK's config and session id. The working directory is the workspace.
+// the SDK's config and session id; CLIPPY_MCP_CONFIG lists the profile's
+// connectors and integrations. The working directory is the workspace.
 
 import { mkdirSync } from 'node:fs'
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { readEnvFile } from './env.ts'
 import { HubClient } from './hub.ts'
+import { loadMcpServers } from './mcp-config.ts'
 import { createWorker, type Worker } from './sdk.ts'
 
 const need = (name: string): string => {
@@ -37,6 +39,7 @@ worker = createWorker({
   profileDir,
   workspace: process.cwd(),
   home,
+  mcpServers: () => loadMcpServers(process.env.CLIPPY_MCP_CONFIG, undefined, log),
   log,
 })
 hub.start()

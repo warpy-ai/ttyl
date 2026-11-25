@@ -265,6 +265,71 @@ pub struct CreateProfile {
     pub from: Option<String>,
 }
 
+/// A third-party service a profile's clippys can use through its MCP server
+/// (docs/SPEC.md, "Integrations").
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IntegrationView {
+    /// `linear`, `slack`, `gmail`, `drive` or `jira`.
+    pub id: String,
+    pub name: String,
+    /// One line on what clippys can do with it.
+    pub blurb: String,
+    pub profile: String,
+    pub state: IntegrationState,
+    /// The provider needs an OAuth app the owner registers once (Slack and
+    /// Google). `false` when one is saved or the provider registers clients
+    /// itself.
+    pub needs_app: bool,
+    /// Where to register that app, and the redirect URL to give it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_console: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redirect_uri: Option<String>,
+    /// Unix milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connected_at: Option<i64>,
+    /// Why it is `expired` or `error`, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IntegrationState {
+    /// Not connected in this profile.
+    Disconnected,
+    /// Waiting for the owner to finish signing in in the browser.
+    Connecting,
+    Connected,
+    /// The provider refused the saved sign-in; connect again.
+    Expired,
+    /// The last sign-in attempt failed.
+    Error,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ConnectIntegration {
+    /// Defaults to `default`.
+    #[serde(default)]
+    pub profile: Option<String>,
+}
+
+/// Open this in the browser to sign in. The result arrives as an
+/// `integration` stream event.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConnectStarted {
+    pub auth_url: String,
+}
+
+/// The OAuth app the owner registered with a provider that has no dynamic
+/// client registration. Kept in the macOS Keychain, shared by all profiles.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct IntegrationApp {
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: Option<String>,
+}
+
 /// Events on `/v1/stream`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -302,5 +367,9 @@ pub enum StreamEvent {
     },
     RoutineDeleted {
         id: String,
+    },
+    /// An integration changed state in a profile.
+    Integration {
+        integration: IntegrationView,
     },
 }
