@@ -2,6 +2,8 @@
 
 Status: draft · Last updated: 2026-11-25 · Living version: [Claude doc](https://claude.ai/artifact/LiDHLu9hr6bBkgbZPeEMzQ)
 
+Related: [DESIGN.md](DESIGN.md) (interaction and visual design) · [BEHAVIOR.md](BEHAVIOR.md) (personality, status rules, group replies, naming, memory)
+
 ## Overview
 
 Clippy is a personal, self-hosted agent that lives on your desktop. A chat icon sits in the menu bar; every conversation becomes a small "clippy" parked in the top-left corner of the screen, and each clippy is a real Claude Code session running on your own machine. You talk to one, several or all of them from a single input bar, by typing or by voice. It borrows the Grok Bot idea (named bots, their own computer, memory, routines) and uses only paths Anthropic documents and allows.
@@ -80,6 +82,8 @@ Requests flow down this picture and replies travel back up the same path. `clipp
 | `waiting` | Done; waiting for your next message | `reply` with no pending work, or `set_status done` |
 | `ask` | Needs you: a tool approval or a question | Permission request relayed, or `set_status blocked` |
 | `stalled` | Running but silent for too long (default 10 minutes with no tool call, reply or status) | `clippyd` watchdog |
+
+The exact rules and their priority are in [BEHAVIOR.md](BEHAVIOR.md#how-clippyd-decides-the-status).
 | `error` | Session exited, channel disconnected, or the API returned an error | `clippyd` supervisor |
 
 ## Desktop app
@@ -154,6 +158,8 @@ When a clippy changes to `waiting`, `ask` or `error` while its box is not visibl
 | `reply` | `text`, `msg_id`? | Sends a message to the clippy's box; notifies if the box is hidden |
 | `send_file` | `path` | Uploads a file from the clippy's workspace to `clippyd` for the app to open or save |
 | `set_status` | `state`, `note`? | Sets `working`, `blocked` or `done`, which drive `running`, `ask` and `waiting` on the icon |
+| `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add; no message is shown |
+| `suggest_name` | `name` | Offers a one-time name suggestion in the box header |
 
 The channel knows its own `clippy_id` from its launch environment, so tools do not take one.
 
@@ -312,7 +318,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 
 **Open questions**
 
-- [ ] Desktop framework: Tauri (proposed) or Electron
+- [x] Desktop framework: Tauri 2
 - [x] Platforms: macOS only for now
 - [x] Speech-to-text: local whisper.cpp
 - [ ] Public name for the repo, if it goes open source

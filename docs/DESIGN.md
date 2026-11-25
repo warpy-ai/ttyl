@@ -1,0 +1,284 @@
+# Clippy — Interaction and Visual Design
+
+Status: draft · Last updated: 2026-11-25 · Companion to [SPEC.md](SPEC.md) and [BEHAVIOR.md](BEHAVIOR.md)
+
+Mockups: [Clippy desktop mockups](https://claude.ai/artifact/6qq37yserDSpbXxboHyrBE) (desktop overview, approval card, `@all` huddle, open mic, glyph and status kit).
+
+This document covers how Clippy looks and feels on the desktop: the menu bar icon, the clippy dock, chat boxes, the input bar, voice, and the moments when a clippy needs you. [SPEC.md](SPEC.md) covers the plumbing, and [BEHAVIOR.md](BEHAVIOR.md) covers how clippys think and talk.
+
+## Principles
+
+1. **Stay out of the way.** Clippy floats over your work and never takes focus. Nothing opens over what you are typing unless you asked for it.
+2. **One glance tells you everything.** The dock shows every clippy's state without opening anything. You open a box only when you want to read.
+3. **Keyboard and voice first.** Every action has a shortcut, and the input bar handles both typing and speaking. The mouse is optional.
+4. **Calm by default, loud when it matters.** Running work is quiet. A clippy that needs you is the only thing that pulses.
+5. **Glass, not chrome.** Surfaces are translucent and borderless so the desktop shows through. There are no title bars and no window chrome.
+
+## Visual language
+
+### Surfaces
+
+Every Clippy surface is "smoked glass": a translucent panel with a background blur, a hairline edge and soft depth. It follows the system light or dark appearance.
+
+| Token | Dark | Light | Use |
+| --- | --- | --- | --- |
+| `glass` | `rgba(22, 22, 26, 0.72)` | `rgba(250, 250, 252, 0.74)` | Box, input bar and popover background |
+| `glass-idle` | `rgba(22, 22, 26, 0.48)` | `rgba(250, 250, 252, 0.52)` | Box background while unfocused and the pointer is away |
+| `blur` | 28 px backdrop blur, 180% saturation | same | All glass surfaces |
+| `edge` | `rgba(255, 255, 255, 0.10)` 1 px inside | `rgba(0, 0, 0, 0.08)` | Hairline around glass |
+| `shadow` | `0 18px 48px rgba(0, 0, 0, 0.35)` | `0 18px 48px rgba(0, 0, 0, 0.12)` | Focused box and input bar only |
+| `text` | `#F2F2F5` | `#17171A` | Body text |
+| `text-dim` | `#A3A3AD` | `#5B5B66` | Timestamps, meta, placeholders (passes 4.5:1 on `glass`) |
+
+Radii: 16 px for boxes, 14 px for the input bar, 12 px for dock icons, 8 px for chips and cards. Spacing is on a 4 px grid.
+
+### Type
+
+- **UI and messages:** Inter, 14 px over 20 px for messages and 12 px over 16 px for meta.
+- **Numbers, code, tool names and arguments:** JetBrains Mono, 13 px.
+- A clippy's number always renders in mono (`#3`), so numbers line up in the dock and in chips.
+
+### Clippy identity
+
+Each clippy gets two things at creation that stay with it until it closes:
+
+- **A clip glyph.** It is one of nine original clip silhouettes: loop, binder, bulldog, butterfly, hair pin, bag clip, cable clip, money clip and spring clip. Glyphs are assigned in that order, skipping ones in use. They are drawn as 2 px strokes on a 24 px grid, with no faces, eyes or animation of the glyph itself ([compliance rule 7](SPEC.md#compliance-rules)).
+- **A tint.** It is one of nine hues with matched lightness, used only for the glyph stroke, the box's top hairline and the clippy's chips. Tints never carry status.
+
+| Slot | Tint | Hex (dark / light) |
+| --- | --- | --- |
+| 1 | Sky | `#6CB4FF` / `#1F6FD1` |
+| 2 | Mint | `#5FD3A7` / `#16845C` |
+| 3 | Amber | `#F2B451` / `#9A6410` |
+| 4 | Rose | `#F27BA3` / `#B23A66` |
+| 5 | Violet | `#A98BFF` / `#6446C8` |
+| 6 | Teal | `#4FCFD6` / `#0E7E86` |
+| 7 | Coral | `#FF8F6B` / `#B44A26` |
+| 8 | Lime | `#B4D660` / `#5D7A10` |
+| 9 | Sand | `#D8C29A` / `#7D6740` |
+
+### Status
+
+Status is drawn as a ring or badge on the dock icon. Each state has a distinct shape as well as a colour, so it reads in greyscale and for colour-blind users.
+
+| Status | Shape | Colour | Motion |
+| --- | --- | --- | --- |
+| `running` | A 90° arc that orbits the icon | White (dark) or ink (light) at 80% | One turn every 1.6 s; it stops under Reduce Motion and shows a static three-quarter ring |
+| `waiting` | No ring; a small dot bottom-right if there are unread replies | Tint of the clippy | None |
+| `ask` | A filled "?" badge top-right, plus a full ring | Amber `#FFB020` | The ring breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
+| `stalled` | A dashed ring | `text-dim` | None |
+| `error` | A filled "!" badge top-right | Red `#FF5A5F` | A single shake when it first appears |
+
+The menu bar icon mirrors the most urgent state across all clippys: `ask` beats `error`, which beats everything else. It shows a small badge with a count of clippys in that state.
+
+### Motion
+
+- Default easing is `cubic-bezier(0.2, 0.8, 0.2, 1)`. Durations are 160 ms for small changes and 260 ms for boxes moving.
+- **Minimize:** the box scales down and travels to its dock icon (260 ms), and the icon does one soft pulse when it lands.
+- **Detach:** on the first sent message the box lifts 12 px off the input bar and separates with a 4 px gap that grows to its own position (260 ms).
+- **New clippy:** the icon drops into the next dock slot with a small overshoot (220 ms).
+- Under macOS Reduce Motion every animation is replaced by a 120 ms cross-fade.
+
+## Surfaces in detail
+
+### Menu bar icon
+
+A speech bubble with a small clip on its tail, drawn as an 18 px template image so macOS tints it.
+
+| Input | Result |
+| --- | --- |
+| Click | Toggle the input bar. If a clippy is targeted, also toggle its box. |
+| Right-click or ⌥-click | Menu: New clippy · Voice: Off / Push-to-talk / Open mic · Profiles… · Routines… · Settings… · Quit Clippy |
+| Badge | Count of clippys in `ask` (amber) or `error` (red) |
+
+### Clippy dock
+
+The dock is a grid of 40 px icons in the top-left of the screen, 16 px in from the left edge and 12 px below the menu bar, with an 8 px gap. It holds three columns and as many rows as needed, up to nine icons.
+
+**An icon** shows the clip glyph in its tint on a `glass` tile, the number in the bottom-left corner (mono, 10 px) and the status ring or badge.
+
+| Input | Result |
+| --- | --- |
+| Hover | A label slides out to the right: `#3 research · running · 2 min`. The note from `set_status`, if any, shows on a second line. |
+| Click | Open the box, or focus it if it is open. Also sets the sticky target. |
+| ⌘-click | Add this clippy to the sticky target, or remove it. This is how you target a group. |
+| Double-click | Expand the box to a larger size, 720 × 640. |
+| Drag | Reorder within the dock. Numbers do not change. |
+| Right-click | Rename · Change profile · Open in terminal · Minimize · Close clippy |
+| Drop a file on it | Attach the file to the next message for that clippy. |
+
+The dock never takes focus and is click-through outside the icons. When more than nine clippys would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-clippys)).
+
+### Chat box
+
+**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It uses `glass` while focused or hovered and fades to `glass-idle` 3 s after focus and the pointer leave, so the desktop shows through boxes you are not using. It has a 2 px top hairline in the clippy's tint.
+
+**Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle. Double-clicking the header expands the box.
+
+**Messages.**
+- Your messages are right-aligned in a subtle bubble (`text` on 8% white or black).
+- A clippy's messages have no bubble: plain text, left-aligned, so long answers read like a note rather than a chat log.
+- Code blocks use mono on 6% fill and have a copy button on hover.
+- A message that was sent to several clippys shows a small "to #2 #4 #5" line above it.
+- Files the clippy sent appear as chips (icon, name and size). Click to open and ⌥-click to reveal in Finder.
+- Timestamps appear only on hover and between messages more than 10 minutes apart.
+
+**Status line.** A single line pinned under the header while `running` shows the latest `set_status` note, with a thin progress shimmer. Progress never adds chat messages.
+
+**Footer.** Empty, except while an approval or question is pending (see [Ask moments](#ask-moments)).
+
+**States.**
+
+| Box state | What it looks like |
+| --- | --- |
+| Attached | Sits directly above the input bar, centred. Only before the first message of a new clippy. |
+| Floating | Anywhere on screen, at its own size. Position is saved per clippy. |
+| Expanded | 720 × 640, staying centred where it was. |
+| Minimized | Not drawn; lives as its dock icon. |
+| Several open | Each box is independent. The focused one is on top with `shadow`; others sit behind at `glass-idle`. ⌘\` cycles focus. |
+
+**Arrange.** ⌥⌘A tiles all open boxes in a grid over the screen's free area and ⌥⌘M minimizes them all.
+
+### Input bar
+
+The input bar is 640 px wide and 52 px tall, centred, 28 px above the bottom of the screen (above the Dock if it is shown). Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
+
+From left to right it holds:
+
+1. **Target chips.** One chip per target: glyph in tint, then `#3 research`. `all` shows as a single chip, and `new` shows when there is no target. ⌫ on an empty field removes the last chip.
+2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line.
+3. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
+
+**Mention autocomplete.** Typing `@` opens a popover above the bar listing open clippys (glyph, number, name, status), then `all`, then "new clippy named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
+
+**Leading-name hint.** When the text starts with the name of an open clippy followed by a comma or colon, that name gets a tinted underline and a matching chip appears, so you see the route before you send.
+
+### Addressing rules and conflicts
+
+The order is the one in [SPEC.md](SPEC.md#talking-to-clippys): inline mentions, then a leading name, then the sticky target, then a new clippy. These rules settle the edge cases:
+
+| Case | Rule |
+| --- | --- |
+| A mention and a sticky target together | The mention wins for this message only. The sticky target stays as it was. |
+| A mention of a name nobody has, like `@invoices` | Creates a new clippy named `invoices`, after the chip shows "new: invoices" so you can see it first. |
+| A leading name that is also an ordinary word, like `note, buy milk` with a clippy named `note` | Routes to `note`. To send it literally, start with a space or escape it as `\note,`. The underline hint shows this before you send. |
+| A name that looks like a number | Not allowed. Names must start with a letter. |
+| Two clippys whose names differ only in case | Not allowed. Names are unique, ignoring case. |
+| A number whose clippy just closed | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
+| `@all` with some clippys in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
+| `@all` with no clippys open | Treated as no target: starts a new clippy. |
+| A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
+| More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
+
+### Notifications
+
+Native macOS notifications appear only when the clippy's box is not visible.
+
+| Event | Title | Body | Click |
+| --- | --- | --- | --- |
+| Reply | `research` | The first line of the reply | Opens the box |
+| Approval | `research needs a yes` | Tool and a short summary | Opens the box at the approval card |
+| Question | `research has a question` | The question | Opens the box |
+| Error | `research hit a problem` | One line on what failed | Opens the box with the error |
+| Routine done | `morning-brief is ready` | The first line | Opens the box |
+
+Several replies from one `@all` message produce a single notification ("4 clippys replied").
+
+## Voice
+
+### Modes
+
+| Mode | Start | Stop | Send |
+| --- | --- | --- | --- |
+| Off | – | – | – |
+| Push-to-talk | Hold the push-to-talk key (default Fn) or the mic button | Release | 600 ms after release; Esc during that time cancels |
+| Open mic | Toggle in the menu bar, the input bar, or ⌥⌘V | Toggle again, the screen locks, or 10 minutes with no speech | Each utterance once it ends (a pause of 700 ms) |
+
+### The flow
+
+1. **Listening.** The input bar shows a live level meter in place of the placeholder. The mic button turns red. In open mic, the menu bar icon shows a red dot for as long as the mic is live.
+2. **Partial transcript.** Words appear in the text field as Whisper produces them, in `text-dim`.
+3. **Final transcript.** Text turns to `text`, routing is applied, and target chips appear.
+4. **Send window.** The 600 ms grace in push-to-talk, or the end of the utterance in open mic. A thin bar along the input bar's bottom edge shows the countdown. Esc cancels, and any key starts editing instead of sending.
+5. **Sent.** It shows briefly as "→ #3 research" in the field, and the field clears.
+
+### Routing by voice
+
+Voice uses the same rules as typing, with three additions for speech:
+
+- A leading name matches without a comma, because transcripts often drop it: "research check my PRs" routes to `research`. "Hey" or "OK" before the name is ignored.
+- "Everyone", "all of you" or "all clippys" at the start means `@all`.
+- "Number three" or "three" at the start means `#3`, only in voice and only for open clippys.
+
+**Follow-up window (open mic).** After an utterance routes to a clippy, the next utterances within 20 seconds go to the same clippy without its name. A small countdown ring on that clippy's chip shows the window.
+
+**Unaddressed speech (open mic).** An utterance with no name, outside a follow-up window, never starts a clippy. It goes to a review tray above the input bar, a stack of dim one-line chips. Click one to send it, or let it fade after 30 seconds. This keeps stray conversation in the room from becoming work.
+
+## Ask moments
+
+A clippy needs you in two ways: a **tool approval** (Claude Code wants to run something that needs permission) and a **question** (the clippy chose to ask before going on). Both set `ask`.
+
+### Escalation
+
+The signal escalates only as far as needed, and never steals focus:
+
+1. The icon gets the amber "?" badge and its breathing ring. The menu bar badge count goes up.
+2. If the box is open, the approval card appears in its footer. If it is minimized, the box stays minimized.
+3. If the box is not visible, a notification is shown.
+4. After 5 minutes with no answer, one more notification is shown, and then it stays quiet. The badge stays.
+
+### The approval card
+
+The card is pinned to the box footer, above the box edge.
+
+```text
+┌───────────────────────────────────────────────────┐
+│ ?  research wants to run a command                │
+│                                                   │
+│    Bash  git push origin feat/receipts            │
+│    Push the receipts branch so you can open a PR. │
+│                                         [details] │
+│                                                   │
+│    [ Deny  ⌘⌫ ]                [ Allow  ⌘⏎ ]      │
+└───────────────────────────────────────────────────┘
+```
+
+- The first line is written by Clippy from the tool category, never from model text: "wants to run a command", "wants to edit a file outside its workspace", "wants to send data to the internet", "wants to use GitHub".
+- The second line is the tool name in mono and the argument preview, as plain text, truncated at two lines.
+- The third line is the clippy's own one-line reason, if it gave one, shown in `text-dim` and plainly labelled as the clippy's words.
+- **Details** expands the full `input_preview` in a scrollable mono block. Nothing in it is a link or rendered markdown.
+- **Allow** is ⌘⏎ or a click, never plain ⏎, so an approval can't be accepted by finishing a sentence in the input bar. For profiles that require it, Allow asks for Touch ID.
+- **Deny** is ⌘⌫ or a click. After denying, the input bar targets this clippy with the placeholder "Tell research what to do instead…".
+- An approval answered in the terminal first disappears from the card with "answered in terminal".
+- Several pending approvals across clippys are answered one at a time, each in its own box. The menu bar menu lists them all.
+
+### The question card
+
+A question is an ordinary clippy message with a short footer:
+
+- The question text in the message.
+- Up to three suggested answers as chips, if the clippy offered them. Click one to send it as your reply.
+- The clippy's default, if it has one: "I'll go with A in 10 min unless you say otherwise". A timer chip shows the time left (see [BEHAVIOR.md](BEHAVIOR.md#ask-or-act)).
+
+## Accessibility
+
+- Every surface is reachable by keyboard. VoiceOver reads dock icons as "Clippy 3, research, running, reading 4 files".
+- Status never relies on colour alone (see [Status](#status)).
+- All text meets 4.5:1 contrast on its glass surface in both appearances. If a busy wallpaper drops contrast, the user can turn on Reduce Transparency, and glass becomes opaque.
+- Reduce Motion replaces all motion with cross-fades.
+- Text size follows a setting with three steps: 13, 14 and 16 px.
+
+## Settings
+
+| Setting | Default |
+| --- | --- |
+| Global hotkey | ⌥Space |
+| Voice mode | Off |
+| Push-to-talk key | Fn (hold) |
+| Review before send (voice) | Off |
+| Box idle transparency | On |
+| Appearance | Follow system |
+| Dock corner | Top-left |
+| Max open clippys | 9 |
+| Notifications | On, except when the box is visible |
+| Touch ID for Allow | Per profile, off by default |
