@@ -853,6 +853,8 @@ export function createDemoBridge(): Bridge {
     openBox: async (cid, opts) => {
       // In focus mode, opening another mate moves the focus to it.
       if (windows.focus && windows.focus !== cid) windows.focus = cid
+      // Boxes only show with the bar: opening one brings both back.
+      windows.bar = true
       const prev = windows.open.get(cid)
       windows.open.set(cid, { expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
       if (opts?.focus !== false) windows.focused = cid

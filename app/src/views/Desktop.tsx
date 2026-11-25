@@ -129,6 +129,8 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
       </div>
       <MacDock />
       {tiling.rects(area).map(([id, r]) => {
+        // Mate boxes hide with the input bar (the pill shows instead).
+        if (!wins.bar) return null
         // Focus mode: one box attached above the bar, the rest away.
         if (focus && id !== focus) return null
         const g = active?.kind === 'drag' && active.id === id && active.moved ? active : null
@@ -151,7 +153,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
           </div>
         )
       })}
-      {!zoomed && !focus &&
+      {wins.bar && !zoomed && !focus &&
         tiling.rects(area).flatMap(([id, r]) => {
           const edges = tiling.edges(id)
           const splits: [Edge, React.CSSProperties][] = []
@@ -171,7 +173,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
             />
           ))
         })}
-      {wins.huddle && (
+      {wins.bar && wins.huddle && (
         <div style={{ position: 'absolute', left: '50%', bottom: MAC_DOCK + 100, width: BAR_W, transform: 'translateX(-50%)', zIndex: 8 }}>
           <Huddle bridge={bridge} state={state} view={huddle} />
         </div>

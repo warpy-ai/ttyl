@@ -139,7 +139,7 @@ Saving restarts the workspace's idle mates when the folder, repositories or vari
 
 ### Pill
 
-While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, faint grey waiting). Clicking it opens the bar, like ⌥Space. It never takes focus, and it follows the Dock from screen to screen with the bar.
+While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, faint grey waiting). Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, and it follows the Dock from screen to screen with the bar.
 
 ### Panel
 
