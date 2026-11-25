@@ -103,13 +103,15 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   )
 }
 
-/** Speech bubble with a small clip on its tail; a template image in the app. */
+/** The ttyl mark: a speech bubble with three typing dots; a template image in the app. */
 export function TrayIcon({ count }: { count: number }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
-        <path d="M3 3.5h12a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H8l-3 3v-3H3A1.5 1.5 0 0 1 1.5 11V5A1.5 1.5 0 0 1 3 3.5Z" />
-        <path d="M6 8.5V6.8a1 1 0 0 1 2 0v2.4a.6.6 0 0 1-1.2 0V7.2" />
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round">
+        <path d="M4.5 2.5h9a3 3 0 0 1 3 3v4.5a3 3 0 0 1-3 3H7.5L4 15.5v-2.7A3 3 0 0 1 1.5 10V5.5a3 3 0 0 1 3-3z" />
+        <circle cx="5.6" cy="7.75" r="1.15" fill="currentColor" stroke="none" />
+        <circle cx="9" cy="7.75" r="1.15" fill="currentColor" stroke="none" />
+        <circle cx="12.4" cy="7.75" r="1.15" fill="currentColor" stroke="none" />
       </svg>
       {count > 0 && (
         <span style={{ background: 'var(--ask)', color: '#17171a', borderRadius: 7, font: '700 10px/14px var(--font)', padding: '0 4px' }}>{count}</span>
