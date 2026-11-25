@@ -221,6 +221,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "clippy-client"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clippy-api",
+ "futures-util",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite 0.27.0",
+]
+
+[[package]]
 name = "clippyd"
 version = "0.1.0"
 dependencies = [
@@ -229,10 +245,9 @@ dependencies = [
  "base64",
  "clap",
  "clippy-api",
+ "clippy-client",
  "futures-util",
- "http-body-util",
  "hyper",
- "hyper-util",
  "rand",
  "rusqlite",
  "serde",
@@ -240,7 +255,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "tokio-tungstenite 0.27.0",
  "tracing",
  "tracing-subscriber",
 ]

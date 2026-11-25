@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/clippy-api", "crates/clippyd"]
+members = ["crates/clippy-api", "crates/clippy-client", "crates/clippyd"]
 # The Tauri app has its own Cargo project (app/src-tauri) so the daemon
 # builds and tests without GTK or WebKit on Linux CI.
 exclude = ["app"]

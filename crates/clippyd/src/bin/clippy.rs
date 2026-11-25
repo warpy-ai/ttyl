@@ -8,7 +8,7 @@ use clippy_api::api::{
     SendMessage, SendResult, StreamEvent, Targets,
 };
 use clippy_api::channel::Behavior;
-use clippyd::client::Client;
+use clippy_client::Client;
 use clippyd::paths;
 use futures_util::StreamExt;
 use hyper::Method;

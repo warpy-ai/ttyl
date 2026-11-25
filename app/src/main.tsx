@@ -1,0 +1,78 @@
+import { StrictMode, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { getBridge, type Bridge } from './lib/bridge.ts'
+import { useDaemon, useTarget } from './lib/store.ts'
+import { Bar } from './views/Bar.tsx'
+import { Box } from './views/Box.tsx'
+import { Desktop } from './views/Desktop.tsx'
+import { Dock } from './views/Dock.tsx'
+import { Huddle, useHuddle } from './views/Huddle.tsx'
+import './styles.css'
+
+// The Tauri shell sets __CLIPPY__ before the page loads; a browser uses the
+// query string (and falls back to the demo desktop).
+declare global {
+  interface Window {
+    __CLIPPY__?: { view: string; id?: string; expanded?: boolean }
+  }
+}
+const params = new URLSearchParams(location.search)
+const boot = window.__CLIPPY__
+if (boot?.id) params.set('id', boot.id)
+if (boot?.expanded) params.set('expanded', '1')
+const view = boot?.view ?? params.get('view') ?? 'demo'
+
+function DockView({ bridge }: { bridge: Bridge }) {
+  const state = useDaemon(bridge)
+  const [target, setTarget] = useTarget(bridge)
+  return <Dock bridge={bridge} state={state} target={target} setTarget={setTarget} />
+}
+
+function BarView({ bridge }: { bridge: Bridge }) {
+  const state = useDaemon(bridge)
+  const [target, setTarget] = useTarget(bridge)
+  return <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} />
+}
+
+function BoxView({ bridge }: { bridge: Bridge }) {
+  const state = useDaemon(bridge)
+  const [focused, setFocused] = useState(document.hasFocus())
+  const [expanded, setExpanded] = useState(params.get('expanded') === '1')
+  useEffect(() => bridge.onFocusChange(setFocused), [bridge])
+  useEffect(() => {
+    const onResize = () => setExpanded(window.innerWidth >= 700)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  return <Box bridge={bridge} state={state} clippyId={params.get('id') ?? ''} focused={focused} expanded={expanded} />
+}
+
+function HuddleView({ bridge }: { bridge: Bridge }) {
+  const state = useDaemon(bridge)
+  const group = useHuddle(bridge)
+  return (
+    <div style={{ height: '100%', display: 'flex', alignItems: 'flex-end' }}>
+      <div style={{ width: '100%' }}>
+        <Huddle bridge={bridge} state={state} group={group} />
+      </div>
+    </div>
+  )
+}
+
+const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
+  dock: DockView,
+  bar: BarView,
+  box: BoxView,
+  huddle: HuddleView,
+  demo: Desktop,
+}
+
+getBridge().then((bridge) => {
+  const View = VIEWS[view] ?? Desktop
+  document.documentElement.dataset.view = view
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <View bridge={bridge} />
+    </StrictMode>,
+  )
+})

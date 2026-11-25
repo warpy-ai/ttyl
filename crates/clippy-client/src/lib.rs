@@ -1,5 +1,7 @@
 //! A small client for clippyd's Unix-socket API, used by the `clippy` CLI
-//! and the tests. The desktop app has its own client in its Tauri shell.
+//! and the desktop app's Tauri shell.
+
+pub use hyper::Method;
 
 use std::path::{Path, PathBuf};
 
@@ -8,7 +10,7 @@ use clippy_api::api::{ErrorBody, StreamEvent};
 use futures_util::StreamExt;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
-use hyper::{Method, Request};
+use hyper::Request;
 use hyper_util::rt::TokioIo;
 use serde::de::DeserializeOwned;
 use serde::Serialize;

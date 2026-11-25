@@ -1,0 +1,434 @@
+//! Window management: the dock (top-left), the input bar (bottom centre),
+//! the huddle (above the bar) and one chat box per open clippy. Positions
+//! and sizes follow docs/DESIGN.md.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use clippy_api::api::{PatchClippy, WindowState};
+use clippy_client::Method;
+use serde::Deserialize;
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window, WindowEvent,
+};
+
+use crate::daemon::Daemon;
+
+pub const BOX_SIZE: (f64, f64) = (420.0, 520.0);
+pub const BOX_EXPANDED: (f64, f64) = (720.0, 640.0);
+pub const BOX_MIN: (f64, f64) = (320.0, 240.0);
+const BAR_WINDOW: (f64, f64) = (720.0, 340.0);
+const HUDDLE_WINDOW: (f64, f64) = (560.0, 520.0);
+/// The input bar sits 28 px above the bottom of the work area.
+const BAR_BOTTOM: f64 = 28.0;
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct HitRect {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Default)]
+pub struct Layout {
+    /// Clickable areas per click-through window, in logical coordinates.
+    hit: Mutex<HashMap<String, Vec<HitRect>>>,
+    /// Bumped on every move or resize, so only the last one is saved.
+    save_gen: Mutex<HashMap<String, u64>>,
+}
+
+fn boot_script(view: &str, id: Option<&str>, expanded: bool) -> String {
+    let id = id
+        .map(|i| format!("'{}'", i.replace(['\'', '\\'], "")))
+        .unwrap_or("undefined".into());
+    format!("window.__CLIPPY__ = {{ view: '{view}', id: {id}, expanded: {expanded} }};")
+}
+
+/// The primary screen's work area (excluding the menu bar and Dock), in
+/// logical points: (x, y, width, height).
+fn work_area(app: &AppHandle) -> (f64, f64, f64, f64) {
+    let Some(m) = app.primary_monitor().ok().flatten() else {
+        return (0.0, 25.0, 1440.0, 875.0);
+    };
+    let scale = m.scale_factor();
+    let area = m.work_area();
+    (
+        area.position.x as f64 / scale,
+        area.position.y as f64 / scale,
+        area.size.width as f64 / scale,
+        area.size.height as f64 / scale,
+    )
+}
+
+fn overlay<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    view: &str,
+) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+        .initialization_script(boot_script(view, None, false))
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .visible_on_all_workspaces(true)
+}
+
+pub fn create_dock(app: &AppHandle) -> tauri::Result<()> {
+    let (x, y, _, _) = work_area(app);
+    let w = overlay(app, "dock", "dock")
+        .inner_size(460.0, 220.0)
+        .position(x, y)
+        .focused(false)
+        .build()?;
+    w.set_ignore_cursor_events(true)?;
+    Ok(())
+}
+
+pub fn create_bar(app: &AppHandle) -> tauri::Result<()> {
+    let (x, y, w, h) = work_area(app);
+    let win = overlay(app, "bar", "bar")
+        .inner_size(BAR_WINDOW.0, BAR_WINDOW.1)
+        .position(
+            x + (w - BAR_WINDOW.0) / 2.0,
+            y + h - BAR_WINDOW.1 - BAR_BOTTOM + 8.0,
+        )
+        .build()?;
+    win.set_focus()?;
+    Ok(())
+}
+
+pub fn create_huddle(app: &AppHandle) -> tauri::Result<()> {
+    let (x, y, w, h) = work_area(app);
+    overlay(app, "huddle", "huddle")
+        .inner_size(HUDDLE_WINDOW.0, HUDDLE_WINDOW.1)
+        .position(
+            x + (w - HUDDLE_WINDOW.0) / 2.0,
+            y + h - BAR_BOTTOM - 72.0 - HUDDLE_WINDOW.1,
+        )
+        .visible(false)
+        .build()?;
+    Ok(())
+}
+
+pub fn toggle_bar(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("bar") {
+        if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
+            let _ = w.hide();
+        } else {
+            show_bar_now(app);
+        }
+    }
+}
+
+pub fn show_bar_now(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("bar") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[tauri::command]
+pub fn show_bar(app: AppHandle) {
+    show_bar_now(&app);
+}
+
+#[tauri::command]
+pub fn hide_bar(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("bar") {
+        let _ = w.hide();
+    }
+}
+
+#[tauri::command]
+pub fn show_huddle(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("huddle") {
+        let _ = w.show();
+    }
+}
+
+#[tauri::command]
+pub fn hide_huddle(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("huddle") {
+        let _ = w.hide();
+    }
+}
+
+pub fn huddle_visible(app: &AppHandle) -> bool {
+    app.get_webview_window("huddle")
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+fn box_label(id: &str) -> String {
+    format!("box-{id}")
+}
+
+pub fn box_visible(app: &AppHandle, id: &str) -> bool {
+    app.get_webview_window(&box_label(id))
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+pub fn close_box_window(app: &AppHandle, id: &str) {
+    if let Some(w) = app.get_webview_window(&box_label(id)) {
+        let _ = w.destroy();
+    }
+}
+
+/// Opens or focuses a clippy's box, at its saved place if it has one.
+#[tauri::command]
+pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> Result<(), String> {
+    let label = box_label(&id);
+    if let Some(w) = app.get_webview_window(&label) {
+        w.show().map_err(|e| e.to_string())?;
+        if expand {
+            toggle_expand_window(&w);
+        }
+        if focus {
+            w.set_focus().map_err(|e| e.to_string())?;
+        }
+        save_window(&app, &id, &w);
+        return Ok(());
+    }
+
+    let daemon = app.state::<Arc<Daemon>>();
+    let saved: Option<WindowState> = daemon
+        .client
+        .get::<clippy_api::api::ClippyView>(&format!("/v1/clippys/{id}"))
+        .await
+        .ok()
+        .and_then(|c| c.window);
+    let expanded = expand || saved.is_some_and(|s| s.expanded);
+    let (w, h) = match saved {
+        Some(s) if !expand => (s.width, s.height),
+        _ if expanded => BOX_EXPANDED,
+        _ => BOX_SIZE,
+    };
+    let (x, y) = match saved {
+        Some(s) => (s.x, s.y),
+        None => {
+            // Cascade new boxes from just right of the dock.
+            let open = app
+                .webview_windows()
+                .keys()
+                .filter(|l| l.starts_with("box-"))
+                .count() as f64;
+            let (ax, ay, _, _) = work_area(&app);
+            (ax + 200.0 + open * 36.0, ay + 60.0 + open * 30.0)
+        }
+    };
+    let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
+        .initialization_script(boot_script("box", Some(&id), expanded))
+        .title("Clippy")
+        .transparent(true)
+        .decorations(false)
+        .shadow(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible_on_all_workspaces(true)
+        .min_inner_size(BOX_MIN.0, BOX_MIN.1)
+        .inner_size(w, h)
+        .position(x, y)
+        .focused(focus);
+    let win = builder.build().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    {
+        use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
+        let _ = apply_vibrancy(
+            &win,
+            NSVisualEffectMaterial::HudWindow,
+            Some(NSVisualEffectState::Active),
+            Some(16.0),
+        );
+    }
+    save_window(&app, &id, &win);
+    Ok(())
+}
+
+/// Hides a box; the clippy keeps running in the dock.
+#[tauri::command]
+pub fn hide_box(app: AppHandle, id: String) {
+    if let Some(w) = app.get_webview_window(&box_label(&id)) {
+        let _ = w.hide();
+        save_window(&app, &id, &w);
+    }
+}
+
+#[tauri::command]
+pub fn toggle_expand(app: AppHandle, id: String) {
+    if let Some(w) = app.get_webview_window(&box_label(&id)) {
+        toggle_expand_window(&w);
+    }
+}
+
+fn toggle_expand_window(w: &WebviewWindow) {
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let (Ok(size), Ok(pos)) = (w.inner_size(), w.outer_position()) else {
+        return;
+    };
+    let size = size.to_logical::<f64>(scale);
+    let pos = pos.to_logical::<f64>(scale);
+    let target = if size.width >= BOX_EXPANDED.0 - 1.0 {
+        BOX_SIZE
+    } else {
+        BOX_EXPANDED
+    };
+    // Stay centred where it was.
+    let cx = pos.x + size.width / 2.0;
+    let cy = pos.y + size.height / 2.0;
+    let _ = w.set_size(LogicalSize::new(target.0, target.1));
+    let _ = w.set_position(LogicalPosition::new(
+        cx - target.0 / 2.0,
+        cy - target.1 / 2.0,
+    ));
+}
+
+fn window_state(w: &WebviewWindow) -> Option<WindowState> {
+    let scale = w.scale_factor().ok()?;
+    let size = w.inner_size().ok()?.to_logical::<f64>(scale);
+    let pos = w.outer_position().ok()?.to_logical::<f64>(scale);
+    Some(WindowState {
+        x: pos.x,
+        y: pos.y,
+        width: size.width,
+        height: size.height,
+        open: w.is_visible().unwrap_or(false),
+        expanded: size.width >= BOX_EXPANDED.0 - 1.0,
+    })
+}
+
+/// Saves a box's place half a second after it stops moving.
+fn save_window(app: &AppHandle, id: &str, w: &WebviewWindow) {
+    let gen = {
+        let layout = app.state::<Layout>();
+        let mut gens = layout.save_gen.lock().unwrap();
+        let g = gens.entry(id.to_owned()).or_insert(0);
+        *g += 1;
+        *g
+    };
+    let app = app.clone();
+    let id = id.to_owned();
+    let w = w.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let current = app
+            .state::<Layout>()
+            .save_gen
+            .lock()
+            .unwrap()
+            .get(&id)
+            .copied();
+        if current != Some(gen) {
+            return;
+        }
+        let Some(state) = window_state(&w) else {
+            return;
+        };
+        let daemon = app.state::<Arc<Daemon>>();
+        let _ = daemon
+            .client
+            .request::<serde_json::Value>(
+                Method::PATCH,
+                &format!("/v1/clippys/{id}"),
+                Some(&PatchClippy {
+                    window: Some(state),
+                    ..Default::default()
+                }),
+            )
+            .await;
+    });
+}
+
+pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    let label = window.label().to_owned();
+    let Some(id) = label.strip_prefix("box-") else {
+        if label == "huddle" {
+            if let WindowEvent::Focused(false) = event {
+                // The huddle closes when you click away.
+                let _ = window.hide();
+            }
+        }
+        return;
+    };
+    let app = window.app_handle();
+    match event {
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if let Some(w) = app.get_webview_window(&label) {
+                save_window(app, id, &w);
+            }
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+            // ⌘W hides the box; the clippy keeps running.
+            api.prevent_close();
+            let _ = window.hide();
+            if let Some(w) = app.get_webview_window(&label) {
+                save_window(app, id, &w);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The UI reports which parts of a click-through window take clicks.
+#[tauri::command]
+pub fn set_hit_regions(window: Window, layout: tauri::State<'_, Layout>, rects: Vec<HitRect>) {
+    layout
+        .hit
+        .lock()
+        .unwrap()
+        .insert(window.label().to_owned(), rects);
+}
+
+/// Makes the dock, bar and huddle windows click-through except where the UI
+/// says there is something to click.
+pub fn spawn_hit_test(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut last: HashMap<String, bool> = HashMap::new();
+        loop {
+            std::thread::sleep(Duration::from_millis(30));
+            let Ok(cursor) = app.cursor_position() else {
+                continue;
+            };
+            let regions = app.state::<Layout>().hit.lock().unwrap().clone();
+            for (label, rects) in regions {
+                let Some(w) = app.get_webview_window(&label) else {
+                    continue;
+                };
+                if !w.is_visible().unwrap_or(false) {
+                    continue;
+                }
+                let (Ok(pos), Ok(scale)) = (w.inner_position(), w.scale_factor()) else {
+                    continue;
+                };
+                let lx = (cursor.x - pos.x as f64) / scale;
+                let ly = (cursor.y - pos.y as f64) / scale;
+                let inside = rects
+                    .iter()
+                    .any(|r| lx >= r.x && lx <= r.x + r.width && ly >= r.y && ly <= r.y + r.height);
+                if last.get(&label) != Some(&inside) {
+                    let _ = w.set_ignore_cursor_events(!inside);
+                    last.insert(label, inside);
+                }
+            }
+        }
+    });
+}
+
+/// Reopens the boxes that were open when the app last quit.
+pub fn restore_boxes(app: &AppHandle, clippys: &[clippy_api::api::ClippyView]) {
+    for c in clippys {
+        if c.window.is_some_and(|w| w.open) && app.get_webview_window(&box_label(&c.id)).is_none() {
+            let app = app.clone();
+            let id = c.id.clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = open_box(app, id, false, false).await;
+            });
+        }
+    }
+}
