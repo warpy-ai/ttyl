@@ -7,6 +7,7 @@ mod alerts;
 mod daemon;
 mod setup;
 mod speech;
+mod tiling;
 mod voice;
 mod windows;
 
@@ -70,6 +71,10 @@ pub fn run() {
             windows::arrange_boxes,
             windows::minimize_boxes,
             windows::cycle_boxes,
+            windows::tile_info,
+            windows::tile_drag,
+            windows::tile_resize,
+            windows::tile_release,
             windows::show_manage,
             windows::hide_manage,
             voice::voice_set_mode,

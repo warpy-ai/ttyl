@@ -42,14 +42,9 @@ function BarView({ bridge }: { bridge: Bridge }) {
 function BoxView({ bridge }: { bridge: Bridge }) {
   const state = useDaemon(bridge)
   const [focused, setFocused] = useState(document.hasFocus())
-  const [expanded, setExpanded] = useState(params.get('expanded') === '1')
   useEffect(() => bridge.onFocusChange(setFocused), [bridge])
-  useEffect(() => {
-    const onResize = () => setExpanded(window.innerWidth >= 700)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-  return <Box bridge={bridge} state={state} mateId={params.get('id') ?? ''} focused={focused} expanded={expanded} />
+  // Whether it is expanded comes from the shell, with its place.
+  return <Box bridge={bridge} state={state} mateId={params.get('id') ?? ''} focused={focused} />
 }
 
 function HuddleView({ bridge }: { bridge: Bridge }) {

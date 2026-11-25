@@ -12,6 +12,7 @@ import { MergeCard } from '../components/MergeCard.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
+import { noEdges, type Edge, type TileInfo } from '../lib/tiling.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -192,6 +193,22 @@ export function railSections(messages: MessageView[], max = 40) {
 export function Box({ bridge, state, mateId, focused, expanded }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const messages = useMessages(bridge, mateId)
+  const [tile, setTile] = useState<TileInfo>({ edges: noEdges, zoomed: false })
+  const [dropTarget, setDropTarget] = useState(false)
+  // Expanded over the other boxes (the app's shell says; the demo passes it).
+  const zoomed = tile.zoomed || !!expanded
+  useEffect(() => bridge.onTile(setTile), [bridge])
+  useEffect(() => bridge.onTileTarget(setDropTarget), [bridge])
+  // The shell follows the pointer once a drag starts; tell it when the
+  // button goes up (it also watches the button itself).
+  const gesture = useRef(false)
+  useEffect(() => {
+    const up = () => {
+      if (gesture.current) (gesture.current = false), bridge.tileRelease()
+    }
+    window.addEventListener('mouseup', up)
+    return () => window.removeEventListener('mouseup', up)
+  }, [bridge])
   // The message being read aloud from this box, if any.
   const [reading, setReading] = useState<string | null>(null)
   useEffect(
@@ -312,18 +329,34 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
 
   return (
     <div
-      className={`box glass${focused ? ' focused' : ''}`}
+      className={`box glass${focused ? ' focused' : ''}${dropTarget ? ' drop-target' : ''}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
-      data-expanded={expanded ? 'true' : undefined}
+      data-expanded={zoomed ? 'true' : undefined}
     >
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
+      {(Object.keys(tile.edges) as Edge[])
+        .filter((edge) => tile.edges[edge])
+        .map((edge) => (
+          <div
+            key={edge}
+            className={`tile-edge ${edge}`}
+            title="Drag to resize"
+            onMouseDown={(e) => {
+              e.preventDefault()
+              gesture.current = true
+              bridge.tileResize(edge)
+            }}
+          />
+        ))}
       <div
         className="box-header"
         onMouseDown={(e) => {
           if ((e.target as HTMLElement).closest('button, input')) return
           if (e.detail === 2) return bridge.toggleExpand(mateId)
-          bridge.startDrag()
+          // Drag onto another box to swap places.
+          gesture.current = true
+          bridge.tileDrag()
         }}
       >
         <Glyph slot={mate.slot} size={18} />
@@ -371,9 +404,9 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
         <button className="icon-btn" title="Minimize (⌘M)" onClick={() => bridge.hideBox(mateId)}>
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
-        <button className="icon-btn" title="Expand (⌘⇧E)" onClick={() => bridge.toggleExpand(mateId)}>
+        <button className="icon-btn" title={zoomed ? 'Back to its place (⌘⇧E)' : 'Expand over the others (⌘⇧E)'} onClick={() => bridge.toggleExpand(mateId)}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-            {expanded ? <path d="M5 2v3H2M7 10V7h3" /> : <path d="M7 2h3v3M5 10H2V7" />}
+            {zoomed ? <path d="M5 2v3H2M7 10V7h3" /> : <path d="M7 2h3v3M5 10H2V7" />}
           </svg>
         </button>
         <button

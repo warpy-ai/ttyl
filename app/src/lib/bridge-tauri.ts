@@ -5,6 +5,7 @@ import type { Bridge, ManageTab } from './bridge.ts'
 import type { SpeechEvent } from './speech.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
+import type { TileInfo } from './tiling.ts'
 import type { VoiceEvent } from './voice.ts'
 
 function sub<T>(event: string, cb: (payload: T) => void): () => void {
@@ -33,6 +34,14 @@ export function createTauriBridge(): Bridge {
     hideBox: (id) => invoke('hide_box', { id }),
     toggleExpand: (id) => invoke('toggle_expand', { id }),
     startDrag: () => void getCurrentWindow().startDragging(),
+    tileDrag: () => void invoke('tile_drag'),
+    tileResize: (edge) => void invoke('tile_resize', { edge }),
+    tileRelease: () => void invoke('tile_release'),
+    onTile: (cb) => {
+      invoke<TileInfo>('tile_info').then(cb, () => {})
+      return sub<TileInfo>('ttyl://tile', cb)
+    },
+    onTileTarget: (cb) => sub<boolean>('ttyl://tile-target', cb),
     showHuddle: () => invoke('show_huddle'),
     hideHuddle: () => invoke('hide_huddle'),
     showBar: () => invoke('show_bar'),

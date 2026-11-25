@@ -972,3 +972,51 @@ html[data-view='demo'] body {
 /* The Team tab's activity graph (Rare UI's GitHub activity). */
 .team-activity { flex: none; background: var(--fill-soft); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge); }
 .box-body:has(.box-rail) > .messages { padding-right: 26px; }
+
+/* ---- tiling -------------------------------------------------------- */
+
+/* The splits between tiled boxes: a thin strip along each inner edge. */
+.tile-edge { position: absolute; z-index: 20; }
+.tile-edge.left, .tile-edge.right { top: 12px; bottom: 12px; width: 6px; cursor: col-resize; }
+.tile-edge.top, .tile-edge.bottom { left: 12px; right: 12px; height: 6px; cursor: row-resize; }
+.tile-edge.left { left: 0; }
+.tile-edge.right { right: 0; }
+.tile-edge.top { top: 0; }
+.tile-edge.bottom { bottom: 0; }
+/* A box another is being dragged over: dropping swaps the two. */
+.box.drop-target,
+.tile-drop > .box {
+  box-shadow: inset 0 0 0 2px var(--text-dim), var(--shadow);
+}
+.box.drop-target::after,
+.tile-drop > .box::after {
+  content: 'Drop to swap';
+  z-index: 30;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--fill) 70%, transparent);
+  pointer-events: none;
+  border-radius: inherit;
+}
+/* The demo desktop's splitters sit in the gaps between boxes. */
+.tile-split { position: absolute; z-index: 4; display: grid; place-items: center; }
+.tile-split.col { cursor: col-resize; }
+.tile-split.row { cursor: row-resize; }
+.tile-split::before {
+  content: '';
+  border-radius: 2px;
+  background: var(--text-dim);
+  opacity: 0;
+  transition: opacity 120ms var(--ease);
+}
+.tile-split.col::before { width: 3px; height: 40px; }
+.tile-split.row::before { width: 40px; height: 3px; }
+.tile-split:hover::before, .tile-split.active::before { opacity: 0.8; }
+.tile { transition: left 160ms var(--ease), top 160ms var(--ease), width 160ms var(--ease), height 160ms var(--ease); }
+.tile.still { transition: none; }
+@media (prefers-reduced-motion: reduce) { .tile { transition: none; } }

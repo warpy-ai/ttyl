@@ -1,0 +1,454 @@
+//! Tiling for mate boxes: every open box has a place on the screen's free
+//! area, and the boxes share it. The layout is columns side by side, each
+//! holding one or more boxes stacked top to bottom. Each column and each
+//! box in a column has a weight, its share of the space.
+//!
+//! - A new box takes a share: it gets a column of its own while there is
+//!   room for one at the minimum width, otherwise it joins the column with
+//!   the fewest boxes. The others shrink to make room.
+//! - Dropping a box onto another swaps their places.
+//! - Dragging the edge between two neighbours moves the split between them.
+//!
+//! Pure geometry, no windows, so the shell and the tests share it. The
+//! browser demo has the same rules in `app/src/lib/tiling.ts`.
+
+/// A rectangle in logical points.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+impl Rect {
+    pub fn contains(&self, x: f64, y: f64) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+/// Which edges of a tile border another tile (and so can be dragged).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Edges {
+    pub left: bool,
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Edge {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+/// Space between tiles.
+pub const GAP: f64 = 10.0;
+/// No tile gets narrower or shorter than this.
+pub const MIN_W: f64 = 320.0;
+pub const MIN_H: f64 = 200.0;
+
+#[derive(Debug, Clone, PartialEq)]
+struct Cell {
+    id: String,
+    weight: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Column {
+    weight: f64,
+    cells: Vec<Cell>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Tiling {
+    cols: Vec<Column>,
+}
+
+/// Splits `total` points (less the gaps) by weight.
+fn split(start: f64, total: f64, weights: &[f64]) -> Vec<(f64, f64)> {
+    let n = weights.len();
+    if n == 0 {
+        return vec![];
+    }
+    let free = (total - GAP * (n as f64 - 1.0)).max(0.0);
+    let sum: f64 = weights.iter().sum::<f64>().max(f64::EPSILON);
+    let mut out = Vec::with_capacity(n);
+    let mut at = start;
+    for (i, w) in weights.iter().enumerate() {
+        // The last one takes whatever rounding left, so tiles meet the edge.
+        let len = if i + 1 == n {
+            start + total - at
+        } else {
+            (free * w / sum).round()
+        };
+        out.push((at, len));
+        at += len + GAP;
+    }
+    out
+}
+
+fn mean(ws: impl Iterator<Item = f64>) -> f64 {
+    let (sum, n) = ws.fold((0.0, 0), |(s, n), w| (s + w, n + 1));
+    if n == 0 {
+        1.0
+    } else {
+        sum / n as f64
+    }
+}
+
+impl Tiling {
+    fn len(&self) -> usize {
+        self.cols.iter().map(|c| c.cells.len()).sum()
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.find(id).is_some()
+    }
+
+    /// The ids, left to right then top to bottom.
+    pub fn ids(&self) -> Vec<String> {
+        self.cols
+            .iter()
+            .flat_map(|c| c.cells.iter().map(|x| x.id.clone()))
+            .collect()
+    }
+
+    fn find(&self, id: &str) -> Option<(usize, usize)> {
+        self.cols
+            .iter()
+            .enumerate()
+            .find_map(|(ci, c)| c.cells.iter().position(|x| x.id == id).map(|ri| (ci, ri)))
+    }
+
+    /// How many columns fit across `area` at the minimum width.
+    fn max_cols(area: Rect) -> usize {
+        (((area.w + GAP) / (MIN_W + GAP)).floor() as usize).max(1)
+    }
+
+    /// Gives a new box a place. Does nothing if it already has one.
+    pub fn insert(&mut self, id: &str, area: Rect) {
+        if self.contains(id) {
+            return;
+        }
+        if self.cols.len() < Self::max_cols(area) {
+            // A column of its own, with an even share of the width.
+            let weight = mean(self.cols.iter().map(|c| c.weight));
+            self.cols.push(Column {
+                weight,
+                cells: vec![Cell {
+                    id: id.to_owned(),
+                    weight: 1.0,
+                }],
+            });
+            return;
+        }
+        // The column with the fewest boxes; the rightmost on a tie, so
+        // the screen fills from the right, away from the mate dock.
+        let col = self
+            .cols
+            .iter_mut()
+            .rev()
+            .min_by_key(|c| c.cells.len())
+            .expect("max_cols is at least one");
+        let weight = mean(col.cells.iter().map(|c| c.weight));
+        col.cells.push(Cell {
+            id: id.to_owned(),
+            weight,
+        });
+    }
+
+    /// Takes a box out; its neighbours grow into the space.
+    pub fn remove(&mut self, id: &str) -> bool {
+        let Some((ci, ri)) = self.find(id) else {
+            return false;
+        };
+        self.cols[ci].cells.remove(ri);
+        if self.cols[ci].cells.is_empty() {
+            self.cols.remove(ci);
+        }
+        true
+    }
+
+    /// Swaps two boxes' places (their sizes stay with the places).
+    pub fn swap(&mut self, a: &str, b: &str) -> bool {
+        let (Some((ac, ar)), Some((bc, br))) = (self.find(a), self.find(b)) else {
+            return false;
+        };
+        if (ac, ar) == (bc, br) {
+            return false;
+        }
+        let a_id = std::mem::take(&mut self.cols[ac].cells[ar].id);
+        let b_id = std::mem::replace(&mut self.cols[bc].cells[br].id, a_id);
+        self.cols[ac].cells[ar].id = b_id;
+        true
+    }
+
+    /// Even shares for everyone.
+    pub fn balance(&mut self) {
+        for c in &mut self.cols {
+            c.weight = 1.0;
+            for x in &mut c.cells {
+                x.weight = 1.0;
+            }
+        }
+    }
+
+    /// Every box's place inside `area`.
+    pub fn rects(&self, area: Rect) -> Vec<(String, Rect)> {
+        let ws: Vec<f64> = self.cols.iter().map(|c| c.weight).collect();
+        let mut out = Vec::with_capacity(self.len());
+        for (col, (x, w)) in self.cols.iter().zip(split(area.x, area.w, &ws)) {
+            let hs: Vec<f64> = col.cells.iter().map(|c| c.weight).collect();
+            for (cell, (y, h)) in col.cells.iter().zip(split(area.y, area.h, &hs)) {
+                out.push((cell.id.clone(), Rect { x, y, w, h }));
+            }
+        }
+        out
+    }
+
+    pub fn rect(&self, id: &str, area: Rect) -> Option<Rect> {
+        self.rects(area)
+            .into_iter()
+            .find_map(|(i, r)| (i == id).then_some(r))
+    }
+
+    /// The box whose place holds the point, other than `except`.
+    pub fn hit(&self, area: Rect, x: f64, y: f64, except: &str) -> Option<String> {
+        self.rects(area)
+            .into_iter()
+            .find(|(id, r)| id != except && r.contains(x, y))
+            .map(|(id, _)| id)
+    }
+
+    pub fn edges(&self, id: &str) -> Edges {
+        let Some((ci, ri)) = self.find(id) else {
+            return Edges::default();
+        };
+        Edges {
+            left: ci > 0,
+            right: ci + 1 < self.cols.len(),
+            top: ri > 0,
+            bottom: ri + 1 < self.cols[ci].cells.len(),
+        }
+    }
+
+    /// Moves the split on `edge` of `id`'s tile to the point (x for a
+    /// left or right edge, y for top or bottom), keeping both sides at
+    /// least the minimum size. Returns whether anything changed.
+    pub fn resize(&mut self, area: Rect, id: &str, edge: Edge, x: f64, y: f64) -> bool {
+        let Some((ci, ri)) = self.find(id) else {
+            return false;
+        };
+        match edge {
+            Edge::Left | Edge::Right => {
+                let Some(a) = (if edge == Edge::Left {
+                    ci.checked_sub(1)
+                } else {
+                    Some(ci)
+                }) else {
+                    return false;
+                };
+                if a + 1 >= self.cols.len() {
+                    return false;
+                }
+                let ws: Vec<f64> = self.cols.iter().map(|c| c.weight).collect();
+                let spans = split(area.x, area.w, &ws);
+                let (start, _) = spans[a];
+                let (b_start, b_len) = spans[a + 1];
+                let pair = b_start + b_len - start - GAP;
+                let left = (x - GAP / 2.0 - start)
+                    .clamp(MIN_W.min(pair / 2.0), (pair - MIN_W).max(pair / 2.0));
+                let total = self.cols[a].weight + self.cols[a + 1].weight;
+                let new_a = total * left / pair;
+                if (new_a - self.cols[a].weight).abs() < 1e-9 {
+                    return false;
+                }
+                self.cols[a].weight = new_a;
+                self.cols[a + 1].weight = total - new_a;
+                true
+            }
+            Edge::Top | Edge::Bottom => {
+                let Some(a) = (if edge == Edge::Top {
+                    ri.checked_sub(1)
+                } else {
+                    Some(ri)
+                }) else {
+                    return false;
+                };
+                let col = &mut self.cols[ci];
+                if a + 1 >= col.cells.len() {
+                    return false;
+                }
+                let ws: Vec<f64> = col.cells.iter().map(|c| c.weight).collect();
+                let spans = split(area.y, area.h, &ws);
+                let (start, _) = spans[a];
+                let (b_start, b_len) = spans[a + 1];
+                let pair = b_start + b_len - start - GAP;
+                let top = (y - GAP / 2.0 - start)
+                    .clamp(MIN_H.min(pair / 2.0), (pair - MIN_H).max(pair / 2.0));
+                let total = col.cells[a].weight + col.cells[a + 1].weight;
+                let new_a = total * top / pair;
+                if (new_a - col.cells[a].weight).abs() < 1e-9 {
+                    return false;
+                }
+                col.cells[a].weight = new_a;
+                col.cells[a + 1].weight = total - new_a;
+                true
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AREA: Rect = Rect {
+        x: 172.0,
+        y: 37.0,
+        w: 1256.0,
+        h: 700.0,
+    };
+
+    fn tiling(ids: &[&str]) -> Tiling {
+        let mut t = Tiling::default();
+        for id in ids {
+            t.insert(id, AREA);
+        }
+        t
+    }
+
+    #[test]
+    fn one_box_fills_the_area() {
+        let t = tiling(&["a"]);
+        assert_eq!(t.rects(AREA), vec![("a".into(), AREA)]);
+    }
+
+    #[test]
+    fn new_boxes_open_side_by_side_and_share_the_width() {
+        let t = tiling(&["a", "b", "c"]);
+        let r = t.rects(AREA);
+        assert_eq!(r.len(), 3);
+        let widths: Vec<f64> = r.iter().map(|(_, r)| r.w).collect();
+        assert!(
+            widths.iter().all(|w| (w - widths[0]).abs() <= 1.0),
+            "{widths:?}"
+        );
+        // They tile the width exactly, gaps included.
+        assert_eq!(r[0].1.x, AREA.x);
+        assert_eq!(r[2].1.x + r[2].1.w, AREA.x + AREA.w);
+        assert_eq!(r[1].1.x, r[0].1.x + r[0].1.w + GAP);
+        assert!(r.iter().all(|(_, x)| x.h == AREA.h));
+    }
+
+    #[test]
+    fn past_the_minimum_width_boxes_stack_in_the_emptiest_column() {
+        // 1256 points fits three 320-point columns.
+        let t = tiling(&["a", "b", "c", "d", "e"]);
+        let r = t.rects(AREA);
+        let xs: Vec<f64> = r.iter().map(|(_, r)| r.x).collect();
+        let distinct: std::collections::BTreeSet<i64> = xs.iter().map(|x| *x as i64).collect();
+        assert_eq!(distinct.len(), 3);
+        // The fourth went right, the fifth to the middle.
+        assert_eq!(t.ids(), vec!["a", "b", "e", "c", "d"]);
+        let d = t.rect("d", AREA).unwrap();
+        let c = t.rect("c", AREA).unwrap();
+        assert_eq!(c.x, d.x);
+        assert_eq!(d.y, c.y + c.h + GAP);
+        assert_eq!(d.y + d.h, AREA.y + AREA.h);
+        assert!(r.iter().all(|(_, x)| x.w >= MIN_W));
+    }
+
+    #[test]
+    fn closing_a_box_gives_its_space_back() {
+        let mut t = tiling(&["a", "b"]);
+        assert!(t.remove("b"));
+        assert_eq!(t.rects(AREA), vec![("a".into(), AREA)]);
+        assert!(!t.remove("b"));
+    }
+
+    #[test]
+    fn dropping_one_box_on_another_swaps_their_places() {
+        let mut t = tiling(&["a", "b", "c"]);
+        let (a, c) = (t.rect("a", AREA).unwrap(), t.rect("c", AREA).unwrap());
+        assert!(t.swap("a", "c"));
+        assert_eq!(t.rect("c", AREA).unwrap(), a);
+        assert_eq!(t.rect("a", AREA).unwrap(), c);
+        assert!(!t.swap("a", "a"));
+        assert!(!t.swap("a", "zz"));
+    }
+
+    #[test]
+    fn hit_finds_the_box_under_the_pointer() {
+        let t = tiling(&["a", "b"]);
+        let b = t.rect("b", AREA).unwrap();
+        assert_eq!(t.hit(AREA, b.x + 5.0, b.y + 5.0, "a"), Some("b".into()));
+        assert_eq!(t.hit(AREA, b.x + 5.0, b.y + 5.0, "b"), None);
+        assert_eq!(t.hit(AREA, 0.0, 0.0, "a"), None);
+    }
+
+    #[test]
+    fn dragging_an_edge_moves_the_split() {
+        let mut t = tiling(&["a", "b"]);
+        assert_eq!(
+            t.edges("a"),
+            Edges {
+                right: true,
+                ..Default::default()
+            }
+        );
+        let target = AREA.x + 800.0;
+        assert!(t.resize(AREA, "a", Edge::Right, target, 0.0));
+        let a = t.rect("a", AREA).unwrap();
+        let b = t.rect("b", AREA).unwrap();
+        assert!((a.x + a.w + GAP / 2.0 - target).abs() <= 1.0, "{a:?}");
+        assert_eq!(b.x, a.x + a.w + GAP);
+        assert_eq!(b.x + b.w, AREA.x + AREA.w);
+        // The same split from the other side.
+        assert!(t.resize(AREA, "b", Edge::Left, AREA.x + 500.0, 0.0));
+        assert!((t.rect("a", AREA).unwrap().w - (500.0 - GAP / 2.0)).abs() <= 1.0);
+        // Outer edges don't move.
+        assert!(!t.resize(AREA, "a", Edge::Left, AREA.x + 50.0, 0.0));
+    }
+
+    #[test]
+    fn a_split_never_squeezes_a_box_below_the_minimum() {
+        let mut t = tiling(&["a", "b"]);
+        t.resize(AREA, "a", Edge::Right, AREA.x + 5000.0, 0.0);
+        assert_eq!(t.rect("b", AREA).unwrap().w, MIN_W);
+        t.resize(AREA, "a", Edge::Right, 0.0, 0.0);
+        assert_eq!(t.rect("a", AREA).unwrap().w, MIN_W);
+    }
+
+    #[test]
+    fn rows_resize_inside_their_column() {
+        let mut t = tiling(&["a", "b", "c", "d"]);
+        // d stacked under c.
+        assert!(t.edges("d").top && t.edges("c").bottom);
+        let target = AREA.y + 450.0;
+        assert!(t.resize(AREA, "d", Edge::Top, 0.0, target));
+        let c = t.rect("c", AREA).unwrap();
+        assert!((c.y + c.h + GAP / 2.0 - target).abs() <= 1.0);
+        // Other columns are untouched.
+        assert_eq!(t.rect("a", AREA).unwrap().h, AREA.h);
+    }
+
+    #[test]
+    fn a_new_box_takes_an_even_share_after_a_resize() {
+        let mut t = tiling(&["a", "b"]);
+        t.resize(AREA, "a", Edge::Right, AREA.x + 900.0, 0.0);
+        t.insert("c", AREA);
+        let w = t.rect("c", AREA).unwrap().w;
+        // A third of the width, give or take, while a and b keep their ratio.
+        assert!((w - (AREA.w - 2.0 * GAP) / 3.0).abs() < 2.0, "{w}");
+        let (a, b) = (t.rect("a", AREA).unwrap().w, t.rect("b", AREA).unwrap().w);
+        assert!(a > b);
+        t.balance();
+        let (a, b) = (t.rect("a", AREA).unwrap().w, t.rect("b", AREA).unwrap().w);
+        assert!((a - b).abs() <= 1.0);
+    }
+}
