@@ -127,7 +127,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 ### Chat box
 
-**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It always uses `glass`, focused or not, so a box never changes opacity under you. It has a 2 px top hairline in the mate's tint.
+**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It is opaque (`solid`: `rgb(22, 22, 26)` dark, `rgb(250, 250, 252)` light, no blur or vibrancy), focused or not, so nothing behind it shows through. Its messages have no scrollbar: the rail down the right edge stands in for it. It has a 2 px top hairline in the mate's tint.
 
 **Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle: drop the box on another to swap their places. Double-clicking the header expands the box.
 

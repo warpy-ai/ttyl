@@ -430,17 +430,9 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
         .inner_size(r.w, r.h)
         .position(r.x, r.y)
         .focused(focus);
+    // No vibrancy: boxes are opaque. The window stays transparent only so
+    // the box's rounded corners show.
     let win = builder.build().map_err(|e| e.to_string())?;
-    #[cfg(target_os = "macos")]
-    {
-        use window_vibrancy::{apply_vibrancy, NSVisualEffectMaterial, NSVisualEffectState};
-        let _ = apply_vibrancy(
-            &win,
-            NSVisualEffectMaterial::HudWindow,
-            Some(NSVisualEffectState::Active),
-            Some(16.0),
-        );
-    }
     apply_tiling(&app, true);
     save_window(&app, &id, &win);
     Ok(())
