@@ -1,0 +1,32 @@
+#!/bin/sh
+# Run the Tauri CLI for the app, working around macOS AppleDouble files.
+#
+# On drives without native extended attributes (exFAT, FAT, SMB, NTFS) macOS
+# writes a ._name sidecar for every file cargo produces, *while* it builds.
+# Tauri's build script then reads target/**/permissions/._default.toml and
+# panics. Cleaning beforehand can't win that race, so when the repo sits on
+# such a drive we point cargo's target dir at the internal disk instead.
+# Set CARGO_TARGET_DIR yourself to override.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+
+sh "$here/clean-appledouble.sh"
+export COPYFILE_DISABLE=1
+
+if [ "$(uname -s)" = "Darwin" ] && [ -z "${CARGO_TARGET_DIR:-}" ]; then
+  mountpoint=$(df -P "$root" | awk 'NR==2 {print $NF}')
+  fstype=$(mount | awk -v mp="$mountpoint" 'index($0, " on " mp " (") { sub(/.* \(/, ""); sub(/,.*/, ""); print; exit }')
+  case "$fstype" in
+    exfat|msdos|smbfs|ntfs|*fuse*)
+      id=$(printf '%s' "$root" | cksum | awk '{print $1}')
+      export CARGO_TARGET_DIR="$HOME/Library/Caches/ttyl/target-$id"
+      mkdir -p "$CARGO_TARGET_DIR"
+      echo "ttyl: repo is on $fstype, building in $CARGO_TARGET_DIR"
+      ;;
+  esac
+fi
+
+cd "$root/app"
+exec ./node_modules/.bin/tauri "$@"

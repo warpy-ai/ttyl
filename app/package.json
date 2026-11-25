@@ -10,7 +10,7 @@
     "build": "sh ../scripts/clean-appledouble.sh && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "bun test src",
-    "tauri": "sh ../scripts/clean-appledouble.sh && COPYFILE_DISABLE=1 tauri"
+    "tauri": "sh ../scripts/tauri.sh"
   },
   "license": "Apache-2.0",
   "dependencies": {
