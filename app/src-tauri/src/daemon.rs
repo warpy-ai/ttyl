@@ -173,7 +173,7 @@ pub async fn open_file(
 #[tauri::command]
 pub fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://") || url.chars().any(|c| c.is_control() || c == ' ') {
-        return Err("only https links open from Clippy".into());
+        return Err("only https links open from ttyl".into());
     }
     std::process::Command::new("open")
         .arg(&url)
@@ -198,7 +198,7 @@ pub async fn open_terminal(
         .get(&format!("/v1/clippys/{id}/attach"))
         .await
         .map_err(|e| e.to_string())?;
-    let command = a.command.ok_or("this clippy has no terminal")?;
+    let command = a.command.ok_or("this mate has no terminal")?;
     // The command comes from clippyd (`tmux attach -t clippy-<id>`); quote it
     // for AppleScript anyway.
     let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
@@ -437,7 +437,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                     (Some(note), IntegrationState::Expired | IntegrationState::Error) => {
                         first_line(note).to_owned()
                     }
-                    _ => format!("Clippys in {} can use it from now on.", i.profile),
+                    _ => format!("Mates in {} can use it from now on.", i.profile),
                 };
                 alerts::show(app, None, kind, &title, &body);
             }
@@ -591,9 +591,9 @@ fn on_group_activity(app: &AppHandle, group: &str, replied: bool) {
         let body = if passed > 0 {
             format!("{replied} replied, {passed} passed")
         } else {
-            format!("{replied} clippys replied")
+            format!("{replied} mates replied")
         };
-        alerts::show(&app, None, AlertKind::Group, "Clippy", &body);
+        alerts::show(&app, None, AlertKind::Group, "ttyl", &body);
     });
 }
 

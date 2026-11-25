@@ -88,7 +88,7 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
   const blocked = spec.id === 'tools' && !toolsReady(status)
 
   return (
-    <div className="onboarding glass" role="dialog" aria-label="Set up Clippy">
+    <div className="onboarding glass" role="dialog" aria-label="Set up ttyl">
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
         <ol className="steps" aria-label="Setup steps">
           {PAGES.map((p, i) => (
@@ -125,7 +125,7 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
             Finish
           </button>
         ) : (
-          <button className={blocked ? 'btn' : 'btn primary'} onClick={next} title={blocked ? 'Clippys won’t start until the required tools are in place' : undefined}>
+          <button className={blocked ? 'btn' : 'btn primary'} onClick={next} title={blocked ? 'Mates won’t start until the required tools are in place' : undefined}>
             {page === 0 ? 'Get started' : blocked ? 'Continue anyway' : 'Continue'}
           </button>
         )}
@@ -214,23 +214,23 @@ function Welcome() {
           </span>
         ))}
       </div>
-      <h1>Let’s get your clippys a place to live</h1>
+      <h1>Let’s get your mates a place to live</h1>
       <p className="lede">
-        Each clippy is a Claude Code session on this Mac, parked in the corner of your screen. Setup takes a few minutes.
+        Each mate is a Claude Code session on this Mac, parked in the corner of your screen. Setup takes a few minutes.
       </p>
       <ul className="promises">
         <li>
-          <b>Tools.</b> Claude Code, tmux and Bun, plus Clippy’s background service so routines run with the app closed.
+          <b>Tools.</b> Claude Code, tmux and Bun, plus ttyl’s background service so routines run with the app closed.
         </li>
         <li>
           <b>Permissions.</b> Notifications, Terminal, and the microphone if you want voice. Each one says why.
         </li>
         <li>
-          <b>Claude.</b> Use your Claude plan or a Console API key. You sign in through Claude Code itself, so Clippy never
+          <b>Claude.</b> Use your Claude plan or a Console API key. You sign in through Claude Code itself, so ttyl never
           sees your password or tokens.
         </li>
       </ul>
-      <p className="dim small">Clippy, powered by Claude.</p>
+      <p className="dim small">ttyl, powered by Claude.</p>
     </div>
   )
 }
@@ -238,9 +238,9 @@ function Welcome() {
 // ---- tools ----------------------------------------------------------------
 
 const TOOL_TEXT: Record<string, { title: string; why: string }> = {
-  claude: { title: 'Claude Code', why: 'Every clippy is a Claude Code session. Installed with Anthropic’s own installer.' },
-  tmux: { title: 'tmux', why: 'Keeps each clippy’s session running in the background.' },
-  bun: { title: 'Bun', why: 'Runs the small channel that connects a session to Clippy.' },
+  claude: { title: 'Claude Code', why: 'Every mate is a Claude Code session. Installed with Anthropic’s own installer.' },
+  tmux: { title: 'tmux', why: 'Keeps each mate’s session running in the background.' },
+  bun: { title: 'Bun', why: 'Runs the small channel that connects a session to ttyl.' },
 }
 
 function Tools({ bridge, status, refresh }: PageProps) {
@@ -311,7 +311,7 @@ function Tools({ bridge, status, refresh }: PageProps) {
           state={service}
           title="Background service"
           meta={service === 'ok' ? 'running' : undefined}
-          why="clippyd keeps clippys and routines going after you close the app. Starts at login."
+          why="clippyd keeps mates and routines going after you close the app. Starts at login."
           detail={service !== 'ok' ? (status.agent.detail ?? (status.daemon ? undefined : 'Not running.')) : undefined}
         >
           {service !== 'ok' && (
@@ -325,7 +325,7 @@ function Tools({ bridge, status, refresh }: PageProps) {
           busy={model !== null}
           title="Speech model"
           meta={status.model.state === 'ok' ? 'base.en' : 'optional'}
-          why="Local Whisper, for talking to clippys. You can also get it later by turning voice on."
+          why="Local Whisper, for talking to mates. You can also get it later by turning voice on."
           detail={
             model !== null ? (
               <span className="progress" role="progressbar" aria-valuenow={Math.round(model * 100)} aria-valuemin={0} aria-valuemax={100}>
@@ -449,21 +449,21 @@ function Claude({ bridge, status, refresh }: PageProps) {
       mode: 'subscription',
       title: 'Your Claude plan',
       tag: 'Recommended',
-      body: 'Pro or Max. Each clippy is an interactive Claude Code session and uses your plan’s normal limits.',
+      body: 'Pro or Max. Each mate is an interactive Claude Code session and uses your plan’s normal limits.',
     },
     {
       mode: 'api_key',
       title: 'A Console API key',
-      body: 'Billed per token to your Console organization. Clippys start instantly and run headless.',
+      body: 'Billed per token to your Console organization. Mates start instantly and run headless.',
     },
   ]
 
   return (
     <>
-      <h2>How clippys reach Claude</h2>
+      <h2>How mates reach Claude</h2>
       <p className="intro dim">This sets the default profile. Each profile can use either, in Profiles… later.</p>
       {!profile && <p className="dim small">Waiting for the background service to answer…</p>}
-      <div className="choices" role="radiogroup" aria-label="How clippys reach Claude">
+      <div className="choices" role="radiogroup" aria-label="How mates reach Claude">
         {choices.map((c) => (
           <button
             key={c.mode}
@@ -489,7 +489,7 @@ function Claude({ bridge, status, refresh }: PageProps) {
             state={status ? (planSignedIn(status.auth) ? 'ok' : status.auth.state === 'ok' ? 'problem' : status.auth.state) : 'unknown'}
             busy={waiting}
             title="Sign in to Claude Code"
-            why="Opens Claude Code’s own sign-in in Terminal. You finish it in your browser with Anthropic. Clippy only asks Claude Code whether it’s signed in."
+            why="Opens Claude Code’s own sign-in in Terminal. You finish it in your browser with Anthropic. ttyl only asks Claude Code whether it’s signed in."
             detail={waiting ? 'Waiting for you to finish in Terminal…' : status ? signInLine(status.auth) : undefined}
           >
             {status && !planSignedIn(status.auth) && (
@@ -513,7 +513,7 @@ function Claude({ bridge, status, refresh }: PageProps) {
           <Row
             state={profile?.key_set ? 'ok' : 'missing'}
             title="Add your API key"
-            why="Opens the profile’s private key file in TextEdit. Paste the key after ANTHROPIC_API_KEY= and save. Clippy never reads or stores it."
+            why="Opens the profile’s private key file in TextEdit. Paste the key after ANTHROPIC_API_KEY= and save. ttyl never reads or stores it."
             detail={profile?.key_file ? <code className="mono">{profile.key_file}</code> : undefined}
           >
             <button className="btn primary" disabled={busy('key')} onClick={() => act('key', () => bridge.setupRun(`key-file:${PROFILE}`).then(loadProfile))}>
@@ -562,12 +562,12 @@ function FirstClippy({ bridge, status }: PageProps) {
   if (created) {
     return (
       <div className="first-done">
-        <h2>{name ? `${name} is on its way` : 'Your first clippy is on its way'}</h2>
-        <p className="lede">Its icon is in the top-left corner and its box is open. Press ⌥Space any time to talk to your clippys.</p>
+        <h2>{name ? `${name} is on its way` : 'Your first mate is on its way'}</h2>
+        <p className="lede">Its icon is in the top-left corner and its box is open. Press ⌥Space any time to talk to your mates.</p>
         {mode === 'subscription' && (
           <div className="heads-up">
-            <b>One click left.</b> While Claude Code channels are in preview, it asks once per clippy whether to load Clippy’s
-            channel. Choose to load it in the Terminal window, by hand. Clippy never answers that prompt for you.
+            <b>One click left.</b> While Claude Code channels are in preview, it asks once per mate whether to load ttyl’s
+            channel. Choose to load it in the Terminal window, by hand. ttyl never answers that prompt for you.
             <div className="actions">
               <button className="btn primary" onClick={() => act('term', () => bridge.openTerminal(created))}>
                 Open its terminal
@@ -581,7 +581,7 @@ function FirstClippy({ bridge, status }: PageProps) {
 
   return (
     <>
-      <h2>Say hello to your first clippy</h2>
+      <h2>Say hello to your first mate</h2>
       <p className="intro dim">Give it a name if you like, or leave it blank and it will suggest one.</p>
       <form
         className="first-form"
@@ -608,7 +608,7 @@ function FirstClippy({ bridge, status }: PageProps) {
         </label>
         <div className="first-actions">
           <button className="btn primary" type="submit" disabled={!nameOk || !text.trim() || busy('send') || !status?.daemon}>
-            {busy('send') ? 'Starting…' : 'Start clippy'}
+            {busy('send') ? 'Starting…' : 'Start mate'}
           </button>
           {!status?.daemon && <small className="dim">Waiting for the background service. Set it up under Tools.</small>}
         </div>

@@ -231,7 +231,7 @@ export function createWorker(o: WorkerOptions): Worker {
     const result: PermissionResult =
       behavior === 'allow'
         ? { behavior: 'allow', updatedInput: input }
-        : { behavior: 'deny', message: 'The person declined this in the Clippy app.' }
+        : { behavior: 'deny', message: 'The person declined this in the ttyl app.' }
     return result
   }
 

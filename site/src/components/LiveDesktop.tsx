@@ -168,7 +168,7 @@ export function LiveDesktop() {
         ref={ref}
         className="relative w-full overflow-hidden rounded-[18px] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.6)] ring-1 ring-edge"
         style={{ height: H * scale }}
-        aria-label="A demo of the Clippy desktop: a dock of clippys top-left, chat boxes and one input bar"
+        aria-label="A demo of the ttyl desktop: a dock of mates top-left, chat boxes and one input bar"
         role="img"
       >
         <div className="wallpaper absolute top-0 left-0 origin-top-left" style={{ width: W, height: H, transform: `scale(${scale})` }}>
@@ -223,7 +223,7 @@ export function LiveDesktop() {
                   inbox wants to run a command
                 </div>
                 <div className="mt-1.5 pl-6 font-mono text-[12px] text-ink">Bash git push origin feat/receipts</div>
-                <div className="mt-1 pl-6 text-dim">The clippy says: push the branch so you can open a PR.</div>
+                <div className="mt-1 pl-6 text-dim">The mate says: push the branch so you can open a PR.</div>
                 <div className="mt-2.5 flex items-center justify-between pl-6">
                   <span className="rounded-md bg-fill px-2 py-1 text-ink">
                     Deny <span className="font-mono text-[10px] text-dim">⌘⌫</span>
@@ -290,7 +290,7 @@ export function LiveDesktop() {
                 transition={{ duration: 0.26 }}
                 className="glass glass-shadow absolute top-[92px] left-[230px] w-[470px] rounded-2xl p-4 text-[13.5px] leading-5"
               >
-                <div className="text-dim">You to 5 clippys: how is everyone doing?</div>
+                <div className="text-dim">You to 5 mates: how is everyone doing?</div>
                 <div className="mt-3 flex flex-col gap-3">
                   {HUDDLE.map((h) => {
                     const done = h.at > 0 && t >= tl.sent + 900 + h.at

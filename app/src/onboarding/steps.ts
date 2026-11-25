@@ -34,7 +34,7 @@ export const PAGES: PageSpec[] = [
   { id: 'permissions', title: 'Permissions' },
   { id: 'claude', title: 'Claude' },
   { id: 'integrations', title: 'Your apps', optional: true, Component: ConnectTools },
-  { id: 'first', title: 'First clippy' },
+  { id: 'first', title: 'First mate' },
 ]
 
 export interface PermissionSpec {
@@ -52,13 +52,13 @@ export const PERMISSIONS: PermissionSpec[] = [
   {
     id: 'notifications',
     title: 'Notifications',
-    why: 'So a clippy can tell you it replied, needs a yes, or hit a problem while its box is hidden.',
+    why: 'So a mate can tell you it replied, needs a yes, or hit a problem while its box is hidden.',
     test: true,
   },
   {
     id: 'terminal',
     title: 'Terminal',
-    why: 'Clippy opens Terminal for installs, Claude Code sign-in and each new clippy’s one-time channel prompt.',
+    why: 'ttyl opens Terminal for installs, Claude Code sign-in and each new mate’s one-time channel prompt.',
   },
   {
     id: 'microphone',

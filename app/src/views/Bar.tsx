@@ -178,9 +178,9 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
         ),
         hint: c.status,
       }))
-    if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: `${open.length} clippys` })
+    if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: `${open.length} mates` })
     if (q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && q !== 'all')
-      out.push({ key: 'new', insert: q, render: <>new clippy named <b>{q}</b></> })
+      out.push({ key: 'new', insert: q, render: <>new mate named <b>{q}</b></> })
     return out
   }, [mention?.[1], open])
 
@@ -217,7 +217,7 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.clippy_id)
-        return c ? label(c) : req.new_name ? `new: ${req.new_name}` : 'new clippy'
+        return c ? label(c) : req.new_name ? `new: ${req.new_name}` : 'new mate'
       })
       setSent(`→ ${names.join(', ')}`)
       setTimeout(() => setSent(null), 1500)
@@ -301,8 +301,8 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     r.targets.length === 1 && r.targets[0]!.kind === 'clippy'
       ? `Message ${label(open.find((c) => c.id === (r.targets[0] as { id: string }).id)!)}…`
       : r.targets.some((t) => t.kind === 'all')
-        ? 'Message every clippy…'
-        : 'Ask a new clippy anything…  (@ to pick one)'
+        ? 'Message every mate…'
+        : 'Ask a new mate anything…  (@ to pick one)'
   const listening = live && !text
 
   return (
@@ -426,7 +426,7 @@ function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: Cl
         <button
           key={c.id}
           className="chip answer"
-          title="Close this clippy (it saves its memory first)"
+          title="Close this mate (it saves its memory first)"
           onClick={async () => {
             await bridge.api('DELETE', `/v1/clippys/${c.id}`).catch(() => {})
             onClosed()

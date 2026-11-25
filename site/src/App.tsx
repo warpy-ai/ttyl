@@ -54,7 +54,7 @@ function Nav() {
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
         <a href="#top" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
           <Logo />
-          Clippy
+          ttyl
         </a>
         <nav className="hidden flex-1 justify-center gap-6 text-[14px] text-dim md:flex">
           {links.map(([l, h]) => (
@@ -68,7 +68,7 @@ function Nav() {
             <GitHubIcon /> GitHub
           </a>
           <a href="#start" className="rounded-full bg-cta px-4 py-1.5 text-[14px] font-medium text-cta-text">
-            Get Clippy
+            Get ttyl
           </a>
         </div>
       </div>
@@ -94,19 +94,19 @@ function Hero() {
             <span className="text-faint">in the corner of your Mac.</span>
           </h1>
           <p className="mt-6 max-w-xl text-[18px] leading-7 text-pretty text-dim">
-            Every conversation is a <span className="text-ink">clippy</span>: a real Claude Code session on your own machine,
+            Every conversation is a <span className="text-ink">mate</span>: a real Claude Code session on your own machine,
             parked in a dock with its status showing. Talk to one, several or all of them from one input bar, by typing or out
             loud.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-4">
             <a href="#start" className="rounded-full bg-cta px-5 py-2.5 text-[15px] font-medium text-cta-text">
-              Get Clippy
+              Get ttyl
             </a>
             <a href={REPO} className="flex items-center gap-1.5 text-[15px] text-dim hover:text-ink">
               Read the source →
             </a>
           </div>
-          <p className="mt-4 text-[13px] text-faint">macOS · free and open source under Apache 2.0 · Clippy, powered by Claude</p>
+          <p className="mt-4 text-[13px] text-faint">macOS · free and open source under Apache 2.0 · ttyl, powered by Claude</p>
         </motion.div>
         <motion.div
           initial={{ opacity: 0, y: 24 }}
@@ -118,7 +118,7 @@ function Hero() {
         </motion.div>
         <dl className="mt-14 grid grid-cols-3 gap-4 border-t border-line pt-8 sm:max-w-xl">
           {[
-            ['9', 'clippys at once'],
+            ['9', 'mates at once'],
             ['1', 'input bar for all of them'],
             ['0', 'Claude credentials touched'],
           ].map(([n, l]) => (
@@ -139,7 +139,7 @@ const SHOTS = [
   { src: '/shots/m2-huddle.webp', title: 'An @all huddle', note: 'One panel for everyone’s answer.' },
   { src: '/shots/m4-open-mic.webp', title: 'Open mic', note: 'Unaddressed speech waits in a tray instead of becoming work.' },
   { src: '/shots/m4-push-to-talk.webp', title: 'Push-to-talk', note: 'Hold ⌃⌥Space, talk, let go. It sends 600 ms later.' },
-  { src: '/shots/m5-routines.webp', title: 'Routines', note: 'Scheduled prompts, sent to a clippy by name.' },
+  { src: '/shots/m5-routines.webp', title: 'Routines', note: 'Scheduled prompts, sent to a mate by name.' },
   { src: '/shots/m6-profile-modes.webp', title: 'Profiles', note: 'Your Claude plan or an API key, per profile.' },
   { src: '/shots/integrations-dark.webp', title: 'Integrations', note: 'Linear, Slack, Gmail, Drive and Jira.' },
   { src: '/shots/onboarding-tools.webp', title: 'First run', note: 'Setup checks your tools and installs them in plain sight.' },
@@ -208,7 +208,7 @@ function Gallery() {
 
 const INSTALL = `# You need Rust, Bun, tmux and Claude Code signed in with /login
 git clone https://github.com/warpy-ai/clippy && cd clippy
-cargo run --bin clippy -- doctor     # checks everything, including the daemon
+cargo run --bin ttyl -- doctor     # checks everything, including the daemon
 
 cargo build
 (cd channel && bun install)
@@ -217,21 +217,15 @@ cd app && bun install && bun run tauri dev`
 const FAQ: FaqItem[] = [
   {
     id: 'what',
-    question: 'What is a clippy, exactly?',
+    question: 'What is a mate, exactly?',
     answer:
-      'One conversation, running as one Claude Code session on your Mac. It has a name, a number, an original clip glyph and a tint, and it lives in the dock until you close it.',
+      'One conversation, running as one Claude Code session on your Mac. It has a name, a number, an original glyph and a tint, and it lives in the dock until you close it.',
   },
   {
     id: 'claude',
     question: 'Do I need a Claude account?',
     answer:
-      'Yes. Sign in to Claude Code yourself with /login and clippys run on your plan. Or give a profile a Console API key and it runs on the Agent SDK instead. Clippy never sees or stores your credentials.',
-  },
-  {
-    id: 'msft',
-    question: 'Is this the old Office paperclip?',
-    answer:
-      'No, and it never pretends to be. No eyes and no animated assistant. Clippys are nine original clip shapes with dry opinions.',
+      'Yes. Sign in to Claude Code yourself with /login and mates run on your plan. Or give a profile a Console API key and it runs on the Agent SDK instead. ttyl never sees or stores your credentials.',
   },
   {
     id: 'local',
@@ -248,12 +242,12 @@ const FAQ: FaqItem[] = [
   {
     id: 'os',
     question: 'Windows or Linux?',
-    answer: 'Not for now. Clippy is a macOS app built with Tauri, and the daemon uses launchd, the Keychain and macOS voices.',
+    answer: 'Not for now. ttyl is a macOS app built with Tauri, and the daemon uses launchd, the Keychain and macOS voices.',
   },
   {
     id: 'cost',
     question: 'Is it free?',
-    answer: 'Clippy is free and open source under Apache 2.0. Claude usage is billed to your own plan or API key.',
+    answer: 'ttyl is free and open source under Apache 2.0. Claude usage is billed to your own plan or API key.',
   },
 ]
 
@@ -263,10 +257,10 @@ function Footer() {
       <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 text-[13px] text-dim sm:flex-row sm:items-start sm:justify-between sm:px-6">
         <div>
           <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
-            <Logo size={18} /> Clippy
+            <Logo size={18} /> ttyl
           </div>
           <p className="mt-2 max-w-sm leading-5">
-            Clippy, powered by Claude. Not affiliated with Anthropic or Microsoft. Claude Code runs unmodified and signed in by
+            ttyl, powered by Claude. Not affiliated with Anthropic. Claude Code runs unmodified and signed in by
             you.
           </p>
         </div>
@@ -307,7 +301,7 @@ export function App() {
               See who needs you. <span className="text-faint">Ignore the rest.</span>
             </>
           }
-          lede="Every clippy sits in a grid in the top-left corner. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a clippy that needs you pulses."
+          lede="Every mate sits in a grid in the top-left corner. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses."
         >
           <StatusKit />
         </Section>
@@ -320,7 +314,7 @@ export function App() {
               One bar. <span className="text-faint">Talk to one, some or all.</span>
             </>
           }
-          lede="⌥Space brings it up from anywhere. Mention a clippy, start with its name, press its number, or say @all. The chips show the route before you hit return."
+          lede="⌥Space brings it up from anywhere. Mention a mate, start with its name, press its number, or say @all. The chips show the route before you hit return."
         >
           <Addressing />
         </Section>
@@ -333,7 +327,7 @@ export function App() {
               Say it out loud. <span className="text-faint">It answers the same way.</span>
             </>
           }
-          lede="Hold a key and talk, or leave the mic open and address clippys by name. Transcription runs locally; nothing you say goes anywhere until it reaches a clippy."
+          lede="Hold a key and talk, or leave the mic open and address mates by name. Transcription runs locally; nothing you say goes anywhere until it reaches a mate."
         >
           <Voice />
         </Section>
@@ -346,7 +340,7 @@ export function App() {
               It asks before it pushes. <span className="text-faint">Not before it reads.</span>
             </>
           }
-          lede="Clippys get on with reversible work and stop when a wrong guess would cost you: sending, deleting, pushing, spending. The approval line is written by Clippy from the tool, never by the model."
+          lede="Mates get on with reversible work and stop when a wrong guess would cost you: sending, deleting, pushing, spending. The approval line is written by ttyl from the tool, never by the model."
         >
           <Approval />
         </Section>
@@ -363,7 +357,7 @@ export function App() {
         >
           <Spice />
           <div className="mt-10">
-            <div className="mb-4 text-[14px] text-dim">Nine original clip glyphs, one per clippy. No faces, no eyes.</div>
+            <div className="mb-4 text-[14px] text-dim">Nine original glyphs, one per mate. No faces, no eyes.</div>
             <GlyphRow />
           </div>
         </Section>
@@ -376,7 +370,7 @@ export function App() {
               Work that shows up on time. <span className="text-faint">Even with the app closed.</span>
             </>
           }
-          lede="A routine sends a prompt to a clippy on a schedule, starting it if needed. Profiles keep personas, tools and memory apart. Integrations sign in once in your browser."
+          lede="A routine sends a prompt to a mate on a schedule, starting it if needed. Profiles keep personas, tools and memory apart. Integrations sign in once in your browser."
         >
           <Routines />
         </Section>
@@ -389,7 +383,7 @@ export function App() {
               Runs on your Mac. <span className="text-faint">With your Claude.</span>
             </>
           }
-          lede="The app talks only to a local daemon, and only Claude Code talks to Anthropic. Close the app and your clippys keep working; there is a CLI for everything, too."
+          lede="The app talks only to a local daemon, and only Claude Code talks to Anthropic. Close the app and your mates keep working; there is a CLI for everything, too."
         >
           <Architecture />
         </Section>
@@ -408,7 +402,7 @@ export function App() {
 
         <Section
           id="start"
-          eyebrow="Get Clippy"
+          eyebrow="Get ttyl"
           title={
             <>
               Build it tonight. <span className="text-faint">Signed builds are on the way.</span>
@@ -416,7 +410,7 @@ export function App() {
           }
           lede={
             <>
-              Clippy is early and builds from source. The first launch opens a setup window that checks your tools, asks for
+              ttyl is early and builds from source. The first launch opens a setup window that checks your tools, asks for
               macOS permissions and walks you through signing in to Claude Code yourself.
             </>
           }
@@ -427,7 +421,7 @@ export function App() {
               <div>
                 <div className="text-[15px] font-semibold">Star it, watch it, fork it</div>
                 <p className="mt-1.5 text-[14px] leading-6 text-dim">
-                  The spec, the design and the clippys’ personality rules are all in the repo. Issues and ideas welcome.
+                  The spec, the design and the mates’ personality rules are all in the repo. Issues and ideas welcome.
                 </p>
               </div>
               <a href={REPO} className="inline-flex w-max items-center gap-2 rounded-full bg-cta px-5 py-2.5 text-[15px] font-medium text-cta-text">

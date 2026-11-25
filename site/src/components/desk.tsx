@@ -56,7 +56,7 @@ export function DockIcon({
       onMouseLeave={() => onHover?.(false)}
       onFocus={() => onHover?.(true)}
       onBlur={() => onHover?.(false)}
-      aria-label={`Clippy ${number}, ${name}, ${status}`}
+      aria-label={`ttyl ${number}, ${name}, ${status}`}
       className={cn(
         'glass relative grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl transition-transform duration-150 hover:-translate-y-px',
         active && 'outline-2 outline-offset-2 outline-[var(--ring)]/30',
@@ -111,7 +111,7 @@ export function MicIcon({ live }: { live?: boolean }) {
 export function InputBar({
   chips,
   text,
-  placeholder = 'Ask a new clippy anything…  (@ to pick one)',
+  placeholder = 'Ask a new mate anything…  (@ to pick one)',
   typing,
   live,
   className,

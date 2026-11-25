@@ -8,10 +8,10 @@ import { z } from 'zod'
 import type { ChannelFrame, Request } from './protocol.ts'
 
 export const INSTRUCTIONS = [
-  'Messages from the Clippy app arrive as <channel source="clippy" clippy_id="..." msg_id="..." kind="...">.',
+  'Messages from the ttyl app arrive as <channel source="clippy" clippy_id="..." msg_id="..." kind="...">.',
   'Answer with the reply tool, passing msg_id. The person reads replies in a small box, so keep them short.',
-  'kind="routine" is a scheduled task: do it, then reply with the result. kind="system" comes from Clippy itself.',
-  'If group is set, the same message went to every clippy listed in recipients: answer only your part,',
+  'kind="routine" is a scheduled task: do it, then reply with the result. kind="system" comes from ttyl itself.',
+  'If group is set, the same message went to every mate listed in recipients: answer only your part,',
   'or call pass with the msg_id when you have nothing to add.',
   'For work longer than a few seconds call set_status working with a short note; never reply just to report progress.',
   'If you cannot continue without the person, call set_status blocked with the question, then reply with it.',
@@ -32,7 +32,7 @@ export const TOOLS = [
   {
     name: 'reply',
     description:
-      "Send a message to this clippy's box in the Clippy app. Use it for results, questions and problems, not progress.",
+      "Send a message to this mate's box in the ttyl app. Use it for results, questions and problems, not progress.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -91,7 +91,7 @@ export const TOOLS = [
   },
   {
     name: 'send_file',
-    description: 'Send a file from your workspace to the Clippy app (25 MB at most). Summarise it in a reply too.',
+    description: 'Send a file from your workspace to the ttyl app (25 MB at most). Summarise it in a reply too.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Path inside your workspace.' } },
