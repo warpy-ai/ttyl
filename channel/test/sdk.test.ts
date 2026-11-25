@@ -31,6 +31,8 @@ interface Ctx {
   call(name: string, args: Record<string, unknown>): Promise<unknown>
   /** Asks for a built-in tool, as Claude Code does before running it. */
   ask(tool: string, input: Record<string, unknown>): Promise<{ behavior: string }>
+  /** Streams a raw SDK message, as the model's turn would. */
+  emit(message: unknown): void
   options: Options
 }
 type Script = (text: string, ctx: Ctx) => Promise<string | void>
@@ -51,13 +53,16 @@ function fakeSdk(script: Script) {
       return (async function* () {
         yield { type: 'system', subtype: 'init', session_id: `s${runs.length}` }
         for await (const m of prompt) {
+          const emitted: unknown[] = []
           const ctx: Ctx = {
             options,
+            emit: (message) => emitted.push(message),
             call: (name, args) => server.find((t) => t.name === name)!.handler(args),
             ask: (tool, input) =>
               options.canUseTool!(tool, input, { signal: new AbortController().signal } as any) as any,
           }
           const r = await script(m.message.content as string, ctx)
+          yield* emitted
           yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '' }
         }
       })()
@@ -103,6 +108,36 @@ function setup(
 }
 
 describe('turns', () => {
+  test('a web search shows in the box as it starts and ends', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => {
+      ctx.emit({
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'WebSearch', input: { query: 'bun 2 release' } }] },
+      })
+      ctx.emit({
+        type: 'user',
+        message: {
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'toolu_1',
+              content: 'Web search results for query: "bun 2 release"\n\nLinks: [{"title":"Bun 2","url":"https://bun.sh/blog/bun-v2"}]\n\nBun 2 shipped.',
+            },
+          ],
+        },
+      })
+      await ctx.call('reply', { text: 'Bun 2 is out.', msg_id: 'm_1' })
+    })
+    worker.deliver('is bun 2 out?', meta('m_1'))
+    await worker.idle()
+    await Bun.sleep(0)
+    expect(hub.requests).toEqual([
+      { type: 'reply', text: 'Bun 2 is out.', msg_id: 'm_1' },
+      { type: 'search', id: 'toolu_1', query: 'bun 2 release', status: 'searching', sources: [] },
+      { type: 'search', id: 'toolu_1', query: 'bun 2 release', status: 'done', sources: [{ title: 'Bun 2', url: 'https://bun.sh/blog/bun-v2' }] },
+    ])
+  })
+
   test('a reply from the model goes to the hub once', async () => {
     const { hub, worker } = setup(async (text, ctx) => {
       expect(text).toContain('msg_id="m_1"')

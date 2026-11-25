@@ -568,16 +568,12 @@ html[data-view='demo'] body {
   padding: 10px 10px 0 12px;
   gap: 8px;
 }
-.manage .tabs { display: flex; gap: 4px; flex: 1; }
-.manage .tabs button {
-  border: 0;
-  background: none;
-  padding: 6px 10px;
-  border-radius: 8px;
-  color: var(--text-dim);
-  font-weight: 600;
-}
-.manage .tabs button.on { background: var(--fill); color: var(--text); }
+.manage-title { flex: 1; padding-left: 4px; font-weight: 600; color: var(--text-dim); font-size: 13px; }
+.manage-main { flex: 1; min-height: 0; display: flex; }
+.manage-main > .manage-body { min-width: 0; }
+/* Rare UI's proximity sidebar, as the panel's tabs. */
+.manage-nav { width: 168px; flex: none; height: auto !important; align-items: flex-start !important; padding: 14px 8px 12px 16px; }
+.manage-nav [role='tab'] { color: var(--text-dim); }
 .manage .icon {
   border: 0; background: none; width: 28px; height: 28px; border-radius: 8px;
   font-size: 18px; line-height: 1; color: var(--text-dim);
@@ -954,3 +950,17 @@ html[data-view='demo'] body {
 .team-runs li { display: flex; gap: 8px; font-size: 13px; padding: 4px 2px; }
 .team-runs .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-runs .dim { font-size: 12px; flex: none; }
+
+/* Rare UI's streaming response as a mate's reply: the box's own type size. */
+.msg .reply { font-size: inherit; line-height: 20px; white-space: normal; }
+.msg .reply > div:first-child { gap: 8px; }
+.msg .reply ul, .msg .reply ol { margin: 0; }
+.msg .reply h3, .msg .reply h4, .msg .reply h5 { margin: 0; font-size: 14px; }
+
+/* A mate's web search (Rare UI's web search), between its messages. */
+.msg.search-note { align-self: stretch; white-space: normal; }
+.msg.search-note [data-slot='web-search-trigger'] { height: 32px; }
+.msg.search-note [data-slot='web-search-trigger'] span { font-size: 13px; }
+
+/* The Team tab's activity graph (Rare UI's GitHub activity). */
+.team-activity { flex: none; background: var(--fill-soft); border-radius: 16px; box-shadow: inset 0 0 0 1px var(--edge); }

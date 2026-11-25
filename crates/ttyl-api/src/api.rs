@@ -163,6 +163,33 @@ pub struct MessageView {
     /// The run (one chain of handoffs) a handoff belongs to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
+    /// A web search the mate ran. The message is sent again, with the
+    /// same id, when its results land.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<SearchView>,
+}
+
+/// One web search by a mate. Every field comes from the web or the model
+/// and is shown as plain text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchView {
+    pub query: String,
+    pub status: SearchStatus,
+    #[serde(default)]
+    pub sources: Vec<SearchSource>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchStatus {
+    Searching,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SearchSource {
+    pub title: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -414,6 +441,28 @@ pub struct RunView {
     pub updated_at: i64,
     pub steps: Vec<HandoffView>,
     pub merges: Vec<MergeView>,
+}
+
+/// The coding team's activity: handoffs and merged pull requests per
+/// local day, oldest first, and merges per repository.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActivityView {
+    pub days: Vec<ActivityDay>,
+    pub repos: Vec<RepoActivity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActivityDay {
+    /// `YYYY-MM-DD`, local time.
+    pub date: String,
+    pub count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RepoActivity {
+    /// `owner/name`.
+    pub repo: String,
+    pub merged: u32,
 }
 
 /// The coding team: role profiles, the repository they work on, and what

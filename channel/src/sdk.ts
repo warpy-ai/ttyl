@@ -23,6 +23,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk'
 import { parseEnv } from './env.ts'
 import { TRUSTED_SENDERS, type Behavior, type EventMeta } from './protocol.ts'
+import { searchTracker } from './search.ts'
 import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
@@ -338,8 +339,15 @@ export function createWorker(o: WorkerOptions): Worker {
   async function run(auth: Auth) {
     const q = o.sdk.query({ prompt: prompts(), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
+    // Web searches show in the mate's box as they run (src/search.ts).
+    const searches = searchTracker()
     try {
       for await (const m of q as AsyncIterable<SDKMessage>) {
+        for (const frame of searches(m)) {
+          // Not awaited: a search note must never hold up the turn. Gated
+          // like the tools, so it waits behind an open approval.
+          hub.request(frame).catch((e) => log(`search note failed: ${e}`))
+        }
         if (m.type === 'system' && m.subtype === 'init') {
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
         } else if (m.type === 'result') {

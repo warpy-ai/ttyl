@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::ManualEngine;
-use ttyl_api::api::{MergeState, Targets};
+use ttyl_api::api::{MergeState, SearchSource, SearchStatus, Targets};
 
 struct Fixture {
     core: Arc<Core>,
@@ -207,6 +207,62 @@ async fn reply_answers_and_returns_to_waiting() {
         )
         .unwrap();
     assert_eq!(f.core.get(&a.id).unwrap().unread, 0);
+}
+
+#[tokio::test]
+async fn a_web_search_is_one_message_that_fills_in() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let (_, mut stream) = f.core.subscribe();
+    let search = |req, status, sources: Vec<SearchSource>| ChannelFrame::Search {
+        req,
+        id: "toolu_1".into(),
+        query: "  tauri 2 tray icon  ".into(),
+        status,
+        sources,
+    };
+    let ack = f
+        .core
+        .channel_frame(&a.id, conn, search(1, SearchStatus::Searching, vec![]));
+    assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    let src = |title: &str, url: &str| SearchSource {
+        title: title.into(),
+        url: url.into(),
+    };
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        search(
+            2,
+            SearchStatus::Done,
+            vec![
+                src("Tray | Tauri", "https://v2.tauri.app/learn/system-tray/"),
+                src("evil", "javascript:alert(1)"),
+                src("spaced", "https://a.example/x y"),
+            ],
+        ),
+    );
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    assert_eq!(log.len(), 1, "one message per search");
+    let s = log[0].search.as_ref().expect("a search");
+    assert_eq!(s.query, "tauri 2 tray icon");
+    assert_eq!(s.status, SearchStatus::Done);
+    assert_eq!(s.sources.len(), 1, "only plain http(s) links stay");
+    assert_eq!(s.sources[0].title, "Tray | Tauri");
+    // Both frames reached the app, with the same message id.
+    let mut ids = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Message { message } = ev {
+            ids.push(message.id);
+        }
+    }
+    assert_eq!(ids, vec![log[0].id.clone(), log[0].id.clone()]);
+    assert_eq!(
+        f.core.get(&a.id).unwrap().unread,
+        0,
+        "a search is not a reply"
+    );
 }
 
 #[tokio::test]
@@ -1398,6 +1454,12 @@ async fn merge_cards_wait_for_the_owner_and_report_back() {
         f.core.runs(10).unwrap()[0].merges[0].state,
         MergeState::Merged
     );
+    // The Team tab's graph counts the handoffs and the merge.
+    let act = f.core.activity(30).unwrap();
+    assert!(act.days.iter().map(|d| d.count).sum::<u32>() >= 2);
+    assert_eq!(act.repos.len(), 1);
+    assert_eq!(act.repos[0].repo, "o/r");
+    assert_eq!(act.repos[0].merged, 1);
 }
 
 #[tokio::test]

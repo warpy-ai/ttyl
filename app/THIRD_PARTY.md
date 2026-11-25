@@ -2,7 +2,7 @@
 
 ## Rare UI
 
-`src/components/rare/` is copied from [Rare UI](https://rareui.com) ([source](https://github.com/swamimalode07/rare-ui)) and changed only where noted in each file (import paths, and a `showLabel` prop on the matrix orb). The About tab (menu bar → About ttyl) links to rareui.com, as the license requires. The components are used as part of the app; they are not redistributed on their own.
+`src/components/rare/` is copied from [Rare UI](https://rareui.com) ([source](https://github.com/swamimalode07/rare-ui)) and changed only where noted in each file (import paths, a `showLabel` prop on the matrix orb, plain-text links and a `renderCode` prop on the streaming response, sources opened through the system browser in the web search, and a controlled, labelled mode for the proximity sidebar). The About tab (menu bar → About ttyl) links to rareui.com, as the license requires. The components are used as part of the app; they are not redistributed on their own.
 
 ```text
 MIT + Commons Clause License Condition v1.0 + Attribution

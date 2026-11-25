@@ -9,18 +9,32 @@
 @theme {
   --font-sans: var(--font);
   --font-mono: var(--mono);
+  /* The shadcn colour names some components use, mapped onto the app's tokens. */
+  --color-foreground: var(--text);
+  --color-background: var(--glass);
+  --color-card: var(--rare-card);
+}
+
+:root { --rare-card: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --rare-card: #1c1c20; }
 }
 
 /* The slice of Tailwind's preflight the components assume, kept inside them. */
 @layer base {
-  :is([data-slot='code-block'], [data-slot='ai-status'], [data-slot='matrix-orb']),
-  :is([data-slot='code-block'], [data-slot='ai-status'], [data-slot='matrix-orb']) * {
+  :is([data-slot='code-block'], [data-slot='ai-status'], [data-slot='matrix-orb'], [data-slot='streaming-response'],
+    [data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar']),
+  :is([data-slot='code-block'], [data-slot='ai-status'], [data-slot='matrix-orb'], [data-slot='streaming-response'],
+    [data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar']) * {
     margin: 0;
     padding: 0;
     border: 0 solid;
   }
+  :is([data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar']) button,
   [data-slot='code-block-copy'] {
     background: transparent;
     cursor: pointer;
   }
+  :is([data-slot='streaming-response'], [data-slot='web-search']) a { color: inherit; text-decoration: none; }
+  [data-slot='web-search'] ol { list-style: none; }
 }

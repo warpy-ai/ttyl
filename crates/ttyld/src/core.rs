@@ -12,7 +12,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
     ApprovalView, ClosedMate, CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate,
-    Role, SendMessage, SendResult, StreamEvent, WindowState,
+    Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult, StreamEvent,
+    WindowState,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
@@ -31,6 +32,8 @@ pub const CLOSE_GRACE_MS: u64 = 45_000;
 pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 /// The longest spoken version of a reply a mate can attach.
 pub const MAX_SPEAK_CHARS: usize = 600;
+/// Sources kept per web search.
+pub const MAX_SEARCH_SOURCES: usize = 12;
 /// `notify` from one mate: at least this far apart, and at most this many
 /// in an hour.
 pub const NOTIFY_MIN_GAP_MS: i64 = 2 * 60_000;
@@ -114,6 +117,8 @@ struct Live {
     closing: bool,
     /// When this mate's recent `notify` calls were accepted (Unix ms).
     notified: Vec<i64>,
+    /// Web searches this session ran: the tool call's id to its message.
+    searches: HashMap<String, String>,
 }
 
 impl Live {
@@ -138,6 +143,7 @@ impl Live {
             },
             status_since: now,
             nudged: false,
+            searches: HashMap::new(),
             closing: false,
             notified: Vec::new(),
         }
@@ -1038,7 +1044,7 @@ impl Core {
         let mut stmt = inner.db.prepare(
             "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
                     m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
-                    m.from_label, m.run
+                    m.from_label, m.run, m.search
              FROM messages m LEFT JOIN files f ON f.id = m.file_id
              WHERE m.mate_id = ?1 AND m.kind != 'system' AND m.seq < ?2
              ORDER BY m.seq DESC LIMIT ?3",
@@ -1233,9 +1239,13 @@ impl Core {
                 l.last_activity_at = now;
                 l.nudged = false;
             }
-            if !matches!(frame, ChannelFrame::PermissionRequest { .. }) {
+            if !matches!(
+                frame,
+                ChannelFrame::PermissionRequest { .. } | ChannelFrame::Search { .. }
+            ) {
                 // The session moved on, so any prompt it raised was answered
-                // in the terminal.
+                // in the terminal. (A search note can arrive while the
+                // search itself waits for approval.)
                 self.resolve_in_terminal(&mut inner, mate_id);
             }
             let out = match frame {
@@ -1276,6 +1286,16 @@ impl Core {
                     msg_id,
                     reason,
                 } => (req, self.on_pass(&mut inner, mate_id, msg_id, reason)),
+                ChannelFrame::Search {
+                    req,
+                    id,
+                    query,
+                    status,
+                    sources,
+                } => (
+                    req,
+                    self.on_search(&mut inner, mate_id, id, query, status, sources),
+                ),
                 ChannelFrame::SuggestName { req, name } => {
                     (req, self.on_suggest_name(&mut inner, mate_id, name))
                 }
@@ -1427,6 +1447,104 @@ impl Core {
             ..msg
         };
         if !closing {
+            self.emit(StreamEvent::Message { message: msg });
+        }
+        Ok(())
+    }
+
+    /// A web search the mate ran, shown in its box as one message that
+    /// fills in when results land. Text is trimmed and only http(s)
+    /// sources are kept, at most [`MAX_SEARCH_SOURCES`].
+    fn on_search(
+        &self,
+        inner: &mut Inner,
+        mate_id: &str,
+        id: String,
+        query: String,
+        status: SearchStatus,
+        sources: Vec<SearchSource>,
+    ) -> Result<(), String> {
+        let query = truncate(query.trim(), 200);
+        if query.is_empty() {
+            return Err("search query is empty".into());
+        }
+        let sources: Vec<SearchSource> = sources
+            .into_iter()
+            .map(|s| SearchSource {
+                title: truncate(s.title.trim(), 160),
+                url: s.url.trim().to_owned(),
+            })
+            // A cut URL would point somewhere else, so long ones are dropped.
+            .filter(|s| {
+                (s.url.starts_with("https://") || s.url.starts_with("http://"))
+                    && s.url.len() <= 2000
+                    && !s.url.chars().any(char::is_whitespace)
+            })
+            .take(MAX_SEARCH_SOURCES)
+            .collect();
+        let search = SearchView {
+            query: query.clone(),
+            status,
+            sources,
+        };
+        let json = serde_json::to_string(&search).unwrap();
+        let known = inner
+            .live
+            .get(mate_id)
+            .and_then(|l| l.searches.get(&id).cloned());
+        let msg = match known {
+            Some(msg_id) => {
+                inner
+                    .db
+                    .execute(
+                        "UPDATE messages SET search = ?2 WHERE id = ?1",
+                        params![msg_id, json],
+                    )
+                    .map_err(|e| e.to_string())?;
+                let mut stmt = inner
+                    .db
+                    .prepare(
+                        "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
+                                m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id,
+                                m.speak, m.from_label, m.run, m.search
+                         FROM messages m LEFT JOIN files f ON f.id = m.file_id WHERE m.id = ?1",
+                    )
+                    .map_err(|e| e.to_string())?;
+                stmt.query_row([&msg_id], row_to_message)
+                    .map_err(|e| e.to_string())?
+            }
+            None => {
+                let msg = insert_message(
+                    inner,
+                    mate_id,
+                    Role::System,
+                    EventKind::Chat,
+                    &format!("Searched the web for {query}"),
+                    None,
+                    None,
+                    None,
+                )
+                .map_err(|e| e.to_string())?;
+                inner
+                    .db
+                    .execute(
+                        "UPDATE messages SET search = ?2 WHERE id = ?1",
+                        params![msg.id, json],
+                    )
+                    .map_err(|e| e.to_string())?;
+                let l = inner.live.get_mut(mate_id).unwrap();
+                // A long session forgets its oldest searches; those stay done.
+                if l.searches.len() >= 64 {
+                    l.searches.clear();
+                }
+                l.searches.insert(id, msg.id.clone());
+                MessageView {
+                    search: Some(search.clone()),
+                    ..msg
+                }
+            }
+        };
+        if !inner.live.get(mate_id).is_some_and(|l| l.closing) {
             self.emit(StreamEvent::Message { message: msg });
         }
         Ok(())
@@ -1748,6 +1866,7 @@ fn insert_message(
         speak: None,
         from: None,
         run: None,
+        search: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -1989,6 +2108,9 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         speak: r.get(13)?,
         from: r.get(14)?,
         run: r.get(15)?,
+        search: r
+            .get::<_, Option<String>>(16)?
+            .and_then(|o| serde_json::from_str(&o).ok()),
     })
 }
 

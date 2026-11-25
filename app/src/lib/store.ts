@@ -116,7 +116,10 @@ export function useMessages(bridge: Bridge, mateId: string): MessageView[] {
       .catch(() => {})
     const off = bridge.onEvent((ev) => {
       if (ev.type === 'message' && ev.message.mate_id === mateId) {
-        setMessages((ms) => (ms.some((m) => m.id === ev.message.id) ? ms : [...ms, ev.message]))
+        // A search message comes again when its results land.
+        setMessages((ms) =>
+          ms.some((m) => m.id === ev.message.id) ? ms.map((m) => (m.id === ev.message.id ? ev.message : m)) : [...ms, ev.message],
+        )
       }
     })
     return () => {

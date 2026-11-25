@@ -133,7 +133,8 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 **Messages.**
 - Your messages are right-aligned in a subtle bubble (`text` on 8% white or black).
-- A mate's messages have no bubble: plain text, left-aligned, so long answers read like a note rather than a chat log.
+- A mate's messages have no bubble: plain text, left-aligned, so long answers read like a note rather than a chat log. A reply that arrives while the box is open develops in word by word in the mate's tint (Rare UI's streaming response); history shows at once. Links in a reply are never clickable.
+- A web search the mate runs shows as Rare UI's web search pill between messages: it shimmers with the query while the search runs, then reads "Searched 6 sites" with the sites' initials. Clicking it opens the sources as cards; a card opens in the browser. Only http(s) links are shown, at most twelve.
 - Code blocks use Rare UI's code block on smoked glass: a header with the fence's language and a copy button, highlighting tinted with the mate's colour, and line numbers past four lines. Highlighting loads the first time a reply has code.
 - A message that was sent to several mates shows a small "to #2 #4 #5" line above it.
 - Files the mate sent appear as chips (icon, name and size). Click to open and ⌥-click to reveal in Finder.
@@ -189,7 +190,9 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 ### Routines, profiles and integrations panel
 
-"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel with three tabs. It is an ordinary window, not always on top, and Esc or × hides it.
+"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel. Its sections (Team, Routines, Profiles, Integrations, Voice & alerts, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. It is an ordinary window, not always on top, and Esc or × hides it.
+
+- **Team.** Under the roles, an activity graph (Rare UI's GitHub activity) counts the team's handoffs and merged pull requests per day over six months, from ttyl's own records; nothing is fetched from GitHub. Its footer lists the repositories the team merged into.
 
 - **Routines.** One row per routine: `@mate`, the schedule in words ("Weekdays at 08:00"), a `profile` chip when it isn't `default`, the prompt on one line, then "next tomorrow 08:00 · sent". A skipped run shows its reason in amber. Each row has a pause switch and **Run now**; clicking a row edits it.
 - **New routine.** Mate name, then When: Weekdays, Every day, Once a week (with a day), Every hour (at :00/:15/:30/:45) or Custom cron, then the prompt and the profile. The line under When reads the schedule back in words.

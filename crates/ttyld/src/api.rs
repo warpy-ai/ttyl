@@ -56,6 +56,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/integrations/{id}/headers", get(integration_headers))
         .route("/v1/factory", get(factory).post(setup_factory))
         .route("/v1/runs", get(runs))
+        .route("/v1/factory/activity", get(activity))
         .route("/v1/merges", get(merges))
         .route("/v1/merges/{id}", post(answer_merge))
         .route("/v1/files/{id}", get(file))
@@ -270,6 +271,18 @@ async fn runs(
     Query(q): Query<Limit>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.runs(q.limit.unwrap_or(10))?))
+}
+
+#[derive(Deserialize)]
+struct Days {
+    days: Option<u32>,
+}
+
+async fn activity(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<Days>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.activity(q.days.unwrap_or(182))?))
 }
 
 async fn merges(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

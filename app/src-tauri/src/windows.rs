@@ -22,7 +22,7 @@ pub const BOX_MIN: (f64, f64) = (320.0, 240.0);
 const BAR_WINDOW: (f64, f64) = (720.0, 340.0);
 /// As wide as the input bar (640 px), so the huddle lines up with it.
 const HUDDLE_WINDOW: (f64, f64) = (640.0, 520.0);
-const MANAGE_WINDOW: (f64, f64) = (624.0, 584.0);
+const MANAGE_WINDOW: (f64, f64) = (760.0, 584.0);
 const ONBOARDING_WINDOW: (f64, f64) = (680.0, 600.0);
 /// The input bar sits 28 px above the bottom of the work area.
 const BAR_BOTTOM: f64 = 28.0;

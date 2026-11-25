@@ -11,7 +11,8 @@ use std::process::Command;
 
 use super::*;
 use ttyl_api::api::{
-    CreateRoutine, FactoryView, HandoffView, MergeState, MergeView, RoleView, RunView, SetupFactory,
+    ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, MergeState, MergeView,
+    RepoActivity, RoleView, RunView, SetupFactory,
 };
 
 /// Handoffs allowed in one run before mates must go back to the owner.
@@ -608,6 +609,44 @@ impl Core {
     }
 
     /// The newest runs, each with its steps and merge cards.
+    /// Handoffs and merged pull requests per local day over the last
+    /// `days` days, and merges per repository, for the Team tab's graph.
+    pub fn activity(&self, days: u32) -> Result<ActivityView> {
+        let inner = self.lock();
+        let since = now_ms() - i64::from(days.clamp(7, 400)) * 86_400_000;
+        let mut stmt = inner.db.prepare(
+            "SELECT day, COUNT(*) FROM (
+                 SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS day
+                 FROM handoffs WHERE created_at >= ?1
+                 UNION ALL
+                 SELECT date(resolved_at / 1000, 'unixepoch', 'localtime')
+                 FROM merges WHERE state = 'merged' AND resolved_at >= ?1
+             ) GROUP BY day ORDER BY day",
+        )?;
+        let days = stmt
+            .query_map([since], |r| {
+                Ok(ActivityDay {
+                    date: r.get(0)?,
+                    count: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut stmt = inner.db.prepare(
+            "SELECT repo, COUNT(*) AS n FROM merges
+             WHERE state = 'merged' AND resolved_at >= ?1
+             GROUP BY repo ORDER BY n DESC, repo LIMIT 5",
+        )?;
+        let repos = stmt
+            .query_map([since], |r| {
+                Ok(RepoActivity {
+                    repo: r.get(0)?,
+                    merged: r.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ActivityView { days, repos })
+    }
+
     pub fn runs(&self, limit: u32) -> Result<Vec<RunView>> {
         let inner = self.lock();
         let mut stmt = inner.db.prepare(

@@ -6,7 +6,8 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import type { ApprovalView, MateView, MessageView } from '../lib/types.ts'
-import { Markdown } from '../components/Markdown.tsx'
+import { Reply } from '../components/Reply.tsx'
+import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 
@@ -94,6 +95,8 @@ function Message({
   speaking,
   onSpeak,
   accent,
+  fresh,
+  onOpen,
 }: {
   m: MessageView
   prev?: MessageView
@@ -101,13 +104,20 @@ function Message({
   speaking: boolean
   onSpeak(m: MessageView): void
   accent?: string
+  /** Arrived while the box was open, so it plays in. */
+  fresh: boolean
+  onOpen(url: string): void
 }) {
   const gap = !prev || m.created_at - prev.created_at > TEN_MIN
   const time = new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
-      {m.role === 'system' && m.run ? (
+      {m.search ? (
+        <div className="msg search-note" title={time}>
+          <Search search={m.search} onOpen={onOpen} />
+        </div>
+      ) : m.role === 'system' && m.run ? (
         // A handoff this mate made, or a merge it asked for.
         <div className="msg handoff-note" title={time}>
           <span className="arrow" aria-hidden>
@@ -128,7 +138,7 @@ function Message({
           </button>
         ) : m.role === 'mate' ? (
           <>
-            <Markdown text={m.text} accent={accent} />
+            <Reply text={m.text} accent={accent} fresh={fresh} />
             <button
               className={`speak-btn ${speaking ? 'on' : ''}`}
               aria-label={speaking ? 'Stop reading' : 'Read aloud'}
@@ -169,6 +179,8 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
     }
   }
   const list = useRef<HTMLDivElement>(null)
+  // Replies newer than the box play in; older ones are history.
+  const [openedAt] = useState(Date.now)
   const [hovered, setHovered] = useState(false)
   const [editing, setEditing] = useState(false)
   // window.confirm() never shows in the app's webview, so closing the mate
@@ -180,6 +192,24 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [messages.length, approval?.id, merges.length])
+
+  // A reply plays in over a second or so, and search results open below
+  // their pill: keep the latest in view while the reader is at the bottom.
+  useEffect(() => {
+    const el = list.current
+    if (!el) return
+    let pinned = true
+    const onScroll = () => (pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40)
+    const ro = new ResizeObserver(() => pinned && el.scrollTo({ top: el.scrollHeight }))
+    for (const c of Array.from(el.children)) ro.observe(c)
+    const mo = new MutationObserver(() => {
+      ro.disconnect()
+      for (const c of Array.from(el.children)) ro.observe(c)
+    })
+    mo.observe(el, { childList: true })
+    el.addEventListener('scroll', onScroll, { passive: true })
+    return () => (ro.disconnect(), mo.disconnect(), el.removeEventListener('scroll', onScroll))
+  }, [mate != null])
 
   // Reading the box marks replies read.
   useEffect(() => {
@@ -318,6 +348,8 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
             speaking={reading === m.id}
             onSpeak={onSpeak}
             accent={accent}
+            fresh={m.created_at > openedAt}
+            onOpen={(url) => void bridge.openUrl(url).catch(() => {})}
           />
         ))}
         {(() => {

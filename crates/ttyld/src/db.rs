@@ -147,6 +147,7 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN speak TEXT",
     "ALTER TABLE messages ADD COLUMN from_label TEXT",
     "ALTER TABLE messages ADD COLUMN run TEXT",
+    "ALTER TABLE messages ADD COLUMN search TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

@@ -18,6 +18,14 @@ export type ChannelFrame =
   | { type: 'handoff'; req: number; to: string; task: string; context?: string }
   | { type: 'request_merge'; req: number; pr: string; summary: string }
   | {
+      type: 'search'
+      req: number
+      id: string
+      query: string
+      status: 'searching' | 'done'
+      sources?: { title: string; url: string }[]
+    }
+  | {
       type: 'permission_request'
       request_id: string
       tool_name: string
@@ -54,6 +62,8 @@ export type Request =
   | { type: 'notify'; title?: string; body: string }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
+  /** A web search the mate ran; sent again with the same id when it ends. */
+  | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
 
 /** Senders the channel accepts events from. Anything else is dropped. */
 export const TRUSTED_SENDERS = new Set(['owner', 'ttyld', 'mate'])
