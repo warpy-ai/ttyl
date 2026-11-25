@@ -87,7 +87,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
         )
       })}
       {wins.huddle && (
-        <div style={{ position: 'absolute', left: '50%', bottom: 100, width: 520, transform: 'translateX(-50%)', zIndex: 8 }}>
+        <div style={{ position: 'absolute', left: '50%', bottom: 100, width: 640, transform: 'translateX(-50%)', zIndex: 8 }}>
           <Huddle bridge={bridge} state={state} view={huddle} />
         </div>
       )}

@@ -6,7 +6,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { useHitRegions } from '../lib/hit.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
-import { route, toRequest, type Route, type Target } from '../lib/routing.ts'
+import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import type { MateView, SendResult } from '../lib/types.ts'
 import {
@@ -176,8 +176,10 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
   const r = pending?.route ?? typed
   const closedSticky = target.some((t) => t.kind === 'mate' && !open.some((c) => c.id === t.id))
 
-  // Mention autocomplete: an @word being typed in the leading mention run.
-  const mention = /^(?:\s*@[\w-]+\s+)*\s*@([\w-]*)$/.exec(text)
+  // Mention autocomplete: an @word being typed, at the start or mid-sentence.
+  const mention = /(?:^|\s)@([\w-]*)$/.exec(text)
+  // Only the leading run of mentions can start a new mate.
+  const leadingRun = /^(?:\s*@[\w-]+\s+)*\s*@[\w-]*$/.test(text)
   const options: Option[] = useMemo(() => {
     if (!mention) return []
     const q = mention[1]!.toLowerCase()
@@ -195,12 +197,16 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
         hint: c.status,
       }))
     if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: `${open.length} mates` })
-    if (q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && q !== 'all')
+    if (leadingRun && q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && q !== 'all')
       out.push({ key: 'new', insert: q, render: <>new mate named <b>{q}</b></> })
     return out
-  }, [mention?.[1], open])
+  }, [mention?.[1], leadingRun, open])
 
   useEffect(() => setActive(0), [options.length])
+
+  // ⌥Space (or ⌘1–9 from a box) brings the bar forward: put the caret in
+  // the field so you can type straight away.
+  useEffect(() => bridge.onFocusChange((f) => f && input.current?.focus()), [bridge])
 
   useEffect(() => {
     const t = input.current
@@ -238,6 +244,9 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
       setSent(`→ ${names.join(', ')}`)
       setTimeout(() => setSent(null), 1500)
       setText('')
+      // Naming a mate switches the input to them (and keeps it there).
+      const next = switchTo(via)
+      if (next) setTarget(next)
       if (res.group) {
         bridge.showHuddle()
       } else if (res.deliveries[0]) {

@@ -183,6 +183,9 @@ button { font: inherit; color: inherit; }
 }
 .menu button:hover { background: var(--fill); }
 .menu hr { border: 0; border-top: 1px solid var(--edge); margin: 4px 6px; }
+.menu-note { max-width: 220px; padding: 6px 10px 8px; font-size: 12px; line-height: 1.4; color: var(--text-dim); }
+.menu-note b { color: var(--text); font-weight: 600; }
+.menu button.danger { color: var(--error); font-weight: 600; }
 
 /* ---- input bar ----------------------------------------------------- */
 

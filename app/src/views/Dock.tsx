@@ -22,7 +22,7 @@ interface Props {
 
 export function Dock({ bridge, state, target, setTarget }: Props) {
   const [hover, setHover] = useState<{ c: MateView; x: number; y: number } | null>(null)
-  const [menu, setMenu] = useState<{ c: MateView; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
 
@@ -32,11 +32,16 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
   useEffect(() => {
     if (!menu) return
     const close = () => setMenu(null)
+    // Enter confirms "Close mate"; any other key dismisses the menu.
+    const onKey = (e: KeyboardEvent) => {
+      if (menu.confirm && e.key === 'Enter') return
+      close()
+    }
     window.addEventListener('blur', close)
-    window.addEventListener('keydown', close)
+    window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('blur', close)
-      window.removeEventListener('keydown', close)
+      window.removeEventListener('keydown', onKey)
     }
   }, [menu])
 
@@ -55,12 +60,15 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
   }
 
   async function act(what: string, c: MateView) {
+    // window.confirm() never shows in the app's webview, so closing asks
+    // inside the menu instead.
+    if (what === 'close') return setMenu((m) => (m ? { ...m, confirm: true } : m))
     setMenu(null)
     if (what === 'rename') setRenaming(c.id)
-    if (what === 'terminal') bridge.openTerminal(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
-    if (what === 'close' && confirm(`Close ${label(c)}? Its session ends after it saves its memory.`)) {
-      await bridge.api('DELETE', `/v1/mates/${c.id}`)
+    if (what === 'close-now') {
+      await bridge.hideBox(c.id).catch(() => {})
+      await bridge.api('DELETE', `/v1/mates/${c.id}`).catch(() => {})
     }
   }
 
@@ -124,11 +132,24 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
 
       {menu && (
         <div className="menu glass" style={{ left: menu.x, top: menu.y }} role="menu">
-          <button onClick={() => act('rename', menu.c)}>Rename…</button>
-          <button onClick={() => act('terminal', menu.c)}>Open in terminal</button>
-          <button onClick={() => act('minimize', menu.c)}>Minimize</button>
-          <hr />
-          <button onClick={() => act('close', menu.c)}>Close mate…</button>
+          {menu.confirm ? (
+            <>
+              <div className="menu-note">
+                Close <b>{label(menu.c)}</b>? It saves its memory, then its session ends.
+              </div>
+              <button className="danger" autoFocus onClick={() => act('close-now', menu.c)}>
+                Close mate
+              </button>
+              <button onClick={() => setMenu(null)}>Cancel</button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => act('rename', menu.c)}>Rename…</button>
+              <button onClick={() => act('minimize', menu.c)}>Minimize</button>
+              <hr />
+              <button onClick={() => act('close', menu.c)}>Close mate…</button>
+            </>
+          )}
         </div>
       )}
 

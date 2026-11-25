@@ -117,8 +117,8 @@ const ROUTES: { key: string; label: string; chips: ReactNode; text: ReactNode; r
     label: '@name',
     chips: <Chip slot={0} label="#1 research" />,
     text: 'compare Tauri and Electron for a menu bar app',
-    result: 'Goes to research only.',
-    note: 'Type @ and pick from the list, or keep typing a name.',
+    result: 'Goes to research, and the bar stays on research for what you type next.',
+    note: 'Works mid-sentence too: “hi @research, any news?”. Type @ and pick from the list.',
   },
   {
     key: 'lead',
@@ -137,7 +137,7 @@ const ROUTES: { key: string; label: string; chips: ReactNode; text: ReactNode; r
     label: '⌘1–9',
     chips: <Chip slot={2} label="#3 inbox" />,
     text: 'anything from the landlord?',
-    result: '⌘3 targets inbox and stays sticky until you change it.',
+    result: '⌘3 switches to inbox from any ttyl window and stays until you change it.',
     note: '⌘-click dock icons to build a group. ⌘0 targets everyone.',
   },
   {
