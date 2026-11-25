@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  core:
+    name: clippyd and channel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+      - name: Build clippyd
+        run: cargo build -p clippyd
+      - uses: oven-sh/setup-bun@v2
+      - name: Install channel dependencies
+        working-directory: channel
+        run: bun install --frozen-lockfile
+      - name: Typecheck channel
+        working-directory: channel
+        run: bun run typecheck
+      - name: Test channel (unit and end to end)
+        working-directory: channel
+        run: bun test

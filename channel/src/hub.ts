@@ -1,0 +1,170 @@
+// The channel's connection to clippyd's hub. Authenticates with the clippy's
+// secret, reconnects with backoff, and turns acked frames into promises.
+
+import type { ChannelEnv } from './env.ts'
+import {
+  PROTOCOL_VERSION,
+  type ChannelFrame,
+  type DaemonFrame,
+  type EventMeta,
+  type Behavior,
+  type Request,
+} from './protocol.ts'
+
+export interface HubHandlers {
+  onEvent(content: string, meta: EventMeta): void
+  onVerdict(requestId: string, behavior: Behavior): void
+  log?(msg: string): void
+}
+
+interface Pending {
+  resolve(): void
+  reject(err: Error): void
+  timer: ReturnType<typeof setTimeout>
+}
+
+export class HubClient {
+  private ws: WebSocket | null = null
+  private ready = false
+  private closed = false
+  private nextReq = 1
+  private backoff = 250
+  private pending = new Map<number, Pending>()
+  /** Frames waiting for the connection, sent in order on welcome. */
+  private outbox: ChannelFrame[] = []
+
+  constructor(
+    private loadEnv: () => ChannelEnv,
+    private handlers: HubHandlers,
+    private ackTimeoutMs = 15_000,
+  ) {}
+
+  get connected(): boolean {
+    return this.ready
+  }
+
+  start(): void {
+    this.connect()
+  }
+
+  close(): void {
+    this.closed = true
+    this.ws?.close()
+    for (const [, p] of this.pending) {
+      clearTimeout(p.timer)
+      p.reject(new Error('channel closed'))
+    }
+    this.pending.clear()
+  }
+
+  /** Sends a frame that clippyd acknowledges; rejects with its error. */
+  request(req: Request): Promise<void> {
+    const n = this.nextReq++
+    const frame = { ...req, req: n } as ChannelFrame
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(n)
+        reject(new Error('the Clippy app did not answer; it may not be running'))
+      }, this.ackTimeoutMs)
+      this.pending.set(n, { resolve, reject, timer })
+      this.send(frame)
+    })
+  }
+
+  /** Sends a frame with no ack, queueing it while disconnected. */
+  send(frame: ChannelFrame): void {
+    if (this.ready && this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(frame))
+    } else {
+      this.outbox.push(frame)
+    }
+  }
+
+  private log(msg: string): void {
+    this.handlers.log?.(msg)
+  }
+
+  private connect(): void {
+    if (this.closed) return
+    let env: ChannelEnv
+    try {
+      env = this.loadEnv()
+    } catch (e) {
+      this.log(`can't read the env file: ${(e as Error).message}`)
+      this.retry()
+      return
+    }
+    const ws = new WebSocket(env.hubUrl)
+    this.ws = ws
+    ws.onopen = () => {
+      const hello: ChannelFrame = {
+        type: 'hello',
+        clippy_id: env.clippyId,
+        secret: env.secret,
+        version: PROTOCOL_VERSION,
+      }
+      ws.send(JSON.stringify(hello))
+    }
+    ws.onmessage = (ev) => {
+      let frame: DaemonFrame
+      try {
+        frame = JSON.parse(String(ev.data))
+      } catch {
+        return
+      }
+      this.handle(frame, env.clippyId)
+    }
+    ws.onclose = () => {
+      if (this.ws !== ws) return
+      this.ready = false
+      this.ws = null
+      this.retry()
+    }
+    ws.onerror = () => {
+      // onclose follows and schedules the retry.
+    }
+  }
+
+  private retry(): void {
+    if (this.closed) return
+    const wait = this.backoff
+    this.backoff = Math.min(this.backoff * 2, 5_000)
+    setTimeout(() => this.connect(), wait)
+  }
+
+  private handle(frame: DaemonFrame, clippyId: string): void {
+    switch (frame.type) {
+      case 'welcome': {
+        if (frame.clippy_id !== clippyId) {
+          this.log('hub welcomed a different clippy; disconnecting')
+          this.ws?.close()
+          return
+        }
+        this.ready = true
+        this.backoff = 250
+        this.log('connected to clippyd')
+        const queued = this.outbox
+        this.outbox = []
+        for (const f of queued) this.send(f)
+        return
+      }
+      case 'ack': {
+        const p = this.pending.get(frame.req)
+        if (!p) return
+        this.pending.delete(frame.req)
+        clearTimeout(p.timer)
+        if (frame.ok) p.resolve()
+        else p.reject(new Error(frame.error ?? 'refused'))
+        return
+      }
+      case 'event':
+        if (!this.ready) return
+        this.handlers.onEvent(frame.content, frame.meta)
+        return
+      case 'permission_verdict':
+        if (!this.ready) return
+        this.handlers.onVerdict(frame.request_id, frame.behavior)
+        return
+    }
+  }
+}

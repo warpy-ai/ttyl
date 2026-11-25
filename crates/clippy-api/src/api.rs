@@ -1,0 +1,195 @@
+//! The app API served by `clippyd` on its Unix socket (`/v1/...`), and the
+//! events on `/v1/stream`.
+
+use serde::{Deserialize, Serialize};
+
+use crate::channel::Behavior;
+use crate::Status;
+
+/// One open clippy as the app sees it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClippyView {
+    pub id: String,
+    /// 1-based number; `⌘N` reaches the first nine.
+    pub number: u32,
+    pub name: Option<String>,
+    pub profile: String,
+    /// 0-based identity slot: picks the clip glyph and the tint. Stays fixed
+    /// until the clippy closes.
+    pub slot: u32,
+    pub status: Status,
+    /// Latest `set_status` note, or the reason for `error`.
+    pub status_note: Option<String>,
+    /// Name the clippy proposed with `suggest_name`, until accepted or
+    /// dismissed.
+    pub suggested_name: Option<String>,
+    pub unread: u32,
+    pub window: Option<WindowState>,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    /// Unix milliseconds of the last status change.
+    pub status_since: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowState {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+    /// `false` when minimized to the dock.
+    pub open: bool,
+    #[serde(default)]
+    pub expanded: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CreateClippy {
+    #[serde(default)]
+    pub profile: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchClippy {
+    /// `Some("")` clears the name.
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub window: Option<WindowState>,
+    /// Marks every message as read.
+    #[serde(default)]
+    pub read: bool,
+    /// Drops the pending name suggestion.
+    #[serde(default)]
+    pub dismiss_suggestion: bool,
+}
+
+/// Who a message goes to. The app resolves mentions, leading names and the
+/// sticky target; `clippyd` validates what it gets.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Targets {
+    #[serde(default)]
+    pub all: bool,
+    #[serde(default)]
+    pub ids: Vec<String>,
+    #[serde(default)]
+    pub names: Vec<String>,
+}
+
+impl Targets {
+    pub fn is_empty(&self) -> bool {
+        !self.all && self.ids.is_empty() && self.names.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SendMessage {
+    #[serde(default)]
+    pub targets: Targets,
+    pub text: String,
+    /// With no targets, names the new clippy (from `@invoices`).
+    #[serde(default)]
+    pub new_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SendResult {
+    pub group: Option<String>,
+    pub deliveries: Vec<Delivery>,
+    /// Clippys started by this message.
+    pub created: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Delivery {
+    pub clippy_id: String,
+    pub msg_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// The owner.
+    User,
+    Clippy,
+    /// Notices from clippyd: errors, renames, passes.
+    System,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MessageView {
+    pub id: String,
+    pub clippy_id: String,
+    pub role: Role,
+    pub text: String,
+    pub group: Option<String>,
+    /// For group messages, every recipient as `#n name`.
+    pub recipients: Option<String>,
+    /// For a clippy's reply, the owner message it answers.
+    pub reply_to: Option<String>,
+    pub file: Option<FileRef>,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileRef {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ApprovalView {
+    pub id: String,
+    pub clippy_id: String,
+    pub tool_name: String,
+    pub description: String,
+    pub input_preview: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerApproval {
+    pub behavior: Behavior,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ErrorBody {
+    pub error: String,
+}
+
+/// Events on `/v1/stream`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum StreamEvent {
+    /// Sent once on connect.
+    Snapshot {
+        clippys: Vec<ClippyView>,
+        approvals: Vec<ApprovalView>,
+    },
+    Clippy {
+        clippy: ClippyView,
+    },
+    ClippyClosed {
+        id: String,
+    },
+    Message {
+        message: MessageView,
+    },
+    Approval {
+        approval: ApprovalView,
+    },
+    ApprovalResolved {
+        id: String,
+        clippy_id: String,
+        /// `None` when the approval was answered in the session's terminal.
+        behavior: Option<Behavior>,
+    },
+    /// A clippy passed on a group message.
+    Passed {
+        clippy_id: String,
+        msg_id: String,
+    },
+}
