@@ -191,7 +191,7 @@ Several replies from one `@all` message produce a single notification ("4 clippy
 | Mode | Start | Stop | Send |
 | --- | --- | --- | --- |
 | Off | – | – | – |
-| Push-to-talk | Hold the push-to-talk key (default Fn) or the mic button | Release | 600 ms after release; Esc during that time cancels |
+| Push-to-talk | Hold the push-to-talk key (default ⌃⌥Space; Fn needs a keyboard event tap and comes later) or the mic button | Release | 600 ms after release; Esc during that time cancels |
 | Open mic | Toggle in the menu bar, the input bar, or ⌥⌘V | Toggle again, the screen locks, or 10 minutes with no speech | Each utterance once it ends (a pause of 700 ms) |
 
 ### The flow
@@ -212,7 +212,7 @@ Voice uses the same rules as typing, with three additions for speech:
 
 **Follow-up window (open mic).** After an utterance routes to a clippy, the next utterances within 20 seconds go to the same clippy without its name. A small countdown ring on that clippy's chip shows the window.
 
-**Unaddressed speech (open mic).** An utterance with no name, outside a follow-up window, never starts a clippy. It goes to a review tray above the input bar, a stack of dim one-line chips. Click one to send it, or let it fade after 30 seconds. This keeps stray conversation in the room from becoming work.
+**Unaddressed speech (open mic).** An utterance with no name, outside a follow-up window, never starts a clippy and never goes to the sticky target. It goes to a review tray above the input bar, a stack of dim one-line chips. Click one to send it, or let it fade after 30 seconds. This keeps stray conversation in the room from becoming work.
 
 ## Ask moments
 
@@ -274,7 +274,7 @@ A question is an ordinary clippy message with a short footer:
 | --- | --- |
 | Global hotkey | ⌥Space |
 | Voice mode | Off |
-| Push-to-talk key | Fn (hold) |
+| Push-to-talk key | ⌃⌥Space (hold) |
 | Review before send (voice) | Off |
 | Box idle transparency | On |
 | Appearance | Follow system |

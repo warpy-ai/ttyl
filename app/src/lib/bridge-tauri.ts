@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { Bridge } from './bridge.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
+import type { VoiceEvent } from './voice.ts'
 
 function sub<T>(event: string, cb: (payload: T) => void): () => void {
   let off: (() => void) | null = null
@@ -49,5 +50,9 @@ export function createTauriBridge(): Bridge {
         .then((u) => (off = u))
       return () => off?.()
     },
+    voiceSetMode: (mode) => invoke('voice_set_mode', { mode }),
+    voicePtt: (down) => invoke('voice_ptt', { down }),
+    voiceState: () => invoke('voice_state'),
+    onVoice: (cb) => sub<VoiceEvent>('clippy://voice', cb),
   }
 }

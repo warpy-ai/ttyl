@@ -5,9 +5,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { useHitRegions } from '../lib/hit.ts'
 import { Glyph } from '../lib/glyphs.tsx'
-import { route, toRequest, type Target } from '../lib/routing.ts'
+import { route, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import type { ClippyView, SendResult } from '../lib/types.ts'
+import {
+  decide,
+  meter,
+  pruneReview,
+  SEND_WINDOW_MS,
+  type FollowUp,
+  type ReviewItem,
+  type VoiceMode,
+} from '../lib/voice.ts'
 
 interface Props {
   bridge: Bridge
@@ -23,7 +32,7 @@ interface Option {
   hint?: string
 }
 
-function Chip({ t, open }: { t: Target; open: ClippyView[] }) {
+function Chip({ t, open, followUp }: { t: Target; open: ClippyView[]; followUp?: FollowUp | null }) {
   if (t.kind === 'all') return <span className="chip new">all</span>
   if (t.kind === 'new') return <span className="chip new">new: {t.name}</span>
   const c = open.find((x) => x.id === t.id)
@@ -33,6 +42,11 @@ function Chip({ t, open }: { t: Target; open: ClippyView[] }) {
       <Glyph slot={c.slot} size={16} />
       <span className="mono">#{c.number}</span>
       {c.name}
+      {followUp?.clippyId === c.id && followUp.until > Date.now() && (
+        <svg key={followUp.until} className="follow" width="12" height="12" viewBox="0 0 12 12" aria-label="Still listening for follow-ups">
+          <circle cx="6" cy="6" r="4.5" style={{ animationDuration: `${followUp.until - Date.now()}ms` }} />
+        </svg>
+      )}
       {c.status === 'ask' && <span className="askdot" title="Waiting on an approval; your message queues behind it" />}
     </span>
   )
@@ -47,9 +61,103 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
   const input = useRef<HTMLTextAreaElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const open = state.clippys
-  useHitRegions(bridge, root, '.bar, .popover, .bar-error')
+  useHitRegions(bridge, root, '.bar, .popover, .bar-error, .review, .voice-note')
 
-  const r = useMemo(() => route(text, open, target), [text, open, target])
+  // ---- voice (docs/DESIGN.md, "Voice") ----
+  const [vmode, setVmode] = useState<VoiceMode>('off')
+  const [live, setLive] = useState(false)
+  const [levels, setLevels] = useState<number[]>([])
+  const [partial, setPartial] = useState('')
+  const [pending, setPending] = useState<{ route: Route; id: number } | null>(null)
+  const [review, setReview] = useState<ReviewItem[]>([])
+  const [followUp, setFollowUp] = useState<FollowUp | null>(null)
+  const [modelNote, setModelNote] = useState<string | null>(null)
+  const ctx = useRef({ open, target, followUp, vmode })
+  ctx.current = { open, target, followUp, vmode }
+  const sendRef = useRef<(r: Route) => Promise<void>>(async () => {})
+
+  useEffect(() => {
+    bridge.voiceState().then((s) => {
+      setVmode(s.mode)
+      setLive(s.live)
+    }).catch(() => {})
+    return bridge.onVoice((ev) => {
+      switch (ev.kind) {
+        case 'state':
+          setVmode(ev.mode)
+          setLive(ev.live)
+          if (!ev.live) setLevels([])
+          if (ev.live) setModelNote(null)
+          return
+        case 'level':
+          return setLevels((l) => [...l.slice(-31), ev.level])
+        case 'partial':
+          return setPartial(ev.text)
+        case 'model':
+          return setModelNote(ev.progress >= 1 ? null : `Downloading the speech model… ${Math.round(ev.progress * 100)}%`)
+        case 'error':
+          setModelNote(null)
+          return setError(ev.message)
+        case 'final': {
+          setPartial('')
+          const { open, target, followUp, vmode } = ctx.current
+          const d = decide(ev.text, ev.mode, open, target, followUp, Date.now())
+          if (d.kind === 'countdown') {
+            setText(ev.text)
+            setPending({ route: d.route, id: Date.now() })
+          } else if (d.kind === 'send') {
+            if (d.followUp) setFollowUp(d.followUp)
+            void sendRef.current(d.route)
+          } else if (d.kind === 'review') {
+            setReview((items) => pruneReview([...items, { id: Date.now(), text: ev.text, at: Date.now() }], Date.now()))
+          }
+        }
+      }
+    })
+  }, [bridge])
+
+  // The send window: a voice transcript sends itself unless you act.
+  useEffect(() => {
+    if (!pending) return
+    const t = setTimeout(() => {
+      setPending(null)
+      void sendRef.current(pending.route)
+    }, SEND_WINDOW_MS)
+    return () => clearTimeout(t)
+  }, [pending])
+
+  useEffect(() => {
+    if (!review.length) return
+    const t = setInterval(() => setReview((items) => pruneReview(items, Date.now())), 1000)
+    return () => clearInterval(t)
+  }, [review.length > 0])
+
+  useEffect(() => {
+    if (!followUp) return
+    const t = setTimeout(() => setFollowUp(null), followUp.until - Date.now())
+    return () => clearTimeout(t)
+  }, [followUp])
+
+  function micDown(e: React.PointerEvent<HTMLButtonElement>) {
+    e.preventDefault()
+    setError(null)
+    if (e.altKey) {
+      void bridge.voiceSetMode(vmode === 'open_mic' ? 'push_to_talk' : 'open_mic').catch((err) => setError(String(err)))
+      return
+    }
+    if (vmode === 'open_mic') {
+      void bridge.voiceSetMode('push_to_talk')
+      return
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    void bridge.voicePtt(true).catch((err) => setError(String(err)))
+  }
+  function micUp() {
+    if (vmode !== 'open_mic') void bridge.voicePtt(false).catch(() => {})
+  }
+
+  const typed = useMemo(() => route(text, open, target), [text, open, target])
+  const r = pending?.route ?? typed
   const closedSticky = target.some((t) => t.kind === 'clippy' && !open.some((c) => c.id === t.id))
 
   // Mention autocomplete: an @word being typed in the leading mention run.
@@ -97,12 +205,13 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     bridge.openBox(c.id, { focus: false })
   }
 
-  async function send() {
-    if (busy || !r.text.trim() || closedSticky) return
+  async function send(via: Route = r) {
+    if (busy || !via.text.trim() || (closedSticky && via === typed)) return
     setBusy(true)
     setError(null)
+    setPending(null)
     try {
-      const req = toRequest(r)
+      const req = toRequest(via)
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.clippy_id)
@@ -125,7 +234,23 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     }
   }
 
+  sendRef.current = send
+
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (pending) {
+      // Esc cancels a voice send; any other key edits it instead.
+      setPending(null)
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setText('')
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        return void send(pending.route)
+      }
+      return
+    }
     if (options.length) {
       if (e.key === 'ArrowDown') return (e.preventDefault(), setActive((a) => (a + 1) % options.length))
       if (e.key === 'ArrowUp') return (e.preventDefault(), setActive((a) => (a - 1 + options.length) % options.length))
@@ -161,13 +286,22 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
     }
   }
 
-  const chips = r.targets.length ? r.targets : [{ kind: 'new', name: '' } as const]
+  // In open mic, an idle bar shows who is still listening for a follow-up.
+  const listeningTo: Target[] =
+    followUp && !text && !pending && open.some((c) => c.id === followUp.clippyId)
+      ? [{ kind: 'clippy', id: followUp.clippyId }]
+      : []
+  // While you talk, chips follow the partial transcript ("research …").
+  const heard = live && partial && !text ? route(partial, open, vmode === 'open_mic' ? [] : target, { voice: true }).targets : null
+  const shown = heard ?? (listeningTo.length ? listeningTo : r.targets)
+  const chips = shown.length ? shown : [{ kind: 'new', name: '' } as const]
   const placeholder =
     r.targets.length === 1 && r.targets[0]!.kind === 'clippy'
       ? `Message ${label(open.find((c) => c.id === (r.targets[0] as { id: string }).id)!)}…`
       : r.targets.some((t) => t.kind === 'all')
         ? 'Message every clippy…'
         : 'Ask a new clippy anything…  (@ to pick one)'
+  const listening = live && !text
 
   return (
     <div className="bar-wrap" ref={root}>
@@ -175,6 +309,23 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
         <div className="bar-error glass">
           {error}
           {/close one first/.test(error) && <CloseSuggestions bridge={bridge} open={open} onClosed={() => setError(null)} />}
+        </div>
+      )}
+      {review.length > 0 && (
+        <div className="review" aria-label="Heard, not sent">
+          {review.map((i) => (
+            <button
+              key={i.id}
+              className="chip heard"
+              title="Nobody was named. Click to send it."
+              onClick={() => {
+                setReview((items) => items.filter((x) => x.id !== i.id))
+                void send(route(i.text, open, target, { voice: true }))
+              }}
+            >
+              “{i.text}”
+            </button>
+          ))}
         </div>
       )}
       {options.length > 0 && (
@@ -202,13 +353,25 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
             t.kind === 'new' && !t.name ? (
               <span key="new" className="chip new">new</span>
             ) : (
-              <Chip key={i} t={t} open={open} />
+              <Chip key={i} t={t} open={open} followUp={followUp} />
             ),
           )}
           {closedSticky && <span className="chip closed">closed</span>}
         </div>
         {sent ? (
           <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
+        ) : listening ? (
+          <div className="listening" aria-live="polite">
+            {partial ? (
+              <span className="partial">{partial}</span>
+            ) : (
+              <span className="meter" aria-label="Listening">
+                {meter(levels).map((h, i) => (
+                  <i key={i} style={{ height: `${4 + h * 18}px` }} />
+                ))}
+              </span>
+            )}
+          </div>
         ) : (
           <textarea
             ref={input}
@@ -222,13 +385,27 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
             aria-label="Message"
           />
         )}
-        <button className="mic" title="Voice comes in the next milestone" aria-label="Microphone" disabled>
+        <button
+          className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
+          title={
+            vmode === 'open_mic'
+              ? 'Open mic is on. Click to turn it off.'
+              : 'Hold to talk (or hold ⌃⌥Space). ⌥-click for open mic.'
+          }
+          aria-label={vmode === 'open_mic' ? 'Open mic on' : 'Hold to talk'}
+          aria-pressed={live}
+          onPointerDown={micDown}
+          onPointerUp={micUp}
+          onPointerCancel={micUp}
+        >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <rect x="9" y="3" width="6" height="11" rx="3" />
             <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
           </svg>
         </button>
+        {pending && <div key={pending.id} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
       </div>
+      {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach clippyd. Is it running?</div>}
     </div>
   )

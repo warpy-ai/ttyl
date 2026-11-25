@@ -47,10 +47,13 @@ bun run tauri dev                # the real app (macOS); starts clippyd if it is
 
 The app puts the dock in the top-left corner, the input bar at the bottom (⌥Space shows and hides it), and a chat box per clippy. Type `@` to pick a clippy, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target a clippy, ⌘0 targets all, ⌘N starts fresh.
 
+Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) downloads the first time you use it. Hold ⌃⌥Space or the mic button to talk, and release to send after a short pause (Esc cancels). ⌥⌘V, or ⌥-click on the mic, toggles open mic: say a clippy's name ("research, check my PRs") and it goes there, follow-ups within 20 seconds go to the same clippy, and anything unaddressed waits in a tray above the bar. In the browser demo the mic is simulated.
+
 ## Tests
 
 ```sh
 cargo test --workspace
 cargo build -p clippyd && (cd channel && bun test)   # includes the end-to-end test
-(cd app && bun test src)                              # input-bar routing rules
+(cd app && bun test src)                              # input-bar routing and voice rules
+(cd app/src-tauri && cargo test)                      # resampler, speech detector
 ```

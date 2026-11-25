@@ -4,6 +4,7 @@
 
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
+import type { VoiceEvent, VoiceMode } from './voice.ts'
 
 export interface HitRect {
   x: number
@@ -44,6 +45,13 @@ export interface Bridge {
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
   openTerminal(clippyId: string): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
+
+  /** Off, push-to-talk or open mic. Loads (or downloads) the model first. */
+  voiceSetMode(mode: VoiceMode): Promise<void>
+  /** Starts (down) or ends a push-to-talk hold. */
+  voicePtt(down: boolean): Promise<void>
+  voiceState(): Promise<{ mode: VoiceMode; live: boolean }>
+  onVoice(cb: (ev: VoiceEvent) => void): () => void
 }
 
 let bridge: Bridge | null = null

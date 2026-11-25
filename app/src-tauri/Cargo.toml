@@ -26,6 +26,10 @@ tauri = { version = "2", features = ["tray-icon", "macos-private-api", "image-pn
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-notification = "2"
 tokio = { version = "1", features = ["full"] }
+whisper-rs = "0.16"
+cpal = "0.18"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 window-vibrancy = "0.6"
+core-foundation = "0.10"

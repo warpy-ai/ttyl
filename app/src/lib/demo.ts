@@ -3,6 +3,7 @@
 
 import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
+import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type {
   ApprovalView,
   ClippyView,
@@ -269,6 +270,37 @@ export function createDemoBridge(): Bridge {
     throw new Error(`demo: ${method} ${path} not handled`)
   }
 
+  // Voice, simulated: a hold "hears" the next canned phrase; open mic hears
+  // a short scripted scene, addressed and not.
+  const voice = new Bus<VoiceEvent>()
+  let voiceMode: VoiceMode = 'off'
+  let held: ReturnType<typeof setInterval> | null = null
+  let heardAt = 0
+  let scene: ReturnType<typeof setTimeout>[] = []
+  const phrases = ['research what changed in whisper.cpp this month', 'code run the linter too', 'remind me to call the bank']
+  let phrase = 0
+  const levels = (ms: number) => {
+    const t = setInterval(() => voice.emit({ kind: 'level', level: 0.02 + Math.random() * 0.12 }), 60)
+    setTimeout(() => clearInterval(t), ms)
+    return t
+  }
+  const setVoice = (mode: VoiceMode) => {
+    scene.forEach(clearTimeout)
+    scene = []
+    voiceMode = mode
+    voice.emit({ kind: 'state', mode, live: mode === 'open_mic' })
+    if (mode !== 'open_mic') return
+    const script: [number, string][] = [
+      [2500, 'did anyone feed the cat'],
+      [6000, 'hey research, find the whisper large v3 turbo benchmarks'],
+      [10000, 'and compare them with base'],
+    ]
+    for (const [at, text] of script) {
+      scene.push(setTimeout(() => levels(1200), at - 1300))
+      scene.push(setTimeout(() => voice.emit({ kind: 'final', text, mode: 'open_mic' }), at))
+    }
+  }
+
   const publish = () => demoWindows.emit({ ...windows, open: new Map(windows.open) })
 
   return {
@@ -327,5 +359,31 @@ export function createDemoBridge(): Bridge {
     openFile: async () => {},
     openTerminal: async () => {},
     onFocusChange: () => () => {},
+    voiceSetMode: async (mode) => setVoice(mode),
+    voicePtt: async (down) => {
+      if (voiceMode === 'open_mic') return
+      if (down && !held) {
+        heardAt = now()
+        voice.emit({ kind: 'state', mode: voiceMode, live: true })
+        held = levels(60_000)
+        const text = phrases[phrase++ % phrases.length]!
+        const words = text.split(' ')
+        let shown = 0
+        const partials = setInterval(() => {
+          if (!held) return clearInterval(partials)
+          shown = Math.min(words.length, shown + 2)
+          voice.emit({ kind: 'partial', text: words.slice(0, shown).join(' ') })
+        }, 350)
+      } else if (!down && held) {
+        clearInterval(held)
+        held = null
+        voice.emit({ kind: 'state', mode: voiceMode, live: false })
+        if (now() - heardAt < 300) return
+        const text = phrases[(phrase - 1) % phrases.length]!
+        setTimeout(() => voice.emit({ kind: 'final', text, mode: 'push_to_talk' }), 250)
+      }
+    },
+    voiceState: async () => ({ mode: voiceMode, live: voiceMode === 'open_mic' || !!held }),
+    onVoice: (cb) => voice.on(cb),
   }
 }
