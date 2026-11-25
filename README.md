@@ -15,6 +15,7 @@ Clippy, powered by Claude. Claude only ever runs as the unmodified Claude Code b
 | --- | --- |
 | `crates/clippy-api` | Types shared by the daemon, the channel and the app |
 | `crates/clippy-client` | Client for clippyd's socket API |
+| `crates/clippy-setup` | First-run checks shared by the app's setup window and `clippy doctor` |
 | `crates/clippyd` | The daemon (`clippyd`) and a terminal client (`clippy`) |
 | `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `channel` | `clippy-channel`, the MCP channel each Claude Code session loads (Bun) |
@@ -22,7 +23,7 @@ Clippy, powered by Claude. Claude only ever runs as the unmodified Claude Code b
 
 ## Running it
 
-You need Rust, [Bun](https://bun.sh), tmux and Claude Code signed in with `/login`.
+You need Rust, [Bun](https://bun.sh), tmux and Claude Code signed in with `/login`. `cargo run --bin clippy -- doctor` checks all of that, plus the background service.
 
 ```sh
 cargo build
@@ -71,6 +72,8 @@ bun run tauri dev                # the real app (macOS); starts clippyd if it is
 ```
 
 The app puts the dock in the top-left corner, the input bar at the bottom (⌥Space shows and hides it), and a chat box per clippy. Type `@` to pick a clippy, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target a clippy, ⌘0 targets all, ⌘N starts fresh.
+
+On first launch a setup window walks through the tools (installs run visibly in Terminal), the clippyd launch agent, macOS permissions, Claude Code sign-in or an API key, and a first clippy. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?view=onboarding`.
 
 Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) downloads the first time you use it. Hold ⌃⌥Space or the mic button to talk, and release to send after a short pause (Esc cancels). ⌥⌘V, or ⌥-click on the mic, toggles open mic: say a clippy's name ("research, check my PRs") and it goes there, follow-ups within 20 seconds go to the same clippy, and anything unaddressed waits in a tray above the bar. In the browser demo the mic is simulated.
 

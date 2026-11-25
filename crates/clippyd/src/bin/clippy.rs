@@ -72,6 +72,9 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<RoutineCmd>,
     },
+    /// Check what Clippy needs: Claude Code, tmux, Bun, the background
+    /// service and Claude Code's sign-in.
+    Doctor,
 }
 
 #[derive(Debug, Subcommand)]
@@ -183,6 +186,7 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let client = Client::new(cli.socket.unwrap_or_else(paths::socket_path));
     match cli.cmd {
+        Cmd::Doctor => doctor(&client).await,
         Cmd::Ls => {
             let all: Vec<ClippyView> = client.get("/v1/clippys").await?;
             if all.is_empty() {
@@ -500,6 +504,60 @@ async fn answer(client: &Client, id: &str, behavior: Behavior) -> anyhow::Result
         .await?;
     println!("Done.");
     Ok(())
+}
+
+/// `clippy doctor`: the same checks as the app's setup window.
+async fn doctor(client: &Client) {
+    use clippy_setup::{Env, State};
+    let env = Env::current();
+    let mark = |s: State| match s {
+        State::Ok => "ok  ",
+        State::Missing => "miss",
+        State::Problem => "warn",
+        State::Unknown => "??  ",
+    };
+    for c in clippy_setup::check_tools(&env) {
+        let what = c.version.or(c.path).or(c.detail).unwrap_or_default();
+        println!("{}  {:<8} {what}", mark(c.state), c.id);
+        if let Some(fix) = c.install {
+            println!("           fix: {fix}");
+        }
+    }
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|d| d.to_path_buf()));
+    let clippyd = clippy_setup::find_clippyd(&env, beside.as_deref());
+    let agent = clippy_setup::check_agent(&env, clippyd.as_deref());
+    println!(
+        "{}  {:<8} {}",
+        mark(agent.state),
+        "service",
+        agent.detail.unwrap_or_else(|| "starts at login".into())
+    );
+    let up = client
+        .raw(Method::GET, "/v1/health", None::<&()>)
+        .await
+        .is_ok();
+    println!(
+        "{}  {:<8} {}",
+        mark(if up { State::Ok } else { State::Missing }),
+        "clippyd",
+        if up {
+            "answering"
+        } else {
+            "not answering on its socket"
+        }
+    );
+    let auth = clippy_setup::claude_auth(&env);
+    let what = auth
+        .method
+        .map(|m| format!("signed in ({m})"))
+        .or(auth.detail)
+        .unwrap_or_default();
+    println!("{}  {:<8} {what}", mark(auth.state), "sign-in");
+    if auth.state == State::Missing && env.find("claude").is_some() {
+        println!("           fix: {}", clippy_setup::SIGN_IN_COMMAND);
+    }
 }
 
 #[cfg(test)]

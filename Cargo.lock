@@ -269,6 +269,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clippy-setup"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "clippyd"
 version = "0.1.0"
 dependencies = [
@@ -279,6 +288,7 @@ dependencies = [
  "clap",
  "clippy-api",
  "clippy-client",
+ "clippy-setup",
  "futures-util",
  "hyper",
  "rand",

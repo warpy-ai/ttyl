@@ -4,6 +4,7 @@
 import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
+import type { PermissionState, SetupStatus } from './setup.ts'
 import type {
   ProfileMode,
   ProfileView,
@@ -506,5 +507,73 @@ export function createDemoBridge(): Bridge {
     },
     voiceState: async () => ({ mode: voiceMode, live: voiceMode === 'open_mic' || !!held }),
     onVoice: (cb) => voice.on(cb),
+    ...demoSetup(voice),
+  }
+}
+
+/**
+ * A first run in the browser: tmux, the service, the speech model and
+ * sign-in start missing, and each fix lands a moment later.
+ */
+function demoSetup(voice: Bus<VoiceEvent>): Pick<
+  Bridge,
+  | 'setupStatus'
+  | 'setupRun'
+  | 'permissionStatus'
+  | 'requestPermission'
+  | 'openPermissionSettings'
+  | 'setupFinish'
+  | 'showOnboarding'
+  | 'hideOnboarding'
+> {
+  const status: SetupStatus = {
+    tools: [
+      { id: 'claude', state: 'ok', path: '~/.local/bin/claude', version: '2.1.330 (Claude Code)' },
+      { id: 'tmux', state: 'missing', install: 'brew install tmux' },
+      { id: 'bun', state: 'ok', path: '/opt/homebrew/bin/bun', version: '1.3.4' },
+    ],
+    agent: { id: 'clippyd', state: 'missing', detail: 'Not set to start at login yet.' },
+    daemon: false,
+    model: { id: 'model', state: 'missing', detail: 'About 140 MB, downloaded once. Voice works without the internet after that.' },
+    auth: { state: 'missing', detail: 'Claude Code isn’t signed in yet.' },
+  }
+  const perms = new Map<string, PermissionState>([
+    ['notifications', 'unknown'],
+    ['terminal', 'unknown'],
+    ['microphone', 'not_determined'],
+    ['input-monitoring', 'not_determined'],
+  ])
+  const later = (ms: number, f: () => void) => new Promise<void>((r) => setTimeout(() => (f(), r()), ms))
+  return {
+    setupStatus: async () => structuredClone(status),
+    setupRun: async (action) => {
+      if (action.startsWith('install:')) {
+        const id = action.slice('install:'.length)
+        setTimeout(() => {
+          const t = status.tools.find((x) => x.id === id)
+          if (t) Object.assign(t, { state: 'ok', version: id === 'tmux' ? 'tmux 3.5a' : '1.0', install: undefined })
+        }, 2500)
+      } else if (action === 'agent') {
+        await later(700, () => {
+          status.agent = { id: 'clippyd', state: 'ok', path: '/Applications/Clippy.app/Contents/MacOS/clippyd' }
+          status.daemon = true
+        })
+      } else if (action === 'model') {
+        for (let i = 1; i <= 10; i++) await later(250, () => voice.emit({ kind: 'model', progress: i / 10 }))
+        status.model = { id: 'model', state: 'ok', path: '~/Library/Application Support/Clippy/models/ggml-base.en.bin' }
+      } else if (action === 'sign-in') {
+        setTimeout(() => (status.auth = { state: 'ok', method: 'claude.ai' }), 3000)
+      }
+    },
+    permissionStatus: async (id) => perms.get(id) ?? 'unknown',
+    requestPermission: async (id) => {
+      const next: PermissionState = id === 'input-monitoring' ? 'denied' : id === 'notifications' ? 'unknown' : 'granted'
+      perms.set(id, next)
+      return next
+    },
+    openPermissionSettings: async () => {},
+    setupFinish: async () => {},
+    showOnboarding: async () => {},
+    hideOnboarding: async () => {},
   }
 }
