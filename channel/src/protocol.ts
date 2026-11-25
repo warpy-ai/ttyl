@@ -1,5 +1,5 @@
-// Frames exchanged with clippyd over the hub WebSocket. Mirrors
-// crates/clippy-api/src/channel.rs; keep the two in step.
+// Frames exchanged with ttyld over the hub WebSocket. Mirrors
+// crates/ttyl-api/src/channel.rs; keep the two in step.
 
 export const PROTOCOL_VERSION = 1
 
@@ -8,7 +8,7 @@ export type Behavior = 'allow' | 'deny'
 export type EventKind = 'chat' | 'routine' | 'system' | 'handoff'
 
 export type ChannelFrame =
-  | { type: 'hello'; clippy_id: string; secret: string; version: number }
+  | { type: 'hello'; mate_id: string; secret: string; version: number }
   | { type: 'reply'; req: number; text: string; msg_id?: string; options?: string[]; speak?: string }
   | { type: 'set_status'; req: number; state: ChannelState; note?: string; emoji?: string }
   | { type: 'pass'; req: number; msg_id: string; reason?: string }
@@ -26,7 +26,7 @@ export type ChannelFrame =
     }
 
 export interface EventMeta {
-  clippy_id: string
+  mate_id: string
   msg_id: string
   kind: EventKind
   sender: string
@@ -39,7 +39,7 @@ export interface EventMeta {
 }
 
 export type DaemonFrame =
-  | { type: 'welcome'; clippy_id: string }
+  | { type: 'welcome'; mate_id: string }
   | { type: 'event'; content: string; meta: EventMeta }
   | { type: 'permission_verdict'; request_id: string; behavior: Behavior }
   | { type: 'ack'; req: number; ok: boolean; error?: string }
@@ -56,4 +56,4 @@ export type Request =
   | { type: 'request_merge'; pr: string; summary: string }
 
 /** Senders the channel accepts events from. Anything else is dropped. */
-export const TRUSTED_SENDERS = new Set(['owner', 'clippyd', 'mate'])
+export const TRUSTED_SENDERS = new Set(['owner', 'ttyld', 'mate'])

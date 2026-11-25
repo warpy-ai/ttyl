@@ -14,7 +14,7 @@ env:
 
 jobs:
   core:
-    name: clippyd and channel
+    name: ttyld and channel
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,8 +28,8 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
-      - name: Build clippyd
-        run: cargo build -p clippyd
+      - name: Build ttyld
+        run: cargo build -p ttyld
       - uses: oven-sh/setup-bun@v2
       - name: Install channel dependencies
         working-directory: channel

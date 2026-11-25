@@ -1,8 +1,8 @@
-// Mirrors crates/clippy-api/src/api.rs.
+// Mirrors crates/ttyl-api/src/api.rs.
 
 export type Status = 'running' | 'waiting' | 'ask' | 'stalled' | 'error'
 export type Behavior = 'allow' | 'deny'
-export type Role = 'user' | 'clippy' | 'system'
+export type Role = 'user' | 'mate' | 'system'
 
 export interface WindowState {
   x: number
@@ -13,7 +13,7 @@ export interface WindowState {
   expanded?: boolean
 }
 
-export interface ClippyView {
+export interface MateView {
   id: string
   number: number
   name: string | null
@@ -38,7 +38,7 @@ export interface FileRef {
 
 export interface MessageView {
   id: string
-  clippy_id: string
+  mate_id: string
   role: Role
   text: string
   group: string | null
@@ -49,7 +49,7 @@ export interface MessageView {
   created_at: number
   /** Set on a prompt a routine sent: the routine's id. */
   routine?: string
-  /** A clippy's own spoken version of its reply. */
+  /** A mate's own spoken version of its reply. */
   speak?: string
   /** Work another mate handed over: who sent it, e.g. `#1 pm`. */
   from?: string
@@ -59,7 +59,7 @@ export interface MessageView {
 
 export interface ApprovalView {
   id: string
-  clippy_id: string
+  mate_id: string
   tool_name: string
   description: string
   input_preview: string
@@ -80,14 +80,14 @@ export interface SendMessage {
 
 export interface SendResult {
   group: string | null
-  deliveries: { clippy_id: string; msg_id: string }[]
+  deliveries: { mate_id: string; msg_id: string }[]
   created: string[]
 }
 
 export interface RoutineView {
   id: string
-  /** The clippy it runs in, started in `profile` when it isn't open. */
-  clippy: string
+  /** The mate it runs in, started in `profile` when it isn't open. */
+  mate: string
   profile: string
   /** Five-field cron in local time, or `@daily` and friends. */
   schedule: string
@@ -99,7 +99,7 @@ export interface RoutineView {
   last_result: string | null
 }
 
-/** How a profile's clippys run: on the owner's plan, or the Agent SDK with a Console key. */
+/** How a profile's mates run: on the owner's plan, or the Agent SDK with a Console key. */
 export type ProfileMode = 'subscription' | 'api_key'
 
 export interface ProfileView {
@@ -115,7 +115,7 @@ export interface ProfileView {
 
 export type IntegrationState = 'disconnected' | 'connecting' | 'connected' | 'expired' | 'error'
 
-/** A third-party service a profile's clippys use through its MCP server. */
+/** A third-party service a profile's mates use through its MCP server. */
 export interface IntegrationView {
   /** `linear`, `slack`, `gmail`, `drive` or `jira`. */
   id: string
@@ -155,7 +155,7 @@ export type MergeState = 'open' | 'merging' | 'merged' | 'declined'
 /** A mate asking the owner to merge a pull request. */
 export interface MergeView {
   id: string
-  clippy_id: string
+  mate_id: string
   run?: string
   /** `owner/name`. */
   repo: string
@@ -197,16 +197,16 @@ export interface FactoryView {
 }
 
 export type StreamEvent =
-  | { type: 'snapshot'; clippys: ClippyView[]; approvals: ApprovalView[] }
-  | { type: 'clippy'; clippy: ClippyView }
-  | { type: 'clippy_closed'; id: string }
+  | { type: 'snapshot'; mates: MateView[]; approvals: ApprovalView[] }
+  | { type: 'mate'; mate: MateView }
+  | { type: 'mate_closed'; id: string }
   | { type: 'message'; message: MessageView }
   | { type: 'approval'; approval: ApprovalView }
-  | { type: 'approval_resolved'; id: string; clippy_id: string; behavior: Behavior | null }
-  | { type: 'passed'; clippy_id: string; msg_id: string }
+  | { type: 'approval_resolved'; id: string; mate_id: string; behavior: Behavior | null }
+  | { type: 'passed'; mate_id: string; msg_id: string }
   | { type: 'routine'; routine: RoutineView }
   | { type: 'routine_deleted'; id: string }
-  | { type: 'notify'; clippy_id: string; title: string | null; body: string }
+  | { type: 'notify'; mate_id: string; title: string | null; body: string }
   | { type: 'integration'; integration: IntegrationView }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }

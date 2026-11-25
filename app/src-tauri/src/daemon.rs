@@ -1,4 +1,4 @@
-//! The shell's link to clippyd: a passthrough for the UI's API calls, the
+//! The shell's link to ttyld: a passthrough for the UI's API calls, the
 //! live event stream (re-emitted to every window), the menu bar badge and
 //! native notifications.
 
@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use clippy_api::api::{ClippyView, MergeState, MessageView, Role, StreamEvent};
-use clippy_api::Status;
-use clippy_client::{Client, Method};
-use clippy_desk::alerts::AlertKind;
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
+use ttyl_api::api::{MateView, MergeState, MessageView, Role, StreamEvent};
+use ttyl_api::Status;
+use ttyl_client::{Client, Method};
+use ttyl_desk::alerts::AlertKind;
 
 use crate::{alerts, speech, windows};
 
@@ -24,25 +24,25 @@ pub fn data_dir() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_default();
     if cfg!(target_os = "macos") {
-        home.join("Library/Application Support/Clippy")
+        home.join("Library/Application Support/ttyl")
     } else {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".local/share"))
-            .join("clippy")
+            .join("ttyl")
     }
 }
 
 pub fn socket_path() -> PathBuf {
-    std::env::var_os("CLIPPY_SOCKET")
+    std::env::var_os("TTYL_SOCKET")
         .map(PathBuf::from)
-        .unwrap_or_else(|| data_dir().join("clippyd.sock"))
+        .unwrap_or_else(|| data_dir().join("ttyld.sock"))
 }
 
 pub struct Daemon {
     pub client: Client,
-    clippys: Mutex<HashMap<String, ClippyView>>,
-    /// Pending approvals by id: (clippy id, tool name).
+    mates: Mutex<HashMap<String, MateView>>,
+    /// Pending approvals by id: (mate id, tool name).
     approvals: Mutex<HashMap<String, (String, String)>>,
     /// Recent group messages, so `@all` makes one notification.
     groups: Mutex<std::collections::BTreeMap<String, GroupTally>>,
@@ -64,7 +64,7 @@ impl Daemon {
     pub fn new(socket: PathBuf) -> Self {
         Self {
             client: Client::new(socket),
-            clippys: Mutex::new(HashMap::new()),
+            mates: Mutex::new(HashMap::new()),
             approvals: Mutex::new(HashMap::new()),
             groups: Mutex::new(Default::default()),
             routine_prompts: Mutex::new(Default::default()),
@@ -72,35 +72,35 @@ impl Daemon {
         }
     }
 
-    pub fn view(&self, id: &str) -> Option<ClippyView> {
-        self.clippys.lock().unwrap().get(id).cloned()
+    pub fn view(&self, id: &str) -> Option<MateView> {
+        self.mates.lock().unwrap().get(id).cloned()
     }
 
-    pub fn views(&self) -> Vec<ClippyView> {
-        let mut v: Vec<ClippyView> = self.clippys.lock().unwrap().values().cloned().collect();
+    pub fn views(&self) -> Vec<MateView> {
+        let mut v: Vec<MateView> = self.mates.lock().unwrap().values().cloned().collect();
         v.sort_by_key(|c| c.number);
         v
     }
 
     pub fn open_count(&self) -> usize {
-        self.clippys.lock().unwrap().len()
+        self.mates.lock().unwrap().len()
     }
 
-    fn has_approval(&self, clippy_id: &str) -> bool {
+    fn has_approval(&self, mate_id: &str) -> bool {
         self.approvals
             .lock()
             .unwrap()
             .values()
-            .any(|(cid, _)| cid == clippy_id)
+            .any(|(cid, _)| cid == mate_id)
     }
 
     fn name_of(&self, id: &str) -> String {
-        self.clippys
+        self.mates
             .lock()
             .unwrap()
             .get(id)
             .map(|c| c.name.clone().unwrap_or_else(|| format!("#{}", c.number)))
-            .unwrap_or_else(|| "a clippy".into())
+            .unwrap_or_else(|| "a mate".into())
     }
 }
 
@@ -108,7 +108,7 @@ fn method(m: &str) -> Result<Method, String> {
     Method::from_bytes(m.as_bytes()).map_err(|_| format!("bad method {m}"))
 }
 
-/// Passes one API call from the UI to clippyd.
+/// Passes one API call from the UI to ttyld.
 #[tauri::command]
 pub async fn api(
     daemon: tauri::State<'_, Arc<Daemon>>,
@@ -134,7 +134,7 @@ pub async fn api(
     serde_json::from_slice(&bytes).map_err(|e| e.to_string())
 }
 
-/// Saves a file a clippy sent to ~/Downloads and opens it (or shows it in
+/// Saves a file a mate sent to ~/Downloads and opens it (or shows it in
 /// Finder).
 #[tauri::command]
 pub async fn open_file(
@@ -185,7 +185,7 @@ pub fn open_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Opens the clippy's session in Terminal, so the owner can accept the
+/// Opens the mate's session in Terminal, so the owner can accept the
 /// development-channel dialog by hand (compliance rule 6).
 #[tauri::command]
 pub async fn open_terminal(
@@ -198,11 +198,11 @@ pub async fn open_terminal(
     }
     let a: Attach = daemon
         .client
-        .get(&format!("/v1/clippys/{id}/attach"))
+        .get(&format!("/v1/mates/{id}/attach"))
         .await
         .map_err(|e| e.to_string())?;
     let command = a.command.ok_or("this mate has no terminal")?;
-    // The command comes from clippyd (`tmux attach -t clippy-<id>`); quote it
+    // The command comes from ttyld (`tmux attach -t ttyl-<id>`); quote it
     // for AppleScript anyway.
     let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
     std::process::Command::new("osascript")
@@ -217,7 +217,7 @@ pub async fn open_terminal(
     Ok(())
 }
 
-/// Starts clippyd if nothing answers on the socket.
+/// Starts ttyld if nothing answers on the socket.
 async fn ensure_running(client: &Client) {
     if client
         .raw(Method::GET, "/v1/health", None::<&()>)
@@ -226,9 +226,9 @@ async fn ensure_running(client: &Client) {
     {
         return;
     }
-    // With the launch agent installed, launchd owns clippyd.
-    let env = clippy_setup::Env::current();
-    if tauri::async_runtime::spawn_blocking(move || clippy_setup::kickstart_agent(&env))
+    // With the launch agent installed, launchd owns ttyld.
+    let env = ttyl_setup::Env::current();
+    if tauri::async_runtime::spawn_blocking(move || ttyl_setup::kickstart_agent(&env))
         .await
         .unwrap_or(false)
     {
@@ -243,47 +243,55 @@ async fn ensure_running(client: &Client) {
             }
         }
     }
-    let env = clippy_setup::Env::current();
-    let candidates = [
-        std::env::var_os("CLIPPYD_BIN").map(PathBuf::from),
-        std::env::current_exe()
-            .ok()
-            .and_then(|e| e.parent().map(|d| d.join("clippyd"))),
-        Some(PathBuf::from("clippyd")),
-    ];
-    let log = data_dir().join("clippyd.log");
+    let env = ttyl_setup::Env::current();
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(PathBuf::from));
+    // `TTYLD_BIN` (set by `bun tauri dev`), next to the app, then PATH.
+    let Some(bin) = ttyl_setup::find_ttyld(&env, beside.as_deref()) else {
+        eprintln!(
+            "ttyl: no ttyld to start. Run the app with `bun tauri dev` from app/ \
+             (it builds ttyld), or set TTYLD_BIN to a ttyld binary."
+        );
+        return;
+    };
+    let log = data_dir().join("ttyld.log");
     let _ = std::fs::create_dir_all(data_dir());
-    for bin in candidates.into_iter().flatten() {
-        let out = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log);
-        let mut cmd = std::process::Command::new(&bin);
-        // Opened from Finder the app has a bare PATH; give clippyd one that
-        // finds claude, tmux and bun where their installers put them.
-        cmd.env("PATH", env.search_path());
-        if let Some(claude) = env.find("claude") {
-            cmd.env("CLIPPY_CLAUDE", claude);
+    let out = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log);
+    let mut cmd = std::process::Command::new(&bin);
+    // Opened from Finder the app has a bare PATH; give ttyld one that
+    // finds claude, tmux and bun where their installers put them.
+    cmd.env("PATH", env.search_path());
+    if let Some(claude) = env.find("claude") {
+        cmd.env("TTYL_CLAUDE", claude);
+    }
+    if let Ok(f) = out {
+        if let Ok(f2) = f.try_clone() {
+            cmd.stdout(f).stderr(f2);
         }
-        if let Ok(f) = out {
-            if let Ok(f2) = f.try_clone() {
-                cmd.stdout(f).stderr(f2);
-            }
-        }
-        if cmd.spawn().is_ok() {
-            for _ in 0..30 {
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                if client
-                    .raw(Method::GET, "/v1/health", None::<&()>)
-                    .await
-                    .is_ok()
-                {
-                    return;
-                }
-            }
+    }
+    if let Err(e) = cmd.spawn() {
+        eprintln!("ttyl: couldn't start {}: {e}", bin.display());
+        return;
+    }
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if client
+            .raw(Method::GET, "/v1/health", None::<&()>)
+            .await
+            .is_ok()
+        {
             return;
         }
     }
+    eprintln!(
+        "ttyl: started {} but it didn't answer; see {}",
+        bin.display(),
+        log.display()
+    );
 }
 
 pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
@@ -292,15 +300,15 @@ pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
             ensure_running(&daemon.client).await;
             match daemon.client.stream().await {
                 Ok(mut events) => {
-                    let _ = app.emit("clippy://connection", true);
+                    let _ = app.emit("ttyl://connection", true);
                     while let Some(Ok(ev)) = events.next().await {
                         handle(&app, &daemon, &ev);
-                        let _ = app.emit("clippy://event", &ev);
+                        let _ = app.emit("ttyl://event", &ev);
                     }
                 }
-                Err(e) => eprintln!("clippy: can't reach clippyd: {e:#}"),
+                Err(e) => eprintln!("ttyl: can't reach ttyld: {e:#}"),
             }
-            let _ = app.emit("clippy://connection", false);
+            let _ = app.emit("ttyl://connection", false);
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     });
@@ -309,64 +317,62 @@ pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
 fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
     let mut menu_changed = false;
     match ev {
-        StreamEvent::Snapshot { clippys, approvals } => {
+        StreamEvent::Snapshot { mates, approvals } => {
             menu_changed = true;
             *daemon.approvals.lock().unwrap() = approvals
                 .iter()
-                .map(|a| (a.id.clone(), (a.clippy_id.clone(), a.tool_name.clone())))
+                .map(|a| (a.id.clone(), (a.mate_id.clone(), a.tool_name.clone())))
                 .collect();
             let first = {
-                let mut map = daemon.clippys.lock().unwrap();
+                let mut map = daemon.mates.lock().unwrap();
                 let first = map.is_empty();
-                *map = clippys.iter().map(|c| (c.id.clone(), c.clone())).collect();
+                *map = mates.iter().map(|c| (c.id.clone(), c.clone())).collect();
                 first
             };
             if first {
-                windows::restore_boxes(app, clippys);
+                windows::restore_boxes(app, mates);
             }
         }
-        StreamEvent::Clippy { clippy } => {
+        StreamEvent::Mate { mate } => {
             let prev = daemon
-                .clippys
+                .mates
                 .lock()
                 .unwrap()
-                .insert(clippy.id.clone(), clippy.clone());
+                .insert(mate.id.clone(), mate.clone());
             menu_changed |= prev.is_none();
             let was = prev.map(|p| p.status);
-            if clippy.status == Status::Error && was != Some(Status::Error) {
+            if mate.status == Status::Error && was != Some(Status::Error) {
                 alerts::show(
                     app,
-                    Some(&clippy.id),
+                    Some(&mate.id),
                     AlertKind::Error,
-                    &format!("{} hit a problem", daemon.name_of(&clippy.id)),
-                    clippy
-                        .status_note
+                    &format!("{} hit a problem", daemon.name_of(&mate.id)),
+                    mate.status_note
                         .as_deref()
                         .unwrap_or("Open its box to see what failed."),
                 );
             }
-            if clippy.status == Status::Ask && was != Some(Status::Ask) {
+            if mate.status == Status::Ask && was != Some(Status::Ask) {
                 // An approval or a merge card announces itself; a question
-                // is the clippy's own `set_status blocked`.
-                let merge = clippy.status_note.as_deref() == Some("waiting for your merge");
-                if !daemon.has_approval(&clippy.id) && !merge {
+                // is the mate's own `set_status blocked`.
+                let merge = mate.status_note.as_deref() == Some("waiting for your merge");
+                if !daemon.has_approval(&mate.id) && !merge {
                     alerts::show(
                         app,
-                        Some(&clippy.id),
+                        Some(&mate.id),
                         AlertKind::Question,
-                        &format!("{} has a question", daemon.name_of(&clippy.id)),
-                        clippy
-                            .status_note
+                        &format!("{} has a question", daemon.name_of(&mate.id)),
+                        mate.status_note
                             .as_deref()
                             .unwrap_or("Open its box to answer."),
                     );
                 }
-                remind_if_still_asking(app, clippy);
+                remind_if_still_asking(app, mate);
             }
         }
-        StreamEvent::ClippyClosed { id } => {
+        StreamEvent::MateClosed { id } => {
             menu_changed = true;
-            daemon.clippys.lock().unwrap().remove(id);
+            daemon.mates.lock().unwrap().remove(id);
             windows::close_box_window(app, id);
         }
         StreamEvent::ApprovalResolved { id, .. } => {
@@ -377,13 +383,13 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             menu_changed = true;
             daemon.approvals.lock().unwrap().insert(
                 approval.id.clone(),
-                (approval.clippy_id.clone(), approval.tool_name.clone()),
+                (approval.mate_id.clone(), approval.tool_name.clone()),
             );
             alerts::show(
                 app,
-                Some(&approval.clippy_id),
+                Some(&approval.mate_id),
                 AlertKind::Approval,
-                &format!("{} needs a yes", daemon.name_of(&approval.clippy_id)),
+                &format!("{} needs a yes", daemon.name_of(&approval.mate_id)),
                 &format!(
                     "{}: {}",
                     approval.tool_name,
@@ -400,11 +406,11 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             if fresh {
                 alerts::show(
                     app,
-                    Some(&merge.clippy_id),
+                    Some(&merge.mate_id),
                     AlertKind::Approval,
                     &format!(
                         "{} asks you to merge {}#{}",
-                        daemon.name_of(&merge.clippy_id),
+                        daemon.name_of(&merge.mate_id),
                         merge.repo,
                         merge.number
                     ),
@@ -415,7 +421,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         }
         StreamEvent::Routine { routine } => {
             // A routine that just ran but couldn't send says why; a sent one
-            // speaks through its clippy's reply.
+            // speaks through its mate's reply.
             let fresh = routine.last_run_at.is_some_and(|t| now_ms() - t < 15_000);
             if let (true, Some(result)) = (fresh, routine.last_result.as_deref()) {
                 if result != "sent" {
@@ -423,7 +429,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                         app,
                         None,
                         AlertKind::Routine,
-                        &format!("Routine for {} didn't run", routine.clippy),
+                        &format!("Routine for {} didn't run", routine.mate),
                         result.trim_start_matches("skipped: "),
                     );
                 }
@@ -431,19 +437,19 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         }
         StreamEvent::RoutineDeleted { .. } => {}
         StreamEvent::Notify {
-            clippy_id,
+            mate_id,
             title,
             body,
         } => {
-            let name = daemon.name_of(clippy_id);
+            let name = daemon.name_of(mate_id);
             let title = match title {
                 Some(t) => format!("{name}: {t}"),
                 None => name,
             };
-            alerts::show(app, Some(clippy_id), AlertKind::Note, &title, body);
+            alerts::show(app, Some(mate_id), AlertKind::Note, &title, body);
         }
         StreamEvent::Integration { integration: i } => {
-            use clippy_api::api::IntegrationState;
+            use ttyl_api::api::IntegrationState;
             let alert = match i.state {
                 IntegrationState::Connected => {
                     Some((format!("{} is connected", i.name), AlertKind::Note))
@@ -491,7 +497,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
 pub(crate) fn refresh_menu(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let daemon = app.state::<Arc<Daemon>>();
-        let closed: Vec<clippy_api::api::ClosedClippy> =
+        let closed: Vec<ttyl_api::api::ClosedMate> =
             daemon.client.get("/v1/closed").await.unwrap_or_default();
         let waiting: Vec<(String, String)> = {
             let approvals = daemon.approvals.lock().unwrap();
@@ -537,7 +543,7 @@ fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
                 }
             }
         }
-        Role::Clippy => {
+        Role::Mate => {
             let group = m.reply_to.as_ref().and_then(|r| {
                 let groups = daemon.groups.lock().unwrap();
                 groups
@@ -549,14 +555,14 @@ fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
                 .reply_to
                 .as_ref()
                 .is_some_and(|r| daemon.routine_prompts.lock().unwrap().contains(r));
-            speech::on_reply(app, m, daemon.view(&m.clippy_id).as_ref(), routine);
-            let name = daemon.name_of(&m.clippy_id);
+            speech::on_reply(app, m, daemon.view(&m.mate_id).as_ref(), routine);
+            let name = daemon.name_of(&m.mate_id);
             match group {
                 Some(g) => on_group_activity(app, &g, true),
                 None if routine => {
                     alerts::show(
                         app,
-                        Some(&m.clippy_id),
+                        Some(&m.mate_id),
                         AlertKind::Routine,
                         &format!("{name} is ready"),
                         first_line(&m.text),
@@ -565,7 +571,7 @@ fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
                 None => {
                     alerts::show(
                         app,
-                        Some(&m.clippy_id),
+                        Some(&m.mate_id),
                         AlertKind::Reply,
                         &name,
                         first_line(&m.text),
@@ -622,11 +628,11 @@ fn on_group_activity(app: &AppHandle, group: &str, replied: bool) {
     });
 }
 
-/// Five minutes after a clippy starts waiting on you, one more nudge if it
+/// Five minutes after a mate starts waiting on you, one more nudge if it
 /// still is (docs/DESIGN.md, "Escalation").
-fn remind_if_still_asking(app: &AppHandle, clippy: &ClippyView) {
+fn remind_if_still_asking(app: &AppHandle, mate: &MateView) {
     let app = app.clone();
-    let (id, since) = (clippy.id.clone(), clippy.status_since);
+    let (id, since) = (mate.id.clone(), mate.status_since);
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(ASK_REMINDER).await;
         let daemon = app.state::<Arc<Daemon>>();
@@ -660,22 +666,19 @@ fn first_line(s: &str) -> &str {
         .trim()
 }
 
-/// The menu bar icon mirrors the most urgent state: a count of clippys in
+/// The menu bar icon mirrors the most urgent state: a count of mates in
 /// `ask`, or else in `error`.
 fn update_badge(app: &AppHandle, daemon: &Daemon) {
-    let clippys = daemon.clippys.lock().unwrap();
-    let ask = clippys.values().filter(|c| c.status == Status::Ask).count();
-    let err = clippys
-        .values()
-        .filter(|c| c.status == Status::Error)
-        .count();
+    let mates = daemon.mates.lock().unwrap();
+    let ask = mates.values().filter(|c| c.status == Status::Ask).count();
+    let err = mates.values().filter(|c| c.status == Status::Error).count();
     let count = match (ask, err) {
         (0, 0) => String::new(),
         (0, e) => format!("!{e}"),
         (a, _) => format!("?{a}"),
     };
     *BADGE.lock().unwrap() = count;
-    drop(clippys);
+    drop(mates);
     paint_title(app);
 }
 

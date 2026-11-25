@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { decide, FOLLOW_UP_MS, meter, pruneReview, REVIEW_TTL_MS } from './voice.ts'
-import type { ClippyView } from './types.ts'
+import type { MateView } from './types.ts'
 
-function c(number: number, name: string | null): ClippyView {
+function c(number: number, name: string | null): MateView {
   return {
     id: `c${number}`,
     number,
@@ -26,13 +26,13 @@ describe('push-to-talk', () => {
     const d = decide('research check my PRs', 'push_to_talk', open, [], null, 0)
     expect(d.kind).toBe('countdown')
     if (d.kind !== 'countdown') return
-    expect(d.route.targets).toEqual([{ kind: 'clippy', id: 'c1' }])
+    expect(d.route.targets).toEqual([{ kind: 'mate', id: 'c1' }])
     expect(d.route.text).toBe('check my PRs')
   })
 
-  test('uses the sticky target, or starts a new clippy', () => {
-    const sticky = decide('run the tests', 'push_to_talk', open, [{ kind: 'clippy', id: 'c2' }], null, 0)
-    expect(sticky.kind === 'countdown' && sticky.route.targets).toEqual([{ kind: 'clippy', id: 'c2' }])
+  test('uses the sticky target, or starts a new mate', () => {
+    const sticky = decide('run the tests', 'push_to_talk', open, [{ kind: 'mate', id: 'c2' }], null, 0)
+    expect(sticky.kind === 'countdown' && sticky.route.targets).toEqual([{ kind: 'mate', id: 'c2' }])
     const fresh = decide('what is the weather', 'push_to_talk', open, [], null, 0)
     expect(fresh.kind === 'countdown' && fresh.route.targets).toEqual([])
   })
@@ -47,35 +47,35 @@ describe('open mic', () => {
     const d = decide('hey research check my PRs', 'open_mic', open, [], null, 1000)
     expect(d.kind).toBe('send')
     if (d.kind !== 'send') return
-    expect(d.route.targets).toEqual([{ kind: 'clippy', id: 'c1' }])
-    expect(d.followUp).toEqual({ clippyId: 'c1', until: 1000 + FOLLOW_UP_MS })
+    expect(d.route.targets).toEqual([{ kind: 'mate', id: 'c1' }])
+    expect(d.followUp).toEqual({ mateId: 'c1', until: 1000 + FOLLOW_UP_MS })
   })
 
   test('"number three" and "everyone"', () => {
     const three = decide('number three, status?', 'open_mic', open, [], null, 0)
-    expect(three.kind === 'send' && three.route.targets).toEqual([{ kind: 'clippy', id: 'c3' }])
+    expect(three.kind === 'send' && three.route.targets).toEqual([{ kind: 'mate', id: 'c3' }])
     const all = decide('everyone stop what you are doing', 'open_mic', open, [], null, 0)
     expect(all.kind === 'send' && all.route.targets).toEqual([{ kind: 'all' }])
     expect(all.kind === 'send' && all.followUp).toBeNull()
   })
 
   test('follow-ups go to the same mate without its name', () => {
-    const f = { clippyId: 'c2', until: 5000 }
+    const f = { mateId: 'c2', until: 5000 }
     const d = decide('and the lint too', 'open_mic', open, [], f, 4000)
     expect(d.kind).toBe('send')
     if (d.kind !== 'send') return
-    expect(d.route.targets).toEqual([{ kind: 'clippy', id: 'c2' }])
+    expect(d.route.targets).toEqual([{ kind: 'mate', id: 'c2' }])
     expect(d.followUp?.until).toBe(4000 + FOLLOW_UP_MS)
   })
 
   test('unaddressed speech goes to review, never to a new mate or the sticky target', () => {
     expect(decide('can you pass the salt', 'open_mic', open, [], null, 0).kind).toBe('review')
-    expect(decide('can you pass the salt', 'open_mic', open, [{ kind: 'clippy', id: 'c1' }], null, 0).kind).toBe('review')
-    expect(decide('later', 'open_mic', open, [], { clippyId: 'c2', until: 10 }, 20).kind).toBe('review')
+    expect(decide('can you pass the salt', 'open_mic', open, [{ kind: 'mate', id: 'c1' }], null, 0).kind).toBe('review')
+    expect(decide('later', 'open_mic', open, [], { mateId: 'c2', until: 10 }, 20).kind).toBe('review')
   })
 
   test('a follow-up to a closed mate is dropped', () => {
-    expect(decide('more', 'open_mic', open, [], { clippyId: 'c9', until: 99 }, 0).kind).toBe('review')
+    expect(decide('more', 'open_mic', open, [], { mateId: 'c9', until: 99 }, 0).kind).toBe('review')
   })
 })
 

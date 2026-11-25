@@ -1,6 +1,6 @@
 // The MCP side of the channel: what Claude Code sees. Declares the channel
 // and permission-relay capabilities, exposes the reply tools, and forwards
-// events from clippyd as `notifications/claude/channel`.
+// events from ttyld as `notifications/claude/channel`.
 // Contract: https://code.claude.com/docs/en/channels-reference
 
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
@@ -35,7 +35,7 @@ export function cleanMeta(meta: EventMeta): Record<string, string> {
 
 export interface ChannelServer {
   server: Server
-  /** Forwards an event from clippyd to the session. */
+  /** Forwards an event from ttyld to the session. */
   deliver(content: string, meta: EventMeta): Promise<void>
   /** Forwards an approval verdict from the app to the session. */
   verdict(requestId: string, behavior: Behavior): Promise<void>
@@ -44,7 +44,7 @@ export interface ChannelServer {
 export function createChannelServer(hub: Hub, opts: { workspace?: string } = {}): ChannelServer {
   const workspace = opts.workspace ?? process.cwd()
   const server = new Server(
-    { name: 'clippy', version: '0.1.0' },
+    { name: 'ttyl', version: '0.1.0' },
     {
       capabilities: {
         experimental: { 'claude/channel': {}, 'claude/channel/permission': {} },

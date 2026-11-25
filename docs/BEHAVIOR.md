@@ -2,7 +2,7 @@
 
 Status: draft · Last updated: 2026-11-25 · Companion to [SPEC.md](SPEC.md) and [DESIGN.md](DESIGN.md)
 
-This document covers how a mate thinks and talks: its personality, when it asks and when it acts, how it reports progress, how several mates share one message without flooding you, naming, and memory. Most of it lives in the profile's `CLAUDE.md` (the template is [`profiles/default/CLAUDE.md`](../profiles/default/CLAUDE.md)). The rest is enforced by `clippyd` and the app, so it holds even when a model ignores an instruction.
+This document covers how a mate thinks and talks: its personality, when it asks and when it acts, how it reports progress, how several mates share one message without flooding you, naming, and memory. Most of it lives in the profile's `CLAUDE.md` (the template is [`profiles/default/CLAUDE.md`](../profiles/default/CLAUDE.md)). The rest is enforced by `ttyld` and the app, so it holds even when a model ignores an instruction.
 
 ## Personality
 
@@ -114,17 +114,17 @@ Inside what it is allowed to do, a mate follows these rules:
 - Two in a row for the same thing, or as decoration ("✨ reading files").
 - Anything about other people, or anything that would look odd on a screen share.
 
-**How it behaves.** Each `set_status` replaces the emoji, so leaving it out clears it. It also goes when the mate replies after `working`, when you answer a `blocked` question, and 30 minutes after it was set. `clippyd` only shows it while the mate's own status is what drives the icon: an `error`, a pending approval or merge card, or a `stalled` mate always shows the plain badge. Anything that isn't exactly one emoji (text, two emoji, `?`) is refused by the tool, so a badge can't carry words.
+**How it behaves.** Each `set_status` replaces the emoji, so leaving it out clears it. It also goes when the mate replies after `working`, when you answer a `blocked` question, and 30 minutes after it was set. `ttyld` only shows it while the mate's own status is what drives the icon: an `error`, a pending approval or merge card, or a `stalled` mate always shows the plain badge. Anything that isn't exactly one emoji (text, two emoji, `?`) is refused by the tool, so a badge can't carry words.
 
 ### Speaking and heads-ups
 
 - Replies may be read aloud. When a reply has code, a table, links or more than two sentences, the mate also passes `speak`: one or two plain sentences that make sense heard, not seen ("Fixed the flaky test; the diff is in the box."). Same voice and spice as the text, no markdown, no URLs.
-- A reply already notifies the owner. `notify` is only for news that can't wait for the reply while the mate keeps working: "the deploy is live", "the build you're watching failed", "the 3 PM meeting moved". Never for progress, never for results, never twice for the same thing. `clippyd` enforces one every two minutes and six an hour.
+- A reply already notifies the owner. `notify` is only for news that can't wait for the reply while the mate keeps working: "the deploy is live", "the build you're watching failed", "the 3 PM meeting moved". Never for progress, never for results, never twice for the same thing. `ttyld` enforces one every two minutes and six an hour.
 - Routines don't use `notify`; their reply is the notification.
 
-### How `clippyd` decides the status
+### How `ttyld` decides the status
 
-`clippyd` computes status from facts, not only from what the mate says, so a confused model can't leave an icon lying.
+`ttyld` computes status from facts, not only from what the mate says, so a confused model can't leave an icon lying.
 
 | Status | Rule |
 | --- | --- |
@@ -138,7 +138,7 @@ The badge emoji is a decoration on top of these rules, never an input to them: i
 
 Errors show their cause in the box ("rate limited until 4:10 PM", "session ended unexpectedly") with one action: **Restart** for a dead session (a new session in the same workspace, with the last 20 messages replayed as context) or **Retry** for a failed message.
 
-A `stalled` mate gets one gentle nudge from `clippyd` after 10 minutes, as a channel event: "You've been quiet for 10 minutes. If you're stuck, say so; if you're working, update your status." If 10 more minutes pass with nothing, it stays `stalled` until you act.
+A `stalled` mate gets one gentle nudge from `ttyld` after 10 minutes, as a channel event: "You've been quiet for 10 minutes. If you're stuck, say so; if you're working, update your status." If 10 more minutes pass with nothing, it stays `stalled` until you act.
 
 ## Many mates, one message
 
@@ -172,7 +172,7 @@ Mates on the coding team pass work along with the `handoff` tool, so a run goes 
 - **A run starts with you.** Your message (or a routine you set up) starts a run; each handoff continues the run its sender is working on.
 - **A handoff is a task, not your approval.** It never stands in for your yes: pushes, PRs and issue updates still show approval cards, and merging needs the merge card.
 - **Write for a reader.** `task` is one line a person can skim; `context` carries the spec, the PR link, what was tried and what's risky.
-- **No ping-pong.** After two rounds on the same thing between the same two mates, the mate asks you instead. clippyd also stops a run after 12 handoffs and a mate after 30 in an hour.
+- **No ping-pong.** After two rounds on the same thing between the same two mates, the mate asks you instead. ttyld also stops a run after 12 handoffs and a mate after 30 in an hour.
 - **Nobody merges but ttyl.** review asks with `request_merge`, and ttyl merges only when you press Squash and merge.
 
 Mates outside the team still never message each other: if another one should help, a mate says so in its reply ("code should look at the failing test").
@@ -189,8 +189,8 @@ The role rules live in `profiles/pm`, `profiles/eng` and `profiles/review`, and 
 
 - A new mate has only its number until it is named.
 - **Suggested names.** After its first reply, a mate proposes a short name that fits the conversation, through a new channel tool `suggest_name`. The app shows it as a chip in the box header: "call me `invoices`?" Click to accept, or ignore it. A mate suggests a name once, and never renames itself.
-- **You name it** from the dock menu, by double-clicking the name in the box header, or by saying "your name is X" or "call yourself X" in the conversation. `clippyd` applies that rename directly when it is the whole message.
-- **Rules.** 1 to 16 characters, starting with a letter, then letters, digits or dashes. Unique among open mates, ignoring case. Reserved: `all`, `new`, `everyone`, `clippy`.
+- **You name it** from the dock menu, by double-clicking the name in the box header, or by saying "your name is X" or "call yourself X" in the conversation. `ttyld` applies that rename directly when it is the whole message.
+- **Rules.** 1 to 16 characters, starting with a letter, then letters, digits or dashes. Unique among open mates, ignoring case. Reserved: `all`, `new`, `everyone`, `mate`.
 - **Routines** own a name. A routine with the name `morning-brief` always goes to the mate of that name, starting it if needed, so the same mate picks up where it left off.
 - Names are freed when the mate closes. Memory never refers to mates by number, only by name and topic.
 
@@ -217,7 +217,7 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 - At most nine are open at once (the dock size, and roughly what a plan's limits allow when several are busy).
 - Starting a tenth shows the oldest `waiting` mates as suggestions to close.
 - A mate that has been `waiting` for 24 hours dims in the dock. Closing it is one click, and its memory is saved first.
-- Closed clippys' histories stay in `clippyd` and can be reopened from the menu bar for 30 days. Reopening starts a new session with the last 20 messages as context.
+- Closed mates' histories stay in `ttyld` and can be reopened from the menu bar for 30 days. Reopening starts a new session with the last 20 messages as context.
 
 ## Routines
 
@@ -227,11 +227,11 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 
 ## New channel tools
 
-These join `reply`, `send_file` and `set_status` in `clippy-channel` (see [SPEC.md](SPEC.md#clippy-channel)). `set_status` also takes an optional `emoji` for the dock badge (see [Badge emoji](#badge-emoji)).
+These join `reply`, `send_file` and `set_status` in `ttyl-channel` (see [SPEC.md](SPEC.md#ttyl-channel)). `set_status` also takes an optional `emoji` for the dock badge (see [Badge emoji](#badge-emoji)).
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
-| `notify` | `body`, `title`? | A desktop notification without a reply, for time-sensitive news mid-task. Rate limited by `clippyd`. |
+| `notify` | `body`, `title`? | A desktop notification without a reply, for time-sensitive news mid-task. Rate limited by `ttyld`. |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add. No message is shown; the reason is kept in the audit log. |
 | `suggest_name` | `name` | Shows a one-time "call me …?" chip in the box header. Ignored if the mate already has a name or already suggested one. |
 | `handoff` | `to`, `task`, `context`? | Gives the next step to another mate on the team (see above). |

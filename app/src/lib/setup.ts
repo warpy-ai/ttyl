@@ -1,5 +1,5 @@
 // First-run setup on the UI side: the shapes the shell's checks come back
-// in (src-tauri/src/setup.rs, crates/clippy-setup) and the pure decisions the
+// in (src-tauri/src/setup.rs, crates/ttyl-setup) and the pure decisions the
 // onboarding window makes from them. Pure, so they are tested.
 
 export type CheckState = 'ok' | 'missing' | 'problem' | 'unknown'
@@ -31,10 +31,10 @@ export interface SetupStatus {
 
 export type PermissionState = 'granted' | 'denied' | 'not_determined' | 'restricted' | 'unknown'
 
-/** Tools every clippy needs; the speech model is optional. */
+/** Tools every mate needs; the speech model is optional. */
 export const REQUIRED_TOOLS = ['claude', 'tmux', 'bun'] as const
 
-/** Is everything a clippy needs to start in place? */
+/** Is everything a mate needs to start in place? */
 export function toolsReady(s: SetupStatus | null): boolean {
   if (!s) return false
   const tools = REQUIRED_TOOLS.every((id) => s.tools.find((t) => t.id === id)?.state === 'ok')
@@ -87,7 +87,7 @@ export function permissionLabel(p: PermissionState): { text: string; tone: 'ok' 
   }
 }
 
-/** Clippy names: a letter, then letters, digits or dashes, up to 16. */
+/** Mate names: a letter, then letters, digits or dashes, up to 16. */
 export function validName(name: string): boolean {
   return name === '' || /^[a-z][a-z0-9-]{0,15}$/i.test(name)
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What Clippy's own windows may do",
+  "description": "What ttyl's own windows may do",
   "windows": ["dock", "bar", "huddle", "manage", "onboarding", "box-*"],
   "permissions": [
     "core:default",

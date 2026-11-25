@@ -28,5 +28,21 @@ if [ "$(uname -s)" = "Darwin" ] && [ -z "${CARGO_TARGET_DIR:-}" ]; then
   esac
 fi
 
+# The app starts ttyld when nothing answers on its socket, so build the
+# daemon first and tell the app where it is. Without this `tauri dev` has no
+# ttyld to start and the app can't connect.
+case "${1:-}" in
+  dev)
+    echo "ttyl: building ttyld"
+    (cd "$root" && cargo build -p ttyld --bins)
+    export TTYLD_BIN="${CARGO_TARGET_DIR:-$root/target}/debug/ttyld"
+    echo "ttyl: the app will start $TTYLD_BIN"
+    if [ ! -d "$root/channel/node_modules" ]; then
+      echo "ttyl: installing the channel's dependencies"
+      (cd "$root/channel" && bun install)
+    fi
+    ;;
+esac
+
 cd "$root/app"
 exec ./node_modules/.bin/tauri "$@"

@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { loadMcpServers } from '../src/mcp-config.ts'
 
 function config(servers: unknown): string {
-  const dir = mkdtempSync(join(tmpdir(), 'clippy-mcp-'))
+  const dir = mkdtempSync(join(tmpdir(), 'ttyl-mcp-'))
   const path = join(dir, 'mcp.json')
   writeFileSync(path, JSON.stringify({ mcpServers: servers }))
   return path
@@ -14,16 +14,16 @@ function config(servers: unknown): string {
 describe('loadMcpServers', () => {
   test('runs headers helpers, keeps stdio servers and drops the channel', () => {
     const path = config({
-      clippy: { command: 'bun', args: ['channel.ts'] },
+      ttyl: { command: 'bun', args: ['channel.ts'] },
       notes: { command: 'notes-mcp', args: ['--x'], env: { A: '1' } },
-      linear: { type: 'http', url: 'https://mcp.linear.app/mcp', headersHelper: 'clippyd header linear default' },
+      linear: { type: 'http', url: 'https://mcp.linear.app/mcp', headersHelper: 'ttyld header linear default' },
     })
     const ran: string[] = []
     const out = loadMcpServers(path, (cmd) => {
       ran.push(cmd)
       return '{"Authorization":"Bearer t1"}\n'
     })
-    expect(ran).toEqual(['clippyd header linear default'])
+    expect(ran).toEqual(['ttyld header linear default'])
     expect(out).toEqual({
       notes: { type: 'stdio', command: 'notes-mcp', args: ['--x'], env: { A: '1' } },
       linear: { type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer t1' } },

@@ -1,6 +1,6 @@
-// API-key mode: one clippy driven by the official Agent SDK instead of an
+// API-key mode: one mate driven by the official Agent SDK instead of an
 // interactive Claude Code session. Speaks the same hub protocol as the
-// channel, so clippyd treats both engines alike (docs/SPEC.md, "Engine
+// channel, so ttyld treats both engines alike (docs/SPEC.md, "Engine
 // modes").
 //
 // Compliance (docs/SPEC.md, rules 1 to 3): the SDK authenticates with the
@@ -36,9 +36,9 @@ export interface ProfileConfig {
   model?: string
 }
 
-/** Reads `clippy.json` from a profile; subscription mode when absent. */
+/** Reads `ttyl.json` from a profile; subscription mode when absent. */
 export function readProfileConfig(profileDir: string): ProfileConfig {
-  const path = join(profileDir, 'clippy.json')
+  const path = join(profileDir, 'ttyl.json')
   if (!existsSync(path)) return { mode: 'subscription' }
   const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<ProfileConfig>
   return {
@@ -53,7 +53,7 @@ export type KeyLookup = { ok: true; key: string } | { ok: false; why: string }
 
 /**
  * Reads ANTHROPIC_API_KEY from the profile's `.env`. The file must be
- * readable only by its owner, like every secret Clippy keeps.
+ * readable only by its owner, like every secret ttyl keeps.
  */
 export function readApiKey(profileDir: string): KeyLookup {
   const path = join(profileDir, KEY_FILE)
@@ -73,7 +73,7 @@ export function channelTag(content: string, meta: EventMeta): string {
     .filter(([k, v]) => v !== undefined && v !== null && k !== 'sender' && /^[A-Za-z0-9_]+$/.test(k))
     .map(([k, v]) => ` ${k}="${attr(String(v))}"`)
     .join('')
-  return `<channel source="clippy"${attrs}>\n${content}\n</channel>`
+  return `<channel source="ttyl"${attrs}>\n${content}\n</channel>`
 }
 
 /** Text for the app's approval card. Plain text only (rule 8). */
@@ -131,13 +131,13 @@ export interface WorkerOptions {
    * the SDK.
    */
   mcpServers?: () => Record<string, McpServerConfig>
-  /** The environment passed to the SDK, before Clippy adds its own keys. */
+  /** The environment passed to the SDK, before ttyl adds its own keys. */
   baseEnv?: Record<string, string | undefined>
   log?(msg: string): void
 }
 
 export interface Worker {
-  /** An event from clippyd. */
+  /** An event from ttyld. */
   deliver(content: string, meta: EventMeta): void
   /** An approval verdict from the app. */
   verdict(requestId: string, behavior: Behavior): void
@@ -175,12 +175,12 @@ export function createWorker(o: WorkerOptions): Worker {
   /** Telling the person a key is missing. */
   let telling: Promise<void> | null = null
   const idleWaiters: (() => void)[] = []
-  /** The running query, its clippy server and the outside servers it got. */
+  /** The running query, its mate server and the outside servers it got. */
   let activeQuery: Query | null = null
-  let clippyServer: McpServerConfig | null = null
+  let ttylServer: McpServerConfig | null = null
   let outsideJson = ''
 
-  // Approvals: while one is open, other frames wait, because clippyd takes
+  // Approvals: while one is open, other frames wait, because ttyld takes
   // any other frame as a sign the prompt was answered elsewhere.
   const approvals = new Map<string, (b: Behavior) => void>()
   let gate: Promise<void> = Promise.resolve()
@@ -213,7 +213,7 @@ export function createWorker(o: WorkerOptions): Worker {
   )
 
   const canUseTool: CanUseTool = async (toolName, input, opts) => {
-    if (opts.mcpServer?.source === 'sdk' && opts.mcpServer.name === 'clippy') {
+    if (opts.mcpServer?.source === 'sdk' && opts.mcpServer.name === 'ttyl') {
       return { behavior: 'allow', updatedInput: input }
     }
     const id = requestId()
@@ -260,7 +260,7 @@ export function createWorker(o: WorkerOptions): Worker {
     abort = new AbortController()
     const outside = o.mcpServers?.() ?? {}
     outsideJson = JSON.stringify(outside)
-    clippyServer = o.sdk.createSdkMcpServer({ name: 'clippy', version: '0.1.0', tools })
+    ttylServer = o.sdk.createSdkMcpServer({ name: 'ttyl', version: '0.1.0', tools })
     return {
       cwd: o.workspace,
       additionalDirectories: [o.profileDir, ...(o.addDirs ?? [])],
@@ -268,8 +268,8 @@ export function createWorker(o: WorkerOptions): Worker {
       settingSources: ['project'],
       ...(existsSync(settings) ? { settings } : {}),
       systemPrompt: { type: 'preset', preset: 'claude_code', append: INSTRUCTIONS },
-      mcpServers: { ...outside, clippy: clippyServer },
-      allowedTools: TOOLS.map((t) => `mcp__clippy__${t.name}`),
+      mcpServers: { ...outside, ttyl: ttylServer },
+      allowedTools: TOOLS.map((t) => `mcp__ttyl__${t.name}`),
       // Questions go through reply with options, so the person sees them.
       disallowedTools: ['AskUserQuestion'],
       permissionMode: 'default',
@@ -306,14 +306,14 @@ export function createWorker(o: WorkerOptions): Worker {
   /** Swaps in refreshed integration headers before a turn, if any changed. */
   async function refreshServers() {
     const q = activeQuery
-    if (!o.mcpServers || !q || !clippyServer || typeof q.setMcpServers !== 'function') return
+    if (!o.mcpServers || !q || !ttylServer || typeof q.setMcpServers !== 'function') return
     const outside = o.mcpServers()
     const json = JSON.stringify(outside)
     if (json === outsideJson) return
     outsideJson = json
     try {
       await Promise.race([
-        q.setMcpServers({ ...outside, clippy: clippyServer }),
+        q.setMcpServers({ ...outside, ttyl: ttylServer }),
         new Promise((_, no) => setTimeout(() => no(new Error('timed out')), 5000)),
       ])
     } catch (e) {

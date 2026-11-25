@@ -40,7 +40,7 @@ export const PAGES: PageSpec[] = [
 export interface PermissionSpec {
   id: string
   title: string
-  /** One sentence on what Clippy uses it for. */
+  /** One sentence on what ttyl uses it for. */
   why: string
   /** Optional ones say so, and never block anything. */
   optional?: boolean

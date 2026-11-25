@@ -1,16 +1,16 @@
 //! Desktop notifications, filtered by the owner's settings and the noise
-//! rules in clippy_desk::alerts (docs/DESIGN.md, "Notifications").
+//! rules in ttyl_desk::alerts (docs/DESIGN.md, "Notifications").
 //!
-//! Whether macOS lets Clippy notify at all is the onboarding's business
+//! Whether macOS lets ttyl notify at all is the onboarding's business
 //! (setup.rs); this module only decides what's worth a tap on the shoulder.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use clippy_desk::alerts::{AlertKind, AlertPrefs, Gate};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
+use ttyl_desk::alerts::{AlertKind, AlertPrefs, Gate};
 
 use crate::windows;
 
@@ -41,29 +41,29 @@ impl Alerts {
     }
 }
 
-/// Shows a notification unless the settings, the clippy's visible box or
+/// Shows a notification unless the settings, the mate's visible box or
 /// the noise rules say not to. Returns whether it was shown.
 pub fn show(
     app: &AppHandle,
-    clippy_id: Option<&str>,
+    mate_id: Option<&str>,
     kind: AlertKind,
     title: &str,
     body: &str,
 ) -> bool {
     let alerts = app.state::<Alerts>();
     let prefs = alerts.prefs();
-    let visible = clippy_id.is_some_and(|id| windows::box_visible(app, id));
+    let visible = mate_id.is_some_and(|id| windows::box_visible(app, id));
     if !alerts
         .gate
         .lock()
         .unwrap()
-        .allow(&prefs, clippy_id, kind, visible, now_ms())
+        .allow(&prefs, mate_id, kind, visible, now_ms())
     {
         return false;
     }
     let mut n = app.notification().builder().title(title).body(body);
-    if let Some(id) = clippy_id {
-        n = n.extra("clippy_id", id);
+    if let Some(id) = mate_id {
+        n = n.extra("mate_id", id);
     }
     if prefs.sound {
         n = n.sound(match kind {
@@ -75,7 +75,7 @@ pub fn show(
     n.show().is_ok()
 }
 
-/// Clicking a clippy's notification opens its box.
+/// Clicking a mate's notification opens its box.
 pub fn handle_clicks(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.notification().on_action(move |a| {
@@ -84,7 +84,7 @@ pub fn handle_clicks(app: &AppHandle) {
         }
         let id = a
             .notification()
-            .and_then(|n| n.extra().get("clippy_id"))
+            .and_then(|n| n.extra().get("mate_id"))
             .and_then(|v| v.as_str())
             .map(str::to_owned);
         let app = handle.clone();
@@ -118,7 +118,7 @@ pub fn alert_set_prefs(app: AppHandle, prefs: AlertPrefs) -> Result<(), String> 
     )
     .map_err(|e| e.to_string())?;
     *app.state::<Alerts>().prefs.lock().unwrap() = prefs;
-    let _ = app.emit("clippy://alerts", PrefsChanged { prefs });
+    let _ = app.emit("ttyl://alerts", PrefsChanged { prefs });
     Ok(())
 }
 

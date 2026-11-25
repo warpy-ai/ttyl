@@ -5,7 +5,7 @@
 //! transcript to the input bar on release. Open mic listens continuously,
 //! splits speech into utterances with a simple energy detector, and turns
 //! itself off after ten quiet minutes or when the screen locks. Routing the
-//! text to clippys happens in the UI, with the same rules as typing.
+//! text to mates happens in the UI, with the same rules as typing.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,7 +36,7 @@ pub enum Mode {
     OpenMic,
 }
 
-/// Sent to every window on `clippy://voice`.
+/// Sent to every window on `ttyl://voice`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum VoiceEvent {
@@ -233,7 +233,7 @@ pub async fn ensure_model(app: &AppHandle, name: &str) -> anyhow::Result<PathBuf
         file.write_all(&chunk).await?;
         if total > 0.0 && got / total - last > 0.02 {
             last = got / total;
-            let _ = app.emit("clippy://voice", VoiceEvent::Model { progress: last });
+            let _ = app.emit("ttyl://voice", VoiceEvent::Model { progress: last });
         }
     }
     file.flush().await?;
@@ -241,7 +241,7 @@ pub async fn ensure_model(app: &AppHandle, name: &str) -> anyhow::Result<PathBuf
         anyhow::bail!("the speech model download looks incomplete");
     }
     tokio::fs::rename(&tmp, &path).await?;
-    let _ = app.emit("clippy://voice", VoiceEvent::Model { progress: 1.0 });
+    let _ = app.emit("ttyl://voice", VoiceEvent::Model { progress: 1.0 });
     Ok(path)
 }
 
@@ -323,7 +323,7 @@ fn start_capture(sink: mpsc::Sender<Vec<f32>>) -> anyhow::Result<Capture> {
             let format = supported.sample_format();
             let config: cpal::StreamConfig = supported.into();
             let mut rs = Resampler::new(config.sample_rate, config.channels as usize);
-            let err = |e| eprintln!("clippy: microphone error: {e}");
+            let err = |e| eprintln!("ttyl: microphone error: {e}");
             let stream = match format {
                 cpal::SampleFormat::F32 => device.build_input_stream(
                     config,
@@ -392,7 +392,7 @@ impl Voice {
     }
 
     fn emit(app: &AppHandle, ev: VoiceEvent) {
-        let _ = app.emit("clippy://voice", ev);
+        let _ = app.emit("ttyl://voice", ev);
     }
 
     fn live(&self) -> bool {
@@ -479,7 +479,7 @@ fn start_open_mic(app: &AppHandle) -> anyhow::Result<()> {
             if voice.state.lock().unwrap().generation != gen {
                 return;
             }
-            // A clippy talking through the speakers isn't the owner talking.
+            // A mate talking through the speakers isn't the owner talking.
             if crate::speech::mic_should_ignore() {
                 vad = Vad::default();
                 last_speech = Instant::now();
@@ -557,7 +557,7 @@ pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
         if voice.state.lock().unwrap().held.is_some() {
             return Ok(());
         }
-        // Talking over a clippy stops it, like interrupting a person.
+        // Talking over a mate stops it, like interrupting a person.
         crate::speech::stop(&app);
         let t = voice.transcriber(&app).await.map_err(|e| e.to_string())?;
         let (tx, rx) = mpsc::channel::<Vec<f32>>();
