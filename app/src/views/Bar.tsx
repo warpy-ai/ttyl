@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { useHitRegions } from '../lib/hit.ts'
 import { Glyph } from '../lib/glyphs.tsx'
+import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, type DaemonState } from '../lib/store.ts'
 import type { ClippyView, SendResult } from '../lib/types.ts'
@@ -72,6 +73,9 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
   const [review, setReview] = useState<ReviewItem[]>([])
   const [followUp, setFollowUp] = useState<FollowUp | null>(null)
   const [modelNote, setModelNote] = useState<string | null>(null)
+  // Push to talk released, transcript not back yet: the orb shows it thinking.
+  const [transcribing, setTranscribing] = useState(false)
+  const wasLive = useRef(false)
   const ctx = useRef({ open, target, followUp, vmode })
   ctx.current = { open, target, followUp, vmode }
   const sendRef = useRef<(r: Route, spoken?: boolean) => Promise<void>>(async () => {})
@@ -86,6 +90,9 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
         case 'state':
           setVmode(ev.mode)
           setLive(ev.live)
+          if (wasLive.current && !ev.live && ev.mode === 'push_to_talk') setTranscribing(true)
+          if (ev.live) setTranscribing(false)
+          wasLive.current = ev.live
           if (!ev.live) setLevels([])
           if (ev.live) setModelNote(null)
           return
@@ -97,9 +104,11 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
           return setModelNote(ev.progress >= 1 ? null : `Downloading the speech model… ${Math.round(ev.progress * 100)}%`)
         case 'error':
           setModelNote(null)
+          setTranscribing(false)
           return setError(ev.message)
         case 'final': {
           setPartial('')
+          setTranscribing(false)
           const { open, target, followUp, vmode } = ctx.current
           const d = decide(ev.text, ev.mode, open, target, followUp, Date.now())
           if (d.kind === 'countdown') {
@@ -115,6 +124,13 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
       }
     })
   }, [bridge])
+
+  // Silence transcribes to nothing and may never send a final.
+  useEffect(() => {
+    if (!transcribing) return
+    const t = setTimeout(() => setTranscribing(false), 8000)
+    return () => clearTimeout(t)
+  }, [transcribing])
 
   // The send window: a voice transcript sends itself unless you act.
   useEffect(() => {
@@ -364,15 +380,13 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
           <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
         ) : listening ? (
           <div className="listening" aria-live="polite">
-            {partial ? (
-              <span className="partial">{partial}</span>
-            ) : (
-              <span className="meter" aria-label="Listening">
-                {meter(levels).map((h, i) => (
-                  <i key={i} style={{ height: `${4 + h * 18}px` }} />
-                ))}
-              </span>
-            )}
+            <VoiceOrb state="listening" level={levels.length ? meter(levels, 1)[0] : 0} />
+            <span className="partial">{partial || 'Listening…'}</span>
+          </div>
+        ) : transcribing && !text ? (
+          <div className="listening" aria-live="polite">
+            <VoiceOrb state="thinking" />
+            <span className="partial">Transcribing on this Mac…</span>
           </div>
         ) : (
           <textarea
@@ -410,6 +424,23 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach clippyd. Is it running?</div>}
     </div>
+  )
+}
+
+/** Rare UI's matrix orb, drawn in the bar's text colour so it sits on the glass. */
+function VoiceOrb({ state, level }: { state: 'listening' | 'thinking'; level?: number }) {
+  const color = useMemo(() => getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#888', [])
+  return (
+    <MatrixOrb
+      state={state}
+      level={level}
+      size={32}
+      dots={7}
+      color={color}
+      showLabel={false}
+      labels={{ listening: 'Listening', thinking: 'Transcribing' }}
+      className="voice-orb"
+    />
   )
 }
 

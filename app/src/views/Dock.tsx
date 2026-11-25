@@ -9,6 +9,7 @@ import type { Target } from '../lib/routing.ts'
 import { ago, label, type DaemonState } from '../lib/store.ts'
 import type { ClippyView } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
+import { MateStatus } from '../components/MateStatus.tsx'
 
 const DAY = 24 * 3600_000
 
@@ -110,7 +111,11 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
                 <div>
                   <span className="mono">#{c.number}</span> {c.name ?? 'unnamed'} · {c.status} · {ago(c.status_since)}
                 </div>
-                {c.status_note && <div className="note">{c.status_note}</div>}
+                {c.status === 'running' || c.status === 'stalled' ? (
+                  <MateStatus clippy={c} className="mate-status" />
+                ) : (
+                  c.status_note && <div className="note">{c.status_note}</div>
+                )}
               </>
             )
           })()}

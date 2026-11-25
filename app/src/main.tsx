@@ -10,6 +10,7 @@ import { Huddle, useHuddle } from './views/Huddle.tsx'
 import { Manage, type ManageTab } from './views/Manage.tsx'
 import { Onboarding } from './views/Onboarding.tsx'
 import { useWindowShortcuts } from './lib/shortcuts.ts'
+import './rare.css'
 import './styles.css'
 
 // The Tauri shell sets __CLIPPY__ before the page loads; a browser uses the
@@ -66,7 +67,7 @@ function HuddleView({ bridge }: { bridge: Bridge }) {
 function ManageView({ bridge }: { bridge: Bridge }) {
   const asked = params.get('tab')
   const [tab, setTab] = useState<ManageTab>(
-    asked === 'team' || asked === 'profiles' || asked === 'integrations' || asked === 'voice' ? asked : 'routines',
+    asked === 'team' || asked === 'profiles' || asked === 'integrations' || asked === 'voice' || asked === 'about' ? asked : 'routines',
   )
   useEffect(() => bridge.onManage(setTab), [bridge])
   return (

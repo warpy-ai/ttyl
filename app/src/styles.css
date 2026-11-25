@@ -2,6 +2,7 @@
 :root {
   --glass: rgba(250, 250, 252, 0.74);
   --glass-idle: rgba(250, 250, 252, 0.52);
+  --code-glass: rgba(255, 255, 255, 0.38);
   --edge: rgba(0, 0, 0, 0.08);
   --shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
   --text: #17171a;
@@ -24,6 +25,7 @@
   :root {
     --glass: rgba(22, 22, 26, 0.72);
     --glass-idle: rgba(22, 22, 26, 0.48);
+    --code-glass: rgba(0, 0, 0, 0.28);
     --edge: rgba(255, 255, 255, 0.1);
     --shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
     --text: #f2f2f5;
@@ -248,11 +250,11 @@ button { font: inherit; color: inherit; }
 .mic.live { background: var(--error); color: white; }
 .mic.open:not(.live) { box-shadow: inset 0 0 0 1.5px var(--error); color: var(--error); }
 
-/* voice: level meter, partial transcript, send window, review tray */
+/* voice: matrix orb, partial transcript, send window, review tray */
 .listening { flex: 1; min-height: 30px; display: flex; align-items: center; }
 .listening .partial { color: var(--text-dim); font: 15px/22px var(--font); }
-.meter { display: flex; align-items: center; gap: 3px; height: 22px; }
-.meter i { width: 3px; border-radius: 2px; background: var(--text-dim); transition: height 60ms linear; }
+.listening { gap: 8px; }
+.voice-orb { flex: none; gap: 0; }
 .sendbar {
   position: absolute;
   left: 12px;
@@ -366,18 +368,11 @@ button { font: inherit; color: inherit; }
   overflow: hidden;
   flex: none;
 }
-.status-line::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--text-dim), transparent);
-  background-size: 50% 100%;
-  background-repeat: no-repeat;
-  animation: shimmer 1.4s linear infinite;
-}
+/* Rare UI's AI status line (components/MateStatus.tsx), sized for a box
+   header and the dock label. */
+.mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
+.mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
+.dock-label .mate-status { height: 18px; margin-top: 2px; }
 
 .messages {
   flex: 1;
@@ -410,6 +405,10 @@ button { font: inherit; color: inherit; }
   white-space: pre;
 }
 .msg code { font: 13px var(--mono); background: var(--fill-soft); padding: 0 3px; border-radius: 4px; }
+/* Rare UI's code block in a reply: the app's .msg rules stay off its insides. */
+.msg .reply-code { margin: 6px 0; white-space: normal; border-radius: 10px; }
+.msg .reply-code pre { margin: 0; padding: 0; border-radius: 0; background: none; font: 12.5px/20px var(--mono); }
+.msg .reply-code [data-slot='code-block-header'] { height: 30px; }
 .file-chip {
   display: inline-flex;
   gap: 8px;
@@ -505,7 +504,6 @@ button { font: inherit; color: inherit; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes breathe { from { opacity: 0.6; } to { opacity: 1; } }
-@keyframes shimmer { from { background-position: -50% 0; } to { background-position: 150% 0; } }
 @keyframes drop-in { from { transform: translateY(-8px) scale(0.9); opacity: 0; } 70% { transform: translateY(1px) scale(1.03); } to { transform: none; opacity: 1; } }
 @keyframes shake { 0%, 100% { transform: none; } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
 @keyframes slide-out { from { transform: translateX(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -699,6 +697,12 @@ html[data-view='demo'] body {
 .alert-list li.off .main { opacity: 0.5; }
 .voice-settings footer { align-items: center; margin-top: 0; }
 .voice-settings .note { font-size: 12px; margin-right: auto; }
+.about { gap: 16px; }
+.about section { display: flex; flex-direction: column; gap: 6px; }
+.about h3 { margin: 0 2px; font-size: 13px; font-weight: 600; }
+.about p { margin: 0 2px; font-size: 13px; }
+.about ul { list-style: none; margin: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.about .link { border: 0; background: none; padding: 0; color: var(--text); font: 500 13px var(--font); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
 /* Read aloud on a clippy message. */
 .msg.clippy { position: relative; }

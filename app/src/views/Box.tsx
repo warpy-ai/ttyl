@@ -8,6 +8,7 @@ import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import type { ApprovalView, ClippyView, MessageView } from '../lib/types.ts'
 import { Markdown } from '../components/Markdown.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
+import { MateStatus } from '../components/MateStatus.tsx'
 
 const TEN_MIN = 10 * 60_000
 
@@ -92,12 +93,14 @@ function Message({
   onFile,
   speaking,
   onSpeak,
+  accent,
 }: {
   m: MessageView
   prev?: MessageView
   onFile(id: string, name: string, reveal: boolean): void
   speaking: boolean
   onSpeak(m: MessageView): void
+  accent?: string
 }) {
   const gap = !prev || m.created_at - prev.created_at > TEN_MIN
   const time = new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -125,7 +128,7 @@ function Message({
           </button>
         ) : m.role === 'clippy' ? (
           <>
-            <Markdown text={m.text} />
+            <Markdown text={m.text} accent={accent} />
             <button
               className={`speak-btn ${speaking ? 'on' : ''}`}
               aria-label={speaking ? 'Stop reading' : 'Read aloud'}
@@ -223,7 +226,11 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
   }
 
   const name = clippy.name ?? `#${clippy.number}`
-  const stateText = clippy.status_note ? `${clippy.status} · ${clippy.status_note}` : clippy.status
+  // The code block builds its theme from a hex colour, so read the tint's value.
+  const accent = getComputedStyle(document.documentElement).getPropertyValue(`--tint-${(clippy.slot % 9) + 1}`).trim() || undefined
+  // Running and stalled notes live in the activity line under the header.
+  const live = clippy.status === 'running' || clippy.status === 'stalled'
+  const stateText = clippy.status_note && !live ? `${clippy.status} · ${clippy.status_note}` : clippy.status
 
   return (
     <div
@@ -296,8 +303,10 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
         </button>
       </div>
 
-      {(clippy.status === 'running' || clippy.status === 'stalled') && clippy.status_note && (
-        <div className="status-line">{clippy.status_note}</div>
+      {live && (
+        <div className="status-line">
+          <MateStatus clippy={clippy} className="mate-status" />
+        </div>
       )}
 
       <div className="messages" ref={list}>
@@ -310,6 +319,7 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
             onFile={(id, name, reveal) => bridge.openFile(id, name, reveal)}
             speaking={reading === m.id}
             onSpeak={onSpeak}
+            accent={accent}
           />
         ))}
         {(() => {
