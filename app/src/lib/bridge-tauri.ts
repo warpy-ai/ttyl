@@ -1,0 +1,50 @@
+import { invoke } from '@tauri-apps/api/core'
+import { emit, listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import type { Bridge } from './bridge.ts'
+import type { StreamEvent } from './types.ts'
+import type { Target } from './routing.ts'
+
+function sub<T>(event: string, cb: (payload: T) => void): () => void {
+  let off: (() => void) | null = null
+  let dead = false
+  listen<T>(event, (e) => cb(e.payload)).then((u) => {
+    if (dead) u()
+    else off = u
+  })
+  return () => {
+    dead = true
+    off?.()
+  }
+}
+
+export function createTauriBridge(): Bridge {
+  return {
+    demo: false,
+    api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),
+    onEvent: (cb) => sub<StreamEvent>('clippy://event', cb),
+    onConnection: (cb) => sub<boolean>('clippy://connection', cb),
+    setTarget: (targets) => void emit('clippy://target', targets),
+    onTarget: (cb) => sub<Target[]>('clippy://target', cb),
+    openBox: (id, opts) =>
+      invoke('open_box', { id, focus: opts?.focus ?? true, expand: opts?.expand ?? false }),
+    hideBox: (id) => invoke('hide_box', { id }),
+    toggleExpand: (id) => invoke('toggle_expand', { id }),
+    startDrag: () => void getCurrentWindow().startDragging(),
+    showHuddle: () => invoke('show_huddle'),
+    hideHuddle: () => invoke('hide_huddle'),
+    showBar: () => invoke('show_bar'),
+    hideBar: () => invoke('hide_bar'),
+    focusBar: () => invoke('show_bar'),
+    setHitRegions: (rects) => void invoke('set_hit_regions', { rects }),
+    openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
+    openTerminal: (clippyId) => invoke('open_terminal', { id: clippyId }),
+    onFocusChange: (cb) => {
+      let off: (() => void) | null = null
+      getCurrentWindow()
+        .onFocusChanged((e) => cb(e.payload))
+        .then((u) => (off = u))
+      return () => off?.()
+    },
+  }
+}

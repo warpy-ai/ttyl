@@ -1,0 +1,61 @@
+// Everything the UI needs from the outside world. In the app this is the
+// Tauri shell (which talks to clippyd); in a plain browser it is the demo
+// daemon, so the design can be previewed and screenshotted without a Mac.
+
+import type { StreamEvent } from './types.ts'
+import type { Target } from './routing.ts'
+
+export interface HitRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface Bridge {
+  readonly demo: boolean
+  api<T>(method: string, path: string, body?: unknown): Promise<T>
+  /** clippyd stream events, plus `null` when the connection drops. */
+  onEvent(cb: (ev: StreamEvent) => void): () => void
+  onConnection(cb: (connected: boolean) => void): () => void
+
+  /** The sticky target, shared by every window. */
+  setTarget(targets: Target[]): void
+  onTarget(cb: (targets: Target[]) => void): () => void
+
+  openBox(id: string, opts?: { focus?: boolean; expand?: boolean }): Promise<void>
+  /** Hides a box (it stays open as its dock icon). */
+  hideBox(id: string): Promise<void>
+  toggleExpand(id: string): Promise<void>
+  startDrag(): void
+  showHuddle(): Promise<void>
+  hideHuddle(): Promise<void>
+  showBar(): Promise<void>
+  hideBar(): Promise<void>
+  focusBar(): Promise<void>
+  /** The dock is click-through outside these rectangles. */
+  setHitRegions(rects: HitRect[]): void
+  openFile(id: string, name: string, reveal?: boolean): Promise<void>
+  openTerminal(clippyId: string): Promise<void>
+  onFocusChange(cb: (focused: boolean) => void): () => void
+}
+
+let bridge: Bridge | null = null
+
+export function isTauri(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+}
+
+export async function getBridge(): Promise<Bridge> {
+  if (bridge) return bridge
+  bridge = isTauri()
+    ? (await import('./bridge-tauri.ts')).createTauriBridge()
+    : (await import('./demo.ts')).createDemoBridge()
+  return bridge
+}
+
+/** Synchronous access once `getBridge` has resolved (after startup). */
+export function useBridgeSync(): Bridge {
+  if (!bridge) throw new Error('bridge not ready')
+  return bridge
+}

@@ -14,7 +14,9 @@ Clippy, powered by Claude. Claude only ever runs as the unmodified Claude Code b
 | Path | What |
 | --- | --- |
 | `crates/clippy-api` | Types shared by the daemon, the channel and the app |
+| `crates/clippy-client` | Client for clippyd's socket API |
 | `crates/clippyd` | The daemon (`clippyd`) and a terminal client (`clippy`) |
+| `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `channel` | `clippy-channel`, the MCP channel each Claude Code session loads (Bun) |
 | `profiles/default` | The default profile's persona |
 
@@ -35,9 +37,20 @@ Each new clippy starts `claude` in a tmux session named `clippy-<id>`. The first
 
 To try the plumbing without Claude, run the daemon with `--engine manual` and start the channel yourself with `CLIPPY_ENV_FILE=<data dir>/clippys/<id>/env bun channel/src/index.ts`.
 
+## The desktop app
+
+```sh
+cd app && bun install
+bun run dev                      # the UI alone in a browser, against a demo daemon
+bun run tauri dev                # the real app (macOS); starts clippyd if it isn't running
+```
+
+The app puts the dock in the top-left corner, the input bar at the bottom (⌥Space shows and hides it), and a chat box per clippy. Type `@` to pick a clippy, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target a clippy, ⌘0 targets all, ⌘N starts fresh.
+
 ## Tests
 
 ```sh
 cargo test --workspace
 cargo build -p clippyd && (cd channel && bun test)   # includes the end-to-end test
+(cd app && bun test src)                              # input-bar routing rules
 ```

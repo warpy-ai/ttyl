@@ -40,3 +40,44 @@ jobs:
       - name: Test channel (unit and end to end)
         working-directory: channel
         run: bun test
+
+  app-ui:
+    name: app UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install
+        working-directory: app
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        working-directory: app
+        run: bun run typecheck
+      - name: Test
+        working-directory: app
+        run: bun run test
+      - name: Build
+        working-directory: app
+        run: bunx vite build
+
+  app-macos:
+    name: app shell (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - uses: oven-sh/setup-bun@v2
+      - name: Build the UI
+        working-directory: app
+        run: bun install --frozen-lockfile && bunx vite build
+      - name: Format
+        working-directory: app/src-tauri
+        run: cargo fmt --check
+      - name: Lint
+        working-directory: app/src-tauri
+        run: cargo clippy --all-targets -- -D warnings

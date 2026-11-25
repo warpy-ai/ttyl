@@ -1,0 +1,414 @@
+//! The shell's link to clippyd: a passthrough for the UI's API calls, the
+//! live event stream (re-emitted to every window), the menu bar badge and
+//! native notifications.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use clippy_api::api::{ClippyView, MessageView, Role, StreamEvent};
+use clippy_api::Status;
+use clippy_client::{Client, Method};
+use futures_util::StreamExt;
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_notification::NotificationExt;
+
+use crate::windows;
+
+pub fn data_dir() -> PathBuf {
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    if cfg!(target_os = "macos") {
+        home.join("Library/Application Support/Clippy")
+    } else {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".local/share"))
+            .join("clippy")
+    }
+}
+
+pub fn socket_path() -> PathBuf {
+    std::env::var_os("CLIPPY_SOCKET")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data_dir().join("clippyd.sock"))
+}
+
+pub struct Daemon {
+    pub client: Client,
+    clippys: Mutex<HashMap<String, ClippyView>>,
+    /// Recent group messages, so `@all` makes one notification.
+    groups: Mutex<std::collections::BTreeMap<String, GroupTally>>,
+}
+
+#[derive(Default)]
+struct GroupTally {
+    msgs: Vec<String>,
+    replied: u32,
+    passed: u32,
+    scheduled: bool,
+}
+
+impl Daemon {
+    pub fn new(socket: PathBuf) -> Self {
+        Self {
+            client: Client::new(socket),
+            clippys: Mutex::new(HashMap::new()),
+            groups: Mutex::new(Default::default()),
+        }
+    }
+
+    fn name_of(&self, id: &str) -> String {
+        self.clippys
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|c| c.name.clone().unwrap_or_else(|| format!("#{}", c.number)))
+            .unwrap_or_else(|| "a clippy".into())
+    }
+}
+
+fn method(m: &str) -> Result<Method, String> {
+    Method::from_bytes(m.as_bytes()).map_err(|_| format!("bad method {m}"))
+}
+
+/// Passes one API call from the UI to clippyd.
+#[tauri::command]
+pub async fn api(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    method: String,
+    path: String,
+    body: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    if !path.starts_with("/v1/") {
+        return Err("only /v1 paths".into());
+    }
+    let bytes = daemon
+        .client
+        .raw(self::method(&method)?, &path, body.as_ref())
+        .await
+        .map_err(|e| e.to_string())?;
+    if bytes.is_empty() {
+        return Ok(serde_json::Value::Null);
+    }
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+
+/// Saves a file a clippy sent to ~/Downloads and opens it (or shows it in
+/// Finder).
+#[tauri::command]
+pub async fn open_file(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    id: String,
+    name: String,
+    reveal: bool,
+) -> Result<(), String> {
+    let bytes = daemon
+        .client
+        .raw(Method::GET, &format!("/v1/files/{id}"), None::<&()>)
+        .await
+        .map_err(|e| e.to_string())?;
+    let name = std::path::Path::new(&name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| id.clone());
+    let dir = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+        .join("Downloads");
+    let mut path = dir.join(&name);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{n} {name}"));
+        n += 1;
+    }
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    let mut cmd = std::process::Command::new("open");
+    if reveal {
+        cmd.arg("-R");
+    }
+    cmd.arg(&path).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Opens the clippy's session in Terminal, so the owner can accept the
+/// development-channel dialog by hand (compliance rule 6).
+#[tauri::command]
+pub async fn open_terminal(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    id: String,
+) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Attach {
+        command: Option<String>,
+    }
+    let a: Attach = daemon
+        .client
+        .get(&format!("/v1/clippys/{id}/attach"))
+        .await
+        .map_err(|e| e.to_string())?;
+    let command = a.command.ok_or("this clippy has no terminal")?;
+    // The command comes from clippyd (`tmux attach -t clippy-<id>`); quote it
+    // for AppleScript anyway.
+    let escaped = command.replace('\\', "\\\\").replace('"', "\\\"");
+    std::process::Command::new("osascript")
+        .args([
+            "-e",
+            &format!("tell application \"Terminal\" to do script \"{escaped}\""),
+            "-e",
+            "tell application \"Terminal\" to activate",
+        ])
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Starts clippyd if nothing answers on the socket.
+async fn ensure_running(client: &Client) {
+    if client
+        .raw(Method::GET, "/v1/health", None::<&()>)
+        .await
+        .is_ok()
+    {
+        return;
+    }
+    let candidates = [
+        std::env::var_os("CLIPPYD_BIN").map(PathBuf::from),
+        std::env::current_exe()
+            .ok()
+            .and_then(|e| e.parent().map(|d| d.join("clippyd"))),
+        Some(PathBuf::from("clippyd")),
+    ];
+    let log = data_dir().join("clippyd.log");
+    let _ = std::fs::create_dir_all(data_dir());
+    for bin in candidates.into_iter().flatten() {
+        let out = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log);
+        let mut cmd = std::process::Command::new(&bin);
+        if let Ok(f) = out {
+            if let Ok(f2) = f.try_clone() {
+                cmd.stdout(f).stderr(f2);
+            }
+        }
+        if cmd.spawn().is_ok() {
+            for _ in 0..30 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                if client
+                    .raw(Method::GET, "/v1/health", None::<&()>)
+                    .await
+                    .is_ok()
+                {
+                    return;
+                }
+            }
+            return;
+        }
+    }
+}
+
+pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
+    tauri::async_runtime::spawn(async move {
+        loop {
+            ensure_running(&daemon.client).await;
+            match daemon.client.stream().await {
+                Ok(mut events) => {
+                    let _ = app.emit("clippy://connection", true);
+                    while let Some(Ok(ev)) = events.next().await {
+                        handle(&app, &daemon, &ev);
+                        let _ = app.emit("clippy://event", &ev);
+                    }
+                }
+                Err(e) => eprintln!("clippy: can't reach clippyd: {e:#}"),
+            }
+            let _ = app.emit("clippy://connection", false);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    });
+}
+
+fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
+    match ev {
+        StreamEvent::Snapshot { clippys, .. } => {
+            let first = {
+                let mut map = daemon.clippys.lock().unwrap();
+                let first = map.is_empty();
+                *map = clippys.iter().map(|c| (c.id.clone(), c.clone())).collect();
+                first
+            };
+            if first {
+                windows::restore_boxes(app, clippys);
+            }
+        }
+        StreamEvent::Clippy { clippy } => {
+            let prev = daemon
+                .clippys
+                .lock()
+                .unwrap()
+                .insert(clippy.id.clone(), clippy.clone());
+            let was = prev.map(|p| p.status);
+            if clippy.status == Status::Error && was != Some(Status::Error) {
+                notify_unless_visible(
+                    app,
+                    &clippy.id,
+                    &format!("{} hit a problem", daemon.name_of(&clippy.id)),
+                    clippy
+                        .status_note
+                        .as_deref()
+                        .unwrap_or("Open its box to see what failed."),
+                );
+            }
+        }
+        StreamEvent::ClippyClosed { id } => {
+            daemon.clippys.lock().unwrap().remove(id);
+            windows::close_box_window(app, id);
+        }
+        StreamEvent::Approval { approval } => notify_unless_visible(
+            app,
+            &approval.clippy_id,
+            &format!("{} needs a yes", daemon.name_of(&approval.clippy_id)),
+            &format!(
+                "{}: {}",
+                approval.tool_name,
+                first_line(&approval.input_preview)
+            ),
+        ),
+        StreamEvent::Message { message } => on_message(app, daemon, message),
+        StreamEvent::Passed { msg_id, .. } => {
+            let group = {
+                let groups = daemon.groups.lock().unwrap();
+                groups
+                    .iter()
+                    .find(|(_, g)| g.msgs.contains(msg_id))
+                    .map(|(id, _)| id.clone())
+            };
+            if let Some(g) = group {
+                on_group_activity(app, &g, false);
+            }
+        }
+        _ => {}
+    }
+    update_badge(app, daemon);
+}
+
+fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
+    match m.role {
+        Role::User => {
+            if let Some(g) = &m.group {
+                let mut groups = daemon.groups.lock().unwrap();
+                let entry = groups.entry(g.clone()).or_default();
+                entry.msgs.push(m.id.clone());
+                if groups.len() > 50 {
+                    if let Some(oldest) = groups.keys().next().cloned() {
+                        groups.remove(&oldest);
+                    }
+                }
+            }
+        }
+        Role::Clippy => {
+            let group = m.reply_to.as_ref().and_then(|r| {
+                let groups = daemon.groups.lock().unwrap();
+                groups
+                    .iter()
+                    .find(|(_, g)| g.msgs.contains(r))
+                    .map(|(id, _)| id.clone())
+            });
+            match group {
+                Some(g) => on_group_activity(app, &g, true),
+                None => notify_unless_visible(
+                    app,
+                    &m.clippy_id,
+                    &daemon.name_of(&m.clippy_id),
+                    first_line(&m.text),
+                ),
+            }
+        }
+        Role::System => {}
+    }
+}
+
+/// Counts group replies and passes, and shows one notification for the
+/// whole group a few seconds after the first one, unless the huddle is up.
+fn on_group_activity(app: &AppHandle, group: &str, replied: bool) {
+    let daemon = app.state::<Arc<Daemon>>();
+    let first = {
+        let mut groups = daemon.groups.lock().unwrap();
+        let Some(g) = groups.get_mut(group) else {
+            return;
+        };
+        if replied {
+            g.replied += 1;
+        } else {
+            g.passed += 1;
+        }
+        let first = !g.scheduled;
+        g.scheduled = true;
+        first
+    };
+    if !first {
+        return;
+    }
+    let app = app.clone();
+    let group = group.to_owned();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(8)).await;
+        if windows::huddle_visible(&app) {
+            return;
+        }
+        let daemon = app.state::<Arc<Daemon>>();
+        let (replied, passed) = {
+            let groups = daemon.groups.lock().unwrap();
+            match groups.get(&group) {
+                Some(g) => (g.replied, g.passed),
+                None => return,
+            }
+        };
+        let body = if passed > 0 {
+            format!("{replied} replied, {passed} passed")
+        } else {
+            format!("{replied} clippys replied")
+        };
+        let _ = app
+            .notification()
+            .builder()
+            .title("Clippy")
+            .body(body)
+            .show();
+    });
+}
+
+fn first_line(s: &str) -> &str {
+    s.lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("")
+        .trim()
+}
+
+fn notify_unless_visible(app: &AppHandle, clippy_id: &str, title: &str, body: &str) {
+    if windows::box_visible(app, clippy_id) {
+        return;
+    }
+    let _ = app.notification().builder().title(title).body(body).show();
+}
+
+/// The menu bar icon mirrors the most urgent state: a count of clippys in
+/// `ask`, or else in `error`.
+fn update_badge(app: &AppHandle, daemon: &Daemon) {
+    let clippys = daemon.clippys.lock().unwrap();
+    let ask = clippys.values().filter(|c| c.status == Status::Ask).count();
+    let err = clippys
+        .values()
+        .filter(|c| c.status == Status::Error)
+        .count();
+    let title = match (ask, err) {
+        (0, 0) => None,
+        (0, e) => Some(format!("!{e}")),
+        (a, _) => Some(format!("?{a}")),
+    };
+    if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
+        let _ = tray.set_title(title.as_deref());
+    }
+}

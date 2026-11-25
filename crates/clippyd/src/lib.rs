@@ -1,7 +1,6 @@
 //! clippyd: the Clippy daemon. See docs/SPEC.md ("Gateway service").
 
 pub mod api;
-pub mod client;
 pub mod core;
 pub mod db;
 pub mod engine;
