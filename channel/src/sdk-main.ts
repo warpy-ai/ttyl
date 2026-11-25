@@ -61,4 +61,10 @@ const shutdown = () => {
   process.exit(0)
 }
 process.on('SIGTERM', shutdown)
+// A worker never outlives the ttyld that started it: the next ttyld starts
+// its own, and two workers for one mate would fight over the hub.
+const parent = process.ppid
+setInterval(() => {
+  if (process.ppid !== parent) shutdown()
+}, 2000).unref()
 process.on('SIGINT', shutdown)
