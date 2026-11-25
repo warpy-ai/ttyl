@@ -522,7 +522,9 @@ impl Core {
         };
         if !fetched.is_dir() {
             return Err(CoreError::BadRequest(match source {
-                Source::Git { sub: Some(sub), .. } => format!("that repository has no folder `{sub}`"),
+                Source::Git { sub: Some(sub), .. } => {
+                    format!("that repository has no folder `{sub}`")
+                }
                 _ => "nothing to add there".into(),
             }));
         }
