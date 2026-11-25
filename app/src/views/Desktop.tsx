@@ -9,12 +9,13 @@ import { Bar } from './Bar.tsx'
 import { Box } from './Box.tsx'
 import { Dock } from './Dock.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
+import { Manage } from './Manage.tsx'
 
 export function Desktop({ bridge }: { bridge: Bridge }) {
   const state = useDaemon(bridge)
   const [target, setTarget] = useTarget(bridge)
   const huddle = useHuddle(bridge)
-  const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false })
+  const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false, manage: null })
   const [pos, setPos] = useState<Record<string, { x: number; y: number }>>({})
   const drag = useRef<{ id: string; dx: number; dy: number } | null>(null)
 
@@ -23,6 +24,8 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   // Start with a couple of boxes open, like a lived-in desktop.
   useEffect(() => {
     const q = new URLSearchParams(location.search)
+    const m = q.get('manage')
+    if (m === 'routines' || m === 'profiles') bridge.showManage(m)
     if (q.get('empty') == null) {
       bridge.openBox('c_demo1', { focus: false })
       bridge.openBox('c_demo3', { focus: true })
@@ -48,7 +51,11 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
     <div className="desktop">
       <div className="menubar">
         <span style={{ fontWeight: 600 }}>Finder</span>
-        <span style={{ marginLeft: 'auto' }} title="Clippy">
+        <span
+          style={{ marginLeft: 'auto', cursor: 'default' }}
+          title="Clippy: click for routines and profiles"
+          onClick={() => (wins.manage ? bridge.hideManage() : bridge.showManage('routines'))}
+        >
           <TrayIcon count={state.clippys.filter((c) => c.status === 'ask').length} />
         </span>
         <span>Wed 10:46</span>
@@ -78,6 +85,11 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
       {wins.huddle && (
         <div style={{ position: 'absolute', left: '50%', bottom: 100, width: 520, transform: 'translateX(-50%)', zIndex: 8 }}>
           <Huddle bridge={bridge} state={state} group={huddle} />
+        </div>
+      )}
+      {wins.manage && (
+        <div style={{ position: 'absolute', left: '50%', top: 80, width: 600, height: 560, transform: 'translateX(-50%)', zIndex: 10 }}>
+          <Manage bridge={bridge} tab={wins.manage} setTab={(t) => bridge.showManage(t)} />
         </div>
       )}
       <div style={{ position: 'absolute', left: 0, right: 0, bottom: 20, zIndex: 9 }}>

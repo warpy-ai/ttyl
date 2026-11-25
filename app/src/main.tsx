@@ -7,6 +7,7 @@ import { Box } from './views/Box.tsx'
 import { Desktop } from './views/Desktop.tsx'
 import { Dock } from './views/Dock.tsx'
 import { Huddle, useHuddle } from './views/Huddle.tsx'
+import { Manage, type ManageTab } from './views/Manage.tsx'
 import { useWindowShortcuts } from './lib/shortcuts.ts'
 import './styles.css'
 
@@ -14,13 +15,14 @@ import './styles.css'
 // query string (and falls back to the demo desktop).
 declare global {
   interface Window {
-    __CLIPPY__?: { view: string; id?: string; expanded?: boolean }
+    __CLIPPY__?: { view: string; id?: string; expanded?: boolean; tab?: string }
   }
 }
 const params = new URLSearchParams(location.search)
 const boot = window.__CLIPPY__
 if (boot?.id) params.set('id', boot.id)
 if (boot?.expanded) params.set('expanded', '1')
+if (boot?.tab) params.set('tab', boot.tab)
 const view = boot?.view ?? params.get('view') ?? 'demo'
 
 function DockView({ bridge }: { bridge: Bridge }) {
@@ -60,7 +62,18 @@ function HuddleView({ bridge }: { bridge: Bridge }) {
   )
 }
 
+function ManageView({ bridge }: { bridge: Bridge }) {
+  const [tab, setTab] = useState<ManageTab>(params.get('tab') === 'profiles' ? 'profiles' : 'routines')
+  useEffect(() => bridge.onManage(setTab), [bridge])
+  return (
+    <div style={{ height: '100%', padding: 12 }}>
+      <Manage bridge={bridge} tab={tab} setTab={setTab} />
+    </div>
+  )
+}
+
 const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
+  manage: ManageView,
   dock: DockView,
   bar: BarView,
   box: BoxView,

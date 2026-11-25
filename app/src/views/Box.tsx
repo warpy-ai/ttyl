@@ -93,6 +93,7 @@ function Message({ m, prev, onFile }: { m: MessageView; prev?: MessageView; onFi
       {gap && <div className="msg system">{time}</div>}
       <div className={`msg ${m.role}`} title={time}>
         {m.role === 'user' && m.recipients && <div className="to">to {m.recipients}</div>}
+        {m.role === 'user' && m.routine && <div className="to">routine</div>}
         {m.file ? (
           <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title="Click to open, ⌥-click to show in Finder">
             <span>📄</span>

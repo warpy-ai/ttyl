@@ -1,0 +1,441 @@
+// Routines and profiles: one glass panel opened from the menu bar
+// ("Routines…", "Profiles…"). Routines are prompts on a schedule for a
+// named clippy; profiles are the folders clippys run in (docs/SPEC.md).
+
+import { useEffect, useMemo, useState } from 'react'
+import type { Bridge } from '../lib/bridge.ts'
+import {
+  clock,
+  DAYS,
+  describe,
+  fromCron,
+  outcome,
+  toCron,
+  until,
+  type Preset,
+} from '../lib/schedule.ts'
+import type { ProfileView, RoutineView } from '../lib/types.ts'
+
+export type ManageTab = 'routines' | 'profiles'
+
+function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path: string, deps: unknown[] = []) {
+  const [items, setItems] = useState<T[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const reload = () =>
+    bridge
+      .api<T[]>('GET', path)
+      .then((x) => {
+        setItems(x)
+        setError(null)
+      })
+      .catch((e) => setError(String((e as Error).message ?? e)))
+  useEffect(() => {
+    void reload()
+  }, [bridge, path, ...deps])
+  return { items, setItems, error, reload }
+}
+
+export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab; setTab(t: ManageTab): void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea, select')) bridge.hideManage()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [bridge])
+  const [profilesVersion, setProfilesVersion] = useState(0)
+  const profiles = useList<ProfileView>(bridge, '/v1/profiles', [profilesVersion])
+
+  return (
+    <div className="manage glass" role="dialog" aria-label="Routines and profiles">
+      <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
+        <div className="tabs" role="tablist">
+          {(['routines', 'profiles'] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+              {t === 'routines' ? 'Routines' : 'Profiles'}
+            </button>
+          ))}
+        </div>
+        <button className="icon" aria-label="Close" title="Close (Esc)" onClick={() => bridge.hideManage()}>
+          ×
+        </button>
+      </header>
+      {tab === 'routines' ? (
+        <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
+      ) : (
+        <Profiles bridge={bridge} list={profiles} />
+      )}
+    </div>
+  )
+}
+
+// ---- routines -----------------------------------------------------------
+
+function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: ProfileView[]; onChange(): void }) {
+  const { items, setItems, error } = useList<RoutineView>(bridge, '/v1/routines')
+  const [editing, setEditing] = useState<RoutineView | 'new' | null>(null)
+  const [now, setNow] = useState(Date.now())
+  const [rowError, setRowError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  useEffect(
+    () =>
+      bridge.onEvent((ev) => {
+        if (ev.type === 'routine') {
+          setItems((xs) => {
+            const list = xs ?? []
+            return list.some((r) => r.id === ev.routine.id)
+              ? list.map((r) => (r.id === ev.routine.id ? ev.routine : r))
+              : [...list, ev.routine]
+          })
+        } else if (ev.type === 'routine_deleted') {
+          setItems((xs) => (xs ?? []).filter((r) => r.id !== ev.id))
+        }
+      }),
+    [bridge],
+  )
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setRowError(null)
+    try {
+      await fn()
+      onChange()
+    } catch (e) {
+      setRowError(String((e as Error).message ?? e))
+    }
+  }
+
+  if (editing) {
+    return (
+      <RoutineForm
+        bridge={bridge}
+        profiles={profiles}
+        routine={editing === 'new' ? null : editing}
+        onDone={() => {
+          setEditing(null)
+          onChange()
+        }}
+      />
+    )
+  }
+
+  return (
+    <div className="manage-body">
+      {error && <div className="manage-error">{error}</div>}
+      {rowError && <div className="manage-error">{rowError}</div>}
+      {items && items.length === 0 && (
+        <div className="empty">
+          <p>No routines yet.</p>
+          <p className="dim">
+            A routine sends a prompt to a named clippy on a schedule, like a morning brief on weekdays at 08:00. It
+            runs while the app is closed, as long as your Mac is awake.
+          </p>
+        </div>
+      )}
+      <ul className="routines">
+        {(items ?? []).map((r) => {
+          const o = outcome(r.last_result)
+          return (
+            <li key={r.id} className={r.enabled ? '' : 'paused'}>
+              <button className="main" onClick={() => setEditing(r)} title="Edit">
+                <div className="line1">
+                  <span className="who">@{r.clippy}</span>
+                  <span className="when">{describe(r.schedule)}</span>
+                  {r.profile !== 'default' && <span className="chip">{r.profile}</span>}
+                </div>
+                <div className="prompt">{r.prompt}</div>
+                <div className="line3 dim">
+                  {r.enabled ? `next ${until(r.next_run_at, now)}` : 'paused'}
+                  {' · '}
+                  <span className={`outcome ${o.tone}`} title={r.last_result ?? undefined}>
+                    {o.tone === 'warn' ? `skipped: ${o.text}` : o.text}
+                  </span>
+                </div>
+              </button>
+              <div className="row-actions">
+                <label className="switch" title={r.enabled ? 'Pause' : 'Resume'}>
+                  <input
+                    type="checkbox"
+                    checked={r.enabled}
+                    aria-label={`${r.enabled ? 'Pause' : 'Resume'} @${r.clippy}`}
+                    onChange={(e) =>
+                      act(() => bridge.api('PATCH', `/v1/routines/${r.id}`, { enabled: e.target.checked }))
+                    }
+                  />
+                  <span />
+                </label>
+                <button className="btn" onClick={() => act(() => bridge.api('POST', `/v1/routines/${r.id}/run`))}>
+                  Run now
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <footer>
+        <button className="btn primary" onClick={() => setEditing('new')}>
+          New routine
+        </button>
+      </footer>
+    </div>
+  )
+}
+
+const PRESETS: { kind: Preset['kind']; label: string }[] = [
+  { kind: 'weekdays', label: 'Weekdays' },
+  { kind: 'daily', label: 'Every day' },
+  { kind: 'weekly', label: 'Once a week' },
+  { kind: 'hourly', label: 'Every hour' },
+  { kind: 'custom', label: 'Custom (cron)' },
+]
+
+function RoutineForm({
+  bridge,
+  profiles,
+  routine,
+  onDone,
+}: {
+  bridge: Bridge
+  profiles: ProfileView[]
+  routine: RoutineView | null
+  onDone(): void
+}) {
+  const initial = useMemo<Preset>(
+    () => (routine ? fromCron(routine.schedule) : { kind: 'weekdays', hour: 8, minute: 0 }),
+    [routine],
+  )
+  const [kind, setKind] = useState<Preset['kind']>(initial.kind)
+  const [time, setTime] = useState(
+    'hour' in initial ? clock(initial.hour, initial.minute) : 'minute' in initial ? clock(8, initial.minute) : '08:00',
+  )
+  const [day, setDay] = useState(initial.kind === 'weekly' ? initial.day : 1)
+  const [cron, setCron] = useState(routine?.schedule ?? '0 8 * * 1-5')
+  const [clippy, setClippy] = useState(routine?.clippy ?? '')
+  const [profile, setProfile] = useState(routine?.profile ?? 'default')
+  const [prompt, setPrompt] = useState(routine?.prompt ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const [hh, mm] = time.split(':').map(Number) as [number, number]
+  const preset: Preset =
+    kind === 'custom'
+      ? { kind, cron }
+      : kind === 'hourly'
+        ? { kind, minute: mm || 0 }
+        : kind === 'weekly'
+          ? { kind, day, hour: hh || 0, minute: mm || 0 }
+          : { kind, hour: hh || 0, minute: mm || 0 }
+  const schedule = toCron(preset)
+
+  async function save() {
+    setError(null)
+    const body = { clippy: clippy.trim(), profile, schedule, prompt: prompt.trim() }
+    try {
+      if (routine) await bridge.api('PATCH', `/v1/routines/${routine.id}`, body)
+      else await bridge.api('POST', '/v1/routines', body)
+      onDone()
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
+  return (
+    <form
+      className="manage-body routine-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        void save()
+      }}
+    >
+      <label>
+        <span>Clippy</span>
+        <div className="at">
+          <span className="dim">@</span>
+          <input
+            value={clippy}
+            onChange={(e) => setClippy(e.target.value.toLowerCase())}
+            placeholder="morning-brief"
+            maxLength={16}
+            autoFocus={!routine}
+            required
+          />
+        </div>
+        <small className="dim">Runs in the clippy with this name, and starts it if it isn't open.</small>
+      </label>
+      <label>
+        <span>When</span>
+        <div className="when-row">
+          <select value={kind} onChange={(e) => setKind(e.target.value as Preset['kind'])}>
+            {PRESETS.map((p) => (
+              <option key={p.kind} value={p.kind}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          {kind === 'weekly' && (
+            <select value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label="Day">
+              {DAYS.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          )}
+          {kind === 'hourly' && (
+            <select value={mm} onChange={(e) => setTime(clock(8, Number(e.target.value)))} aria-label="Minute">
+              {[0, 15, 30, 45].map((m) => (
+                <option key={m} value={m}>
+                  at :{String(m).padStart(2, '0')}
+                </option>
+              ))}
+            </select>
+          )}
+          {kind !== 'hourly' && kind !== 'custom' && (
+            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" required />
+          )}
+          {kind === 'custom' && (
+            <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} aria-label="Cron" required />
+          )}
+        </div>
+        <small className="dim">{kind === 'custom' ? 'minute hour day month weekday, in local time' : describe(schedule)}</small>
+      </label>
+      <label>
+        <span>Prompt</span>
+        <textarea
+          rows={4}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="Summarise my inbox and today's calendar. Lead with anything that needs me."
+          required
+        />
+      </label>
+      <label>
+        <span>Profile</span>
+        <select value={profile} onChange={(e) => setProfile(e.target.value)}>
+          {(profiles.length ? profiles.map((p) => p.name) : ['default']).map((p) => (
+            <option key={p}>{p}</option>
+          ))}
+        </select>
+      </label>
+      {error && <div className="manage-error">{error}</div>}
+      <footer>
+        {routine &&
+          (confirmDelete ? (
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => bridge.api('DELETE', `/v1/routines/${routine.id}`).then(onDone, (e) => setError(String(e.message ?? e)))}
+            >
+              Delete @{routine.clippy}'s routine
+            </button>
+          ) : (
+            <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>
+              Delete…
+            </button>
+          ))}
+        <span style={{ flex: 1 }} />
+        <button type="button" className="btn" onClick={onDone}>
+          Cancel
+        </button>
+        <button type="submit" className="btn primary">
+          {routine ? 'Save' : 'Add routine'}
+        </button>
+      </footer>
+    </form>
+  )
+}
+
+// ---- profiles -----------------------------------------------------------
+
+function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof useList<ProfileView>> }) {
+  const [name, setName] = useState('')
+  const [from, setFrom] = useState('default')
+  const [error, setError] = useState<string | null>(null)
+  const [confirm, setConfirm] = useState<string | null>(null)
+
+  const act = async (fn: () => Promise<unknown>) => {
+    setError(null)
+    try {
+      await fn()
+      await list.reload()
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
+  return (
+    <div className="manage-body">
+      <p className="dim intro">
+        A profile is a folder with a persona, memory, skills and connectors. Clippys in the same profile share its
+        memory.
+      </p>
+      {list.error && <div className="manage-error">{list.error}</div>}
+      <ul className="profiles">
+        {(list.items ?? []).map((p) => {
+          const busy = p.open + p.routines > 0
+          return (
+            <li key={p.name}>
+              <div className="main">
+                <div className="line1">
+                  <span className="who">{p.name}</span>
+                  <span className="dim">
+                    {p.open} open · {p.routines} routine{p.routines === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="mono dim path">{p.path}</div>
+              </div>
+              <div className="row-actions">
+                {p.name !== 'default' &&
+                  (confirm === p.name ? (
+                    <button className="btn danger" onClick={() => act(() => bridge.api('DELETE', `/v1/profiles/${p.name}`))}>
+                      Move to trash
+                    </button>
+                  ) : (
+                    <button
+                      className="btn"
+                      disabled={busy}
+                      title={busy ? 'Close its clippys and move its routines first' : 'Moves the folder to profiles/.trash'}
+                      onClick={() => setConfirm(p.name)}
+                    >
+                      Remove…
+                    </button>
+                  ))}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {error && <div className="manage-error">{error}</div>}
+      <form
+        className="new-profile"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void act(() => bridge.api('POST', '/v1/profiles', { name, from })).then(() => setName(''))
+        }}
+      >
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value.toLowerCase())}
+          placeholder="new profile name"
+          aria-label="New profile name"
+          maxLength={32}
+          required
+        />
+        <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Copy from">
+          {(list.items ?? []).map((p) => (
+            <option key={p.name} value={p.name}>
+              copy from {p.name}
+            </option>
+          ))}
+        </select>
+        <button className="btn primary" type="submit">
+          Create
+        </button>
+      </form>
+      <small className="dim">Copies the persona, skills, connectors and settings. Memory and tokens stay behind.</small>
+    </div>
+  )
+}

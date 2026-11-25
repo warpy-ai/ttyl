@@ -10,7 +10,7 @@ use clippy_api::api::{PatchClippy, WindowState};
 use clippy_client::Method;
 use serde::Deserialize;
 use tauri::{
-    AppHandle, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 
@@ -21,6 +21,7 @@ pub const BOX_EXPANDED: (f64, f64) = (720.0, 640.0);
 pub const BOX_MIN: (f64, f64) = (320.0, 240.0);
 const BAR_WINDOW: (f64, f64) = (720.0, 340.0);
 const HUDDLE_WINDOW: (f64, f64) = (560.0, 520.0);
+const MANAGE_WINDOW: (f64, f64) = (624.0, 584.0);
 /// The input bar sits 28 px above the bottom of the work area.
 const BAR_BOTTOM: f64 = 28.0;
 
@@ -149,6 +150,46 @@ pub fn hide_bar(app: AppHandle) {
 pub fn show_huddle(app: AppHandle) {
     if let Some(w) = app.get_webview_window("huddle") {
         let _ = w.show();
+    }
+}
+
+/// The routines and profiles panel: an ordinary (not always-on-top) glass
+/// window in the middle of the screen, created on first use.
+#[tauri::command]
+pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    let tab = match tab.as_deref() {
+        Some("profiles") => "profiles",
+        _ => "routines",
+    };
+    if let Some(w) = app.get_webview_window("manage") {
+        let _ = app.emit_to("manage", "clippy://manage", tab);
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let (x, y, w, h) = work_area(&app);
+    let (width, height) = MANAGE_WINDOW;
+    let win = WebviewWindowBuilder::new(&app, "manage", WebviewUrl::App("index.html".into()))
+        .initialization_script(format!(
+            "window.__CLIPPY__ = {{ view: 'manage', tab: '{tab}' }};"
+        ))
+        .title("Clippy routines and profiles")
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .resizable(false)
+        .inner_size(width, height)
+        .position(x + (w - width) / 2.0, y + (h - height) / 3.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_manage(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("manage") {
+        let _ = w.hide();
     }
 }
 
@@ -348,6 +389,12 @@ fn save_window(app: &AppHandle, id: &str, w: &WebviewWindow) {
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let label = window.label().to_owned();
     let Some(id) = label.strip_prefix("box-") else {
+        if label == "manage" {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        }
         if label == "huddle" {
             if let WindowEvent::Focused(false) = event {
                 // The huddle closes when you click away.

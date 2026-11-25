@@ -5,6 +5,8 @@ import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type {
+  ProfileView,
+  RoutineView,
   ApprovalView,
   ClippyView,
   MessageView,
@@ -30,10 +32,11 @@ export interface DemoWindows {
   open: Map<string, { expanded: boolean }>
   focused: string | null
   huddle: boolean
+  manage: 'routines' | 'profiles' | null
 }
 
 export const demoWindows = new Bus<DemoWindows>()
-const windows: DemoWindows = { open: new Map(), focused: null, huddle: false }
+const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null }
 
 let seq = 0
 const id = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -98,6 +101,7 @@ export function createDemoBridge(): Bridge {
     messages.set(c.id, [])
   }
   clippys.get('c_demo1')!.unread = 1
+  clippys.get('c_demo2')!.profile = 'code'
   messages.get('c_demo1')!.push(
     msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000),
     msg(
@@ -125,6 +129,42 @@ export function createDemoBridge(): Bridge {
     msg('c_demo5', 'user', 'deploy the staging build', 3_000_000),
     msg('c_demo5', 'system', 'The session ended unexpectedly.', 2_900_000),
   )
+
+  const profiles = ['default', 'code']
+  const routines = new Map<string, RoutineView>()
+  /** Days from today at a local clock time. */
+  const at = ([days, h, m]: number[]) => {
+    const d = new Date()
+    d.setDate(d.getDate() + days!)
+    d.setHours(h!, m!, 0, 0)
+    return d.getTime()
+  }
+  for (const r of [
+    { clippy: 'morning-brief', schedule: '0 8 * * 1-5', prompt: "Summarise my inbox and today's calendar. Lead with anything that needs me.", next: [1, 8, 0], last: 'sent' },
+    { clippy: 'code', schedule: '0 17 * * 5', prompt: 'List my open PRs with failing CI or unanswered reviews.', next: [2, 17, 0], last: null, profile: 'code' },
+    { clippy: 'deps', schedule: '30 9 1 * *', prompt: 'Check the clippy repo for outdated dependencies and draft a PR.', next: [6, 9, 30], last: 'skipped: 9 clippys are open; close one first', profile: 'code', enabled: false },
+  ]) {
+    const rid = id('r')
+    routines.set(rid, {
+      id: rid,
+      clippy: r.clippy,
+      profile: r.profile ?? 'default',
+      schedule: r.schedule,
+      prompt: r.prompt,
+      enabled: r.enabled ?? true,
+      created_at: now() - 86_400_000,
+      next_run_at: r.enabled === false ? null : at(r.next),
+      last_run_at: r.last ? now() - 3_600_000 : null,
+      last_result: r.last,
+    })
+  }
+  const profileViews = (): ProfileView[] =>
+    profiles.map((name) => ({
+      name,
+      open: [...clippys.values()].filter((c) => c.profile === name).length,
+      routines: [...routines.values()].filter((r) => r.profile === name).length,
+      path: `~/Clippy/profiles/${name}`,
+    }))
 
   const emitClippy = (c: ClippyView) => events.emit({ type: 'clippy', clippy: { ...c } })
   const setStatus = (c: ClippyView, status: Status, note: string | null) => {
@@ -266,7 +306,65 @@ export function createDemoBridge(): Bridge {
       )
       return null as T
     }
-    if (res === 'profiles') return [{ name: 'default', open: clippys.size, routines: 0, path: '~/Clippy/profiles/default' }] as T
+    if (res === 'profiles' && method === 'GET') return profileViews() as T
+    if (res === 'profiles' && method === 'POST') {
+      const { name } = body as { name: string; from?: string }
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) fail('profile names are 1 to 32 characters: a letter, then letters, digits or dashes')
+      if (profiles.includes(name)) fail(`a profile named \`${name}\` exists`)
+      profiles.push(name)
+      return profileViews().find((p) => p.name === name) as T
+    }
+    if (res === 'profiles' && method === 'DELETE') {
+      const p = profileViews().find((x) => x.name === rid) ?? fail('no such profile')!
+      if (p.open + p.routines) fail(`\`${rid}\` is in use`)
+      profiles.splice(profiles.indexOf(rid!), 1)
+      return null as T
+    }
+    if (res === 'routines') {
+      if (!rid && method === 'GET') return [...routines.values()] as T
+      if (!rid && method === 'POST') {
+        const b = body as Partial<RoutineView>
+        if (!b.clippy || !/^[a-z][a-z0-9-]{0,15}$/.test(b.clippy)) fail('names start with a letter: letters, digits or dashes, up to 16')
+        const r: RoutineView = {
+          id: id('r'),
+          clippy: b.clippy!,
+          profile: b.profile ?? 'default',
+          schedule: b.schedule!,
+          prompt: b.prompt!,
+          enabled: true,
+          created_at: now(),
+          next_run_at: now() + 9 * 3_600_000,
+          last_run_at: null,
+          last_result: null,
+        }
+        routines.set(r.id, r)
+        events.emit({ type: 'routine', routine: { ...r } })
+        return r as T
+      }
+      const r = routines.get(rid!) ?? fail('no such routine')!
+      if (sub === 'run') {
+        const target = [...clippys.values()].find((c) => c.name === r.clippy) ?? create(r.clippy)
+        const m = msg(target.id, 'user', r.prompt, 0, { routine: r.id })
+        messages.get(target.id)!.push(m)
+        events.emit({ type: 'message', message: m })
+        setStatus(target, 'running', 'reading the inbox')
+        setTimeout(() => reply(target, '3 emails need you: the lease renewal, Ana re: launch date, and a failed card payment. The rest can wait.'), 1600)
+        Object.assign(r, { last_run_at: now(), last_result: 'sent' })
+        events.emit({ type: 'routine', routine: { ...r } })
+        return r as T
+      }
+      if (method === 'PATCH') {
+        Object.assign(r, body)
+        r.next_run_at = r.enabled ? now() + 9 * 3_600_000 : null
+        events.emit({ type: 'routine', routine: { ...r } })
+        return r as T
+      }
+      if (method === 'DELETE') {
+        routines.delete(rid!)
+        events.emit({ type: 'routine_deleted', id: rid! })
+        return null as T
+      }
+    }
     throw new Error(`demo: ${method} ${path} not handled`)
   }
 
@@ -359,6 +457,15 @@ export function createDemoBridge(): Bridge {
     openFile: async () => {},
     openTerminal: async () => {},
     onFocusChange: () => () => {},
+    showManage: async (tab) => {
+      windows.manage = tab ?? windows.manage ?? 'routines'
+      publish()
+    },
+    hideManage: async () => {
+      windows.manage = null
+      publish()
+    },
+    onManage: (cb) => demoWindows.on((w) => w.manage && cb(w.manage)),
     voiceSetMode: async (mode) => setVoice(mode),
     voicePtt: async (down) => {
       if (voiceMode === 'open_mic') return

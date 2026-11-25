@@ -170,6 +170,15 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-clippys): inline mentions, 
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
 | More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
 
+### Routines and profiles panel
+
+"Routines…" and "Profiles…" in the menu bar menu open one glass panel with two tabs. It is an ordinary window, not always on top, and Esc or × hides it.
+
+- **Routines.** One row per routine: `@clippy`, the schedule in words ("Weekdays at 08:00"), a `profile` chip when it isn't `default`, the prompt on one line, then "next tomorrow 08:00 · sent". A skipped run shows its reason in amber. Each row has a pause switch and **Run now**; clicking a row edits it.
+- **New routine.** Clippy name, then When: Weekdays, Every day, Once a week (with a day), Every hour (at :00/:15/:30/:45) or Custom cron, then the prompt and the profile. The line under When reads the schedule back in words.
+- **Profiles.** One row per profile with its open clippys, routines and folder path. **Remove…** moves an unused profile to the trash folder; it is disabled while clippys or routines use it. A new profile copies another's persona, skills, connectors and settings, never its memory or tokens.
+- In a box, a prompt sent by a routine is labelled "routine" above the bubble.
+
 ### Notifications
 
 Native macOS notifications appear only when the clippy's box is not visible.

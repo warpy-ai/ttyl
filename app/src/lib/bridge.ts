@@ -46,6 +46,12 @@ export interface Bridge {
   openTerminal(clippyId: string): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
 
+  /** The routines and profiles panel. */
+  showManage(tab?: 'routines' | 'profiles'): Promise<void>
+  hideManage(): Promise<void>
+  /** Fires when the panel is asked to show a tab. */
+  onManage(cb: (tab: 'routines' | 'profiles') => void): () => void
+
   /** Off, push-to-talk or open mic. Loads (or downloads) the model first. */
   voiceSetMode(mode: VoiceMode): Promise<void>
   /** Starts (down) or ends a push-to-talk hold. */

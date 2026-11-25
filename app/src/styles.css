@@ -533,3 +533,117 @@ html[data-view='demo'] body {
   backdrop-filter: blur(28px);
   -webkit-backdrop-filter: blur(28px);
 }
+
+/* ---- routines and profiles panel ---------------------------------- */
+
+.manage {
+  height: 100%;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-size: 14px;
+}
+.manage header {
+  display: flex;
+  align-items: center;
+  padding: 10px 10px 0 12px;
+  gap: 8px;
+}
+.manage .tabs { display: flex; gap: 4px; flex: 1; }
+.manage .tabs button {
+  border: 0;
+  background: none;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-weight: 600;
+}
+.manage .tabs button.on { background: var(--fill); color: var(--text); }
+.manage .icon {
+  border: 0; background: none; width: 28px; height: 28px; border-radius: 8px;
+  font-size: 18px; line-height: 1; color: var(--text-dim);
+}
+.manage .icon:hover { background: var(--fill-soft); color: var(--text); }
+.manage-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.manage-body footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: auto; padding-top: 8px; }
+.manage-error { color: var(--error); font-size: 13px; padding: 4px 2px; }
+.manage .empty { padding: 24px 8px; text-align: center; }
+.manage .empty p { margin: 0 0 6px; }
+.manage .intro { margin: 0 2px 4px; font-size: 13px; }
+.routines, .profiles { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.routines li, .profiles li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--fill-soft);
+}
+.routines li.paused .main { opacity: 0.55; }
+.routines .main, .profiles .main {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.routines .line1, .profiles .line1 { display: flex; align-items: baseline; gap: 8px; }
+.routines .who, .profiles .who { font-weight: 600; }
+.routines .when { color: var(--text-dim); font-size: 13px; }
+.routines .chip { height: 20px; font-size: 11px; padding: 0 6px; }
+.routines .prompt { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.routines .line3 { font-size: 12px; }
+.outcome.warn { color: color-mix(in srgb, var(--ask) 55%, var(--text)); }
+.profiles .path { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.btn.danger { background: var(--error); color: white; }
+.btn:disabled { opacity: 0.45; }
+.switch { position: relative; width: 30px; height: 18px; flex: none; }
+.switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; z-index: 1; }
+.switch span {
+  position: absolute; inset: 0; border-radius: 9px; background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--edge); transition: background 0.15s var(--ease);
+}
+.switch span::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 7px;
+  background: var(--text-dim); transition: transform 0.15s var(--ease), background 0.15s;
+}
+.switch input:checked + span { background: var(--text); }
+.switch input:checked + span::after { transform: translateX(12px); background: var(--glass); }
+.switch input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 1px; }
+.routine-form label { display: flex; flex-direction: column; gap: 4px; }
+.routine-form label > span { font-size: 12px; font-weight: 600; color: var(--text-dim); }
+.routine-form small, .manage-body > small { font-size: 12px; }
+.manage input, .manage select, .manage textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--fill-soft);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  border-radius: 8px;
+  padding: 6px 8px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.manage input:focus, .manage select:focus, .manage textarea:focus { box-shadow: inset 0 0 0 1.5px var(--ring); }
+.manage textarea { resize: vertical; min-height: 72px; }
+.routine-form .at { display: flex; align-items: center; gap: 2px; }
+.routine-form .at input { flex: 1; }
+.when-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.when-row input.mono { flex: 1; }
+.new-profile { display: flex; gap: 6px; margin-top: 6px; }
+.new-profile input { flex: 1; }

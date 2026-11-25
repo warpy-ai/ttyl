@@ -65,6 +65,8 @@ pub fn run() {
             windows::arrange_boxes,
             windows::minimize_boxes,
             windows::cycle_boxes,
+            windows::show_manage,
+            windows::hide_manage,
             voice::voice_set_mode,
             voice::voice_ptt,
             voice::voice_state,
@@ -140,6 +142,20 @@ pub fn tray_menu(
         "Arrange boxes",
         true,
         Some("Alt+CmdOrCtrl+A"),
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "routines",
+        "Routines…",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "profiles",
+        "Profiles…",
+        true,
+        None::<&str>,
     )?)?;
     let recent = Submenu::with_id(app, "recent", "Reopen", !closed.is_empty())?;
     for c in closed.iter().take(10) {
@@ -228,6 +244,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "bar" => windows::toggle_bar(app),
                 "arrange" => windows::arrange_boxes(app.clone()),
                 "quit" => app.exit(0),
+                "routines" | "profiles" => {
+                    let _ = windows::show_manage(app.clone(), Some(id.clone()));
+                }
                 "voice:off" => set_voice(app, voice::Mode::Off),
                 "voice:ptt" => set_voice(app, voice::Mode::PushToTalk),
                 "voice:open" => set_voice(app, voice::Mode::OpenMic),
