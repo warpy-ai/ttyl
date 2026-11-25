@@ -60,6 +60,19 @@ jobs:
         working-directory: app
         run: bunx vite build
 
+  site:
+    name: website
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - name: Install
+        working-directory: site
+        run: bun install --frozen-lockfile
+      - name: Typecheck and build
+        working-directory: site
+        run: bun run build
+
   app-macos:
     name: app shell (macOS)
     runs-on: macos-latest
