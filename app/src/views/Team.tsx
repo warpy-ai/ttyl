@@ -8,6 +8,7 @@ import { appName } from '../lib/integrations.ts'
 import { phaseText, runTitle } from '../lib/team.ts'
 import type { FactoryView, RoutineView, RunView } from '../lib/types.ts'
 import { IntegrationsList } from './Integrations.tsx'
+import { TeamActivity } from '../components/TeamActivity.tsx'
 
 const err = (e: unknown) => String((e as Error).message ?? e)
 
@@ -22,6 +23,8 @@ export function TeamTab({ bridge }: { bridge: Bridge }) {
   const [connect, setConnect] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Bumped on each reload, so the activity graph refreshes with the runs.
+  const [version, setVersion] = useState(0)
 
   const reload = async () => {
     try {
@@ -32,6 +35,7 @@ export function TeamTab({ bridge }: { bridge: Bridge }) {
         bridge.api<RoutineView[]>('GET', '/v1/routines'),
       ])
       setRuns(rs)
+      setVersion((v) => v + 1)
       setRoutine(routines.find((r) => r.id === t.routine_id) ?? null)
     } catch (e) {
       setError(err(e))
@@ -167,6 +171,8 @@ export function TeamTab({ bridge }: { bridge: Bridge }) {
 
       {runs.length > 0 ? (
         <>
+          <div className="team-heading dim">Activity</div>
+          <TeamActivity bridge={bridge} version={version} />
           <div className="team-heading dim">Recent runs</div>
           <ul className="team-runs">
             {runs.map((r) => (

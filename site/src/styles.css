@@ -73,6 +73,8 @@
   --color-cta: var(--cta);
   --color-cta-text: var(--cta-text);
   --color-foreground: var(--text);
+  --color-background: var(--bg);
+  --color-border: var(--line);
 }
 
 html {

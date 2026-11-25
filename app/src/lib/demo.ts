@@ -7,6 +7,7 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
 import type {
+  ActivityView,
   FactoryView,
   HandoffView,
   MergeView,
@@ -96,6 +97,22 @@ const WITTY = [
   'Checked. Nothing on fire, one thing smouldering slightly: the CI cache is 9 GB.',
 ]
 
+const TAURI_SOURCES = [
+  { title: 'Tauri 2.12 release notes', url: 'https://v2.tauri.app/release/tauri/v2.12.0/' },
+  { title: 'System Tray | Tauri', url: 'https://v2.tauri.app/learn/system-tray/' },
+  { title: 'Window customization: vibrancy and effects', url: 'https://v2.tauri.app/learn/window-customization/' },
+  { title: 'Updater plugin | Tauri', url: 'https://v2.tauri.app/plugin/updater/' },
+  { title: 'tauri-apps/tauri: Releases', url: 'https://github.com/tauri-apps/tauri/releases' },
+  { title: 'Tauri 2.12: tray template images on macOS', url: 'https://news.ycombinator.com/item?id=43100000' },
+]
+
+const SEARCH_SOURCES = [
+  { title: 'Release notes: what changed this month', url: 'https://github.blog/changelog/' },
+  { title: 'MDN Web Docs', url: 'https://developer.mozilla.org/en-US/docs/Web' },
+  { title: 'Stack Overflow: the accepted answer', url: 'https://stackoverflow.com/questions/1' },
+  { title: 'The official guide', url: 'https://docs.github.com/en' },
+]
+
 export function createDemoBridge(): Bridge {
   const events = new Bus<StreamEvent>()
   const targets = new Bus<Target[]>()
@@ -119,6 +136,9 @@ export function createDemoBridge(): Bridge {
   mates.get('c_demo2')!.profile = 'code'
   messages.get('c_demo1')!.push(
     msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000),
+    msg('c_demo1', 'system', 'Searched the web for tauri 2.12 release notes', 870_000, {
+      search: { query: 'tauri 2.12 release notes', status: 'done', sources: TAURI_SOURCES },
+    }),
     msg(
       'c_demo1',
       'mate',
@@ -258,6 +278,20 @@ export function createDemoBridge(): Bridge {
     })
   }
   const modes = new Map<string, ProfileMode>([['code', 'api_key']])
+  // Six months of made-up team activity, quieter at weekends.
+  const activityView = (): ActivityView => {
+    const days: ActivityView['days'] = []
+    const today = new Date()
+    for (let back = 182; back >= 0; back--) {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - back)
+      const weekend = d.getDay() === 0 || d.getDay() === 6
+      const seed = Math.sin(back * 12.9898) * 43758.5453
+      const r = seed - Math.floor(seed)
+      const count = back > 150 ? 0 : weekend ? (r > 0.8 ? 1 : 0) : r < 0.3 ? 0 : Math.floor(r * 8)
+      if (count) days.push({ date: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, count })
+    }
+    return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }] }
+  }
   const factoryView = (): FactoryView => {
     const needs: Record<string, string[]> = { pm: ['linear', 'github'], eng: ['github'], review: ['github'] }
     return {
@@ -402,8 +436,22 @@ export function createDemoBridge(): Bridge {
       events.emit({ type: 'message', message: m })
       const blocked = () => [...approvals.values()].some((a) => a.mate_id === cid)
       if (!blocked()) setStatus(c, 'running', null)
-      const delay = 900 + i * 700 + Math.random() * 600
-      setTimeout(() => !blocked() && setStatus(c, 'running', 'reading 4 files'), 400)
+      const delay = 900 + i * 700 + Math.random() * 600 + (!group && /\?\s*$/.test(req.text) ? 2000 : 0)
+      // A question to a lone mate gets a web search first, like a real one would.
+      const searches = !group && /\?\s*$/.test(req.text)
+      if (searches) {
+        const query = req.text.replace(/\?\s*$/, '').toLowerCase().slice(0, 60)
+        const sm = msg(cid, 'system', `Searched the web for ${query}`, 0, { search: { query, status: 'searching', sources: [] } })
+        setTimeout(() => {
+          messages.get(cid)!.push(sm)
+          events.emit({ type: 'message', message: sm })
+          setStatus(c, 'running', 'searching the web')
+        }, 300)
+        setTimeout(() => {
+          sm.search = { query, status: 'done', sources: SEARCH_SOURCES }
+          events.emit({ type: 'message', message: { ...sm } })
+        }, 2200)
+      } else setTimeout(() => !blocked() && setStatus(c, 'running', 'reading 4 files'), 400)
       setTimeout(() => {
         if (blocked()) return
         if (group && i % 3 === 2) {
@@ -542,6 +590,7 @@ export function createDemoBridge(): Bridge {
       }
       return { ...m } as T
     }
+    if (res === 'factory' && rid === 'activity') return activityView() as T
     if (res === 'factory' && method === 'GET') return factoryView() as T
     if (res === 'factory' && method === 'POST') {
       const repo = (body as { repo: string }).repo.trim()

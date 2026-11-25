@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { CodeBlock } from '@/components/rare/code-block.tsx'
 import { Faq, type FaqItem } from '@/components/rare/faq.tsx'
+import { ScrollProgress } from '@/components/rare/scroll-progress.tsx'
 import { LiveDesktop } from '@/components/LiveDesktop.tsx'
 import { Mark, Wordmark } from '@/components/brand.tsx'
 import { Footer, GitHubIcon, Nav, REPO } from '@/components/chrome.tsx'
@@ -358,10 +359,55 @@ function GetIt() {
   )
 }
 
+// Where the reader is on the page: Rare UI's scroll progress pill, shown
+// once the hero is behind them.
+const PAGE_SECTIONS = [
+  { id: 'demo', label: 'Live demo' },
+  { id: 'glance', label: 'The dock' },
+  { id: 'talk', label: 'The input bar' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'asks', label: 'Ask or act' },
+  { id: 'personality', label: 'Personality' },
+  { id: 'routines', label: 'Routines' },
+  { id: 'how', label: 'Under the hood' },
+  { id: 'gallery', label: 'Gallery' },
+  { id: 'start', label: 'Get ttyl' },
+  { id: 'faq', label: 'Questions' },
+]
+
+function PageProgress() {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const update = () => {
+      const demo = document.getElementById('demo')
+      setShown(!!demo && demo.getBoundingClientRect().top < window.innerHeight * 0.6)
+    }
+    update()
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+    }
+  }, [])
+  return (
+    <div
+      // Opacity only: a transform here would pin the fixed pill to this box.
+      className="transition-opacity duration-300 ease-out motion-reduce:transition-none"
+      style={{ opacity: shown ? 1 : 0, pointerEvents: shown ? 'auto' : 'none' }}
+      aria-hidden={!shown}
+      inert={!shown}
+    >
+      <ScrollProgress sections={PAGE_SECTIONS} />
+    </div>
+  )
+}
+
 export function App() {
   return (
     <div className="min-h-screen overflow-x-clip">
       <Nav />
+      <PageProgress />
       <main>
         <Hero />
         <div className="mt-10">

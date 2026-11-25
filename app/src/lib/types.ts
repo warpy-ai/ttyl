@@ -55,6 +55,20 @@ export interface MessageView {
   from?: string
   /** The run (chain of handoffs) it belongs to. */
   run?: string
+  /** A web search the mate ran; the message updates when results land. */
+  search?: SearchView
+}
+
+export interface SearchSource {
+  title: string
+  url: string
+}
+
+/** One web search by a mate. Titles and URLs come from the web: plain text. */
+export interface SearchView {
+  query: string
+  status: 'searching' | 'done'
+  sources: SearchSource[]
 }
 
 export interface ApprovalView {
@@ -187,6 +201,12 @@ export interface RoleView {
   mate?: string
   /** Integrations the role uses that aren't connected in its profile. */
   missing: string[]
+}
+
+/** The coding team's handoffs and merges per local day, and merges per repo. */
+export interface ActivityView {
+  days: { date: string; count: number }[]
+  repos: { repo: string; merged: number }[]
 }
 
 /** The coding team. */

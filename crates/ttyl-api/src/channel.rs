@@ -86,6 +86,17 @@ pub enum ChannelFrame {
         pr: String,
         summary: String,
     },
+    /// The mate ran a web search. Sent when it starts and again, with the
+    /// same `id`, when results land; ttyld keeps one message per search.
+    Search {
+        req: u64,
+        /// The tool call's id, unique within the session.
+        id: String,
+        query: String,
+        status: crate::api::SearchStatus,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<crate::api::SearchSource>,
+    },
     /// Claude Code asked for permission to run a tool. Every field is
     /// untrusted text and is shown as plain text only.
     PermissionRequest {

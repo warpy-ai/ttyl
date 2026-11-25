@@ -7,7 +7,7 @@ const CREDITS: { name: string; url: string; what: string }[] = [
   {
     name: 'Rare UI',
     url: 'https://rareui.com',
-    what: 'The activity line, the voice orb and the code blocks. © 2026 Swami Malode.',
+    what: 'The activity line, streaming replies, web searches, the voice orb, code blocks, the team activity graph and the panel sidebar. © 2026 Swami Malode.',
   },
 ]
 

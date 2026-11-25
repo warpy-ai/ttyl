@@ -19,6 +19,7 @@ import { IntegrationsTab } from './Integrations.tsx'
 import { TeamTab } from './Team.tsx'
 import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
+import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 
 export type { ManageTab }
 
@@ -62,30 +63,34 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
   return (
     <div className="manage glass" role="dialog" aria-label="Team, routines, profiles, integrations and voice">
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
-        <div className="tabs" role="tablist">
-          {TABS.map(({ tab: t, label }) => (
-            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {label}
-            </button>
-          ))}
-        </div>
+        <span className="manage-title">{TABS.find((t) => t.tab === tab)?.label}</span>
         <button className="icon" aria-label="Close" title="Close (Esc)" onClick={() => bridge.hideManage()}>
           ×
         </button>
       </header>
-      {tab === 'team' ? (
-        <TeamTab bridge={bridge} />
-      ) : tab === 'routines' ? (
-        <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
-      ) : tab === 'profiles' ? (
-        <Profiles bridge={bridge} list={profiles} />
-      ) : tab === 'integrations' ? (
-        <IntegrationsTab bridge={bridge} profiles={profiles.items ?? []} />
-      ) : tab === 'voice' ? (
-        <VoiceSettings bridge={bridge} />
-      ) : (
-        <About bridge={bridge} />
-      )}
+      <div className="manage-main">
+        {/* Rare UI's proximity sidebar: dashes grow as the pointer nears them. */}
+        <ProximitySidebar
+          className="manage-nav"
+          labels
+          sections={TABS.map(({ tab: t, label }) => ({ id: t, label, kind: 'section' as const }))}
+          activeId={tab}
+          onSelect={(id) => setTab(id as ManageTab)}
+        />
+        {tab === 'team' ? (
+          <TeamTab bridge={bridge} />
+        ) : tab === 'routines' ? (
+          <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
+        ) : tab === 'profiles' ? (
+          <Profiles bridge={bridge} list={profiles} />
+        ) : tab === 'integrations' ? (
+          <IntegrationsTab bridge={bridge} profiles={profiles.items ?? []} />
+        ) : tab === 'voice' ? (
+          <VoiceSettings bridge={bridge} />
+        ) : (
+          <About bridge={bridge} />
+        )}
+      </div>
     </div>
   )
 }

@@ -25,7 +25,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     const m = q.get('manage')
-    if (m === 'team' || m === 'routines' || m === 'profiles' || m === 'integrations') bridge.showManage(m)
+    if (m === 'team' || m === 'routines' || m === 'profiles' || m === 'integrations' || m === 'voice' || m === 'about') bridge.showManage(m)
     if (q.has('team')) {
       // The coding team mid-run: pm and eng open, the stand-up up.
       bridge.openBox(q.get('box') ?? 'c_demo2', { focus: true })
@@ -92,7 +92,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
         </div>
       )}
       {wins.manage && (
-        <div style={{ position: 'absolute', left: '50%', top: 80, width: 600, height: 560, transform: 'translateX(-50%)', zIndex: 10 }}>
+        <div style={{ position: 'absolute', left: '50%', top: 80, width: 736, height: 560, transform: 'translateX(-50%)', zIndex: 10 }}>
           <Manage bridge={bridge} tab={wins.manage} setTab={(t) => bridge.showManage(t)} />
         </div>
       )}
