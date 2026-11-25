@@ -10,8 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use clippy_api::api::{
-    AnswerApproval, CreateClippy, CreateProfile, CreateRoutine, ErrorBody, PatchClippy,
-    PatchProfile, PatchRoutine, SendMessage,
+    AnswerApproval, ConnectIntegration, CreateClippy, CreateProfile, CreateRoutine, ErrorBody,
+    IntegrationApp, PatchClippy, PatchProfile, PatchRoutine, SendMessage,
 };
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
@@ -42,6 +42,17 @@ pub fn router(core: Arc<Core>) -> Router {
             axum::routing::patch(patch_routine).delete(delete_routine),
         )
         .route("/v1/routines/{id}/run", post(run_routine))
+        .route("/v1/integrations", get(integrations))
+        .route(
+            "/v1/integrations/{id}",
+            axum::routing::delete(disconnect_integration),
+        )
+        .route("/v1/integrations/{id}/connect", post(connect_integration))
+        .route(
+            "/v1/integrations/{id}/app",
+            axum::routing::put(set_integration_app),
+        )
+        .route("/v1/integrations/{id}/headers", get(integration_headers))
         .route("/v1/files/{id}", get(file))
         .route("/v1/stream", get(stream))
         .with_state(core)
@@ -231,6 +242,61 @@ async fn run_routine(
         .await
         .map_err(|e| CoreError::Internal(e.into()))??;
     Ok(Json(view))
+}
+
+#[derive(Deserialize)]
+struct ProfileQuery {
+    profile: Option<String>,
+}
+
+impl ProfileQuery {
+    fn name(&self) -> &str {
+        self.profile.as_deref().unwrap_or("default")
+    }
+}
+
+async fn integrations(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<ProfileQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.list(q.name())?))
+}
+
+async fn connect_integration(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    body: Option<Json<ConnectIntegration>>,
+) -> ApiResult<impl IntoResponse> {
+    let profile = body
+        .and_then(|b| b.0.profile)
+        .unwrap_or_else(|| "default".into());
+    let started = core.integrations()?.connect(&id, &profile).await?;
+    Ok(Json(started))
+}
+
+async fn disconnect_integration(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Query(q): Query<ProfileQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.disconnect(&id, q.name())?))
+}
+
+async fn set_integration_app(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(app): Json<IntegrationApp>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.set_app(&id, app)?))
+}
+
+/// For a session's `headersHelper` (`clippyd header`), never for the UI.
+async fn integration_headers(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Query(q): Query<ProfileQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.headers(&id, q.name()).await?))
 }
 
 async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Response> {

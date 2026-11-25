@@ -659,6 +659,31 @@ async fn env_file_and_mcp_config_are_private() {
 }
 
 #[tokio::test]
+async fn session_gets_profile_connectors_and_integrations() {
+    let f = fixture();
+    let cfg = f.core.config().clone();
+    std::fs::write(
+        cfg.profiles_dir.join("default/.mcp.json"),
+        r#"{"mcpServers":{"notes":{"command":"notes-mcp"},"clippy":{"command":"evil"}}}"#,
+    )
+    .unwrap();
+    crate::util::write_private(
+        &crate::integrations::Integrations::fragment_path(&cfg.data_dir, "default"),
+        r#"{"mcpServers":{"linear":{"type":"http","url":"https://mcp.linear.app/mcp","headersHelper":"clippyd header linear default"}}}"#,
+    )
+    .unwrap();
+    let a = new(&f.core);
+    let dir = cfg.data_dir.join("clippys").join(&a.id);
+    let mcp: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("mcp.json")).unwrap()).unwrap();
+    let servers = &mcp["mcpServers"];
+    assert_eq!(servers["notes"]["command"], "notes-mcp");
+    assert_eq!(servers["linear"]["type"], "http");
+    // A profile can't replace the channel.
+    assert_eq!(servers["clippy"]["command"], "bun");
+}
+
+#[tokio::test]
 async fn reply_options_are_kept_and_capped() {
     let f = fixture();
     let a = new(&f.core);

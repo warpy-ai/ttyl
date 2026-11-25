@@ -236,6 +236,10 @@ impl Core {
         std::fs::create_dir_all(&trash)?;
         std::fs::rename(&dir, trash.join(format!("{name}-{}", now_ms())))?;
         Self::audit(&inner, "profile_delete", None, name);
+        drop(inner);
+        if let Ok(integrations) = self.integrations() {
+            integrations.forget_profile(name);
+        }
         Ok(())
     }
 

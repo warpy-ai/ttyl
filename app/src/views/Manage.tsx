@@ -16,7 +16,16 @@ import {
 } from '../lib/schedule.ts'
 import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
 
-export type ManageTab = 'routines' | 'profiles'
+import type { ManageTab } from '../lib/bridge.ts'
+import { IntegrationsTab } from './Integrations.tsx'
+
+export type { ManageTab }
+
+const TABS: { tab: ManageTab; label: string }[] = [
+  { tab: 'routines', label: 'Routines' },
+  { tab: 'profiles', label: 'Profiles' },
+  { tab: 'integrations', label: 'Integrations' },
+]
 
 function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path: string, deps: unknown[] = []) {
   const [items, setItems] = useState<T[] | null>(null)
@@ -47,12 +56,12 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
   const profiles = useList<ProfileView>(bridge, '/v1/profiles', [profilesVersion])
 
   return (
-    <div className="manage glass" role="dialog" aria-label="Routines and profiles">
+    <div className="manage glass" role="dialog" aria-label="Routines, profiles and integrations">
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
         <div className="tabs" role="tablist">
-          {(['routines', 'profiles'] as const).map((t) => (
+          {TABS.map(({ tab: t, label }) => (
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-              {t === 'routines' ? 'Routines' : 'Profiles'}
+              {label}
             </button>
           ))}
         </div>
@@ -62,8 +71,10 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
       </header>
       {tab === 'routines' ? (
         <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
-      ) : (
+      ) : tab === 'profiles' ? (
         <Profiles bridge={bridge} list={profiles} />
+      ) : (
+        <IntegrationsTab bridge={bridge} profiles={profiles.items ?? []} />
       )}
     </div>
   )

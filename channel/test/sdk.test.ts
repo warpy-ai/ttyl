@@ -310,3 +310,54 @@ describe('profile files', () => {
     )
   })
 })
+
+describe('integrations', () => {
+  test('outside servers are passed in and refreshed headers swapped in before a turn', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'clippy-sdk-'))
+    const profileDir = join(dir, 'profile')
+    const workspace = join(profileDir, 'workspaces', 'c_1')
+    mkdirSync(workspace, { recursive: true })
+    mkdirSync(join(dir, 'home'))
+    const { sdk, runs } = fakeSdk(async () => 'ok')
+    const swaps: Record<string, unknown>[] = []
+    const query = sdk.query.bind(sdk)
+    sdk.query = ((p: any) => {
+      const q = query(p) as any
+      q.setMcpServers = async (servers: Record<string, unknown>) => {
+        swaps.push(servers)
+        return { added: [], removed: [], errors: {} }
+      }
+      return q
+    }) as any
+    let token = 't1'
+    const worker = createWorker({
+      hub: new FakeHub(),
+      sdk,
+      profileDir,
+      workspace,
+      home: join(dir, 'home'),
+      apiKey: () => ({ ok: true, key: 'sk-ant-test' }),
+      mcpServers: () => ({
+        linear: { type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: `Bearer ${token}` } },
+      }),
+    })
+    worker.deliver('one', meta('m_1'))
+    await worker.idle()
+    expect(runs[0].mcpServers!.linear).toEqual({
+      type: 'http',
+      url: 'https://mcp.linear.app/mcp',
+      headers: { Authorization: 'Bearer t1' },
+    })
+    expect(runs[0].mcpServers!.clippy).toBeDefined()
+    expect(swaps).toEqual([])
+
+    token = 't2'
+    worker.deliver('two', meta('m_2'))
+    await worker.idle()
+    expect(runs.length).toBe(1)
+    expect(swaps.length).toBe(1)
+    expect((swaps[0].linear as any).headers.Authorization).toBe('Bearer t2')
+    expect(swaps[0].clippy).toBe(runs[0].mcpServers!.clippy)
+    worker.close()
+  })
+})

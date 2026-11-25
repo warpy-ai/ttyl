@@ -154,12 +154,13 @@ pub fn show_huddle(app: AppHandle) {
     }
 }
 
-/// The routines and profiles panel: an ordinary (not always-on-top) glass
+/// The routines, profiles and integrations panel: an ordinary (not always-on-top) glass
 /// window in the middle of the screen, created on first use.
 #[tauri::command]
 pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let tab = match tab.as_deref() {
         Some("profiles") => "profiles",
+        Some("integrations") => "integrations",
         _ => "routines",
     };
     if let Some(w) = app.get_webview_window("manage") {
@@ -174,7 +175,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         .initialization_script(format!(
             "window.__CLIPPY__ = {{ view: 'manage', tab: '{tab}' }};"
         ))
-        .title("Clippy routines and profiles")
+        .title("Clippy routines, profiles and integrations")
         .transparent(true)
         .decorations(false)
         .shadow(false)

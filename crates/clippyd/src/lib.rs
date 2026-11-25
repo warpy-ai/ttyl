@@ -6,7 +6,9 @@ pub mod cron;
 pub mod db;
 pub mod engine;
 pub mod hub;
+pub mod integrations;
 pub mod paths;
+pub mod secrets;
 pub mod status;
 pub mod util;
 

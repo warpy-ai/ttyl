@@ -25,7 +25,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   useEffect(() => {
     const q = new URLSearchParams(location.search)
     const m = q.get('manage')
-    if (m === 'routines' || m === 'profiles') bridge.showManage(m)
+    if (m === 'routines' || m === 'profiles' || m === 'integrations') bridge.showManage(m)
     if (q.get('empty') == null) {
       bridge.openBox('c_demo1', { focus: false })
       bridge.openBox('c_demo3', { focus: true })
