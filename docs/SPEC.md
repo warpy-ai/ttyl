@@ -217,7 +217,7 @@ const mcp = new Server(
 | GET | `/v1/approvals` | Open approval requests |
 | POST | `/v1/approvals/{id}` | Answer with `allow` or `deny` |
 | GET, POST | `/v1/profiles` | List profiles (with open clippys and routines), or create one by copying another's persona, skills, connectors and settings (not memory or tokens) |
-| DELETE | `/v1/profiles/{name}` | Move an unused profile to `profiles/.trash/` |
+| PATCH, DELETE | `/v1/profiles/{name}` | Switch the profile's mode (`subscription` or `api_key`, kept in its `clippy.json`), or move an unused profile to `profiles/.trash/` |
 | GET, POST | `/v1/routines` | List or create routines |
 | PATCH, DELETE | `/v1/routines/{id}` | Change, pause or delete a routine |
 | POST | `/v1/routines/{id}/run` | Run a routine now |
@@ -248,6 +248,8 @@ Each profile runs in one of two modes: subscription mode keeps an interactive Cl
 | Terms | Consumer Terms (Pro, Max) | Commercial Terms |
 | Limits | Session must stay running; custom channel needs the development flag while Channels is in preview | Pay per token beyond the monthly credit |
 
+**API-key mode in practice.** The mode lives in the profile's `clippy.json` (`{"mode": "api_key"}`, optionally `"model"`) and the key in the profile's owner-only `.env` as `ANTHROPIC_API_KEY`. `clippyd` never reads the key; it starts one worker per clippy (`channel/src/sdk-main.ts`) that speaks the same hub protocol as the channel, so status, replies, groups, files and approvals work the same in both modes. The worker runs one streaming `query()` with the `claude_code` system prompt plus the channel instructions, the profile's `CLAUDE.md` and settings, and the five clippy tools as an in-process MCP server. It answers turns one at a time, sends the final text as a reply when a turn ends without the `reply` tool, relays every other tool through `canUseTool` to the app's approval card, and resumes the same SDK session after a restart. It passes the SDK only the key, `PATH`-style basics and its own `CLAUDE_CONFIG_DIR`, so a plan login is never used (rule 3), and it starts nothing without a key. A mode change applies to clippys started after it.
+
 **Zero-code fallback.** `claude --remote-control` on the host lets the official Claude mobile app drive the same session. It needs a Pro, Max, Team or Enterprise sign-in; API keys are not supported ([Remote Control](https://code.claude.com/docs/en/remote-control)). Clippy keeps this working as a backup path for every subscription-mode clippy.
 
 ## Profiles, memory, skills and routines
@@ -268,7 +270,7 @@ A profile is a folder: Claude Code loads everything a clippy knows from that fol
 
 **Skills and connectors.** Skills are standard Claude Code skills in `.claude/skills/`. Connectors are MCP servers in `.mcp.json`, each with its own token in the profile's env file, so one profile's GitHub access never leaks to another.
 
-**Routines.** A routine is a row of profile, clippy name, cron schedule, prompt and an enabled flag. Schedules are five-field cron in the Mac's local time (`0 8 * * 1-5`), or `@hourly`, `@daily`, `@weekly`, `@monthly`. At fire time the scheduler sends the prompt to the clippy with that name, starting it in the routine's profile if it is not open, as a channel event with `kind="routine"`. The reply lands in that clippy's box and triggers a notification. A routine waits in the queue if the clippy is busy. A routine in an API-key profile runs as a fresh Agent SDK query instead.
+**Routines.** A routine is a row of profile, clippy name, cron schedule, prompt and an enabled flag. Schedules are five-field cron in the Mac's local time (`0 8 * * 1-5`), or `@hourly`, `@daily`, `@weekly`, `@monthly`. At fire time the scheduler sends the prompt to the clippy with that name, starting it in the routine's profile if it is not open, as a channel event with `kind="routine"`. The reply lands in that clippy's box and triggers a notification. A routine waits in the queue if the clippy is busy. In an API-key profile the routine's clippy is an Agent SDK conversation; the prompt arrives the same way.
 
 - A run missed by more than two hours (the Mac was asleep, or `clippyd` was off) is skipped, not fired late.
 - Each profile gets at most 30 routine runs a day, so a schedule typo can't eat the plan's limits. Skipped runs say why in the routine's `last_result` and in a notification.

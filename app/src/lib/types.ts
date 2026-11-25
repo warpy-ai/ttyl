@@ -91,11 +91,18 @@ export interface RoutineView {
   last_result: string | null
 }
 
+/** How a profile's clippys run: on the owner's plan, or the Agent SDK with a Console key. */
+export type ProfileMode = 'subscription' | 'api_key'
+
 export interface ProfileView {
   name: string
   open: number
   routines: number
   path: string
+  mode: ProfileMode
+  /** API-key mode: where the owner puts ANTHROPIC_API_KEY. */
+  key_file?: string
+  key_set: boolean
 }
 
 export type StreamEvent =

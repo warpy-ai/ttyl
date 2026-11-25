@@ -229,6 +229,31 @@ pub struct ProfileView {
     pub open: u32,
     pub routines: u32,
     pub path: String,
+    #[serde(default)]
+    pub mode: ProfileMode,
+    /// API-key mode: where the owner puts `ANTHROPIC_API_KEY`. clippyd only
+    /// checks that the file exists; it never reads the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_file: Option<String>,
+    #[serde(default)]
+    pub key_set: bool,
+}
+
+/// How a profile's clippys run (docs/SPEC.md, "Engine modes").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileMode {
+    /// An interactive Claude Code session per clippy, fed through the channel.
+    #[default]
+    Subscription,
+    /// The Agent SDK with a Console API key.
+    ApiKey,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchProfile {
+    #[serde(default)]
+    pub mode: Option<ProfileMode>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

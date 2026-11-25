@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use clap::{Parser, ValueEnum};
 use clippyd::core::{Config, Core};
-use clippyd::engine::{CommandEngine, Engine, ManualEngine, TmuxEngine};
+use clippyd::engine::{CommandEngine, Engine, ManualEngine, ModeEngine, TmuxEngine};
 use clippyd::{db, hub, paths};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -43,16 +43,24 @@ struct Args {
     /// For `--engine command`: the program to run per clippy.
     #[arg(long)]
     engine_command: Option<String>,
+    /// The command that starts the Agent SDK worker for API-key profiles,
+    /// space separated.
+    #[arg(long, env = "CLIPPY_SDK_COMMAND")]
+    sdk_command: Option<String>,
 }
 
-fn default_channel_command() -> String {
-    // Next to the binary in a release bundle, or in the repo in development.
+/// `bun <script>` from the release bundle, or from the repo in development.
+fn default_bun_command(bundled: &str, source: &str, fallback: &str) -> String {
     let exe = std::env::current_exe().ok();
     let candidates = [
         exe.as_ref()
             .and_then(|e| e.parent())
-            .map(|d| d.join("../Resources/channel/index.js")),
-        Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../channel/src/index.ts")),
+            .map(|d| d.join("../Resources/channel").join(bundled)),
+        Some(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../channel/src")
+                .join(source),
+        ),
     ];
     for c in candidates.into_iter().flatten() {
         if c.exists() {
@@ -60,7 +68,12 @@ fn default_channel_command() -> String {
             return format!("bun {}", c.display());
         }
     }
-    "bun clippy-channel".into()
+    fallback.into()
+}
+
+fn split(cmd: &str) -> (String, Vec<String>) {
+    let mut parts = cmd.split_whitespace().map(str::to_owned);
+    (parts.next().unwrap_or_default(), parts.collect())
 }
 
 #[tokio::main]
@@ -78,26 +91,38 @@ async fn main() -> anyhow::Result<()> {
     let profiles_dir = args.profiles_dir.unwrap_or_else(paths::profiles_dir);
     let channel_command: Vec<String> = args
         .channel_command
-        .unwrap_or_else(default_channel_command)
+        .unwrap_or_else(|| default_bun_command("index.js", "index.ts", "bun clippy-channel"))
         .split_whitespace()
         .map(str::to_owned)
         .collect();
 
-    let engine: Arc<dyn Engine> = match args.engine {
-        EngineKind::Tmux => Arc::new(TmuxEngine {
+    let subscription: Box<dyn Engine> = match args.engine {
+        EngineKind::Tmux => Box::new(TmuxEngine {
             claude: args.claude,
             extra_args: vec![],
         }),
-        EngineKind::Manual => Arc::new(ManualEngine),
+        EngineKind::Manual => Box::new(ManualEngine),
         EngineKind::Command => {
             let cmd = args
                 .engine_command
                 .ok_or_else(|| anyhow::anyhow!("--engine command needs --engine-command"))?;
-            let mut parts = cmd.split_whitespace().map(str::to_owned);
-            let program = parts.next().unwrap_or_default();
-            Arc::new(CommandEngine::new(program, parts.collect()))
+            let (program, rest) = split(&cmd);
+            Box::new(CommandEngine::new(program, rest))
         }
     };
+    // API-key profiles run the Agent SDK worker, except under `--engine
+    // manual`, where everything is run by hand.
+    let api_key: Box<dyn Engine> = match args.engine {
+        EngineKind::Manual => Box::new(ManualEngine),
+        _ => {
+            let cmd = args
+                .sdk_command
+                .unwrap_or_else(|| default_bun_command("sdk.js", "sdk-main.ts", "bun clippy-sdk"));
+            let (program, rest) = split(&cmd);
+            Box::new(CommandEngine::new(program, rest))
+        }
+    };
+    let engine: Arc<dyn Engine> = Arc::new(ModeEngine::new(subscription, api_key));
 
     std::fs::create_dir_all(&data_dir)?;
     let conn = db::open(&data_dir.join("clippy.db"))?;

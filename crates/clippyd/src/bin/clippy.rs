@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 use clippy_api::api::{
     AnswerApproval, ApprovalView, ClippyView, ClosedClippy, CreateClippy, CreateProfile,
-    CreateRoutine, MessageView, PatchClippy, PatchRoutine, ProfileView, Role, RoutineView,
-    SendMessage, SendResult, StreamEvent, Targets,
+    CreateRoutine, MessageView, PatchClippy, PatchProfile, PatchRoutine, ProfileMode, ProfileView,
+    Role, RoutineView, SendMessage, SendResult, StreamEvent, Targets,
 };
 use clippy_api::channel::Behavior;
 use clippy_client::Client;
@@ -60,7 +60,7 @@ enum Cmd {
     Reopen { id: String },
     /// Print live events.
     Watch,
-    /// Profiles: list, or `new`/`rm`.
+    /// Profiles: list, or `new`/`rm`/`mode`.
     Profiles {
         #[command(subcommand)]
         cmd: Option<ProfileCmd>,
@@ -84,6 +84,15 @@ enum ProfileCmd {
     },
     /// Move a profile to the trash folder.
     Rm { name: String },
+    /// Run a profile's new clippys on your plan (`subscription`) or on a
+    /// Console API key (`api-key`).
+    Mode { name: String, mode: ModeArg },
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum ModeArg {
+    Subscription,
+    ApiKey,
 }
 
 #[derive(Debug, Subcommand)]
@@ -317,9 +326,14 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Profiles { cmd: None } => {
             let all: Vec<ProfileView> = client.get("/v1/profiles").await?;
             for p in all {
+                let mode = match (p.mode, p.key_set) {
+                    (ProfileMode::Subscription, _) => "plan",
+                    (ProfileMode::ApiKey, true) => "api key",
+                    (ProfileMode::ApiKey, false) => "api key (missing)",
+                };
                 println!(
-                    "{:<16} {} open, {} routines  {}",
-                    p.name, p.open, p.routines, p.path
+                    "{:<16} {:<18} {} open, {} routines  {}",
+                    p.name, mode, p.open, p.routines, p.path
                 );
             }
         }
@@ -338,6 +352,32 @@ async fn main() -> anyhow::Result<()> {
                 .raw(Method::DELETE, &format!("/v1/profiles/{name}"), None::<&()>)
                 .await?;
             println!("Moved {name} to the trash folder.");
+        }
+        Cmd::Profiles {
+            cmd: Some(ProfileCmd::Mode { name, mode }),
+        } => {
+            let mode = match mode {
+                ModeArg::Subscription => ProfileMode::Subscription,
+                ModeArg::ApiKey => ProfileMode::ApiKey,
+            };
+            let p: ProfileView = client
+                .request(
+                    Method::PATCH,
+                    &format!("/v1/profiles/{name}"),
+                    Some(&PatchProfile { mode: Some(mode) }),
+                )
+                .await?;
+            match (p.mode, p.key_file) {
+                (ProfileMode::ApiKey, Some(file)) if !p.key_set => println!(
+                    "{} now runs new clippys on a Console API key. Put ANTHROPIC_API_KEY=... in {file} \
+                     and make it private: chmod 600 {file}",
+                    p.name
+                ),
+                (ProfileMode::ApiKey, _) => {
+                    println!("{} now runs new clippys on its Console API key.", p.name)
+                }
+                _ => println!("{} now runs new clippys on your plan.", p.name),
+            }
         }
         Cmd::Move { target, profile } => {
             let c = resolve(&client, &target).await?;

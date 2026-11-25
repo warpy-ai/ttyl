@@ -1,0 +1,312 @@
+import { describe, expect, test } from 'bun:test'
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Options } from '@anthropic-ai/claude-agent-sdk'
+import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
+import {
+  channelTag,
+  createWorker,
+  readApiKey,
+  readProfileConfig,
+  sdkEnv,
+  type KeyLookup,
+  type Sdk,
+} from '../src/sdk.ts'
+import type { Hub } from '../src/tools.ts'
+
+class FakeHub implements Hub {
+  requests: Request[] = []
+  sent: ChannelFrame[] = []
+  async request(req: Request) {
+    this.requests.push(req)
+  }
+  send(frame: ChannelFrame) {
+    this.sent.push(frame)
+  }
+}
+
+interface Ctx {
+  /** Calls one of the clippy tools as the model would. */
+  call(name: string, args: Record<string, unknown>): Promise<unknown>
+  /** Asks for a built-in tool, as Claude Code does before running it. */
+  ask(tool: string, input: Record<string, unknown>): Promise<{ behavior: string }>
+  options: Options
+}
+type Script = (text: string, ctx: Ctx) => Promise<string | void>
+
+/** An SDK whose model is a script: one call per user message. */
+function fakeSdk(script: Script) {
+  const runs: Options[] = []
+  const sdk = {
+    tool: (name: string, _d: string, _s: unknown, handler: (a: unknown) => Promise<unknown>) => ({ name, handler }),
+    createSdkMcpServer: (o: { tools: { name: string; handler: (a: unknown) => Promise<unknown> }[] }) => ({
+      type: 'sdk',
+      name: 'clippy',
+      tools: o.tools,
+    }),
+    query: ({ prompt, options }: { prompt: AsyncIterable<any>; options: Options }) => {
+      runs.push(options)
+      const server = (options.mcpServers!.clippy as any).tools as { name: string; handler: (a: unknown) => Promise<unknown> }[]
+      return (async function* () {
+        yield { type: 'system', subtype: 'init', session_id: `s${runs.length}` }
+        for await (const m of prompt) {
+          const ctx: Ctx = {
+            options,
+            call: (name, args) => server.find((t) => t.name === name)!.handler(args),
+            ask: (tool, input) =>
+              options.canUseTool!(tool, input, { signal: new AbortController().signal } as any) as any,
+          }
+          const r = await script(m.message.content as string, ctx)
+          yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '' }
+        }
+      })()
+    },
+  }
+  return { sdk: sdk as unknown as Sdk, runs }
+}
+
+const meta = (msg_id: string, extra: Partial<EventMeta> = {}): EventMeta => ({
+  clippy_id: 'c_1',
+  msg_id,
+  kind: 'chat',
+  sender: 'owner',
+  ...extra,
+})
+
+function setup(script: Script, key: KeyLookup = { ok: true, key: 'sk-ant-test' }) {
+  const dir = mkdtempSync(join(tmpdir(), 'clippy-sdk-'))
+  const profileDir = join(dir, 'profile')
+  const workspace = join(profileDir, 'workspaces', 'c_1')
+  const home = join(dir, 'home')
+  mkdirSync(workspace, { recursive: true })
+  mkdirSync(home)
+  const hub = new FakeHub()
+  const { sdk, runs } = fakeSdk(script)
+  const make = () =>
+    createWorker({
+      hub,
+      sdk,
+      profileDir,
+      workspace,
+      home,
+      apiKey: () => key,
+      baseEnv: { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 'plan-token', ANTHROPIC_API_KEY: 'other' },
+    })
+  return { hub, runs, worker: make(), make, profileDir, home }
+}
+
+describe('turns', () => {
+  test('a reply from the model goes to the hub once', async () => {
+    const { hub, worker } = setup(async (text, ctx) => {
+      expect(text).toContain('msg_id="m_1"')
+      expect(text).toContain('hello')
+      await ctx.call('reply', { text: 'hi there', msg_id: 'm_1' })
+      return 'hi there'
+    })
+    worker.deliver('hello', meta('m_1'))
+    await worker.idle()
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'hi there', msg_id: 'm_1' }])
+  })
+
+  test('a turn that ends without the reply tool still answers', async () => {
+    const { hub, worker } = setup(async () => 'plain answer')
+    worker.deliver('hello', meta('m_1'))
+    await worker.idle()
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'plain answer', msg_id: 'm_1' }])
+  })
+
+  test('pass counts as an answer', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => {
+      await ctx.call('pass', { msg_id: 'm_1' })
+      return 'nothing to add'
+    })
+    worker.deliver('hello all', meta('m_1', { group: 'g_1', recipients: 'a,b' }))
+    await worker.idle()
+    expect(hub.requests).toEqual([{ type: 'pass', msg_id: 'm_1' }])
+  })
+
+  test('messages are answered in order, one turn at a time', async () => {
+    const seen: string[] = []
+    const { hub, worker } = setup(async (text) => {
+      seen.push(text)
+      await Bun.sleep(5)
+      return text.includes('one') ? 'first' : 'second'
+    })
+    worker.deliver('one', meta('m_1'))
+    worker.deliver('two', meta('m_2'))
+    await worker.idle()
+    expect(seen.length).toBe(2)
+    expect(hub.requests).toEqual([
+      { type: 'reply', text: 'first', msg_id: 'm_1' },
+      { type: 'reply', text: 'second', msg_id: 'm_2' },
+    ])
+  })
+
+  test('drops events from untrusted senders', async () => {
+    const { hub, runs, worker } = setup(async () => 'x')
+    worker.deliver('hi', meta('m_1', { sender: 'stranger' }))
+    await worker.idle()
+    expect(runs.length).toBe(0)
+    expect(hub.requests).toEqual([])
+  })
+
+  test('a failed query reports the error and the next message starts again', async () => {
+    let calls = 0
+    const { hub, runs, worker } = setup(async () => {
+      calls++
+      if (calls === 1) throw new Error('overloaded')
+      return 'back'
+    })
+    worker.deliver('one', meta('m_1'))
+    await worker.idle()
+    expect(hub.requests[0]).toEqual({ type: 'reply', text: 'Something went wrong: overloaded', msg_id: 'm_1' })
+    worker.deliver('two', meta('m_2'))
+    await worker.idle()
+    expect(runs.length).toBe(2)
+    expect(hub.requests[1]).toEqual({ type: 'reply', text: 'back', msg_id: 'm_2' })
+  })
+})
+
+describe('approvals', () => {
+  test('a built-in tool waits for the verdict from the app', async () => {
+    let answer: string | undefined
+    const { hub, worker } = setup(async (_t, ctx) => {
+      const p = ctx.ask('Bash', { command: 'rm -rf build', description: 'Clean the build folder' })
+      // A status update during the prompt waits, so clippyd keeps the card.
+      const status = ctx.call('set_status', { state: 'working', note: 'cleaning' })
+      answer = (await p).behavior
+      await status
+      return 'cleaned'
+    })
+    worker.deliver('clean up', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.type).toBe('permission_request')
+    expect(req.tool_name).toBe('Bash')
+    expect(req.description).toBe('Clean the build folder')
+    expect(req.input_preview).toBe('rm -rf build')
+    expect(req.request_id).toMatch(/^[a-km-z]{5}$/)
+    await Bun.sleep(5)
+    expect(hub.requests).toEqual([])
+    worker.verdict(req.request_id, 'allow')
+    await worker.idle()
+    expect(answer).toBe('allow')
+    expect(hub.requests.map((r) => r.type)).toEqual(['set_status', 'reply'])
+  })
+
+  test('clippy tools never ask', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => {
+      const r = await ctx.options.canUseTool!('mcp__clippy__reply', { text: 'x' }, {
+        signal: new AbortController().signal,
+        mcpServer: { name: 'clippy', source: 'sdk' },
+      } as any)
+      return r?.behavior
+    })
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    expect(hub.sent).toEqual([])
+    expect(hub.requests[0]).toMatchObject({ text: 'allow' })
+  })
+
+  test('a deny reaches the model', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => (await ctx.ask('Write', { file_path: '/etc/x' })).behavior)
+    worker.deliver('hi', meta('m_1'))
+    while (hub.sent.length === 0) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.description).toBe('Write /etc/x')
+    worker.verdict(req.request_id, 'deny')
+    await worker.idle()
+    expect(hub.requests[0]).toMatchObject({ text: 'deny' })
+  })
+})
+
+describe('compliance', () => {
+  test('the SDK sees the Console key and its own config folder, never a plan token', async () => {
+    const { runs, worker, home } = setup(async () => 'ok')
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    const o = runs[0]!
+    expect(o.env).toEqual({
+      PATH: '/bin',
+      HOME: '/home/me',
+      ANTHROPIC_API_KEY: 'sk-ant-test',
+      CLAUDE_CONFIG_DIR: join(home, 'config'),
+    })
+    expect(o.permissionMode).toBe('default')
+    expect(JSON.stringify(o)).not.toContain('bypass')
+    expect(o.settingSources).toEqual(['project'])
+    expect(o.systemPrompt).toMatchObject({ type: 'preset', preset: 'claude_code' })
+    expect(o.allowedTools).toEqual([
+      'mcp__clippy__reply',
+      'mcp__clippy__set_status',
+      'mcp__clippy__pass',
+      'mcp__clippy__suggest_name',
+      'mcp__clippy__send_file',
+    ])
+    expect(o.disallowedTools).toContain('AskUserQuestion')
+  })
+
+  test('without a key nothing starts and the person is told where to add it', async () => {
+    const { hub, runs, worker } = setup(async () => 'x', { ok: false, why: 'add ANTHROPIC_API_KEY to /p/.env' })
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    expect(runs.length).toBe(0)
+    expect(hub.requests[0]).toEqual({ type: 'set_status', state: 'blocked', note: 'needs a console api key' })
+    expect(hub.requests[1]).toMatchObject({ type: 'reply', msg_id: 'm_1' })
+    expect((hub.requests[1] as { text: string }).text).toContain('/p/.env')
+  })
+
+  test('sdkEnv passes only what the SDK needs', () => {
+    expect(sdkEnv({ PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_AUTH_TOKEN: 'u' }, 'k', '/h')).toEqual({
+      PATH: '/bin',
+      ANTHROPIC_API_KEY: 'k',
+      CLAUDE_CONFIG_DIR: '/h/config',
+    })
+  })
+})
+
+describe('profile files', () => {
+  test('the session resumes after a restart', async () => {
+    const { runs, worker, make } = setup(async () => 'ok')
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    worker.close()
+    const again = make()
+    again.deliver('still there?', meta('m_2'))
+    await again.idle()
+    expect(runs[0]!.resume).toBeUndefined()
+    expect(runs[1]!.resume).toBe('s1')
+  })
+
+  test('profile settings and model are passed through', async () => {
+    const { runs, worker, profileDir } = setup(async () => 'ok')
+    mkdirSync(join(profileDir, '.claude'))
+    writeFileSync(join(profileDir, '.claude/settings.json'), '{"sandbox":{"enabled":true}}')
+    writeFileSync(join(profileDir, 'clippy.json'), '{"mode":"api_key","model":"claude-sonnet-5-5"}')
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    expect(runs[0]!.settings).toBe(join(profileDir, '.claude/settings.json'))
+    expect(runs[0]!.model).toBe('claude-sonnet-5-5')
+    expect(runs[0]!.additionalDirectories).toEqual([profileDir])
+    expect(readProfileConfig(profileDir)).toEqual({ mode: 'api_key', model: 'claude-sonnet-5-5' })
+  })
+
+  test('readApiKey wants an owner-only file with the key', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'clippy-key-'))
+    expect(readApiKey(dir)).toMatchObject({ ok: false })
+    const f = join(dir, '.env')
+    writeFileSync(f, 'ANTHROPIC_API_KEY=sk-ant-x\n')
+    chmodSync(f, 0o644)
+    expect(readApiKey(dir)).toMatchObject({ ok: false, why: expect.stringContaining('chmod 600') })
+    chmodSync(f, 0o600)
+    expect(readApiKey(dir)).toEqual({ ok: true, key: 'sk-ant-x' })
+    expect(readProfileConfig(dir)).toEqual({ mode: 'subscription' })
+  })
+
+  test('channelTag matches the channel notification shape', () => {
+    expect(channelTag('hi "you"', meta('m_1', { group: 'g"1' }))).toBe(
+      '<channel source="clippy" clippy_id="c_1" msg_id="m_1" kind="chat" group="g&quot;1">\nhi "you"\n</channel>',
+    )
+  })
+})
