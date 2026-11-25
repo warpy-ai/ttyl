@@ -56,6 +56,8 @@
 
 @theme {
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque', 'Inter', system-ui, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --color-bg: var(--bg);
   --color-bg-2: var(--bg-2);
@@ -130,4 +132,36 @@ body {
     linear-gradient(90deg, var(--line) 1px, transparent 1px);
   background-size: 56px 56px;
   mask-image: radial-gradient(70% 60% at 50% 30%, black, transparent);
+}
+
+/* ── Brand (2026-11 redesign) ─────────────────────────────────────── */
+.font-display { font-family: var(--font-display); font-optical-sizing: auto; }
+.font-serif { font-family: var(--font-serif); font-weight: 400; }
+
+@keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 1; } 30% { transform: translateY(-28%); opacity: 0.55; } }
+.typing-dot { animation: typing 1.4s var(--ease) infinite; transform-box: fill-box; transform-origin: center; }
+
+@keyframes drift { 0%, 100% { translate: 0 0; } 50% { translate: 0 -8px; } }
+.drift { animation: drift 6s ease-in-out infinite; }
+
+@keyframes marquee { to { transform: translateX(-50%); } }
+.marquee { animation: marquee 40s linear infinite; width: max-content; }
+.marquee-wrap:hover .marquee { animation-play-state: paused; }
+
+.hero-canvas {
+  background:
+    radial-gradient(55% 65% at 8% 100%, var(--wall-b) 0%, transparent 70%),
+    radial-gradient(60% 70% at 92% 0%, var(--wall-a) 0%, transparent 70%),
+    radial-gradient(40% 40% at 70% 85%, color-mix(in srgb, var(--tint-6) 18%, transparent) 0%, transparent 70%),
+    var(--wall-c);
+}
+.grain::after {
+  content: '';
+  position: absolute; inset: 0; pointer-events: none; opacity: 0.08; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.outline-num { color: transparent; -webkit-text-stroke: 1.5px var(--text-faint); }
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-dot, .drift, .marquee { animation: none; }
 }
