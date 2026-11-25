@@ -1,0 +1,47 @@
+name: Deploy website
+
+# Deploys site/ to Vercel with the Vercel CLI. Vercel's Git integration needs a
+# Pro plan for private organization repos, but CLI deploys work on Hobby.
+# Needs the repository secret VERCEL_TOKEN (vercel.com/account/tokens).
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/deploy-site.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy to Vercel
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for the token
+        id: token
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "VERCEL_TOKEN is not set; skipping the deploy." >> "$GITHUB_STEP_SUMMARY"
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.token.outputs.ok == 'true'
+        with:
+          node-version: 22
+      - name: Link the Vercel project
+        if: steps.token.outputs.ok == 'true'
+        working-directory: site
+        run: npx --yes vercel@latest link --yes --project clippy --token "$VERCEL_TOKEN"
+      - name: Deploy
+        if: steps.token.outputs.ok == 'true'
+        working-directory: site
+        run: |
+          url=$(npx --yes vercel@latest deploy --prod --yes --token "$VERCEL_TOKEN")
+          echo "Deployed to $url" >> "$GITHUB_STEP_SUMMARY"
