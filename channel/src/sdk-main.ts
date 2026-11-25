@@ -4,7 +4,8 @@
 // TTYL_ENV_FILE holds the mate's id, secret and hub address;
 // TTYL_PROFILE_DIR is its profile; TTYL_SDK_HOME is a private folder for
 // the SDK's config and session id; TTYL_MCP_CONFIG lists the profile's
-// connectors and integrations; TTYL_ADD_DIRS lists the git folders behind
+// connectors and integrations; TTYL_PLUGINS lists the plugins every mate
+// loads; TTYL_ADD_DIRS lists the git folders behind
 // its worktrees; TTYL_CLAUDE is the owner's installed `claude`. The working
 // directory is the workspace.
 
@@ -13,7 +14,7 @@ import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { readEnvFile } from './env.ts'
 import { HubClient } from './hub.ts'
 import { loadMcpServers } from './mcp-config.ts'
-import { createWorker, type Worker } from './sdk.ts'
+import { createWorker, readPlugins, type Worker } from './sdk.ts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -51,6 +52,7 @@ worker = createWorker({
   home,
   claudePath: claudePath(),
   mcpServers: () => loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log),
+  plugins: () => readPlugins(process.env.TTYL_PLUGINS),
   log,
 })
 hub.start()

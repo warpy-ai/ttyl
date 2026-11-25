@@ -10,7 +10,15 @@ import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption 
 import type { PermissionState, SetupStatus } from './setup.ts'
 import type { Edge, TileInfo } from './tiling.ts'
 
-export type ManageTab = 'team' | 'workspaces' | 'routines' | 'profiles' | 'integrations' | 'voice' | 'about'
+export type ManageTab =
+  | 'team'
+  | 'workspaces'
+  | 'plugins'
+  | 'routines'
+  | 'profiles'
+  | 'integrations'
+  | 'voice'
+  | 'about'
 
 export interface HitRect {
   x: number

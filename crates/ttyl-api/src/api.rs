@@ -565,6 +565,68 @@ pub enum StreamEvent {
     Workspace {
         workspace: WorkspaceView,
     },
+    /// The shared plugins changed: the whole list, as `GET /v1/plugins`.
+    Plugins {
+        plugins: Vec<PluginView>,
+    },
+}
+
+/// A Claude Code plugin added to ttyl once and loaded by every mate in
+/// every workspace (docs/SPEC.md, "Plugins").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PluginView {
+    /// The plugin's name, also the prefix of its commands (`pstack:unslop`).
+    pub name: String,
+    pub version: Option<String>,
+    pub description: Option<String>,
+    /// Where it was added from: a folder, a `.zip` or a git URL.
+    pub source: String,
+    /// Its copy in ttyl's data folder.
+    pub path: String,
+    pub installed_at: i64,
+    /// Slash commands and skills, each callable as `/<name>`.
+    #[serde(default)]
+    pub commands: Vec<PluginCommand>,
+    /// Subagents it brings, by name.
+    #[serde(default)]
+    pub agents: Vec<String>,
+    /// MCP servers it starts, by name.
+    #[serde(default)]
+    pub mcp_servers: Vec<String>,
+    /// Whether it has hooks, which run commands on the owner's Mac.
+    #[serde(default)]
+    pub hooks: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PluginCommandKind {
+    Command,
+    Skill,
+}
+
+/// One slash command or skill from a plugin.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PluginCommand {
+    /// Namespaced, without the slash: `pstack:unslop`.
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub kind: PluginCommandKind,
+    /// The plugin's own hint for the arguments, if it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument_hint: Option<String>,
+}
+
+/// `POST /v1/plugins`: add (or update) a plugin.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AddPlugin {
+    /// A folder, a `.zip`, a git URL (`https://…`, a GitHub
+    /// `…/tree/<ref>/<path>` link) or GitHub `owner/repo`.
+    pub source: String,
+    /// For a marketplace (a repository listing several plugins): which one.
+    #[serde(default)]
+    pub plugin: Option<String>,
 }
 
 /// A workspace: a numbered group of mates and where they work

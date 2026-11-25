@@ -1208,3 +1208,12 @@ html[data-view='demo'] body {
 .ws-env li { display: flex; align-items: center; gap: 8px; }
 .ws-env li > .mono:first-child:not(input) { min-width: 160px; font-size: 13px; }
 .ws-env input { flex: 1; min-width: 0; }
+
+/* Plugins tab */
+.plugins .who.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+.plugins .desc { font-size: 12px; margin-top: 2px; }
+.plugins .empty { justify-content: center; padding: 14px; }
+.plugin-commands { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
+.plugin-commands li { display: block; padding: 0; background: none; border-radius: 0; }
+.new-plugin input + input { flex: 0 0 140px; }
+.plugins-tab .fine { font-size: 11px; margin-top: 8px; }

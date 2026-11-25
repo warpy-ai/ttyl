@@ -39,6 +39,10 @@ pub struct LaunchSpec {
     /// Folders outside the workspace the session may also use: the git
     /// folders behind those worktrees, where commits are written.
     pub add_dirs: Vec<PathBuf>,
+    /// The shared plugins' folders, loaded by every session.
+    pub plugins: Vec<PathBuf>,
+    /// `plugins.json`, which the SDK worker re-reads before each turn.
+    pub plugins_file: PathBuf,
 }
 
 pub trait Engine: Send + Sync {
@@ -104,6 +108,10 @@ impl TmuxEngine {
         ]);
         for dir in &spec.add_dirs {
             cmd.push("--add-dir".into());
+            cmd.push(dir.display().to_string());
+        }
+        for dir in &spec.plugins {
+            cmd.push("--plugin-dir".into());
             cmd.push(dir.display().to_string());
         }
         let settings = spec.profile_dir.join(".claude/settings.json");
@@ -189,6 +197,7 @@ impl Engine for CommandEngine {
             .env("TTYL_PROFILE_DIR", &spec.profile_dir)
             .env("TTYL_SDK_HOME", &spec.sdk_home)
             .env("TTYL_MCP_CONFIG", &spec.mcp_config)
+            .env("TTYL_PLUGINS", &spec.plugins_file)
             .env(
                 "TTYL_ADD_DIRS",
                 std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
@@ -326,6 +335,8 @@ mod tests {
             mode: ProfileMode::Subscription,
             sdk_home: "/d/c_abc/sdk".into(),
             repos: vec![],
+            plugins: vec![],
+            plugins_file: "/d/plugins.json".into(),
             add_dirs: vec!["/r/app/.git".into()],
         };
         let cmd = e.command(&spec).join(" ");
@@ -389,6 +400,8 @@ mod tests {
             mode: ProfileMode::ApiKey,
             sdk_home: "/d/sdk".into(),
             repos: vec![],
+            plugins: vec![],
+            plugins_file: "/d/plugins.json".into(),
             add_dirs: vec![],
         };
         e.start(&spec).unwrap();
