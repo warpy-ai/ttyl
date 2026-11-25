@@ -20,12 +20,14 @@ import { TeamTab } from './Team.tsx'
 import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
+import { PluginsTab } from './Plugins.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 
 export type { ManageTab }
 
 const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'workspaces', label: 'Workspaces' },
+  { tab: 'plugins', label: 'Plugins' },
   { tab: 'team', label: 'Team' },
   { tab: 'routines', label: 'Routines' },
   { tab: 'profiles', label: 'Profiles' },
@@ -94,6 +96,8 @@ export function Manage({
         />
         {tab === 'workspaces' ? (
           <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} />
+        ) : tab === 'plugins' ? (
+          <PluginsTab bridge={bridge} />
         ) : tab === 'team' ? (
           <TeamTab bridge={bridge} />
         ) : tab === 'routines' ? (

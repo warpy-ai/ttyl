@@ -1,0 +1,70 @@
+import { describe, expect, test } from 'bun:test'
+import { createDemoPlugins, parsePluginArgs, pluginCommands, pluginSummary } from './plugins.ts'
+import type { PluginView } from './types.ts'
+
+const view = (name: string, commands: PluginView['commands'], extra: Partial<PluginView> = {}): PluginView => ({
+  name,
+  version: null,
+  description: null,
+  source: '/x',
+  path: '/x',
+  installed_at: 0,
+  commands,
+  agents: [],
+  mcp_servers: [],
+  hooks: false,
+  ...extra,
+})
+
+describe('plugins', () => {
+  test('commands from every plugin, sorted, with their plugin', () => {
+    const cmds = pluginCommands([
+      view('zed', [{ name: 'zed:go', description: '', kind: 'command' }]),
+      view('kit', [{ name: 'kit:tidy', description: 'Tidy', kind: 'skill' }]),
+    ])
+    expect(cmds.map((c) => [c.name, c.plugin])).toEqual([
+      ['kit:tidy', 'kit'],
+      ['zed:go', 'zed'],
+    ])
+  })
+
+  test('/plugin arguments', () => {
+    expect(parsePluginArgs('')).toEqual({ action: 'list' })
+    expect(parsePluginArgs('add ~/Downloads/pstack.zip')).toEqual({ action: 'add', source: '~/Downloads/pstack.zip' })
+    expect(parsePluginArgs('install cursor/plugins pstack')).toEqual({
+      action: 'add',
+      source: 'cursor/plugins',
+      plugin: 'pstack',
+    })
+    expect(parsePluginArgs('rm pstack')).toEqual({ action: 'remove', name: 'pstack' })
+    expect(parsePluginArgs('add').action).toBe('error')
+    expect(parsePluginArgs('remove').action).toBe('error')
+    expect(parsePluginArgs('frobnicate').action).toBe('error')
+  })
+
+  test('summary line', () => {
+    const p = view(
+      'kit',
+      [
+        { name: 'kit:a', description: '', kind: 'command' },
+        { name: 'kit:b', description: '', kind: 'skill' },
+        { name: 'kit:c', description: '', kind: 'skill' },
+      ],
+      { agents: ['x'], hooks: true },
+    )
+    expect(pluginSummary(p)).toBe('1 command, 2 skills, 1 agent, hooks')
+    expect(pluginSummary(view('e', []))).toBe('nothing to call yet')
+  })
+
+  test('the demo daemon adds, updates and removes', () => {
+    const seen: number[] = []
+    const api = createDemoPlugins((l) => seen.push(l.length))
+    expect((api('GET', undefined, null) as PluginView[]).map((p) => p.name)).toEqual(['pstack'])
+    api('POST', undefined, { source: 'https://github.com/acme/kit.git' })
+    api('POST', undefined, { source: '/tmp/kit' })
+    expect((api('GET', undefined, null) as PluginView[]).map((p) => p.name)).toEqual(['pstack', 'kit'])
+    api('DELETE', 'kit', null)
+    expect(() => api('DELETE', 'kit', null)).toThrow()
+    expect(seen).toEqual([2, 2, 1])
+  })
+})

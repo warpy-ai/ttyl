@@ -14,6 +14,7 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
   CanUseTool,
+  SdkPluginConfig,
   McpServerConfig,
   Options,
   PermissionResult,
@@ -36,6 +37,41 @@ export interface Sdk {
 export interface ProfileConfig {
   mode: 'subscription' | 'api_key'
   model?: string
+}
+
+/** A plugin every mate loads (crates/ttyld/src/core/plugins.rs). */
+export interface PluginEntry {
+  name: string
+  path: string
+}
+
+/** Reads ttyld's `plugins.json`; nothing when it is absent or broken. */
+export function readPlugins(path: string | undefined): PluginEntry[] {
+  if (!path || !existsSync(path)) return []
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { plugins?: unknown }
+    if (!Array.isArray(raw.plugins)) return []
+    return raw.plugins.flatMap((p) => {
+      const e = p as Partial<PluginEntry>
+      return typeof e.name === 'string' && typeof e.path === 'string' && existsSync(e.path)
+        ? [{ name: e.name, path: e.path }]
+        : []
+    })
+  } catch {
+    return []
+  }
+}
+
+/**
+ * The slash command a message starts with, when the session should run it
+ * as one: plugin commands (`/pstack:unslop …`) and any command the session
+ * listed when it started. Anything else is ordinary text.
+ */
+export function slashCommand(content: string, known: ReadonlySet<string>): string | null {
+  const m = /^\/([A-Za-z0-9][\w.-]*(?::[\w.-]+)?)(?:\s|$)/.exec(content.trimStart())
+  if (!m) return null
+  const name = m[1]
+  return name.includes(':') || known.has(name) ? name : null
 }
 
 /** Reads `ttyl.json` from a profile; subscription mode when absent. */
@@ -115,7 +151,8 @@ function requestId(): string {
 
 interface Turn {
   msgId: string
-  message: SDKUserMessage
+  content: string
+  meta: EventMeta
   replied: boolean
 }
 
@@ -143,6 +180,12 @@ export interface WorkerOptions {
    * the SDK.
    */
   mcpServers?: () => Record<string, McpServerConfig>
+  /**
+   * The plugins every mate shares. Read when a query starts and before each
+   * turn: when the list changed, the session restarts (resuming the
+   * conversation) so added plugins load and removed ones are gone.
+   */
+  plugins?: () => PluginEntry[]
   /** The environment passed to the SDK, before ttyl adds its own keys. */
   baseEnv?: Record<string, string | undefined>
   log?(msg: string): void
@@ -195,6 +238,9 @@ export function createWorker(o: WorkerOptions): Worker {
   let activeQuery: Query | null = null
   let ttylServer: McpServerConfig | null = null
   let outsideJson = ''
+  /** The plugins the running query loaded, and its slash commands. */
+  let pluginsJson = ''
+  let commands = new Set<string>()
 
   // Approvals: while one is open, other frames wait, because ttyld takes
   // any other frame as a sign the prompt was answered elsewhere.
@@ -261,10 +307,25 @@ export function createWorker(o: WorkerOptions): Worker {
         wake = null
         continue
       }
+      if (o.plugins && JSON.stringify(o.plugins()) !== pluginsJson) {
+        // Plugins changed: end this query; `run` starts a fresh one that
+        // resumes the conversation, with this turn still first in line.
+        log('plugins changed; restarting the session')
+        inbox.unshift(next)
+        return
+      }
       current = next
       await refreshServers()
       const done = new Promise<void>((r) => (turnDone = r))
-      yield next.message
+      // The owner's slash command goes to Claude Code as typed, so it runs
+      // the command; an unanswered turn still gets its reply (finishTurn).
+      const m = next.meta
+      const raw = m.sender === 'owner' && m.kind === 'chat' && slashCommand(next.content, commands)
+      yield {
+        type: 'user',
+        message: { role: 'user', content: raw ? next.content.trim() : channelTag(next.content, m) },
+        parent_tool_use_id: null,
+      }
       await done
     }
   }
@@ -277,6 +338,8 @@ export function createWorker(o: WorkerOptions): Worker {
     const outside = o.mcpServers?.() ?? {}
     outsideJson = JSON.stringify(outside)
     ttylServer = o.sdk.createSdkMcpServer({ name: 'ttyl', version: '0.1.0', tools })
+    const plugins = o.plugins?.() ?? []
+    pluginsJson = JSON.stringify(plugins)
     return {
       cwd: o.workspace,
       additionalDirectories: [o.profileDir, ...(o.addDirs ?? [])],
@@ -285,6 +348,9 @@ export function createWorker(o: WorkerOptions): Worker {
       ...(existsSync(settings) ? { settings } : {}),
       systemPrompt: { type: 'preset', preset: 'claude_code', append: INSTRUCTIONS },
       mcpServers: { ...outside, ttyl: ttylServer },
+      ...(plugins.length
+        ? { plugins: plugins.map((p): SdkPluginConfig => ({ type: 'local', path: p.path })) }
+        : {}),
       allowedTools: TOOLS.map((t) => `mcp__ttyl__${t.name}`),
       // Questions go through reply with options, so the person sees them.
       disallowedTools: ['AskUserQuestion'],
@@ -352,6 +418,7 @@ export function createWorker(o: WorkerOptions): Worker {
         }
         if (m.type === 'system' && m.subtype === 'init') {
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
+          commands = new Set(m.slash_commands ?? [])
         } else if (m.type === 'result') {
           if (m.subtype === 'success') await finishTurn(m.is_error ? null : m.result, m.is_error ? m.result : null)
           else await finishTurn(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '))
@@ -403,15 +470,7 @@ export function createWorker(o: WorkerOptions): Worker {
   return {
     deliver(content, meta) {
       if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
-      inbox.push({
-        msgId: meta.msg_id,
-        replied: false,
-        message: {
-          type: 'user',
-          message: { role: 'user', content: channelTag(content, meta) },
-          parent_tool_use_id: null,
-        },
-      })
+      inbox.push({ msgId: meta.msg_id, content, meta, replied: false })
       wake?.()
       start()
     },

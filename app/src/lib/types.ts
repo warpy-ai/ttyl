@@ -240,6 +240,31 @@ export type StreamEvent =
   | { type: 'merge'; merge: MergeView }
   | { type: 'workspace'; workspace: WorkspaceView }
   | { type: 'workspace_removed'; n: number }
+  | { type: 'plugins'; plugins: PluginView[] }
+
+/** A Claude Code plugin every mate in every workspace loads. */
+export interface PluginView {
+  name: string
+  version: string | null
+  description: string | null
+  /** Where it was added from: a folder, a .zip or a git URL. */
+  source: string
+  path: string
+  installed_at: number
+  commands: PluginCommand[]
+  agents: string[]
+  mcp_servers: string[]
+  /** Hooks run commands on the owner's Mac. */
+  hooks: boolean
+}
+
+export interface PluginCommand {
+  /** Namespaced, without the slash: `pstack:unslop`. */
+  name: string
+  description: string
+  kind: 'command' | 'skill'
+  argument_hint?: string
+}
 
 /** A workspace: a numbered group of mates and where they work. */
 export interface WorkspaceView {

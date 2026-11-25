@@ -6,11 +6,11 @@ use clap::{Parser, Subcommand};
 use futures_util::StreamExt;
 use hyper::Method;
 use ttyl_api::api::{
-    AnswerApproval, AnswerMerge, ApprovalView, ClosedMate, ConnectIntegration, ConnectStarted,
-    CreateMate, CreateProfile, CreateRoutine, FactoryView, IntegrationApp, IntegrationState,
-    IntegrationView, MateView, MergeAction, MergeState, MergeView, MessageView, PatchMate,
-    PatchProfile, PatchRoutine, ProfileMode, ProfileView, Role, RoutineView, RunView, SendMessage,
-    SendResult, SetupFactory, StreamEvent, Targets,
+    AddPlugin, AnswerApproval, AnswerMerge, ApprovalView, ClosedMate, ConnectIntegration,
+    ConnectStarted, CreateMate, CreateProfile, CreateRoutine, FactoryView, IntegrationApp,
+    IntegrationState, IntegrationView, MateView, MergeAction, MergeState, MergeView, MessageView,
+    PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
+    RunView, SendMessage, SendResult, SetupFactory, StreamEvent, Targets,
 };
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
@@ -91,6 +91,23 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<TeamCmd>,
     },
+    /// Plugins every mate loads: list, or `add`/`rm`.
+    Plugin {
+        #[command(subcommand)]
+        cmd: Option<PluginCmd>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum PluginCmd {
+    /// Add (or update) a Claude Code plugin from a folder, a .zip, a git
+    /// URL or GitHub owner/repo. For a marketplace, name the plugin too.
+    Add {
+        source: String,
+        plugin: Option<String>,
+    },
+    /// Remove a plugin from every mate.
+    Rm { name: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -435,6 +452,44 @@ async fn main() -> anyhow::Result<()> {
             let c: MateView = client.post(&format!("/v1/mates/{id}/reopen"), &()).await?;
             println!("{}", line(&c));
         }
+        Cmd::Plugin { cmd: None } => {
+            let all: Vec<PluginView> = client.get("/v1/plugins").await?;
+            if all.is_empty() {
+                println!("No plugins yet. Add one with `ttyl plugin add <folder|zip|git url>`.");
+            }
+            for p in all {
+                println!(
+                    "{:<20} {:<10} {} commands/skills  {}",
+                    p.name,
+                    p.version.unwrap_or_default(),
+                    p.commands.len(),
+                    p.source
+                );
+            }
+        }
+        Cmd::Plugin {
+            cmd: Some(PluginCmd::Add { source, plugin }),
+        } => {
+            let p: PluginView = client
+                .post("/v1/plugins", &AddPlugin { source, plugin })
+                .await?;
+            println!(
+                "Added {} for every mate ({} commands/skills).",
+                p.name,
+                p.commands.len()
+            );
+            if p.hooks {
+                println!("It has hooks: they run commands on this Mac.");
+            }
+        }
+        Cmd::Plugin {
+            cmd: Some(PluginCmd::Rm { name }),
+        } => {
+            client
+                .raw(Method::DELETE, &format!("/v1/plugins/{name}"), None::<&()>)
+                .await?;
+            println!("Removed {name}.");
+        }
         Cmd::Profiles { cmd: None } => {
             let all: Vec<ProfileView> = client.get("/v1/profiles").await?;
             for p in all {
@@ -770,6 +825,14 @@ async fn main() -> anyhow::Result<()> {
                         w.n,
                         w.name.map(|n| format!(" ({n})")).unwrap_or_default(),
                         w.mates.len()
+                    ),
+                    StreamEvent::Plugins { plugins } => println!(
+                        "plugins: {}",
+                        plugins
+                            .iter()
+                            .map(|p| p.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
                     ),
                 }
             }

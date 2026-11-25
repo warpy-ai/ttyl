@@ -608,6 +608,11 @@ impl Core {
             env_file,
             mcp_config,
             sdk_home: dir.join("sdk"),
+            plugins: plugins::load(&self.cfg.data_dir)
+                .into_iter()
+                .map(|e| e.path)
+                .collect(),
+            plugins_file: plugins::list_path(&self.cfg.data_dir),
         })
     }
 
@@ -2260,6 +2265,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 }
 
 mod factory;
+mod plugins;
 mod profiles;
 mod routines;
 #[cfg(test)]

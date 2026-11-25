@@ -7,7 +7,7 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
@@ -32,6 +32,8 @@ pub fn router(core: Arc<Core>) -> Router {
             "/v1/workspaces/{n}",
             get(workspace).put(put_workspace).delete(remove_workspace),
         )
+        .route("/v1/plugins", get(plugins).post(add_plugin))
+        .route("/v1/plugins/{name}", delete(remove_plugin))
         .route("/v1/mates/{id}/attach", get(attach))
         .route("/v1/mates/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
@@ -160,6 +162,29 @@ async fn put_workspace(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(out))
+}
+
+async fn plugins(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.plugins()))
+}
+
+async fn add_plugin(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::AddPlugin>,
+) -> ApiResult<impl IntoResponse> {
+    // git clone and unzip: off the async threads.
+    let out = tokio::task::spawn_blocking(move || core.add_plugin(req))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn remove_plugin(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.remove_plugin(&name)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn remove_workspace(

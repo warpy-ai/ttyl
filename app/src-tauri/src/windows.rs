@@ -444,9 +444,10 @@ pub fn show_huddle(app: AppHandle) {
 pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     // `workspace:N` opens one workspace's settings.
     let tab: String = match tab.as_deref() {
-        Some(t @ ("profiles" | "voice" | "integrations" | "team" | "about" | "workspaces")) => {
-            t.to_owned()
-        }
+        Some(
+            t @ ("profiles" | "voice" | "integrations" | "team" | "about" | "workspaces"
+            | "plugins"),
+        ) => t.to_owned(),
         Some(t)
             if t.strip_prefix("workspace:")
                 .is_some_and(|n| n.len() == 1 && n.chars().all(|c| ('1'..='9').contains(&c))) =>

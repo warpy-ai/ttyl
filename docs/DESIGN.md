@@ -213,6 +213,8 @@ From left to right it holds:
 | `/workspace <n>` · `/workspace settings [n]` | Switches to workspace n · opens its settings. |
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
 | `/settings [tab]` | Opens the settings panel. |
+| `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Plugins tab in settings. |
+| `/<plugin>:<name> [args]` | A plugin's command or skill, listed under the built-ins. The line goes to the addressed mates as typed and Claude Code runs it. |
 
 Plugins add their own commands to the same menu; those go to the addressed mate as typed (`/plugin:command args`), and Claude Code runs them. To send a line that starts with `/` as text, start it with `\`.
 

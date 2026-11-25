@@ -302,6 +302,16 @@ Every mate has a `workspace` number (1–9). `PATCH /v1/mates/:id {"workspace": 
 
 A mate can pin a model: `model` on `MateView`, set with `PATCH /v1/mates/:id {"model": "opus"}` (`""` goes back to the profile's default from `ttyl.json`). Aliases (`opus`, `sonnet`, `haiku`) and model ids are accepted (lowercase letters, digits, `-._[]`, up to 64 characters). It reaches the session as `--model` (tmux) or `TTYL_MODEL` (Agent SDK worker, overriding the profile's model). An idle mate restarts on the new model at once with its recent conversation; a busy one on its next restart.
 
+### Plugins
+
+A plugin is a standard Claude Code plugin (`.claude-plugin/plugin.json` with `commands/`, `skills/`, `agents/`, `hooks/` and `.mcp.json`). The owner adds it to ttyl once and every mate in every workspace and profile loads it, so a plugin made for Claude Code works as it is.
+
+- **Adding**: `POST /v1/plugins {"source", "plugin"?}`, the Plugins tab, `/plugin add …` in the input bar, or `ttyl plugin add`. A source is a folder, a `.zip`, a git URL (a GitHub `…/tree/<ref>/<path>` link picks a folder) or GitHub `owner/repo`. For a marketplace (`.claude-plugin/marketplace.json` listing several plugins) the owner names one; only plugins with a relative path in the same repository can be added. Adding a name that exists replaces it, which is how a plugin is updated.
+- **Storage**: ttyld copies the plugin into `<data>/plugins/<name>/` (without `.git` or symbolic links, at most 200 MB, at most 32 plugins), so it keeps working when the download goes away, and lists it in `<data>/plugins.json`. `DELETE /v1/plugins/:name` removes both. Both emit a `plugins` stream event with the whole list.
+- **Loading**: the SDK worker gets `TTYL_PLUGINS` (the list file) and passes each folder as a `local` plugin in the Agent SDK `plugins` option; tmux sessions get `--plugin-dir` per plugin. The worker reads the list again before each turn, and when it changed it ends the query and starts a new one that resumes the conversation, so the next message runs with the new set. Sessions keep `settingSources: ["project"]`, so plugins the owner installed in their own Claude Code are not loaded; only ttyl's list is.
+- **Commands**: `GET /v1/plugins` lists each plugin's commands and skills as `<plugin>:<name>` with their description and argument hint, for the input bar's slash menu. A chat message from the owner that starts with a plugin command (`/pstack:unslop src/app.ts`), or with a command the session listed when it started, reaches Claude Code as typed instead of inside a channel tag, so Claude Code runs it; the turn's result is still the reply in that mate's box.
+- **Trust**: hooks and MCP servers in a plugin run on the owner's Mac. Adding a plugin is the owner's own act, the tab says so, and the plugin's tool calls still go through the approval card like any other tool.
+
 ## Integrations
 
 Mates reach Linear, Slack, Gmail, Google Drive and Jira through each provider's own remote MCP server. ttyl adds no tools of its own; it handles sign-in and hands the session a working server.

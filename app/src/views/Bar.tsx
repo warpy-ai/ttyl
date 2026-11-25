@@ -12,6 +12,7 @@ import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { MateView, SendResult } from '../lib/types.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { MODELS, modelLabel } from '../lib/commands-builtin.ts'
+import { watchPlugins } from '../lib/commands-plugins.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { useWorkspaceList } from './Workspaces.tsx'
 import {
@@ -87,6 +88,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const [modelMenu, setModelMenu] = useState(false)
   const [, setCommandsVersion] = useState(0)
   useEffect(() => onCommandsChanged(() => setCommandsVersion((v) => v + 1)), [])
+  // Plugin commands and skills join the slash menu as /<plugin>:<name>.
+  useEffect(() => watchPlugins(bridge), [bridge])
   const wsList = useWorkspaceList(bridge)
   const workspaceNumbers = [...new Set([1, ...wsList.keys(), ...open.map((c) => c.workspace ?? 1)])].sort((a, b) => a - b)
   useEffect(() => {

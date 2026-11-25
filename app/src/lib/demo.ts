@@ -6,6 +6,7 @@ import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
+import { createDemoPlugins } from './plugins.ts'
 import type {
   PutWorkspace,
   WorkspaceView,
@@ -124,6 +125,7 @@ const SEARCH_SOURCES = [
 
 export function createDemoBridge(): Bridge {
   const events = new Bus<StreamEvent>()
+  const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
   const targets = new Bus<Target[]>()
   const mates = new Map<string, MateView>()
   const messages = new Map<string, MessageView[]>()
@@ -607,6 +609,7 @@ export function createDemoBridge(): Bridge {
       throw new Error(m)
     }
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
+    if (res === 'plugins') return pluginsApi(method, rid, body) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')

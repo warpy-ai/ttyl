@@ -1820,3 +1820,160 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].mates, vec![a.id.clone()]);
 }
+
+fn write(p: &Path, body: &str) {
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, body).unwrap();
+}
+
+/// A small Claude Code plugin: a manifest, a command, a skill, an agent.
+fn sample_plugin(dir: &Path) {
+    write(
+        &dir.join(".claude-plugin/plugin.json"),
+        r#"{"name":"Kit","version":"1.2.0","description":"Handy things"}"#,
+    );
+    write(
+        &dir.join("commands/ship.md"),
+        "---\ndescription: Ship it\nargument-hint: <branch>\n---\nShip $ARGUMENTS",
+    );
+    write(
+        &dir.join("skills/tidy/SKILL.md"),
+        "---\nname: tidy\ndescription: Tidy up code\n---\nbody",
+    );
+    write(&dir.join("agents/critic.md"), "---\nname: critic\n---\n");
+    write(&dir.join(".git/HEAD"), "ref: refs/heads/main");
+}
+
+#[tokio::test]
+async fn plugins_are_added_once_for_every_mate() {
+    let f = fixture();
+    let src = f._dir.path().join("src/kit");
+    sample_plugin(&src);
+    let (_, mut events) = f.core.subscribe();
+    let p = f
+        .core
+        .add_plugin(ttyl_api::api::AddPlugin {
+            source: src.display().to_string(),
+            plugin: None,
+        })
+        .unwrap();
+    assert_eq!(p.name, "kit");
+    assert_eq!(p.version.as_deref(), Some("1.2.0"));
+    let names: Vec<&str> = p.commands.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["kit:ship", "kit:tidy"]);
+    assert_eq!(p.commands[0].argument_hint.as_deref(), Some("<branch>"));
+    assert_eq!(p.agents, ["critic"]);
+    // Copied into ttyl, without the git folder.
+    let copy = PathBuf::from(&p.path);
+    assert!(copy.starts_with(f._dir.path().join("data/plugins")));
+    assert!(copy.join("commands/ship.md").is_file());
+    assert!(!copy.join(".git").exists());
+    assert!(
+        matches!(events.try_recv(), Ok(StreamEvent::Plugins { plugins }) if plugins.len() == 1)
+    );
+
+    // Every mate's launch gets it, whichever workspace it is in.
+    let a = new(&f.core);
+    let b = new(&f.core);
+    f.core
+        .patch(
+            &b.id,
+            PatchMate {
+                workspace: Some(3),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    for id in [&a.id, &b.id] {
+        let spec = {
+            let inner = f.core.lock();
+            let rec = inner.live.get(id).unwrap().rec.clone();
+            f.core.prepare_launch(&inner, &rec).unwrap()
+        };
+        assert_eq!(spec.plugins, vec![copy.clone()]);
+        let list: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&spec.plugins_file).unwrap()).unwrap();
+        assert_eq!(list["plugins"][0]["name"], "kit");
+    }
+
+    // Adding it again updates it in place.
+    write(&src.join("commands/undo.md"), "Undo");
+    let again = f
+        .core
+        .add_plugin(ttyl_api::api::AddPlugin {
+            source: src.display().to_string(),
+            plugin: None,
+        })
+        .unwrap();
+    assert_eq!(again.commands.len(), 3);
+    assert_eq!(f.core.plugins().len(), 1);
+
+    f.core.remove_plugin("kit").unwrap();
+    assert!(f.core.plugins().is_empty());
+    assert!(!copy.exists());
+    assert!(matches!(
+        f.core.remove_plugin("kit"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn plugins_from_a_zip_and_a_marketplace() {
+    let f = fixture();
+    // A zip that wraps the plugin in one folder, like a release download.
+    let stage = f._dir.path().join("stage");
+    sample_plugin(&stage.join("kit-1.2.0"));
+    let zip = f._dir.path().join("kit.zip");
+    let ok = std::process::Command::new("zip")
+        .args(["-qr"])
+        .arg(&zip)
+        .arg("kit-1.2.0")
+        .current_dir(&stage)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if ok {
+        let p = f
+            .core
+            .add_plugin(ttyl_api::api::AddPlugin {
+                source: zip.display().to_string(),
+                plugin: None,
+            })
+            .unwrap();
+        assert_eq!(p.name, "kit");
+    }
+
+    // A marketplace: several plugins in one repository.
+    let market = f._dir.path().join("market");
+    write(
+        &market.join(".claude-plugin/marketplace.json"),
+        r#"{"name":"m","plugins":[{"name":"one","source":"./plugins/one"},{"name":"two","source":"./plugins/two"},{"name":"evil","source":"../../etc"}]}"#,
+    );
+    write(&market.join("plugins/one/commands/hi.md"), "hi");
+    write(
+        &market.join("plugins/two/skills/s/SKILL.md"),
+        "---\nname: s\n---\n",
+    );
+    let add = |plugin: Option<&str>| {
+        f.core.add_plugin(ttyl_api::api::AddPlugin {
+            source: market.display().to_string(),
+            plugin: plugin.map(str::to_owned),
+        })
+    };
+    let err = add(None).unwrap_err().to_string();
+    assert!(err.contains("one, two"), "{err}");
+    assert_eq!(add(Some("two")).unwrap().commands[0].name, "two:s");
+    assert!(add(Some("evil")).is_err());
+    assert!(add(Some("nope")).is_err());
+
+    // Not a plugin at all.
+    let empty = f._dir.path().join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert!(f
+        .core
+        .add_plugin(ttyl_api::api::AddPlugin {
+            source: empty.display().to_string(),
+            plugin: None,
+        })
+        .is_err());
+}

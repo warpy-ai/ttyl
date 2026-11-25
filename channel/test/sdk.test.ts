@@ -8,8 +8,11 @@ import {
   channelTag,
   createWorker,
   readApiKey,
+  readPlugins,
   readProfileConfig,
   sdkEnv,
+  slashCommand,
+  type PluginEntry,
   type KeyLookup,
   type Sdk,
 } from '../src/sdk.ts'
@@ -51,7 +54,7 @@ function fakeSdk(script: Script) {
       runs.push(options)
       const server = (options.mcpServers!.ttyl as any).tools as { name: string; handler: (a: unknown) => Promise<unknown> }[]
       return (async function* () {
-        yield { type: 'system', subtype: 'init', session_id: `s${runs.length}` }
+        yield { type: 'system', subtype: 'init', session_id: `s${runs.length}`, slash_commands: ['compact', 'review'] }
         for await (const m of prompt) {
           const emitted: unknown[] = []
           const ctx: Ctx = {
@@ -83,6 +86,7 @@ function setup(
   script: Script,
   key: KeyLookup = { ok: true, key: 'sk-ant-test' },
   mode: 'api_key' | 'subscription' = 'api_key',
+  plugins?: () => PluginEntry[],
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
   const profileDir = join(dir, 'profile')
@@ -102,6 +106,7 @@ function setup(
       home,
       apiKey: () => key,
       claudePath: '/usr/local/bin/claude',
+      ...(plugins ? { plugins } : {}),
       baseEnv: { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 'plan-token', ANTHROPIC_API_KEY: 'other' },
     })
   return { hub, runs, worker: make(), make, profileDir, home }
@@ -417,5 +422,82 @@ describe('integrations', () => {
     expect((swaps[0].linear as any).headers.Authorization).toBe('Bearer t2')
     expect(swaps[0].ttyl).toBe(runs[0].mcpServers!.ttyl)
     worker.close()
+  })
+})
+
+describe('plugins', () => {
+  test('every session loads the shared plugins, and a change restarts it on the next turn', async () => {
+    let list: PluginEntry[] = [{ name: 'kit', path: '/data/plugins/kit' }]
+    const seen: string[] = []
+    const { hub, runs, worker } = setup(
+      async (text) => {
+        seen.push(text)
+        return 'ok'
+      },
+      undefined,
+      'api_key',
+      () => list,
+    )
+    worker.deliver('one', meta('m_1'))
+    await worker.idle()
+    expect(runs[0]!.plugins).toEqual([{ type: 'local', path: '/data/plugins/kit' }])
+    list = [...list, { name: 'pstack', path: '/data/plugins/pstack' }]
+    worker.deliver('two', meta('m_2'))
+    await worker.idle()
+    expect(runs).toHaveLength(2)
+    expect(runs[1]!.plugins).toHaveLength(2)
+    // The conversation goes on, and the turn that noticed is not lost.
+    expect(runs[1]!.resume).toBe('s1')
+    expect(seen).toHaveLength(2)
+    expect(seen[1]).toContain('two')
+    expect(hub.requests.map((r) => (r as { msg_id?: string }).msg_id)).toEqual(['m_1', 'm_2'])
+    // No change, no restart.
+    worker.deliver('three', meta('m_3'))
+    await worker.idle()
+    expect(runs).toHaveLength(2)
+    list = []
+    worker.deliver('four', meta('m_4'))
+    await worker.idle()
+    expect(runs).toHaveLength(3)
+    expect(runs[2]!.plugins).toBeUndefined()
+  })
+
+  test("the owner's slash commands reach Claude Code as typed", async () => {
+    const seen: string[] = []
+    const { hub, worker } = setup(async (text) => {
+      seen.push(text)
+      return 'done'
+    })
+    worker.deliver('/pstack:unslop src/app.ts', meta('m_1'))
+    worker.deliver('/review', meta('m_2'))
+    worker.deliver('/etc/hosts is odd', meta('m_3'))
+    worker.deliver('/pstack:unslop', meta('m_4', { sender: 'mate', kind: 'handoff' }))
+    await worker.idle()
+    expect(seen[0]).toBe('/pstack:unslop src/app.ts')
+    // Known once the session has listed its commands.
+    expect(seen[1]).toBe('/review')
+    expect(seen[2]).toContain('<channel')
+    expect(seen[3]).toContain('<channel')
+    // Still answered in the right box.
+    expect(hub.requests[0]).toEqual({ type: 'reply', text: 'done', msg_id: 'm_1' })
+  })
+
+  test('slashCommand and readPlugins', () => {
+    const known = new Set(['compact'])
+    expect(slashCommand('/a:b x', known)).toBe('a:b')
+    expect(slashCommand('  /compact', known)).toBe('compact')
+    expect(slashCommand('/nope', known)).toBeNull()
+    expect(slashCommand('/usr/bin', known)).toBeNull()
+    expect(slashCommand('hi /a:b', known)).toBeNull()
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-plugins-'))
+    const file = join(dir, 'plugins.json')
+    expect(readPlugins(file)).toEqual([])
+    writeFileSync(
+      file,
+      JSON.stringify({ plugins: [{ name: 'kit', path: dir }, { name: 'gone', path: join(dir, 'gone') }, { bad: 1 }] }),
+    )
+    expect(readPlugins(file)).toEqual([{ name: 'kit', path: dir }])
+    writeFileSync(file, 'not json')
+    expect(readPlugins(file)).toEqual([])
   })
 })
