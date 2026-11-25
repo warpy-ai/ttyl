@@ -358,6 +358,9 @@ button { font: inherit; color: inherit; }
   border: 0;
   font-size: 13px;
 }
+.answers { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip.answer { border: 0; padding: 0 10px; cursor: default; }
+.chip.answer:hover { background: var(--edge); }
 .empty { margin: auto; text-align: center; color: var(--text-dim); font-size: 13px; }
 
 .card {

@@ -171,7 +171,12 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
 
   return (
     <div className="bar-wrap" ref={root}>
-      {error && <div className="bar-error glass">{error}</div>}
+      {error && (
+        <div className="bar-error glass">
+          {error}
+          {/close one first/.test(error) && <CloseSuggestions bridge={bridge} open={open} onClosed={() => setError(null)} />}
+        </div>
+      )}
       {options.length > 0 && (
         <div className="popover glass" role="listbox">
           {options.map((o, i) => (
@@ -225,6 +230,32 @@ export function Bar({ bridge, state, target, setTarget }: Props) {
         </button>
       </div>
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach clippyd. Is it running?</div>}
+    </div>
+  )
+}
+
+/** When the dock is full, offer the clippys that have waited longest. */
+function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: ClippyView[]; onClosed(): void }) {
+  const idle = open
+    .filter((c) => c.status === 'waiting')
+    .sort((a, b) => a.status_since - b.status_since)
+    .slice(0, 3)
+  if (!idle.length) return null
+  return (
+    <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+      {idle.map((c) => (
+        <button
+          key={c.id}
+          className="chip answer"
+          title="Close this clippy (it saves its memory first)"
+          onClick={async () => {
+            await bridge.api('DELETE', `/v1/clippys/${c.id}`).catch(() => {})
+            onClosed()
+          }}
+        >
+          <Glyph slot={c.slot} size={16} /> close {label(c)}
+        </button>
+      ))}
     </div>
   )
 }

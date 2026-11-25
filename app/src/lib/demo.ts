@@ -255,7 +255,12 @@ export function createDemoBridge(): Bridge {
       const c = clippys.get(a.clippy_id)!
       setStatus(c, 'running', behavior === 'allow' ? 'pushing' : null)
       setTimeout(
-        () => reply(c, behavior === 'allow' ? 'Pushed. The PR link is waiting for you on GitHub.' : "Okay, not pushing. What should I do instead?"),
+        () =>
+          behavior === 'allow'
+            ? reply(c, 'Pushed. The PR link is waiting for you on GitHub.')
+            : reply(c, 'Okay, not pushing. What should I do instead?', {
+                options: ['open a draft PR', 'keep it local', 'push to a fork'],
+              }),
         1400,
       )
       return null as T
@@ -307,6 +312,18 @@ export function createDemoBridge(): Bridge {
       document.querySelector<HTMLTextAreaElement>('.bar textarea')?.focus()
     },
     setHitRegions: () => {},
+    arrangeBoxes: async () => {},
+    minimizeAll: async () => {
+      windows.open.clear()
+      windows.focused = null
+      publish()
+    },
+    cycleBoxes: async () => {
+      const ids = [...windows.open.keys()]
+      if (!ids.length) return
+      windows.focused = ids[(ids.indexOf(windows.focused ?? '') + 1) % ids.length]!
+      publish()
+    },
     openFile: async () => {},
     openTerminal: async () => {},
     onFocusChange: () => () => {},

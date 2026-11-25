@@ -7,6 +7,7 @@ import { Box } from './views/Box.tsx'
 import { Desktop } from './views/Desktop.tsx'
 import { Dock } from './views/Dock.tsx'
 import { Huddle, useHuddle } from './views/Huddle.tsx'
+import { useWindowShortcuts } from './lib/shortcuts.ts'
 import './styles.css'
 
 // The Tauri shell sets __CLIPPY__ before the page loads; a browser uses the
@@ -67,12 +68,17 @@ const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
   demo: Desktop,
 }
 
+function Root({ bridge, View }: { bridge: Bridge; View: (p: { bridge: Bridge }) => React.ReactNode }) {
+  useWindowShortcuts(bridge)
+  return <View bridge={bridge} />
+}
+
 getBridge().then((bridge) => {
   const View = VIEWS[view] ?? Desktop
   document.documentElement.dataset.view = view
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <View bridge={bridge} />
+      <Root bridge={bridge} View={View} />
     </StrictMode>,
   )
 })

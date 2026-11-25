@@ -39,6 +39,8 @@ pub fn socket_path() -> PathBuf {
 pub struct Daemon {
     pub client: Client,
     clippys: Mutex<HashMap<String, ClippyView>>,
+    /// Pending approvals by id: (clippy id, tool name).
+    approvals: Mutex<HashMap<String, (String, String)>>,
     /// Recent group messages, so `@all` makes one notification.
     groups: Mutex<std::collections::BTreeMap<String, GroupTally>>,
 }
@@ -56,6 +58,7 @@ impl Daemon {
         Self {
             client: Client::new(socket),
             clippys: Mutex::new(HashMap::new()),
+            approvals: Mutex::new(HashMap::new()),
             groups: Mutex::new(Default::default()),
         }
     }
@@ -231,8 +234,14 @@ pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
 }
 
 fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
+    let mut menu_changed = false;
     match ev {
-        StreamEvent::Snapshot { clippys, .. } => {
+        StreamEvent::Snapshot { clippys, approvals } => {
+            menu_changed = true;
+            *daemon.approvals.lock().unwrap() = approvals
+                .iter()
+                .map(|a| (a.id.clone(), (a.clippy_id.clone(), a.tool_name.clone())))
+                .collect();
             let first = {
                 let mut map = daemon.clippys.lock().unwrap();
                 let first = map.is_empty();
@@ -249,6 +258,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                 .lock()
                 .unwrap()
                 .insert(clippy.id.clone(), clippy.clone());
+            menu_changed |= prev.is_none();
             let was = prev.map(|p| p.status);
             if clippy.status == Status::Error && was != Some(Status::Error) {
                 notify_unless_visible(
@@ -263,19 +273,31 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             }
         }
         StreamEvent::ClippyClosed { id } => {
+            menu_changed = true;
             daemon.clippys.lock().unwrap().remove(id);
             windows::close_box_window(app, id);
         }
-        StreamEvent::Approval { approval } => notify_unless_visible(
-            app,
-            &approval.clippy_id,
-            &format!("{} needs a yes", daemon.name_of(&approval.clippy_id)),
-            &format!(
-                "{}: {}",
-                approval.tool_name,
-                first_line(&approval.input_preview)
-            ),
-        ),
+        StreamEvent::ApprovalResolved { id, .. } => {
+            menu_changed = true;
+            daemon.approvals.lock().unwrap().remove(id);
+        }
+        StreamEvent::Approval { approval } => {
+            menu_changed = true;
+            daemon.approvals.lock().unwrap().insert(
+                approval.id.clone(),
+                (approval.clippy_id.clone(), approval.tool_name.clone()),
+            );
+            notify_unless_visible(
+                app,
+                &approval.clippy_id,
+                &format!("{} needs a yes", daemon.name_of(&approval.clippy_id)),
+                &format!(
+                    "{}: {}",
+                    approval.tool_name,
+                    first_line(&approval.input_preview)
+                ),
+            );
+        }
         StreamEvent::Message { message } => on_message(app, daemon, message),
         StreamEvent::Passed { msg_id, .. } => {
             let group = {
@@ -289,9 +311,41 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                 on_group_activity(app, &g, false);
             }
         }
-        _ => {}
     }
     update_badge(app, daemon);
+    if menu_changed {
+        refresh_menu(app.clone());
+    }
+}
+
+/// Rebuilds the menu bar menu with what's waiting on you and what can be
+/// reopened.
+fn refresh_menu(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        let daemon = app.state::<Arc<Daemon>>();
+        let closed: Vec<clippy_api::api::ClosedClippy> =
+            daemon.client.get("/v1/closed").await.unwrap_or_default();
+        let waiting: Vec<(String, String)> = {
+            let approvals = daemon.approvals.lock().unwrap();
+            let mut v: Vec<(String, String)> = approvals
+                .values()
+                .map(|(cid, tool)| {
+                    (
+                        cid.clone(),
+                        format!("{} needs a yes: {tool}", daemon.name_of(cid)),
+                    )
+                })
+                .collect();
+            v.sort();
+            v
+        };
+        if let (Some(tray), Ok(menu)) = (
+            app.tray_by_id(crate::TRAY_ID),
+            crate::tray_menu(&app, &waiting, &closed),
+        ) {
+            let _ = tray.set_menu(Some(menu));
+        }
+    });
 }
 
 fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {

@@ -155,7 +155,7 @@ When a clippy changes to `waiting`, `ask` or `error` while its box is not visibl
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
-| `reply` | `text`, `msg_id`? | Sends a message to the clippy's box; notifies if the box is hidden |
+| `reply` | `text`, `msg_id`?, `options`? | Sends a message to the clippy's box; notifies if the box is hidden. `options` are up to three suggested answers, shown as chips |
 | `send_file` | `path` | Uploads a file from the clippy's workspace to `clippyd` for the app to open or save |
 | `set_status` | `state`, `note`? | Sets `working`, `blocked` or `done`, which drive `running`, `ask` and `waiting` on the icon |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add; no message is shown |
@@ -209,6 +209,9 @@ const mcp = new Server(
 | POST | `/v1/clippys` | Start a clippy in a profile |
 | PATCH | `/v1/clippys/{id}` | Rename, change profile, or save window state |
 | DELETE | `/v1/clippys/{id}` | Close a clippy and end its session |
+| POST | `/v1/clippys/{id}/restart` | Start a new session for a clippy in `error`, replaying the last 20 messages |
+| GET | `/v1/closed` | Clippys closed in the last 30 days |
+| POST | `/v1/clippys/{id}/reopen` | Reopen a closed clippy with the last 20 messages as context |
 | POST | `/v1/messages` | Send a message to targets (`ids`, `names`, or `all`); with no targets, starts a new clippy |
 | GET | `/v1/clippys/{id}/messages` | Page through a clippy's history |
 | GET | `/v1/approvals` | Open approval requests |

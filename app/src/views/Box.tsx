@@ -141,7 +141,7 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey) return
+      if (!e.metaKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'm') (e.preventDefault(), bridge.hideBox(clippyId))
       if (k === 'w' && !e.shiftKey) (e.preventDefault(), bridge.hideBox(clippyId))
@@ -251,6 +251,27 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
         {messages.map((m, i) => (
           <Message key={m.id} m={m} prev={messages[i - 1]} onFile={(id, name, reveal) => bridge.openFile(id, name, reveal)} />
         ))}
+        {(() => {
+          // Suggested answers show under the latest message while it is
+          // still the clippy's question.
+          const last = messages[messages.length - 1]
+          if (!last || last.role !== 'clippy' || !last.options?.length) return null
+          return (
+            <div className="answers">
+              {last.options.map((o) => (
+                <button
+                  key={o}
+                  className="chip answer"
+                  onClick={() =>
+                    bridge.api('POST', '/v1/messages', { targets: { ids: [clippyId] }, text: o }).catch((e) => alert(String(e.message ?? e)))
+                  }
+                >
+                  {o}
+                </button>
+              ))}
+            </div>
+          )
+        })()}
       </div>
 
       {clippy.status === 'error' && <ErrorCard bridge={bridge} clippy={clippy} />}
