@@ -8,6 +8,7 @@ import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
 
 export type ManageTab = 'routines' | 'profiles' | 'voice'
+import type { PermissionState, SetupStatus } from './setup.ts'
 
 export interface HitRect {
   x: number
@@ -86,6 +87,23 @@ export interface Bridge {
   alertSetPrefs(prefs: AlertPrefs): Promise<void>
   /** Shows a sample notification. */
   alertTest(): Promise<void>
+  /** First-run setup: tools, the background service, sign-in status. */
+  setupStatus(): Promise<SetupStatus>
+  /**
+   * One fix: `install:claude|tmux|bun` and `sign-in` open Terminal, `agent`
+   * installs the launch agent, `model` downloads the speech model (progress
+   * arrives as voice `model` events), `key-file:<profile>` opens the
+   * profile's API key file in TextEdit.
+   */
+  setupRun(action: string): Promise<void>
+  permissionStatus(id: string): Promise<PermissionState>
+  /** Shows the macOS prompt where there is one, or sends a test. */
+  requestPermission(id: string): Promise<PermissionState>
+  openPermissionSettings(id: string): Promise<void>
+  /** Remembers that setup is done, closes the window and shows the bar. */
+  setupFinish(): Promise<void>
+  showOnboarding(): Promise<void>
+  hideOnboarding(): Promise<void>
 }
 
 let bridge: Bridge | null = null

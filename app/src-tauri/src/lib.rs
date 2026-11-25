@@ -5,6 +5,7 @@
 
 mod alerts;
 mod daemon;
+mod setup;
 mod speech;
 mod voice;
 mod windows;
@@ -86,6 +87,14 @@ pub fn run() {
             alerts::alert_prefs,
             alerts::alert_set_prefs,
             alerts::alert_test,
+            setup::setup_status,
+            setup::setup_run,
+            setup::setup_finish,
+            setup::permission_status,
+            setup::request_permission,
+            setup::open_permission_settings,
+            windows::show_onboarding,
+            windows::hide_onboarding,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -113,6 +122,11 @@ pub fn run() {
             }
 
             daemon::spawn_stream(app.handle().clone(), daemon);
+            if setup::needs_onboarding() {
+                if let Err(e) = windows::show_onboarding(app.handle().clone()) {
+                    eprintln!("clippy: could not open setup: {e}");
+                }
+            }
             windows::spawn_hit_test(app.handle().clone());
             Ok(())
         })
@@ -279,6 +293,13 @@ pub fn tray_menu(
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(
         app,
+        "setup",
+        "Setup…",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
         "quit",
         "Quit Clippy",
         true,
@@ -303,6 +324,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "bar" => windows::toggle_bar(app),
                 "arrange" => windows::arrange_boxes(app.clone()),
                 "quit" => app.exit(0),
+                "setup" => {
+                    let _ = windows::show_onboarding(app.clone());
+                }
                 "routines" | "profiles" => {
                     let _ = windows::show_manage(app.clone(), Some(id.clone()));
                 }

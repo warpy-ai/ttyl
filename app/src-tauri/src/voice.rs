@@ -210,7 +210,7 @@ pub fn model_path(name: &str) -> PathBuf {
 }
 
 /// Downloads the model on first use, reporting progress.
-async fn ensure_model(app: &AppHandle, name: &str) -> anyhow::Result<PathBuf> {
+pub async fn ensure_model(app: &AppHandle, name: &str) -> anyhow::Result<PathBuf> {
     use futures_util::StreamExt;
     let path = model_path(name);
     if path.exists() {

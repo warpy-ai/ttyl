@@ -205,6 +205,24 @@ async fn ensure_running(client: &Client) {
     {
         return;
     }
+    // With the launch agent installed, launchd owns clippyd.
+    let env = clippy_setup::Env::current();
+    if tauri::async_runtime::spawn_blocking(move || clippy_setup::kickstart_agent(&env))
+        .await
+        .unwrap_or(false)
+    {
+        for _ in 0..30 {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            if client
+                .raw(Method::GET, "/v1/health", None::<&()>)
+                .await
+                .is_ok()
+            {
+                return;
+            }
+        }
+    }
+    let env = clippy_setup::Env::current();
     let candidates = [
         std::env::var_os("CLIPPYD_BIN").map(PathBuf::from),
         std::env::current_exe()
@@ -220,6 +238,12 @@ async fn ensure_running(client: &Client) {
             .append(true)
             .open(&log);
         let mut cmd = std::process::Command::new(&bin);
+        // Opened from Finder the app has a bare PATH; give clippyd one that
+        // finds claude, tmux and bun where their installers put them.
+        cmd.env("PATH", env.search_path());
+        if let Some(claude) = env.find("claude") {
+            cmd.env("CLIPPY_CLAUDE", claude);
+        }
         if let Ok(f) = out {
             if let Ok(f2) = f.try_clone() {
                 cmd.stdout(f).stderr(f2);

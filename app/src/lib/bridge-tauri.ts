@@ -72,5 +72,13 @@ export function createTauriBridge(): Bridge {
     alertPrefs: () => invoke('alert_prefs'),
     alertSetPrefs: (prefs) => invoke('alert_set_prefs', { prefs }),
     alertTest: () => invoke('alert_test'),
+    setupStatus: () => invoke('setup_status'),
+    setupRun: (action) => invoke('setup_run', { action }),
+    permissionStatus: (id) => invoke('permission_status', { id }),
+    requestPermission: (id) => invoke('request_permission', { id }),
+    openPermissionSettings: (id) => invoke('open_permission_settings', { id }),
+    setupFinish: () => invoke('setup_finish'),
+    showOnboarding: () => invoke('show_onboarding'),
+    hideOnboarding: () => invoke('hide_onboarding'),
   }
 }

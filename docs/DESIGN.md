@@ -179,6 +179,17 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-clippys): inline mentions, 
 - **Profiles.** One row per profile with its open clippys, routines and folder path. **Remove…** moves an unused profile to the trash folder; it is disabled while clippys or routines use it. A new profile copies another's persona, skills, connectors and settings, never its memory or tokens.
 - In a box, a prompt sent by a routine is labelled "routine" above the bubble.
 
+### Setup window
+
+The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel (680 × 600) with a step row across the top: Welcome · Tools · Permissions · Claude · First clippy. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
+
+- **Tools.** One row each for Claude Code, tmux, Bun, the background service (the clippyd launch agent, `ai.warpy.clippy.clippyd`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
+- **Permissions.** Notifications, Terminal (Automation), Microphone (optional) and Input Monitoring (optional, only for an Fn push-to-talk key). Each row says why Clippy wants it. **Allow** shows the macOS prompt; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. The page re-checks when the window regains focus.
+- **Claude.** Two cards for the default profile: your Claude plan (recommended) or a Console API key. The plan path opens `claude auth login` in Terminal so the owner signs in through Anthropic's own flow, then reads `claude auth status` until it reports a Claude account ([rule 2](SPEC.md#compliance-rules)). The key path opens the profile's `0600` `.env` in TextEdit; Clippy never reads the key.
+- **First clippy.** An optional name and a first message start a clippy and open its box. In plan mode a note explains the one-time channel prompt in Terminal, with **Open its terminal**; the owner answers it by hand ([rule 6](SPEC.md#compliance-rules)).
+
+Finishing writes `onboarding.json` in the data folder, closes the window and shows the input bar. `clippy doctor` runs the same checks in a terminal.
+
 ### Notifications
 
 Native macOS notifications appear only when the clippy's box is not visible. Clicking one opens the box.

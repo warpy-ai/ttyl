@@ -19,6 +19,7 @@ tauri-build = { version = "2", features = [] }
 clippy-api = { path = "../../crates/clippy-api" }
 clippy-client = { path = "../../crates/clippy-client" }
 clippy-desk = { path = "../../crates/clippy-desk" }
+clippy-setup = { path = "../../crates/clippy-setup" }
 anyhow = "1"
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
