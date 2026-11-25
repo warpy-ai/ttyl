@@ -8,6 +8,7 @@ import { Desktop } from './views/Desktop.tsx'
 import { Dock } from './views/Dock.tsx'
 import { Huddle, useHuddle } from './views/Huddle.tsx'
 import { Manage, type ManageTab } from './views/Manage.tsx'
+import { Onboarding } from './views/Onboarding.tsx'
 import { useWindowShortcuts } from './lib/shortcuts.ts'
 import './styles.css'
 
@@ -72,8 +73,17 @@ function ManageView({ bridge }: { bridge: Bridge }) {
   )
 }
 
+function OnboardingView({ bridge }: { bridge: Bridge }) {
+  return (
+    <div style={{ height: '100%', padding: 12 }}>
+      <Onboarding bridge={bridge} />
+    </div>
+  )
+}
+
 const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
   manage: ManageView,
+  onboarding: OnboardingView,
   dock: DockView,
   bar: BarView,
   box: BoxView,

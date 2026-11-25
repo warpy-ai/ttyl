@@ -5,6 +5,7 @@
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
+import type { PermissionState, SetupStatus } from './setup.ts'
 
 export interface HitRect {
   x: number
@@ -58,6 +59,24 @@ export interface Bridge {
   voicePtt(down: boolean): Promise<void>
   voiceState(): Promise<{ mode: VoiceMode; live: boolean }>
   onVoice(cb: (ev: VoiceEvent) => void): () => void
+
+  /** First-run setup: tools, the background service, sign-in status. */
+  setupStatus(): Promise<SetupStatus>
+  /**
+   * One fix: `install:claude|tmux|bun` and `sign-in` open Terminal, `agent`
+   * installs the launch agent, `model` downloads the speech model (progress
+   * arrives as voice `model` events), `key-file:<profile>` opens the
+   * profile's API key file in TextEdit.
+   */
+  setupRun(action: string): Promise<void>
+  permissionStatus(id: string): Promise<PermissionState>
+  /** Shows the macOS prompt where there is one, or sends a test. */
+  requestPermission(id: string): Promise<PermissionState>
+  openPermissionSettings(id: string): Promise<void>
+  /** Remembers that setup is done, closes the window and shows the bar. */
+  setupFinish(): Promise<void>
+  showOnboarding(): Promise<void>
+  hideOnboarding(): Promise<void>
 }
 
 let bridge: Bridge | null = null

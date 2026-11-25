@@ -16,6 +16,7 @@ path = "src/bin/clippy.rs"
 [dependencies]
 clippy-api = { path = "../clippy-api" }
 clippy-client = { path = "../clippy-client" }
+clippy-setup = { path = "../clippy-setup" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

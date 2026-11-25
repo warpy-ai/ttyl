@@ -22,6 +22,7 @@ pub const BOX_MIN: (f64, f64) = (320.0, 240.0);
 const BAR_WINDOW: (f64, f64) = (720.0, 340.0);
 const HUDDLE_WINDOW: (f64, f64) = (560.0, 520.0);
 const MANAGE_WINDOW: (f64, f64) = (624.0, 584.0);
+const ONBOARDING_WINDOW: (f64, f64) = (680.0, 600.0);
 /// The input bar sits 28 px above the bottom of the work area.
 const BAR_BOTTOM: f64 = 28.0;
 
@@ -190,6 +191,39 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
 pub fn hide_manage(app: AppHandle) {
     if let Some(w) = app.get_webview_window("manage") {
         let _ = w.hide();
+    }
+}
+
+/// The setup window: shown on first run and from "Setup…" in the menu bar
+/// menu. An ordinary focused window in the middle of the screen.
+#[tauri::command]
+pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("onboarding") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let (x, y, w, h) = work_area(&app);
+    let (width, height) = ONBOARDING_WINDOW;
+    let win = WebviewWindowBuilder::new(&app, "onboarding", WebviewUrl::App("index.html".into()))
+        .initialization_script("window.__CLIPPY__ = { view: 'onboarding' };")
+        .title("Set up Clippy")
+        .transparent(true)
+        .decorations(false)
+        .shadow(false)
+        .resizable(false)
+        .inner_size(width, height)
+        .position(x + (w - width) / 2.0, y + (h - height) / 3.0)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_onboarding(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("onboarding") {
+        let _ = w.close();
     }
 }
 
