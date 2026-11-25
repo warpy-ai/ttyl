@@ -78,7 +78,7 @@ export function Footer() {
         </div>
         <div className="grid grid-cols-2 gap-x-10 gap-y-2 font-mono text-[12.5px]">
           <a className="hover:text-ink" href={REPO}>GitHub</a>
-          <a className="hover:text-ink" href="/guide/">Shortcuts guide</a>
+          <a className="hover:text-ink" href="/guide/">Guides</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/docs/DESIGN.md`}>Design</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/docs/BEHAVIOR.md`}>Behaviour</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/LICENSE`}>Apache 2.0</a>

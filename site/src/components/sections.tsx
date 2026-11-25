@@ -138,7 +138,7 @@ const ROUTES: { key: string; label: string; chips: ReactNode; text: ReactNode; r
     chips: <Chip slot={2} label="#3 inbox" />,
     text: 'anything from the landlord?',
     result: '⌘3 switches to inbox from any ttyl window and stays until you change it.',
-    note: '⌘-click dock icons to build a group. ⌘0 targets everyone.',
+    note: '⌘-click mate icons to build a group. ⌘0 targets everyone.',
   },
   {
     key: 'all',

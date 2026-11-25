@@ -12,6 +12,9 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
         guide: fileURLToPath(new URL('./guide/index.html', import.meta.url)),
+        'guide-layout': fileURLToPath(new URL('./guide/layout/index.html', import.meta.url)),
+        'guide-workspaces': fileURLToPath(new URL('./guide/workspaces/index.html', import.meta.url)),
+        'guide-focus': fileURLToPath(new URL('./guide/focus/index.html', import.meta.url)),
       },
     },
   },
