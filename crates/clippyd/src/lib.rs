@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod core;
+pub mod cron;
 pub mod db;
 pub mod engine;
 pub mod hub;

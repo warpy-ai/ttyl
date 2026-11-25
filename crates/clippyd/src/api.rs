@@ -9,7 +9,10 @@ use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use clippy_api::api::{AnswerApproval, CreateClippy, ErrorBody, PatchClippy, SendMessage};
+use clippy_api::api::{
+    AnswerApproval, CreateClippy, CreateProfile, CreateRoutine, ErrorBody, PatchClippy,
+    PatchRoutine, SendMessage,
+};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 
@@ -28,7 +31,14 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/messages", post(send))
         .route("/v1/approvals", get(approvals))
         .route("/v1/approvals/{id}", post(answer))
-        .route("/v1/profiles", get(profiles))
+        .route("/v1/profiles", get(profiles).post(create_profile))
+        .route("/v1/profiles/{name}", axum::routing::delete(delete_profile))
+        .route("/v1/routines", get(routines).post(create_routine))
+        .route(
+            "/v1/routines/{id}",
+            axum::routing::patch(patch_routine).delete(delete_routine),
+        )
+        .route("/v1/routines/{id}/run", post(run_routine))
         .route("/v1/files/{id}", get(file))
         .route("/v1/stream", get(stream))
         .with_state(core)
@@ -156,7 +166,60 @@ async fn answer(
 }
 
 async fn profiles(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.profiles()?))
+    Ok(Json(core.profile_views()?))
+}
+
+async fn create_profile(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<CreateProfile>,
+) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(core.create_profile(req)?)))
+}
+
+async fn delete_profile(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.delete_profile(&name)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn routines(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.routines()?))
+}
+
+async fn create_routine(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<CreateRoutine>,
+) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(core.create_routine(req)?)))
+}
+
+async fn patch_routine(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<PatchRoutine>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.patch_routine(&id, req)?))
+}
+
+async fn delete_routine(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.delete_routine(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn run_routine(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let core2 = Arc::clone(&core);
+    let view = tokio::task::spawn_blocking(move || core2.run_routine(&id))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
 }
 
 async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Response> {

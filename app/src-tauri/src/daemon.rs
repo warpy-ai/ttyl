@@ -299,6 +299,22 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             );
         }
         StreamEvent::Message { message } => on_message(app, daemon, message),
+        StreamEvent::Routine { routine } => {
+            // A routine that just ran but couldn't send says why; a sent one
+            // speaks through its clippy's reply.
+            let fresh = routine.last_run_at.is_some_and(|t| now_ms() - t < 15_000);
+            if let (true, Some(result)) = (fresh, routine.last_result.as_deref()) {
+                if result != "sent" {
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .title(format!("Routine for {} didn't run", routine.clippy))
+                        .body(result.trim_start_matches("skipped: "))
+                        .show();
+                }
+            }
+        }
+        StreamEvent::RoutineDeleted { .. } => {}
         StreamEvent::Passed { msg_id, .. } => {
             let group = {
                 let groups = daemon.groups.lock().unwrap();
@@ -489,4 +505,11 @@ fn paint_title(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
         let _ = tray.set_title(title.as_deref());
     }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }

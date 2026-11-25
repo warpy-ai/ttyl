@@ -45,6 +45,8 @@ export interface MessageView {
   options?: string[]
   file: FileRef | null
   created_at: number
+  /** Set on a prompt a routine sent: the routine's id. */
+  routine?: string
 }
 
 export interface ApprovalView {
@@ -74,6 +76,28 @@ export interface SendResult {
   created: string[]
 }
 
+export interface RoutineView {
+  id: string
+  /** The clippy it runs in, started in `profile` when it isn't open. */
+  clippy: string
+  profile: string
+  /** Five-field cron in local time, or `@daily` and friends. */
+  schedule: string
+  prompt: string
+  enabled: boolean
+  created_at: number
+  next_run_at: number | null
+  last_run_at: number | null
+  last_result: string | null
+}
+
+export interface ProfileView {
+  name: string
+  open: number
+  routines: number
+  path: string
+}
+
 export type StreamEvent =
   | { type: 'snapshot'; clippys: ClippyView[]; approvals: ApprovalView[] }
   | { type: 'clippy'; clippy: ClippyView }
@@ -82,3 +106,5 @@ export type StreamEvent =
   | { type: 'approval'; approval: ApprovalView }
   | { type: 'approval_resolved'; id: string; clippy_id: string; behavior: Behavior | null }
   | { type: 'passed'; clippy_id: string; msg_id: string }
+  | { type: 'routine'; routine: RoutineView }
+  | { type: 'routine_deleted'; id: string }

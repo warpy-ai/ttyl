@@ -216,8 +216,11 @@ const mcp = new Server(
 | GET | `/v1/clippys/{id}/messages` | Page through a clippy's history |
 | GET | `/v1/approvals` | Open approval requests |
 | POST | `/v1/approvals/{id}` | Answer with `allow` or `deny` |
-| GET, POST, DELETE | `/v1/profiles` | Manage profiles |
-| GET, POST, DELETE | `/v1/routines` | Manage routines |
+| GET, POST | `/v1/profiles` | List profiles (with open clippys and routines), or create one by copying another's persona, skills, connectors and settings (not memory or tokens) |
+| DELETE | `/v1/profiles/{name}` | Move an unused profile to `profiles/.trash/` |
+| GET, POST | `/v1/routines` | List or create routines |
+| PATCH, DELETE | `/v1/routines/{id}` | Change, pause or delete a routine |
+| POST | `/v1/routines/{id}/run` | Run a routine now |
 | GET | `/v1/files/{id}` | Download a file a clippy sent |
 | WS | `/v1/stream` | Live replies, status changes and approvals |
 
@@ -261,13 +264,17 @@ A profile is a folder: Claude Code loads everything a clippy knows from that fol
   workspaces/<clippy-id>/ scratch space and repo checkouts, one per clippy
 ```
 
-**Memory.** Claude Code reads `CLAUDE.md` at session start. Its instructions tell the clippy to append lasting facts to `memory/*.md` and keep the index in `CLAUDE.md` current. Clippys in the same profile share memory. `clippyd` commits each profile folder to a local git repo nightly, so memory changes can be reviewed and rolled back.
+**Memory.** Claude Code reads `CLAUDE.md` at session start. Its instructions tell the clippy to append lasting facts to `memory/*.md` and keep the index in `CLAUDE.md` current. Clippys in the same profile share memory. `clippyd` commits the profiles folder to a local git repo nightly (the first watchdog tick after 03:00), so memory changes can be reviewed and rolled back. Env files and workspaces are in its `.gitignore`, so tokens never enter history, and a night with no changes makes no commit.
 
 **Skills and connectors.** Skills are standard Claude Code skills in `.claude/skills/`. Connectors are MCP servers in `.mcp.json`, each with its own token in the profile's env file, so one profile's GitHub access never leaks to another.
 
-**Routines.** A routine is a row of profile, optional clippy name, cron schedule, prompt and an enabled flag. At fire time the scheduler sends the prompt to the named clippy, starting it if it is not open, as a channel event with `kind="routine"`. The reply lands in that clippy's box and triggers a notification. A routine waits in the queue if the clippy is busy. A routine in an API-key profile runs as a fresh Agent SDK query instead.
+**Routines.** A routine is a row of profile, clippy name, cron schedule, prompt and an enabled flag. Schedules are five-field cron in the Mac's local time (`0 8 * * 1-5`), or `@hourly`, `@daily`, `@weekly`, `@monthly`. At fire time the scheduler sends the prompt to the clippy with that name, starting it in the routine's profile if it is not open, as a channel event with `kind="routine"`. The reply lands in that clippy's box and triggers a notification. A routine waits in the queue if the clippy is busy. A routine in an API-key profile runs as a fresh Agent SDK query instead.
 
-**Starting profiles.** Begin with two: `default` (general chat, web search, notes) and `code` (repo checkouts, tests, PR drafts). Add more by copying a folder.
+- A run missed by more than two hours (the Mac was asleep, or `clippyd` was off) is skipped, not fired late.
+- Each profile gets at most 30 routine runs a day, so a schedule typo can't eat the plan's limits. Skipped runs say why in the routine's `last_result` and in a notification.
+- Every run is logged in `routine_runs` and the audit log.
+
+**Starting profiles.** Begin with two: `default` (general chat, web search, notes) and `code` (repo checkouts, tests, PR drafts, with Claude Code's sandbox on). `clippyd` installs both on first run. Add more with `POST /v1/profiles` or by copying a folder; moving a clippy to another profile restarts its session there with the recent conversation.
 
 ## Security and privacy
 

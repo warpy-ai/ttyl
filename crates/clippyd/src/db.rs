@@ -58,6 +58,35 @@ CREATE TABLE IF NOT EXISTS files (
     created_at  INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS routines (
+    id            TEXT PRIMARY KEY,
+    clippy        TEXT NOT NULL,
+    profile       TEXT NOT NULL,
+    schedule      TEXT NOT NULL,
+    prompt        TEXT NOT NULL,
+    enabled       INTEGER NOT NULL DEFAULT 1,
+    created_at    INTEGER NOT NULL,
+    next_run_at   INTEGER,
+    last_run_at   INTEGER,
+    last_result   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS routine_runs (
+    id          TEXT PRIMARY KEY,
+    routine_id  TEXT NOT NULL,
+    profile     TEXT NOT NULL,
+    at          INTEGER NOT NULL,
+    clippy_id   TEXT,
+    msg_id      TEXT,
+    outcome     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS routine_runs_profile ON routine_runs(profile, at);
+
+CREATE TABLE IF NOT EXISTS meta (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit_log (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     at         INTEGER NOT NULL,
@@ -85,7 +114,10 @@ pub fn open_memory() -> rusqlite::Result<Connection> {
 }
 
 /// Columns added after the first release, applied to older databases.
-const MIGRATIONS: &[&str] = &["ALTER TABLE messages ADD COLUMN options TEXT"];
+const MIGRATIONS: &[&str] = &[
+    "ALTER TABLE messages ADD COLUMN options TEXT",
+    "ALTER TABLE messages ADD COLUMN routine_id TEXT",
+];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
