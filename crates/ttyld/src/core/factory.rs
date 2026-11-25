@@ -328,6 +328,7 @@ impl Core {
                 self.create(CreateMate {
                     profile: Some(want.clone()),
                     name: Some(want.clone()),
+                    ..Default::default()
                 })
                 .map_err(|e| format!("could not start a `{want}` mate: {e}"))?
                 .id

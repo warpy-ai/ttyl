@@ -261,6 +261,7 @@ impl Core {
             None => match self.create(CreateMate {
                 profile: Some(r.profile.clone()),
                 name: Some(r.mate.clone()),
+                ..Default::default()
             }) {
                 Ok(v) => v.id,
                 Err(e) => {

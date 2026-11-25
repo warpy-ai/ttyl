@@ -48,6 +48,20 @@ describe('mentions', () => {
     expect(toRequest(r).new_name).toBe('invoices')
   })
 
+  test('@name:N starts the new mate in workspace N', () => {
+    const r = route('@pam:2 watch the heater', open)
+    expect(r.targets).toEqual([{ kind: 'new', name: 'pam', workspace: 2 }])
+    expect(r.text).toBe('watch the heater')
+    const req = toRequest(r, 4)
+    expect([req.new_name, req.new_workspace]).toEqual(['pam', 2])
+  })
+
+  test('@name:N reaches an open mate of that name wherever it is', () => {
+    const r = route('@research:2 hi', open)
+    expect(r.targets).toEqual([{ kind: 'mate', id: 'c1' }])
+    expect(r.text).toBe('hi')
+  })
+
   test('mention beats sticky for this message', () => {
     const r = route('@code hi', open, [{ kind: 'mate', id: 'c1' }])
     expect(r.targets).toEqual([{ kind: 'mate', id: 'c2' }])
@@ -131,7 +145,10 @@ describe('sticky and none', () => {
       targets: { all: false, ids: [], names: [] },
       text: 'sort my invoices',
       new_name: null,
+      new_workspace: null,
     })
+    // From inside workspace 3, the new mate starts there.
+    expect(toRequest(r, 3).new_workspace).toBe(3)
   })
 })
 

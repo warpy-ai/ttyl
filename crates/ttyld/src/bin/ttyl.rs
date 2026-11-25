@@ -304,7 +304,14 @@ async fn main() -> anyhow::Result<()> {
         }
         Cmd::New { name, profile } => {
             let c: MateView = client
-                .post("/v1/mates", &CreateMate { profile, name })
+                .post(
+                    "/v1/mates",
+                    &CreateMate {
+                        profile,
+                        name,
+                        ..Default::default()
+                    },
+                )
                 .await?;
             println!("{}", line(&c));
         }
@@ -335,6 +342,8 @@ async fn main() -> anyhow::Result<()> {
                         targets,
                         text,
                         new_name,
+                        new_workspace: None,
+                        new_model: None,
                     },
                 )
                 .await?;
@@ -755,6 +764,7 @@ async fn main() -> anyhow::Result<()> {
                         println!("{} -> {}: {}", h.from_label, h.to_label, h.task)
                     }
                     StreamEvent::Merge { merge } => println!("{}", merge_line(&merge)),
+                    StreamEvent::WorkspaceRemoved { n } => println!("workspace {n} removed"),
                     StreamEvent::Workspace { workspace: w } => println!(
                         "workspace {}{}: {} mate(s)",
                         w.n,

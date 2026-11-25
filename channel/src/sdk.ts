@@ -126,6 +126,8 @@ export interface WorkerOptions {
   workspace: string
   /** Git folders behind the mate's worktrees, where its commits are written. */
   addDirs?: string[]
+  /** The model the mate picked in the app; overrides the profile's. */
+  model?: string
   /** The SDK's own config folder (CLAUDE_CONFIG_DIR) and session file. */
   home: string
   /** Read on each start so a key added later is picked up. */
@@ -291,7 +293,7 @@ export function createWorker(o: WorkerOptions): Worker {
       env: sdkEnv(o.baseEnv ?? process.env, auth, o.home),
       ...(auth.kind === 'plan' && o.claudePath ? { pathToClaudeCodeExecutable: o.claudePath } : {}),
       abortController: abort,
-      ...(cfg.model ? { model: cfg.model } : {}),
+      ...(o.model || cfg.model ? { model: o.model || cfg.model } : {}),
       ...(resume ? { resume } : {}),
       stderr: (d) => log(d.trimEnd()),
     }

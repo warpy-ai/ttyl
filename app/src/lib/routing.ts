@@ -8,8 +8,11 @@ import type { MateView } from './types.ts'
 export type Target =
   | { kind: 'all' }
   | { kind: 'mate'; id: string }
-  /** A mention of a name nobody has: starts a new mate with that name. */
-  | { kind: 'new'; name: string }
+  /**
+   * A mention of a name nobody has: starts a new mate with that name, in
+   * `workspace` when the mention said one (`@pam:2`).
+   */
+  | { kind: 'new'; name: string; workspace?: number }
 
 export interface Route {
   targets: Target[]
@@ -51,9 +54,9 @@ function dedupe(targets: Target[]): Target[] {
   return out
 }
 
-/** `@2 @research @all` at the start of the message. */
+/** `@2 @research @all @pam:2` at the start of the message. */
 function mentions(input: string, open: MateView[]): Route | null {
-  const re = /^@([A-Za-z0-9-]+)\s*/
+  const re = /^@([A-Za-z0-9-]+)(?::([1-9]))?(?![\w:])\s*/
   let rest = input.replace(/^\s+/, '')
   const targets: Target[] = []
   let m: RegExpExecArray | null
@@ -66,9 +69,11 @@ function mentions(input: string, open: MateView[]): Route | null {
       const c = byNumber(open, Number(word))
       if (c) targets.push({ kind: 'mate', id: c.id })
     } else {
+      // Names are unique, so `@pam:2` reaches pam wherever pam is.
       const c = byName(open, word)
+      const ws = m[2] ? Number(m[2]) : undefined
       if (c) targets.push({ kind: 'mate', id: c.id })
-      else if (NAME.test(word)) targets.push({ kind: 'new', name: word.toLowerCase() })
+      else if (NAME.test(word)) targets.push(ws ? { kind: 'new', name: word.toLowerCase(), workspace: ws } : { kind: 'new', name: word.toLowerCase() })
     }
   }
   if (!targets.length) return null
@@ -185,15 +190,31 @@ export function switchTo(r: Route): Target[] | null {
   return mates
 }
 
-/** Turns a route into the body of `POST /v1/messages`. */
-export function toRequest(r: Route): { targets: { all: boolean; ids: string[]; names: string[] }; text: string; new_name: string | null } {
+/**
+ * Turns a route into the body of `POST /v1/messages`. A new mate starts in
+ * the workspace its mention named, else `workspace` (the one you are in).
+ */
+export function toRequest(
+  r: Route,
+  workspace = 1,
+): { targets: { all: boolean; ids: string[]; names: string[] }; text: string; new_name: string | null; new_workspace: number | null } {
   const ids: string[] = []
   let all = false
   let newName: string | null = null
+  let newWs: number | null = null
   for (const t of r.targets) {
     if (t.kind === 'all') all = true
     else if (t.kind === 'mate') ids.push(t.id)
-    else newName = t.name
+    else {
+      newName = t.name
+      newWs = t.workspace ?? null
+    }
   }
-  return { targets: { all, ids, names: [] }, text: r.text.trim(), new_name: newName }
+  const lone = !all && !ids.length
+  return {
+    targets: { all, ids, names: [] },
+    text: r.text.trim(),
+    new_name: newName,
+    new_workspace: lone ? (newWs ?? (workspace > 1 ? workspace : null)) : null,
+  }
 }
