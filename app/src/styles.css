@@ -1036,6 +1036,12 @@ html[data-view='demo'] body {
 .tile-split.col::before { width: 3px; height: 40px; }
 .tile-split.row::before { width: 40px; height: 3px; }
 .tile-split:hover::before, .tile-split.active::before { opacity: 0.8; }
-.tile { transition: left 160ms var(--ease), top 160ms var(--ease), width 160ms var(--ease), height 160ms var(--ease); }
+/* Boxes glide to new places on Hyprland's curve, and a new one pops in. */
+.tile {
+  --slide: cubic-bezier(0.05, 0.9, 0.1, 1.05);
+  transition: left 380ms var(--slide), top 380ms var(--slide), width 380ms var(--slide), height 380ms var(--slide);
+  animation: tile-pop 380ms var(--slide);
+}
+@keyframes tile-pop { from { transform: scale(0.85); } }
 .tile.still { transition: none; }
 @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }

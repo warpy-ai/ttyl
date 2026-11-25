@@ -160,7 +160,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 **Tiling.** Boxes never float or overlap. They share the free area of the main screen: right of the mate dock (172 pt), 12 pt under the menu bar and from the right edge, and 96 pt above the bottom so the input bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked.
 
-- **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). The others slide over to make room (about 150 ms, ease-out).
+- **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). It pops in from 85% of its size while the others slide over to make room. Every move takes 380 ms on Hyprland's `bezier(0.05, 0.9, 0.1, 1.05)`: fast off the mark, a soft landing with a hint of overshoot. In the app each frame sets a window's position and size together, about 120 times a second.
 - **Hiding or closing** a box gives its space back to its neighbours.
 - **Drag a header onto another box** to swap the two. The box follows the pointer, the box under it shows "Drop to swap", and letting go anywhere else slides it back.
 - **Drag the edge between two boxes** to move that split. No box gets narrower than 320 pt or shorter than 200 pt. A new box still takes an even share; the others keep their proportions.

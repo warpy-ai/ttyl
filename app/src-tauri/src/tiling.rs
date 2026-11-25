@@ -303,6 +303,49 @@ impl Tiling {
     }
 }
 
+/// The motion curve for boxes moving to a new place: Hyprland's popular
+/// `bezier = 0.05, 0.9, 0.1, 1.05`. Fast off the mark, then a long soft
+/// landing with a hint of overshoot. `t` and the result run 0 to 1.
+pub fn ease(t: f64) -> f64 {
+    const X1: f64 = 0.05;
+    const Y1: f64 = 0.9;
+    const X2: f64 = 0.1;
+    const Y2: f64 = 1.05;
+    if t <= 0.0 {
+        return 0.0;
+    }
+    if t >= 1.0 {
+        return 1.0;
+    }
+    let bez = |a: f64, b: f64, s: f64| {
+        let u = 1.0 - s;
+        3.0 * u * u * s * a + 3.0 * u * s * s * b + s * s * s
+    };
+    // Find s where x(s) = t by bisection (x is increasing), then read y.
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..40 {
+        let mid = (lo + hi) / 2.0;
+        if bez(X1, X2, mid) < t {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    bez(Y1, Y2, (lo + hi) / 2.0)
+}
+
+/// Where a new box starts before it grows into `place`: 85% of its size,
+/// centred.
+pub fn pop_in(place: Rect) -> Rect {
+    let (w, h) = (place.w * 0.85, place.h * 0.85);
+    Rect {
+        x: place.x + (place.w - w) / 2.0,
+        y: place.y + (place.h - h) / 2.0,
+        w,
+        h,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,6 +363,24 @@ mod tests {
             t.insert(id, AREA);
         }
         t
+    }
+
+    #[test]
+    fn the_curve_starts_fast_and_lands_softly() {
+        assert_eq!(ease(0.0), 0.0);
+        assert_eq!(ease(1.0), 1.0);
+        // Most of the way there a fifth of the way in.
+        assert!(ease(0.2) > 0.75, "{}", ease(0.2));
+        // A small overshoot, never a big one.
+        let peak = (1..100).map(|i| ease(i as f64 / 100.0)).fold(0.0, f64::max);
+        assert!(peak > 1.0 && peak < 1.03, "{peak}");
+    }
+
+    #[test]
+    fn a_new_box_pops_in_from_the_middle_of_its_place() {
+        let p = pop_in(AREA);
+        assert!((p.x + p.w / 2.0 - (AREA.x + AREA.w / 2.0)).abs() < 1e-9);
+        assert!((p.w - AREA.w * 0.85).abs() < 1e-9);
     }
 
     #[test]
