@@ -129,7 +129,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 **Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It always uses `glass`, focused or not, so a box never changes opacity under you. It has a 2 px top hairline in the mate's tint.
 
-**Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle. Double-clicking the header expands the box.
+**Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`). On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle: drop the box on another to swap their places. Double-clicking the header expands the box.
 
 **Messages.**
 - Your messages are right-aligned in a subtle bubble (`text` on 8% white or black).
@@ -153,12 +153,21 @@ The dock never takes focus and is click-through outside the icons. When more tha
 | Box state | What it looks like |
 | --- | --- |
 | Attached | Sits directly above the input bar, centred. Only before the first message of a new mate. |
-| Floating | Anywhere on screen, at its own size. Position is saved per mate. |
-| Expanded | 720 × 640, staying centred where it was. |
+| Tiled | Every open box has a place (see [Tiling](#tiling)). |
+| Expanded | Covers the whole tiling area; the others keep their places behind it. ⌘⇧E again puts it back. |
 | Minimized | Not drawn; lives as its dock icon. |
-| Several open | Each box is independent. The focused one is on top with `shadow`; others sit behind it. ⌘\` cycles focus. |
+| Several open | They share the screen side by side. ⌘\` cycles focus. |
 
-**Arrange.** ⌥⌘A tiles all open boxes in a grid over the screen's free area and ⌥⌘M minimizes them all.
+**Tiling.** Boxes never float or overlap. They share the free area of the main screen: right of the mate dock (172 pt), 12 pt under the menu bar and from the right edge, and 96 pt above the bottom so the input bar stays clear. Boxes sit in columns side by side with 10 pt gaps; a column can hold several boxes stacked.
+
+- **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). The others slide over to make room (about 150 ms, ease-out).
+- **Hiding or closing** a box gives its space back to its neighbours.
+- **Drag a header onto another box** to swap the two. The box follows the pointer, the box under it shows "Drop to swap", and letting go anywhere else slides it back.
+- **Drag the edge between two boxes** to move that split. No box gets narrower than 320 pt or shorter than 200 pt. A new box still takes an even share; the others keep their proportions.
+
+The behaviour follows the spaceman tiling window manager (github.com/anomalyco/spaceman); no code is shared. Rules live in `app/src-tauri/src/tiling.rs` (shell) and `app/src/lib/tiling.ts` (browser demo).
+
+**Arrange.** ⌥⌘A evens out every share and puts an expanded box back; ⌥⌘M minimizes them all.
 
 ### Input bar
 

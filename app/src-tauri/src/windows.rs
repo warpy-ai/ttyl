@@ -3,10 +3,11 @@
 //! and sizes follow docs/DESIGN.md.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
@@ -15,10 +16,10 @@ use ttyl_api::api::{PatchMate, WindowState};
 use ttyl_client::Method;
 
 use crate::daemon::Daemon;
+use crate::tiling::{self, Edge, Edges, Rect, Tiling};
 
 pub const BOX_SIZE: (f64, f64) = (420.0, 520.0);
 pub const BOX_EXPANDED: (f64, f64) = (720.0, 640.0);
-pub const BOX_MIN: (f64, f64) = (320.0, 240.0);
 const BAR_WINDOW: (f64, f64) = (720.0, 340.0);
 /// As wide as the input bar (640 px), so the huddle lines up with it.
 const HUDDLE_WINDOW: (f64, f64) = (640.0, 520.0);
@@ -37,6 +38,16 @@ pub struct HitRect {
 
 #[derive(Default)]
 pub struct Layout {
+    /// Where every open box sits.
+    tiling: Mutex<Tiling>,
+    /// The box covering the whole free area (⌘⇧E), if any.
+    zoomed: Mutex<Option<String>>,
+    /// Bumped on every layout change, so a newer slide stops an older one.
+    slide_gen: AtomicU64,
+    /// Bumped per drag or resize; the running one stops when it changes.
+    gesture_gen: AtomicU64,
+    /// Set by the page on mouse-up, for when the button state can't be read.
+    released: AtomicBool,
     /// Clickable areas per click-through window, in logical coordinates.
     hit: Mutex<HashMap<String, Vec<HitRect>>>,
     /// Bumped on every move or resize, so only the last one is saved.
@@ -368,17 +379,29 @@ pub fn close_box_window(app: &AppHandle, id: &str) {
     if let Some(w) = app.get_webview_window(&box_label(id)) {
         let _ = w.destroy();
     }
+    untile(app, id);
 }
 
-/// Opens or focuses a mate's box, at its saved place if it has one.
+/// Opens or focuses a mate's box. Every open box has a place: a new one
+/// takes a share of the free area and the others make room.
 #[tauri::command]
 pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> Result<(), String> {
     let label = box_label(&id);
+    {
+        let layout = app.state::<Layout>();
+        layout.tiling.lock().unwrap().insert(&id, tile_area(&app));
+        if expand {
+            let mut zoomed = layout.zoomed.lock().unwrap();
+            *zoomed = if zoomed.as_deref() == Some(id.as_str()) {
+                None
+            } else {
+                Some(id.clone())
+            };
+        }
+    }
     if let Some(w) = app.get_webview_window(&label) {
         w.show().map_err(|e| e.to_string())?;
-        if expand {
-            toggle_expand_window(&w);
-        }
+        apply_tiling(&app, true);
         if focus {
             w.set_focus().map_err(|e| e.to_string())?;
         }
@@ -386,34 +409,15 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
         return Ok(());
     }
 
-    let daemon = app.state::<Arc<Daemon>>();
-    let saved: Option<WindowState> = daemon
-        .client
-        .get::<ttyl_api::api::MateView>(&format!("/v1/mates/{id}"))
-        .await
-        .ok()
-        .and_then(|c| c.window);
-    let expanded = expand || saved.is_some_and(|s| s.expanded);
-    let (w, h) = match saved {
-        Some(s) if !expand => (s.width, s.height),
-        _ if expanded => BOX_EXPANDED,
-        _ => BOX_SIZE,
-    };
-    let (x, y) = match saved {
-        Some(s) => (s.x, s.y),
-        None => {
-            // Cascade new boxes from just right of the dock.
-            let open = app
-                .webview_windows()
-                .keys()
-                .filter(|l| l.starts_with("box-"))
-                .count() as f64;
-            let (ax, ay, _, _) = work_area(&app);
-            (ax + 200.0 + open * 36.0, ay + 60.0 + open * 30.0)
-        }
-    };
+    // Built straight into its place; the others slide over.
+    let r = place_of(&app, &id).unwrap_or(Rect {
+        x: 200.0,
+        y: 60.0,
+        w: BOX_SIZE.0,
+        h: BOX_SIZE.1,
+    });
     let builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html".into()))
-        .initialization_script(boot_script("box", Some(&id), expanded))
+        .initialization_script(boot_script("box", Some(&id), r.w >= BOX_EXPANDED.0 - 1.0))
         .title("ttyl")
         .transparent(true)
         .decorations(false)
@@ -421,9 +425,10 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
         .always_on_top(true)
         .skip_taskbar(true)
         .visible_on_all_workspaces(true)
-        .min_inner_size(BOX_MIN.0, BOX_MIN.1)
-        .inner_size(w, h)
-        .position(x, y)
+        // Tiles resize from the splits between them, not the window edges.
+        .resizable(false)
+        .inner_size(r.w, r.h)
+        .position(r.x, r.y)
         .focused(focus);
     let win = builder.build().map_err(|e| e.to_string())?;
     #[cfg(target_os = "macos")]
@@ -436,8 +441,23 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
             Some(16.0),
         );
     }
+    apply_tiling(&app, true);
     save_window(&app, &id, &win);
     Ok(())
+}
+
+/// Takes a box out of the tiling, so its neighbours grow into the space.
+fn untile(app: &AppHandle, id: &str) {
+    let layout = app.state::<Layout>();
+    let removed = layout.tiling.lock().unwrap().remove(id);
+    let mut zoomed = layout.zoomed.lock().unwrap();
+    if zoomed.as_deref() == Some(id) {
+        *zoomed = None;
+    }
+    drop(zoomed);
+    if removed {
+        apply_tiling(app, true);
+    }
 }
 
 /// Hides a box; the mate keeps running in the dock.
@@ -447,35 +467,29 @@ pub fn hide_box(app: AppHandle, id: String) {
         let _ = w.hide();
         save_window(&app, &id, &w);
     }
+    untile(&app, &id);
 }
 
+/// ⌘⇧E and double-clicking the header: the box covers the whole free area
+/// until it is toggled back; the others keep their places behind it.
 #[tauri::command]
 pub fn toggle_expand(app: AppHandle, id: String) {
-    if let Some(w) = app.get_webview_window(&box_label(&id)) {
-        toggle_expand_window(&w);
+    {
+        let layout = app.state::<Layout>();
+        if !layout.tiling.lock().unwrap().contains(&id) {
+            return;
+        }
+        let mut zoomed = layout.zoomed.lock().unwrap();
+        *zoomed = if zoomed.as_deref() == Some(id.as_str()) {
+            None
+        } else {
+            Some(id.clone())
+        };
     }
-}
-
-fn toggle_expand_window(w: &WebviewWindow) {
-    let scale = w.scale_factor().unwrap_or(1.0);
-    let (Ok(size), Ok(pos)) = (w.inner_size(), w.outer_position()) else {
-        return;
-    };
-    let size = size.to_logical::<f64>(scale);
-    let pos = pos.to_logical::<f64>(scale);
-    let target = if size.width >= BOX_EXPANDED.0 - 1.0 {
-        BOX_SIZE
-    } else {
-        BOX_EXPANDED
-    };
-    // Stay centred where it was.
-    let cx = pos.x + size.width / 2.0;
-    let cy = pos.y + size.height / 2.0;
-    let _ = w.set_size(LogicalSize::new(target.0, target.1));
-    let _ = w.set_position(LogicalPosition::new(
-        cx - target.0 / 2.0,
-        cy - target.1 / 2.0,
-    ));
+    apply_tiling(&app, true);
+    if let Some(w) = app.get_webview_window(&box_label(&id)) {
+        let _ = w.set_focus();
+    }
 }
 
 fn window_state(w: &WebviewWindow) -> Option<WindowState> {
@@ -565,6 +579,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             if let Some(w) = app.get_webview_window(&label) {
                 save_window(app, id, &w);
             }
+            untile(app, id);
         }
         _ => {}
     }
@@ -617,15 +632,22 @@ pub fn spawn_hit_test(app: AppHandle) {
 
 /// Reopens the boxes that were open when the app last quit.
 pub fn restore_boxes(app: &AppHandle, mates: &[ttyl_api::api::MateView]) {
-    for c in mates {
-        if c.window.is_some_and(|w| w.open) && app.get_webview_window(&box_label(&c.id)).is_none() {
-            let app = app.clone();
-            let id = c.id.clone();
-            tauri::async_runtime::spawn(async move {
-                let _ = open_box(app, id, false, false).await;
-            });
-        }
+    let ids: Vec<String> = mates
+        .iter()
+        .filter(|c| c.window.is_some_and(|w| w.open))
+        .filter(|c| app.get_webview_window(&box_label(&c.id)).is_none())
+        .map(|c| c.id.clone())
+        .collect();
+    if ids.is_empty() {
+        return;
     }
+    let app = app.clone();
+    // One after another, so they take their places in mate order.
+    tauri::async_runtime::spawn(async move {
+        for id in ids {
+            let _ = open_box(app.clone(), id, false, false).await;
+        }
+    });
 }
 
 fn visible_boxes(app: &AppHandle) -> Vec<(String, WebviewWindow)> {
@@ -638,37 +660,23 @@ fn visible_boxes(app: &AppHandle) -> Vec<(String, WebviewWindow)> {
     boxes
 }
 
-/// ⌥⌘A: tiles every open box over the free part of the screen, right of
-/// the dock and above the input bar.
+/// ⌥⌘A: gives every open box an even share again and lets go of an
+/// expanded one.
 #[tauri::command]
 pub fn arrange_boxes(app: AppHandle) {
-    let boxes = visible_boxes(&app);
-    if boxes.is_empty() {
-        return;
-    }
-    let (ax, ay, aw, ah) = work_area(&app);
-    let gap = 12.0;
-    let left = ax + 180.0;
-    let top = ay + 12.0;
-    let width = (ax + aw - 12.0) - left;
-    let height = (ay + ah - BAR_BOTTOM - 72.0) - top;
-    let n = boxes.len();
-    let cols = (n as f64).sqrt().ceil() as usize;
-    let rows = n.div_ceil(cols);
-    let cell_w = (width - gap * (cols as f64 - 1.0)) / cols as f64;
-    let cell_h = (height - gap * (rows as f64 - 1.0)) / rows as f64;
-    let w = cell_w.clamp(BOX_MIN.0, BOX_EXPANDED.0);
-    let h = cell_h.clamp(BOX_MIN.1, BOX_EXPANDED.1);
-    for (i, (label, win)) in boxes.iter().enumerate() {
-        let (c, r) = (i % cols, i / cols);
-        let x = left + c as f64 * (cell_w + gap) + (cell_w - w).max(0.0) / 2.0;
-        let y = top + r as f64 * (cell_h + gap);
-        let _ = win.set_size(LogicalSize::new(w, h));
-        let _ = win.set_position(LogicalPosition::new(x, y));
-        if let Some(id) = label.strip_prefix("box-") {
-            save_window(&app, id, win);
+    {
+        let layout = app.state::<Layout>();
+        let area = tile_area(&app);
+        let mut tiling = layout.tiling.lock().unwrap();
+        for (label, _) in visible_boxes(&app) {
+            if let Some(id) = label.strip_prefix("box-") {
+                tiling.insert(id, area);
+            }
         }
+        tiling.balance();
+        *layout.zoomed.lock().unwrap() = None;
     }
+    apply_tiling(&app, true);
 }
 
 /// ⌥⌘M: minimizes every box to the dock.
@@ -680,6 +688,9 @@ pub fn minimize_boxes(app: AppHandle) {
             save_window(&app, id, &win);
         }
     }
+    let layout = app.state::<Layout>();
+    *layout.tiling.lock().unwrap() = Tiling::default();
+    *layout.zoomed.lock().unwrap() = None;
 }
 
 /// ⌘`: focuses the next open box.
@@ -694,4 +705,275 @@ pub fn cycle_boxes(app: AppHandle) {
         .position(|(_, w)| w.is_focused().unwrap_or(false));
     let next = current.map(|i| (i + 1) % boxes.len()).unwrap_or(0);
     let _ = boxes[next].1.set_focus();
+}
+
+// ---- tiling ------------------------------------------------------------
+
+/// The mate dock's column (three 40 px icons with 8 px gaps, 16 px in) and
+/// some air: boxes never cover it.
+const DOCK_CLEAR: f64 = 172.0;
+/// The input bar (52 px tall, 28 px up) and some air above it.
+const BAR_CLEAR: f64 = 96.0;
+/// Space kept along the top and right of the screen.
+const TILE_MARGIN: f64 = 12.0;
+
+/// The part of the screen the boxes share: right of the mate dock, above
+/// the input bar, on the main screen (where the dock is).
+fn tile_area(app: &AppHandle) -> Rect {
+    let (x, y, w, h) = work_area(app);
+    Rect {
+        x: x + DOCK_CLEAR,
+        y: y + TILE_MARGIN,
+        w: (w - DOCK_CLEAR - TILE_MARGIN).max(tiling::MIN_W),
+        h: (h - TILE_MARGIN - BAR_CLEAR).max(tiling::MIN_H),
+    }
+}
+
+/// What a box shows of its place: which edges can be dragged, and
+/// whether it is expanded over the others.
+#[derive(Debug, Clone, Copy, Default, Serialize)]
+pub struct TileInfo {
+    edges: Edges,
+    zoomed: bool,
+}
+
+/// A box's place now, accounting for an expanded box.
+fn place_of(app: &AppHandle, id: &str) -> Option<Rect> {
+    let area = tile_area(app);
+    let layout = app.state::<Layout>();
+    if layout.zoomed.lock().unwrap().as_deref() == Some(id) {
+        return Some(area);
+    }
+    let r = layout.tiling.lock().unwrap().rect(id, area);
+    r
+}
+
+fn info_of(app: &AppHandle, id: &str) -> TileInfo {
+    let layout = app.state::<Layout>();
+    let zoomed = layout.zoomed.lock().unwrap().as_deref() == Some(id);
+    TileInfo {
+        edges: if zoomed {
+            Edges::default()
+        } else {
+            layout.tiling.lock().unwrap().edges(id)
+        },
+        zoomed,
+    }
+}
+
+fn rect_of(w: &WebviewWindow) -> Option<Rect> {
+    let scale = w.scale_factor().ok()?;
+    let pos = w.outer_position().ok()?.to_logical::<f64>(scale);
+    let size = w.inner_size().ok()?.to_logical::<f64>(scale);
+    Some(Rect {
+        x: pos.x,
+        y: pos.y,
+        w: size.width,
+        h: size.height,
+    })
+}
+
+fn put(w: &WebviewWindow, r: Rect) {
+    let _ = w.set_size(LogicalSize::new(r.w, r.h));
+    let _ = w.set_position(LogicalPosition::new(r.x, r.y));
+}
+
+fn lerp(a: Rect, b: Rect, t: f64) -> Rect {
+    let m = |p: f64, q: f64| p + (q - p) * t;
+    Rect {
+        x: m(a.x, b.x),
+        y: m(a.y, b.y),
+        w: m(a.w, b.w),
+        h: m(a.h, b.h),
+    }
+}
+
+/// Puts every open box in its place and tells each which edges it can
+/// drag. With `slide`, the boxes glide there over about 150 ms.
+fn apply_tiling(app: &AppHandle, slide: bool) {
+    let ids = app.state::<Layout>().tiling.lock().unwrap().ids();
+    let mut moves: Vec<(WebviewWindow, Rect)> = Vec::with_capacity(ids.len());
+    for id in ids {
+        let label = box_label(&id);
+        let (Some(w), Some(r)) = (app.get_webview_window(&label), place_of(app, &id)) else {
+            continue;
+        };
+        let _ = app.emit_to(label.as_str(), "ttyl://tile", info_of(app, &id));
+        moves.push((w, r));
+    }
+    let gen = app
+        .state::<Layout>()
+        .slide_gen
+        .fetch_add(1, Ordering::SeqCst)
+        + 1;
+    if !slide {
+        for (w, r) in &moves {
+            put(w, *r);
+        }
+        return;
+    }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let from: Vec<Option<Rect>> = moves.iter().map(|(w, _)| rect_of(w)).collect();
+        const FRAMES: u32 = 9;
+        for f in 1..=FRAMES {
+            if app.state::<Layout>().slide_gen.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            // Ease out: quick to start, gentle to land.
+            let t = 1.0 - (1.0 - f as f64 / FRAMES as f64).powi(3);
+            for ((w, to), from) in moves.iter().zip(&from) {
+                match from {
+                    Some(a) if f < FRAMES => put(w, lerp(*a, *to, t)),
+                    _ => put(w, *to),
+                }
+            }
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    });
+}
+
+/// A box asks which edges it can drag (once, when it loads).
+#[tauri::command]
+pub fn tile_info(window: Window) -> TileInfo {
+    match window.label().strip_prefix("box-") {
+        Some(id) => info_of(window.app_handle(), id),
+        None => TileInfo::default(),
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Gesture {
+    /// Moving a box by its header, to drop it on another.
+    Drag,
+    /// Moving the split on one edge.
+    Resize(Edge),
+}
+
+/// Pressing a box's header: the box follows the pointer, and letting go
+/// over another box swaps the two. Anywhere else, it slides back.
+#[tauri::command]
+pub fn tile_drag(window: Window) {
+    start_gesture(window, Gesture::Drag);
+}
+
+/// Pressing an edge between two boxes: the split follows the pointer.
+#[tauri::command]
+pub fn tile_resize(window: Window, edge: Edge) {
+    start_gesture(window, Gesture::Resize(edge));
+}
+
+/// The page saw the mouse button go up.
+#[tauri::command]
+pub fn tile_release(app: AppHandle) {
+    app.state::<Layout>().released.store(true, Ordering::SeqCst);
+}
+
+/// Whether the left mouse button is down, where the system says.
+#[cfg(target_os = "macos")]
+fn mouse_down() -> Option<bool> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+    }
+    // kCGEventSourceStateCombinedSessionState, kCGMouseButtonLeft.
+    // SAFETY: a pure query with plain integer arguments.
+    Some(unsafe { CGEventSourceButtonState(0, 0) })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mouse_down() -> Option<bool> {
+    None
+}
+
+fn start_gesture(window: Window, g: Gesture) {
+    let Some(id) = window.label().strip_prefix("box-").map(str::to_owned) else {
+        return;
+    };
+    let app = window.app_handle().clone();
+    let Some(w) = app.get_webview_window(window.label()) else {
+        return;
+    };
+    let layout = app.state::<Layout>();
+    if !layout.tiling.lock().unwrap().contains(&id) {
+        return;
+    }
+    // An expanded box covers everything; there is nothing to drop it on.
+    if matches!(g, Gesture::Drag) && layout.zoomed.lock().unwrap().as_deref() == Some(id.as_str()) {
+        return;
+    }
+    layout.released.store(false, Ordering::SeqCst);
+    let gen = layout.gesture_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || run_gesture(app, w, id, g, gen));
+}
+
+fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u64) {
+    let layout = app.state::<Layout>();
+    let scale = w.scale_factor().unwrap_or(1.0);
+    let cursor = || {
+        app.cursor_position()
+            .ok()
+            .map(|p| (p.x / scale, p.y / scale))
+    };
+    let Some(start) = cursor() else {
+        return;
+    };
+    let origin = rect_of(&w);
+    let mut last = start;
+    let mut target: Option<String> = None;
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        std::thread::sleep(Duration::from_millis(10));
+        if layout.gesture_gen.load(Ordering::SeqCst) != gen
+            || layout.released.load(Ordering::SeqCst)
+            || mouse_down() == Some(false)
+            || Instant::now() > deadline
+        {
+            break;
+        }
+        let Some(c) = cursor() else {
+            continue;
+        };
+        if c == last {
+            continue;
+        }
+        last = c;
+        let area = tile_area(&app);
+        match g {
+            Gesture::Drag => {
+                if let Some(o) = origin {
+                    let _ = w.set_position(LogicalPosition::new(
+                        o.x + c.0 - start.0,
+                        o.y + c.1 - start.1,
+                    ));
+                }
+                let hit = layout.tiling.lock().unwrap().hit(area, c.0, c.1, &id);
+                if hit != target {
+                    for (t, on) in [(&target, false), (&hit, true)] {
+                        if let Some(t) = t {
+                            let _ = app.emit_to(box_label(t).as_str(), "ttyl://tile-target", on);
+                        }
+                    }
+                    target = hit;
+                }
+            }
+            Gesture::Resize(edge) => {
+                let moved = layout
+                    .tiling
+                    .lock()
+                    .unwrap()
+                    .resize(area, &id, edge, c.0, c.1);
+                if moved {
+                    apply_tiling(&app, false);
+                }
+            }
+        }
+    }
+    if let Gesture::Drag = g {
+        if let Some(t) = &target {
+            layout.tiling.lock().unwrap().swap(&id, t);
+            let _ = app.emit_to(box_label(t).as_str(), "ttyl://tile-target", false);
+        }
+        apply_tiling(&app, true);
+    }
 }

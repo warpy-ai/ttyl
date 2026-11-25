@@ -8,6 +8,7 @@ import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
 
 import type { PermissionState, SetupStatus } from './setup.ts'
+import type { Edge, TileInfo } from './tiling.ts'
 
 export type ManageTab = 'team' | 'routines' | 'profiles' | 'integrations' | 'voice' | 'about'
 
@@ -34,6 +35,17 @@ export interface Bridge {
   hideBox(id: string): Promise<void>
   toggleExpand(id: string): Promise<void>
   startDrag(): void
+  /** A box's header was pressed: the box follows the pointer, and letting
+   * go over another box swaps their places. */
+  tileDrag(): void
+  /** An edge between two boxes was pressed: the split follows the pointer. */
+  tileResize(edge: Edge): void
+  /** The mouse button went up after `tileDrag` or `tileResize`. */
+  tileRelease(): void
+  /** This box's place: which edges it can drag and whether it is expanded. */
+  onTile(cb: (tile: TileInfo) => void): () => void
+  /** Another box is being dragged over this one (a drop swaps them). */
+  onTileTarget(cb: (on: boolean) => void): () => void
   showHuddle(): Promise<void>
   hideHuddle(): Promise<void>
   showBar(): Promise<void>

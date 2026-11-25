@@ -810,6 +810,12 @@ export function createDemoBridge(): Bridge {
       publish()
     },
     startDrag: () => {},
+    // The demo desktop tiles the boxes itself (views/Desktop.tsx).
+    tileDrag: () => {},
+    tileResize: () => {},
+    tileRelease: () => {},
+    onTile: () => () => {},
+    onTileTarget: () => () => {},
     showHuddle: async () => {
       windows.huddle = true
       publish()
