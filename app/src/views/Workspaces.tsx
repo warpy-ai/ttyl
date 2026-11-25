@@ -4,7 +4,7 @@
 // and tucks the rest away. Lives in the bar's window, so its clickable
 // parts are reported with the bar's.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
@@ -16,6 +16,37 @@ import { MateStatus } from '../components/MateStatus.tsx'
 const DAY = 24 * 3600_000
 /** Icons a workspace shows before the rest fold into "+N". */
 export const SHOWN = 3
+
+/** A workspace box's width in px with `shown` icons and `hidden` folded into "+N" (styles.css, .ws). */
+export function workspaceWidth(shown: number, hidden: number): number {
+  const parts = 1 + shown + (hidden > 0 ? 1 : 0)
+  return 3 + 7 + 18 + 40 * shown + (hidden > 0 ? 30 : 0) + 9 * (parts - 1)
+}
+
+/** The row's width: 2 px padding each side and 4 px between boxes. */
+export function rowWidth(boxes: { shown: number; count: number }[]): number {
+  return 4 + boxes.reduce((s, b) => s + workspaceWidth(b.shown, b.count - b.shown), 0) + 4 * Math.max(0, boxes.length - 1)
+}
+
+/**
+ * How many icons each workspace shows so the row fits in `room` px: up to
+ * three each, then the busiest boxes fold icons into "+N" first, the
+ * current workspace last. If even numbers alone don't fit, the row wraps
+ * upward (styles.css) instead of running off the screen.
+ */
+export function fitWorkspaces(groups: { n: number; count: number }[], active: number, room: number): Map<number, number> {
+  // Numbers alone overflow: the row wraps to two lines, so use both.
+  if (rowWidth(groups.map((g) => ({ shown: 0, count: g.count }))) > room) room = room * 2 - 80
+  const boxes = groups.map((g) => ({ n: g.n, count: g.count, shown: Math.min(SHOWN, g.count) }))
+  while (rowWidth(boxes) > room) {
+    const pick = [...boxes]
+      .filter((b) => b.shown > 0)
+      .sort((a, b) => b.shown - a.shown || Number(a.n === active) - Number(b.n === active) || b.n - a.n)[0]
+    if (!pick) break
+    pick.shown--
+  }
+  return new Map(boxes.map((b) => [b.n, b.shown]))
+}
 
 interface Props {
   bridge: Bridge
@@ -63,6 +94,18 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const groups = workspacesOf(state.mates, list.keys())
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
   const free = freeWorkspace(state.mates, list.keys())
+  // The space between the bar and the screen's right edge.
+  const strip = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(10_000)
+  useLayoutEffect(() => {
+    const measure = () => {
+      const el = strip.current
+      if (el) setRoom(Math.max(120, Math.floor(window.innerWidth - el.getBoundingClientRect().left - 16)))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  })
 
   useEffect(() => {
     if (!menu && !more) return
@@ -157,12 +200,18 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   }
 
   if (!groups.length) return null
+  const fit = fitWorkspaces(
+    groups.map((w) => ({ n: w.n, count: w.mates.length })),
+    active,
+    room,
+  )
+  const shownOf = (n: number) => fit.get(n) ?? SHOWN
   const opened = more && groups.find((g) => g.n === more.n)
   return (
-    <div className="ws-strip" onMouseLeave={() => setHover(null)}>
-      <div className="ws-row" role="toolbar" aria-label="Workspaces">
+    <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
+      <div className="ws-row" role="toolbar" aria-label="Workspaces" style={{ maxWidth: room }}>
         {groups.map((w) => {
-          const hidden = w.mates.slice(SHOWN)
+          const hidden = w.mates.slice(shownOf(w.n))
           // A workspace whose hidden mates need you says so on its "+N".
           const needs = hidden.some((c) => c.status === 'ask' || c.status === 'error')
           return (
@@ -180,7 +229,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               >
                 {w.n}
               </button>
-              {w.mates.slice(0, SHOWN).map(icon)}
+              {w.mates.slice(0, shownOf(w.n)).map(icon)}
               {hidden.length > 0 && (
                 <button
                   className={`ws-more mono${needs ? ' needs' : ''}`}
@@ -201,7 +250,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
 
       {opened && (
         <div className="ws-pop glass" style={{ left: more.x, top: more.y }} role="group" aria-label={`More in workspace ${opened.n}`}>
-          {opened.mates.slice(SHOWN).map(icon)}
+          {opened.mates.slice(shownOf(opened.n)).map(icon)}
         </div>
       )}
 
