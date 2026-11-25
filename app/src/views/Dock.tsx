@@ -72,7 +72,7 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
             <button
               key={c.id}
               className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${dimmed ? ' dimmed' : ''}`}
-              aria-label={`ttyl ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.status_note ? `, ${c.status_note}` : ''}`}
+              aria-label={`ttyl ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
               onClick={(e) => click(c, e)}
               onDoubleClick={() => bridge.openBox(c.id, { focus: true, expand: true })}
               onContextMenu={(e) => {
@@ -91,8 +91,7 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
               <Glyph slot={c.slot} />
               <span className="num">{c.number}</span>
               <StatusRing status={c.status} />
-              {c.status === 'ask' && <span className="badge ask">?</span>}
-              {c.status === 'error' && <span className="badge error">!</span>}
+              <Badge c={c} />
               {c.status === 'waiting' && c.unread > 0 && (
                 <span className="unread" style={{ background: tintVar(c.slot) }} />
               )}
@@ -139,6 +138,31 @@ export function Dock({ bridge, state, target, setTarget }: Props) {
         />
       )}
     </div>
+  )
+}
+
+/**
+ * The top-right corner badge. `error` is always the red "!" and `ask` keeps
+ * its amber, so the two states that need the owner read at a glance; a
+ * mate's emoji only changes what sits inside (docs/DESIGN.md, "Badge emoji").
+ */
+function Badge({ c }: { c: ClippyView }) {
+  if (c.status === 'error') return <span className="badge error">!</span>
+  const emoji = c.status_emoji
+  if (c.status === 'ask') {
+    return emoji ? (
+      <span className="badge ask emoji" aria-hidden>
+        {emoji}
+      </span>
+    ) : (
+      <span className="badge ask">?</span>
+    )
+  }
+  if (!emoji || c.status === 'stalled') return null
+  return (
+    <span className="badge emoji" aria-hidden>
+      {emoji}
+    </span>
   )
 }
 

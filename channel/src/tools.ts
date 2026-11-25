@@ -64,6 +64,11 @@ export const TOOLS = [
       properties: {
         state: { type: 'string', enum: ['working', 'blocked', 'done'] },
         note: { type: 'string', description: 'Short lowercase note, like "reading 14 files".' },
+        emoji: {
+          type: 'string',
+          description:
+            'Optional: one emoji for the corner badge of your dock icon, like 🎉 after a hard fix or 🔥 when prod is on fire. Use it rarely; most statuses need none. It lasts until your next set_status (leave it out to clear it) or 30 minutes.',
+        },
       },
       required: ['state'],
     },
@@ -155,6 +160,12 @@ export const ArgsSchemas = {
   set_status: z.object({
     state: z.enum(['working', 'blocked', 'done']),
     note: z.string().optional(),
+    emoji: z
+      .string()
+      .optional()
+      .refine((e) => e === undefined || e.trim() === '' || isOneEmoji(e), {
+        message: 'emoji must be exactly one emoji, like 🎉, with no text',
+      }),
   }),
   pass: z.object({ msg_id: z.string(), reason: z.string().optional() }),
   suggest_name: z.object({ name: z.string() }),
@@ -162,6 +173,17 @@ export const ArgsSchemas = {
   notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
   handoff: z.object({ to: z.string().min(1), task: z.string().min(1), context: z.string().optional() }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
+}
+
+// One emoji: a flag, a keycap, or pictographs joined by ZWJ with optional
+// VS16, skin tones and tag sequence. clippyd re-checks it
+// (crates/clippy-api/src/emoji.rs) and drops anything else.
+const ONE_EMOJI =
+  /^(?:\p{Regional_Indicator}{2}|[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]*(?:\u200D\p{Extended_Pictographic}[\uFE0F\u{1F3FB}-\u{1F3FF}]*)*(?:[\u{E0020}-\u{E007E}]+\u{E007F})?)$/u
+
+export function isOneEmoji(s: string): boolean {
+  const e = s.trim()
+  return [...e].length <= 16 && ONE_EMOJI.test(e)
 }
 
 /** Resolves a path and checks it stays inside the workspace. */
@@ -194,7 +216,8 @@ args: unknown,
     }
     case 'set_status': {
       const a = ArgsSchemas.set_status.parse(args)
-      await hub.request({ type: 'set_status', state: a.state, note: a.note })
+      const emoji = a.emoji?.trim()
+      await hub.request({ type: 'set_status', state: a.state, note: a.note, ...(emoji ? { emoji } : {}) })
       return 'ok'
     }
     case 'pass': {

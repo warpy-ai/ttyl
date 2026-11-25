@@ -12,6 +12,9 @@ pub const STALL_AFTER_MS: i64 = 10 * 60_000;
 /// the development-channel dialog is waiting for the owner.
 pub const CONNECT_GRACE_MS: i64 = 3_000;
 
+/// How long a mate's badge emoji lasts after its `set_status`.
+pub const EMOJI_TTL_MS: i64 = 30 * 60_000;
+
 /// The status note while a merge card waits for the owner.
 pub const MERGE_NOTE: &str = "waiting for your merge";
 
@@ -33,6 +36,8 @@ pub struct Facts {
     /// Latest `set_status` from the clippy, with its time.
     pub reported: Option<(ChannelState, i64)>,
     pub reported_note: Option<String>,
+    /// The emoji from that `set_status`, already sanitized.
+    pub reported_emoji: Option<String>,
     /// When the owner last sent this clippy a message.
     pub last_user_msg_at: Option<i64>,
     /// Owner messages delivered or queued and not yet answered.
@@ -45,12 +50,22 @@ pub struct Facts {
 pub struct Derived {
     pub status: Status,
     pub note: Option<String>,
+    /// The mate's badge emoji. Only set when the mate's own `set_status` is
+    /// what drives the status, so an emoji never hides a clippyd-derived
+    /// `error`, approval, merge card or stall.
+    pub emoji: Option<String>,
 }
 
 pub fn derive(f: &Facts) -> Derived {
     let d = |status, note: Option<&str>| Derived {
         status,
         note: note.map(str::to_owned),
+        emoji: None,
+    };
+    // The emoji of the latest `set_status`, until it expires.
+    let emoji = || match f.reported {
+        Some((_, at)) if f.now - at < EMOJI_TTL_MS => f.reported_emoji.clone(),
+        _ => None,
     };
 
     if let Some(why) = &f.session_dead {
@@ -83,6 +98,7 @@ pub fn derive(f: &Facts) -> Derived {
             return Derived {
                 status: Status::Ask,
                 note: f.reported_note.clone(),
+                emoji: emoji(),
             };
         }
     }
@@ -102,10 +118,19 @@ pub fn derive(f: &Facts) -> Derived {
         return Derived {
             status: Status::Running,
             note,
+            emoji: if working { emoji() } else { None },
         };
     }
 
-    d(Status::Waiting, None)
+    // A finished job can leave its emoji up (a 🎉 after `set_status done`).
+    Derived {
+        status: Status::Waiting,
+        note: None,
+        emoji: match f.reported {
+            Some((ChannelState::Done, _)) => emoji(),
+            _ => None,
+        },
+    }
 }
 
 #[cfg(test)]
@@ -147,7 +172,8 @@ mod tests {
             derive(&f),
             Derived {
                 status: Status::Running,
-                note: Some("reading 4 files".into())
+                note: Some("reading 4 files".into()),
+                emoji: None,
             }
         );
     }
@@ -251,5 +277,83 @@ mod tests {
         assert_eq!(derive(&f).note.as_deref(), Some("starting"));
         f.now = CONNECT_GRACE_MS + 1;
         assert_eq!(derive(&f).status, Status::Ask);
+    }
+
+    #[test]
+    fn emoji_follows_the_mates_own_status() {
+        let working = Facts {
+            reported: Some((ChannelState::Working, 98_000)),
+            reported_emoji: Some("🔍".into()),
+            ..base()
+        };
+        assert_eq!(derive(&working).emoji.as_deref(), Some("🔍"));
+
+        let blocked = Facts {
+            reported: Some((ChannelState::Blocked, 98_000)),
+            reported_emoji: Some("🤔".into()),
+            ..base()
+        };
+        assert_eq!(derive(&blocked).status, Status::Ask);
+        assert_eq!(derive(&blocked).emoji.as_deref(), Some("🤔"));
+
+        let done = Facts {
+            reported: Some((ChannelState::Done, 98_000)),
+            reported_emoji: Some("🎉".into()),
+            ..base()
+        };
+        assert_eq!(derive(&done).status, Status::Waiting);
+        assert_eq!(derive(&done).emoji.as_deref(), Some("🎉"));
+    }
+
+    #[test]
+    fn emoji_never_hides_what_clippyd_knows() {
+        let mate = || Facts {
+            reported: Some((ChannelState::Working, 98_000)),
+            reported_emoji: Some("🚀".into()),
+            ..base()
+        };
+        let dead = Facts {
+            session_dead: Some("exited".into()),
+            ..mate()
+        };
+        assert_eq!(derive(&dead).status, Status::Error);
+        assert_eq!(derive(&dead).emoji, None);
+
+        let approval = Facts {
+            pending_permissions: 1,
+            ..mate()
+        };
+        assert_eq!(derive(&approval).status, Status::Ask);
+        assert_eq!(derive(&approval).emoji, None);
+
+        let stalled = Facts {
+            last_activity_at: 0,
+            now: STALL_AFTER_MS + 1,
+            ..mate()
+        };
+        assert_eq!(derive(&stalled).status, Status::Stalled);
+        assert_eq!(derive(&stalled).emoji, None);
+
+        // Answering a question clears its emoji with the ask.
+        let answered = Facts {
+            reported: Some((ChannelState::Blocked, 98_000)),
+            last_user_msg_at: Some(99_000),
+            unanswered: 1,
+            ..mate()
+        };
+        assert_eq!(derive(&answered).status, Status::Running);
+        assert_eq!(derive(&answered).emoji, None);
+    }
+
+    #[test]
+    fn emoji_expires() {
+        let f = Facts {
+            reported: Some((ChannelState::Done, 0)),
+            reported_emoji: Some("🎉".into()),
+            now: EMOJI_TTL_MS,
+            last_activity_at: EMOJI_TTL_MS - 1,
+            ..base()
+        };
+        assert_eq!(derive(&f).emoji, None);
     }
 }

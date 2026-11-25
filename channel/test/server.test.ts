@@ -7,6 +7,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { z } from 'zod'
 import { createChannelServer, cleanMeta, type Hub } from '../src/server.ts'
 import type { ChannelFrame, Request } from '../src/protocol.ts'
+import { isOneEmoji } from '../src/tools.ts'
 
 class FakeHub implements Hub {
   requests: Request[] = []
@@ -144,6 +145,25 @@ describe('tools', () => {
     expect(hub.requests).toEqual([])
     await client.callTool({ name: 'set_status', arguments: { state: 'working', note: 'reading' } })
     expect(hub.requests[0]).toEqual({ type: 'set_status', state: 'working', note: 'reading' })
+  })
+
+  test('set_status passes one emoji and refuses text', async () => {
+    await client.callTool({ name: 'set_status', arguments: { state: 'done', emoji: ' 🎉 ' } })
+    expect(hub.requests.at(-1)).toEqual({ type: 'set_status', state: 'done', emoji: '🎉' })
+    for (const emoji of ['ok', '🎉🎉', '🎉 yay', '?']) {
+      const bad = await client.callTool({ name: 'set_status', arguments: { state: 'done', emoji } })
+      expect(bad.isError).toBe(true)
+    }
+    expect(hub.requests.filter((r) => r.type === 'set_status')).toHaveLength(1)
+  })
+
+  test('isOneEmoji matches clippyd', () => {
+    for (const e of ['🎉', '☕️', '👍🏽', '👩🏽‍💻', '👨‍👩‍👧‍👦', '🇧🇷', '3️⃣', '🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}']) {
+      expect(isOneEmoji(e)).toBe(true)
+    }
+    for (const e of ['', 'a', '🎉🎉', '🇧🇷🇵🇹', '🎉\u200D', '33️⃣', '<b>']) {
+      expect(isOneEmoji(e)).toBe(false)
+    }
   })
 
   test('hub refusals come back as tool errors', async () => {

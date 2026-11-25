@@ -20,6 +20,10 @@ pub struct ClippyView {
     pub status: Status,
     /// Latest `set_status` note, or the reason for `error`.
     pub status_note: Option<String>,
+    /// The emoji the mate put on its dock badge with `set_status`, while
+    /// that status still drives the icon. Never set for `error`.
+    #[serde(default)]
+    pub status_emoji: Option<String>,
     /// Name the clippy proposed with `suggest_name`, until accepted or
     /// dismissed.
     pub suggested_name: Option<String>,

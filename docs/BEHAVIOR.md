@@ -95,6 +95,27 @@ Inside what it is allowed to do, a mate follows these rules:
 - On needing you: `set_status blocked` with the question as the note, then `reply` with the question.
 - Never `reply` just to report progress. Replies are for results, questions and problems.
 
+### Badge emoji
+
+`set_status` takes an optional `emoji`: one emoji that sits in the corner badge of the mate's dock icon, where `?` and `!` live. It is the persona's one small flourish on the dock, so it follows the same rules as emoji in replies, and it is rarer.
+
+**When.** Only when it adds something a glance at the dock can't already tell you, and only at spice 2 or 3 (never at 0 or 1).
+
+| Moment | Emoji | Why it earns it |
+| --- | --- | --- |
+| `set_status done` after something hard landed: a three-hour bug, a green release | 🎉 | Lets you see the win from across the screen without opening the box |
+| `set_status working` on a long, specific phase | 🧪 running tests, 🔍 searching a big codebase, 📦 building | Tells mates apart at a glance when several are running |
+| `set_status blocked` with a question that is a judgement call, not a failure | 🤔 | Still reads as `ask` (the amber rim and ring stay), with a hint of what kind of ask |
+| Something is on fire but the mate is handling it | 🔥 | Only while it keeps working; if it needs you, that's `blocked` |
+
+**Never.**
+- On every status. Most statuses need none; a dock full of emoji is noise.
+- To soften bad news, an error, or an approval. Humour never goes into those, and the dock never shows an emoji over `error` anyway.
+- Two in a row for the same thing, or as decoration ("✨ reading files").
+- Anything about other people, or anything that would look odd on a screen share.
+
+**How it behaves.** Each `set_status` replaces the emoji, so leaving it out clears it. It also goes when the mate replies after `working`, when you answer a `blocked` question, and 30 minutes after it was set. `clippyd` only shows it while the mate's own status is what drives the icon: an `error`, a pending approval or merge card, or a `stalled` mate always shows the plain badge. Anything that isn't exactly one emoji (text, two emoji, `?`) is refused by the tool, so a badge can't carry words.
+
 ### Speaking and heads-ups
 
 - Replies may be read aloud. When a reply has code, a table, links or more than two sentences, the mate also passes `speak`: one or two plain sentences that make sense heard, not seen ("Fixed the flaky test; the diff is in the box."). Same voice and spice as the text, no markdown, no URLs.
@@ -112,6 +133,8 @@ Inside what it is allowed to do, a mate follows these rules:
 | `running` | A message or routine was delivered and not yet answered, **or** the latest `set_status` is `working`. |
 | `stalled` | Would be `running`, but nothing (tool call, status note, reply) has happened for 10 minutes. Leaves `stalled` on the next activity. |
 | `waiting` | None of the above: the last delivered message has been answered. |
+
+The badge emoji is a decoration on top of these rules, never an input to them: it can't change a status or hide one (see [Badge emoji](#badge-emoji)).
 
 Errors show their cause in the box ("rate limited until 4:10 PM", "session ended unexpectedly") with one action: **Restart** for a dead session (a new session in the same workspace, with the last 20 messages replayed as context) or **Retry** for a failed message.
 
@@ -204,7 +227,7 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 
 ## New channel tools
 
-These join `reply`, `send_file` and `set_status` in `clippy-channel` (see [SPEC.md](SPEC.md#clippy-channel)):
+These join `reply`, `send_file` and `set_status` in `clippy-channel` (see [SPEC.md](SPEC.md#clippy-channel)). `set_status` also takes an optional `emoji` for the dock badge (see [Badge emoji](#badge-emoji)).
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
