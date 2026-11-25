@@ -50,6 +50,18 @@ clippy routines run <id>                           # now, ignoring the schedule
 
 A routine sends its prompt to the clippy with its name, starting it if needed. Profiles live in `~/Clippy/profiles` and are committed to a local git repo every night.
 
+### API-key mode
+
+A profile can run its clippys on the Agent SDK with a Console API key instead of on your plan. New clippys then start instantly, with no tmux and no channel dialog, and are billed per token on your Console organization.
+
+```sh
+clippy profiles mode work api-key                  # or: subscription
+printf 'ANTHROPIC_API_KEY=sk-ant-...\n' > ~/Clippy/profiles/work/.env
+chmod 600 ~/Clippy/profiles/work/.env
+```
+
+You can also switch it in the app under Profiles. The key stays in that file: `clippyd` only checks that it exists, the snapshot never commits it and a profile copy never takes it. The worker (`channel/src/sdk-main.ts`) gives the SDK only that key and its own config folder, so it never uses a plan login. Without a key, the clippy answers with where to put one.
+
 ## The desktop app
 
 ```sh

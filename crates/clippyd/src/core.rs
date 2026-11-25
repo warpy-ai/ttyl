@@ -490,10 +490,12 @@ impl Core {
         write_private(&mcp_config, &serde_json::to_string_pretty(&mcp).unwrap())?;
         Ok(LaunchSpec {
             clippy_id: rec.id.clone(),
+            mode: profiles::profile_mode(&profile_dir),
             profile_dir,
             workspace,
             env_file,
             mcp_config,
+            sdk_home: dir.join("sdk"),
         })
     }
 

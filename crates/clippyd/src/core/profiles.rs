@@ -6,13 +6,27 @@ use std::process::Command;
 
 use super::*;
 use crate::cron::local_today_at_ms;
-use clippy_api::api::{CreateProfile, ProfileView};
+use clippy_api::api::{CreateProfile, PatchProfile, ProfileMode, ProfileView};
 
 /// Profile files that never go into git or into a copy: connector tokens
 /// live in env files.
 const GITIGNORE: &str =
     "# Written by clippyd. Connector tokens live in env files; never commit them.\n\
 .env\n.env.*\n*.env\nenv\n.trash/\nworkspaces/\n";
+/// A profile's own Clippy settings; holds the engine mode.
+const PROFILE_CONFIG: &str = "clippy.json";
+/// Where an API-key profile keeps its Console key. clippyd never reads it.
+pub const KEY_FILE: &str = ".env";
+
+/// Reads a profile's mode from `clippy.json`; subscription when absent.
+pub fn profile_mode(dir: &Path) -> ProfileMode {
+    std::fs::read_to_string(dir.join(PROFILE_CONFIG))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| serde_json::from_value(v.get("mode")?.clone()).ok())
+        .unwrap_or_default()
+}
+
 /// The snapshot runs on the first watchdog tick after this hour, local time.
 const SNAPSHOT_HOUR: u32 = 3;
 
@@ -100,12 +114,17 @@ impl Core {
                 [&name],
                 |r| r.get(0),
             )?;
-            let path = self.cfg.profiles_dir.join(&name).display().to_string();
+            let dir = self.cfg.profiles_dir.join(&name);
+            let mode = profile_mode(&dir);
+            let key = dir.join(KEY_FILE);
             out.push(ProfileView {
                 name,
                 open,
                 routines,
-                path,
+                path: dir.display().to_string(),
+                mode,
+                key_set: mode == ProfileMode::ApiKey && key.is_file(),
+                key_file: (mode == ProfileMode::ApiKey).then(|| key.display().to_string()),
             });
         }
         Ok(out)
@@ -133,7 +152,7 @@ impl Core {
             )));
         }
         let from = self.profile_dir(req.from.as_deref().unwrap_or("default"))?;
-        for item in [".claude", ".mcp.json"] {
+        for item in [".claude", ".mcp.json", PROFILE_CONFIG] {
             let src = from.join(item);
             if src.is_dir() {
                 copy_dir(&src, &dir.join(item))?;
@@ -146,6 +165,37 @@ impl Core {
         std::fs::create_dir_all(dir.join("memory"))?;
         std::fs::write(dir.join("CLAUDE.md"), fresh_persona(&persona))?;
         Self::audit(&self.lock(), "profile_create", None, &name);
+        self.profile_views()?
+            .into_iter()
+            .find(|p| p.name == name)
+            .ok_or_else(|| CoreError::Internal(anyhow::anyhow!("profile vanished")))
+    }
+
+    /// Switches a profile between subscription and API-key mode. Clippys
+    /// already open keep their engine until they are restarted.
+    pub fn patch_profile(&self, name: &str, req: PatchProfile) -> Result<ProfileView> {
+        let dir = self.profile_dir(name)?;
+        if let Some(mode) = req.mode {
+            let path = dir.join(PROFILE_CONFIG);
+            let mut cfg = std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .filter(|v| v.is_object())
+                .unwrap_or_else(|| serde_json::json!({}));
+            cfg["mode"] = serde_json::to_value(mode).map_err(anyhow::Error::from)?;
+            let text = serde_json::to_string_pretty(&cfg).map_err(anyhow::Error::from)?;
+            std::fs::write(&path, text + "\n")?;
+            let what = match mode {
+                ProfileMode::Subscription => "subscription",
+                ProfileMode::ApiKey => "api_key",
+            };
+            Self::audit(
+                &self.lock(),
+                "profile_mode",
+                None,
+                &format!("{name} {what}"),
+            );
+        }
         self.profile_views()?
             .into_iter()
             .find(|p| p.name == name)

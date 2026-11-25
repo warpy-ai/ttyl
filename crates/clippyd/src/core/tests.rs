@@ -1041,3 +1041,74 @@ fn snapshot_runs_once_a_day_after_three() {
         .core
         .snapshot_profiles_if_due(three + 24 * 3_600_000 + 60_000));
 }
+
+#[test]
+fn profile_mode_picks_the_engine_and_never_reads_the_key() {
+    use clippy_api::api::{CreateProfile, PatchProfile, ProfileMode};
+    let f = fixture();
+    let views = f.core.profile_views().unwrap();
+    let default = views.iter().find(|p| p.name == "default").unwrap();
+    assert_eq!(default.mode, ProfileMode::Subscription);
+    assert_eq!(default.key_file, None);
+
+    let p = f
+        .core
+        .patch_profile(
+            "code",
+            PatchProfile {
+                mode: Some(ProfileMode::ApiKey),
+            },
+        )
+        .unwrap();
+    assert_eq!(p.mode, ProfileMode::ApiKey);
+    assert!(!p.key_set);
+    let key_file = PathBuf::from(p.key_file.unwrap());
+    assert!(key_file.ends_with("code/.env"));
+    // Other settings in clippy.json survive a switch.
+    let cfg = key_file.with_file_name("clippy.json");
+    std::fs::write(&cfg, r#"{"mode":"api_key","model":"claude-sonnet-5-5"}"#).unwrap();
+    std::fs::write(&key_file, "ANTHROPIC_API_KEY=sk-ant-x\n").unwrap();
+    let p = f.core.profile_views().unwrap();
+    assert!(p.iter().find(|p| p.name == "code").unwrap().key_set);
+
+    // New clippys in the profile launch in API-key mode with a private SDK home.
+    let c = f
+        .core
+        .create(CreateClippy {
+            profile: Some("code".into()),
+            name: None,
+        })
+        .unwrap();
+    let rec = f.core.lock().live.get(&c.id).unwrap().rec.clone();
+    let spec = f.core.prepare_launch(&rec).unwrap();
+    assert_eq!(spec.mode, ProfileMode::ApiKey);
+    assert!(spec.sdk_home.ends_with(format!("clippys/{}/sdk", c.id)));
+
+    // A copy keeps the mode but never the key.
+    let copy = f
+        .core
+        .create_profile(CreateProfile {
+            name: "work".into(),
+            from: Some("code".into()),
+        })
+        .unwrap();
+    assert_eq!(copy.mode, ProfileMode::ApiKey);
+    assert!(!copy.key_set);
+
+    let back = f
+        .core
+        .patch_profile(
+            "code",
+            PatchProfile {
+                mode: Some(ProfileMode::Subscription),
+            },
+        )
+        .unwrap();
+    assert_eq!(back.mode, ProfileMode::Subscription);
+    let text = std::fs::read_to_string(&cfg).unwrap();
+    assert!(text.contains("claude-sonnet-5-5"));
+    assert!(matches!(
+        f.core.patch_profile("nope", PatchProfile::default()),
+        Err(CoreError::NotFound(_))
+    ));
+}

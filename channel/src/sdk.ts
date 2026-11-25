@@ -1,0 +1,379 @@
+// API-key mode: one clippy driven by the official Agent SDK instead of an
+// interactive Claude Code session. Speaks the same hub protocol as the
+// channel, so clippyd treats both engines alike (docs/SPEC.md, "Engine
+// modes").
+//
+// Compliance (docs/SPEC.md, rules 1 to 3): the SDK authenticates with the
+// Console API key from the profile's owner-only `.env` and nothing else. The
+// worker never reads Claude credentials, gives the SDK its own empty config
+// folder so no plan login is ever picked up, and refuses to start a query
+// without a key.
+
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type {
+  CanUseTool,
+  Options,
+  PermissionResult,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk'
+import { parseEnv } from './env.ts'
+import { TRUSTED_SENDERS, type Behavior, type EventMeta } from './protocol.ts'
+import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
+
+/** The bits of the SDK the worker uses; fakes in tests. */
+export interface Sdk {
+  query(params: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query | AsyncIterable<SDKMessage>
+  createSdkMcpServer: typeof import('@anthropic-ai/claude-agent-sdk').createSdkMcpServer
+  tool: typeof import('@anthropic-ai/claude-agent-sdk').tool
+}
+
+export interface ProfileConfig {
+  mode: 'subscription' | 'api_key'
+  model?: string
+}
+
+/** Reads `clippy.json` from a profile; subscription mode when absent. */
+export function readProfileConfig(profileDir: string): ProfileConfig {
+  const path = join(profileDir, 'clippy.json')
+  if (!existsSync(path)) return { mode: 'subscription' }
+  const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<ProfileConfig>
+  return {
+    mode: raw.mode === 'api_key' ? 'api_key' : 'subscription',
+    ...(typeof raw.model === 'string' && raw.model ? { model: raw.model } : {}),
+  }
+}
+
+export const KEY_FILE = '.env'
+
+export type KeyLookup = { ok: true; key: string } | { ok: false; why: string }
+
+/**
+ * Reads ANTHROPIC_API_KEY from the profile's `.env`. The file must be
+ * readable only by its owner, like every secret Clippy keeps.
+ */
+export function readApiKey(profileDir: string): KeyLookup {
+  const path = join(profileDir, KEY_FILE)
+  if (!existsSync(path)) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
+  const mode = statSync(path).mode & 0o777
+  if (mode & 0o077) return { ok: false, why: `${path} must be readable only by you (chmod 600)` }
+  const key = parseEnv(readFileSync(path, 'utf8')).ANTHROPIC_API_KEY
+  if (!key) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
+  return { ok: true, key }
+}
+
+const attr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
+
+/** Formats an event the way Claude Code shows a channel notification. */
+export function channelTag(content: string, meta: EventMeta): string {
+  const attrs = Object.entries(meta)
+    .filter(([k, v]) => v !== undefined && v !== null && k !== 'sender' && /^[A-Za-z0-9_]+$/.test(k))
+    .map(([k, v]) => ` ${k}="${attr(String(v))}"`)
+    .join('')
+  return `<channel source="clippy"${attrs}>\n${content}\n</channel>`
+}
+
+/** Text for the app's approval card. Plain text only (rule 8). */
+export function describeTool(toolName: string, input: Record<string, unknown>, title?: string): string {
+  if (title) return title
+  const s = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '')
+  switch (toolName) {
+    case 'Bash':
+      return s('description') || 'Run a command'
+    case 'Write':
+      return `Write ${s('file_path')}`
+    case 'Edit':
+    case 'MultiEdit':
+      return `Edit ${s('file_path')}`
+    case 'WebFetch':
+      return `Fetch ${s('url')}`
+    default:
+      return `Use ${toolName}`
+  }
+}
+
+export function preview(input: Record<string, unknown>): string {
+  const text = typeof input.command === 'string' ? input.command : JSON.stringify(input)
+  return text.length > 200 ? `${text.slice(0, 199)}…` : text
+}
+
+/** Letters that are easy to tell apart, like the channel's request ids. */
+const ID_LETTERS = 'abcdefghijkmnopqrstuvwxyz'
+function requestId(): string {
+  let id = ''
+  for (let i = 0; i < 5; i++) id += ID_LETTERS[Math.floor(Math.random() * ID_LETTERS.length)]
+  return id
+}
+
+interface Turn {
+  msgId: string
+  message: SDKUserMessage
+  replied: boolean
+}
+
+export interface WorkerOptions {
+  hub: Hub
+  sdk: Sdk
+  profileDir: string
+  workspace: string
+  /** The SDK's own config folder (CLAUDE_CONFIG_DIR) and session file. */
+  home: string
+  /** Read on each start so a key added later is picked up. */
+  apiKey?: () => KeyLookup
+  /** The environment passed to the SDK, before Clippy adds its own keys. */
+  baseEnv?: Record<string, string | undefined>
+  log?(msg: string): void
+}
+
+export interface Worker {
+  /** An event from clippyd. */
+  deliver(content: string, meta: EventMeta): void
+  /** An approval verdict from the app. */
+  verdict(requestId: string, behavior: Behavior): void
+  /** Resolves once every queued turn has finished. For tests. */
+  idle(): Promise<void>
+  close(): void
+}
+
+/** Variables the SDK may see. Everything else, plan tokens included, stays out. */
+const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'TERM']
+
+export function sdkEnv(
+  base: Record<string, string | undefined>,
+  key: string,
+  home: string,
+): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const k of PASS_ENV) if (base[k]) env[k] = base[k]!
+  env.ANTHROPIC_API_KEY = key
+  env.CLAUDE_CONFIG_DIR = join(home, 'config')
+  return env
+}
+
+export function createWorker(o: WorkerOptions): Worker {
+  const log = (m: string) => o.log?.(m)
+  const lookupKey = o.apiKey ?? (() => readApiKey(o.profileDir))
+  const sessionFile = join(o.home, 'session')
+  const inbox: Turn[] = []
+  let wake: (() => void) | null = null
+  let current: Turn | null = null
+  let turnDone: (() => void) | null = null
+  let running: Promise<void> | null = null
+  let abort: AbortController | null = null
+  let closed = false
+  /** Telling the person a key is missing. */
+  let telling: Promise<void> | null = null
+  const idleWaiters: (() => void)[] = []
+
+  // Approvals: while one is open, other frames wait, because clippyd takes
+  // any other frame as a sign the prompt was answered elsewhere.
+  const approvals = new Map<string, (b: Behavior) => void>()
+  let gate: Promise<void> = Promise.resolve()
+  let openGate: (() => void) | null = null
+
+  const hub: Hub = {
+    async request(req) {
+      await gate
+      return o.hub.request(req)
+    },
+    send: (f) => o.hub.send(f),
+  }
+
+  const tools = TOOLS.map((t) =>
+    o.sdk.tool(
+      t.name,
+      t.description,
+      ArgsSchemas[t.name].shape,
+      async (args: unknown) => {
+        try {
+          const text = await callTool(hub, o.workspace, t.name, args)
+          if (t.name === 'reply' && current) current.replied = true
+          if (t.name === 'pass' && current) current.replied = true
+          return { content: [{ type: 'text' as const, text }] }
+        } catch (e) {
+          return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true }
+        }
+      },
+    ),
+  )
+
+  const canUseTool: CanUseTool = async (toolName, input, opts) => {
+    if (opts.mcpServer?.source === 'sdk' && opts.mcpServer.name === 'clippy') {
+      return { behavior: 'allow', updatedInput: input }
+    }
+    const id = requestId()
+    const answer = new Promise<Behavior>((resolve) => approvals.set(id, resolve))
+    if (approvals.size === 1) gate = new Promise((r) => (openGate = r))
+    o.hub.send({
+      type: 'permission_request',
+      request_id: id,
+      tool_name: toolName,
+      description: describeTool(toolName, input, opts.title),
+      input_preview: preview(input),
+    })
+    const onAbort = () => approvals.get(id)?.('deny')
+    opts.signal.addEventListener('abort', onAbort, { once: true })
+    const behavior = await answer
+    opts.signal.removeEventListener('abort', onAbort)
+    const result: PermissionResult =
+      behavior === 'allow'
+        ? { behavior: 'allow', updatedInput: input }
+        : { behavior: 'deny', message: 'The person declined this in the Clippy app.' }
+    return result
+  }
+
+  async function* prompts(): AsyncGenerator<SDKUserMessage> {
+    while (!closed) {
+      const next = inbox.shift()
+      if (!next) {
+        await new Promise<void>((r) => (wake = r))
+        wake = null
+        continue
+      }
+      current = next
+      const done = new Promise<void>((r) => (turnDone = r))
+      yield next.message
+      await done
+    }
+  }
+
+  function options(key: string): Options {
+    const settings = join(o.profileDir, '.claude/settings.json')
+    const cfg = readProfileConfig(o.profileDir)
+    const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
+    abort = new AbortController()
+    return {
+      cwd: o.workspace,
+      additionalDirectories: [o.profileDir],
+      // `project` loads the profile's CLAUDE.md (persona and memory index).
+      settingSources: ['project'],
+      ...(existsSync(settings) ? { settings } : {}),
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: INSTRUCTIONS },
+      mcpServers: {
+        clippy: o.sdk.createSdkMcpServer({ name: 'clippy', version: '0.1.0', tools }),
+      },
+      allowedTools: TOOLS.map((t) => `mcp__clippy__${t.name}`),
+      // Questions go through reply with options, so the person sees them.
+      disallowedTools: ['AskUserQuestion'],
+      permissionMode: 'default',
+      canUseTool,
+      env: sdkEnv(o.baseEnv ?? process.env, key, o.home),
+      abortController: abort,
+      ...(cfg.model ? { model: cfg.model } : {}),
+      ...(resume ? { resume } : {}),
+      stderr: (d) => log(d.trimEnd()),
+    }
+  }
+
+  async function finishTurn(text: string | null, error: string | null) {
+    const turn = current
+    current = null
+    const done = turnDone
+    turnDone = null
+    if (turn && !turn.replied) {
+      // The model answered without the reply tool, or the turn failed:
+      // either way the person should hear back.
+      const body = error ? `Something went wrong: ${error}` : text?.trim()
+      if (body) {
+        await hub.request({ type: 'reply', text: body, msg_id: turn.msgId }).catch((e) => log(`${e}`))
+      }
+    }
+    done?.()
+    settle()
+  }
+
+  function settle() {
+    if (!current && inbox.length === 0 && !telling) for (const w of idleWaiters.splice(0)) w()
+  }
+
+  async function run(key: string) {
+    const q = o.sdk.query({ prompt: prompts(), options: options(key) })
+    try {
+      for await (const m of q as AsyncIterable<SDKMessage>) {
+        if (m.type === 'system' && m.subtype === 'init') {
+          writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
+        } else if (m.type === 'result') {
+          if (m.subtype === 'success') await finishTurn(m.is_error ? null : m.result, m.is_error ? m.result : null)
+          else await finishTurn(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '))
+        }
+      }
+    } catch (e) {
+      if (!closed) {
+        log(`query ended: ${(e as Error).message}`)
+        await finishTurn(null, (e as Error).message)
+      }
+    } finally {
+      running = null
+      // A turn queued while the query was failing starts a fresh one.
+      if (!closed && inbox.length > 0) start()
+    }
+  }
+
+  function start() {
+    if (running || closed) return
+    const k = lookupKey()
+    if (!k.ok) {
+      // Never fall back to a plan login (rule 3): say what is missing.
+      const turns = inbox.splice(0)
+      telling = (async () => {
+        await hub.request({ type: 'set_status', state: 'blocked', note: 'needs a console api key' }).catch(() => {})
+        for (const t of turns) {
+          await hub
+            .request({
+              type: 'reply',
+              msg_id: t.msgId,
+              text: `This profile runs in API-key mode and has no key yet: ${k.why}. Then send this again.`,
+            })
+            .catch((e) => log(`${e}`))
+        }
+      })().finally(() => {
+        telling = null
+        settle()
+      })
+      return
+    }
+    running = run(k.key)
+  }
+
+  return {
+    deliver(content, meta) {
+      if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
+      inbox.push({
+        msgId: meta.msg_id,
+        replied: false,
+        message: {
+          type: 'user',
+          message: { role: 'user', content: channelTag(content, meta) },
+          parent_tool_use_id: null,
+        },
+      })
+      wake?.()
+      start()
+    },
+    verdict(id, behavior) {
+      const resolve = approvals.get(id)
+      if (!resolve) return
+      approvals.delete(id)
+      if (approvals.size === 0) {
+        openGate?.()
+        openGate = null
+      }
+      resolve(behavior)
+    },
+    idle() {
+      if (!current && inbox.length === 0 && !telling) return Promise.resolve()
+      return new Promise((r) => idleWaiters.push(r))
+    },
+    close() {
+      closed = true
+      for (const [, resolve] of approvals) resolve('deny')
+      approvals.clear()
+      openGate?.()
+      abort?.abort()
+      wake?.()
+      turnDone?.()
+    },
+  }
+}

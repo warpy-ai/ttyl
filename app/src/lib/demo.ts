@@ -5,6 +5,7 @@ import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type {
+  ProfileMode,
   ProfileView,
   RoutineView,
   ApprovalView,
@@ -158,13 +159,20 @@ export function createDemoBridge(): Bridge {
       last_result: r.last,
     })
   }
+  const modes = new Map<string, ProfileMode>([['code', 'api_key']])
   const profileViews = (): ProfileView[] =>
-    profiles.map((name) => ({
-      name,
-      open: [...clippys.values()].filter((c) => c.profile === name).length,
-      routines: [...routines.values()].filter((r) => r.profile === name).length,
-      path: `~/Clippy/profiles/${name}`,
-    }))
+    profiles.map((name) => {
+      const mode = modes.get(name) ?? 'subscription'
+      return {
+        name,
+        open: [...clippys.values()].filter((c) => c.profile === name).length,
+        routines: [...routines.values()].filter((r) => r.profile === name).length,
+        path: `~/Clippy/profiles/${name}`,
+        mode,
+        key_set: false,
+        ...(mode === 'api_key' ? { key_file: `~/Clippy/profiles/${name}/.env` } : {}),
+      }
+    })
 
   const emitClippy = (c: ClippyView) => events.emit({ type: 'clippy', clippy: { ...c } })
   const setStatus = (c: ClippyView, status: Status, note: string | null) => {
@@ -313,6 +321,12 @@ export function createDemoBridge(): Bridge {
       if (profiles.includes(name)) fail(`a profile named \`${name}\` exists`)
       profiles.push(name)
       return profileViews().find((p) => p.name === name) as T
+    }
+    if (res === 'profiles' && method === 'PATCH') {
+      if (!profiles.includes(rid!)) fail(`no profile named \`${rid}\``)
+      const { mode } = body as { mode?: ProfileMode }
+      if (mode) modes.set(rid!, mode)
+      return profileViews().find((p) => p.name === rid) as T
     }
     if (res === 'profiles' && method === 'DELETE') {
       const p = profileViews().find((x) => x.name === rid) ?? fail('no such profile')!

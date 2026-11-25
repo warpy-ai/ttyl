@@ -14,7 +14,7 @@ import {
   until,
   type Preset,
 } from '../lib/schedule.ts'
-import type { ProfileView, RoutineView } from '../lib/types.ts'
+import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
 
 export type ManageTab = 'routines' | 'profiles'
 
@@ -350,6 +350,11 @@ function RoutineForm({
 
 // ---- profiles -----------------------------------------------------------
 
+const MODES: { mode: ProfileMode; label: string; title: string }[] = [
+  { mode: 'subscription', label: 'Plan', title: 'Runs Claude Code on your Pro or Max plan' },
+  { mode: 'api_key', label: 'API key', title: 'Runs the Agent SDK on a Console API key: instant, billed per token' },
+]
+
 function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof useList<ProfileView>> }) {
   const [name, setName] = useState('')
   const [from, setFrom] = useState('default')
@@ -386,8 +391,31 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
                   </span>
                 </div>
                 <div className="mono dim path">{p.path}</div>
+                {p.mode === 'api_key' && !p.key_set && (
+                  <div className="key-hint">
+                    Add <span className="mono">ANTHROPIC_API_KEY=…</span> to{' '}
+                    <span className="mono">{p.key_file}</span> and make it private (
+                    <span className="mono">chmod 600</span>). Clippy never reads or stores it.
+                  </div>
+                )}
               </div>
               <div className="row-actions">
+                <div className="seg" role="radiogroup" aria-label={`How ${p.name} runs`}>
+                  {MODES.map((m) => (
+                    <button
+                      key={m.mode}
+                      role="radio"
+                      aria-checked={p.mode === m.mode}
+                      className={p.mode === m.mode ? 'on' : ''}
+                      title={m.title}
+                      onClick={() =>
+                        p.mode !== m.mode && act(() => bridge.api('PATCH', `/v1/profiles/${p.name}`, { mode: m.mode }))
+                      }
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
                 {p.name !== 'default' &&
                   (confirm === p.name ? (
                     <button className="btn danger" onClick={() => act(() => bridge.api('DELETE', `/v1/profiles/${p.name}`))}>
@@ -435,7 +463,10 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
           Create
         </button>
       </form>
-      <small className="dim">Copies the persona, skills, connectors and settings. Memory and tokens stay behind.</small>
+      <small className="dim">
+        Copies the persona, skills, connectors, settings and mode. Memory and keys stay behind. A mode change applies
+        to clippys started after it.
+      </small>
     </div>
   )
 }

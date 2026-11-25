@@ -11,7 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use clippy_api::api::{
     AnswerApproval, CreateClippy, CreateProfile, CreateRoutine, ErrorBody, PatchClippy,
-    PatchRoutine, SendMessage,
+    PatchProfile, PatchRoutine, SendMessage,
 };
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
@@ -32,7 +32,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/approvals", get(approvals))
         .route("/v1/approvals/{id}", post(answer))
         .route("/v1/profiles", get(profiles).post(create_profile))
-        .route("/v1/profiles/{name}", axum::routing::delete(delete_profile))
+        .route(
+            "/v1/profiles/{name}",
+            axum::routing::patch(patch_profile).delete(delete_profile),
+        )
         .route("/v1/routines", get(routines).post(create_routine))
         .route(
             "/v1/routines/{id}",
@@ -174,6 +177,14 @@ async fn create_profile(
     Json(req): Json<CreateProfile>,
 ) -> ApiResult<impl IntoResponse> {
     Ok((StatusCode::CREATED, Json(core.create_profile(req)?)))
+}
+
+async fn patch_profile(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+    Json(req): Json<PatchProfile>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.patch_profile(&name, req)?))
 }
 
 async fn delete_profile(
