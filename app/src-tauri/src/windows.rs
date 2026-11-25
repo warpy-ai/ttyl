@@ -163,6 +163,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         Some("voice") => "voice",
         Some("integrations") => "integrations",
         Some("team") => "team",
+        Some("about") => "about",
         _ => "routines",
     };
     if let Some(w) = app.get_webview_window("manage") {

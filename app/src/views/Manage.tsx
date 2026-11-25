@@ -17,6 +17,7 @@ import {
 import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
 import { IntegrationsTab } from './Integrations.tsx'
 import { TeamTab } from './Team.tsx'
+import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
 
 export type { ManageTab }
@@ -27,6 +28,7 @@ const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'profiles', label: 'Profiles' },
   { tab: 'integrations', label: 'Integrations' },
   { tab: 'voice', label: 'Voice & alerts' },
+  { tab: 'about', label: 'About' },
 ]
 
 function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path: string, deps: unknown[] = []) {
@@ -79,8 +81,10 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
         <Profiles bridge={bridge} list={profiles} />
       ) : tab === 'integrations' ? (
         <IntegrationsTab bridge={bridge} profiles={profiles.items ?? []} />
-      ) : (
+      ) : tab === 'voice' ? (
         <VoiceSettings bridge={bridge} />
+      ) : (
+        <About bridge={bridge} />
       )}
     </div>
   )

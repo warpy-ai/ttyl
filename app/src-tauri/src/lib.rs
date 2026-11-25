@@ -322,6 +322,13 @@ pub fn tray_menu(
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
+        "about",
+        "About ttyl",
+        true,
+        None::<&str>,
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
         "quit",
         "Quit ttyl",
         true,
@@ -350,7 +357,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = windows::show_onboarding(app.clone());
                 }
                 "huddle" => windows::show_huddle(app.clone()),
-                "team" | "routines" | "profiles" | "integrations" => {
+                "team" | "routines" | "profiles" | "integrations" | "about" => {
                     let _ = windows::show_manage(app.clone(), Some(id.clone()));
                 }
                 "voice:off" => set_voice(app, voice::Mode::Off),

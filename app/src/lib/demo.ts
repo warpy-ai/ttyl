@@ -122,7 +122,7 @@ export function createDemoBridge(): Bridge {
     msg(
       'c_demo1',
       'clippy',
-      'Short version: faster cold starts and a proper tray API on macOS. Three details worth knowing:\n\n1. `TrayIconBuilder` now takes a template image directly.\n2. Window vibrancy moved into core.\n3. The updater signs with minisign by default.',
+      'Short version: faster cold starts and a proper tray API on macOS. Three details worth knowing:\n\n1. `TrayIconBuilder` now takes a template image directly.\n2. Window vibrancy moved into core.\n3. The updater signs with minisign by default.\n\n```rust\nlet tray = TrayIconBuilder::new()\n    .icon(template)\n    .icon_as_template(true)\n    .build(app)?;\n```',
       840_000,
     ),
   )

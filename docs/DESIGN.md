@@ -134,12 +134,12 @@ The dock never takes focus and is click-through outside the icons. When more tha
 **Messages.**
 - Your messages are right-aligned in a subtle bubble (`text` on 8% white or black).
 - A mate's messages have no bubble: plain text, left-aligned, so long answers read like a note rather than a chat log.
-- Code blocks use mono on 6% fill and have a copy button on hover.
+- Code blocks use Rare UI's code block on smoked glass: a header with the fence's language and a copy button, highlighting tinted with the mate's colour, and line numbers past four lines. Highlighting loads the first time a reply has code.
 - A message that was sent to several mates shows a small "to #2 #4 #5" line above it.
 - Files the mate sent appear as chips (icon, name and size). Click to open and ⌥-click to reveal in Finder.
 - Timestamps appear only on hover and between messages more than 10 minutes apart.
 
-**Status line.** A single line pinned under the header while `running` shows the latest `set_status` note, with a thin progress shimmer. Progress never adds chat messages.
+**Status line.** A single line pinned under the header while `running` or `stalled`: Rare UI's AI status line, with an animated icon and a shimmering label picked from the latest `set_status` note (Researching, Analyzing, Writing or Thinking), the note itself, and the time in this status. The same line shows in the dock's hover label. Progress never adds chat messages.
 
 **Footer.** Empty, except while an approval or question is pending (see [Ask moments](#ask-moments)).
 
@@ -246,7 +246,7 @@ Native macOS notifications appear only when the mate's box is not visible. Click
 
 ### The flow
 
-1. **Listening.** The input bar shows a live level meter in place of the placeholder. The mic button turns red. In open mic, the menu bar icon shows a red dot for as long as the mic is live.
+1. **Listening.** The input bar shows Rare UI's matrix orb, pulsing with the mic level, in place of the placeholder. After push to talk is released, the orb turns to its thinking pattern until the transcript is back. The mic button turns red. In open mic, the menu bar icon shows a red dot for as long as the mic is live.
 2. **Partial transcript.** Words appear in the text field as Whisper produces them, in `text-dim`.
 3. **Final transcript.** Text turns to `text`, routing is applied, and target chips appear.
 4. **Send window.** The 600 ms grace in push-to-talk, or the end of the utterance in open mic. A thin bar along the input bar's bottom edge shows the countdown. Esc cancels, and any key starts editing instead of sending.
