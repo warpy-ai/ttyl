@@ -20,7 +20,7 @@ Clippy, powered by Claude. Claude only ever runs as the unmodified Claude Code b
 | `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `channel` | `clippy-channel`, the MCP channel each Claude Code session loads (Bun) |
 | `profiles/default` | The default profile's persona |
-| `site` | The website (Vite, React, Tailwind; deployed on Vercel with `site` as the root directory) |
+| `site` | The website (Vite, React, Tailwind), deployed to Vercel by `.github/workflows/deploy-site.yml` |
 
 ## Running it
 
