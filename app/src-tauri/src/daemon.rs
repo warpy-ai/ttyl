@@ -320,7 +320,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
 
 /// Rebuilds the menu bar menu with what's waiting on you and what can be
 /// reopened.
-fn refresh_menu(app: AppHandle) {
+pub(crate) fn refresh_menu(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let daemon = app.state::<Arc<Daemon>>();
         let closed: Vec<clippy_api::api::ClosedClippy> =
@@ -457,10 +457,34 @@ fn update_badge(app: &AppHandle, daemon: &Daemon) {
         .values()
         .filter(|c| c.status == Status::Error)
         .count();
-    let title = match (ask, err) {
-        (0, 0) => None,
-        (0, e) => Some(format!("!{e}")),
-        (a, _) => Some(format!("?{a}")),
+    let count = match (ask, err) {
+        (0, 0) => String::new(),
+        (0, e) => format!("!{e}"),
+        (a, _) => format!("?{a}"),
+    };
+    *BADGE.lock().unwrap() = count;
+    drop(clippys);
+    paint_title(app);
+}
+
+static BADGE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static MIC_LIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A red-dot prefix on the menu bar title while the microphone is open, so
+/// listening is never invisible (docs/DESIGN.md, "Voice").
+pub fn set_mic_indicator(app: &AppHandle, live: bool) {
+    MIC_LIVE.store(live, std::sync::atomic::Ordering::SeqCst);
+    paint_title(app);
+}
+
+fn paint_title(app: &AppHandle) {
+    let count = BADGE.lock().unwrap().clone();
+    let mic = MIC_LIVE.load(std::sync::atomic::Ordering::SeqCst);
+    let title = match (mic, count.is_empty()) {
+        (false, true) => None,
+        (false, false) => Some(count),
+        (true, true) => Some("●".to_owned()),
+        (true, false) => Some(format!("● {count}")),
     };
     if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
         let _ = tray.set_title(title.as_deref());

@@ -124,7 +124,7 @@ Mentions and leading names are stripped from the text the clippy receives. A mes
 | `⌘M` | Minimize the focused box to the dock |
 | `⌘W` | Close the focused box (the clippy keeps running in the dock) |
 | `⌘⇧W` | Close the clippy: ends its session after a confirmation |
-| Push-to-talk key (default: hold `Fn`) | Record while held |
+| Push-to-talk key (default: hold `⌃⌥Space`) | Record while held |
 
 ### Voice input
 
@@ -132,7 +132,7 @@ Voice is transcribed on the Mac and never leaves it. The app captures audio, run
 
 - **Push-to-talk.** Hold the push-to-talk key or the mic button. The transcript lands in the input bar for a quick look and is sent on release, or after a confirmation if "review before send" is on.
 - **Open mic.** A toggle in the input bar and the menu bar. Voice activity detection splits speech into utterances; each one is transcribed, routed and sent. A visible indicator in the menu bar and the input bar shows whenever the mic is live. Open mic turns off after a configurable idle time and whenever the screen locks.
-- The default model is a small English Whisper model, downloaded on first use; a larger multilingual model is an option in settings.
+- The default model is a small English Whisper model (`ggml-base.en.bin`, about 140 MB), downloaded on first use into `~/Library/Application Support/Clippy/models`; a larger multilingual model is an option in settings. Audio is never written to disk.
 - macOS microphone permission is requested the first time voice is used.
 
 ### Notifications

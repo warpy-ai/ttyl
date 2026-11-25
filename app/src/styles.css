@@ -230,6 +230,52 @@ button { font: inherit; color: inherit; }
   flex: none;
 }
 .mic.live { background: var(--error); color: white; }
+.mic.open:not(.live) { box-shadow: inset 0 0 0 1.5px var(--error); color: var(--error); }
+
+/* voice: level meter, partial transcript, send window, review tray */
+.listening { flex: 1; min-height: 30px; display: flex; align-items: center; }
+.listening .partial { color: var(--text-dim); font: 15px/22px var(--font); }
+.meter { display: flex; align-items: center; gap: 3px; height: 22px; }
+.meter i { width: 3px; border-radius: 2px; background: var(--text-dim); transition: height 60ms linear; }
+.sendbar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ring);
+  transform-origin: left;
+  animation: sendbar linear forwards;
+}
+@keyframes sendbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.review { width: 640px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 8px; }
+.chip.heard {
+  border: 0;
+  color: var(--text-dim);
+  font-style: italic;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  animation: heard 30s linear forwards;
+}
+.chip.heard:hover { color: var(--text); }
+@keyframes heard { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.chip .follow circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-dasharray: 28.3;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  animation: follow linear forwards;
+}
+@keyframes follow { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 28.3; } }
+.voice-note { font-size: 12px; padding-top: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .sendbar, .chip.heard, .chip .follow circle { animation-timing-function: steps(1, end); }
+}
 
 .popover {
   width: 640px;

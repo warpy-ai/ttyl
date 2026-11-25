@@ -81,3 +81,6 @@ jobs:
       - name: Lint
         working-directory: app/src-tauri
         run: cargo clippy --all-targets -- -D warnings
+      - name: Test
+        working-directory: app/src-tauri
+        run: cargo test

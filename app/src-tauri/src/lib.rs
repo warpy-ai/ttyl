@@ -4,11 +4,12 @@
 //! Anthropic and holds no Claude credentials (docs/SPEC.md).
 
 mod daemon;
+mod voice;
 mod windows;
 
 use std::sync::Arc;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
@@ -20,14 +21,31 @@ pub const TRAY_ID: &str = "clippy";
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let toggle = Shortcut::new(Some(Modifiers::ALT), Code::Space);
+    // Held for push-to-talk. Fn cannot be registered as a global shortcut,
+    // so the default is ⌃⌥Space plus holding the bar's mic button.
+    let ptt = Shortcut::new(Some(Modifiers::ALT | Modifiers::CONTROL), Code::Space);
+    let open_mic = Shortcut::new(Some(Modifiers::ALT | Modifiers::SUPER), Code::KeyV);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
-                    if shortcut == &toggle && event.state() == ShortcutState::Pressed {
+                    let pressed = event.state() == ShortcutState::Pressed;
+                    if shortcut == &toggle && pressed {
                         windows::toggle_bar(app);
+                    } else if shortcut == &ptt {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            if pressed {
+                                windows::show_bar_now(&app);
+                            }
+                            if let Err(message) = voice::push_to_talk(app.clone(), pressed).await {
+                                voice::report(&app, message);
+                            }
+                        });
+                    } else if shortcut == &open_mic && pressed {
+                        toggle_open_mic(app);
                     }
                 })
                 .build(),
@@ -47,6 +65,9 @@ pub fn run() {
             windows::arrange_boxes,
             windows::minimize_boxes,
             windows::cycle_boxes,
+            voice::voice_set_mode,
+            voice::voice_ptt,
+            voice::voice_state,
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -55,6 +76,7 @@ pub fn run() {
             let daemon = Arc::new(Daemon::new(daemon::socket_path()));
             app.manage(Arc::clone(&daemon));
             app.manage(windows::Layout::default());
+            app.manage(voice::Voice::default());
 
             windows::create_dock(app.handle())?;
             windows::create_bar(app.handle())?;
@@ -62,8 +84,11 @@ pub fn run() {
             build_tray(app.handle())?;
 
             use tauri_plugin_global_shortcut::GlobalShortcutExt;
-            if let Err(e) = app.global_shortcut().register(toggle) {
-                eprintln!("clippy: could not register ⌥Space: {e}");
+            for (shortcut, label) in [(toggle, "⌥Space"), (ptt, "⌃⌥Space"), (open_mic, "⌥⌘V")]
+            {
+                if let Err(e) = app.global_shortcut().register(shortcut) {
+                    eprintln!("clippy: could not register {label}: {e}");
+                }
             }
 
             daemon::spawn_stream(app.handle().clone(), daemon);
@@ -141,13 +166,41 @@ pub fn tray_menu(
     }
     menu.append(&recent)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    menu.append(&MenuItem::with_id(
-        app,
-        "voice",
-        "Voice: Off",
-        false,
-        None::<&str>,
-    )?)?;
+    let mode = app
+        .try_state::<voice::Voice>()
+        .map(|v| v.mode())
+        .unwrap_or(voice::Mode::Off);
+    let label = match mode {
+        voice::Mode::Off => "Voice: Off",
+        voice::Mode::PushToTalk => "Voice: Push to talk",
+        voice::Mode::OpenMic => "Voice: Open mic",
+    };
+    let voice_menu = Submenu::with_id(app, "voice", label, true)?;
+    for (id, text, m, accel) in [
+        ("voice:off", "Off", voice::Mode::Off, None),
+        (
+            "voice:ptt",
+            "Push to talk (hold ⌃⌥Space)",
+            voice::Mode::PushToTalk,
+            None,
+        ),
+        (
+            "voice:open",
+            "Open mic",
+            voice::Mode::OpenMic,
+            Some("Alt+CmdOrCtrl+V"),
+        ),
+    ] {
+        voice_menu.append(&CheckMenuItem::with_id(
+            app,
+            id,
+            text,
+            true,
+            mode == m,
+            accel,
+        )?)?;
+    }
+    menu.append(&voice_menu)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -175,6 +228,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "bar" => windows::toggle_bar(app),
                 "arrange" => windows::arrange_boxes(app.clone()),
                 "quit" => app.exit(0),
+                "voice:off" => set_voice(app, voice::Mode::Off),
+                "voice:ptt" => set_voice(app, voice::Mode::PushToTalk),
+                "voice:open" => set_voice(app, voice::Mode::OpenMic),
                 other => {
                     let app = app.clone();
                     if let Some(cid) = other.strip_prefix("open:") {
@@ -226,4 +282,28 @@ impl NewClippy for AppHandle {
         let _ = self.emit("clippy://target", Vec::<serde_json::Value>::new());
         windows::show_bar_now(self);
     }
+}
+
+/// Rebuilds the menu bar menu so the voice submenu shows the current mode.
+pub fn refresh_voice_menu(app: &AppHandle) {
+    daemon::refresh_menu(app.clone());
+}
+
+fn set_voice(app: &AppHandle, mode: voice::Mode) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(message) = voice::set_mode(app.clone(), mode).await {
+            voice::report(&app, message);
+        }
+        refresh_voice_menu(&app);
+    });
+}
+
+/// ⌥⌘V: open mic on, or back to push-to-talk.
+fn toggle_open_mic(app: &AppHandle) {
+    let mode = match app.state::<voice::Voice>().mode() {
+        voice::Mode::OpenMic => voice::Mode::PushToTalk,
+        _ => voice::Mode::OpenMic,
+    };
+    set_voice(app, mode);
 }

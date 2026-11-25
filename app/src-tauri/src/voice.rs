@@ -1,0 +1,724 @@
+//! Voice input, transcribed on this Mac with whisper.cpp. Audio never leaves
+//! the machine and is never stored (docs/SPEC.md, "Voice input").
+//!
+//! Push-to-talk records while a key or the mic button is held and sends the
+//! transcript to the input bar on release. Open mic listens continuously,
+//! splits speech into utterances with a simple energy detector, and turns
+//! itself off after ten quiet minutes or when the screen locks. Routing the
+//! text to clippys happens in the UI, with the same rules as typing.
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+pub const SAMPLE_RATE: u32 = 16_000;
+/// A pause this long ends an utterance in open mic.
+pub const END_OF_UTTERANCE: Duration = Duration::from_millis(700);
+/// Open mic turns off after this long without speech.
+pub const OPEN_MIC_IDLE: Duration = Duration::from_secs(10 * 60);
+const FRAME: usize = (SAMPLE_RATE as usize) * 30 / 1000;
+const MIN_UTTERANCE: usize = (SAMPLE_RATE as usize) * 3 / 10;
+const MAX_UTTERANCE: usize = (SAMPLE_RATE as usize) * 30;
+
+pub const DEFAULT_MODEL: &str = "ggml-base.en.bin";
+const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    Off,
+    PushToTalk,
+    OpenMic,
+}
+
+/// Sent to every window on `clippy://voice`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VoiceEvent {
+    State { mode: Mode, live: bool },
+    Level { level: f32 },
+    Partial { text: String },
+    Final { text: String, mode: Mode },
+    Model { progress: f32 },
+    Error { message: String },
+}
+
+// ---- pure parts ---------------------------------------------------------
+
+/// Turns interleaved device audio into 16 kHz mono, carrying the fractional
+/// read position across callbacks.
+pub struct Resampler {
+    from: u32,
+    channels: usize,
+    pos: f64,
+    last: f32,
+}
+
+impl Resampler {
+    pub fn new(from: u32, channels: usize) -> Self {
+        Self {
+            from,
+            channels: channels.max(1),
+            pos: 0.0,
+            last: 0.0,
+        }
+    }
+
+    pub fn push(&mut self, interleaved: &[f32], out: &mut Vec<f32>) {
+        let mono: Vec<f32> = interleaved
+            .chunks(self.channels)
+            .map(|c| c.iter().sum::<f32>() / c.len() as f32)
+            .collect();
+        if mono.is_empty() {
+            return;
+        }
+        let step = self.from as f64 / SAMPLE_RATE as f64;
+        // `pos` is relative to the sample before this chunk (`last`).
+        while self.pos < mono.len() as f64 {
+            let i = self.pos.floor() as isize - 1;
+            let frac = (self.pos - self.pos.floor()) as f32;
+            let a = if i < 0 { self.last } else { mono[i as usize] };
+            let b = mono[(i + 1) as usize];
+            out.push(a + (b - a) * frac);
+            self.pos += step;
+        }
+        self.pos -= mono.len() as f64;
+        self.last = *mono.last().unwrap();
+    }
+}
+
+pub fn rms(frame: &[f32]) -> f32 {
+    if frame.is_empty() {
+        return 0.0;
+    }
+    (frame.iter().map(|s| s * s).sum::<f32>() / frame.len() as f32).sqrt()
+}
+
+/// Energy-based speech detector over 30 ms frames with an adaptive noise
+/// floor. Returns a finished utterance after a 700 ms pause.
+pub struct Vad {
+    floor: f32,
+    speaking: bool,
+    voiced_run: usize,
+    /// Voiced frames in the current utterance; a click or a cough is too
+    /// short to count as speech even with the preroll and trailing pause.
+    voiced_total: usize,
+    silence: usize,
+    utterance: Vec<f32>,
+    pending: Vec<f32>,
+    /// Frames kept before speech starts, so the first syllable isn't cut.
+    preroll: std::collections::VecDeque<Vec<f32>>,
+}
+
+impl Default for Vad {
+    fn default() -> Self {
+        Self {
+            floor: 0.005,
+            speaking: false,
+            voiced_run: 0,
+            voiced_total: 0,
+            silence: 0,
+            utterance: Vec::new(),
+            pending: Vec::new(),
+            preroll: Default::default(),
+        }
+    }
+}
+
+impl Vad {
+    fn threshold(&self) -> f32 {
+        (self.floor * 3.0).max(0.012)
+    }
+
+    pub fn speaking(&self) -> bool {
+        self.speaking
+    }
+
+    /// Feeds 16 kHz mono audio; returns any utterances that ended.
+    pub fn push(&mut self, samples: &[f32]) -> Vec<Vec<f32>> {
+        let mut done = Vec::new();
+        self.pending.extend_from_slice(samples);
+        let end_frames = END_OF_UTTERANCE.as_millis() as usize / 30;
+        while self.pending.len() >= FRAME {
+            let frame: Vec<f32> = self.pending.drain(..FRAME).collect();
+            let level = rms(&frame);
+            let voiced = level > self.threshold();
+            if !voiced {
+                // Track the room's noise slowly, only while quiet.
+                self.floor = self.floor * 0.95 + level * 0.05;
+            }
+            if self.speaking {
+                self.utterance.extend_from_slice(&frame);
+                if voiced {
+                    self.silence = 0;
+                    self.voiced_total += 1;
+                } else {
+                    self.silence += 1;
+                }
+                if self.silence >= end_frames || self.utterance.len() >= MAX_UTTERANCE {
+                    self.speaking = false;
+                    self.silence = 0;
+                    let u = std::mem::take(&mut self.utterance);
+                    let voiced = std::mem::take(&mut self.voiced_total);
+                    if voiced * FRAME >= MIN_UTTERANCE {
+                        done.push(u);
+                    }
+                }
+            } else {
+                self.preroll.push_back(frame);
+                if self.preroll.len() > 10 {
+                    self.preroll.pop_front();
+                }
+                self.voiced_run = if voiced { self.voiced_run + 1 } else { 0 };
+                if self.voiced_run >= 3 {
+                    self.speaking = true;
+                    self.voiced_total = self.voiced_run;
+                    self.voiced_run = 0;
+                    self.utterance = self.preroll.drain(..).flatten().collect();
+                }
+            }
+        }
+        done
+    }
+}
+
+/// Whisper writes things like `[BLANK_AUDIO]` or `(wind blowing)` for
+/// non-speech; drop those and tidy spacing.
+pub fn clean_transcript(raw: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for ch in raw.chars() {
+        match ch {
+            '[' | '(' => depth += 1,
+            ']' | ')' if depth > 0 => depth -= 1,
+            _ if depth == 0 => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+// ---- model --------------------------------------------------------------
+
+pub fn model_path(name: &str) -> PathBuf {
+    crate::daemon::data_dir().join("models").join(name)
+}
+
+/// Downloads the model on first use, reporting progress.
+async fn ensure_model(app: &AppHandle, name: &str) -> anyhow::Result<PathBuf> {
+    use futures_util::StreamExt;
+    let path = model_path(name);
+    if path.exists() {
+        return Ok(path);
+    }
+    std::fs::create_dir_all(path.parent().unwrap())?;
+    let res = reqwest::get(format!("{MODEL_URL}{name}"))
+        .await?
+        .error_for_status()?;
+    let total = res.content_length().unwrap_or(0) as f32;
+    let tmp = path.with_extension("part");
+    let mut file = tokio::fs::File::create(&tmp).await?;
+    let mut got = 0f32;
+    let mut last = 0f32;
+    let mut body = res.bytes_stream();
+    use tokio::io::AsyncWriteExt;
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk?;
+        got += chunk.len() as f32;
+        file.write_all(&chunk).await?;
+        if total > 0.0 && got / total - last > 0.02 {
+            last = got / total;
+            let _ = app.emit("clippy://voice", VoiceEvent::Model { progress: last });
+        }
+    }
+    file.flush().await?;
+    if got < 10_000_000.0 {
+        anyhow::bail!("the speech model download looks incomplete");
+    }
+    tokio::fs::rename(&tmp, &path).await?;
+    let _ = app.emit("clippy://voice", VoiceEvent::Model { progress: 1.0 });
+    Ok(path)
+}
+
+pub struct Transcriber {
+    ctx: whisper_rs::WhisperContext,
+}
+
+impl Transcriber {
+    pub fn load(path: &std::path::Path) -> anyhow::Result<Self> {
+        let ctx = whisper_rs::WhisperContext::new_with_params(
+            path,
+            whisper_rs::WhisperContextParameters::default(),
+        )
+        .map_err(|e| anyhow::anyhow!("could not load the speech model: {e}"))?;
+        Ok(Self { ctx })
+    }
+
+    pub fn transcribe(&self, audio: &[f32]) -> anyhow::Result<String> {
+        use whisper_rs::{FullParams, SamplingStrategy};
+        let mut state = self
+            .ctx
+            .create_state()
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut params = FullParams::new(SamplingStrategy::Greedy { best_of: 1 });
+        params.set_language(Some("en"));
+        params.set_n_threads(4);
+        params.set_no_context(true);
+        params.set_single_segment(true);
+        params.set_suppress_blank(true);
+        params.set_print_progress(false);
+        params.set_print_realtime(false);
+        params.set_print_special(false);
+        params.set_print_timestamps(false);
+        // Whisper wants at least a second of audio.
+        let mut padded;
+        let audio = if audio.len() < SAMPLE_RATE as usize {
+            padded = audio.to_vec();
+            padded.resize(SAMPLE_RATE as usize + 1600, 0.0);
+            &padded[..]
+        } else {
+            audio
+        };
+        state
+            .full(params, audio)
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut text = String::new();
+        for seg in state.as_iter() {
+            if let Ok(s) = seg.to_str_lossy() {
+                text.push_str(&s);
+            }
+        }
+        Ok(clean_transcript(&text))
+    }
+}
+
+// ---- capture ------------------------------------------------------------
+
+enum Cmd {
+    Stop,
+}
+
+struct Capture {
+    stop: mpsc::Sender<Cmd>,
+}
+
+/// Starts the microphone on its own thread (cpal streams aren't `Send`) and
+/// hands 16 kHz mono chunks to `sink`.
+fn start_capture(sink: mpsc::Sender<Vec<f32>>) -> anyhow::Result<Capture> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let (stop_tx, stop_rx) = mpsc::channel::<Cmd>();
+    let (ready_tx, ready_rx) = mpsc::channel::<anyhow::Result<()>>();
+    std::thread::spawn(move || {
+        let run = || -> anyhow::Result<cpal::Stream> {
+            let host = cpal::default_host();
+            let device = host
+                .default_input_device()
+                .ok_or_else(|| anyhow::anyhow!("no microphone found"))?;
+            let supported = device.default_input_config()?;
+            let format = supported.sample_format();
+            let config: cpal::StreamConfig = supported.into();
+            let mut rs = Resampler::new(config.sample_rate, config.channels as usize);
+            let err = |e| eprintln!("clippy: microphone error: {e}");
+            let stream = match format {
+                cpal::SampleFormat::F32 => device.build_input_stream(
+                    config,
+                    move |data: &[f32], _| {
+                        let mut out = Vec::with_capacity(data.len() / 2);
+                        rs.push(data, &mut out);
+                        let _ = sink.send(out);
+                    },
+                    err,
+                    None,
+                )?,
+                cpal::SampleFormat::I16 => device.build_input_stream(
+                    config,
+                    move |data: &[i16], _| {
+                        let f: Vec<f32> = data.iter().map(|s| *s as f32 / 32768.0).collect();
+                        let mut out = Vec::with_capacity(f.len() / 2);
+                        rs.push(&f, &mut out);
+                        let _ = sink.send(out);
+                    },
+                    err,
+                    None,
+                )?,
+                other => anyhow::bail!("unsupported microphone format {other:?}"),
+            };
+            stream.play()?;
+            Ok(stream)
+        };
+        match run() {
+            Ok(stream) => {
+                let _ = ready_tx.send(Ok(()));
+                let _ = stop_rx.recv();
+                drop(stream);
+            }
+            Err(e) => {
+                let _ = ready_tx.send(Err(e));
+            }
+        }
+    });
+    ready_rx
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(|_| anyhow::anyhow!("the microphone did not start"))??;
+    Ok(Capture { stop: stop_tx })
+}
+
+// ---- controller ---------------------------------------------------------
+
+#[derive(Default)]
+struct State {
+    mode: Option<Mode>,
+    capture: Option<Capture>,
+    /// Push-to-talk audio for the current hold.
+    held: Option<Arc<Mutex<Vec<f32>>>>,
+    generation: u64,
+}
+
+#[derive(Default)]
+pub struct Voice {
+    state: Mutex<State>,
+    transcriber: Mutex<Option<Arc<Transcriber>>>,
+    busy: Arc<AtomicBool>,
+}
+
+impl Voice {
+    pub fn mode(&self) -> Mode {
+        self.state.lock().unwrap().mode.unwrap_or(Mode::Off)
+    }
+
+    fn emit(app: &AppHandle, ev: VoiceEvent) {
+        let _ = app.emit("clippy://voice", ev);
+    }
+
+    fn live(&self) -> bool {
+        self.state.lock().unwrap().capture.is_some()
+    }
+
+    fn publish(app: &AppHandle) {
+        let voice = app.state::<Voice>();
+        Self::emit(
+            app,
+            VoiceEvent::State {
+                mode: voice.mode(),
+                live: voice.live(),
+            },
+        );
+        crate::daemon::set_mic_indicator(app, voice.live());
+    }
+
+    async fn transcriber(&self, app: &AppHandle) -> anyhow::Result<Arc<Transcriber>> {
+        if let Some(t) = self.transcriber.lock().unwrap().clone() {
+            return Ok(t);
+        }
+        let path = ensure_model(app, DEFAULT_MODEL).await?;
+        let t = tauri::async_runtime::spawn_blocking(move || Transcriber::load(&path)).await??;
+        let t = Arc::new(t);
+        *self.transcriber.lock().unwrap() = Some(Arc::clone(&t));
+        Ok(t)
+    }
+
+    fn stop_capture(&self) {
+        let mut st = self.state.lock().unwrap();
+        if let Some(c) = st.capture.take() {
+            let _ = c.stop.send(Cmd::Stop);
+        }
+        st.generation += 1;
+    }
+}
+
+/// Sets the voice mode. Open mic starts listening at once; push-to-talk
+/// waits for a hold.
+pub async fn set_mode(app: AppHandle, mode: Mode) -> Result<(), String> {
+    let voice = app.state::<Voice>();
+    voice.stop_capture();
+    voice.state.lock().unwrap().mode = Some(mode);
+    if mode != Mode::Off {
+        // Load (or download) the model up front so the first words count.
+        if let Err(e) = voice.transcriber(&app).await {
+            voice.state.lock().unwrap().mode = Some(Mode::Off);
+            Voice::publish(&app);
+            return Err(e.to_string());
+        }
+    }
+    if mode == Mode::OpenMic {
+        start_open_mic(&app).map_err(|e| e.to_string())?;
+    }
+    Voice::publish(&app);
+    crate::refresh_voice_menu(&app);
+    Ok(())
+}
+
+fn start_open_mic(app: &AppHandle) -> anyhow::Result<()> {
+    let voice = app.state::<Voice>();
+    let (tx, rx) = mpsc::channel::<Vec<f32>>();
+    let capture = start_capture(tx)?;
+    let gen = {
+        let mut st = voice.state.lock().unwrap();
+        st.capture = Some(capture);
+        st.generation
+    };
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut vad = Vad::default();
+        let mut last_speech = Instant::now();
+        let mut last_level = Instant::now();
+        let mut last_lock_check = Instant::now();
+        while let Ok(chunk) = rx
+            .recv_timeout(Duration::from_secs(1))
+            .or_else(|e| match e {
+                mpsc::RecvTimeoutError::Timeout => Ok(Vec::new()),
+                mpsc::RecvTimeoutError::Disconnected => Err(()),
+            })
+        {
+            let voice = app.state::<Voice>();
+            if voice.state.lock().unwrap().generation != gen {
+                return;
+            }
+            if last_level.elapsed() > Duration::from_millis(50) && !chunk.is_empty() {
+                last_level = Instant::now();
+                Voice::emit(&app, VoiceEvent::Level { level: rms(&chunk) });
+            }
+            for utterance in vad.push(&chunk) {
+                last_speech = Instant::now();
+                transcribe_and_emit(&app, utterance, Mode::OpenMic);
+            }
+            if vad.speaking() {
+                last_speech = Instant::now();
+            }
+            let locked = last_lock_check.elapsed() > Duration::from_secs(2) && {
+                last_lock_check = Instant::now();
+                screen_locked()
+            };
+            if last_speech.elapsed() > OPEN_MIC_IDLE || locked {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = set_mode(app, Mode::PushToTalk).await;
+                });
+                return;
+            }
+        }
+    });
+    Ok(())
+}
+
+fn transcribe_and_emit(app: &AppHandle, audio: Vec<f32>, mode: Mode) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let voice = app.state::<Voice>();
+        let t = match voice.transcriber(&app).await {
+            Ok(t) => t,
+            Err(e) => {
+                Voice::emit(
+                    &app,
+                    VoiceEvent::Error {
+                        message: e.to_string(),
+                    },
+                );
+                return;
+            }
+        };
+        match tauri::async_runtime::spawn_blocking(move || t.transcribe(&audio)).await {
+            Ok(Ok(text)) if !text.is_empty() => Voice::emit(&app, VoiceEvent::Final { text, mode }),
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => Voice::emit(
+                &app,
+                VoiceEvent::Error {
+                    message: e.to_string(),
+                },
+            ),
+            Err(e) => Voice::emit(
+                &app,
+                VoiceEvent::Error {
+                    message: e.to_string(),
+                },
+            ),
+        }
+    });
+}
+
+/// Starts or ends a push-to-talk hold (the hotkey or the mic button).
+pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
+    let voice = app.state::<Voice>();
+    if voice.mode() == Mode::OpenMic {
+        return Ok(());
+    }
+    if down {
+        if voice.state.lock().unwrap().held.is_some() {
+            return Ok(());
+        }
+        let t = voice.transcriber(&app).await.map_err(|e| e.to_string())?;
+        let (tx, rx) = mpsc::channel::<Vec<f32>>();
+        let capture = start_capture(tx).map_err(|e| e.to_string())?;
+        let held = Arc::new(Mutex::new(Vec::<f32>::new()));
+        let gen = {
+            let mut st = voice.state.lock().unwrap();
+            st.capture = Some(capture);
+            st.held = Some(Arc::clone(&held));
+            st.generation
+        };
+        Voice::publish(&app);
+        let busy = Arc::clone(&voice.busy);
+        let app2 = app.clone();
+        std::thread::spawn(move || {
+            let mut last_level = Instant::now();
+            let mut last_partial = Instant::now();
+            while let Ok(chunk) = rx.recv() {
+                if app2.state::<Voice>().state.lock().unwrap().generation != gen {
+                    return;
+                }
+                if last_level.elapsed() > Duration::from_millis(50) {
+                    last_level = Instant::now();
+                    Voice::emit(&app2, VoiceEvent::Level { level: rms(&chunk) });
+                }
+                let snapshot = {
+                    let mut h = held.lock().unwrap();
+                    h.extend_from_slice(&chunk);
+                    (last_partial.elapsed() > Duration::from_millis(900)).then(|| h.clone())
+                };
+                // One partial transcript at a time, about once a second.
+                if let Some(audio) = snapshot {
+                    if !busy.swap(true, Ordering::SeqCst) {
+                        last_partial = Instant::now();
+                        let (t, busy, app3) = (Arc::clone(&t), Arc::clone(&busy), app2.clone());
+                        std::thread::spawn(move || {
+                            if let Ok(text) = t.transcribe(&audio) {
+                                if !text.is_empty() {
+                                    Voice::emit(&app3, VoiceEvent::Partial { text });
+                                }
+                            }
+                            busy.store(false, Ordering::SeqCst);
+                        });
+                    }
+                }
+            }
+        });
+    } else {
+        let held = voice.state.lock().unwrap().held.take();
+        voice.stop_capture();
+        Voice::publish(&app);
+        if let Some(held) = held {
+            let audio = std::mem::take(&mut *held.lock().unwrap());
+            if audio.len() >= MIN_UTTERANCE {
+                transcribe_and_emit(&app, audio, Mode::PushToTalk);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Shows a voice error in the windows that listen for it.
+pub fn report(app: &AppHandle, message: String) {
+    Voice::emit(app, VoiceEvent::Error { message });
+}
+
+#[tauri::command]
+pub async fn voice_set_mode(app: AppHandle, mode: Mode) -> Result<(), String> {
+    set_mode(app, mode).await
+}
+
+#[tauri::command]
+pub async fn voice_ptt(app: AppHandle, down: bool) -> Result<(), String> {
+    push_to_talk(app, down).await
+}
+
+#[tauri::command]
+pub fn voice_state(voice: tauri::State<'_, Voice>) -> serde_json::Value {
+    serde_json::json!({ "mode": voice.mode(), "live": voice.live() })
+}
+
+#[cfg(target_os = "macos")]
+fn screen_locked() -> bool {
+    use core_foundation::base::{CFType, TCFType};
+    use core_foundation::boolean::CFBoolean;
+    use core_foundation::dictionary::{CFDictionary, CFDictionaryRef};
+    use core_foundation::string::CFString;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
+    }
+    // SAFETY: the function returns a +1 dictionary or null; we take ownership
+    // under the create rule and only read from it.
+    unsafe {
+        let d = CGSessionCopyCurrentDictionary();
+        if d.is_null() {
+            return false;
+        }
+        let dict: CFDictionary<CFString, CFType> = CFDictionary::wrap_under_create_rule(d);
+        dict.find(CFString::from_static_string("CGSSessionScreenIsLocked"))
+            .and_then(|v| v.downcast::<CFBoolean>())
+            .map(bool::from)
+            .unwrap_or(false)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn screen_locked() -> bool {
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tone(secs: f32, amp: f32) -> Vec<f32> {
+        let n = (SAMPLE_RATE as f32 * secs) as usize;
+        (0..n)
+            .map(|i| {
+                amp * (i as f32 * 2.0 * std::f32::consts::PI * 220.0 / SAMPLE_RATE as f32).sin()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn resampler_keeps_duration() {
+        let mut r = Resampler::new(48_000, 2);
+        let mut out = Vec::new();
+        // One second of stereo 48 kHz in uneven chunks.
+        let input = vec![0.5f32; 96_000];
+        for chunk in input.chunks(1234) {
+            r.push(chunk, &mut out);
+        }
+        assert!((out.len() as i64 - 16_000).abs() <= 2, "{}", out.len());
+        assert!(out.iter().all(|s| (s - 0.5).abs() < 1e-4 || *s == 0.0));
+    }
+
+    #[test]
+    fn vad_splits_utterances_on_pauses() {
+        let mut vad = Vad::default();
+        let mut audio = tone(0.5, 0.0);
+        audio.extend(tone(1.0, 0.3));
+        audio.extend(tone(1.0, 0.0));
+        audio.extend(tone(0.8, 0.3));
+        audio.extend(tone(1.0, 0.0));
+        let mut found = Vec::new();
+        for chunk in audio.chunks(800) {
+            found.extend(vad.push(chunk));
+        }
+        assert_eq!(found.len(), 2);
+        assert!(found[0].len() as f32 / SAMPLE_RATE as f32 > 1.0);
+    }
+
+    #[test]
+    fn vad_ignores_clicks() {
+        let mut vad = Vad::default();
+        let mut audio = tone(0.5, 0.0);
+        audio.extend(tone(0.06, 0.5));
+        audio.extend(tone(1.5, 0.0));
+        let found: usize = audio.chunks(800).map(|c| vad.push(c).len()).sum();
+        assert_eq!(found, 0);
+    }
+
+    #[test]
+    fn transcripts_drop_non_speech_tags() {
+        assert_eq!(clean_transcript(" [BLANK_AUDIO]"), "");
+        assert_eq!(
+            clean_transcript(" research, check my PRs (keyboard clicking) "),
+            "research, check my PRs"
+        );
+    }
+}
