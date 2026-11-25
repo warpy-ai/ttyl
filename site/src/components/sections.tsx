@@ -88,7 +88,7 @@ export function StatusKit() {
             <div className="text-dim">{c.note}</div>
           </motion.div>
         </AnimatePresence>
-        <p className="absolute right-5 bottom-4 left-5 text-[12px] text-white/70">Hover or tap an icon. This is the whole dock.</p>
+        <p className="absolute right-5 bottom-4 left-5 text-[12px] text-white/70">Hover or tap an icon. They sit beside the input bar.</p>
       </Panel>
       <div className="flex flex-col divide-y divide-line rounded-2xl border border-line">
         {(Object.keys(STATUS_COPY) as Status[]).map((s, i) => (
@@ -527,7 +527,7 @@ export function Routines() {
 
 export function Architecture() {
   const steps = [
-    { name: 'ttyl app', what: 'Menu bar, dock, boxes, input bar, voice. Holds no Claude credentials.' },
+    { name: 'ttyl app', what: 'Menu bar, input bar, workspaces, boxes, voice. Holds no Claude credentials.' },
     { name: 'ttyl daemon', what: 'A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.' },
     { name: 'mate channel', what: 'One MCP channel per mate: messages in, replies and approvals out.' },
     { name: 'Claude Code', what: 'The unmodified binary, one session per mate, signed in by you with /login.' },

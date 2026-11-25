@@ -363,7 +363,7 @@ function GetIt() {
 // once the hero is behind them.
 const PAGE_SECTIONS = [
   { id: 'demo', label: 'Live demo' },
-  { id: 'glance', label: 'The dock' },
+  { id: 'glance', label: 'Your mates' },
   { id: 'talk', label: 'The input bar' },
   { id: 'voice', label: 'Voice' },
   { id: 'asks', label: 'Ask or act' },
@@ -420,7 +420,7 @@ export function App() {
         <Section
           id="glance"
           index="01"
-          eyebrow="The dock"
+          eyebrow="Your mates"
           title={
             <>
               See who needs you. <span className="text-faint">Ignore the rest.</span>

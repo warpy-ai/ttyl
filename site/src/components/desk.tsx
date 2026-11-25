@@ -163,6 +163,7 @@ export function Box({
   footer,
   className,
   idle,
+  solid,
 }: {
   clippy: Clippy
   number: number
@@ -171,13 +172,15 @@ export function Box({
   footer?: ReactNode
   className?: string
   idle?: boolean
+  /** Opaque, like the app's tiled boxes. */
+  solid?: boolean
 }) {
   return (
     <div
       className={cn('flex flex-col overflow-hidden rounded-2xl transition-[background] duration-300', idle ? 'glass' : 'glass glass-shadow', className)}
       style={{
         borderTop: `2px solid ${tintVar(clippy.slot)}`,
-        background: idle ? 'var(--glass-idle)' : undefined,
+        background: solid ? 'var(--solid)' : idle ? 'var(--glass-idle)' : undefined,
       }}
     >
       <BoxHeader clippy={clippy} number={number} statusText={statusText} />

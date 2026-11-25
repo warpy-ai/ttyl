@@ -24,7 +24,7 @@ export function Nav({ base = '' }: { base?: string }) {
     return () => window.removeEventListener('scroll', on)
   }, [])
   const links = [
-    ['Dock', '#glance'],
+    ['Mates', '#glance'],
     ['Talk', '#talk'],
     ['Voice', '#voice'],
     ['Safety', '#asks'],
