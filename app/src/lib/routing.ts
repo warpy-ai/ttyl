@@ -82,6 +82,30 @@ function mentions(input: string, open: MateView[]): Route | null {
   }
 }
 
+/**
+ * `hi @pam how's the heater?`: a mention in the middle of the text. Only
+ * open mates (and `@all`) count here, so an `@word` that names nobody stays
+ * plain text instead of starting a new mate. The `@` is dropped from what
+ * the mate reads ("hi pam how's the heater?").
+ */
+function inlineMentions(input: string, open: MateView[]): Route | null {
+  const re = /(^|\s)@([A-Za-z0-9-]+)(?![A-Za-z0-9-])/g
+  const targets: Target[] = []
+  const text = input.replace(re, (whole, pre: string, word: string) => {
+    const lower = word.toLowerCase()
+    if ((lower === 'all' || lower === 'everyone') && open.length) {
+      targets.push({ kind: 'all' })
+      return `${pre}${word}`
+    }
+    const c = /^\d+$/.test(word) ? byNumber(open, Number(word)) : byName(open, word)
+    if (!c) return whole
+    targets.push({ kind: 'mate', id: c.id })
+    return `${pre}${c.name ?? `#${c.number}`}`
+  })
+  if (!targets.length) return null
+  return { targets: dedupe(targets), text: text.trim(), source: 'mention', prefixLength: 0 }
+}
+
 /** `research, find...`, `research: ...`, `research, code: ...`. */
 function leadingNames(input: string, open: MateView[], voice: boolean): Route | null {
   // A leading space or backslash sends the text literally.
@@ -137,6 +161,8 @@ export function route(
     if (m) return m
     const l = leadingNames(input, open, !!opts.voice)
     if (l) return l
+    const i = inlineMentions(input, open)
+    if (i) return i
   }
   const text = (literal ?? input).trim()
   const live = sticky.filter(
@@ -144,6 +170,19 @@ export function route(
   )
   if (live.length) return { targets: live, text, source: 'sticky', prefixLength: 0 }
   return { targets: [], text, source: 'none', prefixLength: 0 }
+}
+
+/**
+ * Naming mates (a mention or a leading name) switches the sticky target to
+ * them, so the next message goes to the same mates without naming them
+ * again. `@all` and new mates leave it alone; a new mate is picked up from
+ * the send result instead.
+ */
+export function switchTo(r: Route): Target[] | null {
+  if (r.source !== 'mention' && r.source !== 'leading') return null
+  const mates = r.targets.filter((t) => t.kind === 'mate')
+  if (!mates.length || mates.length !== r.targets.length) return null
+  return mates
 }
 
 /** Turns a route into the body of `POST /v1/messages`. */

@@ -106,24 +106,26 @@ Box positions, sizes and open or minimized state are saved per mate, so the desk
 
 The input bar decides who a message goes to, in this order:
 
-1. **Inline mentions** at the start of the message: `@2`, `@research`, `@2 @research` (several), or `@all`.
+1. **Mentions** at the start of the message: `@2`, `@research`, `@2 @research` (several), or `@all`.
 2. **A leading name**, for voice and quick typing: `research, find the latest Tauri release` or `research: …`. Only matches names of open mates, so ordinary sentences are left alone.
-3. **The sticky target** set with `⌘1` to `⌘9`, by clicking a dock icon, or by focusing a box. It stays until changed.
-4. **No target**: the message starts a new conversation and creates a new mate in the default profile.
+3. **A mention mid-sentence** of an open mate: `hi @pam, how's the heater?`. Only open mates and `@all` count here, so an unknown `@word` stays plain text.
+4. **The sticky target** set with `⌘1` to `⌘9`, by clicking a dock icon, by focusing a box, or by naming mates in a message (1 to 3). It stays until changed.
+5. **No target**: the message starts a new conversation and creates a new mate in the default profile.
 
-Mentions and leading names are stripped from the text the mate receives. A message to several mates is sent to each one separately and each reply lands in its own box. `⌘N` clears the target so the next message starts a new mate; `Esc` clears it too.
+Leading mentions and leading names are stripped from the text the mate receives; a mid-sentence mention keeps the name without the `@`. Naming one or more open mates also switches the input to them, so the next message goes to the same mates without naming them again (`@all` and new mates leave the target alone). A message to several mates is sent to each one separately and each reply lands in its own box. `⌘N` clears the target so the next message starts a new mate; `Esc` clears it too.
 
 **Keyboard shortcuts**
 
 | Shortcut | Action |
 | --- | --- |
-| Global hotkey (default `⌥Space`) | Show or hide the input bar from anywhere |
-| `⌘1` to `⌘9` | Target mate 1 to 9 and open its box |
+| Global hotkey (default `⌥Space`) | Show the input bar with the caret in it, from anywhere; again to hide it |
+| `⌘L` | From any ttyl window (a box, the dock, the huddle): back to the input bar |
+| `⌘1` to `⌘9` | From any ttyl window: switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
 | `⌘0` | Target all mates |
 | `⌘N` | New conversation (clear the target) |
 | `⌘M` | Minimize the focused box to the dock |
-| `⌘W` | Close the focused box (the mate keeps running in the dock) |
-| `⌘⇧W` | Close the mate: ends its session after a confirmation |
+| `⌘W` | Hide the focused box (the mate keeps running in the dock) |
+| `⌘⇧W` | Close the mate: ends its session after a confirmation in the box. Also ⌥-click the box's ×, or right-click its dock icon → Close mate… |
 | Push-to-talk key (default: hold `⌃⌥Space`) | Record while held |
 
 ### Voice input

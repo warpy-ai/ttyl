@@ -165,7 +165,7 @@ From left to right it holds:
 2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line.
 3. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
 
-**Mention autocomplete.** Typing `@` opens a popover above the bar listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
+**Mention autocomplete.** Typing `@` (at the start or after a space) opens a popover above the bar, as wide as the bar, listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
 
 **Leading-name hint.** When the text starts with the name of an open mate followed by a comma or colon, that name gets a tinted underline and a matching chip appears, so you see the route before you send.
 
@@ -175,7 +175,8 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 | Case | Rule |
 | --- | --- |
-| A mention and a sticky target together | The mention wins for this message only. The sticky target stays as it was. |
+| A mention and a sticky target together | The mention wins, and the sticky target switches to the mentioned mates, so you keep talking to them. `@all` and new mates leave the sticky target as it was. |
+| A mention mid-sentence, like `hi @pam how's the heater?` | Routes to `pam` if pam is open, and the mate reads "hi pam how's the heater?". An `@word` that names no open mate stays plain text; only a leading mention starts a new mate. |
 | A mention of a name nobody has, like `@invoices` | Creates a new mate named `invoices`, after the chip shows "new: invoices" so you can see it first. |
 | A leading name that is also an ordinary word, like `note, buy milk` with a mate named `note` | Routes to `note`. To send it literally, start with a space or escape it as `\note,`. The underline hint shows this before you send. |
 | A name that looks like a number | Not allowed. Names must start with a letter. |

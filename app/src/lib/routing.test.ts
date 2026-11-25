@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { route, toRequest } from './routing.ts'
+import { route, switchTo, toRequest } from './routing.ts'
 import type { MateView } from './types.ts'
 
 function c(number: number, name: string | null): MateView {
@@ -132,5 +132,53 @@ describe('sticky and none', () => {
       text: 'sort my invoices',
       new_name: null,
     })
+  })
+})
+
+describe('inline mentions', () => {
+  test('a mention mid-sentence routes to that mate', () => {
+    const r = route('hi @research how is the heater today ?', open, [{ kind: 'mate', id: 'c2' }])
+    expect(r.source).toBe('mention')
+    expect(r.targets).toEqual([{ kind: 'mate', id: 'c1' }])
+    expect(r.text).toBe('hi research how is the heater today ?')
+  })
+
+  test('by number reads as the name', () => {
+    const r = route('ask @2 about it', open)
+    expect(r.targets).toEqual([{ kind: 'mate', id: 'c2' }])
+    expect(r.text).toBe('ask code about it')
+  })
+
+  test('an unknown name mid-sentence is plain text, not a new mate', () => {
+    const r = route('ping @nobody later', open, [{ kind: 'mate', id: 'c2' }])
+    expect(r.source).toBe('sticky')
+    expect(r.text).toBe('ping @nobody later')
+  })
+
+  test('email addresses are not mentions', () => {
+    expect(route('mail me at me@research.dev', open).source).toBe('none')
+  })
+
+  test('a leading name still wins', () => {
+    const r = route('code, ask @research', open)
+    expect(r.source).toBe('leading')
+    expect(r.targets).toEqual([{ kind: 'mate', id: 'c2' }])
+  })
+})
+
+describe('switchTo', () => {
+  test('naming mates switches the sticky target to them', () => {
+    expect(switchTo(route('hi @research', open))).toEqual([{ kind: 'mate', id: 'c1' }])
+    expect(switchTo(route('@2 @research go', open))).toEqual([
+      { kind: 'mate', id: 'c2' },
+      { kind: 'mate', id: 'c1' },
+    ])
+    expect(switchTo(route('code, go', open))).toEqual([{ kind: 'mate', id: 'c2' }])
+  })
+
+  test('@all, new mates and sticky sends leave it alone', () => {
+    expect(switchTo(route('@all status?', open))).toBeNull()
+    expect(switchTo(route('@invoices hi', open))).toBeNull()
+    expect(switchTo(route('go on', open, [{ kind: 'mate', id: 'c2' }]))).toBeNull()
   })
 })

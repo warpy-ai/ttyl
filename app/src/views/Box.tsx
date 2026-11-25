@@ -171,6 +171,9 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
   const list = useRef<HTMLDivElement>(null)
   const [hovered, setHovered] = useState(false)
   const [editing, setEditing] = useState(false)
+  // window.confirm() never shows in the app's webview, so closing the mate
+  // asks with a card in the box instead.
+  const [closing, setClosing] = useState(false)
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
 
@@ -187,6 +190,7 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && closing) return setClosing(false)
       if (!e.metaKey || e.altKey) return
       const k = e.key.toLowerCase()
       if (k === 'm') (e.preventDefault(), bridge.hideBox(mateId))
@@ -198,12 +202,13 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  async function close() {
-    if (!mate) return
-    if (confirm(`Close ${label(mate)}? Its session ends after it saves its memory.`)) {
-      await bridge.api('DELETE', `/v1/mates/${mateId}`)
-      bridge.hideBox(mateId)
-    }
+  function close() {
+    if (mate) setClosing(true)
+  }
+  async function closeNow() {
+    setClosing(false)
+    await bridge.api('DELETE', `/v1/mates/${mateId}`).catch(() => {})
+    bridge.hideBox(mateId)
   }
 
   if (!mate) {
@@ -287,7 +292,11 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
             {expanded ? <path d="M5 2v3H2M7 10V7h3" /> : <path d="M7 2h3v3M5 10H2V7" />}
           </svg>
         </button>
-        <button className="icon-btn" title="Close box (⌘W)" onClick={() => bridge.hideBox(mateId)}>
+        <button
+          className="icon-btn"
+          title="Hide box (⌘W). ⌥-click to close the mate (⌘⇧W)."
+          onClick={(e) => (e.altKey ? close() : bridge.hideBox(mateId))}
+        >
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
       </div>
@@ -334,6 +343,20 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
         })()}
       </div>
 
+      {closing && (
+        <div className="card">
+          <div className="head">Close {label(mate)}?</div>
+          <div className="why">It saves its memory, then its session ends.</div>
+          <div className="actions" style={{ justifyContent: 'flex-end' }}>
+            <button className="btn" onClick={() => setClosing(false)}>
+              Cancel
+            </button>
+            <button className="btn primary" autoFocus onClick={() => void closeNow()}>
+              Close mate
+            </button>
+          </div>
+        </div>
+      )}
       {mate.status === 'error' && <ErrorCard bridge={bridge} mate={mate} />}
       {mate.status === 'ask' && !approval && mate.status_note?.startsWith('accept the channel') && (
         <div className="card">
