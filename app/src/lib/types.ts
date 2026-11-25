@@ -21,6 +21,8 @@ export interface ClippyView {
   slot: number
   status: Status
   status_note: string | null
+  /** The mate's own badge emoji from `set_status`; never set for `error`. */
+  status_emoji?: string | null
   suggested_name: string | null
   unread: number
   window: WindowState | null

@@ -7,9 +7,11 @@
 
 pub mod api;
 pub mod channel;
+pub mod emoji;
 pub mod name;
 pub mod status;
 
+pub use emoji::sanitize_emoji;
 pub use name::{validate_name, NameError};
 pub use status::{ChannelState, Status};
 

@@ -13,7 +13,7 @@ use clippy_api::api::{
     PatchClippy, Role, SendMessage, SendResult, StreamEvent, WindowState,
 };
 use clippy_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
-use clippy_api::{validate_name, ChannelState, Status, MAX_OPEN_CLIPPYS};
+use clippy_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_CLIPPYS};
 use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::{broadcast, mpsc};
 
@@ -104,6 +104,7 @@ struct Live {
     api_error: Option<String>,
     reported: Option<(ChannelState, i64)>,
     reported_note: Option<String>,
+    reported_emoji: Option<String>,
     last_user_msg_at: Option<i64>,
     last_activity_at: i64,
     channel: Option<(u64, mpsc::UnboundedSender<DaemonFrame>)>,
@@ -126,12 +127,14 @@ impl Live {
             api_error: None,
             reported: None,
             reported_note: None,
+            reported_emoji: None,
             last_user_msg_at: None,
             last_activity_at: now,
             channel: None,
             derived: Derived {
                 status: Status::Running,
                 note: Some("starting".into()),
+                emoji: None,
             },
             status_since: now,
             nudged: false,
@@ -317,6 +320,7 @@ impl Core {
             slot: l.rec.slot,
             status: l.derived.status,
             status_note: l.derived.note.clone(),
+            status_emoji: l.derived.emoji.clone(),
             suggested_name: l.rec.suggested_name.clone(),
             unread,
             window: l.rec.window,
@@ -386,6 +390,7 @@ impl Core {
             pending_merges,
             reported: l.reported,
             reported_note: l.reported_note.clone(),
+            reported_emoji: l.reported_emoji.clone(),
             last_user_msg_at: l.last_user_msg_at,
             unanswered,
             last_activity_at: l.last_activity_at,
@@ -1256,10 +1261,18 @@ impl Core {
                 ChannelFrame::Notify { req, title, body } => {
                     (req, self.on_notify(&mut inner, clippy_id, title, body, now))
                 }
-                ChannelFrame::SetStatus { req, state, note } => {
+                ChannelFrame::SetStatus {
+                    req,
+                    state,
+                    note,
+                    emoji,
+                } => {
                     let l = inner.live.get_mut(clippy_id).unwrap();
                     l.reported = Some((state, now));
                     l.reported_note = note.map(|n| truncate(&n, 80));
+                    // Anything but a single emoji is dropped; the channel
+                    // already told the mate why.
+                    l.reported_emoji = emoji.as_deref().and_then(sanitize_emoji);
                     (req, Ok(()))
                 }
                 ChannelFrame::Pass {
@@ -1374,6 +1387,7 @@ impl Core {
         if matches!(l.reported, Some((ChannelState::Working, _))) {
             l.reported = Some((ChannelState::Done, now));
             l.reported_note = None;
+            l.reported_emoji = None;
         }
         let closing = l.closing;
         let msg = insert_message(

@@ -162,6 +162,7 @@ async fn reply_answers_and_returns_to_waiting() {
             req: 1,
             state: ChannelState::Working,
             note: Some("reading 4 files".into()),
+            emoji: Some("🔍".into()),
         },
     );
     assert!(matches!(
@@ -174,6 +175,7 @@ async fn reply_answers_and_returns_to_waiting() {
     ));
     let v = f.core.get(&a.id).unwrap();
     assert_eq!(v.status_note.as_deref(), Some("reading 4 files"));
+    assert_eq!(v.status_emoji.as_deref(), Some("🔍"));
 
     f.core.channel_frame(
         &a.id,
@@ -188,6 +190,7 @@ async fn reply_answers_and_returns_to_waiting() {
     );
     let v = f.core.get(&a.id).unwrap();
     assert_eq!(v.status, Status::Waiting);
+    assert_eq!(v.status_emoji, None, "the reply ends the working emoji");
     assert_eq!(v.unread, 1);
     let log = f.core.messages(&a.id, None, 50).unwrap();
     assert_eq!(log.len(), 2);
@@ -219,6 +222,7 @@ async fn blocked_shows_ask_until_the_owner_answers() {
             req: 1,
             state: ChannelState::Blocked,
             note: Some("staging or prod?".into()),
+            emoji: Some("staging?".into()),
         },
     );
     f.core.channel_frame(
@@ -235,6 +239,10 @@ async fn blocked_shows_ask_until_the_owner_answers() {
     let v = f.core.get(&a.id).unwrap();
     assert_eq!(v.status, Status::Ask);
     assert_eq!(v.status_note.as_deref(), Some("staging or prod?"));
+    assert_eq!(
+        v.status_emoji, None,
+        "text is not an emoji; the app shows ?"
+    );
     std::thread::sleep(std::time::Duration::from_millis(2));
     f.core.send(to(&[&a.id], "staging")).unwrap();
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
@@ -498,6 +506,7 @@ async fn approval_answered_in_terminal_clears() {
             req: 1,
             state: ChannelState::Working,
             note: None,
+            emoji: None,
         },
     );
     assert!(f.core.approvals().unwrap().is_empty());

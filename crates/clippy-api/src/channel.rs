@@ -38,6 +38,10 @@ pub enum ChannelFrame {
         state: ChannelState,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         note: Option<String>,
+        /// One emoji for the dock badge (see [`crate::sanitize_emoji`]).
+        /// Each `set_status` replaces it, so omitting it clears the badge.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        emoji: Option<String>,
     },
     Pass {
         req: u64,
@@ -172,7 +176,8 @@ mod tests {
             ChannelFrame::SetStatus {
                 req: 3,
                 state: ChannelState::Working,
-                note: Some("reading 4 files".into())
+                note: Some("reading 4 files".into()),
+                emoji: None,
             }
         );
         let f: ChannelFrame =

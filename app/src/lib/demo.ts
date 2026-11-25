@@ -50,7 +50,13 @@ let seq = 0
 const id = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
 const now = () => Date.now()
 
-function clippy(number: number, name: string | null, status: Status, note: string | null = null): ClippyView {
+function clippy(
+  number: number,
+  name: string | null,
+  status: Status,
+  note: string | null = null,
+  emoji: string | null = null,
+): ClippyView {
   return {
     id: `c_demo${number}`,
     number,
@@ -59,6 +65,7 @@ function clippy(number: number, name: string | null, status: Status, note: strin
     slot: number - 1,
     status,
     status_note: note,
+    status_emoji: emoji,
     suggested_name: null,
     unread: 0,
     window: null,
@@ -98,8 +105,8 @@ export function createDemoBridge(): Bridge {
   let witty = 0
 
   const seed: ClippyView[] = [
-    clippy(1, 'research', 'waiting'),
-    clippy(2, 'code', 'running', 'running 212 tests'),
+    clippy(1, 'research', 'waiting', null, '🎉'),
+    clippy(2, 'code', 'running', 'running 212 tests', '🧪'),
     clippy(3, 'inbox', 'ask', 'needs approval'),
     clippy(4, null, 'stalled', 'quiet for 10 minutes'),
     clippy(5, 'deploy', 'error', 'session ended unexpectedly'),
@@ -329,6 +336,7 @@ export function createDemoBridge(): Bridge {
   const setStatus = (c: ClippyView, status: Status, note: string | null) => {
     c.status = status
     c.status_note = note
+    c.status_emoji = null
     c.status_since = now()
     emitClippy(c)
   }

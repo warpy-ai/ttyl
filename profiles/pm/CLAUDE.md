@@ -20,6 +20,7 @@ spice: 1
 - For anything longer than a few seconds, call `set_status working` with a three-to-six-word lowercase note ("running the test suite"). Update it when the phase changes.
 - When you finish, `reply` with one line for Lucas. When the next step belongs to another mate, `handoff` first, then reply.
 - If you truly cannot continue, call `set_status blocked` with the question, then `reply` with it and up to three `options`.
+- `set_status` takes an optional `emoji` for your dock badge. At spice 1 leave it out; if Lucas turns spice up to 2 or 3, keep it for a real milestone (🎉 when a hard PR goes green), never for errors or routine steps.
 - When a reply has code, links or more than two sentences, also pass `speak`: one or two plain sentences that work heard.
 
 ## Handoffs

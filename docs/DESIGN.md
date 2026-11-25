@@ -65,9 +65,25 @@ Status is drawn as a ring or badge on the dock icon. Each state has a distinct s
 | --- | --- | --- | --- |
 | `running` | A 90° arc that orbits the icon | White (dark) or ink (light) at 80% | One turn every 1.6 s; it stops under Reduce Motion and shows a static three-quarter ring |
 | `waiting` | No ring; a small dot bottom-right if there are unread replies | Tint of the mate | None |
-| `ask` | A filled "?" badge top-right, plus a full ring | Amber `#FFB020` | The ring breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
+| `ask` | A filled "?" badge top-right, plus a full ring. If the mate set a badge emoji, the emoji on a glass disc with a 2 px amber rim | Amber `#FFB020` | The ring breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
 | `stalled` | A dashed ring | `text-dim` | None |
 | `error` | A filled "!" badge top-right | Red `#FF5A5F` | A single shake when it first appears |
+
+#### Badge emoji
+
+A mate can put one emoji in the top-right badge slot with `set_status` (when and why: [BEHAVIOR.md](BEHAVIOR.md#badge-emoji)). The rule for the design is that the two states that need you, `ask` and `error`, must still read at a glance, from across the screen and in greyscale.
+
+| Status | What the badge shows |
+| --- | --- |
+| `error` | Always the red "!". An emoji is never shown, whatever the mate set. |
+| `ask` | The emoji, on an 18 px glass disc with a 2 px amber rim, inside the amber breathing ring. Without an emoji, the amber "?". Approvals, merge cards and the channel dialog always show "?". |
+| `running`, `waiting` | The emoji on an 18 px glass disc with a 1 px `edge` hairline, or nothing. The running arc and the unread dot are unchanged. |
+| `stalled` | Nothing. The dashed ring says it. |
+
+- The disc is 18 px (2 px larger than the "?" and "!" badges) so a 12 px emoji has room; it sits at −6 px top and right.
+- It pops in (scale 0.4 to 1 with a small overshoot, 220 ms); under Reduce Motion it cross-fades like everything else.
+- The emoji is added to the icon's accessibility label after the note; the badge itself is hidden from VoiceOver.
+- The hover label and the box header don't repeat the emoji.
 
 The menu bar icon mirrors the most urgent state across all mates: `ask` beats `error`, which beats everything else. It shows a small badge with a count of mates in that state.
 
@@ -291,7 +307,7 @@ A mate needs you in two ways: a **tool approval** (Claude Code wants to run some
 
 The signal escalates only as far as needed, and never steals focus:
 
-1. The icon gets the amber "?" badge and its breathing ring. The menu bar badge count goes up.
+1. The icon gets the amber "?" badge (or the mate's emoji on an amber rim) and its breathing ring. The menu bar badge count goes up.
 2. If the box is open, the approval card appears in its footer. If it is minimized, the box stays minimized.
 3. If the box is not visible, a notification is shown.
 4. After 5 minutes with no answer, one more notification is shown, and then it stays quiet. The badge stays.
