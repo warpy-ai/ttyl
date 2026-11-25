@@ -5,6 +5,7 @@
 import type { ReactNode } from 'react'
 import { Kbd } from '@/components/desk.tsx'
 import { Footer, Nav } from '@/components/chrome.tsx'
+import { RailToc } from '@/components/rare/rail-toc.tsx'
 
 type Row = { keys: ReactNode; what: ReactNode }
 
@@ -110,7 +111,7 @@ export function Guide() {
           Every shortcut in one place. The short version: <Kbd>⌥Space</Kbd> to type, <Kbd>@name</Kbd> or <Kbd>⌘1</Kbd>–
           <Kbd>⌘9</Kbd> to pick a mate, right-click a dock icon to close one.
         </p>
-        <nav className="mt-8 flex flex-wrap gap-2 font-mono text-[12.5px]" aria-label="Sections">
+        <nav className="mt-8 flex flex-wrap gap-2 font-mono text-[12.5px] lg:hidden" aria-label="Sections">
           {GROUPS.map((g) => (
             <a key={g.id} href={`#${g.id}`} className="glass rounded-full px-3 py-1.5 text-dim transition-colors hover:text-ink">
               {g.title}
@@ -118,7 +119,12 @@ export function Guide() {
           ))}
         </nav>
 
-        <div className="mt-14 grid gap-14">
+        <div className="mt-14 lg:grid lg:grid-cols-[200px_minmax(0,1fr)] lg:gap-12">
+          {/* Rare UI's rail TOC: follows the reader down the sections. */}
+          <aside className="hidden lg:block">
+            <RailToc className="sticky top-24 text-[13.5px]" items={GROUPS.map((g) => ({ id: g.id, label: g.title }))} />
+          </aside>
+        <div className="grid gap-14">
           {GROUPS.map((g) => (
             <section key={g.id} id={g.id} className="scroll-mt-20 border-t border-line pt-6">
               <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)] md:gap-10">
@@ -137,6 +143,7 @@ export function Guide() {
               </div>
             </section>
           ))}
+        </div>
         </div>
       </main>
       <Footer />

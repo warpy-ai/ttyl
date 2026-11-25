@@ -134,8 +134,15 @@ export function createDemoBridge(): Bridge {
   }
   mates.get('c_demo1')!.unread = 1
   mates.get('c_demo2')!.profile = 'code'
+  const earlier = msg('c_demo1', 'user', 'is the 2.11 tray bug fixed upstream?', 3_400_000)
+  const later = msg('c_demo1', 'user', 'did the vibrancy change break anything for us?', 2_600_000)
+  const asked = msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000)
   messages.get('c_demo1')!.push(
-    msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000),
+    earlier,
+    msg('c_demo1', 'mate', 'Yes, fixed in 2.11.3: the tray menu no longer opens twice on a double click.', 3_380_000, { reply_to: earlier.id }),
+    later,
+    msg('c_demo1', 'mate', 'No. We set the effect ourselves, so the new default never applies. One line to drop after we upgrade.', 2_540_000, { reply_to: later.id }),
+    asked,
     msg('c_demo1', 'system', 'Searched the web for tauri 2.12 release notes', 870_000, {
       search: { query: 'tauri 2.12 release notes', status: 'done', sources: TAURI_SOURCES },
     }),
@@ -144,6 +151,7 @@ export function createDemoBridge(): Bridge {
       'mate',
       'Short version: faster cold starts and a proper tray API on macOS. Three details worth knowing:\n\n1. `TrayIconBuilder` now takes a template image directly.\n2. Window vibrancy moved into core.\n3. The updater signs with minisign by default.\n\n```rust\nlet tray = TrayIconBuilder::new()\n    .icon(template)\n    .icon_as_template(true)\n    .build(app)?;\n```',
       840_000,
+      { reply_to: asked.id },
     ),
   )
   messages.get('c_demo2')!.push(msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000))

@@ -140,7 +140,11 @@ The dock never takes focus and is click-through outside the icons. When more tha
 - Files the mate sent appear as chips (icon, name and size). Click to open and ⌥-click to reveal in Finder.
 - Timestamps appear only on hover and between messages more than 10 minutes apart.
 
-**Status line.** A single line pinned under the header while `running` or `stalled`: Rare UI's AI status line, with an animated icon and a shimmering label picked from the latest `set_status` note (Researching, Analyzing, Writing or Thinking), the note itself, and the time in this status. The same line shows in the dock's hover label. Progress never adds chat messages.
+**Status, inline.** While the mate is `running` or `stalled`, Rare UI's AI status sits inline at the foot of the conversation: an animated icon and a shimmering label picked from the latest `set_status` note (Researching, Analyzing, Writing or Thinking), the note itself, and the time in this status. A reply that took more than five seconds gets a quiet "Worked for 1m 04s" line above it. The same live line shows in the dock's hover label. Progress never adds chat messages.
+
+**Rail.** Rare UI's proximity sidebar runs down the box's right edge once there are three messages: one short dash per message (yours longer), the last 40. Dashes grow as the pointer nears them; hovering names the message and a click jumps to it.
+
+**Scrolling.** The box always follows the conversation: every update (a message, a search filling in, a status change, a card) scrolls to the newest line, and so does content that grows after it lands. Scrolling up to read holds the box still until the next update.
 
 **Footer.** Empty, except while an approval or question is pending (see [Ask moments](#ask-moments)).
 

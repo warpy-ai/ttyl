@@ -10,6 +10,8 @@ import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
+import { AiStatus } from '../components/rare/ai-status.tsx'
+import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 
 const TEN_MIN = 10 * 60_000
 
@@ -97,9 +99,12 @@ function Message({
   accent,
   fresh,
   onOpen,
+  asked,
 }: {
   m: MessageView
   prev?: MessageView
+  /** For a reply: the message it answers, for its "Worked for" line. */
+  asked?: MessageView
   onFile(id: string, name: string, reveal: boolean): void
   speaking: boolean
   onSpeak(m: MessageView): void
@@ -110,9 +115,16 @@ function Message({
 }) {
   const gap = !prev || m.created_at - prev.created_at > TEN_MIN
   const time = new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const worked = asked ? workedFor(m, asked) : null
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
+      {worked !== null && (
+        // Rare UI's AI status, inline: how long the mate took on this reply.
+        <div className="msg inline-status">
+          <AiStatus state="done" elapsed={worked} className="mate-status" />
+        </div>
+      )}
       {m.search ? (
         <div className="msg search-note" title={time}>
           <Search search={m.search} onOpen={onOpen} />
@@ -126,7 +138,7 @@ function Message({
           {m.text}
         </div>
       ) : (
-      <div className={`msg ${m.role}${m.from ? ' from-mate' : ''}`} title={time}>
+      <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}`} title={time}>
         {m.role === 'user' && m.from && <div className="to">from {m.from}</div>}
         {m.role === 'user' && m.recipients && <div className="to">to {m.recipients}</div>}
         {m.role === 'user' && m.routine && <div className="to">routine</div>}
@@ -155,6 +167,26 @@ function Message({
       )}
     </>
   )
+}
+
+/** Seconds a reply took, when it is worth a line: over five seconds and
+ * under two hours (older answers were picked up late, not worked on). */
+export function workedFor(reply: MessageView, asked: MessageView): number | null {
+  if (reply.role !== 'mate' || asked.role !== 'user') return null
+  const s = (reply.created_at - asked.created_at) / 1000
+  return s >= 5 && s < 7200 ? Math.round(s) : null
+}
+
+/** The box's rail: one dash per message, longer for yours. Newest last. */
+export function railSections(messages: MessageView[], max = 40) {
+  return messages
+    .filter((m) => (m.role === 'user' || m.role === 'mate') && !m.search)
+    .slice(-max)
+    .map((m) => ({
+      id: `m-${m.id}`,
+      label: (m.role === 'user' ? 'You: ' : '') + (m.file ? m.file.name : m.text.replace(/\s+/g, ' ').slice(0, 80)),
+      kind: m.role === 'user' ? ('subtitle' as const) : ('body' as const),
+    }))
 }
 
 export function Box({ bridge, state, mateId, focused, expanded }: Props) {
@@ -189,26 +221,46 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
 
+  // The box always follows the conversation: any update (a message, a
+  // search filling in, a status, a card) scrolls to the newest line, and so
+  // does content that grows after it lands (a reply playing in, code
+  // highlighting, search results opening). Scrolling up to read holds the
+  // box still until the next update.
+  const follow = useRef(true)
+  const toBottom = () => {
+    const el = list.current
+    if (el) el.scrollTop = el.scrollHeight
+  }
   useEffect(() => {
-    list.current?.scrollTo({ top: list.current.scrollHeight })
-  }, [messages.length, approval?.id, merges.length])
+    follow.current = true
+    toBottom()
+  }, [messages, approval?.id, merges.length, mate?.status, mate?.status_note, closing])
 
-  // A reply plays in over a second or so, and search results open below
-  // their pill: keep the latest in view while the reader is at the bottom.
   useEffect(() => {
     const el = list.current
     if (!el) return
-    let pinned = true
-    const onScroll = () => (pinned = el.scrollHeight - el.scrollTop - el.clientHeight < 40)
-    const ro = new ResizeObserver(() => pinned && el.scrollTo({ top: el.scrollHeight }))
-    for (const c of Array.from(el.children)) ro.observe(c)
-    const mo = new MutationObserver(() => {
+    // Only the reader's own scrolling (wheel, keys, drag) lets go.
+    const letGo = () =>
+      requestAnimationFrame(() => (follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24))
+    const ro = new ResizeObserver(() => follow.current && toBottom())
+    const watch = () => {
       ro.disconnect()
+      ro.observe(el)
       for (const c of Array.from(el.children)) ro.observe(c)
-    })
+    }
+    watch()
+    const mo = new MutationObserver(watch)
     mo.observe(el, { childList: true })
-    el.addEventListener('scroll', onScroll, { passive: true })
-    return () => (ro.disconnect(), mo.disconnect(), el.removeEventListener('scroll', onScroll))
+    el.addEventListener('wheel', letGo, { passive: true })
+    el.addEventListener('keydown', letGo)
+    el.addEventListener('pointerup', letGo)
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+      el.removeEventListener('wheel', letGo)
+      el.removeEventListener('keydown', letGo)
+      el.removeEventListener('pointerup', letGo)
+    }
   }, [mate != null])
 
   // Reading the box marks replies read.
@@ -254,6 +306,8 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
   const accent = getComputedStyle(document.documentElement).getPropertyValue(`--tint-${(mate.slot % 9) + 1}`).trim() || undefined
   // Running and stalled notes live in the activity line under the header.
   const live = mate.status === 'running' || mate.status === 'stalled'
+  const byId = new Map(messages.map((m) => [m.id, m]))
+  const rail = railSections(messages)
   const stateText = mate.status_note && !live ? `${mate.status} · ${mate.status_note}` : mate.status
 
   return (
@@ -331,13 +385,8 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
         </button>
       </div>
 
-      {live && (
-        <div className="status-line">
-          <MateStatus mate={mate} className="mate-status" />
-        </div>
-      )}
-
-      <div className="messages" ref={list}>
+      <div className="box-body">
+      <div className="messages" ref={list} tabIndex={-1}>
         {messages.length === 0 && <div className="empty">Say something to {name}.</div>}
         {messages.map((m, i) => (
           <Message
@@ -350,8 +399,15 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
             accent={accent}
             fresh={m.created_at > openedAt}
             onOpen={(url) => void bridge.openUrl(url).catch(() => {})}
+            asked={m.reply_to ? byId.get(m.reply_to) : undefined}
           />
         ))}
+        {live && (
+          // Rare UI's AI status, inline at the foot of the conversation.
+          <div className="msg inline-status live">
+            <MateStatus mate={mate} className="mate-status" />
+          </div>
+        )}
         {(() => {
           // Suggested answers show under the latest message while it is
           // still the mate's question.
@@ -373,6 +429,12 @@ export function Box({ bridge, state, mateId, focused, expanded }: Props) {
             </div>
           )
         })()}
+      </div>
+      {rail.length >= 3 && (
+        // Rare UI's proximity sidebar: one dash per message; hover to find
+        // one, click to jump to it.
+        <ProximitySidebar className="box-rail" side="right" dashScale={0.34} sections={rail} activeOffset={0.6} />
+      )}
       </div>
 
       {closing && (

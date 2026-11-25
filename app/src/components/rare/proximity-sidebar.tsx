@@ -1,7 +1,8 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
-// Changed for ttyl: controlled mode (activeId, onSelect) with a label beside each dash, for the panel's tabs.
+// Changed for ttyl: controlled mode (activeId, onSelect) with a label beside each dash, for the panel's tabs,
+// and dashScale for a narrow rail in a chat box.
 
 
 import React, {
@@ -40,6 +41,7 @@ type DashPreset = {
 
 type DashProps = {
   labels?: boolean
+  dashScale: number
   active: boolean
   mouseY: MotionValue<number>
   onSelect: (id: string) => void
@@ -59,6 +61,8 @@ type ProximitySidebarProps = {
   onSelect?: (id: string) => void
   /** ttyl: show each section's label beside its dash. */
   labels?: boolean
+  /** ttyl: shrinks every dash and its reach, for a narrow rail in a chat box. */
+  dashScale?: number
 }
 
 const RADIUS = 40
@@ -131,6 +135,7 @@ const getScrollParent = (element: HTMLElement) => {
 
 const Dash = ({
   labels,
+  dashScale,
   active,
   mouseY,
   onSelect,
@@ -185,8 +190,9 @@ const Dash = ({
       title={labels ? undefined : section.label}
       data-active={active || undefined}
       className={`group flex items-center border-0 bg-transparent p-0 outline-none ${
-        labels ? "h-7 w-full gap-3 cursor-pointer" : "h-px w-[110px]"
+        labels ? "h-7 w-full gap-3 cursor-pointer" : dashScale < 1 ? "h-[7px] cursor-pointer" : "h-px"
       } ${side === "right" ? "flex-row-reverse" : ""}`}
+      style={labels ? undefined : { width: MAX_DASH_WIDTH * dashScale }}
       onClick={() => onSelect(section.id)}
     >
       <span className={labels ? "flex w-[44px] shrink-0" : "contents"} style={labels ? { justifyContent: side === "left" ? "flex-start" : "flex-end" } : undefined}>
@@ -198,7 +204,7 @@ const Dash = ({
             height: labels && active ? 2 : preset.thickness,
             scaleX: labels && active ? activeWidth / MAX_DASH_WIDTH : scaleX,
             transformOrigin: side === "left" ? "left center" : "right center",
-            width: labels ? 44 : MAX_DASH_WIDTH,
+            width: labels ? 44 : MAX_DASH_WIDTH * dashScale,
           }}
         />
       </span>
@@ -222,6 +228,7 @@ const ProximitySidebar = ({
   activeId: controlledId,
   onSelect,
   labels,
+  dashScale = 1,
 }: ProximitySidebarProps) => {
   const mouseY = useMotionValue(Infinity)
   const shouldReduceMotion = useReducedMotion()
@@ -406,10 +413,10 @@ const ProximitySidebar = ({
       <div
         role={labels ? "tablist" : undefined}
         aria-orientation={labels ? "vertical" : undefined}
-        className={`flex flex-col ${labels ? "w-full" : "mx-8"} ${
+        className={`flex flex-col ${labels ? "w-full" : dashScale < 1 ? "" : "mx-8"} ${
           side === "right" ? "items-end" : "items-start"
         }`}
-        style={{ gap: labels ? 2 : 8 }}
+        style={{ gap: labels ? 2 : dashScale < 1 ? 2 : 8 }}
         onPointerMove={(event) => {
           clearPendingReset()
           pointerInside.current = true
@@ -424,6 +431,7 @@ const ProximitySidebar = ({
           <Dash
             key={section.id}
             labels={labels}
+            dashScale={dashScale}
             active={section.id === activeId}
             mouseY={mouseY}
             onSelect={selectSection}
