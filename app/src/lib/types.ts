@@ -28,6 +28,8 @@ export interface MateView {
   window: WindowState | null
   /** The workspace it belongs to, from 1; older ttyld builds leave it out. */
   workspace?: number
+  /** `opus`, `sonnet`, `haiku` or a model id; null uses the profile's. */
+  model?: string | null
   created_at: number
   status_since: number
 }
@@ -92,6 +94,10 @@ export interface SendMessage {
   targets: Targets
   text: string
   new_name?: string | null
+  /** The workspace a new mate starts in. */
+  new_workspace?: number | null
+  /** The model a new mate runs on. */
+  new_model?: string | null
 }
 
 export interface SendResult {
@@ -233,6 +239,7 @@ export type StreamEvent =
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }
   | { type: 'workspace'; workspace: WorkspaceView }
+  | { type: 'workspace_removed'; n: number }
   | { type: 'plugins'; plugins: PluginView[] }
 
 /** A Claude Code plugin every mate in every workspace loads. */

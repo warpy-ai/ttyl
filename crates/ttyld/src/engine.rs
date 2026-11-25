@@ -27,6 +27,8 @@ pub struct LaunchSpec {
     pub cwd: PathBuf,
     /// Extra environment from the mate's workspace.
     pub env: Vec<(String, String)>,
+    /// The model the mate picked; `None` uses the profile's.
+    pub model: Option<String>,
     /// The mate's `0600` env file with its id, secret and hub URL.
     pub env_file: PathBuf,
     /// MCP config that registers the ttyl channel for this session.
@@ -114,6 +116,10 @@ impl TmuxEngine {
             cmd.push("--plugin-dir".into());
             cmd.push(dir.display().to_string());
         }
+        if let Some(m) = &spec.model {
+            cmd.push("--model".into());
+            cmd.push(m.clone());
+        }
         let settings = spec.profile_dir.join(".claude/settings.json");
         if settings.exists() {
             cmd.push("--settings".into());
@@ -198,6 +204,7 @@ impl Engine for CommandEngine {
             .env("TTYL_SDK_HOME", &spec.sdk_home)
             .env("TTYL_MCP_CONFIG", &spec.mcp_config)
             .env("TTYL_PLUGINS", &spec.plugins_file)
+            .env("TTYL_MODEL", spec.model.as_deref().unwrap_or(""))
             .env(
                 "TTYL_ADD_DIRS",
                 std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
@@ -330,6 +337,7 @@ mod tests {
             workspace: "/p/default/workspaces/c_abc".into(),
             cwd: "/p/default/workspaces/c_abc".into(),
             env: vec![("API_BASE".into(), "http://localhost:3000".into())],
+            model: Some("sonnet".into()),
             env_file: "/d/c_abc/env".into(),
             mcp_config: "/d/c_abc/mcp.json".into(),
             mode: ProfileMode::Subscription,
@@ -345,6 +353,7 @@ mod tests {
         assert!(cmd.contains("claude --dangerously-load-development-channels server:ttyl"));
         assert!(cmd.contains("--mcp-config /d/c_abc/mcp.json"));
         assert!(cmd.contains("--add-dir /r/app/.git"));
+        assert!(cmd.contains("--model sonnet"));
         assert!(!cmd.contains("skip-permissions"));
     }
 
@@ -395,6 +404,7 @@ mod tests {
             workspace: "/p/w".into(),
             cwd: "/p/w".into(),
             env: vec![],
+            model: None,
             env_file: "/d/env".into(),
             mcp_config: "/d/mcp.json".into(),
             mode: ProfileMode::ApiKey,

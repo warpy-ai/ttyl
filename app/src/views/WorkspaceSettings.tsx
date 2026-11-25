@@ -36,6 +36,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
 
   const current = list.find((w) => w.n === workspace)
   useEffect(() => {
@@ -46,6 +47,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
     load()
     return bridge.onEvent((ev) => {
       if (ev.type === 'workspace') setList((xs) => [...xs.filter((w) => w.n !== ev.workspace.n), ev.workspace].sort((a, b) => a.n - b.n))
+      if (ev.type === 'workspace_removed') setList((xs) => xs.filter((w) => w.n !== ev.n))
       if (ev.type === 'mate' || ev.type === 'mate_closed') load()
     })
   }, [bridge])
@@ -66,17 +68,21 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
   const next = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => !tabs.includes(n))
 
   async function save() {
-    if (!draft || !current) return
+    if (!draft) return
+    // A workspace not created yet saves even with nothing filled in: that
+    // creates it, so it shows beside the bar.
+    const fresh = !current
+    const base: WorkspaceView = current ?? { n: workspace, name: null, dir: null, repos: [], context: '', env_keys: [], mates: [] }
     const body: PutWorkspace = {}
-    if (draft.name !== (current.name ?? '')) body.name = draft.name
-    if (draft.dir !== (current.dir ?? '')) body.dir = draft.dir
+    if (draft.name !== (base.name ?? '')) body.name = draft.name
+    if (draft.dir !== (base.dir ?? '')) body.dir = draft.dir
     const repos = draft.repos.split('\n').map((r) => r.trim()).filter(Boolean)
-    if (repos.join('\n') !== current.repos.join('\n')) body.repos = repos
-    if (draft.context !== current.context) body.context = draft.context
+    if (repos.join('\n') !== base.repos.join('\n')) body.repos = repos
+    if (draft.context !== base.context) body.context = draft.context
     const env = { ...draft.env }
     if (newKey.trim()) env[newKey.trim()] = newValue
     if (Object.keys(env).length) body.env = env
-    if (!Object.keys(body).length) return setNote('Nothing changed.')
+    if (!Object.keys(body).length && !fresh) return setNote('Nothing changed.')
     setBusy(true)
     setError(null)
     try {
@@ -89,10 +95,26 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         const c = mates.find((m) => m.id === id)
         return c ? label(c) : id
       }
-      const parts = ['Saved.']
+      const parts = [fresh ? `Workspace ${workspace} created.` : 'Saved.']
       if (out.restarted.length) parts.push(`Restarted ${out.restarted.map(name).join(', ')} so the change applies.`)
       if (out.pending.length) parts.push(`${out.pending.map(name).join(', ')} pick${out.pending.length > 1 ? '' : 's'} it up on the next restart.`)
       setNote(parts.join(' '))
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    if (!confirmRemove) return setConfirmRemove(true)
+    setConfirmRemove(false)
+    setBusy(true)
+    setError(null)
+    try {
+      await bridge.api('DELETE', `/v1/workspaces/${workspace}`)
+      setList((xs) => xs.filter((w) => w.n !== workspace))
+      setWorkspace(1)
     } catch (e) {
       setError(String((e as Error).message ?? e))
     } finally {
@@ -185,8 +207,13 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
       {error && <div className="manage-error">{error}</div>}
       {note && <div className="dim" style={{ fontSize: 13 }}>{note}</div>}
       <footer>
+        {workspace > 1 && current && (
+          <button className="btn danger" disabled={busy} onClick={remove} onBlur={() => setConfirmRemove(false)}>
+            {confirmRemove ? `Remove it${members.length ? `, moving ${members.length} mate${members.length > 1 ? 's' : ''} to 1` : ''}?` : 'Remove workspace'}
+          </button>
+        )}
         <button className="btn primary" disabled={busy} onClick={save}>
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? 'Saving…' : current ? 'Save' : 'Create workspace'}
         </button>
       </footer>
     </div>

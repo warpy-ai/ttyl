@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::ManualEngine;
-use ttyl_api::api::{MergeState, SearchSource, SearchStatus, Targets};
+use ttyl_api::api::{MergeState, PutWorkspace, SearchSource, SearchStatus, Targets};
 
 struct Fixture {
     core: Arc<Core>,
@@ -53,6 +53,8 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         },
         text: text.into(),
         new_name: None,
+        new_workspace: None,
+        new_model: None,
     }
 }
 
@@ -99,22 +101,26 @@ async fn names_are_unique_and_validated() {
         .create(CreateMate {
             name: Some("Research".into()),
             profile: None,
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(a.name.as_deref(), Some("research"));
     let err = f.core.create(CreateMate {
         name: Some("RESEARCH".into()),
         profile: None,
+        ..Default::default()
     });
     assert!(matches!(err, Err(CoreError::Conflict(_))));
     let err = f.core.create(CreateMate {
         name: Some("all".into()),
         profile: None,
+        ..Default::default()
     });
     assert!(matches!(err, Err(CoreError::BadRequest(_))));
     let err = f.core.create(CreateMate {
         name: None,
         profile: Some("../etc".into()),
+        ..Default::default()
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -241,6 +247,91 @@ async fn mates_start_in_workspace_one_and_can_move() {
 }
 
 #[tokio::test]
+async fn a_mate_can_start_in_a_workspace_on_a_model_and_switch() {
+    let f = fixture();
+    let a = f
+        .core
+        .create(CreateMate {
+            name: Some("pam".into()),
+            workspace: Some(2),
+            model: Some("haiku".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!((a.workspace, a.model.as_deref()), (2, Some("haiku")));
+    let bad = f.core.create(CreateMate {
+        model: Some("Opus; rm".into()),
+        ..Default::default()
+    });
+    assert!(matches!(bad, Err(CoreError::BadRequest(_))));
+    let out = f.core.create(CreateMate {
+        workspace: Some(12),
+        ..Default::default()
+    });
+    assert!(matches!(out, Err(CoreError::NotFound(_))));
+    let b = f
+        .core
+        .patch(
+            &a.id,
+            PatchMate {
+                model: Some("opus".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(b.model.as_deref(), Some("opus"));
+    let c = f
+        .core
+        .patch(
+            &a.id,
+            PatchMate {
+                model: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(c.model, None);
+}
+
+#[tokio::test]
+async fn an_empty_workspace_shows_and_removing_one_moves_its_mates() {
+    let f = fixture();
+    f.core
+        .put_workspace(
+            4,
+            PutWorkspace {
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(f.core.workspaces().iter().any(|w| w.n == 4));
+    let a = new(&f.core);
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(4),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let (_, mut stream) = f.core.subscribe();
+    let moved = f.core.remove_workspace(4).unwrap();
+    assert_eq!(moved, vec![a.id.clone()]);
+    assert_eq!(f.core.get(&a.id).unwrap().workspace, 1);
+    assert!(!f.core.workspaces().iter().any(|w| w.n == 4));
+    let mut removed = false;
+    while let Ok(ev) = stream.try_recv() {
+        removed |= matches!(ev, StreamEvent::WorkspaceRemoved { n: 4 });
+    }
+    assert!(removed);
+    assert!(matches!(
+        f.core.remove_workspace(1),
+        Err(CoreError::BadRequest(_))
+    ));
+}
+
+#[tokio::test]
 async fn a_web_search_is_one_message_that_fills_in() {
     let f = fixture();
     let a = new(&f.core);
@@ -343,6 +434,7 @@ async fn group_messages_carry_group_and_recipients() {
         .create(CreateMate {
             name: Some("research".into()),
             profile: None,
+            ..Default::default()
         })
         .unwrap();
     let b = new(&f.core);
@@ -358,6 +450,8 @@ async fn group_messages_carry_group_and_recipients() {
             },
             text: "status?".into(),
             new_name: None,
+            new_workspace: None,
+            new_model: None,
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -423,6 +517,7 @@ async fn names_by_target_and_unknown_names() {
         .create(CreateMate {
             name: Some("code".into()),
             profile: None,
+            ..Default::default()
         })
         .unwrap();
     let r = f
@@ -434,6 +529,8 @@ async fn names_by_target_and_unknown_names() {
             },
             text: "run tests".into(),
             new_name: None,
+            new_workspace: None,
+            new_model: None,
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -444,6 +541,8 @@ async fn names_by_target_and_unknown_names() {
         },
         text: "x".into(),
         new_name: None,
+        new_workspace: None,
+        new_model: None,
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -457,6 +556,8 @@ async fn no_target_starts_a_new_mate() {
             targets: Targets::default(),
             text: "sort my invoices".into(),
             new_name: Some("invoices".into()),
+            new_workspace: None,
+            new_model: None,
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -722,6 +823,7 @@ async fn reopened_core_keeps_open_mates() {
             .create(CreateMate {
                 name: Some("keeper".into()),
                 profile: None,
+                ..Default::default()
             })
             .unwrap();
         core.send(to(&[&a.id], "remember me")).unwrap();
@@ -820,6 +922,7 @@ async fn closed_mates_can_be_reopened_with_history() {
         .create(CreateMate {
             name: Some("scout".into()),
             profile: None,
+            ..Default::default()
         })
         .unwrap();
     f.core
@@ -856,6 +959,7 @@ async fn reopen_drops_a_name_that_was_taken() {
         .create(CreateMate {
             name: Some("scout".into()),
             profile: None,
+            ..Default::default()
         })
         .unwrap();
     f.core.close(&a.id).unwrap();
@@ -863,6 +967,7 @@ async fn reopen_drops_a_name_that_was_taken() {
         .create(CreateMate {
             name: Some("scout".into()),
             profile: None,
+            ..Default::default()
         })
         .unwrap();
     assert_eq!(f.core.reopen(&a.id).unwrap().name, None);
@@ -1106,6 +1211,7 @@ fn profiles_in_use_are_not_removed() {
         .create(CreateMate {
             profile: Some("code".into()),
             name: None,
+            ..Default::default()
         })
         .unwrap();
     assert!(matches!(
@@ -1205,6 +1311,7 @@ fn profile_mode_picks_the_engine_and_never_reads_the_key() {
         .create(CreateMate {
             profile: Some("code".into()),
             name: None,
+            ..Default::default()
         })
         .unwrap();
     let rec = f.core.lock().live.get(&c.id).unwrap().rec.clone();
@@ -1292,6 +1399,7 @@ fn named(core: &Core, name: &str, profile: Option<&str>) -> MateView {
     core.create(CreateMate {
         profile: profile.map(Into::into),
         name: Some(name.into()),
+        ..Default::default()
     })
     .unwrap()
 }
@@ -1589,6 +1697,8 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
             targets: Targets::default(),
             text: "take LIN-42".into(),
             new_name: Some("pm".into()),
+            new_workspace: None,
+            new_model: None,
         })
         .unwrap();
     assert_eq!(f.core.get(&sent.created[0]).unwrap().profile, "pm");

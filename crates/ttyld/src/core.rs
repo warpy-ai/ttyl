@@ -100,6 +100,7 @@ struct Record {
     suggested_once: bool,
     created_at: i64,
     workspace: u32,
+    model: Option<String>,
 }
 
 struct Live {
@@ -198,7 +199,7 @@ impl Core {
         {
             let mut stmt = db.prepare(
                 "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                        suggested_once, created_at, workspace
+                        suggested_once, created_at, workspace, model
                  FROM mates WHERE closed_at IS NULL",
             )?;
             let rows = stmt.query_map([], row_to_record)?;
@@ -338,6 +339,7 @@ impl Core {
             unread,
             window: l.rec.window,
             workspace: l.rec.workspace,
+            model: l.rec.model.clone(),
             created_at: l.rec.created_at,
             status_since: l.status_since,
         }
@@ -447,6 +449,17 @@ impl Core {
                 Some(n) => Some(self.check_name(&inner, n, None)?),
                 None => None,
             };
+            let workspace = match req.workspace {
+                Some(n) => {
+                    workspaces::check_n(n)?;
+                    n
+                }
+                None => 1,
+            };
+            let model = match req.model.as_deref().map(str::trim) {
+                Some(m) if !m.is_empty() => Some(check_model(m)?),
+                _ => None,
+            };
             let now = now_ms();
             let number = pick_number(&inner, now)?;
             let used_slots: HashSet<u32> = inner.live.values().map(|l| l.rec.slot).collect();
@@ -464,11 +477,13 @@ impl Core {
                 suggested_name: None,
                 suggested_once: false,
                 created_at: now,
-                workspace: 1,
+                workspace,
+                model,
             };
             inner.db.execute(
-                "INSERT INTO mates (id, number, name, profile, slot, secret, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
+                                    workspace, model)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 params![
                     rec.id,
                     rec.number,
@@ -476,7 +491,9 @@ impl Core {
                     rec.profile,
                     rec.slot,
                     rec.secret,
-                    rec.created_at
+                    rec.created_at,
+                    rec.workspace,
+                    rec.model
                 ],
             )?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
@@ -585,6 +602,7 @@ impl Core {
             repos,
             cwd,
             env: ws_env.into_iter().collect(),
+            model: rec.model.clone(),
             profile_dir,
             workspace,
             env_file,
@@ -679,6 +697,34 @@ impl Core {
                     inner = self.lock();
                 } else {
                     workspaces::push_context(&mut inner, id);
+                }
+            }
+        }
+        if let Some(raw) = req.model.as_deref() {
+            let model = match raw.trim() {
+                "" => None,
+                m => Some(check_model(m)?),
+            };
+            if model != inner.live.get(id).unwrap().rec.model {
+                inner.db.execute(
+                    "UPDATE mates SET model = ?2 WHERE id = ?1",
+                    params![id, model],
+                )?;
+                let l = inner.live.get_mut(id).unwrap();
+                l.rec.model = model.clone();
+                let idle = l.derived.status == Status::Waiting;
+                Self::audit(
+                    &inner,
+                    "mate_model",
+                    Some(id),
+                    model.as_deref().unwrap_or(""),
+                );
+                // An idle session moves to the new model now, with the
+                // recent conversation; a busy one on its next restart.
+                if idle {
+                    drop(inner);
+                    self.restart(id)?;
+                    inner = self.lock();
                 }
             }
         }
@@ -857,10 +903,10 @@ impl Core {
                 .db
                 .query_row(
                     "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                            suggested_once, created_at, workspace, closed_at
+                            suggested_once, created_at, workspace, model, closed_at
                      FROM mates WHERE id = ?1 AND closed_at IS NOT NULL",
                     [id],
-                    |r| Ok((row_to_record(r)?, r.get(11)?)),
+                    |r| Ok((row_to_record(r)?, r.get(12)?)),
                 )
                 .optional()?;
             let now = now_ms();
@@ -952,6 +998,8 @@ impl Core {
             let view = self.create(CreateMate {
                 profile,
                 name: req.new_name.clone(),
+                workspace: req.new_workspace,
+                model: req.new_model.clone(),
             })?;
             created.push(view.id.clone());
             targets.push(view.id);
@@ -2132,6 +2180,22 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
+/// A model alias (`opus`, `sonnet`, `haiku`) or a model id such as
+/// `claude-sonnet-4-5`; it goes to Claude Code's `--model`.
+fn check_model(m: &str) -> Result<String> {
+    let ok = m.len() <= 64
+        && m.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && m.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._[]".contains(c));
+    if ok {
+        Ok(m.to_owned())
+    } else {
+        Err(CoreError::BadRequest(format!(
+            "`{m}` isn't a model: use opus, sonnet, haiku or a model id"
+        )))
+    }
+}
+
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
     let window: Option<String> = r.get(6)?;
     Ok(Record {
@@ -2146,6 +2210,7 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         suggested_once: r.get::<_, i64>(8)? != 0,
         created_at: r.get(9)?,
         workspace: r.get::<_, Option<u32>>(10)?.unwrap_or(1).max(1),
+        model: r.get(11)?,
     })
 }
 

@@ -27,7 +27,7 @@ pub const BOX_EXPANDED: (f64, f64) = (720.0, 640.0);
 pub const BAR_W: f64 = 720.0;
 /// The bar's window spans the whole screen width, so the workspaces fit
 /// beside the bar; it is click-through outside what the UI draws.
-const BAR_WINDOW_H: f64 = 340.0;
+const BAR_WINDOW_H: f64 = 400.0;
 const HUDDLE_WINDOW: (f64, f64) = (BAR_W, 520.0);
 /// The closed bar's pill (⌥Space), just above the macOS Dock.
 const PILL_WINDOW: (f64, f64) = (240.0, 44.0);

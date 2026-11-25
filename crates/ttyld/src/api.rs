@@ -28,7 +28,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
-        .route("/v1/workspaces/{n}", get(workspace).put(put_workspace))
+        .route(
+            "/v1/workspaces/{n}",
+            get(workspace).put(put_workspace).delete(remove_workspace),
+        )
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route("/v1/plugins/{name}", delete(remove_plugin))
         .route("/v1/mates/{id}/attach", get(attach))
@@ -182,6 +185,16 @@ async fn remove_plugin(
 ) -> ApiResult<impl IntoResponse> {
     core.remove_plugin(&name)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn remove_workspace(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let moved = tokio::task::spawn_blocking(move || core.remove_workspace(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(serde_json::json!({ "moved": moved })))
 }
 
 async fn closed(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

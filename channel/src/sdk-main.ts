@@ -49,6 +49,7 @@ worker = createWorker({
   profileDir,
   workspace: process.cwd(),
   addDirs: (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean),
+  model: process.env.TTYL_MODEL || undefined,
   home,
   claudePath: claudePath(),
   mcpServers: () => loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log),

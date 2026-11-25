@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use ttyl_api::api::{PutWorkspace, WorkspaceUpdate, WorkspaceView};
+use ttyl_api::api::{PatchMate, PutWorkspace, WorkspaceUpdate, WorkspaceView};
 
 /// The longest context note, in characters.
 const MAX_CONTEXT: usize = 20_000;
@@ -32,6 +32,16 @@ impl Settings {
     fn launch_part(&self) -> (Option<PathBuf>, Vec<PathBuf>) {
         (self.dir.clone(), self.repos.clone())
     }
+}
+
+/// Whether the owner created this workspace (it has a settings row, even
+/// an empty one), so it shows with no mates in it.
+fn created(db: &Connection, n: u32) -> bool {
+    db.query_row("SELECT 1 FROM workspaces WHERE n = ?1", [n], |_| Ok(()))
+        .optional()
+        .ok()
+        .flatten()
+        .is_some()
 }
 
 pub(crate) fn load(db: &Connection, n: u32) -> Settings {
@@ -174,7 +184,8 @@ impl Core {
         (1..=MAX_WORKSPACES)
             .map(|n| self.workspace_view(&inner, n))
             .filter(|w| {
-                !w.mates.is_empty()
+                created(&inner.db, w.n)
+                    || !w.mates.is_empty()
                     || w.name.is_some()
                     || w.dir.is_some()
                     || !w.repos.is_empty()
@@ -332,6 +343,47 @@ impl Core {
         })
     }
 
+    /// Removes a workspace: its mates move to workspace 1 (restarting if
+    /// that changes their folder), then its settings and variables go.
+    /// Workspace 1 always stays. Returns the mates that moved.
+    pub fn remove_workspace(self: &Arc<Self>, n: u32) -> Result<Vec<String>> {
+        check_n(n)?;
+        if n == 1 {
+            return Err(CoreError::BadRequest(
+                "workspace 1 always stays: it's where new mates start".into(),
+            ));
+        }
+        let ids: Vec<String> = {
+            let inner = self.lock();
+            let mut ls: Vec<&Live> = inner
+                .live
+                .values()
+                .filter(|l| !l.closing && l.rec.workspace == n)
+                .collect();
+            ls.sort_by_key(|l| l.rec.number);
+            ls.iter().map(|l| l.rec.id.clone()).collect()
+        };
+        for id in &ids {
+            self.patch(
+                id,
+                PatchMate {
+                    workspace: Some(1),
+                    ..Default::default()
+                },
+            )?;
+        }
+        {
+            let inner = self.lock();
+            inner
+                .db
+                .execute("DELETE FROM workspaces WHERE n = ?1", [n])?;
+            Self::audit(&inner, "workspace_removed", None, &n.to_string());
+        }
+        let _ = std::fs::remove_file(env_path(&self.cfg.data_dir, n));
+        self.emit(StreamEvent::WorkspaceRemoved { n });
+        Ok(ids)
+    }
+
     /// Sends a mate its workspace's context, unless this session already
     /// has this version of it.
     pub(crate) fn send_context(&self, id: &str) {
@@ -370,7 +422,7 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
     l.sent_context = text;
 }
 
-fn check_n(n: u32) -> Result<()> {
+pub(crate) fn check_n(n: u32) -> Result<()> {
     if (1..=MAX_WORKSPACES).contains(&n) {
         Ok(())
     } else {

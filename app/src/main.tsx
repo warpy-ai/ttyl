@@ -46,6 +46,7 @@ function BarView({ bridge }: { bridge: Bridge }) {
       target={target}
       setTarget={setTarget}
       workspace={active}
+      setWorkspace={setActive}
       aside={<Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={active} setActive={setActive} />}
     />
   )

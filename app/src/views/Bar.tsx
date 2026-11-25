@@ -10,6 +10,11 @@ import { route, switchTo, toRequest, type Route, type Target } from '../lib/rout
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { MateView, SendResult } from '../lib/types.ts'
+import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
+import { MODELS, modelLabel } from '../lib/commands-builtin.ts'
+import { watchPlugins } from '../lib/commands-plugins.ts'
+import { NewWorkspace } from './NewWorkspace.tsx'
+import { useWorkspaceList } from './Workspaces.tsx'
 import {
   decide,
   meter,
@@ -29,6 +34,7 @@ interface Props {
   aside?: React.ReactNode
   /** The workspace new mates join. */
   workspace?: number
+  setWorkspace?(n: number): void
 }
 
 interface Option {
@@ -36,6 +42,8 @@ interface Option {
   insert: string
   render: React.ReactNode
   hint?: string
+  /** A mention (`@name`), a slash command's name, or one of its arguments. */
+  kind?: 'mention' | 'command' | 'arg'
 }
 
 function Chip({ t, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
@@ -58,7 +66,7 @@ function Chip({ t, open, followUp }: { t: Target; open: MateView[]; followUp?: F
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: Props) {
+export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, setWorkspace = () => {} }: Props) {
   const [text, setText] = useState('')
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -70,8 +78,25 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
   useHitRegions(
     bridge,
     root,
-    '.bar, .popover, .ask-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu',
+    '.bar, .popover, .ask-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
+
+  // ---- slash commands and the model picker ----
+  const [form, setForm] = useState<CommandForm | null>(null)
+  const [cmdNote, setCmdNote] = useState<string | null>(null)
+  const [newModel, setNewModel] = useState<string | null>(null)
+  const [modelMenu, setModelMenu] = useState(false)
+  const [, setCommandsVersion] = useState(0)
+  useEffect(() => onCommandsChanged(() => setCommandsVersion((v) => v + 1)), [])
+  // Plugin commands and skills join the slash menu as /<plugin>:<name>.
+  useEffect(() => watchPlugins(bridge), [bridge])
+  const wsList = useWorkspaceList(bridge)
+  const workspaceNumbers = [...new Set([1, ...wsList.keys(), ...open.map((c) => c.workspace ?? 1)])].sort((a, b) => a - b)
+  useEffect(() => {
+    if (!cmdNote) return
+    const t = setTimeout(() => setCmdNote(null), 4000)
+    return () => clearTimeout(t)
+  }, [cmdNote])
 
   // ---- voice (docs/DESIGN.md, "Voice") ----
   const [vmode, setVmode] = useState<VoiceMode>('off')
@@ -215,7 +240,38 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
   const mention = /(?:^|\s)@([\w-]*)$/.exec(text)
   // Only the leading run of mentions can start a new mate.
   const leadingRun = /^(?:\s*@[\w-]+\s+)*\s*@[\w-]*$/.test(text)
+  const slashName = /^\/(\S*)$/.exec(text)
+  const slashArgs = /^\/(\S+)\s+([\s\S]*)$/.exec(text)
   const options: Option[] = useMemo(() => {
+    if (slashName) {
+      return matchCommands(slashName[1]!.toLowerCase()).map((c) => ({
+        key: `cmd:${c.name}`,
+        insert: c.name,
+        kind: 'command' as const,
+        render: (
+          <>
+            <span className="mono">/{c.name}</span>
+            {c.usage && <span className="dim mono usage">{c.usage}</span>}
+          </>
+        ),
+        hint: c.description,
+      }))
+    }
+    if (slashArgs) {
+      const cmd = allCommands().find((c) => c.name === slashArgs[1]!.toLowerCase())
+      if (!cmd?.complete) return []
+      const typedArgs = slashArgs[2]!
+      return cmd
+        .complete(typedArgs, commandContext())
+        .filter((a) => a.value.trim() !== typedArgs.trim())
+        .map((a) => ({
+          key: `arg:${a.value}`,
+          insert: `/${cmd.name} ${a.value}`,
+          kind: 'arg' as const,
+          render: <span className="mono">{a.label}</span>,
+          hint: a.hint,
+        }))
+    }
     if (!mention) return []
     const q = mention[1]!.toLowerCase()
     const out: Option[] = open
@@ -233,9 +289,15 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
       }))
     if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: `${open.length} mates` })
     if (leadingRun && q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && q !== 'all')
-      out.push({ key: 'new', insert: q, render: <>new mate named <b>{q}</b></> })
+      out.push({
+        key: 'new',
+        insert: q,
+        render: <>new mate named <b>{q}</b></>,
+        hint: workspaceNumbers.length > 1 ? `in ${workspace} · @${q}:2 for another workspace` : undefined,
+      })
     return out
-  }, [mention?.[1], leadingRun, open])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mention?.[1], leadingRun, open, text, wsList, workspace])
 
   useEffect(() => setActive(0), [options.length])
 
@@ -251,8 +313,66 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
   }, [text])
 
   function pick(o: Option) {
-    setText(text.replace(/@[\w-]*$/, `@${o.insert} `))
+    if (o.kind === 'command') setText(`/${o.insert} `)
+    else if (o.kind === 'arg') setText(o.insert.endsWith(' ') ? o.insert : `${o.insert}`)
+    else setText(text.replace(/@[\w-]*$/, `@${o.insert} `))
     input.current?.focus()
+  }
+
+  /** The mates a command or the model picker acts on. */
+  function addressed(): string[] {
+    const ts = text.startsWith('/') ? target : r.targets
+    if (ts.some((t) => t.kind === 'all')) return open.map((c) => c.id)
+    return ts.flatMap((t) => (t.kind === 'mate' && open.some((c) => c.id === t.id) ? [t.id] : []))
+  }
+
+  async function chooseModel(model: string | null) {
+    const ids = addressed()
+    if (!ids.length) return setNewModel(model)
+    for (const id of ids) await bridge.api('PATCH', `/v1/mates/${id}`, { model: model ?? '' })
+  }
+
+  function commandContext(): CommandContext {
+    return {
+      bridge,
+      state,
+      targets: addressed(),
+      async send(line) {
+        const ids = addressed()
+        await bridge.api<SendResult>('POST', '/v1/messages', { targets: { all: false, ids, names: [] }, text: line, new_name: null })
+        setSent(`→ ${ids.map((id) => label(open.find((c) => c.id === id)!)).join(', ')}`)
+        setTimeout(() => setSent(null), 1500)
+      },
+      openForm: (f) => setForm(f),
+      workspaces: workspaceNumbers,
+      active: workspace,
+      setWorkspace,
+      chooseModel,
+    }
+  }
+
+  /** Runs a `/command` line. False when the line isn't one. */
+  async function runCommand(line: string): Promise<boolean> {
+    const parsed = parseCommand(line)
+    if (!parsed) return false
+    const cmd = allCommands().find((c) => c.name === parsed.name)
+    setError(null)
+    if (!cmd) {
+      setError(`There's no /${parsed.name} command. Type / to see them, or start with \\ to send the line as text.`)
+      return true
+    }
+    setBusy(true)
+    try {
+      const out = await cmd.run(parsed.args, commandContext())
+      setText('')
+      if (out?.error) setError(out.error)
+      if (out?.note) setCmdNote(out.note)
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+    return true
   }
 
   function targetNumber(n: number) {
@@ -264,16 +384,19 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
 
   /** `spoken` marks a voice transcript, so replies to it can talk back. */
   async function send(via: Route = r, spoken = false) {
+    if (!spoken && via === typed && text.startsWith('/') && !busy) {
+      if (await runCommand(text)) return
+    }
     if (busy || !via.text.trim() || (closedSticky && via === typed)) return
     setBusy(true)
     setError(null)
     setPending(null)
     try {
-      const req = toRequest(via)
+      // New mates join the workspace you are in (or the one `@name:N`
+      // named), on the model picked for them.
+      const req = { ...toRequest(via, workspace), new_model: newModel }
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
-      // New mates join the workspace you are in.
-      if (workspace > 1)
-        for (const id of res.created) void bridge.api('PATCH', `/v1/mates/${id}`, { workspace }).catch(() => {})
+      if (res.created.length) setNewModel(null)
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.mate_id)
@@ -377,7 +500,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
       ? `Message ${label(open.find((c) => c.id === (r.targets[0] as { id: string }).id)!)}…`
       : r.targets.some((t) => t.kind === 'all')
         ? 'Message every mate…'
-        : 'Ask a new mate anything…  (@ to pick one)'
+        : 'Ask a new mate anything…  (@ to pick one, / for commands)'
   const listening = live && !text
 
   return (
@@ -424,6 +547,23 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
           ))}
         </div>
       )}
+      {form?.kind === 'workspace' && (
+        <NewWorkspace
+          key={form.n}
+          bridge={bridge}
+          n={form.n}
+          name={form.name}
+          onDone={(n) => {
+            setForm(null)
+            if (n) {
+              setWorkspace(n)
+              setCmdNote(`Workspace ${n} created. New mates start there; @name:${n} starts one from anywhere.`)
+            }
+            input.current?.focus()
+          }}
+        />
+      )}
+      {cmdNote && !form && !modelMenu && <div className="cmd-note glass">{cmdNote}</div>}
       {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
       <div className="bar-line">
       <div className="bar glass">
@@ -462,6 +602,21 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
             aria-label="Message"
           />
         )}
+        <ModelPick
+          current={(() => {
+            const ids = addressed()
+            if (!ids.length) return newModel
+            return open.find((c) => c.id === ids[0])?.model ?? null
+          })()}
+          forNew={!addressed().length}
+          open={modelMenu}
+          setOpen={setModelMenu}
+          onPick={(m) => {
+            setModelMenu(false)
+            void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))
+            input.current?.focus()
+          }}
+        />
         <button
           className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
           title={
@@ -486,6 +641,45 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1 }: 
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach ttyld. Is it running?</div>}
+    </div>
+  )
+}
+
+/** The model the addressed mate runs on, and a menu to switch it. */
+function ModelPick({
+  current,
+  forNew,
+  open,
+  setOpen,
+  onPick,
+}: {
+  current: string | null
+  forNew: boolean
+  open: boolean
+  setOpen(o: boolean): void
+  onPick(model: string | null): void
+}) {
+  return (
+    <div className="model-pick">
+      <button
+        className="model-btn mono"
+        title={forNew ? 'Model for the next new mate (/model)' : 'Model for this mate (/model). An idle mate restarts on it.'}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {modelLabel(current)}
+      </button>
+      {open && (
+        <div className="model-menu menu glass" role="menu" onMouseLeave={() => setOpen(false)}>
+          <div className="menu-head">{forNew ? 'Next new mate' : 'Model'}</div>
+          {MODELS.map((m) => (
+            <button key={m.label} role="menuitemradio" aria-checked={m.id === current} className={m.id === current ? 'on' : ''} onClick={() => onPick(m.id)}>
+              {m.label} <span className="dim">{m.hint}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

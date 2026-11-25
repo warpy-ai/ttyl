@@ -163,6 +163,17 @@ export function createDemoBridge(): Bridge {
     const n = Number(rid)
     if (!(n >= 1 && n <= 9)) throw new Error('workspaces are numbered 1 to 9')
     if (method === 'GET') return wsView(n)
+    if (method === 'DELETE') {
+      if (n === 1) throw new Error("workspace 1 always stays: it's where new mates start")
+      const moved = [...mates.values()].filter((c) => (c.workspace ?? 1) === n)
+      for (const c of moved) {
+        c.workspace = 1
+        emitMate(c)
+      }
+      wsSettings.delete(n)
+      events.emit({ type: 'workspace_removed', n })
+      return { moved: moved.map((c) => c.id) }
+    }
     const p = body as PutWorkspace
     const st = wsSettings.get(n) ?? { name: null, dir: null, repos: [], context: '', env: {} }
     if (p.name !== undefined) st.name = p.name?.trim() || null
@@ -460,9 +471,11 @@ export function createDemoBridge(): Bridge {
     return n
   }
 
-  function create(name: string | null): MateView {
+  function create(name: string | null, workspace?: number, model?: string): MateView {
     if (mates.size >= 9) throw new Error('9 mates are open; close one first')
     const c = newMate(nextNumber(), name, 'running', 'starting')
+    if (workspace) c.workspace = workspace
+    if (model) c.model = model
     c.slot = nextSlot()
     c.id = id('c')
     c.created_at = now()
@@ -479,7 +492,7 @@ export function createDemoBridge(): Bridge {
     ids.push(...(req.targets.ids ?? []).filter((x) => !ids.includes(x)))
     const created: string[] = []
     if (!ids.length) {
-      const c = create(req.new_name ?? null)
+      const c = create(req.new_name ?? null, req.new_workspace ?? undefined, req.new_model ?? undefined)
       created.push(c.id)
       ids = [c.id]
     }
@@ -600,7 +613,7 @@ export function createDemoBridge(): Bridge {
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')
-      return create((body as { name?: string })?.name ?? null) as T
+      return create((body as { name?: string })?.name ?? null, (body as { workspace?: number })?.workspace, (body as { model?: string })?.model) as T
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!
       if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
@@ -616,8 +629,9 @@ export function createDemoBridge(): Bridge {
         return null as T
       }
       if (method === 'PATCH') {
-        const p = body as { name?: string; read?: boolean; dismiss_suggestion?: boolean; window?: unknown; workspace?: number }
+        const p = body as { name?: string; read?: boolean; dismiss_suggestion?: boolean; window?: unknown; workspace?: number; model?: string }
         if (p.workspace !== undefined) c.workspace = Math.min(9, Math.max(1, p.workspace))
+        if (p.model !== undefined) c.model = p.model.trim() || null
         if (p.name !== undefined) {
           c.name = p.name ? p.name.toLowerCase() : null
           c.suggested_name = null

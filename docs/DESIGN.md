@@ -111,7 +111,7 @@ The ttyl crescent: a moon with one small star, drawn as an 18 px template image 
 
 Mate icons live beside the input bar, on its right, never over other apps' windows. They are gathered into numbered boxes, one per **workspace**: a workspace is a set of mates that work on the same thing. The row sits 12 px right of the bar, bottom-aligned with it, on one glass strip; each workspace is a rounded box with its number on the left, then up to three 40 px icons with a 9 px gap, then `+N` for the rest. A workspace whose hidden mates are in `ask` or `error` draws its `+N` in amber.
 
-Workspaces are numbered 1 to 9. A workspace exists while it has a mate; mates start in the workspace you are in (the one you last picked, or the one holding the mate you target).
+Workspaces are numbered 1 to 9. A workspace exists while it has a mate or once it is created (`/workspace create`, or the + tab in its settings), so an empty one shows as just its number. Mates start in the workspace you are in (the one you last picked, or the one holding the mate you target), or in the one a mention names: `@pam:2` starts `pam` in workspace 2. Workspace 1 always exists; removing another (`/workspace remove 2`, or Remove in its settings) moves its mates to 1 and deletes its settings and variables.
 
 **An icon** shows the clip glyph in its tint on a `glass` tile, the number in the bottom-left corner (mono, 10 px) and the status ring or badge.
 
@@ -199,9 +199,24 @@ From left to right it holds:
 
 1. **Target chips.** One chip per target: glyph in tint, then `#3 research`. `all` shows as a single chip, and `new` shows when there is no target. ⌫ on an empty field removes the last chip.
 2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line.
-3. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
+3. **The model picker.** A small mono button with the addressed mate's model (Default, Opus, Sonnet or Haiku). Clicking opens a menu; picking switches the mate, which restarts on the new model at once if idle, or after its turn. With no mate addressed it sets the model of the next new mate.
+4. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
 
 **Mention autocomplete.** Typing `@` (at the start or after a space) opens a popover above the bar, as wide as the bar, listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
+
+**Slash commands.** A line that starts with `/` is a command, not a message, as in Claude Code. Typing `/` opens the same popover with every command (name, usage, what it does); after the name it offers the arguments. ⏎ runs the line; a short note above the bar says what happened. Built in:
+
+| Command | Does |
+| --- | --- |
+| `/workspace create [name]` | Opens a form above the bar with every workspace setting (name, folder, repositories, environment as `KEY=value` lines, context). ⌘⏎ creates it on the next free number and makes it the current workspace. |
+| `/workspace remove <n>` | Removes workspace n; its mates move to 1. |
+| `/workspace <n>` · `/workspace settings [n]` | Switches to workspace n · opens its settings. |
+| `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
+| `/settings [tab]` | Opens the settings panel. |
+| `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Plugins tab in settings. |
+| `/<plugin>:<name> [args]` | A plugin's command or skill, listed under the built-ins. The line goes to the addressed mates as typed and Claude Code runs it. |
+
+Plugins add their own commands to the same menu; those go to the addressed mate as typed (`/plugin:command args`), and Claude Code runs them. To send a line that starts with `/` as text, start it with `\`.
 
 **Leading-name hint.** When the text starts with the name of an open mate followed by a comma or colon, that name gets a tinted underline and a matching chip appears, so you see the route before you send.
 
@@ -221,7 +236,8 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | --- | --- |
 | A mention and a sticky target together | The mention wins, and the sticky target switches to the mentioned mates, so you keep talking to them. `@all` and new mates leave the sticky target as it was. |
 | A mention mid-sentence, like `hi @pam how's the heater?` | Routes to `pam` if pam is open, and the mate reads "hi pam how's the heater?". An `@word` that names no open mate stays plain text; only a leading mention starts a new mate. |
-| A mention of a name nobody has, like `@invoices` | Creates a new mate named `invoices`, after the chip shows "new: invoices" so you can see it first. |
+| A mention of a name nobody has, like `@invoices` | Creates a new mate named `invoices`, after the chip shows "new: invoices" so you can see it first. `@invoices:2` creates it in workspace 2. |
+| `@pam:2` when pam is already open in another workspace | Names are unique, so it reaches that pam where it is. Move it from its icon's menu. |
 | A leading name that is also an ordinary word, like `note, buy milk` with a mate named `note` | Routes to `note`. To send it literally, start with a space or escape it as `\note,`. The underline hint shows this before you send. |
 | A name that looks like a number | Not allowed. Names must start with a letter. |
 | Two mates whose names differ only in case | Not allowed. Names are unique, ignoring case. |
