@@ -650,7 +650,6 @@ impl Core {
         }
         if let Some(ws) = req.workspace {
             let ws = ws.clamp(1, MAX_WORKSPACES);
-<<<<<<< HEAD
             let from = inner.live.get(id).unwrap().rec.workspace;
             if ws != from {
                 inner.db.execute(
@@ -677,13 +676,6 @@ impl Core {
                     workspaces::push_context(&mut inner, id);
                 }
             }
-=======
-            inner.db.execute(
-                "UPDATE mates SET workspace = ?2 WHERE id = ?1",
-                params![id, ws],
-            )?;
-            inner.live.get_mut(id).unwrap().rec.workspace = ws;
->>>>>>> 17fee7a3510acc58ee5c664ab981d7845a1b4a15
         }
         if req.dismiss_suggestion {
             inner
