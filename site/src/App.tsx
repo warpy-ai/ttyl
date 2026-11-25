@@ -1,27 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { CodeBlock } from '@/components/rare/code-block.tsx'
 import { Faq, type FaqItem } from '@/components/rare/faq.tsx'
 import { LiveDesktop } from '@/components/LiveDesktop.tsx'
-import { Addressing, Approval, Architecture, GlyphRow, Routines, Section, Spice, StatusKit, Voice } from '@/components/sections.tsx'
-import { Glyph } from '@/lib/glyphs.tsx'
+import { Mark, Wordmark } from '@/components/brand.tsx'
+import { CREW, DockIcon, Kbd } from '@/components/desk.tsx'
+import { Addressing, Approval, Architecture, Routines, Section, Spice, StatusKit, Voice } from '@/components/sections.tsx'
+import { Glyph, tintVar } from '@/lib/glyphs.tsx'
 
 const REPO = 'https://github.com/warpy-ai/clippy'
-
-function Logo({ size = 22 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-      <path
-        d="M6 9a3.5 3.5 0 0 1 3.5-3.5h13A3.5 3.5 0 0 1 26 9v8a3.5 3.5 0 0 1-3.5 3.5H15l-5.5 5v-5h0A3.5 3.5 0 0 1 6 17z"
-        fill="none"
-        stroke="var(--tint-1)"
-        strokeWidth="2.2"
-        strokeLinejoin="round"
-      />
-      <path d="M14 10.5v4.6a1.4 1.4 0 0 0 2.8 0V9.8a2.2 2.2 0 0 0-4.4 0v5.8" fill="none" stroke="var(--tint-3)" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  )
-}
+const EASE = [0.2, 0.8, 0.2, 1] as const
 
 function GitHubIcon() {
   return (
@@ -30,6 +18,7 @@ function GitHubIcon() {
     </svg>
   )
 }
+
 
 function Nav() {
   const [scrolled, setScrolled] = useState(false)
@@ -40,34 +29,34 @@ function Nav() {
     return () => window.removeEventListener('scroll', on)
   }, [])
   const links = [
+    ['Dock', '#glance'],
     ['Talk', '#talk'],
     ['Voice', '#voice'],
     ['Safety', '#asks'],
-    ['Routines', '#routines'],
     ['Gallery', '#gallery'],
     ['FAQ', '#faq'],
   ]
   return (
-    <header
-      className={`sticky top-0 z-50 transition-colors duration-200 ${scrolled ? 'border-b border-line bg-bg/80 backdrop-blur-xl' : 'border-b border-transparent'}`}
-    >
-      <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4 sm:px-6">
-        <a href="#top" className="flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-          <Logo />
-          ttyl
+    <header className="sticky top-0 z-50 px-3 pt-3">
+      <div
+        className={`mx-auto flex h-12 max-w-6xl items-center gap-6 rounded-2xl pr-2 pl-3 transition-all duration-300 ${scrolled ? 'glass glass-shadow' : ''}`}
+      >
+        <a href="#top" className="flex items-center gap-2" aria-label="ttyl home">
+          <Mark size={26} />
+          <Wordmark dots={false} className="text-[21px]" />
         </a>
-        <nav className="hidden flex-1 justify-center gap-6 text-[14px] text-dim md:flex">
+        <nav className="hidden flex-1 justify-center gap-1 font-mono text-[12.5px] text-dim md:flex">
           {links.map(([l, h]) => (
-            <a key={h} href={h} className="transition-colors hover:text-ink">
+            <a key={h} href={h} className="rounded-full px-3 py-1.5 transition-colors hover:bg-fill hover:text-ink">
               {l}
             </a>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-3 md:ml-0">
-          <a href={REPO} className="hidden items-center gap-1.5 text-[14px] text-dim hover:text-ink sm:flex">
+        <div className="ml-auto flex items-center gap-2 md:ml-0">
+          <a href={REPO} className="hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] text-dim hover:text-ink sm:flex">
             <GitHubIcon /> GitHub
           </a>
-          <a href="#start" className="rounded-full bg-cta px-4 py-1.5 text-[14px] font-medium text-cta-text">
+          <a href="#start" className="rounded-full bg-cta px-4 py-2 text-[14px] font-medium text-cta-text transition-transform hover:-translate-y-px">
             Get ttyl
           </a>
         </div>
@@ -76,60 +65,196 @@ function Nav() {
   )
 }
 
+/* Glass "stickers" floating over the hero: real moments from the app. */
+function Sticker({ children, className, delay = 0, rotate = 0 }: { children: ReactNode; className?: string; delay?: number; rotate?: number }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 16, rotate: 0 }}
+      animate={{ opacity: 1, y: 0, rotate }}
+      transition={{ duration: 0.7, delay, ease: EASE }}
+      className={`absolute ${className ?? ''}`}
+    >
+      <div className="drift" style={{ animationDelay: `${delay * 2}s` }}>
+        {children}
+      </div>
+    </motion.div>
+  )
+}
+
 function Hero() {
   return (
-    <section id="top" className="relative overflow-hidden">
-      <div className="grid-lines pointer-events-none absolute inset-0" />
-      <div className="relative mx-auto max-w-6xl px-4 pt-16 sm:px-6 md:pt-24">
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }}>
-          <a
-            href="#voice"
-            className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-[12.5px] text-dim transition-colors hover:text-ink"
-          >
-            <span className="size-1.5 rounded-full bg-[var(--tint-2)]" /> Now with voice in and out
-          </a>
-          <h1 className="mt-6 text-[48px] leading-[0.98] font-semibold tracking-[-0.045em] text-balance sm:text-[72px] md:text-[88px]">
-            A small crew
-            <br />
-            <span className="text-faint">in the corner of your Mac.</span>
-          </h1>
-          <p className="mt-6 max-w-xl text-[18px] leading-7 text-pretty text-dim">
-            Every conversation is a <span className="text-ink">mate</span>: a real Claude Code session on your own machine,
-            parked in a dock with its status showing. Talk to one, several or all of them from one input bar, by typing or out
-            loud.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-4">
-            <a href="#start" className="rounded-full bg-cta px-5 py-2.5 text-[15px] font-medium text-cta-text">
-              Get ttyl
-            </a>
-            <a href={REPO} className="flex items-center gap-1.5 text-[15px] text-dim hover:text-ink">
-              Read the source →
-            </a>
-          </div>
-          <p className="mt-4 text-[13px] text-faint">macOS · free and open source under Apache 2.0 · ttyl, powered by Claude</p>
-        </motion.div>
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.7, delay: 0.15, ease: [0.2, 0.8, 0.2, 1] }}
-          className="mt-14 md:mt-20"
-        >
-          <LiveDesktop />
-        </motion.div>
-        <dl className="mt-14 grid grid-cols-3 gap-4 border-t border-line pt-8 sm:max-w-xl">
-          {[
-            ['9', 'mates at once'],
-            ['1', 'input bar for all of them'],
-            ['0', 'Claude credentials touched'],
-          ].map(([n, l]) => (
-            <div key={l}>
-              <dt className="sr-only">{l}</dt>
-              <dd className="font-mono text-[30px] leading-none tracking-tight">{n}</dd>
-              <dd className="mt-2 text-[13px] text-dim">{l}</dd>
+    <section id="top" className="px-3 pt-3">
+      <div className="hero-canvas grain relative mx-auto flex  max-w-[1400px] flex-col overflow-hidden rounded-[28px] shadow-[inset_0_0_0_1px_var(--edge)]">
+        {/* meta row */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-5 pt-5 font-mono text-[11.5px] tracking-wide text-dim uppercase sm:px-8 sm:pt-7">
+          <span>(ttyl) talk to you later</span>
+          <span className="hidden sm:inline">a desktop crew for macOS</span>
+          <span>open source · apache 2.0</span>
+        </div>
+
+        <div className="relative z-10 grid flex-1 items-center gap-10 px-5 pt-12 pb-6 sm:px-8 md:grid-cols-[1.15fr_1fr] md:pt-6">
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
+            <h1 className="font-display text-[56px] leading-[0.9] font-bold tracking-[-0.045em] text-balance sm:text-[88px] lg:text-[108px]">
+              Hand it off.
+              <br />
+              Hear back{' '}
+              <span className="font-serif font-normal tracking-[-0.03em] text-[var(--tint-1)] italic">later.</span>
+            </h1>
+            <p className="mt-7 max-w-[34rem] text-[18px] leading-7 text-pretty text-dim">
+              ttyl parks a crew of <span className="text-ink">mates</span> in the corner of your Mac. Each one is a real
+              Claude Code session. Give it a job, minimise it, get on with your day. It pings you when it needs you.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <a href="#start" className="rounded-full bg-cta px-6 py-3 text-[15px] font-medium text-cta-text transition-transform hover:-translate-y-px">
+                Get ttyl for Mac
+              </a>
+              <a href="#demo" className="glass rounded-full px-5 py-3 text-[15px] text-ink transition-transform hover:-translate-y-px">
+                Watch it work ↓
+              </a>
             </div>
-          ))}
-        </dl>
+          </motion.div>
+
+          {/* sticker cluster */}
+          <div className="relative hidden h-[420px] md:block" aria-hidden>
+            <Sticker className="top-2 left-4" delay={0.15} rotate={-2}>
+              <div className="glass glass-shadow grid grid-cols-3 gap-2 rounded-2xl p-3">
+                {CREW.map((c, i) => (
+                  <DockIcon key={c.slot} clippy={c} number={i + 1} />
+                ))}
+              </div>
+            </Sticker>
+            <Sticker className="top-6 right-0 w-[260px]" delay={0.3} rotate={2.5}>
+              <div className="glass glass-shadow rounded-2xl p-4 text-[13.5px] leading-5">
+                <div className="flex items-center gap-2 text-[12.5px] text-dim">
+                  <Glyph slot={1} size={15} /> <span className="font-mono text-ink">#2 code</span> · running
+                </div>
+                <p className="mt-2">All 212 tests pass. The flaky one behaved itself for once.</p>
+              </div>
+            </Sticker>
+            <Sticker className="top-[190px] left-0 w-[300px]" delay={0.45} rotate={-1.5}>
+              <div className="glass glass-shadow rounded-2xl p-4 text-[13.5px] leading-5" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ask), var(--shadow)' }}>
+                <div className="flex items-center gap-2">
+                  <span className="grid size-4 place-items-center rounded-full bg-ask text-[10px] font-bold text-black">?</span>
+                  <span className="font-medium">inbox wants to push</span>
+                </div>
+                <div className="mt-2 font-mono text-[12px] text-dim">git push origin feat/receipts</div>
+                <div className="mt-3 flex gap-2">
+                  <span className="rounded-lg bg-fill px-3 py-1 text-[12.5px]">Deny</span>
+                  <span className="rounded-lg bg-cta px-3 py-1 text-[12.5px] text-cta-text">
+                    Allow <span className="opacity-60">⌘⏎</span>
+                  </span>
+                </div>
+              </div>
+            </Sticker>
+            <Sticker className="right-6 bottom-6" delay={0.6} rotate={3}>
+              <div className="glass glass-shadow flex items-center gap-2 rounded-full py-2 pr-4 pl-2 text-[14px]">
+                <span className="rounded-full px-2 py-0.5 font-mono text-[12px]" style={{ background: `color-mix(in srgb, ${tintVar(0)} 22%, transparent)`, color: tintVar(0) }}>
+                  @all
+                </span>
+                wrap up, going for lunch
+                <span className="caret ml-0.5 inline-block h-4 w-px bg-[var(--text)]" />
+              </div>
+            </Sticker>
+          </div>
+        </div>
+
+        {/* giant wordmark, cropped by the card */}
+        <div className="pointer-events-none relative z-0 px-4 pb-[2vw] select-none sm:px-7 min-[1400px]:pb-7" aria-hidden>
+          <Wordmark typing className="text-[27vw] leading-[0.82] text-ink min-[1400px]:text-[380px]" />
+          <div className="absolute right-5 bottom-5 hidden text-right font-mono text-[11.5px] leading-5 tracking-wide text-dim uppercase sm:right-8 sm:bottom-7 md:block">
+            ttyl.sh
+            <br />
+            scroll to meet the crew ↓
+          </div>
+        </div>
       </div>
+    </section>
+  )
+}
+
+const TICKER = [
+  ['@research', "what's new in Tauri?"],
+  ['⌘2', 'run the tests again'],
+  ['@all', 'how is everyone doing?'],
+  ['inbox,', 'draft a reply to Sam'],
+  ['@deploy', 'ship it when CI is green'],
+  ['@notes', 'tidy up yesterday'],
+]
+
+function Ticker() {
+  const row = TICKER.map(([to, what], i) => (
+    <span key={i} className="flex items-center gap-5 pr-5">
+      <span className="font-mono text-[var(--tint-1)]" style={{ color: tintVar(i) }}>
+        {to}
+      </span>
+      <span>{what}</span>
+      <span className="text-faint">✳</span>
+    </span>
+  ))
+  return (
+    <div className="marquee-wrap overflow-hidden border-y border-line py-5" aria-hidden>
+      <div className="marquee font-display flex text-[28px] font-medium tracking-[-0.03em] whitespace-nowrap sm:text-[40px]">
+        {row}
+        {row}
+      </div>
+    </div>
+  )
+}
+
+function Manifesto() {
+  const Icon = ({ i }: { i: number }) => (
+    <span className="glass mx-1 inline-grid size-[0.95em] translate-y-[0.12em] place-items-center rounded-[0.25em] align-baseline">
+      <Glyph slot={i} size={22} className="size-[0.6em]" />
+    </span>
+  )
+  return (
+    <section className="mx-auto max-w-6xl px-4 py-24 sm:px-6 md:py-36">
+      <div className="mb-8 font-mono text-[12px] tracking-wide text-dim uppercase">(what’s a mate)</div>
+      <p className="font-display text-[32px] leading-[1.1] font-semibold tracking-[-0.035em] text-faint sm:text-[52px] md:text-[64px]">
+        Every conversation is a <span className="text-ink">mate</span>
+        <Icon i={1} />. A real Claude Code session, on <span className="text-ink">your</span> machine, with a name, a number
+        and a status you can read from across the room. Talk to <span className="text-ink">one</span>
+        <Icon i={5} />, <span className="text-ink">some</span> or <span className="text-ink">all</span> of them
+        <Icon i={2} />. They{' '}
+        <span className="font-serif font-normal tracking-[-0.02em] text-ink italic">talk to you later.</span>
+      </p>
+    </section>
+  )
+}
+
+function Demo() {
+  return (
+    <section id="demo" className="mx-auto max-w-6xl scroll-mt-20 px-4 sm:px-6">
+      <div className="mb-6 flex items-end justify-between gap-4 font-mono text-[12px] tracking-wide text-dim uppercase">
+        <span>(live) the whole app, in your browser</span>
+        <span className="hidden sm:inline">
+          try <Kbd>@name</Kbd> <Kbd>@all</Kbd> <Kbd>⌘1</Kbd>
+        </span>
+      </div>
+      <LiveDesktop />
+    </section>
+  )
+}
+
+const BADGES: [string, string][] = [
+  ['9', 'mates at once'],
+  ['1', 'input bar for all of them'],
+  ['0', 'Claude credentials touched'],
+  ['100%', 'local speech-to-text'],
+]
+
+function Numbers() {
+  return (
+    <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-4">
+        {BADGES.map(([n, l]) => (
+          <div key={l} className="bg-bg p-6">
+            <dt className="sr-only">{l}</dt>
+            <dd className="font-display text-[48px] leading-none font-bold tracking-[-0.05em]">{n}</dd>
+            <dd className="mt-3 text-[14px] text-dim">{l}</dd>
+          </div>
+        ))}
+      </dl>
     </section>
   )
 }
@@ -206,6 +331,7 @@ function Gallery() {
   )
 }
 
+
 const INSTALL = `# You need Rust, Bun, tmux and Claude Code signed in with /login
 git clone https://github.com/warpy-ai/clippy && cd clippy
 cargo run --bin ttyl -- doctor     # checks everything, including the daemon
@@ -251,36 +377,65 @@ const FAQ: FaqItem[] = [
   },
 ]
 
+
+function GetIt() {
+  return (
+    <section id="start" className="scroll-mt-20 px-3 py-16 md:py-24">
+      <div className="hero-canvas grain relative mx-auto max-w-[1400px] overflow-hidden rounded-[28px] px-5 py-14 shadow-[inset_0_0_0_1px_var(--edge)] sm:px-10 md:py-20">
+        <div className="relative z-10 mx-auto max-w-6xl">
+          <div className="font-mono text-[12px] tracking-wide text-dim uppercase">(get ttyl) builds from source today · signed builds soon</div>
+          <h2 className="font-display mt-5 text-[52px] leading-[0.9] font-bold tracking-[-0.055em] sm:text-[96px]">
+            Build it tonight.
+            <br />
+            <span className="font-serif font-normal tracking-[-0.03em] text-[var(--tint-2)] italic">Talk later.</span>
+          </h2>
+          <p className="mt-6 max-w-xl text-[17px] leading-7 text-dim">
+            The first launch opens a setup window that checks your tools, asks for macOS permissions and walks you through
+            signing in to Claude Code yourself.
+          </p>
+          <div className="mt-10 grid gap-4 md:grid-cols-[1.4fr_1fr]">
+            <CodeBlock code={INSTALL} language="bash" filename="Terminal" accent="#6CB4FF" mode="dark" showLineNumbers={false} />
+            <div className="glass glass-shadow flex flex-col justify-between gap-6 rounded-2xl p-6">
+              <div>
+                <div className="font-display text-[22px] font-semibold tracking-[-0.03em]">Star it, watch it, fork it</div>
+                <p className="mt-2 text-[14px] leading-6 text-dim">
+                  The spec, the design and the mates’ personality rules all live in the repo. Issues and ideas welcome.
+                </p>
+              </div>
+              <a href={REPO} className="inline-flex w-max items-center gap-2 rounded-full bg-cta px-5 py-2.5 text-[15px] font-medium text-cta-text">
+                <GitHubIcon /> View on GitHub
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function Footer() {
   return (
-    <footer className="border-t border-line">
-      <div className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-10 text-[13px] text-dim sm:flex-row sm:items-start sm:justify-between sm:px-6">
-        <div>
-          <div className="flex items-center gap-2 text-[14px] font-semibold text-ink">
-            <Logo size={18} /> ttyl
+    <footer className="overflow-hidden border-t border-line">
+      <div className="mx-auto flex max-w-6xl flex-col gap-8 px-4 pt-12 text-[13px] text-dim sm:flex-row sm:items-start sm:justify-between sm:px-6">
+        <div className="max-w-sm">
+          <div className="flex items-center gap-2 text-ink">
+            <Mark size={22} />
+            <Wordmark dots={false} className="text-[18px]" />
           </div>
-          <p className="mt-2 max-w-sm leading-5">
-            ttyl, powered by Claude. Not affiliated with Anthropic. Claude Code runs unmodified and signed in by
-            you.
+          <p className="mt-3 leading-5">
+            ttyl, powered by Claude. Not affiliated with Anthropic. Claude Code runs unmodified and signed in by you.
           </p>
         </div>
-        <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <a className="hover:text-ink" href={REPO}>
-            GitHub
-          </a>
-          <a className="hover:text-ink" href={`${REPO}/blob/main/docs/DESIGN.md`}>
-            Design
-          </a>
-          <a className="hover:text-ink" href={`${REPO}/blob/main/docs/BEHAVIOR.md`}>
-            Behaviour
-          </a>
-          <a className="hover:text-ink" href={`${REPO}/blob/main/LICENSE`}>
-            Apache 2.0
-          </a>
-          <a className="hover:text-ink" href="https://rareui.com">
-            Components by Rare UI
-          </a>
+        <div className="grid grid-cols-2 gap-x-10 gap-y-2 font-mono text-[12.5px]">
+          <a className="hover:text-ink" href={REPO}>GitHub</a>
+          <a className="hover:text-ink" href={`${REPO}/blob/main/docs/DESIGN.md`}>Design</a>
+          <a className="hover:text-ink" href={`${REPO}/blob/main/docs/BEHAVIOR.md`}>Behaviour</a>
+          <a className="hover:text-ink" href={`${REPO}/blob/main/LICENSE`}>Apache 2.0</a>
+          <a className="col-span-2 hover:text-ink" href="https://rareui.com">Components by Rare UI</a>
         </div>
+      </div>
+      <div className="pointer-events-none mt-8 px-3 select-none sm:px-6" aria-hidden>
+        <Wordmark className="text-[27vw] leading-[0.85] text-fill-strong min-[1400px]:text-[380px]" />
       </div>
     </footer>
   )
@@ -292,9 +447,16 @@ export function App() {
       <Nav />
       <main>
         <Hero />
+        <div className="mt-10">
+          <Ticker />
+        </div>
+        <Manifesto />
+        <Demo />
+        <Numbers />
 
         <Section
           id="glance"
+          index="01"
           eyebrow="The dock"
           title={
             <>
@@ -308,6 +470,7 @@ export function App() {
 
         <Section
           id="talk"
+          index="02"
           eyebrow="The input bar"
           title={
             <>
@@ -321,6 +484,7 @@ export function App() {
 
         <Section
           id="voice"
+          index="03"
           eyebrow="Voice"
           title={
             <>
@@ -334,6 +498,7 @@ export function App() {
 
         <Section
           id="asks"
+          index="04"
           eyebrow="Ask or act"
           title={
             <>
@@ -347,6 +512,7 @@ export function App() {
 
         <Section
           id="personality"
+          index="05"
           eyebrow="Personality"
           title={
             <>
@@ -356,14 +522,11 @@ export function App() {
           lede="The answer comes first, the joke second, and there is never a “Great question!”. Opinions are stated in a sentence. Turn it down for work, up for fun."
         >
           <Spice />
-          <div className="mt-10">
-            <div className="mb-4 text-[14px] text-dim">Nine original glyphs, one per mate. No faces, no eyes.</div>
-            <GlyphRow />
-          </div>
         </Section>
 
         <Section
           id="routines"
+          index="06"
           eyebrow="Routines, profiles, integrations"
           title={
             <>
@@ -377,6 +540,7 @@ export function App() {
 
         <Section
           id="how"
+          index="07"
           eyebrow="Under the hood"
           title={
             <>
@@ -390,6 +554,7 @@ export function App() {
 
         <Section
           id="gallery"
+          index="08"
           eyebrow="Gallery"
           title={
             <>
@@ -400,39 +565,10 @@ export function App() {
           <Gallery />
         </Section>
 
-        <Section
-          id="start"
-          eyebrow="Get ttyl"
-          title={
-            <>
-              Build it tonight. <span className="text-faint">Signed builds are on the way.</span>
-            </>
-          }
-          lede={
-            <>
-              ttyl is early and builds from source. The first launch opens a setup window that checks your tools, asks for
-              macOS permissions and walks you through signing in to Claude Code yourself.
-            </>
-          }
-        >
-          <div className="grid gap-6 md:grid-cols-[1.4fr_1fr]">
-            <CodeBlock code={INSTALL} language="bash" filename="Terminal" accent="#6CB4FF" mode="dark" showLineNumbers={false} />
-            <div className="flex flex-col justify-between gap-6 rounded-2xl border border-line p-6">
-              <div>
-                <div className="text-[15px] font-semibold">Star it, watch it, fork it</div>
-                <p className="mt-1.5 text-[14px] leading-6 text-dim">
-                  The spec, the design and the mates’ personality rules are all in the repo. Issues and ideas welcome.
-                </p>
-              </div>
-              <a href={REPO} className="inline-flex w-max items-center gap-2 rounded-full bg-cta px-5 py-2.5 text-[15px] font-medium text-cta-text">
-                <GitHubIcon /> warpy-ai/clippy
-              </a>
-            </div>
-          </div>
-        </Section>
+        <GetIt />
 
-        <Section id="faq" eyebrow="Questions" title="Asked and answered.">
-          <Faq items={FAQ} defaultValue="what" accent="#2f7fd8" avatar={<Glyph slot={0} size={18} />} className="max-w-2xl" />
+        <Section id="faq" index="09" eyebrow="Questions" title="Asked and answered.">
+          <Faq items={FAQ} defaultValue="what" accent="#2f7fd8" avatar={<Mark size={18} />} className="max-w-2xl" />
         </Section>
       </main>
       <Footer />

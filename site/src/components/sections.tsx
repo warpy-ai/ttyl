@@ -7,6 +7,7 @@ import { Chip, CREW, DockIcon, InputBar, Kbd, type Status } from './desk.tsx'
 
 export function Section({
   id,
+  index,
   eyebrow,
   title,
   lede,
@@ -14,6 +15,7 @@ export function Section({
   className,
 }: {
   id?: string
+  index?: string
   eyebrow?: string
   title: ReactNode
   lede?: ReactNode
@@ -21,11 +23,27 @@ export function Section({
   className?: string
 }) {
   return (
-    <section id={id} className={cn('mx-auto w-full max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 md:py-24', className)}>
-      {eyebrow && <div className="mb-3 font-mono text-[12px] tracking-wide text-faint uppercase">{eyebrow}</div>}
-      <h2 className="max-w-3xl text-[32px] leading-[1.08] font-semibold tracking-[-0.03em] text-balance sm:text-[44px]">{title}</h2>
-      {lede && <p className="mt-4 max-w-2xl text-[17px] leading-7 text-pretty text-dim">{lede}</p>}
-      {children && <div className="mt-10 md:mt-14">{children}</div>}
+    <section id={id} className={cn('mx-auto w-full max-w-6xl scroll-mt-20 px-4 py-16 sm:px-6 md:py-28', className)}>
+      <div className="grid gap-6 border-t border-line pt-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] md:gap-10">
+        <div className="flex items-start justify-between gap-4 md:flex-col md:justify-start">
+          {eyebrow && (
+            <div className="font-mono text-[12px] tracking-wide text-dim uppercase">
+              {index && <span className="text-faint">({index}) </span>}
+              {eyebrow}
+            </div>
+          )}
+          {index && (
+            <div aria-hidden className="font-display outline-num text-[64px] leading-[0.8] font-bold tracking-[-0.05em] md:mt-4 md:text-[120px]">
+              {index}
+            </div>
+          )}
+        </div>
+        <div>
+          <h2 className="font-display text-[36px] leading-[1.02] font-semibold tracking-[-0.04em] text-balance sm:text-[52px]">{title}</h2>
+          {lede && <p className="mt-5 max-w-2xl text-[17px] leading-7 text-pretty text-dim">{lede}</p>}
+        </div>
+      </div>
+      {children && <div className="mt-10 md:mt-16">{children}</div>}
     </section>
   )
 }
@@ -145,7 +163,7 @@ export function Addressing() {
   const r = ROUTES[i]!
   return (
     <div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ways to address a clippy">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ways to address a mate">
         {ROUTES.map((x, n) => (
           <button
             key={x.key}
@@ -510,8 +528,8 @@ export function Routines() {
 export function Architecture() {
   const steps = [
     { name: 'ttyl app', what: 'Menu bar, dock, boxes, input bar, voice. Holds no Claude credentials.' },
-    { name: 'clippyd', what: 'A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.' },
-    { name: 'clippy-channel', what: 'One MCP channel per clippy: messages in, replies and approvals out.' },
+    { name: 'ttyl daemon', what: 'A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.' },
+    { name: 'mate channel', what: 'One MCP channel per mate: messages in, replies and approvals out.' },
     { name: 'Claude Code', what: 'The unmodified binary, one session per mate, signed in by you with /login.' },
   ]
   return (

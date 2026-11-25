@@ -1,4 +1,4 @@
-// Same nine glyphs as app/src/lib/glyphs.tsx (docs/DESIGN.md, "Clippy identity").
+// Same nine glyphs as app/src/lib/glyphs.tsx (docs/DESIGN.md, "Mate identity").
 // The nine clip glyphs: original silhouettes drawn as 2 px strokes on a
 // 24 px grid. No faces, no eyes, no animation of the glyph itself
 // (compliance rule 7). Assigned by slot, in this order.
