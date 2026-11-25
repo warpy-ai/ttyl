@@ -85,7 +85,19 @@ function ApprovalCard({ bridge, approval, name }: { bridge: Bridge; approval: Ap
   )
 }
 
-function Message({ m, prev, onFile }: { m: MessageView; prev?: MessageView; onFile(id: string, name: string, reveal: boolean): void }) {
+function Message({
+  m,
+  prev,
+  onFile,
+  speaking,
+  onSpeak,
+}: {
+  m: MessageView
+  prev?: MessageView
+  onFile(id: string, name: string, reveal: boolean): void
+  speaking: boolean
+  onSpeak(m: MessageView): void
+}) {
   const gap = !prev || m.created_at - prev.created_at > TEN_MIN
   const time = new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   return (
@@ -101,7 +113,17 @@ function Message({ m, prev, onFile }: { m: MessageView; prev?: MessageView; onFi
             <span className="dim">{(m.file.size / 1024).toFixed(m.file.size < 10240 ? 1 : 0)} KB</span>
           </button>
         ) : m.role === 'clippy' ? (
-          <Markdown text={m.text} />
+          <>
+            <Markdown text={m.text} />
+            <button
+              className={`speak-btn ${speaking ? 'on' : ''}`}
+              aria-label={speaking ? 'Stop reading' : 'Read aloud'}
+              title={speaking ? 'Stop reading' : 'Read aloud'}
+              onClick={() => onSpeak(m)}
+            >
+              {speaking ? '■' : '▶'}
+            </button>
+          </>
         ) : (
           m.text
         )}
@@ -113,6 +135,24 @@ function Message({ m, prev, onFile }: { m: MessageView; prev?: MessageView; onFi
 export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
   const clippy = state.clippys.find((c) => c.id === clippyId)
   const messages = useMessages(bridge, clippyId)
+  // The message being read aloud from this box, if any.
+  const [reading, setReading] = useState<string | null>(null)
+  useEffect(
+    () =>
+      bridge.onSpeech((ev) => {
+        if (ev.kind === 'idle' || (ev.kind === 'speaking' && ev.clippy_id !== clippyId)) setReading(null)
+      }),
+    [bridge, clippyId],
+  )
+  const onSpeak = (m: MessageView) => {
+    if (reading === m.id) {
+      setReading(null)
+      void bridge.speechStop()
+    } else {
+      setReading(m.id)
+      void bridge.speechRead(clippyId, m.text, m.speak)
+    }
+  }
   const list = useRef<HTMLDivElement>(null)
   const [hovered, setHovered] = useState(false)
   const [idle, setIdle] = useState(false)
@@ -250,7 +290,14 @@ export function Box({ bridge, state, clippyId, focused, expanded }: Props) {
       <div className="messages" ref={list}>
         {messages.length === 0 && <div className="empty">Say something to {name}.</div>}
         {messages.map((m, i) => (
-          <Message key={m.id} m={m} prev={messages[i - 1]} onFile={(id, name, reveal) => bridge.openFile(id, name, reveal)} />
+          <Message
+            key={m.id}
+            m={m}
+            prev={messages[i - 1]}
+            onFile={(id, name, reveal) => bridge.openFile(id, name, reveal)}
+            speaking={reading === m.id}
+            onSpeak={onSpeak}
+          />
         ))}
         {(() => {
           // Suggested answers show under the latest message while it is

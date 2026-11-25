@@ -657,6 +657,45 @@ html[data-view='demo'] body {
 .seg button.on { background: var(--glass); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.12); }
 .key-hint { font-size: 12px; margin-top: 2px; color: color-mix(in srgb, var(--ask) 55%, var(--text)); }
 
+/* Voice & alerts tab. */
+.voice-settings { gap: 14px; }
+.voice-settings section { display: flex; flex-direction: column; gap: 6px; }
+.voice-settings h3 { margin: 0 2px; font-size: 13px; font-weight: 600; }
+.voice-settings small { font-size: 12px; margin: 0 2px; }
+.seg.wide { align-self: stretch; }
+.seg.wide button { flex: 1; }
+.voice-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.voice-row .rate { display: flex; align-items: center; gap: 6px; font-size: 12px; flex: 1; min-width: 160px; }
+.voice-row .rate input { flex: 1; padding: 0; box-shadow: none; background: none; }
+.key-row { display: flex; gap: 6px; }
+.key-row input { flex: 1; }
+.voice-list, .alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.voice-list li, .alert-list li {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px; border-radius: 10px; background: var(--fill-soft);
+}
+.voice-list .who { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.voice-list select { max-width: 220px; }
+.voice-list .btn { padding: 2px 8px; }
+.alerts-head { display: flex; align-items: center; justify-content: space-between; }
+.alert-list .main { flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.alert-list li.off .main { opacity: 0.5; }
+.voice-settings footer { align-items: center; margin-top: 0; }
+.voice-settings .note { font-size: 12px; margin-right: auto; }
+
+/* Read aloud on a clippy message. */
+.msg.clippy { position: relative; }
+.msg .speak-btn {
+  position: absolute; top: -4px; right: -4px;
+  width: 22px; height: 22px; border: 0; border-radius: 6px;
+  background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--text-dim); font-size: 11px; line-height: 1;
+  opacity: 0; transition: opacity 0.12s var(--ease);
+}
+.msg.clippy:hover .speak-btn, .msg .speak-btn:focus-visible, .msg .speak-btn.on { opacity: 1; }
+.msg .speak-btn.on { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .msg .speak-btn { transition: none; } }
+
 /* ---- integrations ------------------------------------------------- */
 
 .integrations-head { display: flex; align-items: flex-start; gap: 8px; }

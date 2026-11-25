@@ -183,6 +183,7 @@ async fn reply_answers_and_returns_to_waiting() {
             text: "Hello.".into(),
             msg_id: Some(msg_id.clone()),
             options: vec![],
+            speak: None,
         },
     );
     let v = f.core.get(&a.id).unwrap();
@@ -228,6 +229,7 @@ async fn blocked_shows_ask_until_the_owner_answers() {
             text: "Staging or prod?".into(),
             msg_id: None,
             options: vec![],
+            speak: None,
         },
     );
     let v = f.core.get(&a.id).unwrap();
@@ -290,6 +292,7 @@ async fn group_messages_carry_group_and_recipients() {
             text: "All good.".into(),
             msg_id: Some(ea[0].1.msg_id.clone()),
             options: vec![],
+            speak: None,
         },
     );
     assert_eq!(f.core.get(&a.id).unwrap().status, Status::Waiting);
@@ -514,6 +517,7 @@ async fn stale_connection_is_ignored() {
             text: "ghost".into(),
             msg_id: None,
             options: vec![],
+            speak: None,
         },
     );
     assert!(ack.is_none());
@@ -595,6 +599,7 @@ async fn close_gives_a_last_turn_then_ends() {
             text: "Noted 2 things.".into(),
             msg_id: None,
             options: vec![],
+            speak: None,
         },
     );
     assert!(!f.core.lock().live.contains_key(&a.id));
@@ -703,10 +708,12 @@ async fn reply_options_are_kept_and_capped() {
                 "both".into(),
                 "neither".into(),
             ],
+            speak: Some("  Staging or prod?  ".into()),
         },
     );
     let log = f.core.messages(&a.id, None, 10).unwrap();
     assert_eq!(log[1].options, vec!["staging", "prod", "both"]);
+    assert_eq!(log[1].speak.as_deref(), Some("Staging or prod?"));
 }
 
 #[tokio::test]
@@ -1136,4 +1143,52 @@ fn profile_mode_picks_the_engine_and_never_reads_the_key() {
         f.core.patch_profile("nope", PatchProfile::default()),
         Err(CoreError::NotFound(_))
     ));
+}
+
+#[tokio::test]
+async fn notify_is_rate_limited_per_clippy() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    let (ca, _ra) = connect(&f.core, &a.id);
+    let (cb, _rb) = connect(&f.core, &b.id);
+    let (_, mut stream) = f.core.subscribe();
+    let notify = |id: &str, conn: u64, req: u64, body: &str| match f.core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Notify {
+            req,
+            title: Some("Deploy".into()),
+            body: body.into(),
+        },
+    ) {
+        Some(DaemonFrame::Ack { ok, error, .. }) => (ok, error),
+        other => panic!("expected an ack, got {other:?}"),
+    };
+
+    assert_eq!(notify(&a.id, ca, 1, "  it's live  "), (true, None));
+    let (ok, error) = notify(&a.id, ca, 2, "again");
+    assert!(!ok);
+    assert!(error.unwrap().contains("two minutes"));
+    // Another clippy has its own allowance.
+    assert!(notify(&b.id, cb, 1, "tests pass").0);
+    // An empty body is refused without using the allowance.
+    assert!(!notify(&b.id, cb, 2, "   ").0);
+
+    let mut seen = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Notify {
+            clippy_id, body, ..
+        } = ev
+        {
+            seen.push((clippy_id, body));
+        }
+    }
+    assert_eq!(
+        seen,
+        vec![
+            (a.id.clone(), "it's live".into()),
+            (b.id.clone(), "tests pass".into())
+        ]
+    );
 }

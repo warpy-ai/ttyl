@@ -29,6 +29,12 @@ pub const REOPEN_WINDOW_MS: i64 = 30 * 24 * 3_600_000;
 pub const CLOSE_GRACE_MS: u64 = 45_000;
 /// Largest file a clippy may send.
 pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
+/// The longest spoken version of a reply a clippy can attach.
+pub const MAX_SPEAK_CHARS: usize = 600;
+/// `notify` from one clippy: at least this far apart, and at most this many
+/// in an hour.
+pub const NOTIFY_MIN_GAP_MS: i64 = 2 * 60_000;
+pub const NOTIFY_PER_HOUR: usize = 6;
 
 const DEFAULT_PERSONA: &str = include_str!("../../../profiles/default/CLAUDE.md");
 const CODE_PERSONA: &str = include_str!("../../../profiles/code/CLAUDE.md");
@@ -105,6 +111,8 @@ struct Live {
     status_since: i64,
     nudged: bool,
     closing: bool,
+    /// When this clippy's recent `notify` calls were accepted (Unix ms).
+    notified: Vec<i64>,
 }
 
 impl Live {
@@ -128,6 +136,7 @@ impl Live {
             status_since: now,
             nudged: false,
             closing: false,
+            notified: Vec::new(),
         }
     }
 
@@ -999,7 +1008,7 @@ impl Core {
         }
         let mut stmt = inner.db.prepare(
             "SELECT m.id, m.clippy_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
-                    m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id
+                    m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak
              FROM messages m LEFT JOIN files f ON f.id = m.file_id
              WHERE m.clippy_id = ?1 AND m.kind != 'system' AND m.seq < ?2
              ORDER BY m.seq DESC LIMIT ?3",
@@ -1177,10 +1186,14 @@ impl Core {
                     text,
                     msg_id,
                     options,
+                    speak,
                 } => (
                     req,
-                    self.on_reply(&mut inner, clippy_id, text, msg_id, options),
+                    self.on_reply(&mut inner, clippy_id, text, msg_id, options, speak),
                 ),
+                ChannelFrame::Notify { req, title, body } => {
+                    (req, self.on_notify(&mut inner, clippy_id, title, body, now))
+                }
                 ChannelFrame::SetStatus { req, state, note } => {
                     let l = inner.live.get_mut(clippy_id).unwrap();
                     l.reported = Some((state, now));
@@ -1287,6 +1300,7 @@ impl Core {
         text: String,
         msg_id: Option<String>,
         options: Vec<String>,
+        speak: Option<String>,
     ) -> Result<(), String> {
         if text.trim().is_empty() {
             return Err("reply text is empty".into());
@@ -1326,10 +1340,72 @@ impl Core {
                 )
                 .map_err(|e| e.to_string())?;
         }
-        let msg = MessageView { options, ..msg };
+        let speak = speak
+            .map(|s| truncate(s.trim(), MAX_SPEAK_CHARS))
+            .filter(|s| !s.is_empty());
+        if let Some(sp) = &speak {
+            inner
+                .db
+                .execute(
+                    "UPDATE messages SET speak = ?2 WHERE id = ?1",
+                    params![msg.id, sp],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        let msg = MessageView {
+            options,
+            speak,
+            ..msg
+        };
         if !closing {
             self.emit(StreamEvent::Message { message: msg });
         }
+        Ok(())
+    }
+
+    /// The `notify` tool. Keeps clippys from buzzing the owner: one every
+    /// two minutes and six an hour per clippy, and never while closing.
+    fn on_notify(
+        &self,
+        inner: &mut Inner,
+        clippy_id: &str,
+        title: Option<String>,
+        body: String,
+        now: i64,
+    ) -> Result<(), String> {
+        let body = truncate(body.trim(), 200);
+        if body.is_empty() {
+            return Err("notify needs a body".into());
+        }
+        let title = title
+            .map(|t| truncate(t.trim(), 60))
+            .filter(|t| !t.is_empty());
+        let l = inner.live.get_mut(clippy_id).unwrap();
+        if l.closing {
+            return Err("this clippy is closing".into());
+        }
+        l.notified.retain(|t| now - t < 3_600_000);
+        if let Some(last) = l.notified.last() {
+            if now - last < NOTIFY_MIN_GAP_MS {
+                let wait = (NOTIFY_MIN_GAP_MS - (now - last) + 999) / 1000;
+                return Err(format!(
+                    "not sent: you notified less than two minutes ago; try again in {wait}s, or put it in your reply"
+                ));
+            }
+        }
+        if l.notified.len() >= NOTIFY_PER_HOUR {
+            return Err(
+                "not sent: six notifications in the last hour is the limit; put it in your reply"
+                    .into(),
+            );
+        }
+        l.notified.push(now);
+        Self::audit(inner, "notify", Some(clippy_id), &body);
+        self.emit(StreamEvent::Notify {
+            clippy_id: clippy_id.into(),
+            title,
+            body,
+        });
         Ok(())
     }
 
@@ -1603,6 +1679,7 @@ fn insert_message(
         file: None,
         created_at: now_ms(),
         routine: None,
+        speak: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -1816,6 +1893,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         file,
         created_at: r.get(10)?,
         routine: r.get(12)?,
+        speak: r.get(13)?,
     })
 }
 

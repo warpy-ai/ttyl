@@ -150,6 +150,9 @@ pub struct MessageView {
     /// Set on the prompt a routine sent: the routine's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine: Option<String>,
+    /// A clippy's own spoken version of its reply, for voice output.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speak: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -367,6 +370,13 @@ pub enum StreamEvent {
     },
     RoutineDeleted {
         id: String,
+    },
+    /// A clippy asked for a desktop notification with the `notify` tool.
+    /// Not stored as a message.
+    Notify {
+        clippy_id: String,
+        title: Option<String>,
+        body: String,
     },
     /// An integration changed state in a profile.
     Integration {

@@ -117,6 +117,7 @@ pub fn open_memory() -> rusqlite::Result<Connection> {
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
     "ALTER TABLE messages ADD COLUMN routine_id TEXT",
+    "ALTER TABLE messages ADD COLUMN speak TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

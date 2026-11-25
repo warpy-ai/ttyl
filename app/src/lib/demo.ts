@@ -2,6 +2,7 @@
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
 import type { Bridge, ManageTab } from './bridge.ts'
+import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
@@ -481,6 +482,23 @@ export function createDemoBridge(): Bridge {
 
   const publish = () => demoWindows.emit({ ...windows, open: new Map(windows.open) })
 
+  // Voice output, through the browser's own speech synthesis when it has one.
+  const speechBus = new Bus<SpeechEvent>()
+  let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
+  let alertPrefs: AlertPrefs = { ...DEFAULT_ALERTS }
+  const synth = typeof speechSynthesis === 'undefined' ? null : speechSynthesis
+  const say = (clippyId: string | null, text: string, voice: string | null) => {
+    if (!synth) return
+    synth.cancel()
+    const u = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g, ' The code is in the box. ').replace(/[*_`#>]/g, ''))
+    const v = synth.getVoices().find((x) => x.name === voice)
+    if (v) u.voice = v
+    u.rate = speechPrefs.rate / 195
+    u.onend = () => speechBus.emit({ kind: 'idle' })
+    speechBus.emit({ kind: 'speaking', clippy_id: clippyId })
+    synth.speak(u)
+  }
+
   return {
     demo: true,
     api,
@@ -576,6 +594,35 @@ export function createDemoBridge(): Bridge {
     },
     voiceState: async () => ({ mode: voiceMode, live: voiceMode === 'open_mic' || !!held }),
     onVoice: (cb) => voice.on(cb),
+    speechPrefs: async () => speechPrefs,
+    speechSetPrefs: async (p) => {
+      speechPrefs = p
+      speechBus.emit({ kind: 'prefs', prefs: p })
+    },
+    speechVoices: async () =>
+      speechPrefs.provider === 'system'
+        ? (synth?.getVoices() ?? []).filter((v) => v.lang.startsWith('en')).map((v) => ({ id: v.name, name: v.name }))
+        : speechPrefs.provider === 'openai'
+          ? ['nova', 'onyx', 'coral', 'echo', 'sage'].map((v) => ({ id: v, name: v }))
+          : [],
+    speechAssigned: async () => [...clippys.values()].map((c) => [c.id, null] as [string, string | null]),
+    speechRead: async (cid, text, speak) => say(cid, speak ?? text, null),
+    speechPreview: async (v, text) => say(null, text, v),
+    speechStop: async () => {
+      synth?.cancel()
+      speechBus.emit({ kind: 'idle' })
+    },
+    speechExpect: async () => {},
+    speechKeys: async () => ({ openai: false, elevenlabs: false }),
+    speechSetKey: async () => {
+      throw new Error('demo: keys are only kept in the app')
+    },
+    onSpeech: (cb) => speechBus.on(cb),
+    alertPrefs: async () => alertPrefs,
+    alertSetPrefs: async (p) => {
+      alertPrefs = p
+    },
+    alertTest: async () => {},
     ...demoSetup(voice),
   }
 }

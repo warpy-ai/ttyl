@@ -10,11 +10,14 @@ use std::time::Duration;
 use clippy_api::api::{ClippyView, MessageView, Role, StreamEvent};
 use clippy_api::Status;
 use clippy_client::{Client, Method};
+use clippy_desk::alerts::AlertKind;
 use futures_util::StreamExt;
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_notification::NotificationExt;
 
-use crate::windows;
+use crate::{alerts, speech, windows};
+
+/// A question or approval that has waited this long gets one reminder.
+const ASK_REMINDER: Duration = Duration::from_secs(5 * 60);
 
 pub fn data_dir() -> PathBuf {
     let home = std::env::var_os("HOME")
@@ -43,6 +46,8 @@ pub struct Daemon {
     approvals: Mutex<HashMap<String, (String, String)>>,
     /// Recent group messages, so `@all` makes one notification.
     groups: Mutex<std::collections::BTreeMap<String, GroupTally>>,
+    /// Recent prompts sent by routines, so their replies read "is ready".
+    routine_prompts: Mutex<std::collections::VecDeque<String>>,
 }
 
 #[derive(Default)]
@@ -60,7 +65,30 @@ impl Daemon {
             clippys: Mutex::new(HashMap::new()),
             approvals: Mutex::new(HashMap::new()),
             groups: Mutex::new(Default::default()),
+            routine_prompts: Mutex::new(Default::default()),
         }
+    }
+
+    pub fn view(&self, id: &str) -> Option<ClippyView> {
+        self.clippys.lock().unwrap().get(id).cloned()
+    }
+
+    pub fn views(&self) -> Vec<ClippyView> {
+        let mut v: Vec<ClippyView> = self.clippys.lock().unwrap().values().cloned().collect();
+        v.sort_by_key(|c| c.number);
+        v
+    }
+
+    pub fn open_count(&self) -> usize {
+        self.clippys.lock().unwrap().len()
+    }
+
+    fn has_approval(&self, clippy_id: &str) -> bool {
+        self.approvals
+            .lock()
+            .unwrap()
+            .values()
+            .any(|(cid, _)| cid == clippy_id)
     }
 
     fn name_of(&self, id: &str) -> String {
@@ -303,15 +331,33 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             menu_changed |= prev.is_none();
             let was = prev.map(|p| p.status);
             if clippy.status == Status::Error && was != Some(Status::Error) {
-                notify_unless_visible(
+                alerts::show(
                     app,
-                    &clippy.id,
+                    Some(&clippy.id),
+                    AlertKind::Error,
                     &format!("{} hit a problem", daemon.name_of(&clippy.id)),
                     clippy
                         .status_note
                         .as_deref()
                         .unwrap_or("Open its box to see what failed."),
                 );
+            }
+            if clippy.status == Status::Ask && was != Some(Status::Ask) {
+                // An approval announces itself; a question is the clippy's
+                // own `set_status blocked`.
+                if !daemon.has_approval(&clippy.id) {
+                    alerts::show(
+                        app,
+                        Some(&clippy.id),
+                        AlertKind::Question,
+                        &format!("{} has a question", daemon.name_of(&clippy.id)),
+                        clippy
+                            .status_note
+                            .as_deref()
+                            .unwrap_or("Open its box to answer."),
+                    );
+                }
+                remind_if_still_asking(app, clippy);
             }
         }
         StreamEvent::ClippyClosed { id } => {
@@ -329,9 +375,10 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                 approval.id.clone(),
                 (approval.clippy_id.clone(), approval.tool_name.clone()),
             );
-            notify_unless_visible(
+            alerts::show(
                 app,
-                &approval.clippy_id,
+                Some(&approval.clippy_id),
+                AlertKind::Approval,
                 &format!("{} needs a yes", daemon.name_of(&approval.clippy_id)),
                 &format!(
                     "{}: {}",
@@ -347,32 +394,52 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             let fresh = routine.last_run_at.is_some_and(|t| now_ms() - t < 15_000);
             if let (true, Some(result)) = (fresh, routine.last_result.as_deref()) {
                 if result != "sent" {
-                    let _ = app
-                        .notification()
-                        .builder()
-                        .title(format!("Routine for {} didn't run", routine.clippy))
-                        .body(result.trim_start_matches("skipped: "))
-                        .show();
+                    alerts::show(
+                        app,
+                        None,
+                        AlertKind::Routine,
+                        &format!("Routine for {} didn't run", routine.clippy),
+                        result.trim_start_matches("skipped: "),
+                    );
                 }
             }
         }
         StreamEvent::RoutineDeleted { .. } => {}
+        StreamEvent::Notify {
+            clippy_id,
+            title,
+            body,
+        } => {
+            let name = daemon.name_of(clippy_id);
+            let title = match title {
+                Some(t) => format!("{name}: {t}"),
+                None => name,
+            };
+            alerts::show(app, Some(clippy_id), AlertKind::Note, &title, body);
+        }
         StreamEvent::Integration { integration: i } => {
             use clippy_api::api::IntegrationState;
-            let title = match i.state {
-                IntegrationState::Connected => Some(format!("{} is connected", i.name)),
-                IntegrationState::Expired => Some(format!("{} needs you to sign in again", i.name)),
-                IntegrationState::Error => Some(format!("{} didn't connect", i.name)),
+            let alert = match i.state {
+                IntegrationState::Connected => {
+                    Some((format!("{} is connected", i.name), AlertKind::Note))
+                }
+                IntegrationState::Expired => Some((
+                    format!("{} needs you to sign in again", i.name),
+                    AlertKind::Error,
+                )),
+                IntegrationState::Error => {
+                    Some((format!("{} didn't connect", i.name), AlertKind::Error))
+                }
                 _ => None,
             };
-            if let Some(title) = title {
+            if let Some((title, kind)) = alert {
                 let body = match (&i.note, i.state) {
                     (Some(note), IntegrationState::Expired | IntegrationState::Error) => {
                         first_line(note).to_owned()
                     }
                     _ => format!("Clippys in {} can use it from now on.", i.profile),
                 };
-                let _ = app.notification().builder().title(title).body(body).show();
+                alerts::show(app, None, kind, &title, &body);
             }
         }
         StreamEvent::Passed { msg_id, .. } => {
@@ -427,6 +494,13 @@ pub(crate) fn refresh_menu(app: AppHandle) {
 fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
     match m.role {
         Role::User => {
+            if m.routine.is_some() {
+                let mut r = daemon.routine_prompts.lock().unwrap();
+                r.push_back(m.id.clone());
+                if r.len() > 50 {
+                    r.pop_front();
+                }
+            }
             if let Some(g) = &m.group {
                 let mut groups = daemon.groups.lock().unwrap();
                 let entry = groups.entry(g.clone()).or_default();
@@ -446,14 +520,32 @@ fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
                     .find(|(_, g)| g.msgs.contains(r))
                     .map(|(id, _)| id.clone())
             });
+            let routine = m
+                .reply_to
+                .as_ref()
+                .is_some_and(|r| daemon.routine_prompts.lock().unwrap().contains(r));
+            speech::on_reply(app, m, daemon.view(&m.clippy_id).as_ref(), routine);
+            let name = daemon.name_of(&m.clippy_id);
             match group {
                 Some(g) => on_group_activity(app, &g, true),
-                None => notify_unless_visible(
-                    app,
-                    &m.clippy_id,
-                    &daemon.name_of(&m.clippy_id),
-                    first_line(&m.text),
-                ),
+                None if routine => {
+                    alerts::show(
+                        app,
+                        Some(&m.clippy_id),
+                        AlertKind::Routine,
+                        &format!("{name} is ready"),
+                        first_line(&m.text),
+                    );
+                }
+                None => {
+                    alerts::show(
+                        app,
+                        Some(&m.clippy_id),
+                        AlertKind::Reply,
+                        &name,
+                        first_line(&m.text),
+                    );
+                }
             }
         }
         Role::System => {}
@@ -501,12 +593,38 @@ fn on_group_activity(app: &AppHandle, group: &str, replied: bool) {
         } else {
             format!("{replied} clippys replied")
         };
-        let _ = app
-            .notification()
-            .builder()
-            .title("Clippy")
-            .body(body)
-            .show();
+        alerts::show(&app, None, AlertKind::Group, "Clippy", &body);
+    });
+}
+
+/// Five minutes after a clippy starts waiting on you, one more nudge if it
+/// still is (docs/DESIGN.md, "Escalation").
+fn remind_if_still_asking(app: &AppHandle, clippy: &ClippyView) {
+    let app = app.clone();
+    let (id, since) = (clippy.id.clone(), clippy.status_since);
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(ASK_REMINDER).await;
+        let daemon = app.state::<Arc<Daemon>>();
+        let Some(c) = daemon.view(&id) else {
+            return;
+        };
+        if c.status != Status::Ask || c.status_since != since {
+            return;
+        }
+        let body = if daemon.has_approval(&id) {
+            "An approval is still waiting in its box.".to_owned()
+        } else {
+            c.status_note
+                .clone()
+                .unwrap_or_else(|| "Still waiting on your answer.".into())
+        };
+        alerts::show(
+            &app,
+            Some(&id),
+            AlertKind::Reminder,
+            &format!("{} is still waiting", daemon.name_of(&id)),
+            &body,
+        );
     });
 }
 
@@ -515,13 +633,6 @@ fn first_line(s: &str) -> &str {
         .find(|l| !l.trim().is_empty())
         .unwrap_or("")
         .trim()
-}
-
-fn notify_unless_visible(app: &AppHandle, clippy_id: &str, title: &str, body: &str) {
-    if windows::box_visible(app, clippy_id) {
-        return;
-    }
-    let _ = app.notification().builder().title(title).body(body).show();
 }
 
 /// The menu bar icon mirrors the most urgent state: a count of clippys in

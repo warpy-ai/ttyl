@@ -3,7 +3,7 @@
 // named clippy; profiles are the folders clippys run in (docs/SPEC.md).
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Bridge } from '../lib/bridge.ts'
+import type { Bridge, ManageTab } from '../lib/bridge.ts'
 import {
   clock,
   DAYS,
@@ -15,9 +15,8 @@ import {
   type Preset,
 } from '../lib/schedule.ts'
 import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
-
-import type { ManageTab } from '../lib/bridge.ts'
 import { IntegrationsTab } from './Integrations.tsx'
+import { VoiceSettings } from './VoiceSettings.tsx'
 
 export type { ManageTab }
 
@@ -25,6 +24,7 @@ const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'routines', label: 'Routines' },
   { tab: 'profiles', label: 'Profiles' },
   { tab: 'integrations', label: 'Integrations' },
+  { tab: 'voice', label: 'Voice & alerts' },
 ]
 
 function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path: string, deps: unknown[] = []) {
@@ -56,7 +56,7 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
   const profiles = useList<ProfileView>(bridge, '/v1/profiles', [profilesVersion])
 
   return (
-    <div className="manage glass" role="dialog" aria-label="Routines, profiles and integrations">
+    <div className="manage glass" role="dialog" aria-label="Routines, profiles, integrations and voice">
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
         <div className="tabs" role="tablist">
           {TABS.map(({ tab: t, label }) => (
@@ -73,8 +73,10 @@ export function Manage({ bridge, tab, setTab }: { bridge: Bridge; tab: ManageTab
         <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
       ) : tab === 'profiles' ? (
         <Profiles bridge={bridge} list={profiles} />
-      ) : (
+      ) : tab === 'integrations' ? (
         <IntegrationsTab bridge={bridge} profiles={profiles.items ?? []} />
+      ) : (
+        <VoiceSettings bridge={bridge} />
       )}
     </div>
   )

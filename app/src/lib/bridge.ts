@@ -5,9 +5,11 @@
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
+import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
+
 import type { PermissionState, SetupStatus } from './setup.ts'
 
-export type ManageTab = 'routines' | 'profiles' | 'integrations'
+export type ManageTab = 'routines' | 'profiles' | 'integrations' | 'voice'
 
 export interface HitRect {
   x: number
@@ -49,7 +51,7 @@ export interface Bridge {
   openTerminal(clippyId: string): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
 
-  /** The routines, profiles and integrations panel. */
+  /** The routines, profiles, integrations and voice panel. */
   showManage(tab?: ManageTab): Promise<void>
   hideManage(): Promise<void>
   /** Fires when the panel is asked to show a tab. */
@@ -64,6 +66,30 @@ export interface Bridge {
   voiceState(): Promise<{ mode: VoiceMode; live: boolean }>
   onVoice(cb: (ev: VoiceEvent) => void): () => void
 
+  /** Voice output (docs/DESIGN.md, "Voice output"). */
+  speechPrefs(): Promise<SpeechPrefs>
+  speechSetPrefs(prefs: SpeechPrefs): Promise<void>
+  /** Voices for the current provider, best first. */
+  speechVoices(): Promise<VoiceOption[]>
+  /** The voice each open clippy speaks with now, by clippy id. */
+  speechAssigned(): Promise<[string, string | null][]>
+  /** Reads one message aloud now, whatever the mode. */
+  speechRead(clippyId: string, text: string, speak?: string): Promise<void>
+  speechPreview(voice: string | null, text: string): Promise<void>
+  speechStop(): Promise<void>
+  /** Marks messages the owner said out loud, so replies can talk back. */
+  speechExpect(msgIds: string[]): Promise<void>
+  /** Which cloud providers have a key in the Keychain. */
+  speechKeys(): Promise<Record<'openai' | 'elevenlabs', boolean>>
+  /** Saves a provider key to the Keychain; an empty key removes it. */
+  speechSetKey(provider: Exclude<SpeechProvider, 'system'>, key: string): Promise<void>
+  onSpeech(cb: (ev: SpeechEvent) => void): () => void
+
+  /** Which notifications to show. */
+  alertPrefs(): Promise<AlertPrefs>
+  alertSetPrefs(prefs: AlertPrefs): Promise<void>
+  /** Shows a sample notification. */
+  alertTest(): Promise<void>
   /** First-run setup: tools, the background service, sign-in status. */
   setupStatus(): Promise<SetupStatus>
   /**

@@ -65,7 +65,9 @@ function HuddleView({ bridge }: { bridge: Bridge }) {
 
 function ManageView({ bridge }: { bridge: Bridge }) {
   const asked = params.get('tab')
-  const [tab, setTab] = useState<ManageTab>(asked === 'profiles' || asked === 'integrations' ? asked : 'routines')
+  const [tab, setTab] = useState<ManageTab>(
+    asked === 'profiles' || asked === 'integrations' || asked === 'voice' ? asked : 'routines',
+  )
   useEffect(() => bridge.onManage(setTab), [bridge])
   return (
     <div style={{ height: '100%', padding: 12 }}>

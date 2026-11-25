@@ -68,10 +68,10 @@ describe('capabilities', () => {
     expect(client.getInstructions()).toContain('reply tool')
   })
 
-  test('lists the five tools', async () => {
+  test('lists the six tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['pass', 'reply', 'send_file', 'set_status', 'suggest_name'].sort(),
+      ['notify', 'pass', 'reply', 'send_file', 'set_status', 'suggest_name'].sort(),
     )
   })
 })
@@ -89,6 +89,27 @@ describe('tools', () => {
       arguments: { text: 'Staging or prod?', options: ['staging', 'prod'] },
     })
     expect(hub.requests[0]).toEqual({ type: 'reply', text: 'Staging or prod?', msg_id: undefined, options: ['staging', 'prod'] })
+  })
+
+  test('reply carries a spoken version', async () => {
+    await client.callTool({
+      name: 'reply',
+      arguments: { text: '```diff\n- a\n+ b\n```', speak: '  Fixed the typo in the header.  ' },
+    })
+    expect(hub.requests[0]).toEqual({
+      type: 'reply',
+      text: '```diff\n- a\n+ b\n```',
+      msg_id: undefined,
+      speak: 'Fixed the typo in the header.',
+    })
+  })
+
+  test('notify goes to the hub and needs a body', async () => {
+    const bad = await client.callTool({ name: 'notify', arguments: { body: '' } })
+    expect(bad.isError).toBe(true)
+    const ok = await client.callTool({ name: 'notify', arguments: { body: 'Deploy is live' } })
+    expect(ok.isError).toBeFalsy()
+    expect(hub.requests).toEqual([{ type: 'notify', body: 'Deploy is live' }])
   })
 
   test('set_status validates its state', async () => {
