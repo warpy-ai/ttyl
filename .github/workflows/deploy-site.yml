@@ -38,7 +38,7 @@ jobs:
       - name: Link the Vercel project
         if: steps.token.outputs.ok == 'true'
         working-directory: site
-        run: npx --yes vercel@latest link --yes --project clippy --token "$VERCEL_TOKEN"
+        run: npx --yes vercel@latest link --yes --project ttyl --token "$VERCEL_TOKEN"
       - name: Deploy
         if: steps.token.outputs.ok == 'true'
         working-directory: site
