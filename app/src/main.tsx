@@ -72,14 +72,26 @@ function HuddleView({ bridge }: { bridge: Bridge }) {
 }
 
 function ManageView({ bridge }: { bridge: Bridge }) {
-  const asked = params.get('tab')
+  const asked = params.get('tab') ?? ''
   const [tab, setTab] = useState<ManageTab>(
-    asked === 'team' || asked === 'profiles' || asked === 'integrations' || asked === 'voice' || asked === 'about' ? asked : 'routines',
+    asked.startsWith('workspace')
+      ? 'workspaces'
+      : asked === 'team' || asked === 'profiles' || asked === 'integrations' || asked === 'voice' || asked === 'about'
+        ? asked
+        : 'routines',
   )
-  useEffect(() => bridge.onManage(setTab), [bridge])
+  const [workspace, setWorkspace] = useState(asked.startsWith('workspace:') ? Number(asked.slice(10)) || 1 : 1)
+  useEffect(
+    () =>
+      bridge.onManage((t, n) => {
+        setTab(t)
+        if (n) setWorkspace(n)
+      }),
+    [bridge],
+  )
   return (
     <div style={{ height: '100%', padding: 12 }}>
-      <Manage bridge={bridge} tab={tab} setTab={setTab} />
+      <Manage bridge={bridge} tab={tab} setTab={setTab} workspace={workspace} setWorkspace={setWorkspace} />
     </div>
   )
 }

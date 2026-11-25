@@ -19,6 +19,17 @@ CREATE TABLE IF NOT EXISTS mates (
 );
 CREATE INDEX IF NOT EXISTS mates_open ON mates(closed_at);
 
+-- Workspace settings (docs/SPEC.md, "Workspaces"). Variables live in
+-- 0600 files beside the database, never here.
+CREATE TABLE IF NOT EXISTS workspaces (
+    n           INTEGER PRIMARY KEY,
+    name        TEXT,
+    dir         TEXT,
+    repos       TEXT,
+    context     TEXT,
+    updated_at  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS messages (
     id            TEXT PRIMARY KEY,
     seq           INTEGER NOT NULL,

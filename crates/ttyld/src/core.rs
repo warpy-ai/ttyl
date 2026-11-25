@@ -121,6 +121,8 @@ struct Live {
     closing: bool,
     /// When this mate's recent `notify` calls were accepted (Unix ms).
     notified: Vec<i64>,
+    /// The workspace context this session has been sent.
+    sent_context: Option<String>,
     /// Web searches this session ran: the tool call's id to its message.
     searches: HashMap<String, String>,
 }
@@ -150,6 +152,7 @@ impl Live {
             searches: HashMap::new(),
             closing: false,
             notified: Vec::new(),
+            sent_context: None,
         }
     }
 
@@ -260,7 +263,7 @@ impl Core {
             let inner = self.lock();
             let mut out = Vec::new();
             for l in inner.live.values() {
-                out.push((l.rec.id.clone(), self.prepare_launch(&l.rec)?));
+                out.push((l.rec.id.clone(), self.prepare_launch(&inner, &l.rec)?));
             }
             out
         };
@@ -477,7 +480,7 @@ impl Core {
                 ],
             )?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
-            let spec = self.prepare_launch(&rec)?;
+            let spec = self.prepare_launch(&inner, &rec)?;
             inner
                 .live
                 .insert(rec.id.clone(), Live::new(rec.clone(), now));
@@ -506,7 +509,9 @@ impl Core {
     }
 
     /// Writes the env file and MCP config for a mate's session.
-    fn prepare_launch(&self, rec: &Record) -> Result<LaunchSpec> {
+    fn prepare_launch(&self, inner: &Inner, rec: &Record) -> Result<LaunchSpec> {
+        let ws = workspaces::load(&inner.db, rec.workspace);
+        let ws_env = workspaces::load_env(&self.cfg.data_dir, rec.workspace);
         let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
         let workspace = profile_dir.join("workspaces").join(&rec.id);
         std::fs::create_dir_all(&workspace)?;
@@ -556,12 +561,30 @@ impl Core {
         let mcp = serde_json::json!({ "mcpServers": servers });
         let mcp_config = dir.join("mcp.json");
         write_private(&mcp_config, &serde_json::to_string_pretty(&mcp).unwrap())?;
-        let repos = factory::profile_repos(&profile_dir);
+        // The profile's repositories, then the workspace's.
+        let mut repos = factory::profile_repos(&profile_dir);
+        for r in &ws.repos {
+            if r.join(".git").exists() && !repos.contains(r) {
+                repos.push(r.clone());
+            }
+        }
+        let mut add_dirs: Vec<PathBuf> = repos.iter().map(|r| r.join(".git")).collect();
+        // A workspace folder is where the session runs; the mate's own
+        // folder (memory, worktrees) stays reachable beside it.
+        let cwd = match ws.dir.as_ref().filter(|d| d.is_dir()) {
+            Some(d) => {
+                add_dirs.push(workspace.clone());
+                d.clone()
+            }
+            None => workspace.clone(),
+        };
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
-            add_dirs: repos.iter().map(|r| r.join(".git")).collect(),
+            add_dirs,
             repos,
+            cwd,
+            env: ws_env.into_iter().collect(),
             profile_dir,
             workspace,
             env_file,
@@ -627,11 +650,32 @@ impl Core {
         }
         if let Some(ws) = req.workspace {
             let ws = ws.clamp(1, MAX_WORKSPACES);
-            inner.db.execute(
-                "UPDATE mates SET workspace = ?2 WHERE id = ?1",
-                params![id, ws],
-            )?;
-            inner.live.get_mut(id).unwrap().rec.workspace = ws;
+            let from = inner.live.get(id).unwrap().rec.workspace;
+            if ws != from {
+                inner.db.execute(
+                    "UPDATE mates SET workspace = ?2 WHERE id = ?1",
+                    params![id, ws],
+                )?;
+                inner.live.get_mut(id).unwrap().rec.workspace = ws;
+                Self::audit(&inner, "mate_workspace", Some(id), &ws.to_string());
+                // Another folder, repository or variables: the session
+                // restarts there with the recent conversation, like a
+                // profile change. Otherwise it only gets the new context.
+                let (a, b) = (
+                    workspaces::load(&inner.db, from),
+                    workspaces::load(&inner.db, ws),
+                );
+                let relaunch = (a.dir, a.repos) != (b.dir, b.repos)
+                    || workspaces::load_env(&self.cfg.data_dir, from)
+                        != workspaces::load_env(&self.cfg.data_dir, ws);
+                if relaunch {
+                    drop(inner);
+                    self.restart(id)?;
+                    inner = self.lock();
+                } else {
+                    workspaces::push_context(&mut inner, id);
+                }
+            }
         }
         if req.dismiss_suggestion {
             inner
@@ -721,14 +765,22 @@ impl Core {
         let removed = {
             let mut inner = self.lock();
             match inner.live.get(id) {
-                Some(l) if l.closing => inner.live.remove(id).map(|l| l.rec.profile),
+                Some(l) if l.closing => inner.live.remove(id).map(|l| {
+                    let ws = workspaces::load(&inner.db, l.rec.workspace);
+                    (l.rec.profile, ws.repos)
+                }),
                 _ => None,
             }
         };
-        if let Some(profile) = removed {
+        if let Some((profile, ws_repos)) = removed {
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
-            let repos = factory::profile_repos(&profile_dir);
+            let mut repos = factory::profile_repos(&profile_dir);
+            for r in ws_repos {
+                if !repos.contains(&r) {
+                    repos.push(r);
+                }
+            }
             if !repos.is_empty() {
                 let workspace = profile_dir.join("workspaces").join(id);
                 std::thread::spawn(move || factory::remove_worktrees(&workspace, &repos));
@@ -743,7 +795,7 @@ impl Core {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
             let rec = l.rec.clone();
-            let spec = self.prepare_launch(&rec)?;
+            let spec = self.prepare_launch(&inner, &rec)?;
             let history = recent_transcript(&inner.db, id, 20)?;
             let now = now_ms();
             let l = inner.live.get_mut(id).unwrap();
@@ -852,7 +904,7 @@ impl Core {
                 params![id, now],
             )?;
             let history = recent_transcript(&inner.db, id, 20)?;
-            let spec = self.prepare_launch(&rec)?;
+            let spec = self.prepare_launch(&inner, &rec)?;
             inner.live.insert(id.to_owned(), Live::new(rec, now));
             Self::audit(&inner, "mate_reopen", Some(id), "");
             queue_history(
@@ -1171,6 +1223,8 @@ impl Core {
         l.last_activity_at = now_ms();
         inner.next_conn += 1;
         Self::audit(&inner, "channel_connect", Some(mate_id), "");
+        // The workspace's context goes first, before any queued message.
+        workspaces::push_context(&mut inner, mate_id);
         let _ = flush(&mut inner, mate_id);
         self.refresh(&mut inner, mate_id, false);
         Some(conn)
@@ -2145,3 +2199,4 @@ mod profiles;
 mod routines;
 #[cfg(test)]
 mod tests;
+mod workspaces;

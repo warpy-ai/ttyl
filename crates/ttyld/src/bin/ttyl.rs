@@ -755,6 +755,12 @@ async fn main() -> anyhow::Result<()> {
                         println!("{} -> {}: {}", h.from_label, h.to_label, h.task)
                     }
                     StreamEvent::Merge { merge } => println!("{}", merge_line(&merge)),
+                    StreamEvent::Workspace { workspace: w } => println!(
+                        "workspace {}{}: {} mate(s)",
+                        w.n,
+                        w.name.map(|n| format!(" ({n})")).unwrap_or_default(),
+                        w.mates.len()
+                    ),
                 }
             }
         }

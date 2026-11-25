@@ -1208,7 +1208,7 @@ fn profile_mode_picks_the_engine_and_never_reads_the_key() {
         })
         .unwrap();
     let rec = f.core.lock().live.get(&c.id).unwrap().rec.clone();
-    let spec = f.core.prepare_launch(&rec).unwrap();
+    let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
     assert_eq!(spec.mode, ProfileMode::ApiKey);
     assert!(spec.sdk_home.ends_with(format!("mates/{}/sdk", c.id)));
 
@@ -1620,4 +1620,93 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     }
     assert!(!wt_eng.exists(), "clean worktree removed");
     assert!(wt_review.exists(), "dirty worktree kept");
+}
+
+#[tokio::test]
+async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
+    let f = fixture();
+    let a = new(&f.core);
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    events(&mut rx);
+
+    let out = f
+        .core
+        .put_workspace(
+            2,
+            ttyl_api::api::PutWorkspace {
+                name: Some("api".into()),
+                dir: Some(folder.path().display().to_string()),
+                context: Some("Use pnpm, never npm.".into()),
+                env: Some([("API_BASE".to_string(), Some("http://x".to_string()))].into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(out.workspace.name.as_deref(), Some("api"));
+    assert_eq!(out.workspace.env_keys, vec!["API_BASE".to_string()]);
+    // The mate was idle, so it restarted to pick up the folder.
+    assert_eq!(out.restarted, vec![a.id.clone()]);
+    assert!(out.pending.is_empty());
+    // Its new session gets the context as soon as it connects.
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let sent = events(&mut rx);
+    assert!(sent.iter().any(|(t, m)| m.kind == EventKind::System
+        && t.contains("workspace 2 (api)")
+        && t.contains("Use pnpm")));
+
+    // The next launch runs in the folder, with the variable.
+    let rec = f.core.lock().live.get(&a.id).unwrap().rec.clone();
+    let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+    assert_eq!(spec.cwd, folder.path().canonicalize().unwrap());
+    assert!(spec.add_dirs.contains(&spec.workspace));
+    assert_eq!(spec.env, vec![("API_BASE".into(), "http://x".into())]);
+    // Values stay in a private file, never in the view.
+    let file = workspaces::env_path(&f.core.cfg.data_dir, 2);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    // The same context isn't sent twice to one session.
+    f.core.send_context(&a.id);
+    assert!(events(&mut rx).is_empty());
+
+    // Bad input is refused.
+    for bad in [
+        ttyl_api::api::PutWorkspace {
+            dir: Some("relative/path".into()),
+            ..Default::default()
+        },
+        ttyl_api::api::PutWorkspace {
+            repos: Some(vec![folder.path().display().to_string()]),
+            ..Default::default()
+        },
+        ttyl_api::api::PutWorkspace {
+            env: Some([("ANTHROPIC_API_KEY".to_string(), Some("k".to_string()))].into()),
+            ..Default::default()
+        },
+    ] {
+        assert!(matches!(
+            f.core.put_workspace(2, bad),
+            Err(CoreError::BadRequest(_))
+        ));
+    }
+    assert!(f.core.workspace(10).is_err());
+    let listed = f.core.workspaces();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].mates, vec![a.id.clone()]);
 }

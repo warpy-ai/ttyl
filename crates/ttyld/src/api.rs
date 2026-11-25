@@ -27,6 +27,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/restart", post(restart))
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/closed", get(closed))
+        .route("/v1/workspaces", get(workspaces))
+        .route("/v1/workspaces/{n}", get(workspace).put(put_workspace))
         .route("/v1/mates/{id}/attach", get(attach))
         .route("/v1/mates/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
@@ -132,6 +134,29 @@ async fn reopen(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.reopen(&id)?))
+}
+
+async fn workspaces(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.workspaces()))
+}
+
+async fn workspace(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.workspace(n)?))
+}
+
+async fn put_workspace(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::PutWorkspace>,
+) -> ApiResult<impl IntoResponse> {
+    // A restart can run git for worktrees: off the async threads.
+    let out = tokio::task::spawn_blocking(move || core.put_workspace(n, req))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
 }
 
 async fn closed(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

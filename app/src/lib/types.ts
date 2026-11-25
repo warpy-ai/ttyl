@@ -232,3 +232,35 @@ export type StreamEvent =
   | { type: 'integration'; integration: IntegrationView }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }
+  | { type: 'workspace'; workspace: WorkspaceView }
+
+/** A workspace: a numbered group of mates and where they work. */
+export interface WorkspaceView {
+  n: number
+  name: string | null
+  /** The folder its mates run in. */
+  dir: string | null
+  /** Git checkouts; each mate gets its own worktree of every one. */
+  repos: string[]
+  /** Markdown every mate in it reads first. */
+  context: string
+  /** Variable names only; values never leave ttyld. */
+  env_keys: string[]
+  /** Open mates in it, by id. */
+  mates: string[]
+}
+
+export interface PutWorkspace {
+  name?: string | null
+  dir?: string | null
+  repos?: string[]
+  context?: string
+  /** A value sets the variable; null removes it. */
+  env?: Record<string, string | null>
+}
+
+export interface WorkspaceUpdate {
+  workspace: WorkspaceView
+  restarted: string[]
+  pending: string[]
+}

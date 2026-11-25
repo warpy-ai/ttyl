@@ -561,4 +561,59 @@ pub enum StreamEvent {
     Merge {
         merge: MergeView,
     },
+    /// A workspace's settings changed.
+    Workspace {
+        workspace: WorkspaceView,
+    },
+}
+
+/// A workspace: a numbered group of mates and where they work
+/// (docs/SPEC.md, "Workspaces").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceView {
+    /// 1 to 9.
+    pub n: u32,
+    pub name: Option<String>,
+    /// A folder the mates work in (their working directory).
+    pub dir: Option<String>,
+    /// Local git checkouts; each mate gets its own worktree of every one.
+    #[serde(default)]
+    pub repos: Vec<String>,
+    /// Markdown every mate in the workspace reads first.
+    #[serde(default)]
+    pub context: String,
+    /// Names of the extra environment variables. Values never leave ttyld.
+    #[serde(default)]
+    pub env_keys: Vec<String>,
+    /// Open mates in it, by id, in number order.
+    #[serde(default)]
+    pub mates: Vec<String>,
+}
+
+/// Changes a workspace's settings. Fields left out stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PutWorkspace {
+    /// `Some("")` clears it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `Some("")` clears it.
+    #[serde(default)]
+    pub dir: Option<String>,
+    #[serde(default)]
+    pub repos: Option<Vec<String>>,
+    #[serde(default)]
+    pub context: Option<String>,
+    /// Sets (`"KEY": "value"`) or removes (`"KEY": null`) variables.
+    #[serde(default)]
+    pub env: Option<std::collections::BTreeMap<String, Option<String>>>,
+}
+
+/// What a settings change did.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceUpdate {
+    pub workspace: WorkspaceView,
+    /// Idle mates restarted so a new folder, repository or variable applies.
+    pub restarted: Vec<String>,
+    /// Busy mates that pick the change up when they next restart.
+    pub pending: Vec<String>,
 }

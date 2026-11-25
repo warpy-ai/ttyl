@@ -1,0 +1,437 @@
+//! Workspaces: numbered groups of mates, and where they work (docs/SPEC.md,
+//! "Workspaces"). A workspace can give its mates a folder to work in, git
+//! repositories (each mate gets its own worktree), extra environment
+//! variables and a context note they read first.
+//!
+//! Settings live in the `workspaces` table; variable values live in a
+//! `0600` file per workspace in the data folder, never in SQLite and never
+//! in an API response.
+
+use std::collections::BTreeMap;
+
+use super::*;
+use ttyl_api::api::{PutWorkspace, WorkspaceUpdate, WorkspaceView};
+
+/// The longest context note, in characters.
+const MAX_CONTEXT: usize = 20_000;
+const MAX_NAME: usize = 24;
+const MAX_REPOS: usize = 8;
+const MAX_ENV: usize = 32;
+
+/// A workspace's stored settings.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Settings {
+    pub name: Option<String>,
+    pub dir: Option<PathBuf>,
+    pub repos: Vec<PathBuf>,
+    pub context: String,
+}
+
+impl Settings {
+    /// Whether a change to these needs the session restarted to apply.
+    fn launch_part(&self) -> (Option<PathBuf>, Vec<PathBuf>) {
+        (self.dir.clone(), self.repos.clone())
+    }
+}
+
+pub(crate) fn load(db: &Connection, n: u32) -> Settings {
+    db.query_row(
+        "SELECT name, dir, repos, context FROM workspaces WHERE n = ?1",
+        [n],
+        |r| {
+            let repos: Option<String> = r.get(2)?;
+            Ok(Settings {
+                name: r.get(0)?,
+                dir: r.get::<_, Option<String>>(1)?.map(PathBuf::from),
+                repos: repos
+                    .and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect(),
+                context: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+            })
+        },
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .unwrap_or_default()
+}
+
+/// Where a workspace's variables live.
+pub(crate) fn env_path(data_dir: &Path, n: u32) -> PathBuf {
+    data_dir.join("workspaces").join(format!("{n}.env"))
+}
+
+/// A workspace's variables, in key order.
+pub(crate) fn load_env(data_dir: &Path, n: u32) -> BTreeMap<String, String> {
+    let Ok(text) = std::fs::read_to_string(env_path(data_dir, n)) else {
+        return BTreeMap::new();
+    };
+    text.lines()
+        .filter_map(|l| {
+            let (k, v) = l.split_once('=')?;
+            valid_key(k).then(|| (k.to_owned(), unescape(v)))
+        })
+        .collect()
+}
+
+fn save_env(data_dir: &Path, n: u32, env: &BTreeMap<String, String>) -> std::io::Result<()> {
+    let path = env_path(data_dir, n);
+    if env.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let body: String = env
+        .iter()
+        .map(|(k, v)| format!("{k}={}\n", escape(v)))
+        .collect();
+    crate::util::write_private(&path, &body)
+}
+
+/// One value per line: newlines and backslashes are escaped.
+fn escape(v: &str) -> String {
+    v.replace('\\', "\\\\").replace('\n', "\\n")
+}
+
+fn unescape(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    let mut chars = v.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('n') => out.push('\n'),
+                Some(o) => out.push(o),
+                None => out.push('\\'),
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `UPPER_SNAKE`, and nothing ttyl or Claude Code reads itself: a workspace
+/// can't redirect the channel or carry Claude credentials (SPEC rule 2).
+pub(crate) fn valid_key(k: &str) -> bool {
+    let shape = !k.is_empty()
+        && k.len() <= 64
+        && k.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_uppercase() || c == '_')
+        && k.chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+    let reserved = ["TTYL_", "ANTHROPIC_", "CLAUDE_"]
+        .iter()
+        .any(|p| k.starts_with(p))
+        || matches!(k, "HOME" | "PATH" | "USER" | "SHELL");
+    shape && !reserved
+}
+
+/// The context message a mate gets when it joins a workspace with one.
+pub(crate) fn context_text(n: u32, s: &Settings) -> Option<String> {
+    let note = s.context.trim();
+    if note.is_empty() {
+        return None;
+    }
+    let title = match &s.name {
+        Some(name) => format!("workspace {n} ({name})"),
+        None => format!("workspace {n}"),
+    };
+    Some(format!(
+        "You are in {title}. The owner wrote this context for every mate in it; \
+         read it before you start and follow it:\n\n{note}"
+    ))
+}
+
+impl Core {
+    fn workspace_view(&self, inner: &Inner, n: u32) -> WorkspaceView {
+        let s = load(&inner.db, n);
+        let mut mates: Vec<&Live> = inner
+            .live
+            .values()
+            .filter(|l| !l.closing && l.rec.workspace == n)
+            .collect();
+        mates.sort_by_key(|l| l.rec.number);
+        WorkspaceView {
+            n,
+            name: s.name,
+            dir: s.dir.map(|d| d.display().to_string()),
+            repos: s.repos.iter().map(|r| r.display().to_string()).collect(),
+            context: s.context,
+            env_keys: load_env(&self.cfg.data_dir, n).into_keys().collect(),
+            mates: mates.iter().map(|l| l.rec.id.clone()).collect(),
+        }
+    }
+
+    /// Workspaces with mates or settings, in number order.
+    pub fn workspaces(&self) -> Vec<WorkspaceView> {
+        let inner = self.lock();
+        (1..=MAX_WORKSPACES)
+            .map(|n| self.workspace_view(&inner, n))
+            .filter(|w| {
+                !w.mates.is_empty()
+                    || w.name.is_some()
+                    || w.dir.is_some()
+                    || !w.repos.is_empty()
+                    || !w.context.is_empty()
+                    || !w.env_keys.is_empty()
+            })
+            .collect()
+    }
+
+    pub fn workspace(&self, n: u32) -> Result<WorkspaceView> {
+        check_n(n)?;
+        let inner = self.lock();
+        Ok(self.workspace_view(&inner, n))
+    }
+
+    /// Changes a workspace's settings. A new context goes to its mates at
+    /// once; a new folder, repository or variable restarts the idle ones
+    /// (busy ones pick it up on their next restart).
+    pub fn put_workspace(self: &Arc<Self>, n: u32, req: PutWorkspace) -> Result<WorkspaceUpdate> {
+        check_n(n)?;
+        let mut env = load_env(&self.cfg.data_dir, n);
+        let env_before = env.clone();
+        if let Some(changes) = &req.env {
+            for (k, v) in changes {
+                if !valid_key(k) {
+                    return Err(CoreError::BadRequest(format!(
+                        "`{k}` can't be a workspace variable: use UPPER_SNAKE_CASE, and not \
+                         TTYL_, ANTHROPIC_, CLAUDE_, HOME, PATH, USER or SHELL"
+                    )));
+                }
+                match v {
+                    Some(v) => {
+                        env.insert(k.clone(), v.clone());
+                    }
+                    None => {
+                        env.remove(k);
+                    }
+                }
+            }
+            if env.len() > MAX_ENV {
+                return Err(CoreError::BadRequest(format!(
+                    "a workspace holds up to {MAX_ENV} variables"
+                )));
+            }
+        }
+        let (before, after, ids) = {
+            let inner = self.lock();
+            let before = load(&inner.db, n);
+            let mut s = before.clone();
+            if let Some(name) = &req.name {
+                let name = name.trim();
+                if name.chars().count() > MAX_NAME {
+                    return Err(CoreError::BadRequest(format!(
+                        "workspace names are up to {MAX_NAME} characters"
+                    )));
+                }
+                s.name = (!name.is_empty()).then(|| name.to_owned());
+            }
+            if let Some(dir) = &req.dir {
+                let dir = dir.trim();
+                s.dir = if dir.is_empty() {
+                    None
+                } else {
+                    Some(check_dir(dir)?)
+                };
+            }
+            if let Some(repos) = &req.repos {
+                if repos.len() > MAX_REPOS {
+                    return Err(CoreError::BadRequest(format!(
+                        "a workspace holds up to {MAX_REPOS} repositories"
+                    )));
+                }
+                let mut out: Vec<PathBuf> = Vec::new();
+                for r in repos.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
+                    let p = check_dir(r)?;
+                    if !p.join(".git").exists() {
+                        return Err(CoreError::BadRequest(format!(
+                            "{} is not a git checkout",
+                            p.display()
+                        )));
+                    }
+                    if !out.contains(&p) {
+                        out.push(p);
+                    }
+                }
+                s.repos = out;
+            }
+            if let Some(ctx) = &req.context {
+                if ctx.chars().count() > MAX_CONTEXT {
+                    return Err(CoreError::BadRequest(format!(
+                        "the context note is up to {MAX_CONTEXT} characters"
+                    )));
+                }
+                s.context = ctx.clone();
+            }
+            let repos = serde_json::to_string(
+                &s.repos
+                    .iter()
+                    .map(|r| r.display().to_string())
+                    .collect::<Vec<_>>(),
+            )
+            .unwrap();
+            inner.db.execute(
+                "INSERT INTO workspaces (n, name, dir, repos, context, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(n) DO UPDATE SET name = ?2, dir = ?3, repos = ?4,
+                     context = ?5, updated_at = ?6",
+                params![
+                    n,
+                    s.name,
+                    s.dir.as_ref().map(|d| d.display().to_string()),
+                    repos,
+                    s.context,
+                    now_ms()
+                ],
+            )?;
+            Self::audit(&inner, "workspace", None, &n.to_string());
+            let ids: Vec<(String, Status)> = inner
+                .live
+                .values()
+                .filter(|l| !l.closing && l.rec.workspace == n)
+                .map(|l| (l.rec.id.clone(), l.derived.status))
+                .collect();
+            (before, s, ids)
+        };
+        if env != env_before {
+            save_env(&self.cfg.data_dir, n, &env).map_err(|e| CoreError::Internal(e.into()))?;
+        }
+        let relaunch = before.launch_part() != after.launch_part() || env != env_before;
+        let mut restarted = Vec::new();
+        let mut pending = Vec::new();
+        for (id, status) in ids {
+            if relaunch {
+                if status == Status::Waiting {
+                    // A restart reads the new context on connect too.
+                    if self.restart(&id).is_ok() {
+                        restarted.push(id);
+                    }
+                    continue;
+                }
+                pending.push(id.clone());
+            }
+            if before.context != after.context {
+                self.send_context(&id);
+            }
+        }
+        let view = self.workspace(n)?;
+        self.emit(StreamEvent::Workspace {
+            workspace: view.clone(),
+        });
+        Ok(WorkspaceUpdate {
+            workspace: view,
+            restarted,
+            pending,
+        })
+    }
+
+    /// Sends a mate its workspace's context, unless this session already
+    /// has this version of it.
+    pub(crate) fn send_context(&self, id: &str) {
+        let mut inner = self.lock();
+        push_context(&mut inner, id);
+    }
+}
+
+/// Sends the context on the mate's channel if this session hasn't had this
+/// version of it. Call with the core locked.
+pub(crate) fn push_context(inner: &mut Inner, id: &str) {
+    let Some(l) = inner.live.get(id) else {
+        return;
+    };
+    let n = l.rec.workspace;
+    let text = context_text(n, &load(&inner.db, n));
+    let l = inner.live.get_mut(id).unwrap();
+    if l.sent_context == text || l.channel.is_none() {
+        return;
+    }
+    if let Some(content) = &text {
+        l.send(DaemonFrame::Event {
+            content: content.clone(),
+            meta: EventMeta {
+                mate_id: id.into(),
+                msg_id: new_id("s"),
+                kind: EventKind::System,
+                sender: "ttyld".into(),
+                group: None,
+                recipients: None,
+                from: None,
+                run: None,
+            },
+        });
+    }
+    l.sent_context = text;
+}
+
+fn check_n(n: u32) -> Result<()> {
+    if (1..=MAX_WORKSPACES).contains(&n) {
+        Ok(())
+    } else {
+        Err(CoreError::NotFound(format!(
+            "workspaces are numbered 1 to {MAX_WORKSPACES}"
+        )))
+    }
+}
+
+/// An existing folder, by absolute path (`~/` is the home folder).
+fn check_dir(raw: &str) -> Result<PathBuf> {
+    let p = match raw.strip_prefix("~/") {
+        Some(rest) => std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join(rest))
+            .ok_or_else(|| CoreError::BadRequest("no home folder to expand ~ in".into()))?,
+        None => PathBuf::from(raw),
+    };
+    if !p.is_absolute() {
+        return Err(CoreError::BadRequest(format!(
+            "{raw}: use a full path, like ~/code/app"
+        )));
+    }
+    if !p.is_dir() {
+        return Err(CoreError::BadRequest(format!("{raw} is not a folder")));
+    }
+    Ok(p.canonicalize().unwrap_or(p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_are_upper_snake_and_never_reserved() {
+        assert!(valid_key("DATABASE_URL"));
+        assert!(valid_key("_X1"));
+        assert!(!valid_key("lower"));
+        assert!(!valid_key("1ABC"));
+        assert!(!valid_key("TTYL_SECRET"));
+        assert!(!valid_key("ANTHROPIC_API_KEY"));
+        assert!(!valid_key("CLAUDE_CONFIG_DIR"));
+        assert!(!valid_key("PATH"));
+    }
+
+    #[test]
+    fn values_round_trip_through_the_file() {
+        for v in ["plain", "two\nlines", "back\\slash", "a=b", ""] {
+            assert_eq!(unescape(&escape(v)), v);
+        }
+    }
+
+    #[test]
+    fn no_context_sends_nothing() {
+        assert_eq!(context_text(1, &Settings::default()), None);
+        let s = Settings {
+            name: Some("api".into()),
+            context: "Use pnpm.".into(),
+            ..Default::default()
+        };
+        let t = context_text(2, &s).unwrap();
+        assert!(t.contains("workspace 2 (api)"));
+        assert!(t.ends_with("Use pnpm."));
+    }
+}

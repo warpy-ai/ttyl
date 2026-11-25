@@ -10,7 +10,7 @@ import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption 
 import type { PermissionState, SetupStatus } from './setup.ts'
 import type { Edge, TileInfo } from './tiling.ts'
 
-export type ManageTab = 'team' | 'routines' | 'profiles' | 'integrations' | 'voice' | 'about'
+export type ManageTab = 'team' | 'workspaces' | 'routines' | 'profiles' | 'integrations' | 'voice' | 'about'
 
 export interface HitRect {
   x: number
@@ -67,10 +67,10 @@ export interface Bridge {
   onFocusChange(cb: (focused: boolean) => void): () => void
 
   /** The routines, profiles, integrations and voice panel. */
-  showManage(tab?: ManageTab): Promise<void>
+  showManage(tab?: ManageTab, workspace?: number): Promise<void>
   hideManage(): Promise<void>
   /** Fires when the panel is asked to show a tab. */
-  onManage(cb: (tab: ManageTab) => void): () => void
+  onManage(cb: (tab: ManageTab, workspace?: number) => void): () => void
   /** Opens an https URL in the default browser (sign-ins, consoles). */
   openUrl(url: string): Promise<void>
 

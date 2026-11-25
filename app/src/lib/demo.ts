@@ -7,6 +7,8 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
 import type {
+  PutWorkspace,
+  WorkspaceView,
   ActivityView,
   FactoryView,
   HandoffView,
@@ -42,6 +44,8 @@ export interface DemoWindows {
   focused: string | null
   huddle: boolean
   manage: ManageTab | null
+  /** The workspace the settings panel shows. */
+  manageWorkspace: number | null
   /** The input bar is open (closed, the ⌥Space pill shows). */
   bar: boolean
   /** Focus mode: the mate attached above the bar. */
@@ -49,7 +53,7 @@ export interface DemoWindows {
 }
 
 export const demoWindows = new Bus<DemoWindows>()
-const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null, bar: true, focus: null }
+const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null, manageWorkspace: null, bar: true, focus: null }
 
 let seq = 0
 const id = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -133,6 +137,50 @@ export function createDemoBridge(): Bridge {
     newMate(4, null, 'stalled', 'quiet for 10 minutes'),
     newMate(5, 'deploy', 'error', 'session ended unexpectedly'),
   ]
+  // Workspace settings; variable values stay here, like ttyld's 0600 files.
+  const wsSettings = new Map<number, { name: string | null; dir: string | null; repos: string[]; context: string; env: Record<string, string> }>([
+    [1, { name: 'ttyl', dir: '~/code/ttyl', repos: ['~/code/ttyl'], context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
+  ])
+  const wsView = (n: number): WorkspaceView => {
+    const st = wsSettings.get(n)
+    return {
+      n,
+      name: st?.name ?? null,
+      dir: st?.dir ?? null,
+      repos: st?.repos ?? [],
+      context: st?.context ?? '',
+      env_keys: Object.keys(st?.env ?? {}).sort(),
+      mates: [...mates.values()].filter((c) => (c.workspace ?? 1) === n).sort((a, b) => a.number - b.number).map((c) => c.id),
+    }
+  }
+  const workspaceApi = (method: string, rid: string | undefined, body: unknown): unknown => {
+    if (!rid) {
+      const ns = new Set([...mates.values()].map((c) => c.workspace ?? 1).concat([...wsSettings.keys()]))
+      return [...ns].sort((a, b) => a - b).map(wsView)
+    }
+    const n = Number(rid)
+    if (!(n >= 1 && n <= 9)) throw new Error('workspaces are numbered 1 to 9')
+    if (method === 'GET') return wsView(n)
+    const p = body as PutWorkspace
+    const st = wsSettings.get(n) ?? { name: null, dir: null, repos: [], context: '', env: {} }
+    if (p.name !== undefined) st.name = p.name?.trim() || null
+    if (p.dir !== undefined) {
+      if (p.dir && !p.dir.startsWith('/') && !p.dir.startsWith('~/')) throw new Error(`${p.dir}: use a full path, like ~/code/app`)
+      st.dir = p.dir?.trim() || null
+    }
+    if (p.repos !== undefined) st.repos = (p.repos ?? []).map((r) => r.trim()).filter(Boolean)
+    if (p.context !== undefined) st.context = p.context ?? ''
+    for (const [k, v] of Object.entries(p.env ?? {})) {
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(k) || /^(TTYL_|ANTHROPIC_|CLAUDE_)/.test(k)) throw new Error(`\`${k}\` can't be a workspace variable`)
+      if (v == null) delete st.env[k]
+      else st.env[k] = v
+    }
+    wsSettings.set(n, st)
+    const workspace = wsView(n)
+    events.emit({ type: 'workspace', workspace })
+    const idle = workspace.mates.filter((id) => mates.get(id)?.status === 'waiting')
+    return { workspace, restarted: idle, pending: workspace.mates.filter((id) => !idle.includes(id)) }
+  }
   for (const c of seed) {
     mates.set(c.id, c)
     messages.set(c.id, [])
@@ -545,6 +593,7 @@ export function createDemoBridge(): Bridge {
     const fail = (m: string) => {
       throw new Error(m)
     }
+    if (res === 'workspaces') return workspaceApi(method, rid, body) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')
@@ -877,8 +926,9 @@ export function createDemoBridge(): Bridge {
     openFile: async () => {},
     openTerminal: async () => {},
     onFocusChange: () => () => {},
-    showManage: async (tab) => {
-      windows.manage = tab ?? windows.manage ?? 'routines'
+    showManage: async (tab, workspace) => {
+      windows.manage = workspace ? 'workspaces' : (tab ?? windows.manage ?? 'routines')
+      windows.manageWorkspace = workspace ?? windows.manageWorkspace
       windows.bar = true
       publish()
     },
@@ -886,7 +936,7 @@ export function createDemoBridge(): Bridge {
       windows.manage = null
       publish()
     },
-    onManage: (cb) => demoWindows.on((w) => w.manage && cb(w.manage)),
+    onManage: (cb) => demoWindows.on((w) => w.manage && cb(w.manage, w.manageWorkspace ?? undefined)),
     openUrl: async (url) => {
       // The demo has no browser sign-in; the connect call simulates one.
       if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')

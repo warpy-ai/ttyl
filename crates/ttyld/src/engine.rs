@@ -20,7 +20,13 @@ use ttyl_api::api::ProfileMode;
 pub struct LaunchSpec {
     pub mate_id: String,
     pub profile_dir: PathBuf,
+    /// The mate's own folder: its worktrees live here.
     pub workspace: PathBuf,
+    /// Where the session runs: its workspace's folder when it has one,
+    /// otherwise `workspace`.
+    pub cwd: PathBuf,
+    /// Extra environment from the mate's workspace.
+    pub env: Vec<(String, String)>,
     /// The mate's `0600` env file with its id, secret and hub URL.
     pub env_file: PathBuf,
     /// MCP config that registers the ttyl channel for this session.
@@ -79,9 +85,15 @@ impl TmuxEngine {
             "-s".into(),
             tmux_session(&spec.mate_id),
             "-c".into(),
-            spec.workspace.display().to_string(),
+            spec.cwd.display().to_string(),
             "-e".into(),
             format!("TTYL_ENV_FILE={}", spec.env_file.display()),
+        ];
+        for (k, v) in &spec.env {
+            cmd.push("-e".into());
+            cmd.push(format!("{k}={v}"));
+        }
+        cmd.extend([
             self.claude.clone(),
             "--dangerously-load-development-channels".into(),
             "server:ttyl".into(),
@@ -89,7 +101,7 @@ impl TmuxEngine {
             spec.mcp_config.display().to_string(),
             "--add-dir".into(),
             spec.profile_dir.display().to_string(),
-        ];
+        ]);
         for dir in &spec.add_dirs {
             cmd.push("--add-dir".into());
             cmd.push(dir.display().to_string());
@@ -171,7 +183,8 @@ impl Engine for CommandEngine {
         let child = Command::new(&self.program)
             .args(&self.args)
             .envs(self.env.iter().map(|(k, v)| (k, v)))
-            .current_dir(&spec.workspace)
+            .envs(spec.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(&spec.cwd)
             .env("TTYL_ENV_FILE", &spec.env_file)
             .env("TTYL_PROFILE_DIR", &spec.profile_dir)
             .env("TTYL_SDK_HOME", &spec.sdk_home)
@@ -306,6 +319,8 @@ mod tests {
             mate_id: "c_abc".into(),
             profile_dir: "/p/default".into(),
             workspace: "/p/default/workspaces/c_abc".into(),
+            cwd: "/p/default/workspaces/c_abc".into(),
+            env: vec![("API_BASE".into(), "http://localhost:3000".into())],
             env_file: "/d/c_abc/env".into(),
             mcp_config: "/d/c_abc/mcp.json".into(),
             mode: ProfileMode::Subscription,
@@ -315,6 +330,7 @@ mod tests {
         };
         let cmd = e.command(&spec).join(" ");
         assert!(cmd.starts_with("tmux new-session -d -s ttyl-c_abc -c /p/default/workspaces/c_abc"));
+        assert!(cmd.contains("-e API_BASE=http://localhost:3000 claude"));
         assert!(cmd.contains("claude --dangerously-load-development-channels server:ttyl"));
         assert!(cmd.contains("--mcp-config /d/c_abc/mcp.json"));
         assert!(cmd.contains("--add-dir /r/app/.git"));
@@ -366,6 +382,8 @@ mod tests {
             mate_id: "c_1".into(),
             profile_dir: "/p".into(),
             workspace: "/p/w".into(),
+            cwd: "/p/w".into(),
+            env: vec![],
             env_file: "/d/env".into(),
             mcp_config: "/d/mcp.json".into(),
             mode: ProfileMode::ApiKey,
