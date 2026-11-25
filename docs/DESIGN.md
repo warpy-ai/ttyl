@@ -2,6 +2,8 @@
 
 Status: draft · Last updated: 2026-11-25 · Companion to [SPEC.md](SPEC.md) and [BEHAVIOR.md](BEHAVIOR.md)
 
+Mockups: [Clippy desktop mockups](https://claude.ai/artifact/6qq37yserDSpbXxboHyrBE) (desktop overview, approval card, `@all` huddle, open mic, glyph and status kit).
+
 This document covers how Clippy looks and feels on the desktop: the menu bar icon, the clippy dock, chat boxes, the input bar, voice, and the moments when a clippy needs you. [SPEC.md](SPEC.md) covers the plumbing, and [BEHAVIOR.md](BEHAVIOR.md) covers how clippys think and talk.
 
 ## Principles
