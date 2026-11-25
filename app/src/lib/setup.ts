@@ -32,7 +32,7 @@ export interface SetupStatus {
 export type PermissionState = 'granted' | 'denied' | 'not_determined' | 'restricted' | 'unknown'
 
 /** Tools every mate needs; the speech model is optional. */
-export const REQUIRED_TOOLS = ['claude', 'tmux', 'bun'] as const
+export const REQUIRED_TOOLS = ['claude', 'bun'] as const
 
 /** Is everything a mate needs to start in place? */
 export function toolsReady(s: SetupStatus | null): boolean {

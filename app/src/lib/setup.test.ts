@@ -26,8 +26,12 @@ describe('setup', () => {
   test('tools are ready when every required tool works and ttyld answers', () => {
     expect(toolsReady(base())).toBe(true)
     const s = base()
-    s.tools[1]!.state = 'missing'
+    s.tools.find((t) => t.id === 'bun')!.state = 'missing'
     expect(toolsReady(s)).toBe(false)
+    // tmux is only for the opt-in terminal engine.
+    const t = base()
+    t.tools.find((x) => x.id === 'tmux')!.state = 'missing'
+    expect(toolsReady(t)).toBe(true)
     const d = base()
     d.daemon = false
     expect(toolsReady(d)).toBe(false)

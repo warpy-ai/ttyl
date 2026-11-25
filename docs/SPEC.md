@@ -36,10 +36,10 @@ ttyl never touches Claude credentials and never pretends to be Claude Code: Clau
 | --- | --- | --- |
 | 1 | Claude runs only as the published Claude Code binary or the official Agent SDK. No forks, patches or wrappers that change it. | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
 | 2 | Subscription sign-in happens only through `/login` inside Claude Code on the host, done by the owner. ttyl has no "Sign in with Claude" and never reads, copies or stores Claude credentials or session tokens. | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance): sign-in must complete through Anthropic's own flow |
-| 3 | Agent SDK mode authenticates with a Console API key only, never with a plan login. | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) |
+| 3 | The Agent SDK worker authenticates one of two ways, set per profile: subscription mode runs the owner's own installed `claude` with their normal environment, so Claude Code uses the login the owner made with `claude auth login` (ttyl never reads, passes or stores it); API-key mode passes only a Console key and an empty config folder, never a plan login. Decided by Lucas on 2026-11-25, following t3code; the Agent SDK overview asks third-party products not to offer claude.ai login without Anthropic's approval, so revisit if Anthropic objects. | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) |
 | 4 | ttyl's own code never calls the Claude API with a subscription token and never copies Claude Code headers, user agent or system-prompt identity. | The pattern Anthropic shut down in third-party harnesses in 2026 |
 | 5 | One person per subscription, used at ordinary individual levels. Anyone else self-hosts their own copy and signs in with their own account or key. | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
-| 6 | ttyl's channel loads with `--dangerously-load-development-channels` during the research preview, and the owner accepts its warning dialog by hand, never by script. | [Channels reference](https://code.claude.com/docs/en/channels-reference) |
+| 6 | Only in the opt-in terminal engine (`ttyld --engine tmux`): ttyl's channel loads with `--dangerously-load-development-channels` during the research preview, and the owner accepts its warning dialog by hand, never by script. | [Channels reference](https://code.claude.com/docs/en/channels-reference) |
 | 7 | The product is never called "Claude Code" and never mimics Claude Code visuals; "ttyl, powered by Claude" is fine. ttyl icons are original clip shapes; never Microsoft's Clippy character (no eyes, no animated paperclip assistant). | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview): branding guidelines |
 | 8 | Everything a mate does falls under Anthropic's Usage Policy. | [Usage Policy](https://www.anthropic.com/legal/aup) |
 
@@ -66,7 +66,7 @@ flowchart TB
   sdk -- "Console API key" --> api
 ```
 
-Requests flow down this picture and replies travel back up the same path. `ttyld` can also run on another machine (a homelab or VPS) and the app connects to it over Tailscale; see [Remote host](#remote-host). Remote Control stays available as a backup path to any subscription-mode session.
+Requests flow down this picture and replies travel back up the same path. `ttyld` can also run on another machine (a homelab or VPS) and the app connects to it over Tailscale; see [Remote host](#remote-host). Remote Control stays available as a backup path for mates on the terminal engine.
 
 ## Concepts
 
@@ -196,7 +196,7 @@ const mcp = new Server(
 
 **Responsibilities**
 
-1. **ttyl supervisor.** Creating a mate starts `claude` in a named tmux session (`ttyl-<id>`) in the profile folder, with a per-mate workspace. The first start of each session shows the development-channel dialog; the app opens that terminal in the new mate's box so the owner can accept it by hand. The supervisor never types into that dialog. Closing a mate ends its session.
+1. **Session supervisor.** Creating a mate starts its Agent SDK worker in the profile folder, with a per-mate workspace (see [Engine modes](#engine-modes)). Closing a mate ends its session. With `--engine tmux`, it starts `claude` in a named tmux session (`ttyl-<id>`) instead, and the owner accepts the development-channel dialog by hand.
 2. **Router.** Turns one input-bar message into one event per target mate, tagged with a shared `group` when there are several.
 3. **Channel hub.** Holds one local WebSocket per running `ttyl-channel` and routes frames by mate.
 4. **Status and watchdog.** Derives each mate's status from channel traffic and process state, and marks `stalled` after the silence threshold.
@@ -237,23 +237,23 @@ Routing (mentions, leading names, sticky target) is parsed in the app, which sen
 
 ## Engine modes
 
-Each profile runs in one of two modes: subscription mode keeps an interactive Claude Code session open per mate and feeds it through a channel, while API-key mode drives the Agent SDK with a Console key. Subscription mode is the default; API-key mode is for headless work, for mates that should start instantly, and for anything that should not depend on the research-preview flag.
+Every mate runs headless inside ttyl through the Agent SDK worker (`channel/src/sdk-main.ts`), the way t3code runs Claude: no terminal window, no tmux and no channel dialog. A profile's mode only decides how that worker authenticates. Subscription mode is the default.
 
 |  | Subscription mode | API-key mode |
 | --- | --- | --- |
-| Runs as | Interactive `claude` session per mate, kept alive under tmux | Agent SDK (TypeScript) worker managed by `ttyld` |
-| Sign-in | Owner runs `/login` in Claude Code once | `ANTHROPIC_API_KEY` from your Console organization |
+| Runs as | Agent SDK worker per mate, driving the owner's installed `claude` (`pathToClaudeCodeExecutable`) | Agent SDK worker per mate, on the SDK's own Claude Code |
+| Sign-in | Owner runs `claude auth login` once; Claude Code uses it | `ANTHROPIC_API_KEY` from your Console organization |
 | Billing | Your plan's normal usage limits | Console usage; Max, Ultra and Team plans include monthly API credits for this ([help article](https://support.claude.com/en/articles/15036540)) |
-| Path | `ttyld`, then ttyl channel (MCP over stdio), then session | `ttyld` calls the SDK directly |
-| Replies | Whole messages through the channel's `reply` tool | Streamed messages from the SDK |
-| Approvals | Channel permission relay | SDK `canUseTool` callback |
-| New mate | One click to accept the development-channel dialog while Channels is in preview | Instant |
+| Path | `ttyld`, then the worker over the hub WebSocket, then the SDK | same |
+| Approvals | SDK `canUseTool` callback, shown as the app's approval card | same |
+| New mate | Instant | Instant, once a key is set |
 | Terms | Consumer Terms (Pro, Max) | Commercial Terms |
-| Limits | Session must stay running; custom channel needs the development flag while Channels is in preview | Pay per token beyond the monthly credit |
 
-**API-key mode in practice.** The mode lives in the profile's `ttyl.json` (`{"mode": "api_key"}`, optionally `"model"`) and the key in the profile's owner-only `.env` as `ANTHROPIC_API_KEY`. `ttyld` never reads the key; it starts one worker per mate (`channel/src/sdk-main.ts`) that speaks the same hub protocol as the channel, so status, replies, groups, files and approvals work the same in both modes. The worker runs one streaming `query()` with the `claude_code` system prompt plus the channel instructions, the profile's `CLAUDE.md` and settings, and the five mate tools as an in-process MCP server. It answers turns one at a time, sends the final text as a reply when a turn ends without the `reply` tool, relays every other tool through `canUseTool` to the app's approval card, and resumes the same SDK session after a restart. It passes the SDK only the key, `PATH`-style basics and its own `CLAUDE_CONFIG_DIR`, so a plan login is never used (rule 3), and it starts nothing without a key. A mode change applies to mates started after it.
+**The worker.** The mode lives in the profile's `ttyl.json` (`{"mode": "api_key"}`, optionally `"model"`). `ttyld` starts one worker per mate that speaks the same hub protocol as the channel, so status, replies, groups, files and approvals work the same in both modes. The worker runs one streaming `query()` with the `claude_code` system prompt plus the channel instructions, the profile's `CLAUDE.md` and settings, and the mate tools as an in-process MCP server. It answers turns one at a time, sends the final text as a reply when a turn ends without the `reply` tool, relays every other tool through `canUseTool` to the app's approval card, and resumes the same SDK session after a restart. In subscription mode it passes the SDK only `PATH`-style basics and points it at the owner's `claude` (`TTYL_CLAUDE`), with no key or token, so Claude Code signs in the way it always does. In API-key mode it passes only the key from the profile's owner-only `.env` and its own `CLAUDE_CONFIG_DIR`, so a plan login is never used, and it starts nothing without a key. A mode change applies to mates started after it.
 
-**Zero-code fallback.** `claude --remote-control` on the host lets the official Claude mobile app drive the same session. It needs a Pro, Max, Team or Enterprise sign-in; API keys are not supported ([Remote Control](https://code.claude.com/docs/en/remote-control)). ttyl keeps this working as a backup path for every subscription-mode mate.
+**Terminal engine (opt-in).** `ttyld --engine tmux` keeps the original design for subscription mates: an interactive `claude` per mate in tmux, fed through `ttyl-channel`, which needs the development-channel dialog accepted by hand while Channels is in preview (rule 6).
+
+**Zero-code fallback.** `claude --remote-control` on the host lets the official Claude mobile app drive the same session. It needs a Pro, Max, Team or Enterprise sign-in; API keys are not supported ([Remote Control](https://code.claude.com/docs/en/remote-control)). It works for mates on the terminal engine.
 
 ## Profiles, memory, skills and routines
 
@@ -369,7 +369,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 | Risk | Effect | Mitigation |
 | --- | --- | --- |
 | Channels protocol or flags change during the preview | `ttyl-channel` breaks after a Claude Code update | Pin the Claude Code version; keep the channel thin; switch profiles to API-key mode if needed |
-| Custom channels stay off the approved allowlist | Every new mate needs the development-flag dialog accepted by hand | Show the dialog in the new mate's box so it is one click; use API-key mode where instant mates matter |
+| Anthropic objects to a plan login driving the Agent SDK | Subscription mode has to change | Switch profiles to API-key mode, or back to the terminal engine (`--engine tmux`) |
 | Many open mates | Each one is a full Claude Code process using memory and plan limits | Cap open mates (default 9); suggest closing ones that have been `waiting` for a day |
 | Anthropic's subscription rules change again | Subscription mode may need to change | Rules 1 to 5 keep ttyl on officially supported paths; API-key mode is ready |
 | Routines burn through plan limits | Interactive Claude use gets rate limited | Cap routines per day per profile; show usage in the app |

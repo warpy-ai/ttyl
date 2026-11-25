@@ -26,6 +26,9 @@ pub struct Facts {
     pub session_dead: Option<String>,
     /// The channel has connected at least once since the session started.
     pub ever_connected: bool,
+    /// The session runs in a terminal (tmux engine), where Claude Code asks
+    /// the owner to accept the development channel before it connects.
+    pub in_terminal: bool,
     /// Set while the channel is disconnected, to when it dropped.
     pub disconnected_since: Option<i64>,
     /// An API error or rate limit reported for this session.
@@ -86,7 +89,7 @@ pub fn derive(f: &Facts) -> Derived {
     if f.pending_merges > 0 {
         return d(Status::Ask, Some(MERGE_NOTE));
     }
-    if !f.ever_connected && f.now - f.started_at > CONNECT_GRACE_MS {
+    if f.in_terminal && !f.ever_connected && f.now - f.started_at > CONNECT_GRACE_MS {
         return d(
             Status::Ask,
             Some("accept the channel dialog in its terminal"),
@@ -267,6 +270,7 @@ mod tests {
     fn unconnected_new_session_asks_for_dialog() {
         let mut f = Facts {
             ever_connected: false,
+            in_terminal: true,
             started_at: 0,
             now: 1_000,
             unanswered: 1,
@@ -277,6 +281,9 @@ mod tests {
         assert_eq!(derive(&f).note.as_deref(), Some("starting"));
         f.now = CONNECT_GRACE_MS + 1;
         assert_eq!(derive(&f).status, Status::Ask);
+        // A headless SDK mate has no dialog: it keeps starting.
+        f.in_terminal = false;
+        assert_eq!(derive(&f).note.as_deref(), Some("starting"));
     }
 
     #[test]

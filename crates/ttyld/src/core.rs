@@ -384,6 +384,7 @@ impl Core {
             started_at: l.started_at,
             session_dead: l.session_dead.clone(),
             ever_connected: l.ever_connected,
+            in_terminal: self.engine.attach_command(id).is_some(),
             disconnected_since: l.disconnected_since,
             api_error: l.api_error.clone(),
             pending_permissions: pending,

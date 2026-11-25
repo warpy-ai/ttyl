@@ -1,8 +1,11 @@
 //! Starts and stops the session behind each mate.
 //!
-//! The real engine runs the unmodified `claude` binary in a tmux session
-//! (compliance rules 1 and 6): ttyld never types into it, and the owner
-//! accepts the development-channel dialog by hand.
+//! By default every mate runs headless through the Agent SDK worker
+//! (`channel/src/sdk-main.ts`), which drives the owner's own `claude`, so
+//! nothing opens a terminal. The older tmux engine runs the unmodified
+//! `claude` binary with the ttyl channel (compliance rules 1 and 6): ttyld
+//! never types into it, and the owner accepts the development-channel
+//! dialog by hand.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -141,6 +144,8 @@ impl Engine for TmuxEngine {
 pub struct CommandEngine {
     pub program: String,
     pub args: Vec<String>,
+    /// Extra environment for every child.
+    pub env: Vec<(String, String)>,
     children: Mutex<HashMap<String, std::process::Child>>,
 }
 
@@ -149,8 +154,14 @@ impl CommandEngine {
         Self {
             program,
             args,
+            env: Vec::new(),
             children: Mutex::new(HashMap::new()),
         }
+    }
+
+    pub fn with_env(mut self, key: &str, value: &str) -> Self {
+        self.env.push((key.into(), value.into()));
+        self
     }
 }
 
@@ -159,6 +170,7 @@ impl Engine for CommandEngine {
         std::fs::create_dir_all(&spec.workspace)?;
         let child = Command::new(&self.program)
             .args(&self.args)
+            .envs(self.env.iter().map(|(k, v)| (k, v)))
             .current_dir(&spec.workspace)
             .env("TTYL_ENV_FILE", &spec.env_file)
             .env("TTYL_PROFILE_DIR", &spec.profile_dir)
@@ -204,8 +216,9 @@ impl Engine for CommandEngine {
     }
 }
 
-/// Picks the engine by the mate's profile mode: subscription mates run
-/// `claude` (tmux), API-key mates run the Agent SDK worker.
+/// Picks the engine by the mate's profile mode. With the default SDK engine
+/// both modes run the Agent SDK worker; with `--engine tmux`, subscription
+/// mates run `claude` in tmux instead.
 pub struct ModeEngine {
     pub subscription: Box<dyn Engine>,
     pub api_key: Box<dyn Engine>,

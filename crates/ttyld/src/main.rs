@@ -9,7 +9,11 @@ use ttyld::{db, hub, migrate, paths, secrets};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum EngineKind {
-    /// Run `claude` with the ttyl channel in tmux (the real thing).
+    /// Run every mate headless through the Agent SDK worker, on the owner's
+    /// own `claude` login or the profile's Console key. No terminal.
+    Sdk,
+    /// Run subscription mates as `claude` with the ttyl channel in tmux.
+    /// Each new mate asks once, in a terminal, to load the channel.
     Tmux,
     /// Run `--engine-command` per mate, for development.
     Command,
@@ -33,7 +37,7 @@ struct Args {
     /// Loopback port for the channel hub; 0 picks a free one.
     #[arg(long, default_value_t = 0)]
     hub_port: u16,
-    #[arg(long, value_enum, default_value_t = EngineKind::Tmux)]
+    #[arg(long, value_enum, default_value_t = EngineKind::Sdk)]
     engine: EngineKind,
     /// The Claude Code binary.
     #[arg(long, env = "TTYL_CLAUDE", default_value = "claude")]
@@ -155,9 +159,17 @@ async fn main() -> anyhow::Result<()> {
         .map(str::to_owned)
         .collect();
 
+    let sdk_command = args
+        .sdk_command
+        .unwrap_or_else(|| default_bun_command("sdk.js", "sdk-main.ts", "bun ttyl-sdk"));
+    let sdk_engine = || -> Box<dyn Engine> {
+        let (program, rest) = split(&sdk_command);
+        Box::new(CommandEngine::new(program, rest).with_env("TTYL_CLAUDE", &args.claude))
+    };
     let subscription: Box<dyn Engine> = match args.engine {
+        EngineKind::Sdk => sdk_engine(),
         EngineKind::Tmux => Box::new(TmuxEngine {
-            claude: args.claude,
+            claude: args.claude.clone(),
             extra_args: vec![],
         }),
         EngineKind::Manual => Box::new(ManualEngine),
@@ -173,13 +185,7 @@ async fn main() -> anyhow::Result<()> {
     // manual`, where everything is run by hand.
     let api_key: Box<dyn Engine> = match args.engine {
         EngineKind::Manual => Box::new(ManualEngine),
-        _ => {
-            let cmd = args
-                .sdk_command
-                .unwrap_or_else(|| default_bun_command("sdk.js", "sdk-main.ts", "bun ttyl-sdk"));
-            let (program, rest) = split(&cmd);
-            Box::new(CommandEngine::new(program, rest))
-        }
+        _ => sdk_engine(),
     };
     let engine: Arc<dyn Engine> = Arc::new(ModeEngine::new(subscription, api_key));
 
