@@ -24,7 +24,7 @@ Clippy is a personal, self-hosted agent that lives on your desktop. A chat icon 
 - Token-by-token streaming in subscription mode. Channels deliver whole replies.
 - Teaching a bot by recording a demo, as Grok Bot does.
 - Posting or replying on X automatically.
-- Windows and Linux builds (see open questions; macOS comes first).
+- Windows and Linux builds. Clippy is macOS only for now; revisit later.
 
 ## Compliance rules
 
@@ -313,7 +313,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 **Open questions**
 
 - [ ] Desktop framework: Tauri (proposed) or Electron
-- [ ] Platforms after macOS: Windows and Linux, or macOS only
+- [x] Platforms: macOS only for now
 - [ ] Speech-to-text: local whisper.cpp (proposed) or the operating system's dictation
 - [ ] Public name for the repo, if it goes open source
 - [ ] Host: same Mac (proposed default) or an always-on homelab or VPS
