@@ -5,6 +5,8 @@ dist/
 *.db
 *.db-*
 .DS_Store
+# macOS AppleDouble files (written on exFAT/FAT/SMB drives)
+._*
 .env
 *.env
 app/src-tauri/gen/

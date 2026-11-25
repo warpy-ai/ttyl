@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "prepare": "git config core.hooksPath .githooks || true",
+    "clean:macos": "sh ../scripts/clean-appledouble.sh",
+    "dev": "sh ../scripts/clean-appledouble.sh && vite",
+    "build": "sh ../scripts/clean-appledouble.sh && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "bun test src",
-    "tauri": "tauri"
+    "tauri": "sh ../scripts/clean-appledouble.sh && COPYFILE_DISABLE=1 tauri"
   },
   "license": "Apache-2.0",
   "dependencies": {
