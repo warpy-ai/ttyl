@@ -127,6 +127,7 @@ Workspaces are numbered 1 to 9. A workspace exists while it has a mate; mates st
 
 The row is part of the bar's window: it never takes focus and is click-through outside what it draws. When more than nine mates would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
 
+<<<<<<< HEAD
 **Workspace settings.** Right-click a workspace's number (or "Workspaces…" in the menu bar menu) to open its settings in the [panel](#panel): a row of workspace tabs, the mates in it as chips, then:
 
 - **Name**, shown in tooltips and the Move menu.
@@ -136,6 +137,9 @@ The row is part of the bar's window: it never takes focus and is click-through o
 - **Environment**: extra variables. Values are write-only: a saved one shows as dots, typing replaces it, × removes it. `TTYL_`, `ANTHROPIC_`, `CLAUDE_`, `HOME`, `PATH`, `USER` and `SHELL` are refused.
 
 Saving restarts the workspace's idle mates when the folder, repositories or variables changed (with their recent conversation, like a profile change) and says which busy ones pick it up on their next restart. Moving a mate into a workspace with a different folder, repositories or variables restarts it there too.
+=======
+**Coming next.** A workspace gets its own settings: a directory or git repository its mates work in (each mate still on its own worktree), an environment (variables and the profile they run in) and context (notes and files every mate in it reads first). See "Workspaces, phase 2" in [SPEC.md](SPEC.md).
+>>>>>>> 17fee7a3510acc58ee5c664ab981d7845a1b4a15
 
 ### Pill
 

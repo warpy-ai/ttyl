@@ -27,7 +27,11 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   const [target, setTarget] = useTarget(bridge)
   const [ws, setWs] = useActiveWorkspace(state, target)
   const huddle = useHuddle(bridge)
+<<<<<<< HEAD
   const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false, manage: null, manageWorkspace: null, bar: true, focus: null })
+=======
+  const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false, manage: null, bar: true, focus: null })
+>>>>>>> 17fee7a3510acc58ee5c664ab981d7845a1b4a15
   // Every open box has a place, like the app (lib/tiling.ts).
   const tiling = useRef(new Tiling()).current
   const [, relayout] = useState(0)
@@ -178,6 +182,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
       )}
       {wins.manage && (
         <div style={{ position: 'absolute', left: panel.x, top: panel.y, width: panel.w, height: panel.h, zIndex: 10 }}>
+<<<<<<< HEAD
           <Manage
             bridge={bridge}
             tab={wins.manage}
@@ -185,6 +190,9 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
             workspace={wins.manageWorkspace ?? 1}
             setWorkspace={(n) => bridge.showManage('workspaces', n)}
           />
+=======
+          <Manage bridge={bridge} tab={wins.manage} setTab={(t) => bridge.showManage(t)} />
+>>>>>>> 17fee7a3510acc58ee5c664ab981d7845a1b4a15
         </div>
       )}
       {wins.bar ? (

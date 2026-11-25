@@ -44,8 +44,11 @@ export interface DemoWindows {
   focused: string | null
   huddle: boolean
   manage: ManageTab | null
+<<<<<<< HEAD
   /** The workspace the settings panel shows. */
   manageWorkspace: number | null
+=======
+>>>>>>> 17fee7a3510acc58ee5c664ab981d7845a1b4a15
   /** The input bar is open (closed, the ⌥Space pill shows). */
   bar: boolean
   /** Focus mode: the mate attached above the bar. */
@@ -53,7 +56,11 @@ export interface DemoWindows {
 }
 
 export const demoWindows = new Bus<DemoWindows>()
+<<<<<<< HEAD
 const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null, manageWorkspace: null, bar: true, focus: null }
+=======
+const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null, bar: true, focus: null }
+>>>>>>> 17fee7a3510acc58ee5c664ab981d7845a1b4a15
 
 let seq = 0
 const id = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -926,9 +933,14 @@ export function createDemoBridge(): Bridge {
     openFile: async () => {},
     openTerminal: async () => {},
     onFocusChange: () => () => {},
+<<<<<<< HEAD
     showManage: async (tab, workspace) => {
       windows.manage = workspace ? 'workspaces' : (tab ?? windows.manage ?? 'routines')
       windows.manageWorkspace = workspace ?? windows.manageWorkspace
+=======
+    showManage: async (tab) => {
+      windows.manage = tab ?? windows.manage ?? 'routines'
+>>>>>>> 17fee7a3510acc58ee5c664ab981d7845a1b4a15
       windows.bar = true
       publish()
     },
