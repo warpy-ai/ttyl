@@ -157,7 +157,7 @@ The dock never takes focus and is click-through outside the icons. When more tha
 
 ### Input bar
 
-The input bar is 640 px wide and 52 px tall, centred, 28 px above the bottom of the screen (above the Dock if it is shown). Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
+The input bar is 640 px wide and 52 px tall, centred, 28 px above the bottom of the screen (above the Dock if it is shown). It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
 
 From left to right it holds:
 

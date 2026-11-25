@@ -129,6 +129,7 @@ pub fn run() {
                 }
             }
             windows::spawn_hit_test(app.handle().clone());
+            windows::spawn_bar_follow(app.handle().clone());
             Ok(())
         })
         .on_window_event(windows::on_window_event)
