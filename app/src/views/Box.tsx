@@ -20,6 +20,7 @@ import { noEdges, type Edge, type TileInfo } from '../lib/tiling.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { agentOf } from '../lib/agents.ts'
 import { githubUrl, repoOf, type Refs } from '../lib/refs.ts'
+import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -356,10 +357,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const helperIds = helpers.map((h) => h.id).join(' ')
   useEffect(() => {
     const known = new Set([...subagents.map((a) => a.id), ...helpers.map((h) => h.id)])
-    if (subTabs.some((t) => !known.has(t))) {
-      const rest = subTabs.filter((t) => known.has(t))
+    const keep = (t: string) => known.has(t) || parsePullTab(t) != null
+    if (subTabs.some((t) => !keep(t))) {
+      const rest = subTabs.filter(keep)
       setSubTabs(rest)
-      if (subActive && !known.has(subActive)) setSubActive(rest[rest.length - 1] ?? null)
+      if (subActive && !keep(subActive)) setSubActive(rest[rest.length - 1] ?? null)
     }
   }, [subagents, helperIds])
   // A helper that needs a yes opens its tab, so the card is in view.
@@ -581,6 +583,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const sameWs = state.mates.filter((m) => m.id !== mate.id && m.workspace === mate.workspace)
   const repo = guessRepo(mate, [...helpers, ...(parent ? [parent] : [])], sameWs)
   const allMates = [...state.mates, ...state.helpers]
+  // A pull request opens as a side panel tab; ⌘-click goes to GitHub.
+  const openPull = (r: string, n: number, url: string, how?: { meta: boolean }) => {
+    if (how?.meta) return void bridge.openUrl(url).catch(() => {})
+    showSub(pullTabId(r, n))
+  }
   const refs: Refs = {
     hash(n, inRepo) {
       if (!inRepo) {
@@ -588,7 +595,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         if (h) return { title: `Open helper ${label(h)} in the side panel`, open: () => showSub(h.id) }
       }
       const pr = [mate, ...helpers].flatMap((m) => m.prs ?? []).find((p) => p.number === n && (!inRepo || p.repo === inRepo))
-      if (pr) return { title: `${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})`, open: () => void bridge.openUrl(pr.url).catch(() => {}) }
+      if (pr) return { title: `${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state}). ⌘-click for GitHub.`, open: (how) => openPull(pr.repo, pr.number, pr.url, how) }
       if (!inRepo) {
         if (n === mate.number) return null
         const other = allMates.find((x) => x.number === n)
@@ -597,10 +604,12 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       const r = inRepo ?? repo
       if (!r) return null
       const url = githubUrl(r, n)
-      return { title: `Open ${r}#${n} on GitHub`, open: () => void bridge.openUrl(url).catch(() => {}) }
+      return { title: `Open ${r}#${n} in the side panel. ⌘-click for GitHub.`, open: (how) => openPull(r, n, url, how) }
     },
     url(url) {
       if (!/^https:\/\/[^\s]+$/.test(url)) return null
+      const gh = githubRef(url)
+      if (gh) return { title: `${url}\nOpens in the side panel. ⌘-click for GitHub.`, open: (how) => openPull(gh.repo, gh.n, url, how) }
       return { title: url, open: () => void bridge.openUrl(url).catch(() => {}) }
     },
   }
@@ -673,8 +682,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           <button
             key={`${pr.repo}#${pr.number}`}
             className={`pr-chip ${pr.state}`}
-            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? '. It settles when this merges.' : ''}`}
-            onClick={() => bridge.openUrl(pr.url)}
+            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? '. It settles when this merges.' : ''} Click to open it in the side panel, ⌘-click for GitHub.`}
+            onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: e.metaKey })}
           >
             <span className="dot" />#{pr.number}
           </button>

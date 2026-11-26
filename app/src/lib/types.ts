@@ -413,6 +413,66 @@ export interface PutWorkspace {
 }
 
 /** The owner's GitHub sign-in, for picking repositories (docs/SPEC.md, "GitHub"). */
+/** A pull request for its side panel tab (`GET /v1/github/pulls/:owner/:repo/:n`). */
+export interface PullDetail {
+  /** `owner/name`. */
+  repo: string
+  number: number
+  url: string
+  title: string
+  body: string
+  state: PrLink['state']
+  author?: string | null
+  head: string
+  base: string
+  head_sha: string
+  created_at?: string | null
+  updated_at?: string | null
+  additions: number
+  deletions: number
+  changed_files: number
+  commits: number
+  /** `null` while GitHub works it out. */
+  mergeable?: boolean | null
+  /** `clean`, `blocked`, `behind`, `dirty`, `unstable`, `draft`, `unknown`. */
+  mergeable_state?: string | null
+  checks: PullCheckRun[]
+  files: PullFile[]
+  /** Comments, reviews and line comments, oldest first. */
+  timeline: PullEvent[]
+  /** Signed in to GitHub, so comment, review and merge work. */
+  can_act: boolean
+}
+
+export interface PullCheckRun {
+  name: string
+  status: 'queued' | 'in_progress' | 'completed' | string
+  conclusion?: string | null
+  url?: string | null
+}
+
+export interface PullFile {
+  path: string
+  previous_path?: string | null
+  status: string
+  additions: number
+  deletions: number
+  /** Unified diff hunks; absent for binary and very large files. */
+  patch?: string | null
+}
+
+export interface PullEvent {
+  kind: 'comment' | 'review' | 'line'
+  author?: string | null
+  body: string
+  /** A review's verdict. */
+  state?: string | null
+  path?: string | null
+  line?: number | null
+  created_at?: string | null
+  url?: string | null
+}
+
 export interface GithubView {
   /** Whether this build knows the ttyl GitHub App. */
   available: boolean

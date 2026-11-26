@@ -13,6 +13,8 @@ import type { ApprovalView, MateView, Status, SubagentDetail, SubagentStatus } f
 import { AgentIcon } from './AgentIcon.tsx'
 import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
+import { parsePullTab } from '../lib/pulls.ts'
+import { PullTab } from './PullTab.tsx'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: 'running',
@@ -132,7 +134,21 @@ function useNow(live: boolean): number {
 }
 
 /** A tab in the side panel: a helper or a quick agent. */
-function tabOf(id: string, agents: SubagentDetail[], helpers: MateView[]): { name: string; title: string; icon: string; dot: SubagentStatus | 'ask' } | null {
+/** A pull request's glyph: two branches joining. */
+function PrGlyph() {
+  return (
+    <svg className="pr-glyph" width="12" height="12" viewBox="0 0 16 16" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"
+      />
+    </svg>
+  )
+}
+
+function tabOf(id: string, agents: SubagentDetail[], helpers: MateView[]): { name: string; title: string; icon: string; dot: SubagentStatus | 'ask' | null } | null {
+  const pr = parsePullTab(id)
+  if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: 'pr', dot: null }
   const h = helpers.find((x) => x.id === id)
   if (h) return { name: label(h), title: `Helper ${label(h)}`, icon: agentOf(h.model).agent.id, dot: helperDot(h.status) }
   const t = agents.find((x) => x.id === id)
@@ -175,15 +191,20 @@ export function SubagentPanel({
   onCloseTab(id: string): void
   onClose(): void
 }) {
+  const pull = parsePullTab(active)
   const helper = helpers.find((x) => x.id === active)
   const a = agents.find((x) => x.id === active)
-  if (!a && !helper) return null
-  const running = helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  if (!a && !helper && !pull) return null
+  const running = pull ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
   return (
-    <aside className="sub-panel" style={{ width }} aria-label={helper ? `Helper ${label(helper)}` : `Subagent ${subagentName(a!)}`}>
+    <aside
+      className="sub-panel"
+      style={{ width }}
+      aria-label={pull ? `Pull request ${pull.repo}#${pull.n}` : helper ? `Helper ${label(helper)}` : `Subagent ${subagentName(a!)}`}
+    >
       <div className="sub-tabs">
         {tabs.map((id) => {
           const t = tabOf(id, agents, helpers)
@@ -191,9 +212,9 @@ export function SubagentPanel({
           return (
             <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
               <button className="sub-tab-pick" onClick={() => onPick(id)} title={t.title}>
-                <AgentIcon agent={t.icon} size={12} />
+                {t.icon === 'pr' ? <PrGlyph /> : <AgentIcon agent={t.icon} size={12} />}
                 <span className="sub-name">{t.name}</span>
-                <Dot status={t.dot} />
+                {t.dot && <Dot status={t.dot} />}
               </button>
               {tabs.length > 1 && (
                 <button className="sub-tab-x" aria-label={`Close ${t.name}`} onClick={() => onCloseTab(id)}>
@@ -217,7 +238,9 @@ export function SubagentPanel({
           </svg>
         </button>
       </div>
-      {helper ? (
+      {pull ? (
+        <PullTab key={active} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />
+      ) : helper ? (
         <HelperBody
           key={helper.id}
           bridge={bridge}

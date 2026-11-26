@@ -9,6 +9,7 @@ import type { PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins } from './plugins.ts'
 import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
+import { demoPull } from './demo-pulls.ts'
 import type {
   GithubRepo,
   GithubView,
@@ -872,6 +873,19 @@ export function createDemoBridge(): Bridge {
       throw new Error(m)
     }
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
+    if (res === 'github' && rid === 'pulls') {
+      // /v1/github/pulls/:owner/:repo/:n[/comment|review|merge]
+      const [, , , owner, name, num, action] = parts
+      const pr = demoPull(`${owner}/${name}`, Number(num))
+      if (!pr) fail(`${owner}/${name}#${num} isn't a pull request ttyl can see`)
+      if (action === 'merge') await new Promise((r) => setTimeout(r, 600))
+      if (action === 'merge') return { ...pr!, state: 'merged' } as T
+      if (action === 'comment') {
+        const b = body as { body: string }
+        return { ...pr!, timeline: [...pr!.timeline, { kind: 'comment', author: 'you', body: b.body, created_at: new Date().toISOString() }] } as T
+      }
+      return pr as T
+    }
     if (res === 'github') {
       if (rid === 'clone') await new Promise((r) => setTimeout(r, 900))
       return githubApi(method, rid, body) as T

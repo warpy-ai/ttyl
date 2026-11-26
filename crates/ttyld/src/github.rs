@@ -8,7 +8,9 @@
 //! form, and clones the ones picked so mates can make worktrees of them.
 //!
 //! This is separate from the GitHub integration (an MCP server for mates,
-//! per profile): this sign-in is the owner's, and only ever reads.
+//! per profile): this sign-in is the owner's. It reads, and it comments,
+//! reviews and merges only when the owner does so in a pull request tab
+//! (github/pulls.rs).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -666,6 +668,8 @@ impl Github {
         })
     }
 }
+
+mod pulls;
 
 #[cfg(test)]
 mod tests;
