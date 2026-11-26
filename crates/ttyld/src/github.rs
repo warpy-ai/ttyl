@@ -1,0 +1,568 @@
+//! The owner's GitHub sign-in for picking a workspace's repositories
+//! (docs/SPEC.md, "GitHub").
+//!
+//! ttyl is a GitHub App. The owner signs in with the device flow (a code
+//! typed at github.com/login/device, no client secret and no callback), and
+//! chooses on GitHub which repositories the app may see. ttyld keeps the
+//! user token in the Keychain, lists those repositories for the workspace
+//! form, and clones the ones picked so mates can make worktrees of them.
+//!
+//! This is separate from the GitHub integration (an MCP server for mates,
+//! per profile): this sign-in is the owner's, and only ever reads.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::Engine as _;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::sync::broadcast;
+use ttyl_api::api::{ClonedRepo, GithubDevice, GithubRepo, GithubView, StreamEvent};
+
+use crate::core::{CoreError, Result};
+use crate::secrets::SecretStore;
+
+/// The ttyl GitHub App. Its client id is public (the device flow has no
+/// secret); `TTYL_GITHUB_CLIENT_ID` and `TTYL_GITHUB_APP` override them.
+pub const CLIENT_ID: Option<&str> = option_env!("TTYL_GITHUB_CLIENT_ID");
+pub const APP_SLUG: Option<&str> = option_env!("TTYL_GITHUB_APP");
+
+/// The Keychain account the sign-in is kept under.
+const ACCOUNT: &str = "github:owner";
+/// The most repositories listed, across every installation.
+const MAX_REPOS: usize = 1000;
+
+#[derive(Debug, Clone)]
+pub struct GithubConfig {
+    /// `None`: sign-in isn't available in this build.
+    pub client_id: Option<String>,
+    /// The app's URL name, for the "choose repositories" link.
+    pub app_slug: Option<String>,
+    /// `https://github.com`.
+    pub web: String,
+    /// `https://api.github.com`.
+    pub api: String,
+    /// Clones come from `<clone_base>/<owner>/<name>.git`.
+    pub clone_base: String,
+    /// `~/ttyl/repos`: where clones go when no folder is given.
+    pub clone_root: PathBuf,
+}
+
+impl GithubConfig {
+    pub fn standard(home: &Path) -> Self {
+        let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+        Self {
+            client_id: env("TTYL_GITHUB_CLIENT_ID").or(CLIENT_ID.map(str::to_owned)),
+            app_slug: env("TTYL_GITHUB_APP").or(APP_SLUG.map(str::to_owned)),
+            web: "https://github.com".into(),
+            api: "https://api.github.com".into(),
+            clone_base: "https://github.com".into(),
+            clone_root: home.join("ttyl/repos"),
+        }
+    }
+}
+
+/// What the Keychain holds.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Saved {
+    access_token: String,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    /// Unix ms; `None` for tokens that don't expire.
+    #[serde(default)]
+    expires_at: Option<i64>,
+    login: String,
+    #[serde(default)]
+    avatar_url: Option<String>,
+}
+
+struct Pending {
+    device: GithubDevice,
+    /// Bumped by each new sign-in, so an old poll stops.
+    round: u64,
+}
+
+pub struct Github {
+    cfg: GithubConfig,
+    store: Arc<dyn SecretStore>,
+    http: reqwest::Client,
+    events: broadcast::Sender<StreamEvent>,
+    pending: Mutex<Option<Pending>>,
+    round: Mutex<u64>,
+    error: Mutex<Option<String>>,
+    refresh: tokio::sync::Mutex<()>,
+    /// One clone of a folder at a time.
+    cloning: tokio::sync::Mutex<()>,
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn bad(msg: impl Into<String>) -> CoreError {
+    CoreError::BadRequest(msg.into())
+}
+
+/// `owner/name`, both GitHub-safe.
+fn split_full_name(full: &str) -> Option<(&str, &str)> {
+    let (owner, name) = full.split_once('/')?;
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s != "."
+            && s != ".."
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    (ok(owner) && ok(name)).then_some((owner, name))
+}
+
+impl Github {
+    pub fn new(
+        cfg: GithubConfig,
+        store: Arc<dyn SecretStore>,
+        events: broadcast::Sender<StreamEvent>,
+    ) -> Arc<Self> {
+        let mut http = reqwest::Client::builder()
+            .user_agent("ttyl")
+            .timeout(Duration::from_secs(20));
+        if cfg!(test) {
+            http = http.no_proxy();
+        }
+        Arc::new(Self {
+            cfg,
+            store,
+            http: http.build().expect("http client"),
+            events,
+            pending: Mutex::new(None),
+            round: Mutex::new(0),
+            error: Mutex::new(None),
+            refresh: tokio::sync::Mutex::new(()),
+            cloning: tokio::sync::Mutex::new(()),
+        })
+    }
+
+    fn saved(&self) -> Option<Saved> {
+        let raw = self.store.get(ACCOUNT).ok()??;
+        serde_json::from_str(&raw).ok()
+    }
+
+    fn install_url(&self) -> Option<String> {
+        let slug = self.cfg.app_slug.as_deref()?;
+        Some(format!(
+            "{}/apps/{slug}/installations/new",
+            self.cfg.web.trim_end_matches('/')
+        ))
+    }
+
+    pub fn view(&self) -> GithubView {
+        let saved = self.saved();
+        GithubView {
+            available: self.cfg.client_id.is_some(),
+            signed_in: saved.is_some(),
+            login: saved.as_ref().map(|s| s.login.clone()),
+            avatar_url: saved.and_then(|s| s.avatar_url),
+            install_url: self.install_url(),
+            pending: self
+                .pending
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|p| p.device.clone()),
+            error: self.error.lock().unwrap().clone(),
+        }
+    }
+
+    fn emit(&self) {
+        let _ = self.events.send(StreamEvent::Github {
+            github: self.view(),
+        });
+    }
+
+    fn fail(&self, why: impl Into<String>) {
+        *self.error.lock().unwrap() = Some(why.into());
+        *self.pending.lock().unwrap() = None;
+        self.emit();
+    }
+
+    /// Starts a device sign-in: the view comes back with the code to type,
+    /// and a `github` event follows once GitHub says yes (or no).
+    pub async fn login(self: &Arc<Self>) -> Result<GithubView> {
+        let client_id = self.cfg.client_id.clone().ok_or_else(|| {
+            CoreError::NotFound("GitHub sign-in isn't set up in this build of ttyl".into())
+        })?;
+        let res = self
+            .http
+            .post(format!(
+                "{}/login/device/code",
+                self.cfg.web.trim_end_matches('/')
+            ))
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(&[("client_id", client_id.as_str())])
+            .send()
+            .await
+            .map_err(|e| bad(format!("couldn't reach GitHub: {e}")))?;
+        let body: Value = res.json().await.unwrap_or(Value::Null);
+        if let Some(err) = body["error"].as_str() {
+            let why = body["error_description"].as_str().unwrap_or(err);
+            return Err(bad(format!("GitHub refused the sign-in: {why}")));
+        }
+        let s = |k: &str| body[k].as_str().map(str::to_owned);
+        let (Some(device_code), Some(user_code), Some(uri)) =
+            (s("device_code"), s("user_code"), s("verification_uri"))
+        else {
+            return Err(bad("GitHub sent no sign-in code"));
+        };
+        let expires_in = body["expires_in"].as_i64().unwrap_or(900);
+        let interval = body["interval"].as_u64().unwrap_or(5);
+        let round = {
+            let mut r = self.round.lock().unwrap();
+            *r += 1;
+            *r
+        };
+        *self.error.lock().unwrap() = None;
+        *self.pending.lock().unwrap() = Some(Pending {
+            device: GithubDevice {
+                user_code,
+                verification_uri: uri,
+                expires_at: now_ms() + expires_in * 1000,
+            },
+            round,
+        });
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            me.poll(client_id, device_code, interval, round).await;
+        });
+        let view = self.view();
+        self.emit();
+        Ok(view)
+    }
+
+    fn current_round(&self, round: u64) -> bool {
+        self.pending
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|p| p.round == round)
+    }
+
+    async fn poll(&self, client_id: String, device_code: String, interval: u64, round: u64) {
+        let step = if cfg!(test) {
+            Duration::from_millis(20)
+        } else {
+            Duration::from_secs(1)
+        };
+        let mut wait = interval.max(1);
+        loop {
+            tokio::time::sleep(step * wait as u32).await;
+            if !self.current_round(round) {
+                return;
+            }
+            let expired = self
+                .pending
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|p| now_ms() > p.device.expires_at);
+            if expired {
+                return self.fail("The sign-in code expired. Try again.");
+            }
+            let res = self
+                .http
+                .post(format!(
+                    "{}/login/oauth/access_token",
+                    self.cfg.web.trim_end_matches('/')
+                ))
+                .header(reqwest::header::ACCEPT, "application/json")
+                .form(&[
+                    ("client_id", client_id.as_str()),
+                    ("device_code", device_code.as_str()),
+                    ("grant_type", "urn:ietf:params:oauth:grant-type:device_code"),
+                ])
+                .send()
+                .await;
+            let body: Value = match res {
+                Ok(r) => r.json().await.unwrap_or(Value::Null),
+                // A network blip: keep waiting.
+                Err(_) => continue,
+            };
+            match body["error"].as_str() {
+                Some("authorization_pending") => continue,
+                Some("slow_down") => {
+                    wait = body["interval"].as_u64().unwrap_or(wait + 5);
+                    continue;
+                }
+                Some("access_denied") => return self.fail("The sign-in was cancelled on GitHub."),
+                Some("expired_token") => return self.fail("The sign-in code expired. Try again."),
+                Some(other) => {
+                    let why = body["error_description"].as_str().unwrap_or(other);
+                    return self.fail(format!("GitHub refused the sign-in: {why}"));
+                }
+                None => {}
+            }
+            let Some(token) = body["access_token"].as_str() else {
+                return self.fail("GitHub sent no token");
+            };
+            if !self.current_round(round) {
+                return;
+            }
+            let result = self
+                .finish(
+                    token,
+                    body["refresh_token"].as_str(),
+                    body["expires_in"].as_i64(),
+                )
+                .await;
+            if let Err(e) = result {
+                return self.fail(format!("Signed in, but {e}"));
+            }
+            *self.pending.lock().unwrap() = None;
+            *self.error.lock().unwrap() = None;
+            self.emit();
+            return;
+        }
+    }
+
+    async fn finish(
+        &self,
+        token: &str,
+        refresh: Option<&str>,
+        expires_in: Option<i64>,
+    ) -> anyhow::Result<()> {
+        let user: Value = self
+            .get_json(token, &format!("{}/user", self.api()))
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("GitHub didn't say who you are"))?;
+        let login = user["login"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("GitHub didn't say who you are"))?;
+        let saved = Saved {
+            access_token: token.to_owned(),
+            refresh_token: refresh.map(str::to_owned),
+            expires_at: expires_in.map(|s| now_ms() + s * 1000),
+            login: login.to_owned(),
+            avatar_url: user["avatar_url"].as_str().map(str::to_owned),
+        };
+        self.store.set(ACCOUNT, &serde_json::to_string(&saved)?)?;
+        Ok(())
+    }
+
+    /// Forgets the sign-in (and stops one in progress). The app stays
+    /// authorized on GitHub until the owner revokes it there.
+    pub fn logout(&self) -> Result<GithubView> {
+        *self.pending.lock().unwrap() = None;
+        *self.error.lock().unwrap() = None;
+        self.store.delete(ACCOUNT)?;
+        self.emit();
+        Ok(self.view())
+    }
+
+    fn api(&self) -> &str {
+        self.cfg.api.trim_end_matches('/')
+    }
+
+    /// `Ok(None)` when GitHub said 401: the token no longer works.
+    async fn get_json(&self, token: &str, url: &str) -> anyhow::Result<Option<Value>> {
+        let res = self
+            .http
+            .get(url)
+            .bearer_auth(token)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .send()
+            .await?;
+        if res.status() == reqwest::StatusCode::UNAUTHORIZED {
+            return Ok(None);
+        }
+        let status = res.status();
+        let body: Value = res.json().await.unwrap_or(Value::Null);
+        if !status.is_success() {
+            let why = body["message"].as_str().unwrap_or("GitHub said no");
+            anyhow::bail!("{why} (HTTP {})", status.as_u16());
+        }
+        Ok(Some(body))
+    }
+
+    /// A working token: refreshed first when it is about to expire.
+    async fn token(&self) -> Result<String> {
+        let _guard = self.refresh.lock().await;
+        let saved = self
+            .saved()
+            .ok_or_else(|| CoreError::NotFound("sign in to GitHub first".into()))?;
+        let soon = saved.expires_at.is_some_and(|t| t - now_ms() < 60_000);
+        if !soon {
+            return Ok(saved.access_token);
+        }
+        let Some(refresh) = saved.refresh_token.clone() else {
+            return Err(self.expired());
+        };
+        let client_id = self.cfg.client_id.clone().unwrap_or_default();
+        let res = self
+            .http
+            .post(format!(
+                "{}/login/oauth/access_token",
+                self.cfg.web.trim_end_matches('/')
+            ))
+            .header(reqwest::header::ACCEPT, "application/json")
+            .form(&[
+                ("client_id", client_id.as_str()),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh.as_str()),
+            ])
+            .send()
+            .await
+            .map_err(|e| bad(format!("couldn't reach GitHub: {e}")))?;
+        let body: Value = res.json().await.unwrap_or(Value::Null);
+        let Some(access) = body["access_token"].as_str() else {
+            return Err(self.expired());
+        };
+        let next = Saved {
+            access_token: access.to_owned(),
+            refresh_token: body["refresh_token"]
+                .as_str()
+                .map(str::to_owned)
+                .or(Some(refresh)),
+            expires_at: body["expires_in"].as_i64().map(|s| now_ms() + s * 1000),
+            ..saved
+        };
+        self.store.set(
+            ACCOUNT,
+            &serde_json::to_string(&next).map_err(anyhow::Error::from)?,
+        )?;
+        Ok(next.access_token)
+    }
+
+    /// The saved sign-in stopped working: forget it and say so.
+    fn expired(&self) -> CoreError {
+        let _ = self.store.delete(ACCOUNT);
+        *self.error.lock().unwrap() = Some("Your GitHub sign-in expired. Sign in again.".into());
+        self.emit();
+        CoreError::Conflict("your GitHub sign-in expired; sign in again".into())
+    }
+
+    /// Every repository the app can see, across the owner's installations,
+    /// most recently pushed first.
+    pub async fn repos(&self) -> Result<Vec<GithubRepo>> {
+        let token = self.token().await?;
+        let mut out = Vec::new();
+        let mut installations = Vec::new();
+        for page in 1..=10 {
+            let url = format!("{}/user/installations?per_page=100&page={page}", self.api());
+            let Some(body) = self.get_json(&token, &url).await? else {
+                return Err(self.expired());
+            };
+            let items = body["installations"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            installations.extend(items.iter().filter_map(|i| i["id"].as_u64()));
+            if items.len() < 100 {
+                break;
+            }
+        }
+        'outer: for id in installations {
+            for page in 1..=10 {
+                let url = format!(
+                    "{}/user/installations/{id}/repositories?per_page=100&page={page}",
+                    self.api()
+                );
+                let Some(body) = self.get_json(&token, &url).await? else {
+                    return Err(self.expired());
+                };
+                let items = body["repositories"].as_array().cloned().unwrap_or_default();
+                for r in &items {
+                    let Some(full_name) = r["full_name"].as_str() else {
+                        continue;
+                    };
+                    if out.iter().any(|x: &GithubRepo| x.full_name == full_name) {
+                        continue;
+                    }
+                    out.push(GithubRepo {
+                        full_name: full_name.to_owned(),
+                        private: r["private"].as_bool().unwrap_or(false),
+                        description: r["description"].as_str().map(str::to_owned),
+                        pushed_at: r["pushed_at"].as_str().map(str::to_owned),
+                    });
+                    if out.len() >= MAX_REPOS {
+                        break 'outer;
+                    }
+                }
+                if items.len() < 100 {
+                    break;
+                }
+            }
+        }
+        // ISO 8601 sorts as text.
+        out.sort_by(|a, b| b.pushed_at.cmp(&a.pushed_at));
+        Ok(out)
+    }
+
+    /// Clones `owner/name` into `<into>/<name>` (or `~/ttyl/repos/owner/name`)
+    /// with the sign-in, unless a checkout is already there. The token goes
+    /// to git through its environment, never into the clone's config.
+    pub async fn clone_repo(&self, full_name: &str, into: Option<&str>) -> Result<ClonedRepo> {
+        let (owner, name) = split_full_name(full_name)
+            .ok_or_else(|| bad(format!("\"{full_name}\" isn't owner/name")))?;
+        let dest = match into.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(dir) => {
+                let dir = crate::util::expand_home(dir);
+                if !dir.is_absolute() {
+                    return Err(bad("clone into a full path, like ~/code"));
+                }
+                dir.join(name)
+            }
+            None => self.cfg.clone_root.join(owner).join(name),
+        };
+        let _one = self.cloning.lock().await;
+        if dest.join(".git").exists() {
+            return Ok(ClonedRepo {
+                path: dest.display().to_string(),
+                cloned: false,
+            });
+        }
+        if dest.exists() && std::fs::read_dir(&dest)?.next().is_some() {
+            return Err(CoreError::Conflict(format!(
+                "{} is already there and isn't a git checkout",
+                dest.display()
+            )));
+        }
+        if let Some(parent) = dest.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let token = self.token().await?;
+        let base = self.cfg.clone_base.trim_end_matches('/');
+        let url = format!("{base}/{owner}/{name}.git");
+        let basic =
+            base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{token}"));
+        let out = tokio::process::Command::new("git")
+            .args(["clone", "--quiet", &url])
+            .arg(&dest)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_CONFIG_COUNT", "1")
+            .env("GIT_CONFIG_KEY_0", format!("http.{base}/.extraheader"))
+            .env(
+                "GIT_CONFIG_VALUE_0",
+                format!("Authorization: Basic {basic}"),
+            )
+            .output()
+            .await
+            .map_err(|e| CoreError::Internal(anyhow::anyhow!("couldn't run git: {e}")))?;
+        if !out.status.success() {
+            let _ = std::fs::remove_dir_all(&dest);
+            let err = String::from_utf8_lossy(&out.stderr);
+            let why = err
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("git clone failed");
+            return Err(bad(format!("couldn't clone {full_name}: {}", why.trim())));
+        }
+        Ok(ClonedRepo {
+            path: dest.display().to_string(),
+            cloned: true,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

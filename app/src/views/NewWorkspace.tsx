@@ -1,52 +1,63 @@
 // The form `/workspace create` opens above the input bar: every workspace
-// setting in one go (docs/DESIGN.md, "Slash commands"). The full settings
+// setting in one go (docs/DESIGN.md, "New workspace"). The full settings
 // panel edits them later.
 
 import { useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
+import type { ClonedRepo, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
+import { rowsToEnv, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
+import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 
-/** `KEY=value` lines into variables; bad lines come back as an error. */
-export function parseEnvLines(text: string): { env: Record<string, string>; error?: string } {
-  const env: Record<string, string> = {}
-  for (const raw of text.split('\n')) {
-    const line = raw.trim()
-    if (!line || line.startsWith('#')) continue
-    const eq = line.indexOf('=')
-    if (eq < 1) return { env, error: `"${line}" needs KEY=value` }
-    env[line.slice(0, eq).trim()] = line.slice(eq + 1).trim()
+/**
+ * Local paths for the chosen repositories, cloning the GitHub ones first
+ * (into `~/ttyl/repos/<owner>/<name>`, or reusing a clone already there).
+ */
+export async function resolveRepos(bridge: Bridge, repos: RepoChoice[], progress: (msg: string) => void): Promise<string[]> {
+  const out: string[] = []
+  for (const r of repos) {
+    if (r.kind === 'local') {
+      out.push(r.path)
+      continue
+    }
+    progress(`Cloning ${r.full_name}…`)
+    const c = await bridge.api<ClonedRepo>('POST', '/v1/github/clone', { full_name: r.full_name })
+    out.push(c.path)
   }
-  return { env }
+  return out
 }
 
 export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bridge; n: number; name?: string; onDone(created: number | null): void }) {
   const [name, setName] = useState(initial ?? '')
   const [dir, setDir] = useState('')
-  const [repos, setRepos] = useState('')
+  const [repos, setRepos] = useState<RepoChoice[]>([])
   const [context, setContext] = useState('')
-  const [env, setEnv] = useState('')
+  const [env, setEnv] = useState<EnvRow[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
+  const info = useFolderInfo(bridge, dir)
 
   async function create() {
-    const vars = parseEnvLines(env)
+    if (busy) return
+    const vars = rowsToEnv(env)
     if (vars.error) return setError(vars.error)
-    const body: PutWorkspace = {
-      name: name.trim(),
-      dir: dir.trim(),
-      repos: repos.split('\n').map((r) => r.trim()).filter(Boolean),
-      context,
-      ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
-    }
-    setBusy(true)
+    setBusy('Creating…')
     setError(null)
     try {
+      const paths = await resolveRepos(bridge, repos, setBusy)
+      setBusy('Creating…')
+      const body: PutWorkspace = {
+        name: name.trim(),
+        dir: dir.trim(),
+        repos: paths,
+        context,
+        ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
+      }
       await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
       onDone(n)
     } catch (e) {
       setError(String((e as Error).message ?? e))
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -59,7 +70,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         void create()
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault()
           onDone(null)
         }
@@ -79,18 +90,18 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
           <span>Name</span>
           <input autoFocus value={name} maxLength={24} placeholder={`Workspace ${n}`} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label>
+        <div className="field">
           <span>Folder</span>
-          <input className="mono" value={dir} placeholder="~/code/app" spellCheck={false} onChange={(e) => setDir(e.target.value)} />
-        </label>
-        <label>
+          <FolderField bridge={bridge} value={dir} onChange={setDir} info={info} />
+        </div>
+        <div className="field wide">
           <span>Git repositories</span>
-          <textarea className="mono" rows={1} value={repos} placeholder="~/code/app (one per line)" spellCheck={false} onChange={(e) => setRepos(e.target.value)} />
-        </label>
-        <label>
+          <RepoPicker bridge={bridge} value={repos} onChange={setRepos} folder={dir} folderInfo={info} />
+        </div>
+        <div className="field wide">
           <span>Environment</span>
-          <textarea className="mono" rows={1} value={env} placeholder="API_BASE=http://localhost:3000" spellCheck={false} onChange={(e) => setEnv(e.target.value)} />
-        </label>
+          <EnvEditor bridge={bridge} rows={env} onChange={setEnv} folder={dir} folderInfo={info} />
+        </div>
         <label className="wide">
           <span>Context</span>
           <textarea rows={2} value={context} placeholder="What this workspace is about, conventions, where things live…" onChange={(e) => setContext(e.target.value)} />
@@ -101,8 +112,8 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         <button type="button" className="btn" onClick={() => onDone(null)}>
           Cancel
         </button>
-        <button type="submit" className="btn primary" disabled={busy}>
-          {busy ? 'Creating…' : 'Create workspace'}
+        <button type="submit" className="btn primary" disabled={!!busy}>
+          {busy ?? 'Create workspace'}
         </button>
       </footer>
     </form>

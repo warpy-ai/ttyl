@@ -402,7 +402,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Handoff { .. } => {}
         // Workspace settings only matter to the pages, which get every event.
         StreamEvent::Workspace { .. } | StreamEvent::WorkspaceRemoved { .. } => {}
-        StreamEvent::Plugins { .. } => {}
+        StreamEvent::Plugins { .. } | StreamEvent::Github { .. } => {}
         // A queued message taken back: the boxes drop it themselves.
         StreamEvent::MessageDeleted { .. } => {}
         StreamEvent::Merge { merge } => {

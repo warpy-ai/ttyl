@@ -33,6 +33,15 @@ pub fn secrets_match(a: &str, b: &str) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+/// `~` and `~/…` as the home folder; anything else as it is.
+pub fn expand_home(raw: &str) -> std::path::PathBuf {
+    match raw.strip_prefix('~') {
+        Some("") => crate::paths::home(),
+        Some(rest) if rest.starts_with('/') => crate::paths::home().join(&rest[1..]),
+        _ => std::path::PathBuf::from(raw),
+    }
+}
+
 /// Writes a file readable only by the owner.
 pub fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<()> {
     use std::io::Write;

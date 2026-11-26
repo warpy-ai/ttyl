@@ -265,6 +265,7 @@ export type StreamEvent =
   | { type: 'merge'; merge: MergeView }
   | { type: 'workspace'; workspace: WorkspaceView }
   | { type: 'workspace_removed'; n: number }
+  | { type: 'github'; github: GithubView }
   | { type: 'plugins'; plugins: PluginView[] }
 
 /** A Claude Code plugin every mate in every workspace loads. */
@@ -314,6 +315,33 @@ export interface PutWorkspace {
   context?: string
   /** A value sets the variable; null removes it. */
   env?: Record<string, string | null>
+}
+
+/** The owner's GitHub sign-in, for picking repositories (docs/SPEC.md, "GitHub"). */
+export interface GithubView {
+  /** Whether this build knows the ttyl GitHub App. */
+  available: boolean
+  signed_in: boolean
+  login: string | null
+  avatar_url: string | null
+  /** Where the owner picks which repositories ttyl can see. */
+  install_url: string | null
+  /** A device sign-in waiting for the code to be typed on GitHub. */
+  pending: { user_code: string; verification_uri: string; expires_at: number } | null
+  error: string | null
+}
+
+export interface GithubRepo {
+  /** `owner/name`. */
+  full_name: string
+  private: boolean
+  description?: string | null
+  pushed_at?: string | null
+}
+
+export interface ClonedRepo {
+  path: string
+  cloned: boolean
 }
 
 export interface WorkspaceUpdate {

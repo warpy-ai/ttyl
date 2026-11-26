@@ -132,10 +132,24 @@ The row is part of the bar's window: it never takes focus and is click-through o
 **Workspace settings.** Right-click a workspace's number (or "Workspaces…" in the menu bar menu) to open its settings in the [panel](#panel): a row of workspace tabs, the mates in it as chips, then:
 
 - **Name**, shown in tooltips and the Move menu.
-- **Folder**: where its mates run. Empty, each mate works in its own folder.
-- **Git repositories**, one per line: each mate gets its own worktree of every one, so mates never touch each other's or the owner's checkout.
+- **Folder**: where its mates run, typed or picked with **Choose…** (the macOS folder sheet). Empty, each mate works in its own folder.
+- **Git repositories**, as chips in a search box: each mate gets its own worktree of every one, so mates never touch each other's or the owner's checkout. See [New workspace](#new-workspace) for the list.
 - **Context**: Markdown every mate in the workspace gets as a system note before anything else, and again whenever it changes.
-- **Environment**: extra variables. Values are write-only: a saved one shows as dots, typing replaces it, × removes it. `TTYL_`, `ANTHROPIC_`, `CLAUDE_`, `HOME`, `PATH`, `USER` and `SHELL` are refused.
+- **Environment**: KEY / value rows. Values are write-only: a saved one shows as dots, typing replaces it, × removes it. `TTYL_`, `ANTHROPIC_`, `CLAUDE_`, `HOME`, `PATH`, `USER` and `SHELL` are refused.
+
+#### New workspace
+
+`/workspace create` opens the form above the input bar: Name and Folder side by side, then Git repositories, Environment and Context across. ⌘⏎ creates, Esc cancels (Esc in the repository list only closes the list).
+
+- **Folder**: a path field with a folder icon and **Choose…**. ttyl looks at the folder as it changes: whether it exists (a quiet "No folder there yet" if not), whether it is a git checkout, and which `.env` files it has.
+- **Git repositories**: picked repositories show as chips (GitHub mark or folder icon, a lock for private ones, × to remove; Backspace in the empty box removes the last). Focusing the box opens a list under it, filtered as you type (name prefix first, then name, owner, description; every word must match), navigable with ↑ ↓ and ⏎:
+  - *This folder's repository*, when the folder is a checkout and isn't picked yet.
+  - The owner's GitHub repositories, once signed in. A footer says who is signed in, with *Change which repositories* (the app's install page on GitHub) and *Sign out*.
+  - *Sign in with GitHub to search your repositories*, when not signed in. It copies a one-time code, opens github.com/login/device, and shows an amber strip with the code and *Copy code and open GitHub* until GitHub says yes; the list then fills in by itself.
+  - *Add a local repository…* (the folder sheet; a folder that isn't a checkout is refused), and typing a path starting with `/` or `~` offers it as a local checkout.
+
+  GitHub picks are cloned to `~/ttyl/repos/<owner>/<name>` when the workspace is saved (the button reads *Cloning owner/name…*); one already there is reused.
+- **Environment**: KEY / value rows, values hidden as dots until the eye button shows them. Names are upper-cased as you type and marked red if ttyl would refuse them. Pasting `KEY=value` lines into a name splits them into rows. When the folder has `.env` files, **Import .env** (a menu when there are several: `.env` first, examples last) reads one in: `export`, quotes and comments are understood, a key already there takes the new value, and names ttyl refuses are skipped and listed under the rows.
 
 Saving restarts the workspace's idle mates when the folder, repositories or variables changed (with their recent conversation, like a profile change) and says which busy ones pick it up on their next restart. Moving a mate into a workspace with a different folder, repositories or variables restarts it there too.
 

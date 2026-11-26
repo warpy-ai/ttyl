@@ -12,9 +12,9 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
-    AnswerApproval, AnswerMerge, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine,
-    ErrorBody, IntegrationApp, MergeAction, PatchMate, PatchProfile, PatchRoutine, SendMessage,
-    SetupFactory,
+    AnswerApproval, AnswerMerge, CloneRepo, ConnectIntegration, CreateMate, CreateProfile,
+    CreateRoutine, ErrorBody, IntegrationApp, MergeAction, PatchMate, PatchProfile, PatchRoutine,
+    SendMessage, SetupFactory,
 };
 
 use crate::core::{Core, CoreError};
@@ -64,6 +64,10 @@ pub fn router(core: Arc<Core>) -> Router {
             axum::routing::put(set_integration_app),
         )
         .route("/v1/integrations/{id}/headers", get(integration_headers))
+        .route("/v1/github", get(github).delete(github_logout))
+        .route("/v1/github/login", post(github_login))
+        .route("/v1/github/repos", get(github_repos))
+        .route("/v1/github/clone", post(github_clone))
         .route("/v1/factory", get(factory).post(setup_factory))
         .route("/v1/runs", get(runs))
         .route("/v1/factory/activity", get(activity))
@@ -459,6 +463,33 @@ async fn set_integration_app(
     Json(app): Json<IntegrationApp>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.integrations()?.set_app(&id, app)?))
+}
+
+async fn github(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.github()?.view()))
+}
+
+async fn github_login(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.github()?.login().await?))
+}
+
+async fn github_logout(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.github()?.logout()?))
+}
+
+async fn github_repos(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.github()?.repos().await?))
+}
+
+async fn github_clone(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<CloneRepo>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .clone_repo(&req.full_name, req.into.as_deref())
+            .await?,
+    ))
 }
 
 /// For a session's `headersHelper` (`ttyld header`), never for the UI.

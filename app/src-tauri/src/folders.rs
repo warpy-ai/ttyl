@@ -1,0 +1,145 @@
+//! Folders for the workspace form: the native "choose a folder" sheet, a
+//! look at what a folder holds (a git checkout, `.env` files), and reading
+//! one of those `.env` files so its variables can be imported.
+
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+use tauri::AppHandle;
+use tauri_plugin_dialog::DialogExt;
+
+/// The largest `.env` file read.
+const MAX_ENV_BYTES: u64 = 256 * 1024;
+
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+fn expand(raw: &str) -> PathBuf {
+    match (raw.strip_prefix('~'), home()) {
+        (Some(""), Some(h)) => h,
+        (Some(rest), Some(h)) if rest.starts_with('/') => h.join(&rest[1..]),
+        _ => PathBuf::from(raw),
+    }
+}
+
+/// `/Users/me/code/app` as `~/code/app`.
+fn tilde(p: &Path) -> String {
+    if let Some(rest) = home().and_then(|h| p.strip_prefix(h).ok().map(Path::to_path_buf)) {
+        if rest.as_os_str().is_empty() {
+            return "~".into();
+        }
+        return format!("~/{}", rest.display());
+    }
+    p.display().to_string()
+}
+
+/// Opens the macOS folder picker. `None` when the owner cancels.
+#[tauri::command]
+pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose a folder")
+        .set_can_create_directories(true);
+    if let Some(dir) = start.map(|s| expand(s.trim())).filter(|p| p.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_folder(move |picked| {
+        let _ = tx.send(picked.and_then(|p| p.into_path().ok()));
+    });
+    let picked = rx.await.map_err(|e| e.to_string())?;
+    Ok(picked.map(|p| tilde(&p)))
+}
+
+#[derive(Debug, Default, Serialize, PartialEq)]
+pub struct FolderInfo {
+    pub exists: bool,
+    /// The folder is a git checkout.
+    pub git: bool,
+    /// `.env`, `.env.local`… in it, `.env` first.
+    pub env_files: Vec<String>,
+}
+
+fn is_env_name(name: &str) -> bool {
+    (name == ".env" || name.starts_with(".env.")) && !name.contains('/')
+}
+
+pub fn inspect(dir: &Path) -> FolderInfo {
+    if !dir.is_dir() {
+        return FolderInfo::default();
+    }
+    let mut env_files: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|n| is_env_name(n))
+                .collect()
+        })
+        .unwrap_or_default();
+    // `.env` first, examples last, the rest by name.
+    env_files.sort_by_key(|n| {
+        let example = [".example", ".sample", ".template", ".dist"]
+            .iter()
+            .any(|s| n.ends_with(s));
+        (n != ".env", example, n.clone())
+    });
+    env_files.truncate(12);
+    FolderInfo {
+        exists: true,
+        git: dir.join(".git").exists(),
+        env_files,
+    }
+}
+
+#[tauri::command]
+pub fn inspect_folder(dir: String) -> FolderInfo {
+    inspect(&expand(dir.trim()))
+}
+
+pub fn read_env(dir: &Path, name: &str) -> Result<String, String> {
+    if !is_env_name(name) || name.contains("..") {
+        return Err(format!("{name} isn't a .env file"));
+    }
+    let path = dir.join(name);
+    let meta = std::fs::metadata(&path).map_err(|e| format!("{name}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{name} isn't a file"));
+    }
+    if meta.len() > MAX_ENV_BYTES {
+        return Err(format!("{name} is too big to be a .env file"));
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("{name}: {e}"))
+}
+
+/// The text of one `.env` file in a folder, for the form to parse.
+#[tauri::command]
+pub fn read_env_file(dir: String, name: String) -> Result<String, String> {
+    read_env(&expand(dir.trim()), &name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_env_files_and_git() {
+        let tmp = std::env::temp_dir().join(format!("ttyl-folders-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join(".git")).unwrap();
+        for n in [".env.local", ".env", ".env.example", ".envrc", "README.md"] {
+            std::fs::write(tmp.join(n), "A=1\n").unwrap();
+        }
+        std::fs::create_dir_all(tmp.join(".env.d")).unwrap();
+        let info = inspect(&tmp);
+        assert!(info.exists && info.git);
+        assert_eq!(info.env_files, [".env", ".env.local", ".env.example"]);
+        assert_eq!(read_env(&tmp, ".env").unwrap(), "A=1\n");
+        assert!(read_env(&tmp, "README.md").is_err());
+        assert!(read_env(&tmp, ".env/../README.md").is_err());
+        assert!(!inspect(&tmp.join("nope")).exists);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

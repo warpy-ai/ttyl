@@ -5,6 +5,7 @@ pub mod core;
 pub mod cron;
 pub mod db;
 pub mod engine;
+pub mod github;
 pub mod hub;
 pub mod integrations;
 pub mod migrate;

@@ -20,6 +20,13 @@ export type ManageTab =
   | 'voice'
   | 'about'
 
+export interface FolderInfo {
+  exists: boolean
+  git: boolean
+  /** `.env`, `.env.local`… in the folder, `.env` first. */
+  env_files: string[]
+}
+
 export interface HitRect {
   x: number
   y: number
@@ -87,6 +94,15 @@ export interface Bridge {
   onManage(cb: (tab: ManageTab, workspace?: number) => void): () => void
   /** Opens an https URL in the default browser (sign-ins, consoles). */
   openUrl(url: string): Promise<void>
+  /** Copies text to the clipboard (a sign-in code). */
+  copyText(text: string): Promise<void>
+
+  /** The macOS folder picker; `null` when cancelled. Paths come back as `~/…`. */
+  pickFolder(start?: string): Promise<string | null>
+  /** Whether a folder exists, is a git checkout, and which `.env` files it has. */
+  inspectFolder(dir: string): Promise<FolderInfo>
+  /** One of those `.env` files, as text. */
+  readEnvFile(dir: string, name: string): Promise<string>
 
   /** Off, push-to-talk or open mic. Loads (or downloads) the model first. */
   voiceSetMode(mode: VoiceMode): Promise<void>

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { allCommands, matchCommands, parseCommand, passthrough, registerSource, type CommandContext } from './commands.ts'
 import { nextWorkspace } from './commands-builtin.ts'
-import { parseEnvLines } from '../views/NewWorkspace.tsx'
 
 function ctx(over: Partial<CommandContext> = {}): CommandContext & { sent: string[]; forms: unknown[]; active: number } {
   const sent: string[] = []
@@ -68,9 +67,3 @@ describe('slash commands', () => {
   })
 })
 
-describe('environment lines', () => {
-  test('KEY=value per line, comments and blanks skipped', () => {
-    expect(parseEnvLines('API_BASE=http://x?a=b\n\n# note\nTOKEN = abc')).toEqual({ env: { API_BASE: 'http://x?a=b', TOKEN: 'abc' } })
-    expect(parseEnvLines('oops').error).toContain('KEY=value')
-  })
-})

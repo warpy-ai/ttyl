@@ -215,6 +215,11 @@ async fn main() -> anyhow::Result<()> {
             callback_port: integrations::CALLBACK_PORT,
             providers: integrations::catalog(),
         },
+        Arc::clone(&store),
+        core.event_sender(),
+    ));
+    core.set_github(ttyld::github::Github::new(
+        ttyld::github::GithubConfig::standard(&paths::home()),
         store,
         core.event_sender(),
     ));
