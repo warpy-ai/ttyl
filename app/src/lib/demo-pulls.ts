@@ -1,7 +1,7 @@
 // The demo's pull requests for the side panel's PR tab (components/PullTab.tsx),
 // so the tab can be tried and screenshotted without GitHub.
 
-import type { PullDetail } from './types.ts'
+import type { IssueDetail, PullDetail } from './types.ts'
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
 
@@ -50,7 +50,7 @@ const PATCH_TEST = `@@ -210,6 +210,12 @@ async fn settles_on_merge() {
  }`
 
 export function demoPull(repo: string, n: number): PullDetail | null {
-  if (n === 404) return null
+  if (n === 404 || n === 12) return null
   const merged = n === 71
   return {
     repo,
@@ -91,6 +91,26 @@ export function demoPull(repo: string, n: number): PullDetail | null {
       { kind: 'line', author: 'reviewer', path: 'crates/ttyld/src/core/prs.rs', line: 8, body: 'Keep the `etag` even when the state is unchanged.', created_at: minutesAgo(94) },
       { kind: 'comment', author: 'lucas', body: 'Looks right to me once #76 skips merged PRs.', created_at: minutesAgo(40) },
     ],
+    can_act: true,
+  }
+}
+
+export function demoIssue(repo: string, n: number): IssueDetail | null {
+  if (n !== 12) return null
+  return {
+    repo,
+    number: n,
+    url: `https://github.com/${repo}/issues/${n}`,
+    title: 'Tray icon vanishes after the Mac sleeps',
+    body: 'After waking from sleep the menu bar icon is gone until ttyl restarts.\n\nSeen on macOS 26.1 with two screens. `ttyld` keeps running.',
+    state: 'open',
+    state_reason: null,
+    author: 'lucas',
+    labels: ['bug', 'macOS'],
+    assignees: [],
+    created_at: minutesAgo(60 * 26),
+    updated_at: minutesAgo(30),
+    comments: [{ kind: 'comment', author: 'reviewer', body: 'Same here. It comes back if you open Settings.', created_at: minutesAgo(30) }],
     can_act: true,
   }
 }

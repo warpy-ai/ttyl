@@ -1,11 +1,12 @@
-//! Pull requests in the side panel (docs/SPEC.md, "Pull request tab"):
+//! Pull requests and issues in the side panel (docs/SPEC.md, "Pull
+//! request tab"):
 //! reading one with its files, checks and conversation, and the owner's
 //! comment, review and merge. Reads use the owner's sign-in when there is
 //! one and fall back to asking without it, so public repositories work
 //! signed out. Writes always need the sign-in: they act as the owner.
 
 use serde_json::{json, Value};
-use ttyl_api::api::{PrState, PullCheckRun, PullDetail, PullEvent, PullFile};
+use ttyl_api::api::{IssueDetail, PrState, PullCheckRun, PullDetail, PullEvent, PullFile};
 
 use super::{bad, split_full_name, Github};
 use crate::core::{CoreError, Result};
@@ -257,6 +258,124 @@ impl Github {
         .await?
         .ok_or_else(|| CoreError::NotFound(format!("{repo}#{number} isn't there")))?;
         self.pull(repo, number).await
+    }
+}
+
+impl Github {
+    /// An issue with its comments. A pull request number answers too
+    /// (GitHub numbers both alike); the app asks for the pull request first.
+    pub async fn issue(&self, repo: &str, number: u64) -> Result<IssueDetail> {
+        if split_full_name(repo).is_none() {
+            return Err(bad(format!("{repo} isn't owner/name")));
+        }
+        let token = self.maybe_token().await;
+        let t = token.as_deref();
+        let Some(issue) = self
+            .read(t, &format!("/repos/{repo}/issues/{number}"))
+            .await?
+        else {
+            return Err(CoreError::NotFound(format!(
+                "{repo}#{number} isn't an issue ttyl can see"
+            )));
+        };
+        let comments = self
+            .read_list(
+                t,
+                &format!("/repos/{repo}/issues/{number}/comments?per_page=100"),
+                None,
+            )
+            .await;
+        Ok(issue_detail(repo, &issue, &comments, token.is_some()))
+    }
+
+    /// Comments on the issue as the owner.
+    pub async fn issue_comment(&self, repo: &str, number: u64, body: &str) -> Result<IssueDetail> {
+        let body = body.trim();
+        if body.is_empty() {
+            return Err(bad("the comment is empty"));
+        }
+        let token = self.must_token().await?;
+        let path = format!("/repos/{repo}/issues/{number}/comments");
+        self.call(
+            reqwest::Method::POST,
+            Some(&token),
+            &path,
+            Some(&json!({ "body": body })),
+        )
+        .await?
+        .ok_or_else(|| CoreError::NotFound(format!("{repo}#{number} isn't there")))?;
+        self.issue(repo, number).await
+    }
+
+    /// Closes (as completed or not planned) or reopens the issue.
+    pub async fn issue_state(
+        &self,
+        repo: &str,
+        number: u64,
+        state: &str,
+        reason: Option<&str>,
+    ) -> Result<IssueDetail> {
+        let body = match (state, reason) {
+            ("open", _) => json!({ "state": "open" }),
+            ("closed", None | Some("completed")) => {
+                json!({ "state": "closed", "state_reason": "completed" })
+            }
+            ("closed", Some("not_planned")) => {
+                json!({ "state": "closed", "state_reason": "not_planned" })
+            }
+            ("closed", Some(other)) => {
+                return Err(bad(format!(
+                    "{other} isn't a reason: completed or not_planned"
+                )))
+            }
+            (other, _) => return Err(bad(format!("{other} isn't a state: open or closed"))),
+        };
+        let token = self.must_token().await?;
+        let path = format!("/repos/{repo}/issues/{number}");
+        self.call(reqwest::Method::PATCH, Some(&token), &path, Some(&body))
+            .await?
+            .ok_or_else(|| CoreError::NotFound(format!("{repo}#{number} isn't there")))?;
+        self.issue(repo, number).await
+    }
+}
+
+/// GitHub's issue JSON, as the panel shows it.
+pub(super) fn issue_detail(
+    repo: &str,
+    issue: &Value,
+    comments: &[Value],
+    can_act: bool,
+) -> IssueDetail {
+    let names = |v: &Value, key: &str| -> Vec<String> {
+        v.as_array()
+            .map(|a| a.iter().filter_map(|x| s(&x[key])).collect())
+            .unwrap_or_default()
+    };
+    IssueDetail {
+        repo: repo.to_owned(),
+        number: n(&issue["number"]),
+        url: s(&issue["html_url"]).unwrap_or_default(),
+        title: s(&issue["title"]).unwrap_or_default(),
+        body: s(&issue["body"]).unwrap_or_default(),
+        state: s(&issue["state"]).unwrap_or_else(|| "open".into()),
+        state_reason: s(&issue["state_reason"]),
+        author: s(&issue["user"]["login"]),
+        labels: names(&issue["labels"], "name"),
+        assignees: names(&issue["assignees"], "login"),
+        created_at: s(&issue["created_at"]),
+        updated_at: s(&issue["updated_at"]),
+        comments: comments
+            .iter()
+            .map(|c| PullEvent {
+                kind: "comment".into(),
+                author: s(&c["user"]["login"]),
+                body: s(&c["body"]).unwrap_or_default(),
+                created_at: s(&c["created_at"]),
+                url: s(&c["html_url"]),
+                ..Default::default()
+            })
+            .collect(),
+        can_act,
     }
 }
 

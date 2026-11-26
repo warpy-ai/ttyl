@@ -1644,6 +1644,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .pr-state.merged { background: var(--pr-merged); }
 .pr-state.closed { background: var(--pr-del); }
 .pr-delta { font-size: 11px; }
+.pr-label { padding: 1px 7px; border-radius: 99px; border: 1px solid var(--edge); font-size: 11px; color: var(--text-dim); }
 .pr-delta .add { color: var(--pr-add); }
 .pr-delta .del { color: var(--pr-del); }
 .pr-views { flex: none; display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--edge); }

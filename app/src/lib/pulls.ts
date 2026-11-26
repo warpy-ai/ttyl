@@ -25,6 +25,18 @@ export function githubRef(url: string): { repo: string; n: number; kind: 'pull' 
   return m ? { repo: m[1]!, n: Number(m[3]), kind: m[2] === 'pull' ? 'pull' : 'issue' } : null
 }
 
+/** The API path of an issue. */
+export function issuePath(repo: string, n: number, action?: 'comment' | 'state'): string {
+  return `/v1/github/issues/${repo}/${n}${action ? `/${action}` : ''}`
+}
+
+/** What a mate is told when the owner gives it an issue. */
+export function issueTask(i: { repo: string; number: number; title: string; body: string; url: string }): string {
+  const body = i.body.trim()
+  const quoted = body ? `\n\n${body.length > 4000 ? `${body.slice(0, 4000)}…` : body}` : ''
+  return `Work on ${i.repo}#${i.number}: ${i.title}${quoted}\n\n${i.url}\nRead the comments on it first. Open a pull request that fixes it and mention ${i.repo}#${i.number} in it.`
+}
+
 /** The API path of a pull request. */
 export function pullPath(repo: string, n: number, action?: 'comment' | 'review' | 'merge'): string {
   return `/v1/github/pulls/${repo}/${n}${action ? `/${action}` : ''}`

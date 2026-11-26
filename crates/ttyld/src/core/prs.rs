@@ -4,10 +4,16 @@
 //! last one it is waiting on merges and the mate is idle, the mate settles
 //! on its own: its replies are marked read, it leaves Later, and a line in
 //! its box says why.
+//!
+//! While the owner is signed in to GitHub, ttyld also watches each open one
+//! and wakes its mate when checks fail, it conflicts with its base, or a
+//! review or comment arrives. Comments alone wake it at most three times in
+//! a row, so a mate commenting on its own PR can't loop.
 
 use super::*;
 use crate::github::PullCheck;
-use ttyl_api::api::{PrLink, PrState};
+use serde::{Deserialize, Serialize};
+use ttyl_api::api::{PrLink, PrState, PullDetail};
 
 /// The most pull requests remembered per mate; the oldest go first.
 const MAX_PRS_PER_MATE: usize = 10;
@@ -15,6 +21,114 @@ const MAX_PRS_PER_MATE: usize = 10;
 /// (unauthenticated asks share 60 an hour).
 const CHECK_SIGNED_IN_MS: i64 = 2 * 60_000;
 const CHECK_ANONYMOUS_MS: i64 = 5 * 60_000;
+/// How often an open pull request is watched for checks and reviews
+/// (signed in only: a watch is several GitHub requests).
+const WATCH_MS: i64 = 2 * 60_000;
+/// Comment-only wakes in a row before comments stop waking the mate.
+const MAX_QUIET_WAKES: u32 = 3;
+/// The most of a review or comment quoted in a wake.
+const MAX_QUOTE: usize = 400;
+
+/// What a watch saw last of a pull request.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Watch {
+    sha: String,
+    /// Failing check names on `sha`, sorted.
+    failing: Vec<String>,
+    dirty: bool,
+    /// How many reviews and comments (including line comments) it had.
+    reviews: usize,
+    comments: usize,
+    /// Comment-only wakes in a row.
+    #[serde(default)]
+    quiet: u32,
+}
+
+fn quote(text: &str) -> String {
+    let t = text.trim().replace('\n', " ");
+    if t.chars().count() <= MAX_QUOTE {
+        return t;
+    }
+    let cut: String = t.chars().take(MAX_QUOTE).collect();
+    format!("{cut}…")
+}
+
+/// What changed since the last watch, as lines for the mate, and the new
+/// watch to keep. The first look only records: a mate is woken by news.
+pub(crate) fn watch_news(prev: Option<&Watch>, pr: &PullDetail) -> (Watch, Vec<String>) {
+    let failing = {
+        let mut f: Vec<String> = pr
+            .checks
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.conclusion.as_deref(),
+                    Some("failure" | "timed_out" | "action_required" | "cancelled")
+                )
+            })
+            .map(|c| c.name.clone())
+            .collect();
+        f.sort();
+        f.dedup();
+        f
+    };
+    let reviews: Vec<_> = pr.timeline.iter().filter(|e| e.kind == "review").collect();
+    let comments: Vec<_> = pr.timeline.iter().filter(|e| e.kind != "review").collect();
+    let mut next = Watch {
+        sha: pr.head_sha.clone(),
+        failing: failing.clone(),
+        dirty: pr.mergeable_state.as_deref() == Some("dirty"),
+        reviews: reviews.len(),
+        comments: comments.len(),
+        quiet: prev.map_or(0, |p| p.quiet),
+    };
+    let Some(prev) = prev else {
+        return (next, Vec::new());
+    };
+    let mut news = Vec::new();
+    if !failing.is_empty() && (failing != prev.failing || next.sha != prev.sha) {
+        let names: Vec<String> = failing.iter().map(|n| format!("`{n}`")).collect();
+        news.push(format!(
+            "Checks failing on `{}`: {}.",
+            pr.head,
+            names.join(", ")
+        ));
+    }
+    if next.dirty && !prev.dirty {
+        news.push(format!("It now conflicts with `{}`.", pr.base));
+    }
+    for r in reviews.iter().skip(prev.reviews) {
+        let who = r.author.as_deref().unwrap_or("someone");
+        let verdict = match r.state.as_deref() {
+            Some("approved") => "approved it",
+            Some("changes_requested") => "asked for changes",
+            _ => "reviewed it",
+        };
+        let body = if r.body.trim().is_empty() {
+            String::new()
+        } else {
+            format!(": \"{}\"", quote(&r.body))
+        };
+        news.push(format!("{who} {verdict}{body}"));
+    }
+    let loud = !news.is_empty();
+    let new_comments: Vec<_> = comments.iter().skip(prev.comments).collect();
+    if !new_comments.is_empty() && (loud || prev.quiet < MAX_QUIET_WAKES) {
+        for c in new_comments {
+            let who = c.author.as_deref().unwrap_or("someone");
+            let at = match (&c.path, c.line) {
+                (Some(p), Some(l)) => format!(" on `{p}:{l}`"),
+                (Some(p), None) => format!(" on `{p}`"),
+                _ => String::new(),
+            };
+            news.push(format!("{who} commented{at}: \"{}\"", quote(&c.body)));
+        }
+        next.quiet = if loud { 0 } else { prev.quiet + 1 };
+    } else if loud {
+        next.quiet = 0;
+    }
+    (next, news)
+}
 
 /// GitHub pull request links in a mate's text, in order, without repeats.
 pub(super) fn pr_urls(text: &str) -> Vec<(String, u64)> {
@@ -123,6 +237,77 @@ impl Core {
             self.record_pr(&mate_id, &repo, number, check, first);
         }
         self.settle_merged();
+        if github.view().signed_in {
+            for (mate_id, repo, number, prev) in self.prs_to_watch(now_ms()) {
+                if let Ok(pr) = github.pull(&repo, number).await {
+                    self.record_watch(&mate_id, &pr, prev.as_ref());
+                }
+            }
+        }
+    }
+
+    /// Open pull requests of open mates that are due a watch, with what
+    /// the last one saw.
+    fn prs_to_watch(&self, now: i64) -> Vec<(String, String, u64, Option<Watch>)> {
+        let inner = self.lock();
+        let Ok(mut stmt) = inner.db.prepare(
+            "SELECT p.mate_id, p.repo, p.number, p.watch
+             FROM mate_prs p JOIN mates m ON m.id = p.mate_id
+             WHERE m.closed_at IS NULL AND p.state IN ('open', 'draft')
+               AND (p.watched_at IS NULL OR p.watched_at <= ?1)",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([now - WATCH_MS], |r| {
+            let watch: Option<String> = r.get(3)?;
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)? as u64,
+                watch.and_then(|w| serde_json::from_str(&w).ok()),
+            ))
+        })
+        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+        .unwrap_or_default()
+    }
+
+    /// Keeps what the watch saw, and wakes the mate with any news.
+    pub(super) fn record_watch(&self, mate_id: &str, pr: &PullDetail, prev: Option<&Watch>) {
+        let (next, news) = watch_news(prev, pr);
+        let mut inner = self.lock();
+        let _ = inner.db.execute(
+            "UPDATE mate_prs SET watch = ?4, watched_at = ?5
+             WHERE mate_id = ?1 AND repo = ?2 AND number = ?3",
+            params![
+                mate_id,
+                pr.repo,
+                pr.number as i64,
+                serde_json::to_string(&next).unwrap_or_default(),
+                now_ms()
+            ],
+        );
+        if news.is_empty() || inner.live.get(mate_id).is_none_or(|l| l.closing) {
+            return;
+        }
+        let mut text = format!("News on {}#{} ({}):", pr.repo, pr.number, pr.title);
+        for line in &news {
+            text.push_str("\n- ");
+            text.push_str(line);
+        }
+        text.push_str("\n\nLook into it. Fix what needs fixing on the branch, or say why not.");
+        Self::audit(
+            &inner,
+            "pr_watch_wake",
+            Some(mate_id),
+            &format!("{}#{}", pr.repo, pr.number),
+        );
+        if let Err(e) = self.deliver_from(&mut inner, mate_id, "GitHub", &text) {
+            tracing::warn!(
+                "couldn't wake {mate_id} about {}#{}: {e}",
+                pr.repo,
+                pr.number
+            );
+        }
     }
 
     /// Stores what GitHub said. A pull request that had already merged
@@ -276,7 +461,117 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
-    use super::pr_urls;
+    use super::{pr_urls, watch_news, MAX_QUIET_WAKES};
+    use ttyl_api::api::{PrState, PullCheckRun, PullDetail, PullEvent};
+
+    fn pr() -> PullDetail {
+        PullDetail {
+            repo: "o/r".into(),
+            number: 7,
+            url: String::new(),
+            title: "t".into(),
+            body: String::new(),
+            state: PrState::Open,
+            author: None,
+            head: "feat".into(),
+            base: "main".into(),
+            head_sha: "a".into(),
+            created_at: None,
+            updated_at: None,
+            additions: 0,
+            deletions: 0,
+            changed_files: 0,
+            commits: 1,
+            mergeable: Some(true),
+            mergeable_state: Some("clean".into()),
+            checks: vec![PullCheckRun {
+                name: "test".into(),
+                status: "in_progress".into(),
+                conclusion: None,
+                url: None,
+            }],
+            files: vec![],
+            timeline: vec![],
+            can_act: true,
+        }
+    }
+
+    fn event(kind: &str, who: &str, body: &str, state: Option<&str>) -> PullEvent {
+        PullEvent {
+            kind: kind.into(),
+            author: Some(who.into()),
+            body: body.into(),
+            state: state.map(str::to_owned),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_watch_wakes_on_failures_conflicts_and_reviews() {
+        let mut p = pr();
+        let (w0, news) = watch_news(None, &p);
+        assert!(news.is_empty(), "the first look only records");
+
+        p.checks[0].status = "completed".into();
+        p.checks[0].conclusion = Some("failure".into());
+        p.mergeable_state = Some("dirty".into());
+        p.timeline.push(event(
+            "review",
+            "rev",
+            "Fix the test",
+            Some("changes_requested"),
+        ));
+        let (w1, news) = watch_news(Some(&w0), &p);
+        assert_eq!(
+            news,
+            [
+                "Checks failing on `feat`: `test`.",
+                "It now conflicts with `main`.",
+                "rev asked for changes: \"Fix the test\""
+            ]
+        );
+        // Nothing new: no wake, even though checks still fail.
+        let (w2, news) = watch_news(Some(&w1), &p);
+        assert!(news.is_empty());
+        // A new push that fails again wakes again.
+        p.head_sha = "b".into();
+        let (_, news) = watch_news(Some(&w2), &p);
+        assert_eq!(news, ["Checks failing on `feat`: `test`."]);
+    }
+
+    #[test]
+    fn comments_alone_wake_a_few_times_in_a_row() {
+        let mut p = pr();
+        let (mut w, _) = watch_news(None, &p);
+        for i in 0..MAX_QUIET_WAKES {
+            p.timeline
+                .push(event("comment", "me", &format!("note {i}"), None));
+            let (next, news) = watch_news(Some(&w), &p);
+            assert_eq!(news.len(), 1);
+            w = next;
+        }
+        p.timeline.push(event("line", "me", "again", None));
+        let (next, news) = watch_news(Some(&w), &p);
+        assert!(
+            news.is_empty(),
+            "comments stop waking after {MAX_QUIET_WAKES}"
+        );
+        // A review wakes it, with the comments that came with it, and
+        // resets the count.
+        p.timeline
+            .push(event("review", "rev", "", Some("approved")));
+        p.timeline.push(PullEvent {
+            path: Some("a.rs".into()),
+            line: Some(3),
+            ..event("line", "rev", "nit", None)
+        });
+        let (next, news) = watch_news(Some(&next), &p);
+        assert_eq!(
+            news,
+            ["rev approved it", "rev commented on `a.rs:3`: \"nit\""]
+        );
+        assert_eq!(next.quiet, 0);
+    }
 
     #[test]
     fn finds_pull_request_links_in_a_reply() {

@@ -1377,6 +1377,48 @@ pub struct PullEvent {
     pub url: Option<String>,
 }
 
+/// An issue for its side panel tab (`GET
+/// /v1/github/issues/{owner}/{repo}/{number}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueDetail {
+    /// `owner/name`.
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    /// `open` or `closed`.
+    pub state: String,
+    /// Why it closed: `completed`, `not_planned`, `duplicate`.
+    #[serde(default)]
+    pub state_reason: Option<String>,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub assignees: Vec<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    /// Its comments, oldest first (`kind` is always `comment`).
+    pub comments: Vec<PullEvent>,
+    /// Signed in, so commenting, closing and reopening work.
+    pub can_act: bool,
+}
+
+/// `POST /v1/github/issues/{owner}/{repo}/{number}/state`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueState {
+    /// `open` or `closed`.
+    pub state: String,
+    /// When closing: `completed` (the default) or `not_planned`.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
 /// `POST /v1/github/pulls/{owner}/{repo}/{number}/comment`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PullComment {

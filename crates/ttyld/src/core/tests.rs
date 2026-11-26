@@ -2893,6 +2893,59 @@ async fn an_old_merged_link_or_a_busy_mate_does_not_settle() {
         .all(|m| m.role != Role::System));
 }
 
+#[tokio::test]
+async fn a_watched_pull_request_wakes_its_mate_with_news() {
+    use ttyl_api::api::{PullCheckRun, PullDetail};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "open a PR")).unwrap();
+    reply(&f.core, &a.id, conn, "Opened https://github.com/o/r/pull/7");
+    let mut pr = PullDetail {
+        repo: "o/r".into(),
+        number: 7,
+        url: "https://github.com/o/r/pull/7".into(),
+        title: "Ship it".into(),
+        body: String::new(),
+        state: PrState::Open,
+        author: None,
+        head: "feat".into(),
+        base: "main".into(),
+        head_sha: "a".into(),
+        created_at: None,
+        updated_at: None,
+        additions: 1,
+        deletions: 0,
+        changed_files: 1,
+        commits: 1,
+        mergeable: Some(true),
+        mergeable_state: Some("clean".into()),
+        checks: vec![],
+        files: vec![],
+        timeline: vec![],
+        can_act: true,
+    };
+    let before = f.core.messages(&a.id, None, 50).unwrap().len();
+    f.core.record_watch(&a.id, &pr, None);
+    let prev = super::prs::watch_news(None, &pr).0;
+    assert_eq!(f.core.messages(&a.id, None, 50).unwrap().len(), before);
+
+    pr.checks.push(PullCheckRun {
+        name: "test".into(),
+        status: "completed".into(),
+        conclusion: Some("failure".into()),
+        url: None,
+    });
+    f.core.record_watch(&a.id, &pr, Some(&prev));
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    let last = log.last().unwrap();
+    assert_eq!(last.from.as_deref(), Some("GitHub"));
+    assert!(last
+        .text
+        .starts_with("News on o/r#7 (Ship it):\n- Checks failing on `feat`: `test`."));
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+}
+
 // ---- usage (core/usage.rs) ------------------------------------------------
 
 #[tokio::test]

@@ -185,6 +185,10 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE mates ADD COLUMN agent_type TEXT",
     // The inbox's Later (core/attention.rs): Unix ms, or 0 until it changes.
     "ALTER TABLE mates ADD COLUMN later_until INTEGER",
+    // Watching a mate's pull request (core/prs.rs): what was seen last, as
+    // JSON, and when.
+    "ALTER TABLE mate_prs ADD COLUMN watch TEXT",
+    "ALTER TABLE mate_prs ADD COLUMN watched_at INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

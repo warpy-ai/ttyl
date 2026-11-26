@@ -541,3 +541,80 @@ async fn comments_reviews_and_merges_as_the_owner() {
         ["comment Ship it", "review APPROVE", "merge squash"]
     );
 }
+
+#[tokio::test]
+async fn reads_comments_on_and_closes_an_issue() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let state = Arc::new(std::sync::Mutex::new(
+        json!({ "state": "open", "state_reason": null }),
+    ));
+    let (s1, s2) = (Arc::clone(&state), Arc::clone(&state));
+    let app = Router::new()
+        .route(
+            "/repos/o/r/issues/9",
+            get(move || {
+                let st = s1.lock().unwrap().clone();
+                async move {
+                    Json(json!({
+                        "number": 9, "title": "Tray icon vanishes", "body": "After sleep.",
+                        "state": st["state"], "state_reason": st["state_reason"],
+                        "html_url": "https://github.com/o/r/issues/9", "user": { "login": "lucas" },
+                        "labels": [{ "name": "bug" }], "assignees": [{ "login": "builder" }]
+                    }))
+                }
+            })
+            .patch(move |Json(b): Json<Value>| {
+                let st = Arc::clone(&s2);
+                async move {
+                    *st.lock().unwrap() = json!({ "state": b["state"], "state_reason": b["state_reason"] });
+                    Json(json!({}))
+                }
+            }),
+        )
+        .route(
+            "/repos/o/r/issues/9/comments",
+            get(|| async { Json(json!([{ "user": { "login": "builder" }, "body": "Repro'd", "created_at": "2026-11-26T10:00:00Z" }])) })
+                .post(|| async { Json(json!({ "id": 3 })) }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, _rx) = github(&base, Some("Iv1.test"), tmp.path());
+
+    let issue = gh.issue("o/r", 9).await.unwrap();
+    assert_eq!(
+        (issue.title.as_str(), issue.state.as_str()),
+        ("Tray icon vanishes", "open")
+    );
+    assert_eq!(issue.labels, ["bug"]);
+    assert_eq!(issue.assignees, ["builder"]);
+    assert_eq!(issue.comments.len(), 1);
+    assert!(!issue.can_act);
+    assert!(matches!(
+        gh.issue("o/r", 10).await,
+        Err(CoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        gh.issue_state("o/r", 9, "closed", None).await,
+        Err(CoreError::Conflict(_))
+    ));
+
+    sign_in(&gh);
+    gh.issue_comment("o/r", 9, "On it").await.unwrap();
+    let closed = gh
+        .issue_state("o/r", 9, "closed", Some("not_planned"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (closed.state.as_str(), closed.state_reason.as_deref()),
+        ("closed", Some("not_planned"))
+    );
+    assert!(matches!(
+        gh.issue_state("o/r", 9, "closed", Some("meh")).await,
+        Err(CoreError::BadRequest(_))
+    ));
+    assert_eq!(
+        gh.issue_state("o/r", 9, "open", None).await.unwrap().state,
+        "open"
+    );
+}
