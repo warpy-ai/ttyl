@@ -4,6 +4,7 @@
 // and tucks the rest away. Lives in the bar's window, so its clickable
 // parts are reported with the bar's.
 
+import { attentionOf } from '../lib/inbox.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { agentOf } from '../lib/agents.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -15,7 +16,6 @@ import type { MateView, WorkspaceView } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 
-const DAY = 24 * 3600_000
 /** No cap: a fitted workspace shows every mate. */
 const SHOWN_ALL = 99
 
@@ -234,11 +234,12 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   }
 
   const icon = (c: MateView) => {
-    const dimmed = c.status === 'waiting' && Date.now() - c.status_since > DAY
+    // Settled (idle, last reply seen) fades; Later wears the crescent.
+    const group = attentionOf(c, Date.now())
     return (
       <button
         key={c.id}
-        className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${dimmed ? ' dimmed' : ''}`}
+        className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${group === 'settled' ? ' settled' : ''}`}
         aria-label={`ttyl ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
         onClick={(e) => click(c, e)}
         onDoubleClick={() => bridge.openBox(c.id, { focus: true, expand: true })}
@@ -261,6 +262,11 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         {agentOf(c.model).agent.id !== 'claude' && <AgentIcon className="agent-badge" agent={agentOf(c.model).agent.id} size={11} />}
         <StatusRing status={c.status} />
         <Badge c={c} />
+        {c.later_until != null && (
+          <span className="later-badge" title="Later">
+            <svg className="moon" viewBox="0 0 24 24" aria-hidden><path d="M15.5 2.5A9.5 9.5 0 1 0 21.5 17 7.5 7.5 0 0 1 15.5 2.5Z" /></svg>
+          </span>
+        )}
         {c.status === 'waiting' && c.unread > 0 && <span className="unread" style={{ background: tintVar(c.slot) }} />}
         {state.passed.has(c.id) && <span className="passed">✓</span>}
       </button>

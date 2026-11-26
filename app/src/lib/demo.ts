@@ -31,6 +31,8 @@ import type {
   Status,
   StreamEvent,
   RemoteView,
+  ClosedMate,
+  LaterReq,
   SubagentDetail,
 } from './types.ts'
 
@@ -138,6 +140,7 @@ export function createDemoBridge(): Bridge {
   const closeAsks = new Bus<string>()
   const quotes = new Bus<{ mateId: string; text: string }>()
   const palettes = new Bus<null>()
+  const inboxes = new Bus<null>()
   const mates = new Map<string, MateView>()
   const messages = new Map<string, MessageView[]>()
   const approvals = new Map<string, ApprovalView>()
@@ -149,6 +152,20 @@ export function createDemoBridge(): Bridge {
     newMate(3, 'inbox', 'ask', 'needs approval'),
     newMate(4, null, 'stalled', 'quiet for 10 minutes'),
     newMate(5, 'deploy', 'error', 'session ended unexpectedly'),
+    // The inbox's Later and Settled (docs/DESIGN.md, "Inbox").
+    newMate(6, 'scout', 'waiting', null),
+    newMate(7, 'docs', 'waiting', null),
+  ]
+  {
+    const morning = new Date()
+    morning.setDate(morning.getDate() + 1)
+    morning.setHours(9, 0, 0, 0)
+    Object.assign(seed[5]!, { workspace: 2, later_until: morning.getTime(), last_reply: 'Paddle is 5% + 50¢, Lemon Squeezy 5% + 50¢ plus 1.5% for EU cards.' })
+    Object.assign(seed[6]!, { settled_since: now() - 3_600_000, last_reply: 'README now says bun, not npm, in all four places.' })
+  }
+  /** Mates closed in the last 30 days, for the inbox's Settled group. */
+  const closedMates: ClosedMate[] = [
+    { id: 'c_closed1', name: 'changelog', closed_at: now() - 26 * 3_600_000, last_message: 'Wrote the 0.4 changelog from the merged PRs.' },
   ]
   // One mate on Codex and one on Gemini CLI, to show their marks.
   seed[1].model = 'codex'
@@ -298,6 +315,12 @@ export function createDemoBridge(): Bridge {
       msg(h.id, 'user', 'Build a minimal Tauri 2.12 app that opens a tray menu on double click, and tell me whether the menu still opens twice.', 300_000, { from: '#1 research' }),
       msg(h.id, 'mate', 'Scaffolded `tray-repro` with the 2.12 template. Building now; I will double-click the tray icon twenty times and count the menus.', 240_000),
     ])
+  }
+  // Each inbox row shows the first line of the mate's latest reply.
+  for (const [mid, list] of messages) {
+    const c = mates.get(mid)
+    const last = [...list].reverse().find((m) => m.role === 'mate')
+    if (c && last && !c.last_reply) c.last_reply = last.text.split('\n').find((l) => l.trim())?.trim()
   }
   // Subagents the research mate started (docs/DESIGN.md, "Helpers and side panels").
   const subagents = new Map<string, SubagentDetail[]>()
@@ -611,6 +634,9 @@ export function createDemoBridge(): Bridge {
     const m = msg(c.id, 'mate', text, 0, extra)
     messages.get(c.id)!.push(m)
     c.unread += windows.open.has(c.id) ? 0 : 1
+    c.last_reply = text.split('\n').find((l) => l.trim())?.trim()
+    // "Until it changes" ends with the next reply.
+    if (c.later_until === 0) Object.assign(c, { later_until: undefined, back: true })
     events.emit({ type: 'message', message: m })
     setStatus(c, 'waiting', null)
     // A helper's reply reaches its parent too.
@@ -846,10 +872,16 @@ export function createDemoBridge(): Bridge {
       // A Mac with Claude, Codex and Gemini CLI installed.
       return AGENTS.map((a) => ({ id: a.id, label: a.label, maker: a.maker, installed: ['claude', 'codex', 'gemini'].includes(a.id) })) as T
     if (res === 'remote') return remoteApi(method, rid, parts[3]) as T
+    if (res === 'closed' && method === 'GET') return closedMates.filter((c) => !mates.has(c.id)) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')
       return create((body as { name?: string })?.name ?? null, (body as { workspace?: number })?.workspace, (body as { model?: string })?.model) as T
+    if (res === 'mates' && rid && sub === 'reopen' && method === 'POST') {
+      const gone = closedMates.find((x) => x.id === rid) ?? fail('no recently closed mate with that id')!
+      closedMates.splice(closedMates.indexOf(gone), 1)
+      return create(gone.name, undefined, undefined) as T
+    }
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!
       if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
@@ -941,6 +973,7 @@ export function createDemoBridge(): Bridge {
           model?: string
           effort?: string
           permission_mode?: MateView['permission_mode']
+          later?: LaterReq
         }
         if (p.workspace !== undefined) c.workspace = Math.min(9, Math.max(1, p.workspace))
         if (p.model !== undefined) c.model = p.model.trim() || null
@@ -950,7 +983,13 @@ export function createDemoBridge(): Bridge {
           c.name = p.name ? p.name.toLowerCase() : null
           c.suggested_name = null
         }
-        if (p.read) c.unread = 0
+        if (p.read) {
+          c.unread = 0
+          c.back = false
+        }
+        if (p.later === 'off') delete c.later_until
+        else if (p.later === 'changes') Object.assign(c, { later_until: 0, back: false })
+        else if (p.later) Object.assign(c, { later_until: p.later.until, back: false })
         if (p.dismiss_suggestion) c.suggested_name = null
         emitMate(c)
         return c as T
@@ -1229,6 +1268,8 @@ export function createDemoBridge(): Bridge {
     onQuote: (cb) => quotes.on(cb),
     palette: () => palettes.emit(null),
     onPalette: (cb) => palettes.on(() => cb()),
+    inbox: () => inboxes.emit(null),
+    onInbox: (cb) => inboxes.on(() => cb()),
     onAskClose: (cb) => closeAsks.on(cb),
     toggleExpand: async (cid) => {
       windows.focus = null

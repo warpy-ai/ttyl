@@ -60,6 +60,9 @@ export interface Bridge {
   /** ⌘K from any ttyl window: shows the input bar with the command palette open. */
   palette(): void
   onPalette(cb: () => void): () => void
+  /** ⌘0 from any ttyl window: shows the input bar with the inbox open (or closes it). */
+  inbox(): void
+  onInbox(cb: () => void): () => void
   onAskClose(cb: (id: string) => void): () => void
   /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
    * or end focus mode. */

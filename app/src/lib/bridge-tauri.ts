@@ -46,6 +46,11 @@ export function createTauriBridge(): Bridge {
       void invoke('show_bar')
     },
     onPalette: (cb) => sub<null>('ttyl://palette', () => cb()),
+    inbox: () => {
+      void emit('ttyl://inbox', null)
+      void invoke('show_bar')
+    },
+    onInbox: (cb) => sub<null>('ttyl://inbox', () => cb()),
     onAskClose: (cb) => sub<string>('ttyl://ask-close', cb),
     toggleFocus: (id) => invoke('toggle_focus', { id }),
     startDrag: () => void getCurrentWindow().startDragging(),

@@ -155,7 +155,7 @@ Saving restarts the workspace's idle mates when the folder, repositories or vari
 
 ### Pill
 
-While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, faint grey waiting). Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, and it follows the Dock from screen to screen with the bar.
+While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, a sand ring when in Later, faint grey waiting). Hovering it, when something needs you, grows the [island](#inbox) above it. Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, and it follows the Dock from screen to screen with the bar.
 
 ### Panel
 
@@ -238,7 +238,7 @@ The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of 
 From left to right it holds:
 
 1. **Target chips.** One chip per target: glyph in tint, then `#3 research`. `all` shows as a single chip, and `new` shows when there is no target. ⌫ on an empty field removes the last chip.
-2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line.
+2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line. ⌘⏎ sends to the background (see [Inbox](#inbox)).
 3. **Stop (■).** Shown while an addressed mate is working. Click it or press ⌘. to stop the turn; anything queued behind it still runs. The box header has the same button.
 4. **The model picker.** A small mono button with the addressed mate's model (Default, Opus, Sonnet or Haiku). Clicking opens a menu; picking switches the mate, which restarts on the new model at once if idle, or after its turn. With no mate addressed it sets the model of the next new mate. With one mate addressed, the same menu also sets its **effort** (Default, Low, Med, High, XHigh, Max) and its **permissions**: Ask first (the default), Accept edits, Plan only or Auto. Both apply from the mate's next step, with no restart, and the button shows them when they aren't the defaults (`Opus · high · plan only`). Full access is never offered, because the ask strip is ttyl's safety net.
 5. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
@@ -283,12 +283,56 @@ Plugins add their own commands to the same menu; those go to the addressed mate 
 
 **Leading-name hint.** When the text starts with the name of an open mate followed by a comma or colon, that name gets a tinted underline and a matching chip appears, so you see the route before you send.
 
+### Inbox
+
+t3code's sidebar sorts tasks like email: Needs attention, Working, Snoozed, Settled. ttyl keeps the idea without a sidebar. Every mate (not helpers, which live in their parent's row) is in one group, worked out by ttyld (docs/SPEC.md, "Inbox"):
+
+| Group | Who | Leaves when |
+| --- | --- | --- |
+| **Needs you** | An approval, question, merge or error; a reply you haven't seen; a helper that asks (shown on its parent's row); back from Later; stalled for 10 minutes | You answer, open it, settle it (⌘E) or put it off (⌘L) |
+| **Working** | Running, or stalled under 10 minutes. ⌘⏎ sends land here | It replies, asks or fails |
+| **Later** | Put off with ⌘L: 1 hour, this evening (offered before 17:00), tomorrow 9:00, or until it changes. Its notifications wait; an approval still shows on its icon | The time comes, or it replies, asks or fails. It comes back to Needs you marked "back", with one notification |
+| **Settled** | Idle with its last reply seen, then closed mates from the last 30 days | You message it (back to Working), or reopen a closed one |
+
+"Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its icon, and a sand ring for its pill dot. Settled icons fade to 45% until hovered or targeted. A mate settled for a day closes itself (unless its box is open), and with nine open the oldest settled one makes room for a new one (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
+
+**The stack (⌘0).** ⌘0 from any ttyl window, the "N need you ⌘0" chip at the left of the bar, or Inbox in the ⌘K palette opens the stack directly above the bar, as wide as it. Needs you is open (and Working too when nothing needs you); the other groups are one line each, "WORKING (2)", with a rule and a chevron, like t3code. A row is the glyph tile with its status mark (amber "?", red "!", a dot for unread, the crescent for Later), `#3 name`, its workspace, and one line: the question or approval, the error, the first line of the reply, "Back from later · …", or "Until tomorrow 09:00 · …". Its age is on the right.
+
+The highlighted row is the bar's target, so the stack works like an inbox you reply from:
+
+| Key | Does |
+| --- | --- |
+| ↑ ↓ | Move the highlight (and the target). Prompt history waits until the stack closes |
+| Type, ⏎ | Reply to the highlighted mate. It moves to Working and the highlight passes to the row that took its place |
+| ⏎ on an empty field | Open its box (reopen, for a closed mate) and mark it read |
+| ⌘⏎ · ⌘⌫ · ⌥1–9 | Allow, deny or answer, through the ask strip under the stack |
+| ⌘O | Open its box and mark it read |
+| ⌘E | Settle: mark it read (and bring it out of Later) |
+| ⌘L | Later: a row of choices; 1–4, arrows and ⏎ pick, Esc cancels. A mate already in Later also gets "Back now" |
+| ⇥ · ⇧⇥ | The next or previous group with rows, opening it |
+| Esc | Close the stack (with an empty field) |
+
+Clicking a row highlights it, double-clicking opens it, and clicking a group's line opens or folds it. The stack never opens by itself.
+
+**The island.** While the bar is closed and something needs you, hovering the pill grows an island above it: up to five Needs you rows (a name and its line), then "+N more" and a summary, "2 working · 1 later · 14 settled". Clicking a row opens the bar on that mate. It folds when the pointer leaves, or after 8 seconds without movement.
+
+**Background sends (⌘⏎).** t3code sends with ⏎ and to the background with ⌘⏎. In ttyl ⏎ sends and shows you the mate, as before; ⌘⏎ sends with nothing opening:
+
+| Target | ⌘⏎ |
+| --- | --- |
+| Nothing (`new`) or `@name:N` | Starts the mate unseen in the current workspace (or N). Its icon joins the row with the running arc |
+| A mate | Sends, and tucks its box away if it was showing |
+| A busy mate | Queues behind its turn, the same way. ⌥⏎ still steers |
+| `@all` | Sends without opening the huddle |
+
+The bar then empties and goes back to `new`, and the note in the field says who took it: "↗ #8 scout is on it in workspace 2 · ⌘8 opens". When the mate replies it moves to Needs you and notifies like any reply. The placeholder for a new mate mentions ⌘⏎.
+
 ### Answering from the keyboard
 
 Whatever a mate is waiting on can be answered without the mouse, and plain keys always type in the input bar.
 
 - **Ask strip.** When the input bar targets one mate that is waiting on you, a strip as wide as the bar sits above it with that one thing, most urgent first: an approval ("wants to use Bash", ⌘⌫ Deny, ⌘⏎ Allow), then a merge (⌘⌫ Not yet, ⌘⏎ Merge), then the suggested answers under its latest question, each with its key (⌥1 to ⌥9). Clicking works too.
-- **In the input bar.** ⌥1 to ⌥9 pick an answer. ⌘⏎ allows or merges. ⌘⌫ denies or sends the merge back, but only on an empty field, so it never eats a line you are typing.
+- **In the input bar.** ⌥1 to ⌥9 pick an answer. ⌘⏎ allows or merges and ⌘⌫ denies or sends the merge back, both only on an empty field: with text in it, ⌘⏎ sends that text to the background instead, so finishing a sentence never approves anything and ⌘⌫ never eats a line you are typing.
 - **In a box.** Answer chips show their number; 1 to 9 (or ⌥1 to ⌥9) pick one. ⌘⏎ and ⌘⌫ answer the approval card, or the merge card when there is no approval.
 
 ### Addressing rules and conflicts

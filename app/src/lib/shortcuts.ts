@@ -22,15 +22,13 @@ export function boxShortcut(e: Pick<KeyboardEvent, 'metaKey' | 'altKey' | 'shift
 /** Shortcuts that work from any ttyl window (docs/DESIGN.md, "Shortcuts"). */
 export function useWindowShortcuts(bridge: Bridge) {
   useEffect(() => {
-    /** ⌘1–9 switches the input to mate N and shows its box; ⌘0 to every mate. */
+    /** ⌘1–9 switches the input to mate N and shows its box; ⌘0 opens the inbox. */
     async function switchTo(n: number) {
+      if (n === 0) return bridge.inbox()
       // The input bar takes the keyboard at once; the box follows.
       void bridge.focusBar()
       const open = await bridge.api<MateView[]>('GET', '/v1/mates').catch(() => [] as MateView[])
-      if (n === 0) {
-        if (!open.length) return
-        bridge.setTarget([{ kind: 'all' }])
-      } else {
+      {
         const c = open.find((x) => x.number === n)
         if (!c) return
         bridge.setTarget([{ kind: 'mate', id: c.id }])

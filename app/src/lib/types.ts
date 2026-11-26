@@ -476,3 +476,11 @@ export interface PairingView {
   /** The QR code as SVG, drawn by ttyld. */
   qr_svg: string
 }
+
+/** A mate closed in the last 30 days (`GET /v1/closed`); it can be reopened. */
+export interface ClosedMate {
+  id: string
+  name: string | null
+  closed_at: number
+  last_message: string | null
+}
