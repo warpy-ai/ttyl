@@ -1,25 +1,32 @@
 import { fileURLToPath, URL } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Connect, type Plugin } from 'vite'
+
+// /docs/<page>/ is one app (docs/index.html) that routes in the browser.
+// vercel.json rewrites the same paths in production.
+function docsRoutes(): Plugin {
+  const rewrite: Connect.NextHandleFunction = (req, _res, next) => {
+    const url = req.url ?? ''
+    if (/^\/docs(\/[^.]*)?(\?.*)?$/.test(url) && !url.startsWith('/docs/index.html')) req.url = '/docs/index.html'
+    next()
+  }
+  return {
+    name: 'docs-routes',
+    configureServer: (server) => void server.middlewares.use(rewrite),
+    configurePreviewServer: (server) => void server.middlewares.use(rewrite),
+  }
+}
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), docsRoutes()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: 'dist',
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        guide: fileURLToPath(new URL('./guide/index.html', import.meta.url)),
-        'guide-layout': fileURLToPath(new URL('./guide/layout/index.html', import.meta.url)),
-        'guide-workspaces': fileURLToPath(new URL('./guide/workspaces/index.html', import.meta.url)),
-        'guide-focus': fileURLToPath(new URL('./guide/focus/index.html', import.meta.url)),
-        'guide-input': fileURLToPath(new URL('./guide/input/index.html', import.meta.url)),
-        'guide-commands': fileURLToPath(new URL('./guide/commands/index.html', import.meta.url)),
-        'guide-inbox': fileURLToPath(new URL('./guide/inbox/index.html', import.meta.url)),
-        'guide-helpers': fileURLToPath(new URL('./guide/helpers/index.html', import.meta.url)),
-        'guide-connect': fileURLToPath(new URL('./guide/connect/index.html', import.meta.url)),
+        docs: fileURLToPath(new URL('./docs/index.html', import.meta.url)),
       },
     },
   },

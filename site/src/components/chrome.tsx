@@ -1,4 +1,4 @@
-// The nav bar and footer shared by the home page and the guide.
+// The nav bar and footer shared by the home page and other pages.
 
 import { useEffect, useState } from 'react'
 import { Mark, Wordmark } from '@/components/brand.tsx'
@@ -31,7 +31,7 @@ export function Nav({ base = '' }: { base?: string }) {
     ['Gallery', '#gallery'],
     ['FAQ', '#faq'],
   ].map(([l, h]) => [l, `${base}${h}`])
-  links.push(['Guide', '/guide/'])
+  links.push(['Docs', '/docs/'])
   return (
     <header className="sticky top-0 z-50 px-3 pt-3">
       <div
@@ -78,7 +78,7 @@ export function Footer() {
         </div>
         <div className="grid grid-cols-2 gap-x-10 gap-y-2 font-mono text-[12.5px]">
           <a className="hover:text-ink" href={REPO}>GitHub</a>
-          <a className="hover:text-ink" href="/guide/">Guides</a>
+          <a className="hover:text-ink" href="/docs/">Docs</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/docs/DESIGN.md`}>Design</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/docs/BEHAVIOR.md`}>Behaviour</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/LICENSE`}>Apache 2.0</a>

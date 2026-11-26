@@ -1,0 +1,58 @@
+---
+title: Releases
+description: How ttyl builds are made: tag a version, and CI builds the Mac app for Apple Silicon and Intel and attaches it to the GitHub release.
+---
+
+## Cut a release
+
+Push a tag that starts with `v`:
+
+```sh
+git tag v0.1.0-beta.2
+git push origin v0.1.0-beta.2
+```
+
+The Release workflow (`.github/workflows/release.yml`) builds on `macos-15` (Apple Silicon) and `macos-15-intel`, then attaches to that tag's GitHub release:
+
+| File | What |
+| --- | --- |
+| `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg` | The app |
+| `ttyl_<version>_<arch>.app.zip` | The app, zipped |
+| `ttyl-cli_<version>_<target>.tar.gz` | `ttyl` and `ttyld` on their own |
+| `SHA256SUMS.txt` | Checksums |
+
+- The version comes from the tag.
+- A tag with a `-` (`v0.1.0-beta.1`) becomes a **prerelease**.
+- To rebuild an existing tag, run the workflow by hand with its name.
+
+## Build locally
+
+```sh
+sh scripts/release-build.sh                       # host target
+sh scripts/release-build.sh x86_64-apple-darwin   # or name one
+ls dist/release/
+```
+
+## What's in the bundle
+
+```text
+ttyl.app/Contents/
+  MacOS/ttyl                    the app
+  MacOS/ttyld                   the daemon
+  Resources/channel/index.js    the mate worker
+  Resources/channel/sdk.js
+```
+
+Bun and Claude Code come from the user's Mac, not the bundle.
+
+## Signing and notarization
+
+Without Apple secrets the builds are ad-hoc signed and not notarized (users right-click › Open the first time). Add these repository secrets to turn signing and notarization on:
+
+| Secret | What |
+| --- | --- |
+| `APPLE_CERTIFICATE` | Base64 of a Developer ID Application `.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | Its password |
+| `APPLE_SIGNING_IDENTITY` | `Developer ID Application: Name (TEAMID)` |
+| `APPLE_API_KEY`, `APPLE_API_ISSUER`, `APPLE_API_KEY_P8` | App Store Connect API key (preferred) |
+| `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Or an Apple ID with an app-specific password |

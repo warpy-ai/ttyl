@@ -1,0 +1,64 @@
+---
+title: Talking to mates
+description: How the input bar decides who hears a message, how @all becomes a huddle, and how mates are named.
+---
+
+## Who gets the message
+
+ttyl resolves targets in this order, and shows the result as chips before you press [[⏎]]:
+
+1. **Mentions**: `@research` anywhere in the text, `@3`, or `@all`.
+2. **A leading name**: `research, …` or `research: …` (it gets a tinted underline as you type).
+3. **The sticky target**: whoever you last addressed.
+4. **Nobody**: a new mate starts.
+
+```text
+hi @pam, how's the heater?      → pam, and the bar stays on pam
+pam, check the heater           → pam
+research, code: compare notes   → both research and code
+@invoices draft the March run   → a new mate named invoices
+@invoices:2 …                   → a new mate in workspace 2
+@all stand-up please            → every open mate, in a huddle
+```
+
+| Keys | Do |
+| --- | --- |
+| [[⌘1]]–[[⌘9]] | Target mate 1–9 and open its box. |
+| [[⌘N]] | Clear the target; the next message starts a new mate. |
+| [[@]] | Open the picker: open mates, then `all`, then "new mate named …". [[↑]] [[↓]] move, [[⇥]] or [[⏎]] picks. |
+| [[⌫]] on an empty field | Remove the last chip. |
+| Click an icon / [[⌘]]-click | Target one mate / build a group. |
+
+### Edge cases
+
+| Case | Rule |
+| --- | --- |
+| Mention plus a sticky target | The mention wins and becomes the new sticky target. `@all` and new mates leave it alone. |
+| `@word` mid-sentence that names nobody | Stays plain text. Only a *leading* unknown mention starts a mate. |
+| A leading name that's also a word (`note, buy milk`) | Routes to `note`. Start with a space or `\note,` to send it literally. |
+| A number whose mate just closed | Reserved for 10 minutes, so [[⌘3]] never lands on a stranger. |
+| A target closes while you type | Its chip turns red and sending is blocked until you remove it. |
+
+## Many mates, one message
+
+When a message goes to several mates (`@all`, `@2 @4`, or a group target), each one is told who else got it and answers only its part, in about three lines. A mate with nothing to add calls `pass` and stays quiet.
+
+Replies land in the **huddle**, a single panel above the bar: the original message, then one row per mate with the first two lines of its reply, `working…` or `passed`. Click a row to open that mate's box at the full reply. One notification covers the group: "3 replied, 1 passed".
+
+> [!TIP]
+> [[⌘⏎]] on an `@all` message sends it without opening the huddle. Replies still show up in the [inbox](/docs/inbox/).
+
+## Names
+
+A new mate only has its number. After its first reply it suggests a name once (`call me invoices?` in its header); click to accept.
+
+- Rename it from its icon's menu, by double-clicking the name in its header, or by sending `your name is X` or `call yourself X`.
+- Names are 1–16 characters: a letter, then letters, digits or dashes. Unique among open mates, ignoring case.
+- `all`, `new`, `everyone` and `mate` are reserved.
+- A [routine](/docs/routines/) owns its mate's name, so `morning-brief` is the same mate every day.
+
+## How many mates
+
+Up to nine are open at once, numbered `1`–`9` ([helpers](/docs/helpers/) don't count). Starting a tenth closes the oldest *settled* mate, preferring one whose box isn't open; only when none is settled is the start refused.
+
+Closing a mate gives it one last turn to save anything worth remembering ("Wrapping up: noted 2 things"). Closed mates stay in the inbox's Settled group for 30 days; reopening one starts a new session with its last 20 messages as context.
