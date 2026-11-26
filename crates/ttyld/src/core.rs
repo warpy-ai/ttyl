@@ -129,6 +129,8 @@ struct Live {
     /// Owner messages the SDK worker holds behind its running turn, in
     /// order, from its last `queue` frame.
     waiting: Vec<String>,
+    /// Slash commands the session reported it can run.
+    commands: Vec<String>,
 }
 
 impl Live {
@@ -155,6 +157,7 @@ impl Live {
             nudged: false,
             searches: HashMap::new(),
             waiting: Vec::new(),
+            commands: Vec::new(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -347,6 +350,7 @@ impl Core {
             created_at: l.rec.created_at,
             status_since: l.status_since,
             queued: Self::queued_of(inner, l),
+            commands: l.commands.clone(),
         }
     }
 
@@ -1400,6 +1404,7 @@ impl Core {
                 ChannelFrame::PermissionRequest { .. }
                     | ChannelFrame::Search { .. }
                     | ChannelFrame::Queue { .. }
+                    | ChannelFrame::Commands { .. }
             ) {
                 // The session moved on, so any prompt it raised was answered
                 // in the terminal. (A search note can arrive while the
@@ -1462,6 +1467,24 @@ impl Core {
                     waiting,
                     dropped,
                 } => (req, self.on_queue(&mut inner, mate_id, waiting, dropped)),
+                ChannelFrame::Commands { req, names } => {
+                    // Names only: letters, digits and `-_.:`, short, at most 200.
+                    let mut names: Vec<String> = names
+                        .into_iter()
+                        .filter(|n| {
+                            !n.is_empty()
+                                && n.len() <= 64
+                                && n.chars()
+                                    .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c))
+                        })
+                        .take(200)
+                        .collect();
+                    names.sort();
+                    names.dedup();
+                    inner.live.get_mut(mate_id).unwrap().commands = names;
+                    self.refresh(&mut inner, mate_id, true);
+                    (req, Ok(()))
+                }
                 ChannelFrame::SendFile {
                     req,
                     name,

@@ -108,6 +108,14 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         dropped: Vec<String>,
     },
+    /// The slash commands the session can run (Claude Code's own and its
+    /// plugins'), names without the slash, as the SDK listed them when the
+    /// session started. The app offers them in the input bar's `/` menu.
+    Commands {
+        req: u64,
+        #[serde(default)]
+        names: Vec<String>,
+    },
     /// Claude Code asked for permission to run a tool. Every field is
     /// untrusted text and is shown as plain text only.
     PermissionRequest {

@@ -144,6 +144,8 @@ A message to a mate that is busy waits behind its running turn, in order. The SD
 | `POST /v1/mates/:id/queue/:msg/now` | Send now: the worker moves the message to the front and stops the running turn, so it runs next. |
 | `DELETE /v1/mates/:id/queue/:msg` | Takes a queued message back and returns it (`{id, text, created_at}`), for Remove and for Edit (the app puts the text in the input bar). The worker drops it and confirms in its next `queue` frame (`dropped`), and `ttyld` deletes the message and sends `message_deleted`. `409` once the mate has started on it. |
 
+**Slash commands.** When a session starts, the worker sends ttyld the commands the SDK listed (`commands` frame, names only), and `ttyld` shows them as `commands` on the mate's `MateView`. The input bar offers them in its `/` menu, and an owner message that starts with one goes to Claude Code as typed.
+
 The worker stops a turn with the SDK's `interrupt()`, denies any approval it had open, and sends no reply for it; if the turn hasn't ended 10 seconds later it aborts the query, which resumes the session on the next message. The terminal engine ignores these frames.
 
 ### Voice input

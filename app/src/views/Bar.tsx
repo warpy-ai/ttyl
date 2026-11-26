@@ -14,6 +14,7 @@ import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { MODELS, modelLabel, runningOf } from '../lib/commands-builtin.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
+import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { useWorkspaceList } from './Workspaces.tsx'
 import {
@@ -91,6 +92,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useEffect(() => onCommandsChanged(() => setCommandsVersion((v) => v + 1)), [])
   // Plugin commands and skills join the slash menu as /<plugin>:<name>.
   useEffect(() => watchPlugins(bridge), [bridge])
+  // Claude Code's own commands (/compact, /goal…), as the open sessions report them.
+  useEffect(() => setClaudeMates(open), [open])
   const wsList = useWorkspaceList(bridge)
   const workspaceNumbers = [...new Set([1, ...wsList.keys(), ...open.map((c) => c.workspace ?? 1)])].sort((a, b) => a - b)
   useEffect(() => {

@@ -34,6 +34,8 @@ export interface MateView {
   status_since: number
   /** Your messages it hasn't started on yet, oldest first. Older ttyld builds leave it out. */
   queued?: QueuedMessage[]
+  /** Slash commands its session can run, without the slash. */
+  commands?: string[]
 }
 
 /** A message waiting behind a mate's running turn. */

@@ -221,6 +221,7 @@ From left to right it holds:
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
 | `/settings [tab]` | Opens the settings panel. |
 | `/stop` | Stops the addressed mate, like ⌘. or the ■ button. |
+| `/goal <criteria>` · `/compact` · `/clear` · `/context` · `/btw` … | Claude Code's own commands, as each open mate's session reports them (until one does: `/goal`, `/compact`, `/clear`, `/context`). The line goes to the addressed mates as typed and Claude Code runs it. `/goal` keeps the mate working across turns until the criteria are met. Terminal-only ones (`/login`, `/config`…) and ones ttyl has its own of (`/model`) are left out. |
 | `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Plugins tab in settings. |
 | `/<plugin>:<name> [args]` | A plugin's command or skill, listed under the built-ins. The line goes to the addressed mates as typed and Claude Code runs it. |
 

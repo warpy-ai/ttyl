@@ -82,6 +82,7 @@ function newMate(
     workspace: 1,
     created_at: now() - number * 600_000,
     status_since: now() - 120_000,
+    commands: ['compact', 'clear', 'context', 'goal', 'btw', 'review', 'init', 'security-review'],
   }
 }
 

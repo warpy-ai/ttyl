@@ -252,6 +252,7 @@ export function createWorker(o: WorkerOptions): Worker {
   let commands = new Set<string>()
   /** The queue ttyld last heard about, so unchanged ones aren't sent again. */
   let reportedQueue = '[]'
+  let reportedCommands = false
 
   // Approvals: while one is open, other frames wait, because ttyld takes
   // any other frame as a sign the prompt was answered elsewhere.
@@ -469,7 +470,15 @@ export function createWorker(o: WorkerOptions): Worker {
         }
         if (m.type === 'system' && m.subtype === 'init') {
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
-          commands = new Set(m.slash_commands ?? [])
+          const names = m.slash_commands ?? []
+          const changed = JSON.stringify([...commands]) !== JSON.stringify(names)
+          commands = new Set(names)
+          // The app offers them in the input bar's / menu. Not gated: it is
+          // no answer to an approval.
+          if (changed || !reportedCommands) {
+            reportedCommands = true
+            o.hub.request({ type: 'commands', names }).catch((e) => log(`commands report failed: ${e}`))
+          }
         } else if (m.type === 'result') {
           if (m.subtype === 'success') await finishTurn(m.is_error ? null : m.result, m.is_error ? m.result : null)
           else await finishTurn(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '))

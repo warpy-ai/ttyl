@@ -78,11 +78,13 @@ export function onCommandsChanged(cb: () => void): () => void {
   return () => listeners.delete(cb)
 }
 
-/** Every registered command, built-ins first, each name once. */
+/** Every registered command, each name once. */
 export function allCommands(): SlashCommand[] {
   const seen = new Set<string>()
   const out: SlashCommand[] = []
-  const ordered = [...sources.entries()].sort(([a], [b]) => Number(b === 'builtin') - Number(a === 'builtin')).map(([, l]) => l)
+  // ttyl's own first, then Claude Code's, then plugins and the rest.
+  const rank = (id: string) => (id === 'builtin' ? 0 : id === 'claude' ? 1 : 2)
+  const ordered = [...sources.entries()].sort(([a], [b]) => rank(a) - rank(b)).map(([, l]) => l)
   for (const list of ordered)
     for (const c of list()) {
       if (seen.has(c.name)) continue
