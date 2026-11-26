@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "externalBin": ["binaries/ttyld"],
+    "resources": {
+      "../../channel/dist/index.js": "channel/index.js",
+      "../../channel/dist/sdk.js": "channel/sdk.js"
+    },
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    }
+  }
+}

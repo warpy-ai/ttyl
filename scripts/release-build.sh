@@ -1,0 +1,82 @@
+#!/bin/sh
+# Build a release copy of ttyl for one Mac architecture.
+#
+#   sh scripts/release-build.sh [aarch64-apple-darwin|x86_64-apple-darwin] [version]
+#
+# The app bundle carries ttyld (Contents/MacOS) and the bundled channel
+# (Contents/Resources/channel), which ttyld looks for beside itself. Bun
+# and Claude Code still come from the owner's machine.
+#
+# Signing: with APPLE_SIGNING_IDENTITY (and APPLE_CERTIFICATE on CI) Tauri
+# signs with the hardened runtime, and with APPLE_API_* or APPLE_ID it also
+# notarizes. Without them the build is ad-hoc signed ("-"), which runs on
+# Apple Silicon but makes Gatekeeper ask the first time.
+#
+# Results go to dist/release/: the .dmg, a zipped .app and a CLI tarball.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/.." && pwd)
+
+target=${1:-$(rustc -vV | awk '/^host:/ {print $2}')}
+version=${2:-$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/app/src-tauri/tauri.conf.json")}
+case "$target" in
+  aarch64-apple-darwin) arch=aarch64 ;;
+  x86_64-apple-darwin) arch=x64 ;;
+  *) echo "release-build: unsupported target $target" >&2; exit 1 ;;
+esac
+export COPYFILE_DISABLE=1
+: "${APPLE_SIGNING_IDENTITY:=-}"
+export APPLE_SIGNING_IDENTITY
+
+out="$root/dist/release"
+mkdir -p "$out"
+rustup target add "$target" >/dev/null 2>&1 || true
+
+echo "release-build: ttyld and the ttyl CLI for $target"
+(cd "$root" && cargo build --release --locked --target "$target" -p ttyld --bins)
+bin_dir="${CARGO_TARGET_DIR:-$root/target}/$target/release"
+mkdir -p "$root/app/src-tauri/binaries"
+cp "$bin_dir/ttyld" "$root/app/src-tauri/binaries/ttyld-$target"
+
+echo "release-build: the channel"
+(cd "$root/channel" && bun install --frozen-lockfile && bun run build)
+
+echo "release-build: the app, version $version"
+(cd "$root/app" && bun install --frozen-lockfile)
+overlay=$(mktemp -t ttyl-release.XXXXXX)
+trap 'rm -f "$overlay"' EXIT
+# The release overlay plus the version from the tag.
+bun -e "
+const base = JSON.parse(require('fs').readFileSync('$root/app/src-tauri/tauri.release.conf.json', 'utf8'));
+base.version = '$version';
+require('fs').writeFileSync('$overlay', JSON.stringify(base));
+"
+sh "$here/tauri.sh" build --target "$target" --bundles app,dmg --config "$overlay"
+
+# tauri.sh may have moved the app's target dir (repo on exFAT); look there too.
+bundle=
+for t in "${CARGO_TARGET_DIR:-}" "$root/app/src-tauri/target" "$HOME/Library/Caches/ttyl"/target-*; do
+  if [ -n "$t" ] && [ -d "$t/$target/release/bundle/macos/ttyl.app" ]; then
+    bundle="$t/$target/release/bundle"
+    break
+  fi
+done
+[ -n "$bundle" ] || { echo "release-build: can't find the built ttyl.app" >&2; exit 1; }
+app="$bundle/macos/ttyl.app"
+dmg=$(ls "$bundle"/dmg/*.dmg | head -n 1)
+
+# Fail early if the bundle is missing what ttyld needs to start mates.
+test -x "$app/Contents/MacOS/ttyld"
+test -f "$app/Contents/Resources/channel/index.js"
+test -f "$app/Contents/Resources/channel/sdk.js"
+codesign --verify --deep --strict "$app"
+
+cp "$dmg" "$out/ttyl_${version}_${arch}.dmg"
+ditto -c -k --sequesterRsrc --keepParent "$app" "$out/ttyl_${version}_${arch}.app.zip"
+cli=$(mktemp -d)
+cp "$bin_dir/ttyl" "$bin_dir/ttyld" "$cli/"
+tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" ttyl ttyld
+rm -rf "$cli"
+echo "release-build: done"
+ls -l "$out"

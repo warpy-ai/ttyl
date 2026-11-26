@@ -12,6 +12,7 @@
 
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type {
   CanUseTool,
@@ -275,8 +276,10 @@ export interface WorkerOptions {
   /** Read on each start so a key added later is picked up. */
   apiKey?: () => KeyLookup
   /**
-   * The owner's installed Claude Code, for subscription mode. Absent, the
-   * SDK finds `claude` itself.
+   * The owner's installed Claude Code, for subscription mode. API-key
+   * profiles use it too when the SDK's own CLI isn't installed, as in the
+   * release app, which bundles the channel without it. Absent, the SDK
+   * finds `claude` itself.
    */
   claudePath?: string
   /**
@@ -552,7 +555,9 @@ export function createWorker(o: WorkerOptions): Worker {
       },
       agentProgressSummaries: true,
       env: sdkEnv(o.baseEnv ?? process.env, auth, o.home),
-      ...(auth.kind === 'plan' && o.claudePath ? { pathToClaudeCodeExecutable: o.claudePath } : {}),
+      ...(o.claudePath && (auth.kind === 'plan' || !hasBundledCli())
+        ? { pathToClaudeCodeExecutable: o.claudePath }
+        : {}),
       abortController: abort,
       ...(o.model || cfg.model ? { model: o.model || cfg.model } : {}),
       ...(resume ? { resume } : {}),
@@ -846,4 +851,20 @@ export function rateLimitFrame(info: unknown): Extract<Request, { type: 'rate_li
   const r = num(i.resetsAt)
   if (r !== undefined) frame.resets_at = r
   return frame
+}
+
+/**
+ * Is the Agent SDK's native CLI package installed beside it? The release
+ * app ships a bundled channel without it (it is hundreds of MB and would
+ * need its own signature), so there the owner's `claude` runs instead.
+ */
+export function hasBundledCli(): boolean {
+  try {
+    createRequire(import.meta.url).resolve(
+      `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/package.json`,
+    )
+    return true
+  } catch {
+    return false
+  }
 }

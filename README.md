@@ -97,6 +97,12 @@ On first launch a setup window walks through the tools (installs run visibly in 
 
 Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) downloads the first time you use it. Hold ⌃⌥Space or the mic button to talk, and release to send after a short pause (Esc cancels). ⌥⌘V, or ⌥-click on the mic, toggles open mic: say a mate's name ("research, check my PRs") and it goes there, follow-ups within 20 seconds go to the same mate, and anything unaddressed waits in a tray above the bar. In the browser demo the mic is simulated.
 
+## Releases
+
+Push a tag like `v0.1.0` and the Release workflow (`.github/workflows/release.yml`) builds ttyl on Apple Silicon and Intel runners and attaches `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg`, zipped `.app`s, the `ttyl`/`ttyld` CLI tarballs and `SHA256SUMS.txt` to that tag's GitHub release. The version comes from the tag. `sh scripts/release-build.sh` makes the same files locally in `dist/release/`.
+
+The app bundle carries ttyld (`Contents/MacOS`) and the bundled channel (`Contents/Resources/channel`); Bun and Claude Code come from the owner's Mac. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
+
 ## Tests
 
 ```sh
