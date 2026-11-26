@@ -275,6 +275,7 @@ export type StreamEvent =
   | { type: 'workspace_removed'; n: number }
   | { type: 'github'; github: GithubView }
   | { type: 'plugins'; plugins: PluginView[] }
+  | { type: 'subagent'; mate_id: string; subagent: SubagentView; entries?: SubagentEntry[] }
   /** First frame on the stream: protocol, and where event numbering stands. */
   | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }
   /** Something ttyld decided deserves a notification. */
@@ -387,6 +388,43 @@ export interface WorkspaceUpdate {
 
 /** What a mate may do without asking you (ttyld's `PermissionMode`). */
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
+
+/** One of a mate's subagents (Claude Code's Agent tool), as ttyld keeps it.
+ * Every text field comes from the model: plain text only. */
+export interface SubagentView {
+  id: string
+  status: SubagentStatus
+  description: string
+  agent_type?: string
+  /** The name the mate gave it, which its notes reach it by. */
+  name?: string
+  prompt?: string
+  background: boolean
+  parent?: string
+  tokens: number
+  tool_uses: number
+  duration_ms: number
+  last_tool?: string
+  /** One-line progress summary. */
+  summary?: string
+  /** Its final report, or why it failed. */
+  result?: string
+  started_at: number
+  ended_at?: number
+}
+
+export type SubagentStatus = 'running' | 'completed' | 'failed' | 'stopped'
+
+export interface SubagentEntry {
+  kind: 'text' | 'tool' | 'error'
+  text: string
+  at: number
+}
+
+/** `GET /v1/mates/:id/subagents`: a subagent and its transcript. */
+export interface SubagentDetail extends SubagentView {
+  entries: SubagentEntry[]
+}
 
 /** Reaching this Mac from a paired phone over Tailscale (docs/SPEC.md, "Remote access"). */
 export interface RemoteView {

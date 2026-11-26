@@ -33,6 +33,7 @@ import {
   type PermissionMode,
 } from './protocol.ts'
 import { searchTracker } from './search.ts'
+import { agentTracker } from './subagents.ts'
 import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
@@ -520,6 +521,9 @@ export function createWorker(o: WorkerOptions): Worker {
       permissionMode: sdkMode(mode),
       ...(effort ? { effort } : {}),
       canUseTool,
+      // The box shows each subagent's transcript and a one-line summary.
+      forwardSubagentText: true,
+      agentProgressSummaries: true,
       env: sdkEnv(o.baseEnv ?? process.env, auth, o.home),
       ...(auth.kind === 'plan' && o.claudePath ? { pathToClaudeCodeExecutable: o.claudePath } : {}),
       abortController: abort,
@@ -651,12 +655,17 @@ export function createWorker(o: WorkerOptions): Worker {
     tunable = q as Partial<Query>
     // Web searches show in the mate's box as they run (src/search.ts).
     const searches = searchTracker()
+    // Subagents show as chips in the box, with a panel per subagent (src/agents.ts).
+    const agents = agentTracker()
     try {
       for await (const m of q as AsyncIterable<SDKMessage>) {
         for (const frame of searches(m)) {
           // Not awaited: a search note must never hold up the turn. Gated
           // like the tools, so it waits behind an open approval.
           hub.request(frame).catch((e) => log(`search note failed: ${e}`))
+        }
+        for (const frame of agents(m)) {
+          hub.request(frame).catch((e) => log(`subagent note failed: ${e}`))
         }
         if (m.type === 'system' && m.subtype === 'init') {
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
@@ -737,6 +746,13 @@ export function createWorker(o: WorkerOptions): Worker {
       if (closed) return
       if (frame.type === 'settings') return applySettings(frame.effort ?? null, frame.permission_mode)
       if (frame.type === 'stop') return stop()
+      if (frame.type === 'stop_subagent') {
+        const q = activeQuery
+        if (q && typeof q.stopTask === 'function') {
+          q.stopTask(frame.task_id).catch((e) => log(`stopping subagent failed: ${(e as Error).message}`))
+        }
+        return
+      }
       const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
       if (frame.type === 'unqueue') {
         if (i >= 0) inbox.splice(i, 1)

@@ -6,7 +6,8 @@ import { Thumb } from '../components/Thumb.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
-import { label, useMessages, type DaemonState } from '../lib/store.ts'
+import { label, useMessages, useSubagents, type DaemonState } from '../lib/store.ts'
+import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
 import type { ApprovalView, MateView, MessageView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
@@ -223,6 +224,30 @@ export function railSections(messages: MessageView[], max = 40) {
 export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const messages = useMessages(bridge, mateId)
+  // Subagents: chips in the footer, and the side panel with tabs.
+  const subagents = useSubagents(bridge, mateId)
+  const [subTabs, setSubTabs] = useState<string[]>([])
+  const [subActive, setSubActive] = useState<string | null>(null)
+  const openSub = (id: string) => {
+    if (subActive === id) return setSubActive(null)
+    setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
+    setSubActive(id)
+  }
+  const closeSubTab = (id: string) => {
+    const rest = subTabs.filter((t) => t !== id)
+    setSubTabs(rest)
+    if (subActive === id) setSubActive(rest[rest.length - 1] ?? null)
+  }
+  // A subagent ttyld no longer keeps closes its tab.
+  useEffect(() => {
+    const known = new Set(subagents.map((a) => a.id))
+    if (subTabs.some((t) => !known.has(t))) {
+      const rest = subTabs.filter((t) => known.has(t))
+      setSubTabs(rest)
+      if (subActive && !known.has(subActive)) setSubActive(rest[rest.length - 1] ?? null)
+    }
+  }, [subagents])
+  const panelOpen = subActive != null
   const [tile, setTile] = useState<TileInfo>({ edges: noEdges, zoomed: false })
   const [dropTarget, setDropTarget] = useState(false)
   // Expanded over the other boxes (the app's shell says; the demo passes it).
@@ -230,6 +255,12 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   // Attached above the input bar (⌘⇧F).
   const attached = !!tile.focus || !!focusMode
   useEffect(() => bridge.onTile(setTile), [bridge])
+  // The box's place grows by the panel's width while it is open. The shell
+  // ignores a repeat, and a box that was hidden and shown again gets its
+  // room back here.
+  useEffect(() => {
+    void bridge.boxPanel(mateId, panelOpen).catch(() => {})
+  }, [bridge, mateId, panelOpen, tile])
   useEffect(() => bridge.onTileTarget(setDropTarget), [bridge])
   // The shell follows the pointer once a drag starts; tell it when the
   // button goes up (it also watches the button itself).
@@ -377,6 +408,13 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       if (k === 'w' && e.shiftKey) (e.preventDefault(), close())
       if (k === 'e' && e.shiftKey) (e.preventDefault(), bridge.toggleExpand(mateId))
       if (k === 'f' && e.shiftKey) (e.preventDefault(), bridge.toggleFocus(mateId))
+      // ⌘] opens the side panel, or moves to the next subagent; ⌘[ closes it.
+      if (e.key === ']' && subagents.length) {
+        e.preventDefault()
+        const at = subagents.findIndex((a) => a.id === subActive)
+        openSub(subagents[at < 0 ? subagents.length - 1 : (at + 1) % subagents.length]!.id)
+      }
+      if (e.key === '[' && subActive) (e.preventDefault(), setSubActive(null))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -419,6 +457,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       data-attached={attached ? 'true' : undefined}
     >
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
+      <div className="box-row">
+      <div className="box-main">
       {(Object.keys(tile.edges) as Edge[])
         .filter((edge) => tile.edges[edge])
         .map((edge) => (
@@ -628,6 +668,22 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
       ))}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
+      <SubagentStrip agents={subagents} open={subActive} onOpen={openSub} />
+      </div>
+      {subActive && (
+        <SubagentPanel
+          bridge={bridge}
+          mateId={mateId}
+          mateName={label(mate)}
+          agents={subagents}
+          tabs={subTabs}
+          active={subActive}
+          onPick={setSubActive}
+          onCloseTab={closeSubTab}
+          onClose={() => setSubActive(null)}
+        />
+      )}
+      </div>
     </div>
   )
 }

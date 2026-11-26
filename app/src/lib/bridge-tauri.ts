@@ -34,6 +34,7 @@ export function createTauriBridge(): Bridge {
       invoke('open_box', { id, focus: opts?.focus ?? true, expand: opts?.expand ?? false }),
     hideBox: (id) => invoke('hide_box', { id }),
     toggleExpand: (id) => invoke('toggle_expand', { id }),
+    boxPanel: (id, open) => invoke('box_panel', { id, open }),
     askClose: (id) => void emit('ttyl://ask-close', id),
     quote: (mateId, text) => {
       void emit('ttyl://quote', { mateId, text })

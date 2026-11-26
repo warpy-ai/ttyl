@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { ApprovalView, MateView, MergeView, MessageView, StreamEvent } from './types.ts'
+import type { SubagentDetail, ApprovalView, MateView, MergeView, MessageView, StreamEvent } from './types.ts'
 
 export interface DaemonState {
   mates: MateView[]
@@ -135,6 +135,49 @@ export function useMessages(bridge: Bridge, mateId: string): MessageView[] {
     }
   }, [bridge, mateId])
   return messages
+}
+
+/** A mate's subagents with their transcripts, oldest first, kept current. */
+export function useSubagents(bridge: Bridge, mateId: string): SubagentDetail[] {
+  const [agents, setAgents] = useState<SubagentDetail[]>([])
+  useEffect(() => {
+    if (!mateId) {
+      setAgents([])
+      return
+    }
+    let live = true
+    // Events that land before the list does are merged into it.
+    const early: Extract<StreamEvent, { type: 'subagent' }>[] = []
+    let loaded = false
+    const off = bridge.onEvent((ev) => {
+      if (ev.type !== 'subagent' || ev.mate_id !== mateId) return
+      if (!loaded) return void early.push(ev)
+      setAgents((as) => mergeSubagent(as, ev))
+    })
+    bridge
+      .api<SubagentDetail[]>('GET', `/v1/mates/${mateId}/subagents`)
+      .catch(() => [] as SubagentDetail[])
+      .then((list) => {
+        if (!live) return
+        loaded = true
+        setAgents(early.reduce(mergeSubagent, list))
+      })
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, mateId])
+  return agents
+}
+
+/** Folds one `agent` event into the list: the new summary, and new lines added. */
+export function mergeSubagent(list: SubagentDetail[], ev: Extract<StreamEvent, { type: 'subagent' }>): SubagentDetail[] {
+  const i = list.findIndex((a) => a.id === ev.subagent.id)
+  const prev = i >= 0 ? list[i].entries : []
+  const seen = new Set(prev.map((e) => `${e.at}|${e.kind}|${e.text}`))
+  const added = (ev.entries ?? []).filter((e) => !seen.has(`${e.at}|${e.kind}|${e.text}`))
+  const next: SubagentDetail = { ...ev.subagent, entries: [...prev, ...added].slice(-400) }
+  return i >= 0 ? list.map((a, j) => (j === i ? next : a)) : [...list, next]
 }
 
 /** The sticky target, shared by every window. */

@@ -50,6 +50,8 @@ export interface Bridge {
   /** Hides a box (it stays open as its dock icon). */
   hideBox(id: string): Promise<void>
   toggleExpand(id: string): Promise<void>
+  /** A box opened or closed its side panel: its place grows or shrinks to fit. */
+  boxPanel(id: string, open: boolean): Promise<void>
   /** Asks a mate's box to show its "Close this mate?" card (⌘⇧W from the input bar). */
   askClose(id: string): void
   /** Text selected in a mate's reply, quoted into the input bar. */

@@ -132,6 +132,14 @@ pub enum ChannelFrame {
         #[serde(default)]
         names: Vec<String>,
     },
+    /// One of the mate's subagents started or changed (see
+    /// [`crate::api::SubagentUpdate`]). Like a search note, it never resolves
+    /// an open approval.
+    Subagent {
+        req: u64,
+        #[serde(flatten)]
+        update: Box<crate::api::SubagentUpdate>,
+    },
     /// Claude Code asked for permission to run a tool. Every field is
     /// untrusted text and is shown as plain text only.
     PermissionRequest {
@@ -191,6 +199,10 @@ pub enum DaemonFrame {
     /// with no turn running it simply runs next.
     Steer {
         msg_id: String,
+    },
+    /// Stop one of the mate's subagents. Engines without subagents ignore it.
+    StopSubagent {
+        task_id: String,
     },
     Ack {
         req: u64,
@@ -385,6 +397,32 @@ mod tests {
                 waiting: vec!["m2".into(), "m3".into()],
                 dropped: vec![]
             }
+        );
+    }
+
+    #[test]
+    fn subagent_frames() {
+        use crate::api::{SubagentEntryKind, SubagentStatus};
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "subagent", "req": 3, "id": "t1", "status": "running",
+            "description": "Find callers", "tokens": 50,
+            "entries": [{"kind": "tool", "text": "Grep x", "at": 9}]
+        }))
+        .unwrap();
+        let ChannelFrame::Subagent { req, update } = f else {
+            panic!("not an agent frame")
+        };
+        assert_eq!(req, 3);
+        assert_eq!(update.id, "t1");
+        assert_eq!(update.status, Some(SubagentStatus::Running));
+        assert_eq!(update.tokens, Some(50));
+        assert_eq!(update.entries[0].kind, SubagentEntryKind::Tool);
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::StopSubagent {
+                task_id: "t1".into()
+            })
+            .unwrap(),
+            json!({"type": "stop_subagent", "task_id": "t1"})
         );
     }
 }

@@ -739,6 +739,14 @@ pub enum StreamEvent {
     Github {
         github: GithubView,
     },
+    /// One of a mate's subagents started or changed: its whole summary,
+    /// and only the transcript lines that are new since the last event.
+    Subagent {
+        mate_id: String,
+        subagent: SubagentView,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<SubagentEntry>,
+    },
     /// The first frame on `/v1/stream`: which protocol this ttyld speaks
     /// and where its event numbering stands. Clients that resume pass
     /// `epoch` and the last `seq` they saw back as `?epoch=&since=`.
@@ -884,6 +892,127 @@ pub struct AlertView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub about: Option<String>,
     pub at: i64,
+}
+
+/// A subagent one of the mate's turns started (Claude Code's Agent tool).
+/// Kept in memory only, the last [`crate::MAX_SUBAGENTS`] per mate. Every
+/// text field comes from the model and is shown as plain text.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubagentView {
+    /// The SDK's task id.
+    pub id: String,
+    pub status: SubagentStatus,
+    pub description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    /// The name the mate gave it, which its messages reach it by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(default)]
+    pub background: bool,
+    /// The subagent that started this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub tokens: u64,
+    #[serde(default)]
+    pub tool_uses: u64,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// Its final report, or why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    /// Unix milliseconds.
+    pub started_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+}
+
+/// A subagent with its transcript, as `GET /v1/mates/:id/agents` lists it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubagentDetail {
+    #[serde(flatten)]
+    pub agent: SubagentView,
+    #[serde(default)]
+    pub entries: Vec<SubagentEntry>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubagentStatus {
+    Running,
+    Completed,
+    Failed,
+    Stopped,
+}
+
+/// One line of a subagent's transcript.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubagentEntry {
+    pub kind: SubagentEntryKind,
+    pub text: String,
+    /// Unix milliseconds.
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubagentEntryKind {
+    Text,
+    Tool,
+    Error,
+}
+
+/// What changed about a subagent, as the worker reports it. Absent fields
+/// stay as they were.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubagentUpdate {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<SubagentStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_uses: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_tool: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<SubagentEntry>,
+}
+
+/// A note from the owner for one of a mate's subagents. The mate passes it
+/// on with Claude Code's SendMessage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubagentNote {
+    pub text: String,
 }
 
 /// The owner's GitHub sign-in, through the ttyl GitHub App, used to list

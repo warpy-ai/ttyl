@@ -391,6 +391,97 @@ async fn a_web_search_is_one_message_that_fills_in() {
 }
 
 #[tokio::test]
+async fn subagents_are_tracked_stopped_and_sent_notes() {
+    use ttyl_api::api::{SubagentEntry, SubagentEntryKind, SubagentStatus, SubagentUpdate};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    let frame = |req, u: SubagentUpdate| ChannelFrame::Subagent {
+        req,
+        update: Box::new(u),
+    };
+    let ack = f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            1,
+            SubagentUpdate {
+                id: "t1".into(),
+                status: Some(SubagentStatus::Running),
+                description: Some("  Find callers ".into()),
+                name: Some("scout".into()),
+                ..Default::default()
+            },
+        ),
+    );
+    assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(
+            2,
+            SubagentUpdate {
+                id: "t1".into(),
+                tokens: Some(40),
+                entries: vec![SubagentEntry {
+                    kind: SubagentEntryKind::Tool,
+                    text: "Grep x".into(),
+                    at: 5,
+                }],
+                ..Default::default()
+            },
+        ),
+    );
+    let list = f.core.subagents(&a.id).unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].agent.description, "Find callers");
+    assert_eq!(list[0].agent.tokens, 40);
+    assert_eq!(list[0].entries.len(), 1);
+    // The second event carries only the new line.
+    let mut sent = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::Subagent { entries, .. } = ev {
+            sent.push(entries.len());
+        }
+    }
+    assert_eq!(sent, vec![0, 1]);
+
+    f.core.stop_subagent(&a.id, "t1").unwrap();
+    let mut stopped = false;
+    while let Ok(fr) = rx.try_recv() {
+        stopped |= matches!(fr, DaemonFrame::StopSubagent { ref task_id } if task_id == "t1");
+    }
+    assert!(stopped);
+    assert!(matches!(
+        f.core.stop_subagent(&a.id, "nope"),
+        Err(CoreError::NotFound(_))
+    ));
+
+    // A note goes to the mate, steered, naming the subagent.
+    let r = f
+        .core
+        .note_subagent(&a.id, "t1", "use the retry helper")
+        .unwrap();
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    let note = log.iter().find(|m| m.id == r.deliveries[0].msg_id).unwrap();
+    assert!(note.text.contains("SendMessage to \"scout\""));
+    assert!(note.text.ends_with("use the retry helper"));
+    let mut steered = false;
+    while let Ok(fr) = rx.try_recv() {
+        steered |= matches!(fr, DaemonFrame::Steer { .. });
+    }
+    assert!(steered);
+
+    // The worker going away ends the ones still running.
+    f.core.channel_closed(&a.id, conn);
+    let list = f.core.subagents(&a.id).unwrap();
+    assert_eq!(list[0].agent.status, SubagentStatus::Stopped);
+    assert!(f.core.stop_subagent(&a.id, "t1").is_err());
+}
+
+#[tokio::test]
 async fn blocked_shows_ask_until_the_owner_answers() {
     let f = fixture();
     let a = new(&f.core);

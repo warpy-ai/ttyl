@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'bun:test'
+import { agentTracker, toolLine } from '../src/subagents.ts'
+import { searchTracker } from '../src/search.ts'
+
+const sys = (subtype: string, extra: Record<string, unknown>) => ({ type: 'system', subtype, session_id: 's', uuid: 'u', ...extra })
+
+describe('agentTracker', () => {
+  test('follows one subagent from the Agent call to its report', () => {
+    const track = agentTracker(() => 1000)
+    expect(
+      track({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'tool_use', id: 'tu1', name: 'Agent', input: { description: 'Find callers', prompt: 'grep', name: 'scout' } }] },
+      }),
+    ).toEqual([])
+    expect(
+      track(
+        sys('task_started', {
+          task_id: 't1',
+          tool_use_id: 'tu1',
+          description: 'Find callers',
+          subagent_type: 'Explore',
+          task_type: 'local_agent',
+          prompt: 'Find every caller',
+          is_backgrounded: true,
+        }),
+      ),
+    ).toEqual([
+      {
+        type: 'subagent',
+        id: 't1',
+        status: 'running',
+        description: 'Find callers',
+        agent_type: 'Explore',
+        name: 'scout',
+        prompt: 'Find every caller',
+        background: true,
+        started_at: 1000,
+      },
+    ])
+    expect(
+      track(sys('task_progress', { task_id: 't1', description: 'x', usage: { total_tokens: 50, tool_uses: 2, duration_ms: 900 }, last_tool_name: 'Grep', summary: 'Reading the submit path' })),
+    ).toEqual([{ type: 'subagent', id: 't1', tokens: 50, tool_uses: 2, duration_ms: 900, last_tool: 'Grep', summary: 'Reading the submit path' }])
+    expect(
+      track({
+        type: 'assistant',
+        parent_tool_use_id: 'tu1',
+        message: {
+          content: [
+            { type: 'text', text: 'Looking now.' },
+            { type: 'tool_use', id: 'x', name: 'Grep', input: { pattern: 'fetchWithKeepalive' } },
+          ],
+        },
+      }),
+    ).toEqual([
+      {
+        type: 'subagent',
+        id: 't1',
+        entries: [
+          { kind: 'text', text: 'Looking now.', at: 1000 },
+          { kind: 'tool', text: 'Grep fetchWithKeepalive', at: 1000 },
+        ],
+      },
+    ])
+    expect(
+      track(sys('task_notification', { task_id: 't1', status: 'completed', output_file: '', summary: '14 call sites', usage: { total_tokens: 80, tool_uses: 3, duration_ms: 2000 } })),
+    ).toEqual([{ type: 'subagent', id: 't1', status: 'completed', tokens: 80, tool_uses: 3, duration_ms: 2000, result: '14 call sites', ended_at: 1000 }])
+  })
+
+  test('ignores shells, monitors and messages from unknown calls', () => {
+    const track = agentTracker()
+    expect(track(sys('task_started', { task_id: 'b1', task_type: 'local_bash', description: 'npm test' }))).toEqual([])
+    expect(track(sys('task_progress', { task_id: 'b1', description: 'x', usage: {} }))).toEqual([])
+    expect(track({ type: 'assistant', parent_tool_use_id: 'nope', message: { content: [{ type: 'text', text: 'hi' }] } })).toEqual([])
+  })
+
+  test('a name given after the task started still arrives', () => {
+    const track = agentTracker(() => 1)
+    track(sys('task_started', { task_id: 't2', tool_use_id: 'tu2', description: 'd', task_type: 'local_agent' }))
+    expect(
+      track({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'tool_use', id: 'tu2', name: 'Agent', input: { name: 'helper-a' } }] },
+      }),
+    ).toEqual([{ type: 'subagent', id: 't2', name: 'helper-a' }])
+  })
+
+  test('a killed task reads as stopped', () => {
+    const track = agentTracker(() => 5)
+    track(sys('task_started', { task_id: 't3', description: 'd', task_type: 'local_agent' }))
+    expect(track(sys('task_updated', { task_id: 't3', patch: { status: 'killed' } }))).toEqual([
+      { type: 'subagent', id: 't3', status: 'stopped', ended_at: 5 },
+    ])
+  })
+})
+
+test('toolLine names the tool and its main argument', () => {
+  expect(toolLine('Bash', { command: 'bun   test', description: 'Run tests' })).toBe('Bash Run tests')
+  expect(toolLine('mcp__github__get_file', { path: 'a.ts' })).toBe('github get_file a.ts')
+  expect(toolLine('TodoWrite', {})).toBe('TodoWrite')
+})
+
+test("a subagent's web searches stay out of the mate's box", () => {
+  const track = searchTracker()
+  expect(
+    track({
+      type: 'assistant',
+      parent_tool_use_id: 'tu1',
+      message: { content: [{ type: 'tool_use', id: 's', name: 'WebSearch', input: { query: 'q' } }] },
+    }),
+  ).toEqual([])
+})

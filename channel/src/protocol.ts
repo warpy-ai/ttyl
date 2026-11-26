@@ -70,6 +70,8 @@ export type DaemonFrame =
   | { type: 'send_now'; msg_id: string }
   /** Hand a message to the running turn, which takes it in as it goes. */
   | { type: 'steer'; msg_id: string }
+  /** Stop one of the mate's subagents (its task id). */
+  | { type: 'stop_subagent'; task_id: string }
   | { type: 'ack'; req: number; ok: boolean; error?: string }
   /** A successful ack carrying text back to the tool (read_box). */
   | { type: 'answer'; req: number; text: string }
@@ -78,7 +80,7 @@ export type DaemonFrame =
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
 
 /** The owner's controls over the running turn, its queue and its settings. */
-export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' | 'steer' | 'settings' }>
+export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' | 'steer' | 'settings' | 'stop_subagent' }>
 
 /** Frames that get an ack, without the `req` the hub client adds. */
 export type Request =
@@ -98,6 +100,45 @@ export type Request =
   | { type: 'commands'; names: string[] }
   /** A web search the mate ran; sent again with the same id when it ends. */
   | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
+  /**
+   * One of Claude Code's subagents: sent when it starts and on each change,
+   * with only the fields that changed. `entries` add to its transcript.
+   */
+  | {
+      type: 'subagent'
+      id: string
+      status?: SubagentStatus
+      description?: string
+      /** The subagent type, e.g. `general-purpose` or a plugin's agent. */
+      agent_type?: string
+      /** The name the Agent call gave it, which SendMessage reaches it by. */
+      name?: string
+      prompt?: string
+      background?: boolean
+      /** The subagent that started this one. */
+      parent?: string
+      tokens?: number
+      tool_uses?: number
+      duration_ms?: number
+      last_tool?: string
+      /** A one-line progress summary. */
+      summary?: string
+      /** Its final report, or why it failed. */
+      result?: string
+      started_at?: number
+      ended_at?: number
+      entries?: SubagentEntry[]
+    }
+
+export type SubagentStatus = 'running' | 'completed' | 'failed' | 'stopped'
+
+/** One line of a subagent's transcript. */
+export interface SubagentEntry {
+  kind: 'text' | 'tool' | 'error'
+  text: string
+  /** Unix milliseconds. */
+  at: number
+}
 
 /** Senders the channel accepts events from. Anything else is dropped. */
 export const TRUSTED_SENDERS = new Set(['owner', 'ttyld', 'mate'])

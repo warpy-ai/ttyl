@@ -66,4 +66,18 @@ describe('tiling', () => {
     t.insert('c', AREA)
     expect(Math.abs(t.rect('c', AREA)!.w - (AREA.w - 2 * GAP) / 3)).toBeLessThan(2)
   })
+
+  test('a side panel widens its column and gives the room back', () => {
+    const area = { x: 0, y: 0, w: 1216, h: 800 }
+    const t = new Tiling()
+    for (const id of ['a', 'b', 'c']) t.insert(id, area)
+    expect(t.widen('a', area, 360)).toBe(true)
+    expect(t.rect('a', area)!.w).toBe(560)
+    expect(t.rect('b', area)!.w).toBe(320)
+    expect(t.widen('a', area, -360)).toBe(true)
+    expect(t.rect('a', area)!.w).toBe(320)
+    const one = new Tiling()
+    one.insert('a', area)
+    expect(one.widen('a', area, 360)).toBe(false)
+  })
 })
