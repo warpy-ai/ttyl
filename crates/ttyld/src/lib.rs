@@ -50,6 +50,16 @@ pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Resul
         }
     });
 
+    // Pull requests mates linked: settles a mate when its work merges.
+    let prs = Arc::clone(&core);
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(Duration::from_secs(30));
+        loop {
+            every.tick().await;
+            prs.check_prs().await;
+        }
+    });
+
     axum::serve(listener, api::router(core)).await?;
     Ok(())
 }

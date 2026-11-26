@@ -493,6 +493,26 @@ button { font: inherit; color: inherit; }
 }
 .box-header .title { font-weight: 600; font-size: 13px; white-space: nowrap; }
 .box-header .state { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.pr-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 18px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--fill);
+  color: var(--text-dim);
+  font: 500 11px/1 var(--mono);
+  cursor: pointer;
+}
+.pr-chip:hover { color: var(--text); }
+.pr-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: #3fb950; }
+.pr-chip.draft .dot { background: var(--text-dim); }
+.pr-chip.merged .dot { background: #a371f7; }
+.pr-chip.closed .dot { background: #f85149; }
+.pr-chip.merged, .pr-chip.closed { opacity: 0.7; }
 .icon-btn {
   width: 24px;
   height: 24px;

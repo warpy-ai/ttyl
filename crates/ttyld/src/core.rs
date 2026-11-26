@@ -396,6 +396,7 @@ impl Core {
             last_reply: Self::last_reply_of(inner, &l.rec.id),
             settled_since: l.inbox.settled_since,
             helper_ask: Self::helper_ask_of(inner, &l.rec.id),
+            prs: Self::prs_of(inner, &l.rec.id),
         }
     }
 
@@ -2154,6 +2155,7 @@ impl Core {
             answered.as_deref(),
         )
         .map_err(|e| e.to_string())?;
+        Self::link_prs(inner, mate_id, &prs::pr_urls(&text));
         let options: Vec<String> = options
             .into_iter()
             .map(|o| truncate(o.trim(), 40))
@@ -3086,6 +3088,7 @@ mod factory;
 mod helpers;
 mod plugins;
 mod profiles;
+mod prs;
 mod routines;
 mod subagents;
 #[cfg(test)]
