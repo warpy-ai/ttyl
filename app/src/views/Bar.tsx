@@ -1,7 +1,7 @@
 // The input bar: one text field for every mate. Shows who a message goes
 // to as chips before it is sent (docs/DESIGN.md, "Input bar").
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { useHitRegions } from '../lib/hit.ts'
 import { boxShortcut } from '../lib/shortcuts.ts'
@@ -21,9 +21,27 @@ import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { Palette } from './Palette.tsx'
-import { backgroundNote, groupMates, laterChoices, needsYouCount, type LaterChoice } from '../lib/inbox.ts'
+import { ago, backgroundNote, groupMates, laterChoices, needsYouCount, type LaterChoice } from '../lib/inbox.ts'
 import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
 import { paletteActions } from '../lib/palette.ts'
+import {
+  addNote,
+  compose,
+  draftKey,
+  forTargets,
+  isEmpty,
+  loadDrafts,
+  loadStash,
+  pruneDrafts,
+  saveDrafts,
+  saveStash,
+  stash,
+  stashLabel,
+  switchDraft,
+  type Draft,
+  type Note,
+  type Stashed,
+} from '../lib/drafts.ts'
 import { Thumb } from '../components/Thumb.tsx'
 import { useWorkspaceList } from './Workspaces.tsx'
 import {
@@ -78,7 +96,18 @@ function Chip({ t, open, followUp }: { t: Target; open: MateView[]; followUp?: F
 }
 
 export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, setWorkspace = () => {} }: Props) {
-  const [text, setText] = useState('')
+  // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
+  const key = draftKey(target)
+  const lastKey = useRef(key)
+  const drafts = useRef<Map<string, Draft> | null>(null)
+  const firstDraft = useRef<Draft | undefined>(undefined)
+  if (!drafts.current) {
+    // The field starts with the draft you left for whoever it talks to.
+    drafts.current = loadDrafts()
+    firstDraft.current = drafts.current.get(key)
+    drafts.current.delete(key)
+  }
+  const [text, setText] = useState(() => firstDraft.current?.text ?? '')
   const [sent, setSent] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [active, setActive] = useState(0)
@@ -89,11 +118,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useHitRegions(
     bridge,
     root,
-    '.bar, .inbox, .ib-count, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
+    '.bar, .inbox, .ib-count, .stash-count, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld ----
-  const [attached, setAttached] = useState<Pending[]>([])
+  const [attached, setAttached] = useState<Pending[]>(() => firstDraft.current?.attached ?? [])
   const [dropOver, setDropOver] = useState(false)
   const attachedRef = useRef(attached)
   attachedRef.current = attached
@@ -117,10 +146,19 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   // Text selected in a reply comes in as a quote, addressed to that mate.
   useEffect(
     () =>
-      bridge.onQuote(({ mateId, text: q }) => {
+      bridge.onQuote(({ mateId, text: q, note }) => {
         const m = ctx.current.open.find((c) => c.id === mateId)
-        setTarget([{ kind: 'mate', id: mateId }])
-        setText((t) => quoteBlock(q, m ? label(m) : undefined) + t)
+        const mine = lastKey.current === `mate:${mateId}`
+        if (note !== undefined) {
+          // A note waits in the strip and goes with your next message.
+          setNotes((list) => addNote(list, { mateId, quote: q, note }))
+        } else {
+          const block = quoteBlock(q, m ? label(m) : undefined)
+          // Another mate's draft swaps in first; the quote goes on top of it.
+          if (mine) setText((t) => block + t)
+          else inject.current = block
+        }
+        if (!mine) setTarget([{ kind: 'mate', id: mateId }])
         requestAnimationFrame(() => {
           const el = input.current
           if (el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
@@ -141,6 +179,91 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       uploads.current.add(p)
     }
     setSaving(uploads.current.size)
+  }
+
+  // ---- drafts, the stash, notes and context ----
+  const textRef = useRef(text)
+  textRef.current = text
+  /** A quote waiting for the next mate's draft to load. */
+  const inject = useRef<string | null>(null)
+  const [notes, setNotes] = useState<Note[]>([])
+  const [contextIds, setContextIds] = useState<string[]>([])
+  const [stashList, setStashList] = useState<Stashed[]>(() => loadStash())
+  const [stashOpen, setStashOpen] = useState(false)
+
+  // Switching who the bar talks to swaps in that mate's draft.
+  useLayoutEffect(() => {
+    if (lastKey.current === key) return
+    const s = switchDraft(drafts.current!, lastKey.current, key, { text: textRef.current, attached: attachedRef.current })
+    drafts.current = s.drafts
+    lastKey.current = key
+    const next = inject.current ? inject.current + s.next.text : s.next.text
+    inject.current = null
+    setText(next)
+    setAttached(s.next.attached)
+    setRecall(null)
+  }, [key])
+
+  // What's in the field is saved a moment after you stop typing.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      let all = new Map(drafts.current!)
+      if (state.connected && open.length) all = pruneDrafts(all, open)
+      const cur = { text, attached }
+      if (!isEmpty(cur)) all.set(key, cur)
+      saveDrafts(all)
+    }, 400)
+    return () => clearTimeout(t)
+  }, [text, attached, key, open, state.connected])
+
+  useEffect(() => saveStash(stashList), [stashList])
+
+  // Notes and context for mates that closed go away.
+  useEffect(() => {
+    if (!state.connected) return
+    const ids = new Set(open.map((c) => c.id))
+    setNotes((l) => (l.every((n) => ids.has(n.mateId)) ? l : l.filter((n) => ids.has(n.mateId))))
+    setContextIds((l) => (l.every((id) => ids.has(id)) ? l : l.filter((id) => ids.has(id))))
+  }, [open, state.connected])
+
+  // A mate's icon dragged onto the bar (Workspaces.tsx) joins as context.
+  useEffect(() => {
+    const onDrop = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (!id) return
+      setContextIds((l) => (l.includes(id) ? l : [...l, id]))
+      input.current?.focus()
+    }
+    window.addEventListener('ttyl:context', onDrop)
+    return () => window.removeEventListener('ttyl:context', onDrop)
+  }, [])
+
+  /** ⌘S: stash what's in the field, or bring the newest stash back. */
+  function stashKey() {
+    if (hasDraft()) {
+      setStashList((l) => stash(l, { text, attached }))
+      setText('')
+      setAttached([])
+      setRecall(null)
+      setCmdNote('Stashed. ⌘S on an empty field brings it back, anywhere.')
+      return
+    }
+    const [top, ...rest] = stashList
+    if (!top) return setCmdNote('Nothing stashed. ⌘S with a draft in the field stashes it.')
+    restoreStash(top, rest)
+  }
+
+  function restoreStash(s: Stashed, rest = stashList.filter((x) => x.id !== s.id)) {
+    // Whatever is in the field swaps into the stash, so nothing is lost.
+    const cur = { text, attached }
+    setStashList(isEmpty(cur) ? rest : stash(rest, cur))
+    setText(s.text)
+    setAttached(s.attached)
+    setStashOpen(false)
+    requestAnimationFrame(() => {
+      const el = input.current
+      if (el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
+    })
   }
 
   // ---- slash commands and the model picker ----
@@ -694,7 +817,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
     }
-    if (busy || (!via.text.trim() && !attachedRef.current.length && !uploads.current.size) || (closedSticky && via === typed)) return
+    const toIds = via.targets.flatMap((t) => (t.kind === 'mate' ? [t.id] : []))
+    const toAll = via.targets.some((t) => t.kind === 'all')
+    const withNotes = forTargets(notes, toIds, toAll)
+    const extras = withNotes.length > 0 || contextIds.length > 0
+    if (busy || (!via.text.trim() && !extras && !attachedRef.current.length && !uploads.current.size) || (closedSticky && via === typed)) return
     setBusy(true)
     setError(null)
     setPending(null)
@@ -702,10 +829,13 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       // A paste still saving goes with the message once it is saved.
       if (uploads.current.size) await Promise.all([...uploads.current])
       const files = attachedRef.current
-      if (!via.text.trim() && !files.length) return
+      if (!via.text.trim() && !extras && !files.length) return
       // New mates join the workspace you are in (or the one `@name:N`
       // named), on the model picked for them.
-      const req = { ...toRequest(via, workspace), new_model: newModel, attachments: files.map((a) => ({ path: a.path })), ...(steer ? { steer: true } : {}) }
+      const base = toRequest(via, workspace)
+      const contextMates = contextIds.flatMap((id) => open.filter((c) => c.id === id))
+      if (extras) base.text = compose(via.text, withNotes, contextMates, toIds)
+      const req = { ...base, new_model: newModel, attachments: files.map((a) => ({ path: a.path })), ...(steer ? { steer: true } : {}) }
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       if (res.created.length) setNewModel(null)
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
@@ -725,6 +855,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       setText('')
       setAttached([])
       setRecall(null)
+      if (withNotes.length) setNotes((l) => l.filter((n) => !withNotes.includes(n)))
+      setContextIds([])
       setBarHistory((h) => remember(h, via.text))
       if (background) {
         // Sent off: tuck away any box that was showing, and free the bar.
@@ -808,6 +940,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         return pick(options[active]!)
       }
     }
+    // ⌘S stashes the draft; on an empty field it brings the newest back.
+    if (e.metaKey && !e.altKey && !e.shiftKey && e.code === 'KeyS') return (e.preventDefault(), stashKey())
     // ⌘. stops the addressed mate, as in a terminal.
     if (e.metaKey && e.key === '.') return (e.preventDefault(), void stopAddressed())
     // ⌥↑ takes the newest queued message back to edit.
@@ -993,6 +1127,36 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         />
       )}
       {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
+      {stashOpen && stashList.length > 0 && !options.length && (
+        <div className="popover stash-list glass" role="listbox" aria-label="Stashed drafts" onMouseLeave={() => setStashOpen(false)}>
+          {stashList.map((s) => (
+            <div key={s.id} className="row" role="option" aria-selected={false} onMouseDown={(e) => (e.preventDefault(), restoreStash(s))}>
+              <span>{stashLabel(s)}</span>
+              <span className="dim">{ago(s.at, Date.now())}</span>
+              <button
+                className="icon-btn"
+                aria-label="Delete this stashed draft"
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  setStashList((l) => l.filter((x) => x.id !== s.id))
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {(notes.length > 0 || contextIds.length > 0) && (
+        <NotesStrip
+          notes={notes}
+          context={contextIds.flatMap((id) => open.filter((c) => c.id === id))}
+          open={open}
+          onRemoveNote={(n) => setNotes((l) => l.filter((x) => x.id !== n.id))}
+          onRemoveContext={(id) => setContextIds((l) => l.filter((x) => x !== id))}
+        />
+      )}
       {(attached.length > 0 || saving > 0) && (
         <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
       )}
@@ -1014,6 +1178,16 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         {needsYou > 0 && !inbox && (
           <button className="ib-count mono" title="What needs you (⌘0)" onMouseDown={(e) => (e.preventDefault(), openInbox())}>
             {needsYou} need{needsYou > 1 ? '' : 's'} you <kbd>⌘0</kbd>
+          </button>
+        )}
+        {stashList.length > 0 && !inbox && (
+          <button
+            className="stash-count mono"
+            title="Stashed drafts. ⌘S on an empty field brings the newest back."
+            aria-expanded={stashOpen}
+            onMouseDown={(e) => (e.preventDefault(), setStashOpen((o) => !o))}
+          >
+            {stashList.length} stashed
           </button>
         )}
         <div className="chips">
@@ -1224,6 +1398,50 @@ function ModelPick({
 }
 
 /** What goes with the next message: thumbnails for pasted images, names for the rest. */
+/** Notes on replies and mates dragged in as context, sent with the next message. */
+function NotesStrip({
+  notes,
+  context,
+  open,
+  onRemoveNote,
+  onRemoveContext,
+}: {
+  notes: Note[]
+  context: MateView[]
+  open: MateView[]
+  onRemoveNote(n: Note): void
+  onRemoveContext(id: string): void
+}) {
+  const who = (id: string) => {
+    const m = open.find((c) => c.id === id)
+    return m ? label(m) : 'a mate'
+  }
+  return (
+    <div className="notes-strip glass" aria-label="Goes with your next message">
+      {notes.map((n) => (
+        <span key={n.id} className="note-chip" title={n.quote}>
+          <span className="dim">On {who(n.mateId)}:</span>
+          <span className="q">“{n.quote.length > 40 ? `${n.quote.slice(0, 38)}…` : n.quote}”</span>
+          {n.note && <span className="n">{n.note}</span>}
+          <button className="icon-btn" aria-label="Remove this note" onClick={() => onRemoveNote(n)}>
+            ×
+          </button>
+        </span>
+      ))}
+      {context.map((m) => (
+        <span key={m.id} className="note-chip ctx" title={`The mate you message reads ${label(m)}'s box first`}>
+          <Glyph slot={m.slot} size={14} />
+          <span className="dim">Context:</span>
+          <span className="mono">#{m.number}</span> {m.name ?? 'unnamed'}
+          <button className="icon-btn" aria-label={`Remove ${label(m)} as context`} onClick={() => onRemoveContext(m.id)}>
+            ×
+          </button>
+        </span>
+      ))}
+    </div>
+  )
+}
+
 function AttachStrip({
   bridge,
   items,

@@ -247,6 +247,14 @@ From left to right it holds:
 
 **Quoting a reply.** Select text in a mate's reply and a **Quote** button appears over it. It puts the selection in the input bar as a Markdown quote ("pam said:" then `> ` lines), addresses that mate and puts the caret after it.
 
+**Notes on a reply.** Beside **Quote** is **Note**: type what you think of the selected text ("I don't agree") and press ⏎. Notes wait in a strip above the bar ("On #1 research: “…” I don't agree") and all go with your next message to that mate, each as a quote with your note under it, ahead of what you typed. **×** drops one. A note on a mate that closes goes away.
+
+**Drafts.** Each mate has its own draft. Type to pam, press ⌘2 for eng, and pam's text waits for you; ⌘1 brings it back. Text typed before you pick anyone comes along to the first mate you pick, unless that mate already has a draft. Drafts survive restarting the app; a closed mate's draft is dropped.
+
+**Stash.** ⌘S puts what's in the field (text and attachments) in the stash and clears it. ⌘S on an empty field brings the newest one back, wherever you are, so a prompt written for the wrong mate moves in two keys. "2 stashed" beside the chips lists them: click one to restore it (the field's own draft swaps into the stash), **×** to delete it. Up to 20 are kept.
+
+**A mate as context.** Drag a mate's icon from the workspace row onto the bar (it outlines while you hover) and a "Context: #3 eng" chip joins the strip. Your next message ends with a line telling the mate to read that box with `read_box` first, so it knows what eng did without you pasting it. A mate is never pointed at its own box.
+
 **Earlier prompts.** ↑ in an empty field brings back your last prompt to the addressed mate, and again for the one before; ↓ goes forward to an empty field. Editing a recalled prompt makes it a new draft. With no mate addressed, ↑ walks what this bar sent since it opened.
 
 **Queued messages.** A message sent while the mate is busy waits behind its turn. When the bar targets that one mate, a strip above it lists what waits, oldest first (three, then "+N more"), each with **Send now** (stop the current turn and run this next), **Steer** (give it to the current turn without stopping it), **Edit** (take it back into the field; ⌥↑ for the newest) and **×** (remove). In the box, a queued message has a dashed edge until the mate starts on it. While the addressed mate is running, the empty field reads "⏎ queues, ⌥⏎ steers the current turn". ⌥⏎ sends straight in as a steer, which suits a correction like "use bun, not npm" that should change the work in flight rather than wait for it.

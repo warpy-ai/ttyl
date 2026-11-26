@@ -233,6 +233,12 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     for (const c of w.mates) await bridge.openBox(c.id, { focus: false }).catch(() => {})
   }
 
+  // Drag a mate's icon onto the input bar to give your next message its
+  // box as context (docs/DESIGN.md, "Drafts, notes and context").
+  const drag = useRef<{ id: string; x: number; y: number; moved: boolean } | null>(null)
+  const dragged = useRef(false)
+  const [ghost, setGhost] = useState<{ c: MateView; x: number; y: number } | null>(null)
+
   const icon = (c: MateView) => {
     // Settled (idle, last reply seen) fades; Later wears the crescent.
     const group = attentionOf(c, Date.now())
@@ -241,7 +247,40 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         key={c.id}
         className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${group === 'settled' ? ' settled' : ''}`}
         aria-label={`ttyl ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
-        onClick={(e) => click(c, e)}
+        onClick={(e) => {
+          // The click that ends a drag isn't a click.
+          if (dragged.current) return void (dragged.current = false)
+          click(c, e)
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return
+          drag.current = { id: c.id, x: e.clientX, y: e.clientY, moved: false }
+          e.currentTarget.setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          const d = drag.current
+          if (!d || d.id !== c.id) return
+          if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return
+          d.moved = true
+          setHover(null)
+          setGhost({ c, x: e.clientX, y: e.clientY })
+          markBar(barAt(e.clientX, e.clientY))
+        }}
+        onPointerUp={(e) => {
+          const d = drag.current
+          drag.current = null
+          if (!d?.moved) return
+          dragged.current = true
+          setGhost(null)
+          markBar(null)
+          // Dropped on the input bar: the next message points at this mate.
+          if (barAt(e.clientX, e.clientY)) window.dispatchEvent(new CustomEvent('ttyl:context', { detail: c.id }))
+        }}
+        onPointerCancel={() => {
+          drag.current = null
+          setGhost(null)
+          markBar(null)
+        }}
         onDoubleClick={() => bridge.openBox(c.id, { focus: true, expand: true })}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -400,8 +439,24 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           }}
         />
       )}
+      {ghost && (
+        <div className="drag-ghost glass" style={{ left: ghost.x, top: ghost.y }} aria-hidden>
+          <Glyph slot={ghost.c.slot} size={14} /> #{ghost.c.number} {ghost.c.name ?? ''} as context
+        </div>
+      )}
     </div>
   )
+}
+
+/** The input bar under a point, if any. */
+function barAt(x: number, y: number): Element | null {
+  return document.elementFromPoint(x, y)?.closest('.bar') ?? null
+}
+
+/** Outlines the bar while a mate is dragged over it. */
+function markBar(bar: Element | null) {
+  for (const b of document.querySelectorAll('.bar.context-over')) if (b !== bar) b.classList.remove('context-over')
+  bar?.classList.add('context-over')
 }
 
 /**
