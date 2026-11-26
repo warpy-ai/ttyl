@@ -36,6 +36,7 @@ pub fn router(core: Arc<Core>) -> Router {
             "/v1/workspaces/{n}",
             get(workspace).put(put_workspace).delete(remove_workspace),
         )
+        .route("/v1/agents", get(agents))
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route("/v1/plugins/{name}", delete(remove_plugin))
         .route("/v1/mates/{id}/attach", get(attach))
@@ -223,6 +224,13 @@ async fn put_workspace(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(out))
+}
+
+/// The coding agents a mate can run on, and which this Mac has.
+async fn agents() -> impl IntoResponse {
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let claude = std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into());
+    Json(crate::agents::list(&home, &claude))
 }
 
 async fn plugins(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

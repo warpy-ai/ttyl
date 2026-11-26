@@ -282,17 +282,24 @@ impl ModeEngine {
 
 impl Engine for ModeEngine {
     fn start(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
+        // A mate on another agent (Codex, Gemini, ...) always runs in the
+        // worker, which starts that agent; tmux only runs `claude`.
+        let mode = if crate::agents::other_agent(spec.model.as_deref()) {
+            ProfileMode::ApiKey
+        } else {
+            spec.mode
+        };
         // A mate restarted in another mode leaves nothing behind.
         if let Some(old) = self.of(&spec.mate_id) {
-            if old != spec.mode {
+            if old != mode {
                 self.pick(old).stop(&spec.mate_id);
             }
         }
-        self.pick(spec.mode).start(spec)?;
+        self.pick(mode).start(spec)?;
         self.started
             .lock()
             .unwrap()
-            .insert(spec.mate_id.clone(), spec.mode);
+            .insert(spec.mate_id.clone(), mode);
         Ok(())
     }
 

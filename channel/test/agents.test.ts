@@ -1,0 +1,210 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createAcp, permissionOutcome, pickMode } from '../src/acp.ts'
+import { agentEnv } from '../src/agent-env.ts'
+import { agentById, parseModel } from '../src/agents.ts'
+import { codexPolicy, createCodex } from '../src/codex.ts'
+import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
+import { Rpc, type Transport } from '../src/rpc.ts'
+import type { Hub } from '../src/tools.ts'
+import { createTurnWorker } from '../src/turns.ts'
+
+class FakeHub implements Hub {
+  requests: Request[] = []
+  sent: ChannelFrame[] = []
+  async request(req: Request) {
+    if (req.type !== 'queue') this.requests.push(req)
+  }
+  send(frame: ChannelFrame) {
+    this.sent.push(frame)
+  }
+  replies() {
+    return this.requests.flatMap((r) => (r.type === 'reply' ? [r.text] : []))
+  }
+}
+
+/** The agent's side of the pipe: a script that answers each request. */
+type Server = (msg: any, out: { send(o: unknown): void; ask(method: string, params: unknown): Promise<any> }) => void
+function fakeAgent(server: Server) {
+  const seen: any[] = []
+  let line: (l: string) => void = () => {}
+  let nextId = 1000
+  const waiting = new Map<number, (r: any) => void>()
+  const out = {
+    send: (o: unknown) => queueMicrotask(() => line(JSON.stringify(o))),
+    ask: (method: string, params: unknown) =>
+      new Promise<any>((resolve) => {
+        const id = nextId++
+        waiting.set(id, resolve)
+        out.send({ id, method, params })
+      }),
+  }
+  const t: Transport = {
+    write(l) {
+      const m = JSON.parse(l)
+      seen.push(m)
+      if (m.method === undefined && waiting.has(m.id)) {
+        waiting.get(m.id)!(m.result ?? m.error)
+        waiting.delete(m.id)
+        return
+      }
+      server(m, out)
+    },
+    onLine: (cb) => (line = cb),
+    onClose: () => {},
+    close: () => {},
+  }
+  return { t, seen }
+}
+
+const meta = (id: string): EventMeta => ({ mate_id: 'm1', msg_id: id, kind: 'chat', sender: 'owner' })
+const home = () => mkdtempSync(join(tmpdir(), 'ttyl-agent-'))
+
+describe('agents', () => {
+  test('a model names its agent', () => {
+    expect(parseModel('opus')).toEqual({ agent: agentById('claude')!, model: 'opus' })
+    expect(parseModel('')).toEqual({ agent: agentById('claude')! })
+    expect(parseModel('codex')).toEqual({ agent: agentById('codex')! })
+    expect(parseModel('codex/gpt-5.5')).toEqual({ agent: agentById('codex')!, model: 'gpt-5.5' })
+    expect(parseModel('gemini/').agent.id).toBe('gemini')
+  })
+
+  test('another agent never sees ttyl secrets or a Claude credential', () => {
+    const env = agentEnv({ PATH: '/bin', HOME: '/h', TTYL_ENV_FILE: '/x', ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't', OPENAI_API_KEY: 'o' })
+    expect(env.TTYL_ENV_FILE).toBeUndefined()
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined()
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
+    expect(env.OPENAI_API_KEY).toBe('o')
+    expect(env.PATH.startsWith('/bin:')).toBe(true)
+  })
+
+  test('permission modes map to Codex policies, never full access', () => {
+    expect(codexPolicy('ask', []).approvalPolicy).toBe('untrusted')
+    expect(codexPolicy('plan', []).sandboxPolicy).toEqual({ type: 'readOnly' })
+    for (const m of ['ask', 'accept_edits', 'plan', 'auto'] as const) expect(JSON.stringify(codexPolicy(m, []))).not.toContain('danger')
+  })
+
+  test('ACP permissions are answered once, never always', () => {
+    const opts = [
+      { optionId: 'a', kind: 'allow_always' },
+      { optionId: 'b', kind: 'allow_once' },
+      { optionId: 'c', kind: 'reject_once' },
+    ]
+    expect(permissionOutcome('allow', opts)).toEqual({ outcome: { outcome: 'selected', optionId: 'b' } })
+    expect(permissionOutcome('deny', opts)).toEqual({ outcome: { outcome: 'selected', optionId: 'c' } })
+    expect(pickMode('plan', [{ id: 'default' }, { id: 'plan' }])).toBe('plan')
+    expect(pickMode('accept_edits', [{ id: 'default' }, { id: 'acceptEdits' }])).toBe('acceptEdits')
+  })
+})
+
+/** A Codex app server that answers each turn with "done: <text>", asking first when told to. */
+function fakeCodex(opts: { askFirst?: boolean } = {}) {
+  let turn = 0
+  return fakeAgent((m, out) => {
+    if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
+    if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' }, model: 'gpt' } })
+    if (m.method === 'turn/start') {
+      const id = `t${++turn}`
+      out.send({ id: m.id, result: { turn: { id, items: [], status: 'inProgress', error: null } } })
+      void (async () => {
+        let text = `done: ${m.params.input[0].text}`
+        if (opts.askFirst) {
+          const r = await out.ask('item/commandExecution/requestApproval', { threadId: 'th1', turnId: id, itemId: 'i1', command: 'rm -rf build', reason: 'Clean the build' })
+          text += ` (${r.decision})`
+        }
+        out.send({ method: 'item/completed', params: { threadId: 'th1', turnId: id, item: { type: 'agentMessage', id: 'a1', text } } })
+        out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id, items: [], status: 'completed', error: null } } })
+      })()
+    }
+  })
+}
+
+describe('codex', () => {
+  test('its last message answers each message, and a new mate starts a thread with the persona', async () => {
+    const hub = new FakeHub()
+    const a = fakeCodex()
+    const w = createTurnWorker({
+      hub,
+      backend: (ask) => createCodex({ rpc: new Rpc(a.t), ask, cwd: '/w', writableRoots: ['/p'], instructions: 'be witty', home: home(), version: '0' }),
+    })
+    w.deliver('hello', meta('1'))
+    w.deliver('again', meta('2'))
+    await w.idle()
+    expect(hub.replies()).toEqual(['done: hello', 'done: again'])
+    const start = a.seen.find((m) => m.method === 'thread/start')
+    expect(start.params.developerInstructions).toBe('be witty')
+    expect(start.params.sandbox).toBe('workspace-write')
+    expect(a.seen.filter((m) => m.method === 'thread/start').length).toBe(1)
+  })
+
+  test('a command waits for the approval card', async () => {
+    const hub = new FakeHub()
+    const a = fakeCodex({ askFirst: true })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask) => createCodex({ rpc: new Rpc(a.t), ask, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('clean', meta('1'))
+    while (!hub.sent.length) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.tool_name).toBe('Bash')
+    expect(req.description).toBe('Clean the build')
+    expect(req.input_preview).toBe('rm -rf build')
+    w.verdict(req.request_id, 'deny')
+    await w.idle()
+    expect(hub.replies()).toEqual(['done: clean (decline)'])
+  })
+})
+
+describe('acp', () => {
+  test('streams the answer after the last tool call, and passes the persona once', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          const up = (update: unknown) => out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update } })
+          up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Let me look.' } })
+          up({ sessionUpdate: 'tool_call', toolCallId: 'x', title: 'Read file', kind: 'read' })
+          const r = await out.ask('session/request_permission', { sessionId: 's1', toolCall: { toolCallId: 'x', title: 'Run tests', kind: 'execute', rawInput: { command: 'bun test' } }, options: [{ optionId: 'ok', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }] })
+          up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `All ` } })
+          up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `good (${r.outcome.optionId}).` } })
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, cwd: '/w', instructions: 'be witty', home: home(), version: '0' }),
+    })
+    w.deliver('check it', meta('1'))
+    while (!hub.sent.length) await Bun.sleep(1)
+    const req = hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>
+    expect(req.description).toBe('Run tests')
+    w.verdict(req.request_id, 'allow')
+    await w.idle()
+    expect(hub.replies()).toEqual(['All good (ok).'])
+    const prompt = a.seen.find((m) => m.method === 'session/prompt')
+    expect(prompt.jsonrpc).toBe('2.0')
+    expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
+  })
+
+  test('an agent that is not signed in says how to sign in', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, error: { code: -32000, message: 'Authentication required' } })
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('hi', meta('1'))
+    await w.idle()
+    expect(hub.replies()[0]).toContain('gemini')
+    expect(hub.replies()[0]).toContain("isn't signed in")
+  })
+})

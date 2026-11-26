@@ -14,7 +14,9 @@ import type { MateView, PermissionMode, QueuedMessage, SendResult } from '../lib
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
-import { EFFORTS, MODELS, MODES, modelLabel, runningOf, settingsLabel } from '../lib/commands-builtin.ts'
+import { EFFORTS, MODES, modelLabel, runningOf, settingsLabel } from '../lib/commands-builtin.ts'
+import { AGENTS, agentOf, type AgentView } from '../lib/agents.ts'
+import { AgentIcon } from '../components/AgentIcon.tsx'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
@@ -144,6 +146,12 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const [cmdNote, setCmdNote] = useState<string | null>(null)
   const [newModel, setNewModel] = useState<string | null>(null)
   const [modelMenu, setModelMenu] = useState(false)
+  /** Which agents this Mac has, asked for when the model menu opens. */
+  const [agents, setAgents] = useState<AgentView[] | null>(null)
+  useEffect(() => {
+    if (!modelMenu) return
+    bridge.api<AgentView[]>('GET', '/v1/agents').then(setAgents, () => setAgents(null))
+  }, [modelMenu])
   const [, setCommandsVersion] = useState(0)
   // ⌘K from any ttyl window opens the palette here; again closes it.
   const [palette, setPalette] = useState(false)
@@ -863,6 +871,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           </button>
         )}
         <ModelPick
+          agents={agents}
           current={(() => {
             const ids = addressed()
             if (!ids.length) return newModel
@@ -916,6 +925,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
 
 /** The model the addressed mate runs on, and a menu to switch it. */
 function ModelPick({
+  agents,
   current,
   mate,
   forNew,
@@ -924,6 +934,8 @@ function ModelPick({
   onPick,
   onSettings,
 }: {
+  /** What ttyld says is installed; null until it answers, then every agent shows. */
+  agents: AgentView[] | null
   current: string | null
   /** The addressed mate, when exactly one is: its effort and mode show too. */
   mate: MateView | null
@@ -935,6 +947,9 @@ function ModelPick({
 }) {
   const effort = mate?.effort ?? null
   const mode = mate?.permission_mode ?? 'ask'
+  const on = agentOf(current).agent
+  const installed = (id: string) => id === 'claude' || id === on.id || !agents || agents.some((a) => a.id === id && a.installed)
+  const missing = agents ? AGENTS.filter((a) => !installed(a.id)) : []
   return (
     <div className="model-pick">
       <button
@@ -944,19 +959,38 @@ function ModelPick({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {mate ? settingsLabel(current, effort, mode) : modelLabel(current)}
+        <AgentIcon agent={on.id} size={13} />
+        {mate ? settingsLabel(current, on.effort ? effort : null, mode) : modelLabel(current)}
       </button>
       {open && (
         <div className="model-menu menu glass" role="menu" onMouseLeave={() => setOpen(false)}>
           <div className="menu-head">{forNew ? 'Next new mate' : 'Model'}</div>
-          {MODELS.map((m) => (
-            <button key={m.label} role="menuitemradio" aria-checked={m.id === current} className={m.id === current ? 'on' : ''} onClick={() => onPick(m.id)}>
-              {m.label} <span className="dim">{m.hint}</span>
-            </button>
+          {AGENTS.filter((a) => installed(a.id)).map((a) => (
+            <div key={a.id} role="group" aria-label={a.label}>
+              <div className="menu-head agent">
+                <AgentIcon agent={a.id} size={12} /> {a.label} <span className="maker dim">{a.maker}</span>
+              </div>
+              {a.models.map((m) => (
+                <button key={m.label} role="menuitemradio" aria-checked={m.id === current} className={m.id === current ? 'on' : ''} onClick={() => onPick(m.id)}>
+                  {m.label} <span className="dim">{m.hint}</span>
+                </button>
+              ))}
+              {a.id === on.id && a.id !== 'claude' && current && current.includes('/') && (
+                <button role="menuitemradio" aria-checked className="on">
+                  {modelLabel(current)} <span className="dim">set with /model</span>
+                </button>
+              )}
+            </div>
           ))}
+          {missing.length > 0 && (
+            <div className="missing dim">
+              Not on this Mac: {missing.map((a) => a.label).join(', ')}. Install one and sign in to it, and it shows here.
+            </div>
+          )}
           {mate && (
             <>
-              <div className="menu-head">Effort</div>
+              {on.effort && <div className="menu-head">Effort</div>}
+              {on.effort && (
               <div className="menu-row" role="group" aria-label="Effort">
                 {EFFORTS.map((e) => (
                   <button
@@ -971,6 +1005,7 @@ function ModelPick({
                   </button>
                 ))}
               </div>
+              )}
               <div className="menu-head">Permissions</div>
               {MODES.map((m) => (
                 <button key={m.id} role="menuitemradio" aria-checked={m.id === mode} className={m.id === mode ? 'on' : ''} onClick={() => onSettings({ permission_mode: m.id })}>

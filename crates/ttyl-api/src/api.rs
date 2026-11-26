@@ -943,6 +943,16 @@ pub struct ClonedRepo {
     pub cloned: bool,
 }
 
+/// A coding agent a mate can run on, and whether this Mac has it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentView {
+    /// The id a model starts with: `codex`, `codex/gpt-5.5`.
+    pub id: String,
+    pub label: String,
+    pub maker: String,
+    pub installed: bool,
+}
+
 /// A Claude Code plugin added to ttyl once and loaded by every mate in
 /// every workspace (docs/SPEC.md, "Plugins").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

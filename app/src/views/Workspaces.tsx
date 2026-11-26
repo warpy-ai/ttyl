@@ -4,6 +4,8 @@
 // and tucks the rest away. Lives in the bar's window, so its clickable
 // parts are reported with the bar's.
 
+import { AgentIcon } from '../components/AgentIcon.tsx'
+import { agentOf } from '../lib/agents.ts'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
@@ -256,6 +258,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       >
         <Glyph slot={c.slot} />
         <span className="num">{c.number}</span>
+        {agentOf(c.model).agent.id !== 'claude' && <AgentIcon className="agent-badge" agent={agentOf(c.model).agent.id} size={11} />}
         <StatusRing status={c.status} />
         <Badge c={c} />
         {c.status === 'waiting' && c.unread > 0 && <span className="unread" style={{ background: tintVar(c.slot) }} />}
