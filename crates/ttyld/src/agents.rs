@@ -76,6 +76,12 @@ pub fn by_id(id: &str) -> Option<&'static Agent> {
     AGENTS.iter().find(|a| a.id == id)
 }
 
+/// The agent a mate's model runs on; Claude Code when it names none.
+pub fn agent_of(model: Option<&str>) -> &'static Agent {
+    let head = model.map(|m| m.split_once('/').map_or(m, |(a, _)| a));
+    head.and_then(by_id).unwrap_or(&AGENTS[0])
+}
+
 /// Whether a mate's model runs on an agent other than Claude Code.
 pub fn other_agent(model: Option<&str>) -> bool {
     let Some(m) = model else { return false };

@@ -3116,3 +3116,52 @@ async fn a_busy_mate_never_sleeps() {
     f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
     assert!(!f.core.get(&a.id).unwrap().asleep);
 }
+
+#[tokio::test]
+async fn switching_agent_hands_over_a_brief_but_a_model_change_does_not() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "fix the parser")).unwrap();
+    reply(
+        &f.core,
+        &a.id,
+        conn,
+        "done, see https://github.com/o/r/pull/3",
+    );
+    let patch = |m: &str| {
+        f.core
+            .patch(
+                &a.id,
+                PatchMate {
+                    model: Some(m.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    let notes = |rx: &mut mpsc::UnboundedReceiver<DaemonFrame>| -> Vec<String> {
+        events(rx)
+            .into_iter()
+            .filter(|(_, m)| m.kind == EventKind::System)
+            .map(|(c, _)| c)
+            .collect()
+    };
+
+    patch("opus");
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let got = notes(&mut rx);
+    assert!(got
+        .iter()
+        .any(|n| n.contains("Your previous session ended.")));
+    assert!(!got.iter().any(|n| n.contains("moved you")));
+
+    patch("codex");
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let got = notes(&mut rx);
+    let brief = got
+        .iter()
+        .find(|n| n.starts_with("The owner moved you from Claude Code to Codex."))
+        .expect("a brief");
+    assert!(brief.contains("- o/r#3 (open)"));
+}

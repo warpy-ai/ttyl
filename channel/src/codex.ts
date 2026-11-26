@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { codexItemLine, record } from './journal.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
@@ -62,6 +63,8 @@ export function createCodex(o: CodexOptions): Backend {
 
   o.rpc.on('item/completed', (p: any) => {
     const item = p?.item
+    const line = codexItemLine(item)
+    if (line) record(o.home, [line])
     if (turn && item?.type === 'agentMessage' && typeof item.text === 'string' && (!turn.id || p.turnId === turn.id)) {
       turn.texts.push(item.text)
     }

@@ -897,7 +897,8 @@ impl Core {
                 "" => None,
                 m => Some(check_model(m)?),
             };
-            if model != inner.live.get(id).unwrap().rec.model {
+            let before = inner.live.get(id).unwrap().rec.model.clone();
+            if model != before {
                 inner.db.execute(
                     "UPDATE mates SET model = ?2 WHERE id = ?1",
                     params![id, model],
@@ -915,7 +916,14 @@ impl Core {
                 // recent conversation; a busy one on its next restart.
                 if idle {
                     drop(inner);
-                    self.restart(id)?;
+                    let from = crate::agents::agent_of(before.as_deref());
+                    let to = crate::agents::agent_of(model.as_deref());
+                    if from.id != to.id {
+                        // Another agent: it gets what was done, not only said.
+                        self.switch_agent(id, from.label, to.label)?;
+                    } else {
+                        self.restart(id)?;
+                    }
                     inner = self.lock();
                 }
             }
@@ -1079,6 +1087,12 @@ impl Core {
     /// Starts a new session in the same workspace for a mate in `error`,
     /// replaying the last 20 messages as context.
     pub fn restart(&self, id: &str) -> Result<MateView> {
+        self.restart_with(id, None)
+    }
+
+    /// [`Core::restart`], with one more note for the new session after the
+    /// conversation (a switch to another agent's brief).
+    fn restart_with(&self, id: &str, brief: Option<&str>) -> Result<MateView> {
         let spec = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
@@ -1092,6 +1106,9 @@ impl Core {
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
             queue_history(&mut inner, id, &history, "Your previous session ended.")?;
+            if let Some(b) = brief {
+                queue_note(&mut inner, id, b)?;
+            }
             spec
         };
         self.engine.stop(id);
@@ -2611,6 +2628,26 @@ fn queue_history(inner: &mut Inner, id: &str, history: &str, intro: &str) -> rus
     Ok(())
 }
 
+/// A note for a fresh session that reaches it before anything else, and
+/// needs no answer.
+fn queue_note(inner: &mut Inner, id: &str, text: &str) -> rusqlite::Result<()> {
+    let msg = insert_message(
+        inner,
+        id,
+        Role::User,
+        EventKind::System,
+        text,
+        None,
+        None,
+        None,
+    )?;
+    inner.db.execute(
+        "UPDATE messages SET answered_at = ?2 WHERE id = ?1",
+        params![msg.id, now_ms()],
+    )?;
+    Ok(())
+}
+
 fn open_live<'a>(inner: &'a Inner, id: &str) -> Result<&'a Live> {
     inner
         .live
@@ -3142,6 +3179,7 @@ mod prs;
 mod routines;
 mod sleep;
 mod subagents;
+mod switch;
 #[cfg(test)]
 mod tests;
 mod usage;

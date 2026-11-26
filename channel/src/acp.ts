@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSpec } from './agents.ts'
+import { acpToolLine, record } from './journal.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
@@ -56,6 +57,10 @@ export function createAcp(o: AcpOptions): Backend {
   o.rpc.on('session/update', (p: any) => {
     const u = p?.update
     if (!turn || !u) return
+    if (u.sessionUpdate === 'tool_call') {
+      const line = acpToolLine(u)
+      if (line) record(o.home, [line])
+    }
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       if (!turn.texts.length) turn.texts.push('')
       turn.texts[turn.texts.length - 1] += u.content.text

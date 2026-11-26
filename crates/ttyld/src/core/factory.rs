@@ -116,7 +116,7 @@ pub fn worktree_path(workspace: &Path, repo: &Path) -> PathBuf {
     workspace.join(name)
 }
 
-fn git_in(dir: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
+pub(super) fn git_in(dir: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new("git").arg("-C").arg(dir).args(args).output()
 }
 
