@@ -585,6 +585,8 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
         apply_tiling(&app, true);
         if focus {
             w.set_focus().map_err(|e| e.to_string())?;
+        } else {
+            keep_bar_focus(&app);
         }
         save_window(&app, &id, &w);
         return Ok(());
@@ -624,8 +626,21 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
     // the box's rounded corners show.
     let win = builder.build().map_err(|e| e.to_string())?;
     apply_tiling(&app, true);
+    if !focus {
+        keep_bar_focus(&app);
+    }
     save_window(&app, &id, &win);
     Ok(())
+}
+
+/// Showing a box can make it the key window; when it wasn't meant to take
+/// focus (⌘1–9 from the bar), the input bar keeps the keyboard.
+fn keep_bar_focus(app: &AppHandle) {
+    if let Some(bar) = app.get_webview_window("bar") {
+        if bar.is_visible().unwrap_or(false) {
+            let _ = bar.set_focus();
+        }
+    }
 }
 
 /// Focus mode is on another mate: hide that one and attach this one.

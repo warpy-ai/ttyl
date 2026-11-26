@@ -379,7 +379,9 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     const c = open.find((x) => x.number === n)
     if (!c) return
     setTarget([{ kind: 'mate', id: c.id }])
-    bridge.openBox(c.id, { focus: false })
+    // The caret stays in the field: keep typing to the mate at once.
+    input.current?.focus()
+    void bridge.openBox(c.id, { focus: false }).then(() => input.current?.focus())
   }
 
   /** `spoken` marks a voice transcript, so replies to it can talk back. */
