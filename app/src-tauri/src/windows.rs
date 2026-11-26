@@ -63,6 +63,9 @@ pub struct Layout {
     /// "Keep mates on top" in the menu bar menu: boxes float over other
     /// apps' windows. Off, they are ordinary windows.
     on_top: AtomicBool,
+    /// How far each screen's tiling is pulled in from its usual area, by
+    /// dragging the boxes' outer edges: left, top, right, bottom.
+    insets: Mutex<HashMap<String, Insets>>,
     /// The box covering the whole free area (⌘⇧E), if any.
     zoomed: Mutex<Option<String>>,
     /// Focus mode (⌘⇧F): one mate attached above the input bar, the
@@ -89,6 +92,24 @@ pub struct Layout {
 struct WindowPrefs {
     #[serde(default)]
     mates_on_top: bool,
+    #[serde(default)]
+    insets: HashMap<String, Insets>,
+}
+
+/// Points taken off a screen's tiling area: left, top, right, bottom.
+type Insets = [f64; 4];
+
+/// Writes the window settings.
+fn save_prefs(app: &AppHandle) {
+    let layout = app.state::<Layout>();
+    let prefs = WindowPrefs {
+        mates_on_top: layout.mates_on_top(),
+        insets: layout.insets.lock().unwrap().clone(),
+    };
+    if let Ok(json) = serde_json::to_vec_pretty(&prefs) {
+        let _ = std::fs::create_dir_all(crate::daemon::data_dir());
+        let _ = std::fs::write(prefs_path(), json);
+    }
 }
 
 fn prefs_path() -> std::path::PathBuf {
@@ -103,6 +124,7 @@ impl Layout {
             .unwrap_or_default();
         let layout = Self::default();
         layout.on_top.store(prefs.mates_on_top, Ordering::SeqCst);
+        *layout.insets.lock().unwrap() = prefs.insets;
         layout
     }
 
@@ -115,11 +137,7 @@ impl Layout {
 /// ordinary windows that go behind whatever app you bring forward.
 pub fn set_mates_on_top(app: &AppHandle, on: bool) {
     app.state::<Layout>().on_top.store(on, Ordering::SeqCst);
-    let prefs = WindowPrefs { mates_on_top: on };
-    if let Ok(json) = serde_json::to_vec_pretty(&prefs) {
-        let _ = std::fs::create_dir_all(crate::daemon::data_dir());
-        let _ = std::fs::write(prefs_path(), json);
-    }
+    save_prefs(app);
     for (label, w) in app.webview_windows() {
         if label.starts_with("box-") {
             let _ = w.set_always_on_top(on);
@@ -1372,8 +1390,8 @@ fn visible_boxes(app: &AppHandle) -> Vec<(String, WebviewWindow)> {
     boxes
 }
 
-/// ⌥⌘A: gives every open box an even share again and lets go of an
-/// expanded one.
+/// ⌥⌘A: gives every open box an even share again, lets go of an
+/// expanded one and gives each screen's tiling its full area back.
 #[tauri::command]
 pub fn arrange_boxes(app: AppHandle) {
     end_focus(&app);
@@ -1396,6 +1414,9 @@ pub fn arrange_boxes(app: AppHandle) {
         tiling.balance();
         *layout.zoomed.lock().unwrap() = None;
     }
+    // And every screen's tiling goes back to its full area.
+    app.state::<Layout>().insets.lock().unwrap().clear();
+    save_prefs(&app);
     apply_tiling(&app, true);
 }
 
@@ -1461,6 +1482,33 @@ const TILE_MARGIN: f64 = 12.0;
 /// and on the input bar's screen, above the bar. Nothing sits along the
 /// left any more: the mate icons live beside the input bar.
 fn tile_area(app: &AppHandle, screen: &str) -> Rect {
+    let (key, base) = base_area(app, screen);
+    let inset = app
+        .state::<Layout>()
+        .insets
+        .lock()
+        .unwrap()
+        .get(&key)
+        .copied()
+        .unwrap_or_default();
+    pulled_in(base, inset)
+}
+
+/// `a` with `inset` taken off, never smaller than one box.
+fn pulled_in(a: Rect, [l, t, r, b]: Insets) -> Rect {
+    let w = (a.w - l - r).max(tiling::MIN_W);
+    let h = (a.h - t - b).max(tiling::MIN_H);
+    Rect {
+        x: (a.x + l).min(a.x + a.w - w),
+        y: (a.y + t).min(a.y + a.h - h),
+        w,
+        h,
+    }
+}
+
+/// The screen's key and its whole tiling area, before outer edges were
+/// dragged in.
+fn base_area(app: &AppHandle, screen: &str) -> (String, Rect) {
     let bar = bar_display(app);
     let d = displays(app)
         .into_iter()
@@ -1468,10 +1516,36 @@ fn tile_area(app: &AppHandle, screen: &str) -> Rect {
         .or_else(|| bar.clone());
     let Some(d) = d else {
         let (x, y, w, h) = work_area(app);
-        return area_inside(Rect { x, y, w, h }, true);
+        return (screen.to_owned(), area_inside(Rect { x, y, w, h }, true));
     };
     let has_bar = bar.is_some_and(|b| b.key == d.key);
-    area_inside(d.area, has_bar)
+    (d.key, area_inside(d.area, has_bar))
+}
+
+/// Dragging an outer edge of the tiling: that side of the screen's area
+/// follows the pointer, as far as the screen's edge and no smaller than
+/// its boxes need.
+fn drag_outer_edge(app: &AppHandle, screen: &str, edge: Edge, x: f64, y: f64) -> bool {
+    let (key, a) = base_area(app, screen);
+    let layout = app.state::<Layout>();
+    let (min_w, min_h) = layout
+        .tiling
+        .lock()
+        .unwrap()
+        .get(screen)
+        .map(|t| t.min_size())
+        .unwrap_or((tiling::MIN_W, tiling::MIN_H));
+    let mut insets = layout.insets.lock().unwrap();
+    let i = insets.entry(key).or_default();
+    let before = *i;
+    let [l, t, r, b] = i;
+    match edge {
+        Edge::Left => *l = (x - a.x).clamp(0.0, (a.w - *r - min_w).max(0.0)),
+        Edge::Right => *r = (a.x + a.w - x).clamp(0.0, (a.w - *l - min_w).max(0.0)),
+        Edge::Top => *t = (y - a.y).clamp(0.0, (a.h - *b - min_h).max(0.0)),
+        Edge::Bottom => *b = (a.y + a.h - y).clamp(0.0, (a.h - *t - min_h).max(0.0)),
+    }
+    *i != before
 }
 
 fn area_inside(a: Rect, has_bar: bool) -> Rect {
@@ -1539,16 +1613,17 @@ fn info_of(app: &AppHandle, id: &str) -> TileInfo {
     let zoomed = layout.zoomed.lock().unwrap().as_deref() == Some(id);
     let focus = layout.focus.lock().unwrap().as_deref() == Some(id);
     TileInfo {
+        // Every edge drags: one between boxes moves the split, an outer
+        // one moves that side of the screen's tiling.
         edges: if zoomed || focus {
             Edges::default()
         } else {
-            layout
-                .tiling
-                .lock()
-                .unwrap()
-                .of(id)
-                .map(|t| t.edges(id))
-                .unwrap_or_default()
+            Edges {
+                left: true,
+                right: true,
+                top: true,
+                bottom: true,
+            }
         },
         zoomed,
         focus,
@@ -1790,6 +1865,8 @@ fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u6
     let mut target: Option<String> = None;
     // The screen under the pointer, while it is not the box's own.
     let mut elsewhere: Option<String> = None;
+    // An outer edge moved, so the screen's insets need saving.
+    let mut outer = false;
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         std::thread::sleep(Duration::from_millis(10));
@@ -1842,17 +1919,35 @@ fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u6
             }
             Gesture::Resize(edge) => {
                 let area = tile_area(&app, &home);
-                let moved = layout
-                    .tiling
-                    .lock()
-                    .unwrap()
-                    .of_mut(&id)
-                    .is_some_and(|t| t.resize(area, &id, edge, c.0, c.1));
+                let inner = {
+                    let tiling = layout.tiling.lock().unwrap();
+                    let e = tiling.of(&id).map(|t| t.edges(&id)).unwrap_or_default();
+                    match edge {
+                        Edge::Left => e.left,
+                        Edge::Right => e.right,
+                        Edge::Top => e.top,
+                        Edge::Bottom => e.bottom,
+                    }
+                };
+                let moved = if inner {
+                    layout
+                        .tiling
+                        .lock()
+                        .unwrap()
+                        .of_mut(&id)
+                        .is_some_and(|t| t.resize(area, &id, edge, c.0, c.1))
+                } else {
+                    outer = true;
+                    drag_outer_edge(&app, &home, edge, c.0, c.1)
+                };
                 if moved {
                     apply_tiling(&app, false);
                 }
             }
         }
+    }
+    if outer {
+        save_prefs(&app);
     }
     if let Gesture::Drag = g {
         if let Some(t) = &target {

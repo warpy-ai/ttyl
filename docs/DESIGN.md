@@ -206,10 +206,11 @@ Settings, setup and focus mode all use one place: a large panel directly above t
 - **Hiding or closing** a box gives its space back to its neighbours.
 - **Drag a header onto another box** to swap the two. The box follows the pointer, the box under it shows "Drop to swap", and letting go anywhere else on the same screen slides it back. Letting go on another screen moves it there.
 - **Drag the edge between two boxes** to move that split. No box gets narrower than 320 pt or shorter than 200 pt. A new box still takes an even share; the others keep their proportions.
+- **Drag an outer edge** (one facing the screen's edge, not another box) to move that side of the screen's tiling in or out, so the boxes stop short of the screen edge. Every box on that screen follows. It goes no further than the screen and no smaller than the boxes need, and each screen remembers its own, across restarts too.
 
 The behaviour follows the spaceman tiling window manager (github.com/anomalyco/spaceman); no code is shared. Rules live in `app/src-tauri/src/tiling.rs` (shell) and `app/src/lib/tiling.ts` (browser demo).
 
-**Arrange.** ⌥⌘A evens out every share and puts an expanded box back; ⌥⌘M minimizes them all.
+**Arrange.** ⌥⌘A evens out every share, gives each screen's tiling its full area back and puts an expanded box back; ⌥⌘M minimizes them all.
 
 ### Input bar
 
