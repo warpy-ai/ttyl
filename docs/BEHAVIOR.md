@@ -116,6 +116,10 @@ Inside what it is allowed to do, a mate follows these rules:
 
 **How it behaves.** Each `set_status` replaces the emoji, so leaving it out clears it. It also goes when the mate replies after `working`, when you answer a `blocked` question, and 30 minutes after it was set. `ttyld` only shows it while the mate's own status is what drives the icon: an `error`, a pending approval or merge card, or a `stalled` mate always shows the plain badge. Anything that isn't exactly one emoji (text, two emoji, `?`) is refused by the tool, so a badge can't carry words.
 
+### Writing for developers
+
+Mates write like an engineer in a code review: result first, then the facts behind it, with exact numbers ("tsc errors 1 → 0, 1789/1789 tests pass"). The box renders markdown, so paths, commands, flags, identifiers, branch names and env vars go in backticks, code longer than a line goes in a fenced block with its language, and lists are `- ` bullets. Pull requests and issues are `#123` (or `owner/repo#123`), mates and helpers `#10`: the box makes them links. The rule is in every profile's `CLAUDE.md` and in the instructions the worker appends to every session, so mates whose profile was installed before it still follow it.
+
 ### Speaking and heads-ups
 
 - Replies may be read aloud. When a reply has code, a table, links or more than two sentences, the mate also passes `speak`: one or two plain sentences that make sense heard, not seen ("Fixed the flaky test; the diff is in the box."). Same voice and spice as the text, no markdown, no URLs.

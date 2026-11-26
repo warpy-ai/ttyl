@@ -3,7 +3,7 @@
 
 import { glyph } from '../lib/attach.ts'
 import { Thumb } from '../components/Thumb.tsx'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { label, useMessages, useSubagents, type DaemonState } from '../lib/store.ts'
@@ -19,6 +19,7 @@ import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { noEdges, type Edge, type TileInfo } from '../lib/tiling.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { agentOf } from '../lib/agents.ts'
+import { githubUrl, repoOf, type Refs } from '../lib/refs.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -127,8 +128,11 @@ function Message({
   asked,
   queued,
   bridge,
+  refs,
 }: {
   bridge: Bridge
+  /** Resolves links and #N references in the mate's words. */
+  refs: Refs
   /** Waiting behind the running turn: drawn with a dashed edge. */
   queued?: boolean
   m: MessageView
@@ -180,7 +184,7 @@ function Message({
           </button>
         ) : m.role === 'mate' ? (
           <>
-            <Reply text={m.text} accent={accent} fresh={fresh} />
+            <Reply text={m.text} accent={accent} fresh={fresh} refs={refs} />
             <button
               className={`speak-btn ${speaking ? 'on' : ''}`}
               aria-label={speaking ? 'Stop reading' : 'Read aloud'}
@@ -190,6 +194,9 @@ function Message({
               {speaking ? '■' : '▶'}
             </button>
           </>
+        ) : m.from ? (
+          // Another mate's words (a helper's report, a handoff): markdown, like a reply.
+          <Reply text={fromText(m.text)} fresh={false} refs={refs} className="from-reply" />
         ) : (
           <>
             {m.text}
@@ -215,6 +222,40 @@ function Message({
       )}
     </>
   )
+}
+
+/** A helper's report without ttyld's "Your helper #10 says:" line: the
+ * card already says who it is from. */
+export function fromText(text: string): string {
+  return text.replace(/^Your helper [^\n]{1,80} says:\n+/, '')
+}
+
+/** The GitHub repo a #N most likely means: one this mate, its helpers or
+ * its parent linked a pull request in, else one a mate in its workspace did. */
+export function guessRepo(mate: MateView, related: MateView[], workspace: MateView[]): string | null {
+  for (const group of [[mate], related, workspace]) {
+    const prs = group.flatMap((m) => m.prs ?? [])
+    const last = prs[prs.length - 1]
+    if (last) return last.repo || repoOf(last.url)
+  }
+  return null
+}
+
+/** Side panel width: dragged by the divider, the same for every box. */
+export const PANEL_DEFAULT = 360
+const PANEL_MIN = 260
+const MAIN_MIN = 320
+const PANEL_KEY = 'ttyl.panel-width'
+function savedPanelWidth(): number {
+  try {
+    const n = Number(localStorage.getItem(PANEL_KEY))
+    return n >= PANEL_MIN ? n : PANEL_DEFAULT
+  } catch {
+    return PANEL_DEFAULT
+  }
+}
+export function clampPanel(w: number, row: number): number {
+  return Math.round(Math.max(PANEL_MIN, Math.min(w, row - MAIN_MIN)))
 }
 
 /** Seconds a reply took, when it is worth a line: over five seconds and
@@ -251,6 +292,61 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
     setSubActive(id)
   }
+  // A #N in the conversation opens that helper's tab, and never closes it.
+  const showSub = (id: string) => {
+    setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
+    setSubActive(id)
+  }
+  // The divider between the conversation and the side panel.
+  const row = useRef<HTMLDivElement>(null)
+  const [panelW, setPanelW] = useState(savedPanelWidth)
+  const savePanel = (w: number) => {
+    setPanelW(w)
+    try {
+      localStorage.setItem(PANEL_KEY, String(w))
+    } catch {}
+  }
+  const [dragging, setDragging] = useState(false)
+  const startSplit = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const el = row.current
+    if (!el || e.button !== 0) return
+    e.preventDefault()
+    const handle = e.currentTarget
+    handle.setPointerCapture(e.pointerId)
+    const right = el.getBoundingClientRect().right
+    const width = el.clientWidth
+    let w = panelW
+    setDragging(true)
+    const move = (ev: PointerEvent) => {
+      w = clampPanel(right - ev.clientX, width)
+      setPanelW(w)
+    }
+    const up = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+      handle.removeEventListener('pointercancel', up)
+      setDragging(false)
+      savePanel(w)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    handle.addEventListener('pointercancel', up)
+  }
+  const splitKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    const width = row.current?.clientWidth ?? 0
+    const step = e.shiftKey ? 64 : 16
+    if (e.key === 'ArrowLeft') (e.preventDefault(), savePanel(clampPanel(panelW + step, width)))
+    if (e.key === 'ArrowRight') (e.preventDefault(), savePanel(clampPanel(panelW - step, width)))
+  }
+  // A box narrower than the saved width still leaves the conversation room.
+  const [rowW, setRowW] = useState(0)
+  useEffect(() => {
+    const el = row.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setRowW(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const closeSubTab = (id: string) => {
     const rest = subTabs.filter((t) => t !== id)
     setSubTabs(rest)
@@ -475,6 +571,36 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const rail = railSections(messages)
   const stateText = mate.status_note && !live ? `${mate.status} · ${mate.status_note}` : mate.status
   const queuedIds = new Set((mate.queued ?? []).map((q) => q.id))
+  // Links and #N in the mate's words: helpers open in the side panel,
+  // other mates in their box, the rest on GitHub.
+  const parent = mate.parent ? state.mates.find((m) => m.id === mate.parent) : undefined
+  const sameWs = state.mates.filter((m) => m.id !== mate.id && m.workspace === mate.workspace)
+  const repo = guessRepo(mate, [...helpers, ...(parent ? [parent] : [])], sameWs)
+  const allMates = [...state.mates, ...state.helpers]
+  const refs: Refs = {
+    hash(n, inRepo) {
+      if (!inRepo) {
+        const h = helpers.find((x) => x.number === n)
+        if (h) return { title: `Open helper ${label(h)} in the side panel`, open: () => showSub(h.id) }
+      }
+      const pr = [mate, ...helpers].flatMap((m) => m.prs ?? []).find((p) => p.number === n && (!inRepo || p.repo === inRepo))
+      if (pr) return { title: `${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})`, open: () => void bridge.openUrl(pr.url).catch(() => {}) }
+      if (!inRepo) {
+        if (n === mate.number) return null
+        const other = allMates.find((x) => x.number === n)
+        if (other) return { title: `Open ${label(other)}`, open: () => void bridge.openBox(other.id, { focus: true }).catch(() => {}) }
+      }
+      const r = inRepo ?? repo
+      if (!r) return null
+      const url = githubUrl(r, n)
+      return { title: `Open ${r}#${n} on GitHub`, open: () => void bridge.openUrl(url).catch(() => {}) }
+    },
+    url(url) {
+      if (!/^https:\/\/[^\s]+$/.test(url)) return null
+      return { title: url, open: () => void bridge.openUrl(url).catch(() => {}) }
+    },
+  }
+  const panelWidth = rowW ? clampPanel(panelW, rowW) : panelW
   const working = mate.status === 'running' || mate.status === 'stalled'
 
   return (
@@ -486,7 +612,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       data-attached={attached ? 'true' : undefined}
     >
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
-      <div className="box-row">
+      <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
       <div className="box-main">
       {(Object.keys(tile.edges) as Edge[])
         .filter((edge) => tile.edges[edge])
@@ -670,6 +796,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             asked={m.reply_to ? byId.get(m.reply_to) : undefined}
             queued={queuedIds.has(m.id)}
             bridge={bridge}
+            refs={refs}
           />
         ))}
         {live && (
@@ -742,7 +869,23 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       {subActive && (
+        <div
+          className="sub-split"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize the side panel"
+          aria-valuenow={panelWidth}
+          tabIndex={0}
+          title="Drag to resize. Double-click to reset."
+          onPointerDown={startSplit}
+          onDoubleClick={() => savePanel(PANEL_DEFAULT)}
+          onKeyDown={splitKey}
+        />
+      )}
+      {subActive && (
         <SubagentPanel
+          width={panelWidth}
+          refs={refs}
           bridge={bridge}
           mateId={mateId}
           mateName={label(mate)}

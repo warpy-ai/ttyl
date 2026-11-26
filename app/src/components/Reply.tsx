@@ -5,14 +5,16 @@
 
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
 import { StreamingResponse } from './rare/streaming-response.tsx'
+import type { Refs } from '../lib/refs.ts'
 
 const CodeBlock = lazy(() => import('./rare/code-block.tsx'))
 
 // Smoked glass instead of the component's solid card (docs/DESIGN.md).
 const GLASS = { '--cb-bg': 'var(--code-glass)' } as CSSProperties
 
-/** `fresh` replies animate in; `accent` is the mate's tint. */
-export function Reply({ text, accent, fresh }: { text: string; accent?: string; fresh: boolean }) {
+/** `fresh` replies animate in; `accent` is the mate's tint; `refs` makes
+ * links and #N references clickable (lib/refs.ts). */
+export function Reply({ text, accent, fresh, refs, className }: { text: string; accent?: string; fresh: boolean; refs?: Refs; className?: string }) {
   // Mounting as "streaming" and settling a frame later plays the whole
   // reply in, since it reaches the app in one piece.
   const [status, setStatus] = useState<'streaming' | 'done'>(fresh ? 'streaming' : 'done')
@@ -23,8 +25,9 @@ export function Reply({ text, accent, fresh }: { text: string; accent?: string; 
   }, [status])
   return (
     <StreamingResponse
-      className="reply"
+      className={className ? `reply ${className}` : 'reply'}
       text={text}
+      refs={refs}
       status={status}
       ink={accent}
       speed={40}
