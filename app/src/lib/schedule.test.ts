@@ -1,5 +1,5 @@
 import { describe as group, expect, test } from 'bun:test'
-import { describe, fromCron, outcome, toCron, until, type Preset } from './schedule.ts'
+import { describe, fromCron, isGithub, outcome, toCron, until, type Preset } from './schedule.ts'
 
 group('presets round-trip through cron', () => {
   const cases: [Preset, string][] = [
@@ -52,4 +52,17 @@ test('outcome', () => {
   expect(outcome('sent')).toEqual({ tone: 'ok', text: 'sent' })
   expect(outcome('skipped: 30 routine runs today in `default`').tone).toBe('warn')
   expect(outcome('skipped: 9 mates are open; close one first').text).toBe('9 mates are open; close one first')
+})
+
+test('github schedules', () => {
+  const s = toCron({ kind: 'github', repo: 'warpy-ai/clippy', events: ['pr_merged', 'ci_failed'] })
+  expect(s).toBe('github warpy-ai/clippy pr_merged,ci_failed')
+  expect(fromCron(s)).toEqual({ kind: 'github', repo: 'warpy-ai/clippy', events: ['pr_merged', 'ci_failed'] })
+  expect(isGithub(s)).toBe(true)
+  expect(isGithub('0 8 * * 1-5')).toBe(false)
+  expect(describe(s)).toBe('When a pull request merges or a workflow run fails in warpy-ai/clippy')
+  expect(describe('github o/r release')).toBe('When a release is published in o/r')
+  expect(describe('github o/r pr_opened,issue_opened,comment')).toBe(
+    'When a pull request opens, an issue opens or someone comments in o/r',
+  )
 })

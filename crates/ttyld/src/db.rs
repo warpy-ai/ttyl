@@ -34,6 +34,17 @@ CREATE TABLE IF NOT EXISTS mate_prs (
     PRIMARY KEY (mate_id, repo, number)
 );
 
+-- Where GitHub-event routines left off, per repository and list
+-- (core/gh_routines.rs). `cursor` is JSON.
+CREATE TABLE IF NOT EXISTS gh_watch (
+    repo        TEXT NOT NULL,
+    list        TEXT NOT NULL,
+    etag        TEXT,
+    cursor      TEXT,
+    checked_at  INTEGER NOT NULL,
+    PRIMARY KEY (repo, list)
+);
+
 -- Workspace settings (docs/SPEC.md, "Workspaces"). Variables live in
 -- 0600 files beside the database, never here.
 CREATE TABLE IF NOT EXISTS workspaces (
@@ -185,6 +196,10 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE mates ADD COLUMN agent_type TEXT",
     // The inbox's Later (core/attention.rs): Unix ms, or 0 until it changes.
     "ALTER TABLE mates ADD COLUMN later_until INTEGER",
+    // Watching a mate's pull request (core/prs.rs): what was seen last, as
+    // JSON, and when.
+    "ALTER TABLE mate_prs ADD COLUMN watch TEXT",
+    "ALTER TABLE mate_prs ADD COLUMN watched_at INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

@@ -163,7 +163,7 @@ impl Core {
 
     /// A message to a mate shown as from another mate (`#3 research`),
     /// sent to its session when it is connected.
-    fn deliver_from(
+    pub(super) fn deliver_from(
         &self,
         inner: &mut Inner,
         to: &str,

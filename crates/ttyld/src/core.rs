@@ -141,6 +141,8 @@ struct Live {
     subagents: Vec<ttyl_api::api::SubagentDetail>,
     /// Inbox state (core/attention.rs).
     inbox: attention::Inbox,
+    /// Since when its session has been stopped for being idle (core/sleep.rs).
+    asleep: Option<i64>,
 }
 
 impl Live {
@@ -170,6 +172,7 @@ impl Live {
             commands: Vec::new(),
             subagents: Vec::new(),
             inbox: attention::Inbox::default(),
+            asleep: None,
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -308,7 +311,7 @@ impl Core {
         let specs: Vec<(String, LaunchSpec)> = {
             let inner = self.lock();
             let mut out = Vec::new();
-            for l in inner.live.values() {
+            for l in inner.live.values().filter(|l| l.asleep.is_none()) {
                 out.push((l.rec.id.clone(), self.prepare_launch(&inner, &l.rec)?));
             }
             out
@@ -399,6 +402,7 @@ impl Core {
             last_reply: Self::last_reply_of(inner, &l.rec.id),
             settled_since: l.inbox.settled_since,
             helper_ask: Self::helper_ask_of(inner, &l.rec.id),
+            asleep: l.asleep.is_some(),
             prs: Self::prs_of(inner, &l.rec.id),
         }
     }
@@ -893,7 +897,8 @@ impl Core {
                 "" => None,
                 m => Some(check_model(m)?),
             };
-            if model != inner.live.get(id).unwrap().rec.model {
+            let before = inner.live.get(id).unwrap().rec.model.clone();
+            if model != before {
                 inner.db.execute(
                     "UPDATE mates SET model = ?2 WHERE id = ?1",
                     params![id, model],
@@ -911,7 +916,14 @@ impl Core {
                 // recent conversation; a busy one on its next restart.
                 if idle {
                     drop(inner);
-                    self.restart(id)?;
+                    let from = crate::agents::agent_of(before.as_deref());
+                    let to = crate::agents::agent_of(model.as_deref());
+                    if from.id != to.id {
+                        // Another agent: it gets what was done, not only said.
+                        self.switch_agent(id, from.label, to.label)?;
+                    } else {
+                        self.restart(id)?;
+                    }
                     inner = self.lock();
                 }
             }
@@ -1075,6 +1087,12 @@ impl Core {
     /// Starts a new session in the same workspace for a mate in `error`,
     /// replaying the last 20 messages as context.
     pub fn restart(&self, id: &str) -> Result<MateView> {
+        self.restart_with(id, None)
+    }
+
+    /// [`Core::restart`], with one more note for the new session after the
+    /// conversation (a switch to another agent's brief).
+    fn restart_with(&self, id: &str, brief: Option<&str>) -> Result<MateView> {
         let spec = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
@@ -1088,6 +1106,9 @@ impl Core {
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
             queue_history(&mut inner, id, &history, "Your previous session ended.")?;
+            if let Some(b) = brief {
+                queue_note(&mut inner, id, b)?;
+            }
             spec
         };
         self.engine.stop(id);
@@ -1392,6 +1413,9 @@ impl Core {
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
+        if hold_until.is_none() {
+            self.wake(inner, id);
+        }
         flush(inner, id)?;
         self.refresh(inner, id, false);
         Ok(msg)
@@ -1608,6 +1632,8 @@ impl Core {
         let _ = tx.send(settings_frame(&l.rec));
         l.channel = Some((conn, tx));
         l.ever_connected = true;
+        // A session that started for any reason is awake.
+        l.asleep = None;
         // A new session starts with an empty queue of its own.
         l.waiting.clear();
         l.disconnected_since = None;
@@ -2080,6 +2106,7 @@ impl Core {
         let mut inner = self.lock();
         open_live(&inner, id)?;
         if Self::release_held(&mut inner, id, Some(msg_id), now_ms())? {
+            self.wake(&mut inner, id);
             self.refresh(&mut inner, id, true);
             return Ok(Self::view(&inner, inner.live.get(id).unwrap()));
         }
@@ -2513,6 +2540,8 @@ impl Core {
         let now = now_ms();
         self.tick_routines(now);
         self.release_due(now);
+        self.wake_due();
+        self.hibernate_idle(now);
         self.close_long_settled(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
@@ -2520,7 +2549,7 @@ impl Core {
             inner
                 .live
                 .values()
-                .filter(|l| !l.closing)
+                .filter(|l| !l.closing && l.asleep.is_none())
                 .map(|l| l.rec.id.clone())
                 .collect()
         };
@@ -2588,6 +2617,26 @@ fn queue_history(inner: &mut Inner, id: &str, history: &str, intro: &str) -> rus
             "{intro} Here are the last messages of this conversation, for context. \
              Don't reply to this.\n\n{history}"
         ),
+        None,
+        None,
+        None,
+    )?;
+    inner.db.execute(
+        "UPDATE messages SET answered_at = ?2 WHERE id = ?1",
+        params![msg.id, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// A note for a fresh session that reaches it before anything else, and
+/// needs no answer.
+fn queue_note(inner: &mut Inner, id: &str, text: &str) -> rusqlite::Result<()> {
+    let msg = insert_message(
+        inner,
+        id,
+        Role::User,
+        EventKind::System,
+        text,
         None,
         None,
         None,
@@ -3123,12 +3172,15 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 
 mod attention;
 mod factory;
+mod gh_routines;
 mod helpers;
 mod plugins;
 mod profiles;
 mod prs;
 mod routines;
+mod sleep;
 mod subagents;
+mod switch;
 #[cfg(test)]
 mod tests;
 mod usage;

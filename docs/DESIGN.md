@@ -232,6 +232,18 @@ Proposal and mockups: [ttyl Helpers and Side Panels](https://claude.ai/artifact/
 
 Next up: pop a helper out into its own box, and a worktree per helper so parallel ones don't step on each other.
 
+### Pull request tab
+
+A pull request opens as a tab in the same side panel, next to helpers. Design notes: [GitHub side panel, browser panel and developer text](https://claude.ai/artifact/9W4DchvNRWx5wFNgvrwzg4).
+
+- **Opening it.** Click a PR chip in the box header, a `#N` or `owner/repo#N` that isn't a helper or a mate, or a github.com pull or issue link in any reply. ⌘-click opens github.com instead. The tab shows the PR glyph and `#N`.
+- **Meta line.** State pill (green open, grey draft, purple merged, red closed), `head → base` in mono, `+adds −dels`, then refresh and GitHub ↗. It reads again every minute while the PR is open.
+- **Summary.** Title and number, author, commits, files, last update. One readiness line with a light: ready to merge, conflicts with base, behind base, blocked, some checks fail, checks running. The checks card lists failures first (each opens its run); when any fail, "Ask #N to fix the checks" sends the mate their names and the branch. The description renders as markdown. An open PR ends with a merge method menu (squash, merge commit, rebase) and Merge…, which asks once more before it merges.
+- **Files.** One card per file: status letter, path, `+/−`. Diffs over 400 changed lines start folded. Click any line to leave a note for the mate; notes show under their line in amber, and the foot says "Send N notes to #2 code". They go as one message listing `path:line`, the code and the note.
+- **Issues.** A number that isn't a pull request opens as an issue in the same tab: state and labels, title, author, assignees, the description and comments. "Give to #2 code" sends the mate the issue as its next task. The foot comments, closes (as done or not planned) or reopens it.
+- **Watching.** While you're signed in to GitHub, each open pull request a mate linked is read every two minutes. Its mate gets a message "from GitHub" when checks fail on a new push, it starts conflicting with its base, or a review or comment arrives. Comments alone wake it at most three times in a row.
+- **Conversation.** Comments, reviews (approved in green, changes asked in red) and line comments with `path:line`, oldest first, each linking to GitHub by its time. The foot comments on GitHub as the owner, and on an open PR also approves or asks for changes (which needs a note). Signed out, it says to sign in to GitHub instead.
+
 ### Input bar
 
 The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
@@ -245,6 +257,8 @@ From left to right it holds:
 5. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
 
 **Attachments.** Drag files, folders or images from Finder onto the bar, or paste a screenshot or copied file into the field. They wait in a strip above the bar (images as a small preview with no name, the rest by name and size, × to drop one) and go with the next message, which can be empty apart from them. Finder drops go by path; a paste is saved by ttyld first. In the box, a message shows its images as previews (from ttyld, `POST /v1/previews`) and the rest by name under its text. At most 20 per message. A text paste over 16,000 characters or 300 lines goes as a text file (`Pasted text … .txt`) instead of filling the field; ⌘⇧V pastes it inline anyway.
+
+**Snapshot from any app.** Press both ⇧ keys together, wherever you are, and the screen turns to the system crosshair: drag over what a mate should see, or press Space and click a window (Esc cancels). The picture lands in the bar's attachment strip and the bar comes forward, so you type a line and send. The menu bar menu has "Take a snapshot" too. Snapshots are saved under `~/Library/Caches/ttyl/snapshots` and kept 30 days. macOS asks for Screen Recording the first time; onboarding offers it as optional. Holding ⌘, ⌃ or ⌥ with the shifts doesn't count, and holding both shifts fires once.
 
 **Quoting a reply.** Select text in a mate's reply and a **Quote** button appears over it. It puts the selection in the input bar as a Markdown quote ("pam said:" then `> ` lines), addresses that mate and puts the caret after it.
 

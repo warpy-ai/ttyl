@@ -21,7 +21,25 @@ fn parse_schedule(s: &str) -> Result<Schedule> {
         .map_err(|e| CoreError::BadRequest(e.to_string()))
 }
 
-fn next_run(schedule: &Schedule, after_ms: i64) -> Option<i64> {
+/// A routine's schedule: a clock, or GitHub events (core/gh_routines.rs).
+pub(super) enum When {
+    Cron(Schedule),
+    Github(super::gh_routines::Trigger),
+}
+
+impl std::fmt::Display for When {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            When::Cron(s) => s.fmt(f),
+            When::Github(t) => t.fmt(f),
+        }
+    }
+}
+
+fn next_run(when: &When, after_ms: i64) -> Option<i64> {
+    let When::Cron(schedule) = when else {
+        return None;
+    };
     let after = chrono::Local.timestamp_millis_opt(after_ms).single()?;
     schedule.next_after(&after).map(|t| t.timestamp_millis())
 }
@@ -72,10 +90,13 @@ impl Core {
         profile: &str,
         schedule: &str,
         prompt: &str,
-    ) -> Result<(String, Schedule)> {
+    ) -> Result<(String, When)> {
         let name = validate_name(mate).map_err(|e| CoreError::BadRequest(e.to_string()))?;
         self.profile_dir(profile)?;
-        let sched = parse_schedule(schedule)?;
+        let sched = match super::gh_routines::parse_trigger(schedule) {
+            Some(t) => When::Github(t.map_err(CoreError::BadRequest)?),
+            None => When::Cron(parse_schedule(schedule)?),
+        };
         if prompt.trim().is_empty() {
             return Err(CoreError::BadRequest("the routine needs a prompt".into()));
         }
@@ -169,7 +190,7 @@ impl Core {
     /// outcome in `last_result`.
     pub fn run_routine(&self, id: &str) -> Result<RoutineView> {
         let r = load(&self.lock().db, id)?;
-        self.fire(&r, now_ms());
+        self.fire(&r, now_ms(), None);
         let view = load(&self.lock().db, id)?;
         Ok(view)
     }
@@ -205,11 +226,11 @@ impl Core {
                     "skipped: missed while the Mac was asleep or ttyld was off",
                 );
             } else {
-                self.fire(&r, now);
+                self.fire(&r, now, None);
             }
             let next = parse_schedule(&r.schedule)
                 .ok()
-                .and_then(|s| next_run(&s, now));
+                .and_then(|s| next_run(&When::Cron(s), now));
             let inner = self.lock();
             let _ = inner.db.execute(
                 "UPDATE routines SET next_run_at = ?2 WHERE id = ?1",
@@ -221,8 +242,9 @@ impl Core {
         }
     }
 
-    /// Sends the routine's prompt to its mate, starting it if needed.
-    fn fire(&self, r: &RoutineView, now: i64) {
+    /// Sends the routine's prompt to its mate, starting it if needed;
+    /// `news` (what happened on GitHub) goes after the prompt.
+    pub(super) fn fire(&self, r: &RoutineView, now: i64, news: Option<&str>) {
         let runs_today: u32 = {
             let inner = self.lock();
             inner
@@ -276,7 +298,10 @@ impl Core {
                 &mut inner,
                 &id,
                 EventKind::Routine,
-                &r.prompt,
+                &match news {
+                    Some(n) => format!("{}\n\n{n}", r.prompt),
+                    None => r.prompt.clone(),
+                },
                 &[],
                 None,
                 None,

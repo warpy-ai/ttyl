@@ -85,6 +85,10 @@ pub struct MateView {
     /// Its ask shows on this mate's inbox row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_ask: Option<String>,
+    /// Idle long enough that its session was stopped to save memory. It
+    /// starts again, picking up its conversation, on its next message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asleep: bool,
     /// Pull requests it linked in its replies, with their state on GitHub.
     /// When the last one merges, the mate settles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1272,6 +1276,170 @@ pub struct ClonedRepo {
     pub path: String,
     /// `false` when a checkout of it was already there.
     pub cloned: bool,
+}
+
+/// A pull request as the side panel shows it (`GET
+/// /v1/github/pulls/{owner}/{repo}/{number}`): what it changes, its checks
+/// and its conversation, read with the owner's GitHub sign-in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PullDetail {
+    /// `owner/name`.
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    pub state: PrState,
+    #[serde(default)]
+    pub author: Option<String>,
+    /// The branch it merges from, and into.
+    pub head: String,
+    pub base: String,
+    #[serde(default)]
+    pub head_sha: String,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    pub additions: u64,
+    pub deletions: u64,
+    pub changed_files: u64,
+    pub commits: u64,
+    /// `None` while GitHub is still working it out.
+    #[serde(default)]
+    pub mergeable: Option<bool>,
+    /// GitHub's word for it: `clean`, `blocked`, `behind`, `dirty`
+    /// (conflicts), `unstable` (failing checks), `draft`, `unknown`.
+    #[serde(default)]
+    pub mergeable_state: Option<String>,
+    pub checks: Vec<PullCheckRun>,
+    pub files: Vec<PullFile>,
+    /// Comments, reviews and line comments, oldest first.
+    pub timeline: Vec<PullEvent>,
+    /// Whether the owner is signed in, so comments, reviews and merging
+    /// work (reading a public repository doesn't need it).
+    pub can_act: bool,
+}
+
+/// One check or commit status on the pull request's head.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PullCheckRun {
+    pub name: String,
+    /// `queued`, `in_progress` or `completed`.
+    pub status: String,
+    /// When completed: `success`, `failure`, `neutral`, `cancelled`,
+    /// `skipped`, `timed_out`, `action_required`.
+    #[serde(default)]
+    pub conclusion: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// A file the pull request changes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PullFile {
+    pub path: String,
+    /// The old path of a renamed file.
+    #[serde(default)]
+    pub previous_path: Option<String>,
+    /// `added`, `removed`, `modified`, `renamed`, `copied`, `changed`.
+    pub status: String,
+    pub additions: u64,
+    pub deletions: u64,
+    /// The unified diff's hunks. GitHub leaves it out for binary and very
+    /// large files.
+    #[serde(default)]
+    pub patch: Option<String>,
+}
+
+/// A comment, a review or a comment on a line.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PullEvent {
+    /// `comment`, `review` or `line`.
+    pub kind: String,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub body: String,
+    /// A review's verdict: `approved`, `changes_requested`, `commented`,
+    /// `dismissed`.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// A line comment's file and line.
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub line: Option<u64>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub url: Option<String>,
+}
+
+/// An issue for its side panel tab (`GET
+/// /v1/github/issues/{owner}/{repo}/{number}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueDetail {
+    /// `owner/name`.
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    /// `open` or `closed`.
+    pub state: String,
+    /// Why it closed: `completed`, `not_planned`, `duplicate`.
+    #[serde(default)]
+    pub state_reason: Option<String>,
+    #[serde(default)]
+    pub author: Option<String>,
+    #[serde(default)]
+    pub labels: Vec<String>,
+    #[serde(default)]
+    pub assignees: Vec<String>,
+    #[serde(default)]
+    pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
+    /// Its comments, oldest first (`kind` is always `comment`).
+    pub comments: Vec<PullEvent>,
+    /// Signed in, so commenting, closing and reopening work.
+    pub can_act: bool,
+}
+
+/// `POST /v1/github/issues/{owner}/{repo}/{number}/state`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueState {
+    /// `open` or `closed`.
+    pub state: String,
+    /// When closing: `completed` (the default) or `not_planned`.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+/// `POST /v1/github/pulls/{owner}/{repo}/{number}/comment`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PullComment {
+    pub body: String,
+}
+
+/// `POST /v1/github/pulls/{owner}/{repo}/{number}/review`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PullReview {
+    /// `approve`, `request_changes` or `comment`.
+    pub event: String,
+    #[serde(default)]
+    pub body: String,
+}
+
+/// `POST /v1/github/pulls/{owner}/{repo}/{number}/merge`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PullMerge {
+    /// `squash` (the default), `merge` or `rebase`.
+    #[serde(default)]
+    pub method: Option<String>,
 }
 
 /// A coding agent a mate can run on, and whether this Mac has it.

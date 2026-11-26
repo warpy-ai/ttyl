@@ -246,7 +246,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       <button
         key={c.id}
         className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${group === 'settled' ? ' settled' : ''}`}
-        aria-label={`ttyl ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
+        aria-label={`ttyl ${c.number}, ${c.name ?? 'unnamed'}, ${c.status}${c.asleep ? ', asleep' : ''}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
         onClick={(e) => {
           // The click that ends a drag isn't a click.
           if (dragged.current) return void (dragged.current = false)
@@ -383,7 +383,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             return (
               <>
                 <div>
-                  <span className="mono">#{c.number}</span> {c.name ?? 'unnamed'} · {c.status} · {ago(c.status_since)}
+                  <span className="mono">#{c.number}</span> {c.name ?? 'unnamed'} · {c.status}{c.asleep ? ' · asleep' : ''} · {ago(c.status_since)}
                 </div>
                 {c.status === 'running' || c.status === 'stalled' ? (
                   <MateStatus mate={c} className="mate-status" />

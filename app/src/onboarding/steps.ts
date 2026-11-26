@@ -72,4 +72,10 @@ export const PERMISSIONS: PermissionSpec[] = [
     why: 'Only for holding Fn to talk. ⌃⌥Space works without it.',
     optional: true,
   },
+  {
+    id: 'screen-recording',
+    title: 'Screen Recording',
+    why: 'For snapshots: press both ⇧ keys in any app, drag over what a mate should see, and it lands in the bar.',
+    optional: true,
+  },
 ]

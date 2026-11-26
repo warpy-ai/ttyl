@@ -278,7 +278,7 @@ function RefLink({ target, children }: { target: RefTarget; children: React.Reac
             title={target.title}
             onClick={(e) => {
                 e.preventDefault()
-                target.open()
+                target.open({ meta: e.metaKey })
             }}
         >
             {children}

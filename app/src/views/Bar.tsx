@@ -144,6 +144,16 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     [bridge],
   )
 
+  // A snapshot (both ⇧ in any app) comes in as an image attachment.
+  useEffect(
+    () =>
+      bridge.onSnapshot((path) => {
+        setAttached((a) => addAll(a, [fromPath(path)]))
+        input.current?.focus()
+      }),
+    [bridge],
+  )
+
   // Text selected in a reply comes in as a quote, addressed to that mate.
   useEffect(
     () =>

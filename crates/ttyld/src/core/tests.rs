@@ -2893,6 +2893,59 @@ async fn an_old_merged_link_or_a_busy_mate_does_not_settle() {
         .all(|m| m.role != Role::System));
 }
 
+#[tokio::test]
+async fn a_watched_pull_request_wakes_its_mate_with_news() {
+    use ttyl_api::api::{PullCheckRun, PullDetail};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "open a PR")).unwrap();
+    reply(&f.core, &a.id, conn, "Opened https://github.com/o/r/pull/7");
+    let mut pr = PullDetail {
+        repo: "o/r".into(),
+        number: 7,
+        url: "https://github.com/o/r/pull/7".into(),
+        title: "Ship it".into(),
+        body: String::new(),
+        state: PrState::Open,
+        author: None,
+        head: "feat".into(),
+        base: "main".into(),
+        head_sha: "a".into(),
+        created_at: None,
+        updated_at: None,
+        additions: 1,
+        deletions: 0,
+        changed_files: 1,
+        commits: 1,
+        mergeable: Some(true),
+        mergeable_state: Some("clean".into()),
+        checks: vec![],
+        files: vec![],
+        timeline: vec![],
+        can_act: true,
+    };
+    let before = f.core.messages(&a.id, None, 50).unwrap().len();
+    f.core.record_watch(&a.id, &pr, None);
+    let prev = super::prs::watch_news(None, &pr).0;
+    assert_eq!(f.core.messages(&a.id, None, 50).unwrap().len(), before);
+
+    pr.checks.push(PullCheckRun {
+        name: "test".into(),
+        status: "completed".into(),
+        conclusion: Some("failure".into()),
+        url: None,
+    });
+    f.core.record_watch(&a.id, &pr, Some(&prev));
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    let last = log.last().unwrap();
+    assert_eq!(last.from.as_deref(), Some("GitHub"));
+    assert!(last
+        .text
+        .starts_with("News on o/r#7 (Ship it):\n- Checks failing on `feat`: `test`."));
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+}
+
 // ---- usage (core/usage.rs) ------------------------------------------------
 
 #[tokio::test]
@@ -2982,4 +3035,133 @@ async fn a_held_message_can_go_now_and_without_a_limit_nothing_is_held() {
     let got = events(&mut rx);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].1.msg_id, held);
+}
+
+// ---- hibernation (core/sleep.rs) -------------------------------------------
+
+#[derive(Default)]
+struct Counting {
+    starts: std::sync::Mutex<Vec<String>>,
+    stops: std::sync::Mutex<Vec<String>>,
+}
+
+impl crate::engine::Engine for Counting {
+    fn start(&self, spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        self.starts.lock().unwrap().push(spec.mate_id.clone());
+        Ok(())
+    }
+    fn stop(&self, mate_id: &str) {
+        self.stops.lock().unwrap().push(mate_id.into());
+    }
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Arc::new(Counting::default());
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: dir.path().join("profiles"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        engine.clone(),
+        crate::db::open_memory().unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    let a = new(&core);
+    let (conn, _rx) = connect(&core, &a.id);
+    core.send(to(&[&a.id], "hi")).unwrap();
+    reply(&core, &a.id, conn, "hello");
+    let starts = engine.starts.lock().unwrap().len();
+
+    // Not idle long enough yet.
+    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    assert!(!core.get(&a.id).unwrap().asleep);
+
+    core.age(&a.id, 120_000);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    let v = core.get(&a.id).unwrap();
+    assert!(v.asleep);
+    assert_eq!(v.status, Status::Waiting, "asleep is not an error");
+    assert_eq!(*engine.stops.lock().unwrap(), vec![a.id.clone()]);
+    // The old channel closing late changes nothing.
+    core.channel_closed(&a.id, conn);
+    core.tick();
+    assert_eq!(core.get(&a.id).unwrap().status, Status::Waiting);
+
+    // A message wakes it: the session starts and the message waits for it.
+    core.send(to(&[&a.id], "one more thing")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(engine.starts.lock().unwrap().len(), starts + 1);
+    let v = core.get(&a.id).unwrap();
+    assert!(!v.asleep);
+    assert_eq!(v.status, Status::Running);
+    let (_conn, mut rx) = connect(&core, &a.id);
+    let got = events(&mut rx);
+    assert_eq!(got.last().unwrap().0, "one more thing");
+}
+
+#[tokio::test]
+async fn a_busy_mate_never_sleeps() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "long job")).unwrap();
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    assert!(!f.core.get(&a.id).unwrap().asleep);
+}
+
+#[tokio::test]
+async fn switching_agent_hands_over_a_brief_but_a_model_change_does_not() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "fix the parser")).unwrap();
+    reply(
+        &f.core,
+        &a.id,
+        conn,
+        "done, see https://github.com/o/r/pull/3",
+    );
+    let patch = |m: &str| {
+        f.core
+            .patch(
+                &a.id,
+                PatchMate {
+                    model: Some(m.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+    let notes = |rx: &mut mpsc::UnboundedReceiver<DaemonFrame>| -> Vec<String> {
+        events(rx)
+            .into_iter()
+            .filter(|(_, m)| m.kind == EventKind::System)
+            .map(|(c, _)| c)
+            .collect()
+    };
+
+    patch("opus");
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let got = notes(&mut rx);
+    assert!(got
+        .iter()
+        .any(|n| n.contains("Your previous session ended.")));
+    assert!(!got.iter().any(|n| n.contains("moved you")));
+
+    patch("codex");
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let got = notes(&mut rx);
+    let brief = got
+        .iter()
+        .find(|n| n.starts_with("The owner moved you from Claude Code to Codex."))
+        .expect("a brief");
+    assert!(brief.contains("- o/r#3 (open)"));
 }
