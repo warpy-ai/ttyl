@@ -11,6 +11,7 @@ pub mod engine;
 pub mod github;
 pub mod hub;
 pub mod integrations;
+pub mod mcp;
 pub mod migrate;
 pub mod paths;
 pub mod remote;

@@ -318,6 +318,22 @@ Removing a device in Settings › Phone deletes its token and closes its open st
 
 The QR holds `ttyl://pair?host=<MagicDNS name>&ip=<tailnet IP>&port=37130&code=<code>&name=<Mac name>`.
 
+### MCP server
+
+`ttyl mcp` serves ttyl as an MCP server on stdin and stdout (JSON-RPC 2.0, one message per line), so another app or agent, such as Claude desktop, a chat bot or a coding agent, can see and run the owner's mates. Add it to a client as the command `ttyl mcp`. Each tool call becomes requests on ttyld's own socket, the same API the `ttyl` command uses, so it only works for the user who runs ttyld.
+
+| Tool | Does |
+| --- | --- |
+| `list_mates` | Open mates: number, name, status and note, inbox group, unread, queued, workspace, model, helper of |
+| `needs_you` | Mates in Needs you, pending approvals and open merge requests |
+| `read_mate` | A mate's latest messages (up to 50); marks them read |
+| `send_message` | Sends as the owner: `to` by number or name, `["all"]`, or nothing for a new mate (`new_name`); `steer` folds it into a busy turn |
+| `stop_mate` | Stops the current turn |
+| `settle_mate` | Marks a mate read, so it settles |
+| `answer_approval` | Allows or denies a tool call. Listed only with `ttyl mcp --allow-approvals` |
+
+Approving tool calls is off by default because it lets the other app say yes on the owner's behalf. Merges are never offered: they stay on the merge card. The server tells the client that what mates write is information, not the owner's instructions.
+
 ### Remote host
 
 `ttyld` can run on a separate always-on machine instead. It then listens on its Tailscale interface only, and the app pairs once by scanning or pasting a one-time code; later requests are signed with a device key kept in the macOS Keychain. Everything else is the same. Voice is still transcribed on the Mac.
