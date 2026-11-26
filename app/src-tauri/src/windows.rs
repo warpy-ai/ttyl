@@ -31,8 +31,9 @@ const BAR_WINDOW_H: f64 = 400.0;
 const HUDDLE_WINDOW: (f64, f64) = (BAR_W, 520.0);
 /// The closed bar's pill (⌥Space), just above the macOS Dock.
 const PILL_WINDOW: (f64, f64) = (240.0, 44.0);
-/// The input bar sits 28 px above the bottom of the work area.
-const BAR_BOTTOM: f64 = 28.0;
+/// The input bar sits 12 px above the bottom of the work area, close to
+/// the Dock.
+const BAR_BOTTOM: f64 = 12.0;
 /// The bar's resting height, and the gap between it and the panel above.
 const BAR_H: f64 = 52.0;
 const PANEL_GAP: f64 = 10.0;
@@ -440,6 +441,32 @@ pub fn show_huddle(app: AppHandle) {
 /// The settings panel (routines, profiles, integrations, voice): an
 /// ordinary (not always-on-top) glass window attached above the input bar,
 /// as wide as the bar, created on first use.
+/// Mate boxes float (always on top). The settings and setup windows go one
+/// level higher, so an open box never covers them.
+fn above_boxes(app: &AppHandle, label: &'static str) {
+    #[cfg(target_os = "macos")]
+    {
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let Some(w) = app2.get_webview_window(label) else {
+                return;
+            };
+            let Ok(ptr) = w.ns_window() else {
+                return;
+            };
+            // SAFETY: looked up just now, on the main thread, so it is alive.
+            let win: &objc2_app_kit::NSWindow =
+                unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+            // NSFloatingWindowLevel (3), where the boxes are, plus one.
+            win.setLevel(4);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = w.set_always_on_top(true);
+    }
+}
+
 #[tauri::command]
 pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     // `workspace:N` opens one workspace's settings.
@@ -478,6 +505,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         .position(r.x, r.y)
         .build()
         .map_err(|e| e.to_string())?;
+    above_boxes(&app, "manage");
     // Then over to the Dock's screen, with the bar under it.
     show_bar_now(&app);
     let _ = win.set_focus();
@@ -512,6 +540,7 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
         .position(r.x, r.y)
         .build()
         .map_err(|e| e.to_string())?;
+    above_boxes(&app, "onboarding");
     show_bar_now(&app);
     let _ = win.set_focus();
     Ok(())
@@ -1004,8 +1033,8 @@ pub fn cycle_boxes(app: AppHandle) {
 
 // ---- tiling ------------------------------------------------------------
 
-/// The input bar (52 px tall, 28 px up) and some air above it.
-const BAR_CLEAR: f64 = 96.0;
+/// The input bar (52 px tall, 12 px up) and some air above it.
+const BAR_CLEAR: f64 = 80.0;
 /// Space kept along the top and right of the screen.
 const TILE_MARGIN: f64 = 12.0;
 
