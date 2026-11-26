@@ -210,7 +210,7 @@ export function createDemoBridge(): Bridge {
     signed_in: ghSignedIn,
     login: ghSignedIn ? 'lucas' : null,
     avatar_url: null,
-    install_url: 'https://github.com/apps/ttyl-app/installations/new',
+    install_url: 'https://github.com/apps/ttyl-codes/installations/new',
     pending: null,
     error: null,
   }

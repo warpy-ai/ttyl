@@ -34,7 +34,7 @@ pub const CLIENT_ID: &str = match option_env!("TTYL_GITHUB_CLIENT_ID") {
 /// installed it, the slug GitHub reports for the installation wins.
 pub const APP_SLUG: &str = match option_env!("TTYL_GITHUB_APP") {
     Some(slug) => slug,
-    None => "ttyl",
+    None => "ttyl-codes",
 };
 
 /// The Keychain account the sign-in is kept under.
