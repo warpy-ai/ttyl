@@ -67,6 +67,7 @@ worker = picked.agent.protocol === 'claude' ? createWorker({
   claudePath: claudePath(),
   mcpServers: () => loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log),
   plugins: () => readPlugins(process.env.TTYL_PLUGINS),
+  ...(process.env.TTYL_AGENT_TYPE ? { agentType: process.env.TTYL_AGENT_TYPE } : {}),
   log,
 }) : otherAgent(picked.agent, picked.model)
 hub.start()

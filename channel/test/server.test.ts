@@ -75,7 +75,7 @@ describe('capabilities', () => {
   test('lists the eight tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['handoff', 'notify', 'pass', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'suggest_name'].sort(),
+      ['close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })

@@ -1,6 +1,6 @@
 // The slash commands ttyl ships with (docs/DESIGN.md, "Slash commands").
 
-import { AGENTS, modelLabel } from './agents.ts'
+import { AGENTS, agentOf, modelLabel } from './agents.ts'
 import { registerSource, type ArgSuggestion, type SlashCommand } from './commands.ts'
 import type { PermissionMode } from './types.ts'
 
@@ -141,6 +141,42 @@ const stop: SlashCommand = {
   },
 }
 
+/** `/helper [model] task`: the model when the first word names one. */
+export function parseHelper(args: string): { model?: string; task: string } {
+  const text = args.trim()
+  const [first = '', ...rest] = text.split(/\s+/)
+  const word = first.toLowerCase()
+  const head = word.split('/')[0]!
+  const known =
+    AGENTS.some((a) => a.models.some((m) => m.id === word)) ||
+    (word.includes('/') && AGENTS.some((a) => a.id === head && a.id !== 'claude'))
+  if (known && rest.length) return { model: word, task: text.slice(first.length).trim() }
+  return { task: text }
+}
+
+const helper: SlashCommand = {
+  name: 'helper',
+  description: 'Start a helper for the addressed mate: its own session, in the side panel on its box',
+  usage: '[model] <task>',
+  source: 'builtin',
+  complete(args) {
+    if (args.includes(' ')) return []
+    const q = args.toLowerCase()
+    return AGENTS.flatMap((a) => a.models.flatMap((m) => (m.id ? [{ value: `${m.id} `, label: m.id, hint: a.id === 'claude' ? `a ${m.label} helper` : `a ${a.label} helper` }] : []))).filter(
+      (m) => m.label.startsWith(q),
+    )
+  },
+  async run(args, ctx) {
+    const { model, task } = parseHelper(args)
+    const parents = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
+    if (parents.length !== 1) return { error: 'Address one mate first (@name or ⌘number), then /helper <task>.' }
+    if (!task) return { error: 'Say what the helper should do: /helper [model] <task>' }
+    const v = await ctx.bridge.api<{ number: number; name: string | null }>('POST', `/v1/mates/${parents[0]}/helpers`, { task, ...(model ? { model } : {}) })
+    const who = `#${v.number}${v.name ? ` ${v.name}` : ''}`
+    return { note: `Started helper ${who}${model ? ` on ${agentOf(model).agent.label}` : ''}. It's in the side panel on its parent's box.` }
+  },
+}
+
 /** Of these mates, the ones with a turn to stop. */
 export function runningOf(ids: string[], mates: { id: string; status: string }[]): string[] {
   return ids.filter((id) => {
@@ -149,4 +185,4 @@ export function runningOf(ids: string[], mates: { id: string; status: string }[]
   })
 }
 
-registerSource('builtin', () => [workspace, model, stop, settings])
+registerSource('builtin', () => [workspace, model, helper, stop, settings])

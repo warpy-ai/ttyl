@@ -46,7 +46,21 @@ export function askLine(tool: string): string {
   return `wants to use ${tool}`
 }
 
-function ApprovalCard({ bridge, approval, name }: { bridge: Bridge; approval: ApprovalView; name: string }) {
+export function ApprovalCard({
+  bridge,
+  approval,
+  name,
+  keys = true,
+  onDeny,
+}: {
+  bridge: Bridge
+  approval: ApprovalView
+  name: string
+  /** Whether ⌘⏎ and ⌘⌫ answer it. */
+  keys?: boolean
+  /** Where to say what to do instead; the input bar by default. */
+  onDeny?(): void
+}) {
   const [details, setDetails] = useState(false)
   const [busy, setBusy] = useState(false)
   const answer = async (behavior: 'allow' | 'deny') => {
@@ -54,7 +68,8 @@ function ApprovalCard({ bridge, approval, name }: { bridge: Bridge; approval: Ap
     setBusy(true)
     try {
       await bridge.api('POST', `/v1/approvals/${approval.id}`, { behavior })
-      if (behavior === 'deny') {
+      if (behavior === 'deny' && onDeny) onDeny()
+      else if (behavior === 'deny') {
         bridge.setTarget([{ kind: 'mate', id: approval.mate_id }])
         bridge.focusBar()
       }
@@ -64,6 +79,7 @@ function ApprovalCard({ bridge, approval, name }: { bridge: Bridge; approval: Ap
     }
   }
   useEffect(() => {
+    if (!keys) return
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.defaultPrevented) return
       if (e.key === 'Enter') (e.preventDefault(), answer('allow'))
@@ -226,6 +242,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const messages = useMessages(bridge, mateId)
   // Subagents: chips in the footer, and the side panel with tabs.
   const subagents = useSubagents(bridge, mateId)
+  // Helpers: mates this one started, in the same strip and panel.
+  const helpers = state.helpers.filter((h) => h.parent === mateId)
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
   const openSub = (id: string) => {
@@ -238,15 +256,23 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
     setSubTabs(rest)
     if (subActive === id) setSubActive(rest[rest.length - 1] ?? null)
   }
-  // A subagent ttyld no longer keeps closes its tab.
+  // A subagent ttyld no longer keeps, or a helper that closed, closes its tab.
+  const helperIds = helpers.map((h) => h.id).join(' ')
   useEffect(() => {
-    const known = new Set(subagents.map((a) => a.id))
+    const known = new Set([...subagents.map((a) => a.id), ...helpers.map((h) => h.id)])
     if (subTabs.some((t) => !known.has(t))) {
       const rest = subTabs.filter((t) => known.has(t))
       setSubTabs(rest)
       if (subActive && !known.has(subActive)) setSubActive(rest[rest.length - 1] ?? null)
     }
-  }, [subagents])
+  }, [subagents, helperIds])
+  // A helper that needs a yes opens its tab, so the card is in view.
+  const helperAsk = state.approvals.find((a) => helpers.some((h) => h.id === a.mate_id))
+  useEffect(() => {
+    if (!helperAsk) return
+    setSubTabs((t) => (t.includes(helperAsk.mate_id) ? t : [...t, helperAsk.mate_id]))
+    setSubActive(helperAsk.mate_id)
+  }, [helperAsk?.id])
   const panelOpen = subActive != null
   const [tile, setTile] = useState<TileInfo>({ edges: noEdges, zoomed: false })
   const [dropTarget, setDropTarget] = useState(false)
@@ -409,10 +435,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       if (k === 'e' && e.shiftKey) (e.preventDefault(), bridge.toggleExpand(mateId))
       if (k === 'f' && e.shiftKey) (e.preventDefault(), bridge.toggleFocus(mateId))
       // ⌘] opens the side panel, or moves to the next subagent; ⌘[ closes it.
-      if (e.key === ']' && subagents.length) {
+      const side = [...helpers.map((h) => h.id), ...subagents.map((a) => a.id)]
+      if (e.key === ']' && side.length) {
         e.preventDefault()
-        const at = subagents.findIndex((a) => a.id === subActive)
-        openSub(subagents[at < 0 ? subagents.length - 1 : (at + 1) % subagents.length]!.id)
+        const at = side.indexOf(subActive ?? '')
+        openSub(side[at < 0 ? side.length - 1 : (at + 1) % side.length]!)
       }
       if (e.key === '[' && subActive) (e.preventDefault(), setSubActive(null))
     }
@@ -668,7 +695,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
       ))}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
-      <SubagentStrip agents={subagents} open={subActive} onOpen={openSub} />
+      <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       {subActive && (
         <SubagentPanel
@@ -676,6 +703,15 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           mateId={mateId}
           mateName={label(mate)}
           agents={subagents}
+          helpers={helpers}
+          approvals={state.approvals}
+          renderApproval={(a, who) => <ApprovalCard
+              bridge={bridge}
+              approval={a}
+              name={who}
+              keys={!approval}
+              onDeny={() => document.getElementById(`helper-note-${a.mate_id}`)?.focus()}
+            />}
           tabs={subTabs}
           active={subActive}
           onPick={setSubActive}

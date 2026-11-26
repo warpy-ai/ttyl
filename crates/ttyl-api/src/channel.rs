@@ -140,6 +140,29 @@ pub enum ChannelFrame {
         #[serde(flatten)]
         update: Box<crate::api::SubagentUpdate>,
     },
+    /// Start a helper: a mate of its own that takes part of this mate's
+    /// work. Answered with [`DaemonFrame::Answer`].
+    StartHelper {
+        req: u64,
+        task: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_type: Option<String>,
+    },
+    /// Tell one of this mate's helpers something.
+    MessageHelper {
+        req: u64,
+        helper: String,
+        text: String,
+    },
+    /// Close one of this mate's helpers.
+    CloseHelper {
+        req: u64,
+        helper: String,
+    },
     /// Claude Code asked for permission to run a tool. Every field is
     /// untrusted text and is shown as plain text only.
     PermissionRequest {

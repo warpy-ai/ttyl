@@ -289,6 +289,16 @@ export function createDemoBridge(): Bridge {
       { reply_to: asked.id },
     ),
   )
+  // A helper the research mate started, on Codex, still working.
+  {
+    const h = newMate(10, 'tray-repro', 'running', 'building the repro app')
+    Object.assign(h, { slot: 0, model: 'codex', parent: 'c_demo1', created_at: now() - 300_000 })
+    mates.set(h.id, h)
+    messages.set(h.id, [
+      msg(h.id, 'user', 'Build a minimal Tauri 2.12 app that opens a tray menu on double click, and tell me whether the menu still opens twice.', 300_000, { from: '#1 research' }),
+      msg(h.id, 'mate', 'Scaffolded `tray-repro` with the 2.12 template. Building now; I will double-click the tray icon twenty times and count the menus.', 240_000),
+    ])
+  }
   // Subagents the research mate started (docs/DESIGN.md, "Helpers and side panels").
   const subagents = new Map<string, SubagentDetail[]>()
   {
@@ -603,6 +613,33 @@ export function createDemoBridge(): Bridge {
     c.unread += windows.open.has(c.id) ? 0 : 1
     events.emit({ type: 'message', message: m })
     setStatus(c, 'waiting', null)
+    // A helper's reply reaches its parent too.
+    const parent = c.parent ? mates.get(c.parent) : undefined
+    if (parent) {
+      const label = c.name ? `#${c.number} ${c.name}` : `#${c.number}`
+      const p = msg(parent.id, 'user', `Your helper ${label} says:\n\n${text}`, 0, { from: label })
+      messages.get(parent.id)!.push(p)
+      events.emit({ type: 'message', message: p })
+    }
+  }
+
+  /** A helper of `parentId` (docs/DESIGN.md, "Helpers and side panels"). */
+  function startHelper(parentId: string, task: string, name?: string, model?: string): MateView {
+    const p = mates.get(parentId)
+    if (!p) throw new Error('no open mate')
+    if (p.parent) throw new Error("a helper can't start helpers of its own")
+    if ([...mates.values()].filter((h) => h.parent === parentId).length >= 4) throw new Error(`#${p.number} has 4 helpers open; close one first`)
+    const used = new Set([...mates.values()].map((c) => c.number))
+    let n = 10
+    while (used.has(n)) n++
+    const h = newMate(n, name ?? ((task.toLowerCase().match(/[a-z0-9]+/g) ?? []).slice(0, 2).join('-').slice(0, 16) || null), 'running', 'starting')
+    Object.assign(h, { id: id('c'), slot: p.slot, workspace: p.workspace, model: model ?? p.model, parent: parentId, created_at: now() })
+    mates.set(h.id, h)
+    const from = p.name ? `#${p.number} ${p.name}` : `#${p.number}`
+    messages.set(h.id, [msg(h.id, 'user', task, 0, { from })])
+    emitMate(h)
+    setTimeout(() => reply(h, WITTY[witty++ % WITTY.length]!), 2500)
+    return h
   }
 
   function nextNumber(): number {
@@ -619,7 +656,7 @@ export function createDemoBridge(): Bridge {
   }
 
   function create(name: string | null, workspace?: number, model?: string): MateView {
-    if (mates.size >= 9) throw new Error('9 mates are open; close one first')
+    if ([...mates.values()].filter((c) => !c.parent).length >= 9) throw new Error('9 mates are open; close one first')
     const c = newMate(nextNumber(), name, 'running', 'starting')
     if (workspace) c.workspace = workspace
     if (model) c.model = model
@@ -641,7 +678,7 @@ export function createDemoBridge(): Bridge {
 
   function send(req: SendMessage) {
     let ids: string[] = []
-    if (req.targets.all) ids = [...mates.values()].sort((a, b) => a.number - b.number).map((c) => c.id)
+    if (req.targets.all) ids = [...mates.values()].filter((c) => !c.parent).sort((a, b) => a.number - b.number).map((c) => c.id)
     ids.push(...(req.targets.ids ?? []).filter((x) => !ids.includes(x)))
     const created: string[] = []
     if (!ids.length) {
@@ -816,6 +853,11 @@ export function createDemoBridge(): Bridge {
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!
       if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
+      if (sub === 'helpers' && method === 'POST') {
+        const b = body as { task?: string; name?: string; model?: string }
+        const task = String(b?.task ?? '').trim() || fail('say what the helper should do')!
+        return startHelper(rid, task, b.name, b.model) as T
+      }
       if (sub === 'subagents') {
         const list = subagents.get(rid) ?? []
         if (method === 'GET') return list.map((a) => ({ ...a, entries: [...a.entries] })) as T
@@ -882,8 +924,11 @@ export function createDemoBridge(): Bridge {
       }
       if (method === 'GET') return c as T
       if (method === 'DELETE') {
-        mates.delete(rid)
-        events.emit({ type: 'mate_closed', id: rid })
+        // Closing a mate closes its helpers.
+        for (const x of [rid, ...[...mates.values()].filter((h) => h.parent === rid).map((h) => h.id)]) {
+          mates.delete(x)
+          events.emit({ type: 'mate_closed', id: x })
+        }
         return null as T
       }
       if (method === 'PATCH') {

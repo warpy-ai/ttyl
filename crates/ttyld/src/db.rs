@@ -164,6 +164,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE mates ADD COLUMN model TEXT",
     "ALTER TABLE mates ADD COLUMN effort TEXT",
     "ALTER TABLE mates ADD COLUMN permission_mode TEXT",
+    // Helpers: mates another mate started (core/helpers.rs).
+    "ALTER TABLE mates ADD COLUMN parent_id TEXT",
+    "ALTER TABLE mates ADD COLUMN agent_type TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

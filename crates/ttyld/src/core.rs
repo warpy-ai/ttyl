@@ -103,6 +103,10 @@ struct Record {
     model: Option<String>,
     effort: Option<String>,
     permission_mode: PermissionMode,
+    /// For a helper: the mate that started it.
+    parent: Option<String>,
+    /// For a helper: the Claude Code agent it runs as (a plugin's agent).
+    agent_type: Option<String>,
 }
 
 struct Live {
@@ -215,7 +219,7 @@ impl Core {
             let mut stmt = db.prepare(
                 "SELECT id, number, name, profile, slot, secret, window, suggested_name,
                         suggested_once, created_at, workspace, model,
-                        effort, permission_mode
+                        effort, permission_mode, parent_id, agent_type
                  FROM mates WHERE closed_at IS NULL",
             )?;
             let rows = stmt.query_map([], row_to_record)?;
@@ -376,6 +380,8 @@ impl Core {
             status_since: l.status_since,
             queued: Self::queued_of(inner, l),
             commands: l.commands.clone(),
+            parent: l.rec.parent.clone(),
+            agent_type: l.rec.agent_type.clone(),
         }
     }
 
@@ -535,12 +541,26 @@ impl Core {
     // ---- mate lifecycle -----------------------------------------------
 
     pub fn create(&self, req: CreateMate) -> Result<MateView> {
+        self.create_with(req, None)
+    }
+
+    /// Starts a mate, or with `helper` a helper of another mate
+    /// (core/helpers.rs): numbered from 10 up, outside the dock's nine.
+    fn create_with(
+        &self,
+        req: CreateMate,
+        helper: Option<helpers::HelperSpec>,
+    ) -> Result<MateView> {
         let profile = req.profile.unwrap_or_else(|| "default".into());
         self.profile_dir(&profile)?;
         let (rec, spec) = {
             let mut inner = self.lock();
-            let open: Vec<&Live> = inner.live.values().filter(|l| !l.closing).collect();
-            if open.len() as u32 >= MAX_OPEN_MATES {
+            let open: Vec<&Live> = inner
+                .live
+                .values()
+                .filter(|l| !l.closing && l.rec.parent.is_none())
+                .collect();
+            if helper.is_none() && open.len() as u32 >= MAX_OPEN_MATES {
                 return Err(CoreError::Conflict(format!(
                     "{MAX_OPEN_MATES} mates are open; close one first"
                 )));
@@ -561,11 +581,23 @@ impl Core {
                 _ => None,
             };
             let now = now_ms();
-            let number = pick_number(&inner, now)?;
-            let used_slots: HashSet<u32> = inner.live.values().map(|l| l.rec.slot).collect();
-            let slot = (0..MAX_OPEN_MATES)
-                .find(|s| !used_slots.contains(s))
-                .unwrap_or(0);
+            let number = match &helper {
+                Some(_) => helpers::pick_helper_number(&inner),
+                None => pick_number(&inner, now)?,
+            };
+            let used_slots: HashSet<u32> = inner
+                .live
+                .values()
+                .filter(|l| l.rec.parent.is_none())
+                .map(|l| l.rec.slot)
+                .collect();
+            let slot = match &helper {
+                // A helper wears its parent's tint.
+                Some(h) => h.slot,
+                None => (0..MAX_OPEN_MATES)
+                    .find(|s| !used_slots.contains(s))
+                    .unwrap_or(0),
+            };
             let rec = Record {
                 id: new_id("c"),
                 number,
@@ -579,13 +611,19 @@ impl Core {
                 created_at: now,
                 workspace,
                 model,
-                effort: None,
-                permission_mode: PermissionMode::Ask,
+                effort: helper.as_ref().and_then(|h| h.effort.clone()),
+                permission_mode: helper
+                    .as_ref()
+                    .map(|h| h.permission_mode)
+                    .unwrap_or(PermissionMode::Ask),
+                parent: helper.as_ref().map(|h| h.parent.clone()),
+                agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
             };
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
-                                    workspace, model)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                                    workspace, model, effort, permission_mode, parent_id,
+                                    agent_type)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     rec.id,
                     rec.number,
@@ -595,7 +633,11 @@ impl Core {
                     rec.secret,
                     rec.created_at,
                     rec.workspace,
-                    rec.model
+                    rec.model,
+                    rec.effort,
+                    rec.permission_mode.as_str(),
+                    rec.parent,
+                    rec.agent_type
                 ],
             )?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
@@ -703,7 +745,15 @@ impl Core {
             add_dirs,
             repos,
             cwd,
-            env: ws_env.into_iter().collect(),
+            env: ws_env
+                .into_iter()
+                // A helper that runs as one of Claude Code's agents.
+                .chain(
+                    rec.agent_type
+                        .clone()
+                        .map(|t| ("TTYL_AGENT_TYPE".to_owned(), t)),
+                )
+                .collect(),
             model: rec.model.clone(),
             profile_dir,
             workspace,
@@ -940,6 +990,11 @@ impl Core {
             })
         };
         self.emit(StreamEvent::MateClosed { id: id.into() });
+        // Its helpers go with it.
+        let helpers = Self::helpers_of(&self.lock(), id);
+        for h in helpers {
+            let _ = self.close(&h);
+        }
         if connected {
             let core = Arc::clone(self);
             let id = id.to_owned();
@@ -1045,10 +1100,10 @@ impl Core {
                 .query_row(
                     "SELECT id, number, name, profile, slot, secret, window, suggested_name,
                             suggested_once, created_at, workspace, model,
-                            effort, permission_mode, closed_at
+                            effort, permission_mode, parent_id, agent_type, closed_at
                      FROM mates WHERE id = ?1 AND closed_at IS NOT NULL",
                     [id],
-                    |r| Ok((row_to_record(r)?, r.get(14)?)),
+                    |r| Ok((row_to_record(r)?, r.get(16)?)),
                 )
                 .optional()?;
             let now = now_ms();
@@ -1295,7 +1350,8 @@ impl Core {
             }
         };
         if req.targets.all {
-            let mut all: Vec<&Live> = open().collect();
+            // `@all` is the mates, not their helpers.
+            let mut all: Vec<&Live> = open().filter(|l| l.rec.parent.is_none()).collect();
             all.sort_by_key(|l| l.rec.number);
             for l in all {
                 push(&l.rec.id);
@@ -1538,11 +1594,69 @@ impl Core {
     /// Handles one frame from an authenticated channel. Returns the ack to
     /// send back, if the frame asked for one.
     pub fn channel_frame(
-        &self,
+        self: &Arc<Self>,
         mate_id: &str,
         conn: u64,
         frame: ChannelFrame,
     ) -> Option<DaemonFrame> {
+        // Helpers (core/helpers.rs) start and close mates, so they run
+        // without the lock held.
+        if matches!(
+            frame,
+            ChannelFrame::StartHelper { .. }
+                | ChannelFrame::MessageHelper { .. }
+                | ChannelFrame::CloseHelper { .. }
+        ) {
+            {
+                let mut inner = self.lock();
+                let current = inner
+                    .live
+                    .get(mate_id)
+                    .and_then(|l| l.channel.as_ref())
+                    .map(|c| c.0);
+                if current != Some(conn) {
+                    return None;
+                }
+                let l = inner.live.get_mut(mate_id).unwrap();
+                l.last_activity_at = now_ms();
+                l.nudged = false;
+            }
+            let (req, result) = match frame {
+                ChannelFrame::StartHelper {
+                    req,
+                    task,
+                    name,
+                    model,
+                    agent_type,
+                } => (
+                    req,
+                    self.on_start_helper(
+                        mate_id,
+                        ttyl_api::api::StartHelper {
+                            task,
+                            name,
+                            model,
+                            agent_type,
+                        },
+                    ),
+                ),
+                ChannelFrame::MessageHelper { req, helper, text } => {
+                    (req, self.on_message_helper(mate_id, &helper, &text))
+                }
+                ChannelFrame::CloseHelper { req, helper } => {
+                    (req, self.on_close_helper(mate_id, &helper))
+                }
+                _ => unreachable!(),
+            };
+            return Some(match result {
+                Ok(text) => DaemonFrame::Answer { req, text },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                },
+            });
+        }
         if let ChannelFrame::Handoff {
             req,
             to,
@@ -1623,7 +1737,10 @@ impl Core {
             let out = match frame {
                 ChannelFrame::Hello { .. }
                 | ChannelFrame::Handoff { .. }
-                | ChannelFrame::ReadBox { .. } => return None,
+                | ChannelFrame::ReadBox { .. }
+                | ChannelFrame::StartHelper { .. }
+                | ChannelFrame::MessageHelper { .. }
+                | ChannelFrame::CloseHelper { .. } => return None,
                 ChannelFrame::ShowBox { req, mate } => {
                     let found = match mate.as_deref() {
                         Some(m) => open_mate(&inner, mate_id, m),
@@ -2033,8 +2150,10 @@ impl Core {
             speak,
             ..msg
         };
+        let text_out = msg.text.clone();
         if !closing {
             self.emit(StreamEvent::Message { message: msg });
+            self.report_to_parent(inner, mate_id, &text_out);
         }
         Ok(())
     }
@@ -2866,6 +2985,8 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         permission_mode: PermissionMode::parse(
             r.get::<_, Option<String>>(13)?.as_deref().unwrap_or(""),
         ),
+        parent: r.get(14)?,
+        agent_type: r.get(15)?,
     })
 }
 
@@ -2924,6 +3045,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 }
 
 mod factory;
+mod helpers;
 mod plugins;
 mod profiles;
 mod routines;

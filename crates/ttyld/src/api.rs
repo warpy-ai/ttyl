@@ -32,6 +32,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/subagents", get(subagents))
         .route("/v1/mates/{id}/subagents/{task}/stop", post(stop_subagent))
         .route("/v1/mates/{id}/subagents/{task}/note", post(note_subagent))
+        .route("/v1/mates/{id}/helpers", post(start_helper))
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
@@ -206,6 +207,14 @@ async fn note_subagent(
     Json(req): Json<ttyl_api::api::SubagentNote>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.note_subagent(&id, &task, &req.text)?))
+}
+
+async fn start_helper(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::StartHelper>,
+) -> ApiResult<impl IntoResponse> {
+    Ok((StatusCode::CREATED, Json(core.start_helper(&id, req)?)))
 }
 
 async fn upload(

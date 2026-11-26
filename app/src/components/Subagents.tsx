@@ -1,12 +1,17 @@
-// A mate's subagents in its box (docs/DESIGN.md, "Helpers and side
-// panels"): chips in the box's footer, and a side panel that grows out of
-// the box's right edge, in the same window, so the two read as one panel.
+// A mate's subagents and helpers in its box (docs/DESIGN.md, "Helpers and
+// side panels"): chips in the box's footer, and a side panel that grows out
+// of the box's right edge, in the same window, so the two read as one
+// panel. Quick agents (Claude Code's own subagents) are steered through
+// their parent; helpers are mates of their own and take messages directly.
 // Everything shown here comes from the model and is plain text.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type UIEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { SubagentDetail, SubagentStatus } from '../lib/types.ts'
+import { agentOf, modelLabel } from '../lib/agents.ts'
+import { label, useMessages } from '../lib/store.ts'
+import type { ApprovalView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
 import { AgentIcon } from './AgentIcon.tsx'
+import { Reply } from './Reply.tsx'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: 'running',
@@ -45,25 +50,52 @@ export function visibleSubagents(list: SubagentDetail[], now: number, max = 4): 
   return { shown: recent.slice(-max), more: Math.max(0, recent.length - max) }
 }
 
-function Dot({ status }: { status: SubagentStatus }) {
+function Dot({ status }: { status: SubagentStatus | 'ask' }) {
   return <span className={`sub-dot ${status}`} aria-hidden />
 }
 
+/** A helper's dot: working, needs you, hit a problem, or done for now. */
+export function helperDot(s: Status): SubagentStatus | 'ask' {
+  if (s === 'running' || s === 'stalled') return 'running'
+  if (s === 'ask') return 'ask'
+  if (s === 'error') return 'failed'
+  return 'completed'
+}
+
+const HELPER_WORD: Record<Status, string> = { running: 'working', stalled: 'stalled', ask: 'needs you', error: 'problem', waiting: 'idle' }
+
 export function SubagentStrip({
   agents,
+  helpers,
   open,
   onOpen,
 }: {
   agents: SubagentDetail[]
-  /** The subagent the panel shows, if it is open. */
+  /** This mate's helpers, always shown while open. */
+  helpers: MateView[]
+  /** The subagent or helper the panel shows, if it is open. */
   open: string | null
   onOpen(id: string): void
 }) {
   const now = useNow(agents.some((a) => a.status === 'running'))
   const { shown, more } = visibleSubagents(agents, now)
-  if (!shown.length) return null
+  if (!shown.length && !helpers.length) return null
   return (
-    <div className="sub-strip" role="list" aria-label="Subagents">
+    <div className="sub-strip" role="list" aria-label="Helpers and subagents">
+      {helpers.map((h) => (
+        <button
+          key={h.id}
+          role="listitem"
+          className={`sub-chip helper${open === h.id ? ' open' : ''}${h.status === 'ask' ? ' asking' : ''}`}
+          title={`Helper ${label(h)}: ${HELPER_WORD[h.status]}. Click to ${open === h.id ? 'close' : 'open'} its panel.`}
+          onClick={() => onOpen(h.id)}
+        >
+          <AgentIcon agent={agentOf(h.model).agent.id} size={12} />
+          <span className="sub-name">{label(h)}</span>
+          <Dot status={helperDot(h.status)} />
+          {h.status !== 'running' && <span className="sub-word">{HELPER_WORD[h.status]}</span>}
+        </button>
+      ))}
       {shown.map((a) => (
         <button
           key={a.id}
@@ -98,11 +130,23 @@ function useNow(live: boolean): number {
   return now
 }
 
+/** A tab in the side panel: a helper or a quick agent. */
+function tabOf(id: string, agents: SubagentDetail[], helpers: MateView[]): { name: string; title: string; icon: string; dot: SubagentStatus | 'ask' } | null {
+  const h = helpers.find((x) => x.id === id)
+  if (h) return { name: label(h), title: `Helper ${label(h)}`, icon: agentOf(h.model).agent.id, dot: helperDot(h.status) }
+  const t = agents.find((x) => x.id === id)
+  if (t) return { name: subagentName(t), title: t.description, icon: 'claude', dot: t.status }
+  return null
+}
+
 export function SubagentPanel({
   bridge,
   mateId,
   mateName,
   agents,
+  helpers,
+  approvals,
+  renderApproval,
   tabs,
   active,
   onPick,
@@ -113,60 +157,39 @@ export function SubagentPanel({
   mateId: string
   mateName: string
   agents: SubagentDetail[]
-  /** The subagents open as tabs, in the order they were opened. */
+  helpers: MateView[]
+  approvals: ApprovalView[]
+  /** The box's approval card, for a helper that needs a yes. */
+  renderApproval(a: ApprovalView, name: string): ReactNode
+  /** The subagents and helpers open as tabs, in the order they were opened. */
   tabs: string[]
   active: string
   onPick(id: string): void
   onCloseTab(id: string): void
   onClose(): void
 }) {
+  const helper = helpers.find((x) => x.id === active)
   const a = agents.find((x) => x.id === active)
-  const now = useNow(a?.status === 'running')
-  const [note, setNote] = useState('')
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const list = useRef<HTMLDivElement>(null)
-  const follow = useRef(true)
-
-  useEffect(() => {
-    const el = list.current
-    if (el && follow.current) el.scrollTop = el.scrollHeight
-  }, [a?.entries.length, a?.status, active])
-
-  if (!a) return null
-
-  const send = async () => {
-    const text = note.trim()
-    if (!text || sending) return
-    setSending(true)
-    setError(null)
-    try {
-      await bridge.api('POST', `/v1/mates/${mateId}/subagents/${a.id}/note`, { text })
-      setNote('')
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-    } finally {
-      setSending(false)
-    }
-  }
+  if (!a && !helper) return null
+  const running = helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
-    void bridge.api('POST', `/v1/mates/${mateId}/subagents/${a.id}/stop`).catch((e) => setError(String((e as Error).message ?? e)))
+    void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
   return (
-    <aside className="sub-panel" aria-label={`Subagent ${subagentName(a)}`}>
+    <aside className="sub-panel" aria-label={helper ? `Helper ${label(helper)}` : `Subagent ${subagentName(a!)}`}>
       <div className="sub-tabs">
         {tabs.map((id) => {
-          const t = agents.find((x) => x.id === id)
+          const t = tabOf(id, agents, helpers)
           if (!t) return null
           return (
             <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
-              <button className="sub-tab-pick" onClick={() => onPick(id)} title={t.description}>
-                <AgentIcon agent="claude" size={12} />
-                <span className="sub-name">{subagentName(t)}</span>
-                <Dot status={t.status} />
+              <button className="sub-tab-pick" onClick={() => onPick(id)} title={t.title}>
+                <AgentIcon agent={t.icon} size={12} />
+                <span className="sub-name">{t.name}</span>
+                <Dot status={t.dot} />
               </button>
               {tabs.length > 1 && (
-                <button className="sub-tab-x" aria-label={`Close ${subagentName(t)}`} onClick={() => onCloseTab(id)}>
+                <button className="sub-tab-x" aria-label={`Close ${t.name}`} onClick={() => onCloseTab(id)}>
                   ×
                 </button>
               )}
@@ -174,8 +197,8 @@ export function SubagentPanel({
           )
         })}
         <span style={{ flex: 1 }} />
-        {a.status === 'running' && (
-          <button className="icon-btn" title="Stop this subagent" aria-label="Stop subagent" onClick={stop}>
+        {running && (
+          <button className="icon-btn" title={helper ? 'Stop what this helper is doing' : 'Stop this subagent'} aria-label="Stop" onClick={stop}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
               <rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" />
             </svg>
@@ -187,20 +210,92 @@ export function SubagentPanel({
           </svg>
         </button>
       </div>
+      {helper ? (
+        <HelperBody
+          key={helper.id}
+          bridge={bridge}
+          helper={helper}
+          mateName={mateName}
+          approval={approvals.find((x) => x.mate_id === helper.id)}
+          renderApproval={renderApproval}
+        />
+      ) : (
+        <SubagentBody key={a!.id} bridge={bridge} mateId={mateId} mateName={mateName} a={a!} />
+      )}
+    </aside>
+  )
+}
+
+/** Keeps a list scrolled to its end unless the reader scrolled up. */
+function useFollow(deps: unknown[]) {
+  const list = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  useEffect(() => {
+    const el = list.current
+    if (el && follow.current) el.scrollTop = el.scrollHeight
+  }, deps)
+  const onScroll = (e: UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
+  }
+  return { list, onScroll }
+}
+
+/** The panel's input: Enter sends, Shift-Enter makes a new line. */
+function NoteInput({ id, placeholder, via, viaTitle, send }: { id: string; placeholder: string; via: string; viaTitle: string; send(text: string): Promise<void> }) {
+  const [note, setNote] = useState('')
+  const [sending, setSending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const go = async () => {
+    const text = note.trim()
+    if (!text || sending) return
+    setSending(true)
+    setError(null)
+    try {
+      await send(text)
+      setNote('')
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setSending(false)
+    }
+  }
+  return (
+    <div className="sub-foot">
+      {error && <div className="sub-error">{error}</div>}
+      <div className="sub-input">
+        <textarea
+          id={id}
+          rows={1}
+          value={note}
+          placeholder={placeholder}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              void go()
+            }
+          }}
+        />
+        <span className="sub-via mono" title={viaTitle}>
+          {via}
+        </span>
+      </div>
+    </div>
+  )
+}
+
+function SubagentBody({ bridge, mateId, mateName, a }: { bridge: Bridge; mateId: string; mateName: string; a: SubagentDetail }) {
+  const now = useNow(a.status === 'running')
+  const { list, onScroll } = useFollow([a.entries.length, a.status])
+  return (
+    <>
       <div className="sub-meta">
         {a.agent_type && <span className="mono">{a.agent_type}</span>}
         <span>{subagentLine(a, now)}</span>
         {a.tokens > 0 && <span>{a.tokens.toLocaleString()} tokens</span>}
       </div>
-      <div
-        className="sub-body"
-        ref={list}
-        tabIndex={-1}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-        }}
-      >
+      <div className="sub-body" ref={list} tabIndex={-1} onScroll={onScroll}>
         {a.prompt && (
           <div className="sub-card">
             <div className="sub-label">asked by {mateName}</div>
@@ -230,27 +325,92 @@ export function SubagentPanel({
           </div>
         )}
       </div>
-      <div className="sub-foot">
-        {error && <div className="sub-error">{error}</div>}
-        <div className="sub-input">
-          <textarea
-            id={`sub-note-${a.id}`}
-            rows={1}
-            value={note}
-            placeholder={a.status === 'running' ? `Note for ${subagentName(a)}, passed on by ${mateName}…` : `Tell ${mateName} about it…`}
-            onChange={(e) => setNote(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                void send()
-              }
-            }}
-          />
-          <span className="sub-via mono" title={`Claude Code's own subagents take messages only from ${mateName}, which passes yours on.`}>
-            via {mateName}
-          </span>
-        </div>
+      <NoteInput
+        id={`sub-note-${a.id}`}
+        placeholder={a.status === 'running' ? `Note for ${subagentName(a)}, passed on by ${mateName}…` : `Tell ${mateName} about it…`}
+        via={`via ${mateName}`}
+        viaTitle={`Claude Code's own subagents take messages only from ${mateName}, which passes yours on.`}
+        send={async (text) => void (await bridge.api('POST', `/v1/mates/${mateId}/subagents/${a.id}/note`, { text }))}
+      />
+    </>
+  )
+}
+
+/** A helper's conversation: the task its parent gave it, its replies, and
+ * whatever you say to it. It takes your messages directly. */
+function HelperBody({
+  bridge,
+  helper,
+  mateName,
+  approval,
+  renderApproval,
+}: {
+  bridge: Bridge
+  helper: MateView
+  mateName: string
+  approval?: ApprovalView
+  renderApproval(a: ApprovalView, name: string): ReactNode
+}) {
+  const messages = useMessages(bridge, helper.id)
+  const [openedAt] = useState(Date.now)
+  const { list, onScroll } = useFollow([messages.length, helper.status, approval?.id])
+  const name = label(helper)
+  const working = helper.status === 'running' || helper.status === 'stalled'
+  // Reading the panel marks its replies read.
+  useEffect(() => {
+    if (helper.unread > 0) void bridge.api('PATCH', `/v1/mates/${helper.id}`, { read: true }).catch(() => {})
+  }, [helper.unread])
+  return (
+    <>
+      <div className="sub-meta">
+        <span className="mono">{modelLabel(helper.model)}</span>
+        {helper.agent_type && <span className="mono">{helper.agent_type}</span>}
+        <span>{HELPER_WORD[helper.status]}</span>
+        <span style={{ flex: 1 }} />
+        <button
+          className="link"
+          title={`Close ${name}. ${mateName} hears nothing more from it.`}
+          onClick={() => void bridge.api('DELETE', `/v1/mates/${helper.id}`).catch(() => {})}
+        >
+          close helper
+        </button>
       </div>
-    </aside>
+      <div className="sub-body" ref={list} tabIndex={-1} onScroll={onScroll}>
+        {messages.map((m, i) =>
+          m.role === 'mate' ? (
+            <div key={m.id} className="sub-reply">
+              <Reply text={m.text} fresh={m.created_at > openedAt} />
+            </div>
+          ) : m.role === 'user' && m.from ? (
+            <div key={m.id} className="sub-card">
+              <div className="sub-label">{i === 0 ? `asked by ${m.from}` : `from ${m.from}`}</div>
+              <div className="sub-text">{m.text}</div>
+            </div>
+          ) : m.role === 'user' ? (
+            <div key={m.id} className="sub-text sub-you">
+              {m.text}
+            </div>
+          ) : (
+            <div key={m.id} className="sub-tool mono">
+              {m.text}
+            </div>
+          ),
+        )}
+        {working && (
+          <div className="sub-live">
+            <Dot status="running" /> {helper.status_note ?? 'working'}
+          </div>
+        )}
+        {helper.status === 'error' && <div className="sub-error">{helper.status_note ?? 'Something went wrong.'}</div>}
+        {approval && renderApproval(approval, name)}
+      </div>
+      <NoteInput
+        id={`helper-note-${helper.id}`}
+        placeholder={working ? `Steer ${name}…` : `Message ${name}…`}
+        via="direct"
+        viaTitle={`${name} is a mate of its own: it gets your message as is. ${mateName} sees its replies.`}
+        send={async (text) => void (await bridge.api('POST', '/v1/messages', { targets: { ids: [helper.id] }, text, steer: working }))}
+      />
+    </>
   )
 }

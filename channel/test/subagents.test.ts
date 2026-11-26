@@ -112,3 +112,32 @@ test("a subagent's web searches stay out of the mate's box", () => {
     }),
   ).toEqual([])
 })
+
+describe('agentToHelper', () => {
+  const { agentToHelper } = require('../src/subagents.ts') as typeof import('../src/subagents.ts')
+  test('an explicit background Agent call starts a helper instead', async () => {
+    const started: unknown[] = []
+    const reason = await agentToHelper(
+      'Agent',
+      { description: 'Candidate 1', prompt: 'Build it', run_in_background: true, subagent_type: 'pstack:runner', name: 'Cand One' },
+      false,
+      async (h) => {
+        started.push(h)
+        return 'Started helper #10 cand-one.'
+      },
+    )
+    expect(started).toEqual([{ task: 'Candidate 1\n\nBuild it', name: 'cand-one', agent_type: 'pstack:runner' }])
+    expect(reason).toContain('Started helper #10 cand-one.')
+  })
+
+  test('foreground calls, calls from subagents and refused starts stay subagents', async () => {
+    const start = async () => 'ok'
+    expect(await agentToHelper('Agent', { prompt: 'x' }, false, start)).toBeNull()
+    expect(await agentToHelper('Agent', { prompt: 'x', run_in_background: true }, true, start)).toBeNull()
+    expect(await agentToHelper('Bash', { prompt: 'x', run_in_background: true }, false, start)).toBeNull()
+    const refuse = async () => {
+      throw new Error('a helper can\'t start helpers of its own')
+    }
+    expect(await agentToHelper('Agent', { prompt: 'x', run_in_background: true }, false, refuse)).toBeNull()
+  })
+})
