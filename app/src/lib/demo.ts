@@ -1390,6 +1390,7 @@ export function createDemoBridge(): Bridge {
     openTerminal: async () => {},
     onFocusChange: () => () => {},
     onFileDrop: () => () => {},
+    onSnapshot: () => () => {},
     showManage: async (tab, workspace) => {
       windows.manage = workspace ? 'workspaces' : (tab ?? windows.manage ?? 'routines')
       windows.manageWorkspace = workspace ?? windows.manageWorkspace
@@ -1514,6 +1515,7 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
     ['terminal', 'unknown'],
     ['microphone', 'not_determined'],
     ['input-monitoring', 'not_determined'],
+    ['screen-recording', 'not_determined'],
   ])
   const later = (ms: number, f: () => void) => new Promise<void>((r) => setTimeout(() => (f(), r()), ms))
   return {

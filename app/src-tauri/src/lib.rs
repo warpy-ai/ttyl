@@ -7,6 +7,7 @@ mod alerts;
 mod daemon;
 mod folders;
 mod setup;
+mod snapshot;
 mod speech;
 mod tiling;
 mod voice;
@@ -148,6 +149,7 @@ pub fn run() {
             windows::spawn_hit_test(app.handle().clone());
             windows::spawn_bar_follow(app.handle().clone());
             windows::spawn_screen_watch(app.handle().clone());
+            snapshot::spawn_watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(windows::on_window_event)
@@ -188,6 +190,13 @@ pub fn tray_menu(
         "Show input bar",
         true,
         Some("Alt+Space"),
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "snapshot",
+        "Take a snapshot (both ⇧)",
+        true,
+        None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -417,6 +426,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 | "phone" | "about" => {
                     let _ = windows::show_manage(app.clone(), Some(id.clone()));
                 }
+                "snapshot" => snapshot::take(app),
                 "voice:off" => set_voice(app, voice::Mode::Off),
                 "voice:ptt" => set_voice(app, voice::Mode::PushToTalk),
                 "voice:open" => set_voice(app, voice::Mode::OpenMic),
