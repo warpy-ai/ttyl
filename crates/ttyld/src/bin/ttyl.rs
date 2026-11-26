@@ -803,6 +803,9 @@ async fn main() -> anyhow::Result<()> {
                         println!("approval {id}: {behavior:?}")
                     }
                     StreamEvent::Passed { mate_id, .. } => println!("{mate_id} passed"),
+                    StreamEvent::MessageDeleted { mate_id, id } => {
+                        println!("{mate_id} dropped queued {id}")
+                    }
                     StreamEvent::Routine { routine } => println!("{}", routine_line(&routine)),
                     StreamEvent::RoutineDeleted { id } => println!("routine {id} deleted"),
                     StreamEvent::Notify { mate_id, body, .. } => {

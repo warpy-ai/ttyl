@@ -25,6 +25,9 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates", get(list).post(create))
         .route("/v1/mates/{id}", get(get_one).patch(patch).delete(close))
         .route("/v1/mates/{id}/restart", post(restart))
+        .route("/v1/mates/{id}/stop", post(stop))
+        .route("/v1/mates/{id}/queue/{msg}", delete(unqueue))
+        .route("/v1/mates/{id}/queue/{msg}/now", post(send_now))
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
@@ -132,6 +135,27 @@ async fn restart(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.restart(&id)?))
+}
+
+async fn stop(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.stop(&id)?))
+}
+
+async fn unqueue(
+    State(core): State<Arc<Core>>,
+    Path((id, msg)): Path<(String, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.unqueue(&id, &msg)?))
+}
+
+async fn send_now(
+    State(core): State<Arc<Core>>,
+    Path((id, msg)): Path<(String, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.send_now(&id, &msg)?))
 }
 
 async fn reopen(

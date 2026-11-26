@@ -23,7 +23,7 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { parseEnv } from './env.ts'
-import { TRUSTED_SENDERS, type Behavior, type EventMeta } from './protocol.ts'
+import { TRUSTED_SENDERS, type Behavior, type Control, type EventMeta } from './protocol.ts'
 import { searchTracker } from './search.ts'
 import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
 
@@ -154,7 +154,12 @@ interface Turn {
   content: string
   meta: EventMeta
   replied: boolean
+  /** The owner stopped it: it ends without a reply. */
+  stopped?: boolean
 }
+
+/** How long an interrupted turn gets to wind down before the query is aborted. */
+export const STOP_GRACE_MS = 10_000
 
 export interface WorkerOptions {
   hub: Hub
@@ -196,6 +201,8 @@ export interface Worker {
   deliver(content: string, meta: EventMeta): void
   /** An approval verdict from the app. */
   verdict(requestId: string, behavior: Behavior): void
+  /** The owner stopped the turn, or changed what waits behind it. */
+  control(frame: Control): void
   /** Resolves once every queued turn has finished. For tests. */
   idle(): Promise<void>
   close(): void
@@ -236,11 +243,15 @@ export function createWorker(o: WorkerOptions): Worker {
   const idleWaiters: (() => void)[] = []
   /** The running query, its mate server and the outside servers it got. */
   let activeQuery: Query | null = null
+  /** The running query, when it can interrupt a turn. */
+  let interruptible: Pick<Query, 'interrupt'> | null = null
   let ttylServer: McpServerConfig | null = null
   let outsideJson = ''
   /** The plugins the running query loaded, and its slash commands. */
   let pluginsJson = ''
   let commands = new Set<string>()
+  /** The queue ttyld last heard about, so unchanged ones aren't sent again. */
+  let reportedQueue = '[]'
 
   // Approvals: while one is open, other frames wait, because ttyld takes
   // any other frame as a sign the prompt was answered elsewhere.
@@ -315,6 +326,7 @@ export function createWorker(o: WorkerOptions): Worker {
         return
       }
       current = next
+      reportQueue()
       await refreshServers()
       const done = new Promise<void>((r) => (turnDone = r))
       // The owner's slash command goes to Claude Code as typed, so it runs
@@ -365,12 +377,50 @@ export function createWorker(o: WorkerOptions): Worker {
     }
   }
 
+  /**
+   * Tells ttyld which owner messages wait behind the running turn, and any
+   * dropped on its request. Not gated: it is no answer to an approval.
+   */
+  function reportQueue(dropped: string[] = []) {
+    const waiting = inbox.map((t) => t.msgId)
+    const json = JSON.stringify(waiting)
+    if (json === reportedQueue && !dropped.length) return
+    reportedQueue = json
+    o.hub
+      .request({ type: 'queue', waiting, ...(dropped.length ? { dropped } : {}) })
+      .catch((e) => log(`queue report failed: ${e}`))
+  }
+
+  /** Ends the running turn early; it finishes without a reply. */
+  function stop() {
+    const turn = current
+    if (!turn || turn.stopped) return
+    turn.stopped = true
+    log('stopped by the owner')
+    // Open approvals end as denied; ttyld clears its cards itself.
+    for (const [, resolve] of approvals) resolve('deny')
+    approvals.clear()
+    openGate?.()
+    openGate = null
+    const q = interruptible
+    const hardStop = () => {
+      if (current === turn) abort?.abort()
+    }
+    if (q) {
+      q.interrupt().catch((e) => {
+        log(`interrupt failed: ${(e as Error).message}`)
+        hardStop()
+      })
+      setTimeout(hardStop, STOP_GRACE_MS).unref?.()
+    } else hardStop()
+  }
+
   async function finishTurn(text: string | null, error: string | null) {
     const turn = current
     current = null
     const done = turnDone
     turnDone = null
-    if (turn && !turn.replied) {
+    if (turn && !turn.replied && !turn.stopped) {
       // The model answered without the reply tool, or the turn failed:
       // either way the person should hear back.
       const body = error ? `Something went wrong: ${error}` : text?.trim()
@@ -407,6 +457,7 @@ export function createWorker(o: WorkerOptions): Worker {
   async function run(auth: Auth) {
     const q = o.sdk.query({ prompt: prompts(), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
+    interruptible = typeof (q as Query).interrupt === 'function' ? (q as Query) : null
     // Web searches show in the mate's box as they run (src/search.ts).
     const searches = searchTracker()
     try {
@@ -432,6 +483,7 @@ export function createWorker(o: WorkerOptions): Worker {
     } finally {
       running = null
       activeQuery = null
+      interruptible = null
       // A turn queued while the query was failing starts a fresh one.
       if (!closed && inbox.length > 0) start()
     }
@@ -471,8 +523,25 @@ export function createWorker(o: WorkerOptions): Worker {
     deliver(content, meta) {
       if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
       inbox.push({ msgId: meta.msg_id, content, meta, replied: false })
+      // Behind a running turn it waits, and the app shows it queued.
+      if (current) reportQueue()
       wake?.()
       start()
+    },
+    control(frame) {
+      if (closed) return
+      if (frame.type === 'stop') return stop()
+      const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
+      if (frame.type === 'unqueue') {
+        if (i >= 0) inbox.splice(i, 1)
+        reportQueue(i >= 0 ? [frame.msg_id] : [])
+        settle()
+        return
+      }
+      // send_now: to the front, then end the running turn.
+      if (i > 0) inbox.unshift(...inbox.splice(i, 1))
+      reportQueue()
+      stop()
     },
     verdict(id, behavior) {
       const resolve = approvals.get(id)

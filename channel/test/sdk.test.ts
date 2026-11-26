@@ -20,9 +20,12 @@ import type { Hub } from '../src/tools.ts'
 
 class FakeHub implements Hub {
   requests: Request[] = []
+  /** Queue reports, kept apart so other tests see only the turn's frames. */
+  queues: Extract<Request, { type: 'queue' }>[] = []
   sent: ChannelFrame[] = []
   async request(req: Request) {
-    this.requests.push(req)
+    if (req.type === 'queue') this.queues.push(req)
+    else this.requests.push(req)
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -37,6 +40,8 @@ interface Ctx {
   /** Streams a raw SDK message, as the model's turn would. */
   emit(message: unknown): void
   options: Options
+  /** Settles when the owner stops this turn. */
+  stopped: Promise<void>
 }
 type Script = (text: string, ctx: Ctx) => Promise<string | void>
 
@@ -53,22 +58,28 @@ function fakeSdk(script: Script) {
     query: ({ prompt, options }: { prompt: AsyncIterable<any>; options: Options }) => {
       runs.push(options)
       const server = (options.mcpServers!.ttyl as any).tools as { name: string; handler: (a: unknown) => Promise<unknown> }[]
-      return (async function* () {
+      let interrupt: (() => void) | null = null
+      const gen = (async function* () {
         yield { type: 'system', subtype: 'init', session_id: `s${runs.length}`, slash_commands: ['compact', 'review'] }
         for await (const m of prompt) {
           const emitted: unknown[] = []
+          const stopped = new Promise<void>((r) => (interrupt = r))
           const ctx: Ctx = {
+            stopped,
             options,
             emit: (message) => emitted.push(message),
             call: (name, args) => server.find((t) => t.name === name)!.handler(args),
             ask: (tool, input) =>
               options.canUseTool!(tool, input, { signal: new AbortController().signal } as any) as any,
           }
-          const r = await script(m.message.content as string, ctx)
+          const STOP = Symbol('stop')
+          const r = await Promise.race([script(m.message.content as string, ctx), stopped.then(() => STOP)])
           yield* emitted
-          yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '' }
+          if (r === STOP) yield { type: 'result', subtype: 'error_during_execution', errors: ['interrupted'] }
+          else yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '' }
         }
       })()
+      return Object.assign(gen, { interrupt: async () => interrupt?.() })
     },
   }
   return { sdk: sdk as unknown as Sdk, runs }
@@ -113,6 +124,35 @@ function setup(
 }
 
 describe('turns', () => {
+  test('the queue is reported, and stop, unqueue and send now act on it', async () => {
+    const order: string[] = []
+    const { hub, worker } = setup(async (text, ctx) => {
+      const id = /msg_id="(m_\d)"/.exec(text)![1]!
+      order.push(id)
+      // m_1 and m_2 run until stopped; the rest answer at once.
+      if (id === 'm_1' || id === 'm_2') await ctx.stopped
+      else await ctx.call('reply', { text: `done ${id}`, msg_id: id })
+    })
+    worker.deliver('one', meta('m_1'))
+    await Bun.sleep(5)
+    worker.deliver('two', meta('m_2'))
+    worker.deliver('three', meta('m_3'))
+    worker.deliver('four', meta('m_4'))
+    expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: ['m_2', 'm_3', 'm_4'] })
+
+    worker.control({ type: 'unqueue', msg_id: 'm_3' })
+    expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: ['m_2', 'm_4'], dropped: ['m_3'] })
+
+    // m_4 jumps ahead of m_2 and m_1 is stopped, without a reply.
+    worker.control({ type: 'send_now', msg_id: 'm_4' })
+    await Bun.sleep(5)
+    expect(order).toEqual(['m_1', 'm_4', 'm_2'])
+    worker.control({ type: 'stop' })
+    await worker.idle()
+    expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: [] })
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'done m_4', msg_id: 'm_4' }])
+  })
+
   test('a web search shows in the box as it starts and ends', async () => {
     const { hub, worker } = setup(async (_t, ctx) => {
       ctx.emit({

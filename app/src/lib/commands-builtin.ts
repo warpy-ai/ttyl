@@ -106,4 +106,24 @@ const settings: SlashCommand = {
   },
 }
 
-registerSource('builtin', () => [workspace, model, settings])
+const stop: SlashCommand = {
+  name: 'stop',
+  description: 'Stop what the addressed mate is doing (⌘.). Messages queued behind it still run.',
+  source: 'builtin',
+  async run(_args, ctx) {
+    const running = runningOf(ctx.targets, ctx.state.mates)
+    if (!running.length) return { error: ctx.targets.length ? "It isn't working on anything." : 'Pick a mate to stop first: @name or ⌘number.' }
+    await Promise.all(running.map((id) => ctx.bridge.api('POST', `/v1/mates/${id}/stop`)))
+    return { note: running.length > 1 ? `Stopped ${running.length} mates.` : 'Stopped.' }
+  },
+}
+
+/** Of these mates, the ones with a turn to stop. */
+export function runningOf(ids: string[], mates: { id: string; status: string }[]): string[] {
+  return ids.filter((id) => {
+    const s = mates.find((c) => c.id === id)?.status
+    return s === 'running' || s === 'stalled'
+  })
+}
+
+registerSource('builtin', () => [workspace, model, stop, settings])

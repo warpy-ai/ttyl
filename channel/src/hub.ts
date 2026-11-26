@@ -8,12 +8,15 @@ import {
   type DaemonFrame,
   type EventMeta,
   type Behavior,
+  type Control,
   type Request,
 } from './protocol.ts'
 
 export interface HubHandlers {
   onEvent(content: string, meta: EventMeta): void
   onVerdict(requestId: string, behavior: Behavior): void
+  /** Stop, unqueue and send-now; engines that can't act on them leave it out. */
+  onControl?(frame: Control): void
   log?(msg: string): void
 }
 
@@ -164,6 +167,12 @@ export class HubClient {
       case 'permission_verdict':
         if (!this.ready) return
         this.handlers.onVerdict(frame.request_id, frame.behavior)
+        return
+      case 'stop':
+      case 'unqueue':
+      case 'send_now':
+        if (!this.ready) return
+        this.handlers.onControl?.(frame)
         return
     }
   }

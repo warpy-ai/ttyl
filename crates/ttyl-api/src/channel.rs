@@ -97,6 +97,17 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         sources: Vec<crate::api::SearchSource>,
     },
+    /// The SDK worker's queue changed: the owner messages it holds behind
+    /// the running turn, in order, and any it dropped because ttyld asked
+    /// ([`DaemonFrame::Unqueue`]). Not a sign the session moved on, so it
+    /// never resolves an open approval.
+    Queue {
+        req: u64,
+        #[serde(default)]
+        waiting: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        dropped: Vec<String>,
+    },
     /// Claude Code asked for permission to run a tool. Every field is
     /// untrusted text and is shown as plain text only.
     PermissionRequest {
@@ -122,6 +133,21 @@ pub enum DaemonFrame {
     PermissionVerdict {
         request_id: String,
         behavior: Behavior,
+    },
+    /// The owner stopped the mate: end the running turn now. Messages
+    /// queued behind it still run, in order. Engines that can't stop a
+    /// turn ignore it.
+    Stop,
+    /// Drop a message that is still waiting behind the running turn. The
+    /// worker confirms with a [`ChannelFrame::Queue`] that lists it in
+    /// `dropped`.
+    Unqueue {
+        msg_id: String,
+    },
+    /// Move a waiting message to the front and stop the running turn, so
+    /// it runs next.
+    SendNow {
+        msg_id: String,
     },
     Ack {
         req: u64,
@@ -281,6 +307,28 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&v).unwrap(),
             json!({"type": "permission_verdict", "request_id": "abcde", "behavior": "deny"})
+        );
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::Stop).unwrap(),
+            json!({"type": "stop"})
+        );
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::SendNow {
+                msg_id: "m2".into()
+            })
+            .unwrap(),
+            json!({"type": "send_now", "msg_id": "m2"})
+        );
+        let f: ChannelFrame =
+            serde_json::from_value(json!({"type": "queue", "req": 7, "waiting": ["m2", "m3"]}))
+                .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Queue {
+                req: 7,
+                waiting: vec!["m2".into(), "m3".into()],
+                dropped: vec![]
+            }
         );
     }
 }

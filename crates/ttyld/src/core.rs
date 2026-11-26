@@ -12,8 +12,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
     ApprovalView, ClosedMate, CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate,
-    Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult, StreamEvent,
-    WindowState,
+    QueuedMessage, Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult,
+    StreamEvent, WindowState,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
@@ -126,6 +126,9 @@ struct Live {
     sent_context: Option<String>,
     /// Web searches this session ran: the tool call's id to its message.
     searches: HashMap<String, String>,
+    /// Owner messages the SDK worker holds behind its running turn, in
+    /// order, from its last `queue` frame.
+    waiting: Vec<String>,
 }
 
 impl Live {
@@ -151,6 +154,7 @@ impl Live {
             status_since: now,
             nudged: false,
             searches: HashMap::new(),
+            waiting: Vec::new(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -342,7 +346,36 @@ impl Core {
             model: l.rec.model.clone(),
             created_at: l.rec.created_at,
             status_since: l.status_since,
+            queued: Self::queued_of(inner, l),
         }
+    }
+
+    /// The owner's chat messages the mate hasn't started on: those still
+    /// waiting for the session to connect, and those the worker holds
+    /// behind its running turn.
+    fn queued_of(inner: &Inner, l: &Live) -> Vec<QueuedMessage> {
+        let Ok(mut stmt) = inner.db.prepare_cached(
+            "SELECT id, text, created_at, delivered_at FROM messages
+             WHERE mate_id = ?1 AND role = 'user' AND kind = 'chat' AND answered_at IS NULL
+             ORDER BY seq",
+        ) else {
+            return Vec::new();
+        };
+        let rows = stmt.query_map([&l.rec.id], |r| {
+            Ok((
+                QueuedMessage {
+                    id: r.get(0)?,
+                    text: r.get(1)?,
+                    created_at: r.get(2)?,
+                },
+                r.get::<_, Option<i64>>(3)?.is_some(),
+            ))
+        });
+        let Ok(rows) = rows else { return Vec::new() };
+        rows.filter_map(|r| r.ok())
+            .filter(|(m, delivered)| !delivered || l.waiting.contains(&m.id))
+            .map(|(m, _)| m)
+            .collect()
     }
 
     pub fn list(&self) -> Vec<MateView> {
@@ -1271,6 +1304,8 @@ impl Core {
         });
         l.channel = Some((conn, tx));
         l.ever_connected = true;
+        // A new session starts with an empty queue of its own.
+        l.waiting.clear();
         l.disconnected_since = None;
         l.session_dead = None;
         l.last_activity_at = now_ms();
@@ -1362,7 +1397,9 @@ impl Core {
             }
             if !matches!(
                 frame,
-                ChannelFrame::PermissionRequest { .. } | ChannelFrame::Search { .. }
+                ChannelFrame::PermissionRequest { .. }
+                    | ChannelFrame::Search { .. }
+                    | ChannelFrame::Queue { .. }
             ) {
                 // The session moved on, so any prompt it raised was answered
                 // in the terminal. (A search note can arrive while the
@@ -1420,6 +1457,11 @@ impl Core {
                 ChannelFrame::SuggestName { req, name } => {
                     (req, self.on_suggest_name(&mut inner, mate_id, name))
                 }
+                ChannelFrame::Queue {
+                    req,
+                    waiting,
+                    dropped,
+                } => (req, self.on_queue(&mut inner, mate_id, waiting, dropped)),
                 ChannelFrame::SendFile {
                     req,
                     name,
@@ -1474,6 +1516,155 @@ impl Core {
             ok: result.is_ok(),
             error: result.err(),
         })
+    }
+
+    fn on_queue(
+        &self,
+        inner: &mut Inner,
+        mate_id: &str,
+        waiting: Vec<String>,
+        dropped: Vec<String>,
+    ) -> Result<(), String> {
+        for id in &dropped {
+            let n = inner
+                .db
+                .execute(
+                    "DELETE FROM messages WHERE id = ?1 AND mate_id = ?2 AND role = 'user'
+                     AND answered_at IS NULL",
+                    params![id, mate_id],
+                )
+                .unwrap_or(0);
+            if n > 0 {
+                self.emit(StreamEvent::MessageDeleted {
+                    id: id.clone(),
+                    mate_id: mate_id.into(),
+                });
+            }
+        }
+        inner.live.get_mut(mate_id).unwrap().waiting = waiting;
+        self.refresh(inner, mate_id, true);
+        Ok(())
+    }
+
+    /// Stops the mate's running turn. Messages queued behind it still run.
+    pub fn stop(&self, id: &str) -> Result<MateView> {
+        let mut inner = self.lock();
+        open_live(&inner, id)?;
+        if !self.stop_turn(&mut inner, id, "Stopped")? {
+            return Err(CoreError::Conflict("it isn't working on anything".into()));
+        }
+        Ok(Self::view(&inner, inner.live.get(id).unwrap()))
+    }
+
+    /// Tells the session to end its turn and settles the books: the turn's
+    /// messages count as answered and the mate's own `working` is over.
+    /// `false` when nothing was running.
+    fn stop_turn(&self, inner: &mut Inner, id: &str, note: &str) -> Result<bool> {
+        let l = inner.live.get(id).unwrap();
+        let working = matches!(l.reported, Some((ChannelState::Working, _)));
+        let waiting = l.waiting.clone();
+        let current: Vec<String> = {
+            let mut stmt = inner.db.prepare(
+                "SELECT id FROM messages WHERE mate_id = ?1 AND role = 'user'
+                 AND answered_at IS NULL AND delivered_at IS NOT NULL",
+            )?;
+            let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
+            rows.filter_map(|r| r.ok())
+                .filter(|m| !waiting.contains(m))
+                .collect()
+        };
+        if current.is_empty() && !working {
+            return Ok(false);
+        }
+        let now = now_ms();
+        l.send(DaemonFrame::Stop);
+        // The worker denies any prompt the turn had open; clear its cards.
+        self.resolve_in_terminal(inner, id);
+        for m in &current {
+            inner.db.execute(
+                "UPDATE messages SET answered_at = ?2 WHERE id = ?1",
+                params![m, now],
+            )?;
+        }
+        // Shown in the box like a time stamp; never sent to the session.
+        let msg = insert_message(
+            inner,
+            id,
+            Role::System,
+            EventKind::Chat,
+            note,
+            None,
+            None,
+            None,
+        )?;
+        self.emit(StreamEvent::Message { message: msg });
+        let l = inner.live.get_mut(id).unwrap();
+        l.reported = Some((ChannelState::Done, now));
+        l.reported_note = None;
+        l.reported_emoji = None;
+        l.last_activity_at = now;
+        Self::audit(inner, "stop", Some(id), note);
+        self.refresh(inner, id, true);
+        Ok(true)
+    }
+
+    /// Takes a message back before the mate starts on it, and returns it
+    /// so the app can put it in the input bar to edit.
+    pub fn unqueue(&self, id: &str, msg_id: &str) -> Result<QueuedMessage> {
+        let mut inner = self.lock();
+        let l = open_live(&inner, id)?;
+        let queued = Self::queued_of(&inner, l)
+            .into_iter()
+            .find(|m| m.id == msg_id)
+            .ok_or_else(|| CoreError::Conflict("the mate already started on it".into()))?;
+        if l.waiting.iter().any(|m| m == msg_id) {
+            // The worker drops it and confirms with a `queue` frame, which
+            // deletes it here.
+            l.send(DaemonFrame::Unqueue {
+                msg_id: msg_id.into(),
+            });
+            let l = inner.live.get_mut(id).unwrap();
+            l.waiting.retain(|m| m != msg_id);
+        } else {
+            // Never delivered: the session hasn't connected yet.
+            inner
+                .db
+                .execute("DELETE FROM messages WHERE id = ?1", [msg_id])?;
+            self.emit(StreamEvent::MessageDeleted {
+                id: msg_id.into(),
+                mate_id: id.into(),
+            });
+        }
+        self.refresh(&mut inner, id, true);
+        Ok(queued)
+    }
+
+    /// Stops the running turn so this queued message goes next.
+    pub fn send_now(&self, id: &str, msg_id: &str) -> Result<MateView> {
+        let mut inner = self.lock();
+        let l = open_live(&inner, id)?;
+        if !l.waiting.iter().any(|m| m == msg_id) {
+            return Err(CoreError::Conflict(
+                "it isn't waiting behind a running turn".into(),
+            ));
+        }
+        l.send(DaemonFrame::SendNow {
+            msg_id: msg_id.into(),
+        });
+        let l = inner.live.get_mut(id).unwrap();
+        // The worker moves it to the front and starts it once the stopped
+        // turn ends; until its next `queue` frame, treat it as started.
+        l.waiting.retain(|m| m != msg_id);
+        let waiting_rest = l.waiting.clone();
+        // `stop_turn` would count the promoted message as the current turn
+        // too; keep it unanswered by marking it waiting for the moment.
+        inner.live.get_mut(id).unwrap().waiting.push(msg_id.into());
+        let stopped = self.stop_turn(&mut inner, id, "Stopped to take your next message")?;
+        inner.live.get_mut(id).unwrap().waiting = waiting_rest;
+        if !stopped {
+            self.refresh(&mut inner, id, true);
+        }
+        Ok(Self::view(&inner, inner.live.get(id).unwrap()))
     }
 
     fn resolve_in_terminal(&self, inner: &mut Inner, mate_id: &str) {

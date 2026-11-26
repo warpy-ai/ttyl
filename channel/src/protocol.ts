@@ -50,7 +50,16 @@ export type DaemonFrame =
   | { type: 'welcome'; mate_id: string }
   | { type: 'event'; content: string; meta: EventMeta }
   | { type: 'permission_verdict'; request_id: string; behavior: Behavior }
+  /** The owner stopped the mate: end the running turn. */
+  | { type: 'stop' }
+  /** Drop a message still waiting behind the running turn. */
+  | { type: 'unqueue'; msg_id: string }
+  /** Move a waiting message to the front and stop the running turn. */
+  | { type: 'send_now'; msg_id: string }
   | { type: 'ack'; req: number; ok: boolean; error?: string }
+
+/** The owner's controls over the running turn and its queue. */
+export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' }>
 
 /** Frames that get an ack, without the `req` the hub client adds. */
 export type Request =
@@ -62,6 +71,8 @@ export type Request =
   | { type: 'notify'; title?: string; body: string }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
+  /** The messages waiting behind the running turn, and any dropped on request. */
+  | { type: 'queue'; waiting: string[]; dropped?: string[] }
   /** A web search the mate ran; sent again with the same id when it ends. */
   | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
 

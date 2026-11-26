@@ -9,9 +9,10 @@ import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { MateView, SendResult } from '../lib/types.ts'
+import type { MateView, QueuedMessage, SendResult } from '../lib/types.ts'
+import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
-import { MODELS, modelLabel } from '../lib/commands-builtin.ts'
+import { MODELS, modelLabel, runningOf } from '../lib/commands-builtin.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { useWorkspaceList } from './Workspaces.tsx'
@@ -78,7 +79,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useHitRegions(
     bridge,
     root,
-    '.bar, .popover, .ask-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
+    '.bar, .popover, .ask-strip, .queue-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
 
   // ---- slash commands and the model picker ----
@@ -213,6 +214,43 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const askMate = target.length === 1 && target[0]!.kind === 'mate' ? open.find((c) => c.id === (target[0] as { id: string }).id) : undefined
   const askMessages = useMessages(bridge, askMate?.id ?? '')
   const ask: Ask | null = askMate ? pendingAsk(askMate.id, state.approvals, state.merges, askMessages) : null
+  // Your messages waiting behind its running turn.
+  const queued = askMate?.queued ?? []
+
+  // ---- ↑ recalls earlier prompts: the mate's own history, or this bar's ----
+  const [recall, setRecall] = useState<Recall | null>(null)
+  const [barHistory, setBarHistory] = useState<string[]>([])
+  const history = useMemo(() => {
+    if (!askMate) return barHistory
+    // Queued messages aren't history yet; they're in the queue strip.
+    const waiting = new Set(queued.map((q) => q.id))
+    return promptHistory(askMessages.filter((m) => !waiting.has(m.id)))
+  }, [askMate?.id, askMessages, barHistory, queued])
+  useEffect(() => setRecall(null), [askMate?.id])
+
+  /** Takes a queued message back into the field to edit. */
+  async function editQueued(q: QueuedMessage) {
+    if (!askMate) return
+    setError(null)
+    try {
+      const back = await bridge.api<QueuedMessage>('DELETE', `/v1/mates/${askMate.id}/queue/${q.id}`)
+      setText((t) => (t.trim() ? `${back.text}\n${t}` : back.text))
+      input.current?.focus()
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
+  async function queueAction(q: QueuedMessage, how: 'now' | 'remove') {
+    if (!askMate) return
+    setError(null)
+    try {
+      if (how === 'now') await bridge.api('POST', `/v1/mates/${askMate.id}/queue/${q.id}/now`)
+      else await bridge.api('DELETE', `/v1/mates/${askMate.id}/queue/${q.id}`)
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
 
   async function answerAsk(how: 'yes' | 'no' | number) {
     if (!ask || !askMate) return
@@ -384,6 +422,18 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     void bridge.openBox(c.id, { focus: false }).then(() => input.current?.focus())
   }
 
+  /** Stops whichever addressed mates are working (⌘. or the ■ button). */
+  async function stopAddressed() {
+    const ids = runningOf(addressed(), open)
+    if (!ids.length) return
+    setError(null)
+    try {
+      await Promise.all(ids.map((id) => bridge.api('POST', `/v1/mates/${id}/stop`)))
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
   /** `spoken` marks a voice transcript, so replies to it can talk back. */
   async function send(via: Route = r, spoken = false) {
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
@@ -407,6 +457,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       setSent(`→ ${names.join(', ')}`)
       setTimeout(() => setSent(null), 1500)
       setText('')
+      setRecall(null)
+      setBarHistory((h) => remember(h, via.text))
       // Naming a mate switches the input to them (and keeps it there).
       const next = switchTo(via)
       if (next) setTarget(next)
@@ -459,6 +511,23 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         e.preventDefault()
         return pick(options[active]!)
+      }
+    }
+    // ⌘. stops the addressed mate, as in a terminal.
+    if (e.metaKey && e.key === '.') return (e.preventDefault(), void stopAddressed())
+    // ⌥↑ takes the newest queued message back to edit.
+    if (e.altKey && e.key === 'ArrowUp' && queued.length) {
+      e.preventDefault()
+      return void editQueued(queued[queued.length - 1]!)
+    }
+    // ↑ and ↓ in an empty field (or on a recalled prompt) walk the history.
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.metaKey && !e.shiftKey && (!text || text === recall?.text)) {
+      const next = step(history, text ? recall : null, e.key === 'ArrowUp')
+      if (next) {
+        e.preventDefault()
+        setText(next.text)
+        setRecall(next.index < 0 ? null : next)
+        return
       }
     }
     if (e.metaKey && /^[0-9]$/.test(e.key)) {
@@ -566,6 +635,15 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         />
       )}
       {cmdNote && !form && !modelMenu && <div className="cmd-note glass">{cmdNote}</div>}
+      {queued.length > 0 && askMate && !options.length && (
+        <QueueStrip
+          items={queued}
+          mate={askMate}
+          onNow={(q) => void queueAction(q, 'now')}
+          onEdit={(q) => void editQueued(q)}
+          onRemove={(q) => void queueAction(q, 'remove')}
+        />
+      )}
       {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
       <div className="bar-line">
       <div className="bar glass">
@@ -603,6 +681,13 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             spellCheck
             aria-label="Message"
           />
+        )}
+        {runningOf(addressed(), open).length > 0 && (
+          <button className="stop-btn" title="Stop (⌘.). Messages queued behind it still run." aria-label="Stop" onClick={() => void stopAddressed()}>
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+              <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
+            </svg>
+          </button>
         )}
         <ModelPick
           current={(() => {
@@ -681,6 +766,54 @@ function ModelPick({
             </button>
           ))}
         </div>
+      )}
+    </div>
+  )
+}
+
+/** Shown first in the queue strip; the rest fold into "+N more". */
+const QUEUE_SHOWN = 3
+
+/** Your messages waiting behind the mate's running turn (docs/DESIGN.md, "Queued messages"). */
+function QueueStrip({
+  items,
+  mate,
+  onNow,
+  onEdit,
+  onRemove,
+}: {
+  items: QueuedMessage[]
+  mate: MateView
+  onNow(q: QueuedMessage): void
+  onEdit(q: QueuedMessage): void
+  onRemove(q: QueuedMessage): void
+}) {
+  const [all, setAll] = useState(false)
+  const shown = all ? items : items.slice(0, QUEUE_SHOWN)
+  const newest = items[items.length - 1]
+  return (
+    <div className="queue-strip glass" aria-label={`Queued for ${label(mate)}`}>
+      {shown.map((q) => (
+        <div key={q.id} className="queued">
+          <span className="label dim">queued</span>
+          {/* Your own words, as plain text. */}
+          <span className="text" title={q.text}>{q.text}</span>
+          <button className="chip answer" onClick={() => onNow(q)} title="Stop the current turn and send this next">
+            Send now
+          </button>
+          <button className="chip answer" onClick={() => onEdit(q)} title={q === newest ? 'Edit (⌥↑)' : 'Edit'}>
+            {q === newest && <kbd className="key">⌥↑</kbd>}
+            Edit
+          </button>
+          <button className="icon-btn" aria-label="Remove from the queue" title="Remove" onClick={() => onRemove(q)}>
+            ×
+          </button>
+        </div>
+      ))}
+      {items.length > QUEUE_SHOWN && (
+        <button className="more dim" onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `+${items.length - QUEUE_SHOWN} more`}
+        </button>
       )}
     </div>
   )
