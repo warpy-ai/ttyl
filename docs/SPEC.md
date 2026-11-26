@@ -123,6 +123,7 @@ Leading mentions and leading names are stripped from the text the mate receives;
 | --- | --- |
 | Global hotkey (default `⌥Space`) | Show the input bar with the caret in it, from anywhere; again to hide it |
 | `⌘L` | From any ttyl window (a box, the dock, the huddle): back to the input bar |
+| `⌘K` | From any ttyl window: the command palette over the input bar (mates, workspaces, boxes, settings and every / command) |
 | `⌘J` | Toggle the keyboard between the input bar and the addressed mate's box, so arrows, Page Up/Down and Space scroll its messages |
 | `⌘1` to `⌘9` | From any ttyl window: switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
 | `⌘0` | Target all mates |

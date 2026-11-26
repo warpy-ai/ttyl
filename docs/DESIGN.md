@@ -229,6 +229,17 @@ From left to right it holds:
 
 **Mention autocomplete.** Typing `@` (at the start or after a space) opens a popover above the bar, as wide as the bar, listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
 
+**Command palette.** ⌘K from any ttyl window shows the input bar with a palette over it. The palette is one searchable list of app actions:
+
+- talk to a mate, open its box, stop it, or close it
+- start a new mate, or message every mate
+- switch, create or set up workspaces
+- arrange, minimize or cycle boxes
+- open each settings tab
+- every / command, including Claude Code's and the plugins'
+
+Type to filter: every word has to match, and labels that start with what you typed come first. ↑ and ↓ move, ⏎ runs, and Esc or ⌘K again closes. Each row shows its own shortcut where it has one, so the palette teaches the keys. Picking a / command puts it in the field for its arguments.
+
 **Slash commands.** A line that starts with `/` is a command, not a message, as in Claude Code. Typing `/` opens the same popover with every command (name, usage, what it does); after the name it offers the arguments. ⏎ runs the line; a short note above the bar says what happened. Built in:
 
 | Command | Does |

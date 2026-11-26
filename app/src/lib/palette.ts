@@ -1,0 +1,93 @@
+// The command palette (⌘K): every app action in one searchable list,
+// from any ttyl window (docs/DESIGN.md, "Command palette"). Slash commands
+// come from the same registry as the input bar's / menu.
+
+import type { SlashCommand } from './commands.ts'
+import { label } from './store.ts'
+import type { MateView } from './types.ts'
+
+export interface PaletteAction {
+  id: string
+  label: string
+  hint?: string
+  /** The shortcut that does the same, shown on the right. */
+  keys?: string
+  group: 'Mates' | 'Workspaces' | 'Windows' | 'Settings' | 'Commands'
+  run(): void | Promise<void>
+}
+
+/** What the palette's actions do; the input bar supplies them. */
+export interface PaletteHooks {
+  talkTo(mate: MateView): void
+  openBox(mate: MateView): void
+  stop(mate: MateView): void
+  close(mate: MateView): void
+  newMate(): void
+  everyMate(): void
+  switchWorkspace(n: number): void
+  newWorkspace(): void
+  workspaceSettings(n: number): void
+  arrange(): void
+  minimizeAll(): void
+  cycle(): void
+  settings(tab: SettingsTab): void
+  /** Puts `/name ` in the field, for the command's arguments. */
+  command(name: string): void
+}
+
+export const SETTINGS_TABS = ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'integrations', 'voice'] as const
+export type SettingsTab = (typeof SETTINGS_TABS)[number]
+
+const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+
+export function paletteActions(
+  o: { mates: MateView[]; workspaces: number[]; active: number; commands: SlashCommand[] },
+  h: PaletteHooks,
+): PaletteAction[] {
+  const out: PaletteAction[] = []
+  const mates = [...o.mates].sort((a, b) => a.number - b.number)
+  for (const m of mates) {
+    const name = label(m)
+    out.push({ id: `talk:${m.id}`, group: 'Mates', label: `Talk to ${name}`, hint: m.status, keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })
+  }
+  out.push({ id: 'new-mate', group: 'Mates', label: 'New mate', hint: 'ask a new mate anything', run: h.newMate })
+  if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: 'Message every mate', keys: '⌘0', run: h.everyMate })
+  for (const m of mates) {
+    const name = label(m)
+    out.push({ id: `open:${m.id}`, group: 'Mates', label: `Open ${name}'s box`, run: () => h.openBox(m) })
+    if (m.status === 'running' || m.status === 'stalled')
+      out.push({ id: `stop:${m.id}`, group: 'Mates', label: `Stop ${name}`, hint: 'queued messages still run', run: () => h.stop(m) })
+    out.push({ id: `close:${m.id}`, group: 'Mates', label: `Close ${name}…`, hint: 'ends its session, after you confirm', run: () => h.close(m) })
+  }
+  for (const n of o.workspaces)
+    if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: `Switch to workspace ${n}`, run: () => h.switchWorkspace(n) })
+  if (o.workspaces.length < 9) out.push({ id: 'ws-new', group: 'Workspaces', label: 'New workspace', run: h.newWorkspace })
+  out.push({ id: 'ws-settings', group: 'Workspaces', label: `Workspace ${o.active} settings`, run: () => h.workspaceSettings(o.active) })
+  out.push({ id: 'arrange', group: 'Windows', label: 'Arrange boxes', keys: '⌥⌘A', run: h.arrange })
+  out.push({ id: 'minimize-all', group: 'Windows', label: 'Minimize all boxes', keys: '⌥⌘M', run: h.minimizeAll })
+  out.push({ id: 'cycle', group: 'Windows', label: 'Next box', keys: '⌘`', run: h.cycle })
+  for (const t of SETTINGS_TABS) out.push({ id: `settings:${t}`, group: 'Settings', label: `Settings: ${cap(t)}`, run: () => h.settings(t) })
+  for (const c of o.commands)
+    out.push({ id: `cmd:${c.name}`, group: 'Commands', label: `/${c.name}`, hint: c.description, run: () => h.command(c.name) })
+  return out
+}
+
+/**
+ * Actions matching what was typed: every word must appear in the label or
+ * hint. Labels that start with the query come first, then labels that hold
+ * every word, then hint-only matches; otherwise the list keeps its order.
+ */
+export function matchPalette(actions: PaletteAction[], query: string): PaletteAction[] {
+  const q = query.trim().toLowerCase().replace(/^\//, '')
+  if (!q) return actions
+  const words = q.split(/\s+/)
+  const scored: [number, number, PaletteAction][] = []
+  actions.forEach((a, i) => {
+    const l = a.label.toLowerCase().replace(/^\//, '')
+    const all = `${l} ${a.hint?.toLowerCase() ?? ''} ${a.group.toLowerCase()}`
+    if (!words.every((w) => all.includes(w))) return
+    const rank = l.startsWith(q) ? 0 : words.every((w) => l.includes(w)) ? 1 : 2
+    scored.push([rank, i, a])
+  })
+  return scored.sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , a]) => a)
+}

@@ -134,6 +134,7 @@ export function createDemoBridge(): Bridge {
   const targets = new Bus<Target[]>()
   const closeAsks = new Bus<string>()
   const quotes = new Bus<{ mateId: string; text: string }>()
+  const palettes = new Bus<null>()
   const mates = new Map<string, MateView>()
   const messages = new Map<string, MessageView[]>()
   const approvals = new Map<string, ApprovalView>()
@@ -1035,6 +1036,8 @@ export function createDemoBridge(): Bridge {
     askClose: (cid) => closeAsks.emit(cid),
     quote: (mateId, text) => quotes.emit({ mateId, text }),
     onQuote: (cb) => quotes.on(cb),
+    palette: () => palettes.emit(null),
+    onPalette: (cb) => palettes.on(() => cb()),
     onAskClose: (cb) => closeAsks.on(cb),
     toggleExpand: async (cid) => {
       windows.focus = null

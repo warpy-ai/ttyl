@@ -54,6 +54,9 @@ export interface Bridge {
   /** Text selected in a mate's reply, quoted into the input bar. */
   quote(mateId: string, text: string): void
   onQuote(cb: (q: { mateId: string; text: string }) => void): () => void
+  /** ⌘K from any ttyl window: shows the input bar with the command palette open. */
+  palette(): void
+  onPalette(cb: () => void): () => void
   onAskClose(cb: (id: string) => void): () => void
   /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
    * or end focus mode. */
