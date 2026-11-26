@@ -477,6 +477,8 @@ describe('compliance', () => {
       'mcp__ttyl__suggest_name',
       'mcp__ttyl__send_file',
       'mcp__ttyl__notify',
+      'mcp__ttyl__show_box',
+      'mcp__ttyl__read_box',
       'mcp__ttyl__handoff',
       'mcp__ttyl__request_merge',
     ])

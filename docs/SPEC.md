@@ -197,6 +197,8 @@ When a mate changes to `waiting`, `ask` or `error` while its box is not visible,
 | `suggest_name` | `name` | Offers a one-time name suggestion in the box header |
 | `notify` | `body`, `title`? | Shows a desktop notification without a reply, for time-sensitive news mid-task. `ttyld` allows one every two minutes and six an hour per mate, and the refusal says why |
 | `handoff` | `to`, `task`, `context`? | Hands the next step to another mate (see [Coding team](#coding-team)) |
+| `show_box` | `mate`? | Opens a mate's box (by name or number; absent, its own) beside the others without taking the keyboard. `ttyld` emits `show_box {mate_id, by}` and the shell opens the box. Open mates only: nothing is started |
+| `read_box` | `mate`, `limit`? | Returns the latest messages in an open mate's box (default 20, at most 50, each cut to 2,000 characters), oldest first, as `owner:`, `#2 eng:` or `handoff from #1 pm:` lines. `ttyld` answers with an `answer {req, text}` frame instead of an ack |
 | `request_merge` | `pr`, `summary` | Asks the owner to merge a reviewed pull request; ttyl shows a merge card and merges it on a yes |
 
 The channel knows its own `mate_id` from its launch environment, so tools do not take one.

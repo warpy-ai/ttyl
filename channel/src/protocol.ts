@@ -15,6 +15,8 @@ export type ChannelFrame =
   | { type: 'suggest_name'; req: number; name: string }
   | { type: 'send_file'; req: number; name: string; data_b64: string }
   | { type: 'notify'; req: number; title?: string; body: string }
+  | { type: 'show_box'; req: number; mate?: string }
+  | { type: 'read_box'; req: number; mate: string; limit?: number }
   | { type: 'handoff'; req: number; to: string; task: string; context?: string }
   | { type: 'request_merge'; req: number; pr: string; summary: string }
   | {
@@ -69,6 +71,8 @@ export type DaemonFrame =
   /** Hand a message to the running turn, which takes it in as it goes. */
   | { type: 'steer'; msg_id: string }
   | { type: 'ack'; req: number; ok: boolean; error?: string }
+  /** A successful ack carrying text back to the tool (read_box). */
+  | { type: 'answer'; req: number; text: string }
 
 /** What a mate may do without asking (ttyld's `PermissionMode`). */
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
@@ -84,6 +88,8 @@ export type Request =
   | { type: 'suggest_name'; name: string }
   | { type: 'send_file'; name: string; data_b64: string }
   | { type: 'notify'; title?: string; body: string }
+  | { type: 'show_box'; mate?: string }
+  | { type: 'read_box'; mate: string; limit?: number }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
   /** The messages waiting behind the running turn, and any dropped on request. */

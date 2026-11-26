@@ -707,6 +707,12 @@ pub enum StreamEvent {
         title: Option<String>,
         body: String,
     },
+    /// A mate asked to show a box (`show_box`): the app opens it without
+    /// taking the keyboard.
+    ShowBox {
+        mate_id: String,
+        by: String,
+    },
     /// An integration changed state in a profile.
     Integration {
         integration: IntegrationView,

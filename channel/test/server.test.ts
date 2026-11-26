@@ -13,9 +13,12 @@ class FakeHub implements Hub {
   requests: Request[] = []
   sent: ChannelFrame[] = []
   failWith: string | null = null
+  /** What ttyld answers a read_box with. */
+  answer: string | undefined
   async request(req: Request) {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
+    return req.type === 'read_box' ? this.answer : undefined
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -72,7 +75,7 @@ describe('capabilities', () => {
   test('lists the eight tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['handoff', 'notify', 'pass', 'reply', 'request_merge', 'send_file', 'set_status', 'suggest_name'].sort(),
+      ['handoff', 'notify', 'pass', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'suggest_name'].sort(),
     )
   })
 })
@@ -125,6 +128,22 @@ describe('tools', () => {
     expect(hub.requests).toEqual([
       { type: 'handoff', to: 'eng', task: 'LIN-42: CSV export', context: 'the spec' },
       { type: 'handoff', to: 'review', task: 'Review o/r#7' },
+    ])
+  })
+
+  test("show_box and read_box reach another mate's box", async () => {
+    const own = await client.callTool({ name: 'show_box', arguments: {} })
+    expect((own.content as { text: string }[])[0]!.text).toBe('your box is on screen')
+    await client.callTool({ name: 'show_box', arguments: { mate: ' eng ' } })
+    hub.answer = '#2 eng\'s box (running), latest 1 messages:\n\nowner: add CSV export\n'
+    const read = await client.callTool({ name: 'read_box', arguments: { mate: 'eng', limit: 5 } })
+    expect((read.content as { text: string }[])[0]!.text).toContain('owner: add CSV export')
+    const bad = await client.callTool({ name: 'read_box', arguments: { mate: 'eng', limit: 500 } })
+    expect(bad.isError).toBe(true)
+    expect(hub.requests).toEqual([
+      { type: 'show_box' },
+      { type: 'show_box', mate: 'eng' },
+      { type: 'read_box', mate: 'eng', limit: 5 },
     ])
   })
 
