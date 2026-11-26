@@ -34,6 +34,8 @@ export function createTauriBridge(): Bridge {
       invoke('open_box', { id, focus: opts?.focus ?? true, expand: opts?.expand ?? false }),
     hideBox: (id) => invoke('hide_box', { id }),
     toggleExpand: (id) => invoke('toggle_expand', { id }),
+    askClose: (id) => void emit('ttyl://ask-close', id),
+    onAskClose: (cb) => sub<string>('ttyl://ask-close', cb),
     toggleFocus: (id) => invoke('toggle_focus', { id }),
     startDrag: () => void getCurrentWindow().startDragging(),
     tileDrag: () => void invoke('tile_drag'),

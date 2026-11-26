@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { useHitRegions } from '../lib/hit.ts'
+import { boxShortcut } from '../lib/shortcuts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
@@ -582,11 +583,20 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       else targetNumber(Number(e.key))
       return
     }
-    // ⌘J moves the keyboard to the addressed mate's box, to scroll it; ⌘J there comes back.
-    if (e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j') {
-      e.preventDefault()
+    // The box shortcuts act on the addressed mate's box from here too
+    // (docs/SPEC.md, "Keyboard shortcuts"): ⌘J moves the keyboard to it,
+    // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W close.
+    const box = boxShortcut(e)
+    if (box) {
       const [only] = target
-      if (target.length === 1 && only?.kind === 'mate') void bridge.openBox(only.id, { focus: true })
+      if (target.length !== 1 || only?.kind !== 'mate') return
+      e.preventDefault()
+      const id = only.id
+      if (box === 'keyboard') void bridge.openBox(id, { focus: true })
+      else if (box === 'minimize') void bridge.hideBox(id)
+      else if (box === 'expand') void bridge.toggleExpand(id)
+      else if (box === 'focus') void bridge.toggleFocus(id)
+      else void bridge.openBox(id, { focus: true }).then(() => bridge.askClose(id))
       return
     }
     if (e.metaKey && e.key.toLowerCase() === 'n') {

@@ -265,6 +265,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   // window.confirm() never shows in the app's webview, so closing the mate
   // asks with a card in the box instead.
   const [closing, setClosing] = useState(false)
+  // ⌘⇧W in the input bar asks this box to confirm closing its mate.
+  useEffect(() => bridge.onAskClose((id) => id === mateId && setClosing(true)), [bridge, mateId])
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
   // Suggested answers under the latest message; 1–9 pick them from the keyboard.
