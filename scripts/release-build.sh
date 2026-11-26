@@ -46,10 +46,13 @@ echo "release-build: the app, version $version"
 (cd "$root/app" && bun install --frozen-lockfile)
 overlay=$(mktemp -t ttyl-release.XXXXXX)
 trap 'rm -f "$overlay"' EXIT
-# The release overlay plus the version from the tag.
+# The release overlay plus the version from the tag. macOS bundle versions
+# are numbers only, so a prerelease (0.1.0-beta.1) bundles as 0.1.0; the
+# file names keep the full version.
+bundle_version=${version%%-*}
 bun -e "
 const base = JSON.parse(require('fs').readFileSync('$root/app/src-tauri/tauri.release.conf.json', 'utf8'));
-base.version = '$version';
+base.version = '$bundle_version';
 require('fs').writeFileSync('$overlay', JSON.stringify(base));
 "
 sh "$here/tauri.sh" build --target "$target" --bundles app,dmg --config "$overlay"
