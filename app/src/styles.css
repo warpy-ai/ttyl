@@ -853,6 +853,7 @@ html[data-view='demo'] body {
 .voice-settings { gap: 14px; }
 .voice-settings section { display: flex; flex-direction: column; gap: 6px; }
 .voice-settings h3 { margin: 0 2px; font-size: 13px; font-weight: 600; }
+.voice-settings .voice-words { font: 13px var(--font); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); resize: vertical; }
 .voice-settings small { font-size: 12px; margin: 0 2px; }
 .seg.wide { align-self: stretch; }
 .seg.wide button { flex: 1; }

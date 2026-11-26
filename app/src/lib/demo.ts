@@ -138,6 +138,7 @@ export function createDemoBridge(): Bridge {
   const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
   const targets = new Bus<Target[]>()
   const closeAsks = new Bus<string>()
+  let voiceWords: string[] = ['Tauri', 'Supabase']
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const palettes = new Bus<null>()
   const inboxes = new Bus<null>()
@@ -1385,6 +1386,12 @@ export function createDemoBridge(): Bridge {
       }
     },
     voiceState: async () => ({ mode: voiceMode, live: voiceMode === 'open_mic' || !!held }),
+    voiceSetMates: async () => {},
+    voiceWords: async () => voiceWords,
+    voiceSetWords: async (words) => {
+      voiceWords = [...new Set(words.map((w) => w.trim()).filter(Boolean))]
+      return voiceWords
+    },
     onVoice: (cb) => voice.on(cb),
     speechPrefs: async () => speechPrefs,
     speechSetPrefs: async (p) => {

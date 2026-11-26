@@ -29,6 +29,14 @@ const ALERT_ROWS: { key: keyof AlertPrefs; label: string; detail: string }[] = [
   { key: 'sound', label: 'Sound', detail: 'A soft pop, a chime when something needs you.' },
 ]
 
+/** "Supabase, Tauri\nLIN-42" → one entry per word or phrase. */
+export function splitWords(text: string): string[] {
+  return text
+    .split(/[,\n]/)
+    .map((w) => w.trim())
+    .filter(Boolean)
+}
+
 export function VoiceSettings({ bridge }: { bridge: Bridge }) {
   const state = useDaemon(bridge)
   const [speech, setSpeech] = useState<SpeechPrefs | null>(null)
@@ -39,6 +47,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
   const [keyDraft, setKeyDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [words, setWords] = useState('')
 
   const fail = (e: unknown) => setError(String((e as Error).message ?? e))
 
@@ -46,6 +55,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
     bridge.speechPrefs().then(setSpeech).catch(() => setSpeech(DEFAULT_SPEECH))
     bridge.alertPrefs().then(setAlerts).catch(() => setAlerts(DEFAULT_ALERTS))
     bridge.speechKeys().then(setKeys).catch(() => {})
+    bridge.voiceWords().then((w) => setWords(w.join(', '))).catch(() => {})
     return bridge.onSpeech((ev) => {
       if (ev.kind === 'prefs') setSpeech(ev.prefs)
       if (ev.kind === 'error') setError(ev.message)
@@ -215,6 +225,28 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
         <small className="dim">
           Push-to-talk, or Stop speaking in the menu bar, cuts a mate off. Open mic ignores the speakers while one
           talks.
+        </small>
+      </section>
+
+      <section>
+        <h3>Words to listen for</h3>
+        <textarea
+          className="voice-words"
+          rows={3}
+          value={words}
+          placeholder="Supabase, Tauri, LIN-42"
+          aria-label="Words to listen for, separated by commas"
+          onChange={(e) => setWords(e.target.value)}
+          onBlur={() =>
+            bridge
+              .voiceSetWords(splitWords(words))
+              .then((w) => (setWords(w.join(', ')), setNote(w.length ? `Listening for ${w.length} word${w.length > 1 ? 's' : ''}.` : null)))
+              .catch(fail)
+          }
+        />
+        <small className="dim">
+          Names and terms speech recognition should spell your way, separated by commas. Your mates' names are always
+          included, so saying "pam, …" reaches pam. Everything stays on this Mac.
         </small>
       </section>
 

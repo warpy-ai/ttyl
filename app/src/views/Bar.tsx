@@ -551,6 +551,10 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     if (vmode !== 'open_mic') void bridge.voicePtt(false).catch(() => {})
   }
 
+  // Speech recognition learns the open mates' names, so "pam, …" routes.
+  const mateNames = open.flatMap((c) => (c.name ? [c.name] : [])).join(',')
+  useEffect(() => void bridge.voiceSetMates(mateNames ? mateNames.split(',') : []).catch(() => {}), [bridge, mateNames])
+
   const typed = useMemo(() => route(text, open, target), [text, open, target])
   const r = pending?.route ?? typed
   // What the targeted mate is waiting on you for (an approval, a merge or a
