@@ -167,6 +167,8 @@ const MIGRATIONS: &[&str] = &[
     // Helpers: mates another mate started (core/helpers.rs).
     "ALTER TABLE mates ADD COLUMN parent_id TEXT",
     "ALTER TABLE mates ADD COLUMN agent_type TEXT",
+    // The inbox's Later (core/attention.rs): Unix ms, or 0 until it changes.
+    "ALTER TABLE mates ADD COLUMN later_until INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

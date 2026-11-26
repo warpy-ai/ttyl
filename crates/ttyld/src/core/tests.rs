@@ -73,6 +73,10 @@ async fn numbers_slots_and_the_nine_limit() {
     assert_eq!(numbers, (1..=9).collect::<Vec<_>>());
     let slots: HashSet<u32> = views.iter().map(|v| v.slot).collect();
     assert_eq!(slots.len(), 9);
+    // Busy mates never make room (settled ones do, see below).
+    for v in &views {
+        f.core.send(to(&[&v.id], "hi")).unwrap();
+    }
     assert!(matches!(
         f.core.create(CreateMate::default()),
         Err(CoreError::Conflict(_))
@@ -2589,4 +2593,199 @@ async fn helpers_start_report_and_close_with_their_parent() {
     // Closing the parent closes the rest.
     f.core.close(&p.id).unwrap();
     assert!(f.core.list().iter().all(|m| m.parent.is_none()));
+}
+
+// ---- inbox (core/attention.rs) ----------------------------------------
+
+fn reply(core: &Arc<Core>, id: &str, conn: u64, text: &str) {
+    core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Reply {
+            req: 9,
+            text: text.into(),
+            msg_id: None,
+            options: vec![],
+            speak: None,
+        },
+    );
+}
+
+fn later(core: &Core, id: &str, l: ttyl_api::api::Later) -> MateView {
+    core.patch(
+        id,
+        PatchMate {
+            later: Some(l),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+fn read(core: &Core, id: &str) -> MateView {
+    core.patch(
+        id,
+        PatchMate {
+            read: true,
+            ..Default::default()
+        },
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_reply_needs_you_until_read_then_settles() {
+    use ttyl_api::api::Attention;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "find the CSV bug")).unwrap();
+    assert_eq!(f.core.get(&a.id).unwrap().attention, Attention::Working);
+    reply(&f.core, &a.id, conn, "Found it.\nThe parser drops quotes.");
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!(v.attention, Attention::NeedsYou);
+    assert_eq!(v.last_reply.as_deref(), Some("Found it."));
+    assert!(v.settled_since.is_none());
+    let v = read(&f.core, &a.id);
+    assert_eq!(v.attention, Attention::Settled);
+    assert!(v.settled_since.is_some());
+}
+
+#[tokio::test]
+async fn later_until_it_changes_wakes_on_the_next_reply() {
+    use ttyl_api::api::{Attention, Later};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "watch CI")).unwrap();
+    reply(&f.core, &a.id, conn, "Still red.");
+    let v = later(&f.core, &a.id, Later::Changes);
+    assert_eq!(v.attention, Attention::Later);
+    assert_eq!(v.later_until, Some(0));
+    // It survives a restart of ttyld's state.
+    f.core.load_later();
+    assert_eq!(f.core.get(&a.id).unwrap().later_until, Some(0));
+
+    reply(&f.core, &a.id, conn, "Green now.");
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!(v.attention, Attention::NeedsYou);
+    assert!(v.back);
+    assert_eq!(v.later_until, None);
+    let v = read(&f.core, &a.id);
+    assert!(!v.back);
+    assert_eq!(v.attention, Attention::Settled);
+}
+
+#[tokio::test]
+async fn later_until_a_time_wakes_on_the_tick_and_talking_cancels_it() {
+    use ttyl_api::api::{Attention, Later};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "hi")).unwrap();
+    reply(&f.core, &a.id, conn, "Hi.");
+    read(&f.core, &a.id);
+    assert!(f
+        .core
+        .patch(
+            &a.id,
+            PatchMate {
+                later: Some(Later::Until(1)),
+                ..Default::default()
+            }
+        )
+        .is_err());
+    let soon = now_ms() + 60_000;
+    assert_eq!(
+        later(&f.core, &a.id, Later::Until(soon)).attention,
+        Attention::Later
+    );
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().attention, Attention::Later);
+    f.core.lock().live.get_mut(&a.id).unwrap().inbox.later_until = Some(now_ms() - 1);
+    f.core.tick();
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!((v.attention, v.back), (Attention::NeedsYou, true));
+
+    later(&f.core, &a.id, Later::Until(soon));
+    f.core.send(to(&[&a.id], "actually, now")).unwrap();
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!((v.attention, v.later_until), (Attention::Working, None));
+}
+
+#[tokio::test]
+async fn the_oldest_settled_mate_makes_room_for_a_tenth() {
+    use ttyl_api::api::Attention;
+    let f = fixture();
+    let views: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
+    for v in &views {
+        f.core.send(to(&[&v.id], "hi")).unwrap();
+    }
+    // Nobody is settled yet: the tenth is refused.
+    assert!(matches!(
+        f.core.create(CreateMate::default()),
+        Err(CoreError::Conflict(_))
+    ));
+    for (i, v) in views.iter().enumerate().take(2) {
+        let (conn, _rx) = connect(&f.core, &v.id);
+        reply(&f.core, &v.id, conn, "Hi.");
+        read(&f.core, &v.id);
+        f.core
+            .lock()
+            .live
+            .get_mut(&v.id)
+            .unwrap()
+            .inbox
+            .settled_since = Some(1_000 + i as i64);
+    }
+    assert_eq!(
+        f.core.get(&views[0].id).unwrap().attention,
+        Attention::Settled
+    );
+    let tenth = f.core.create(CreateMate::default()).unwrap();
+    assert!(
+        f.core.get(&views[0].id).is_err(),
+        "the oldest settled one closed"
+    );
+    assert!(f.core.get(&views[1].id).is_ok());
+    assert_ne!(tenth.id, views[0].id);
+}
+
+#[tokio::test]
+async fn a_mate_settled_for_a_day_closes_unless_its_box_is_open() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    for v in [&a, &b] {
+        let (conn, _rx) = connect(&f.core, &v.id);
+        f.core.send(to(&[&v.id], "hi")).unwrap();
+        reply(&f.core, &v.id, conn, "Hi.");
+        read(&f.core, &v.id);
+        f.core
+            .lock()
+            .live
+            .get_mut(&v.id)
+            .unwrap()
+            .inbox
+            .settled_since = Some(now_ms() - ttyl_api::api::SETTLED_CLOSE_MS - 1);
+    }
+    f.core
+        .patch(
+            &b.id,
+            PatchMate {
+                window: Some(WindowState {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 400.0,
+                    height: 300.0,
+                    open: true,
+                    expanded: false,
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    f.core.tick();
+    assert!(f.core.get(&a.id).is_err());
+    assert!(f.core.get(&b.id).is_ok());
 }

@@ -45,7 +45,25 @@ export interface MateView {
   parent?: string
   /** For a helper: the Claude Code agent it runs as, e.g. `pstack:reviewer`. */
   agent_type?: string
+  /** Its inbox group (ttyld works it out; lib/inbox.ts mirrors it). */
+  attention?: Attention
+  /** Put off (⌘L) until this Unix ms; 0 until it next replies, asks or fails. */
+  later_until?: number
+  /** Back from Later and not looked at yet. */
+  back?: boolean
+  /** First line of its latest reply, for its inbox row. */
+  last_reply?: string
+  /** Since when it has been settled (Unix ms). */
+  settled_since?: number
+  /** One of its helpers waiting on you, e.g. `#11 tests: wants to use Bash`. */
+  helper_ask?: string
 }
+
+/** Inbox groups, like t3code's sidebar. */
+export type Attention = 'needs_you' | 'working' | 'later' | 'settled'
+
+/** `PATCH /v1/mates/:id {later}`. */
+export type LaterReq = { until: number } | 'changes' | 'off'
 
 /** A message waiting behind a mate's running turn. */
 export interface QueuedMessage {
