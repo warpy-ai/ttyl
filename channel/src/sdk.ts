@@ -31,6 +31,7 @@ import {
   type Control,
   type EventMeta,
   type PermissionMode,
+  type Request,
 } from './protocol.ts'
 import { searchTracker } from './search.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
@@ -706,6 +707,11 @@ export function createWorker(o: WorkerOptions): Worker {
             reportedCommands = true
             o.hub.request({ type: 'commands', names }).catch((e) => log(`commands report failed: ${e}`))
           }
+        } else if (m.type === 'rate_limit_event') {
+          // The plan's usage, for the meter in the app (docs/SPEC.md,
+          // "Usage"). Claude Code tells us; we never ask Anthropic ourselves.
+          const frame = rateLimitFrame(m.rate_limit_info)
+          if (frame) hub.request(frame).catch((e) => log(`usage report failed: ${e}`))
         } else if (m.type === 'result') {
           // /clear starts a new conversation: resume that one after a restart.
           if (m.session_id) writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
@@ -825,4 +831,19 @@ export function createWorker(o: WorkerOptions): Worker {
       poke?.()
     },
   }
+}
+
+/** The worker's `rate_limit` frame for a `rate_limit_event`, or null. */
+export function rateLimitFrame(info: unknown): Extract<Request, { type: 'rate_limit' }> | null {
+  if (!info || typeof info !== 'object') return null
+  const i = info as Record<string, unknown>
+  if (typeof i.status !== 'string') return null
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+  const frame: Extract<Request, { type: 'rate_limit' }> = { type: 'rate_limit', status: i.status }
+  if (typeof i.rateLimitType === 'string') frame.kind = i.rateLimitType
+  const u = num(i.utilization)
+  if (u !== undefined) frame.utilization = u
+  const r = num(i.resetsAt)
+  if (r !== undefined) frame.resets_at = r
+  return frame
 }

@@ -70,6 +70,7 @@ pub fn router(core: Arc<Core>) -> Router {
             axum::routing::put(set_integration_app),
         )
         .route("/v1/integrations/{id}/headers", get(integration_headers))
+        .route("/v1/usage", get(usage))
         .route("/v1/github", get(github).delete(github_logout))
         .route("/v1/github/login", post(github_login))
         .route("/v1/github/repos", get(github_repos))
@@ -525,6 +526,10 @@ async fn set_integration_app(
     Json(app): Json<IntegrationApp>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.integrations()?.set_app(&id, app)?))
+}
+
+async fn usage(State(core): State<Arc<Core>>) -> Json<ttyl_api::api::UsageView> {
+    Json(core.usage())
 }
 
 async fn github(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

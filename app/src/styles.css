@@ -1459,6 +1459,11 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .notes-strip .note-chip { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 3px 4px 3px 8px; border-radius: 8px; background: var(--fill-soft); }
 .notes-strip .q { font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .notes-strip .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.usage-meter { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: 11px; color: var(--text-dim); border: 0; background: none; padding: 3px 6px; border-radius: 6px; }
+.usage-meter.warning { color: #d29922; }
+.usage-meter.limited { cursor: pointer; background: var(--fill-soft); color: var(--text); }
+.usage-meter.limited .dot { width: 6px; height: 6px; border-radius: 50%; background: #f85149; }
+.usage-meter.limited.holding .dot { background: #d29922; }
 .stash-count { flex: none; font-size: 11px; padding: 3px 7px; margin-right: 6px; border-radius: 6px; border: 0; cursor: pointer; background: var(--fill-soft); color: inherit; }
 .stash-list .row { gap: 10px; }
 .stash-list .row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -34,6 +34,7 @@ export type ChannelFrame =
       description: string
       input_preview: string
     }
+  | { type: 'rate_limit'; req: number; kind?: string; status: string; utilization?: number; resets_at?: number }
 
 /** A file, folder or image the owner sent; `content` lists its path too. */
 export interface Attachment {
@@ -102,6 +103,8 @@ export type Request =
   | { type: 'queue'; waiting: string[]; dropped?: string[] }
   /** The slash commands the session can run, without the slash. */
   | { type: 'commands'; names: string[] }
+  /** Claude Code's plan usage changed (the SDK's `rate_limit_event`), as it came. */
+  | { type: 'rate_limit'; kind?: string; status: string; utilization?: number; resets_at?: number }
   /** A web search the mate ran; sent again with the same id when it ends. */
   | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
   /**

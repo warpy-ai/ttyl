@@ -356,7 +356,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Handoff { .. } => {}
         // Workspace settings only matter to the pages, which get every event.
         StreamEvent::Workspace { .. } | StreamEvent::WorkspaceRemoved { .. } => {}
-        StreamEvent::Plugins { .. } | StreamEvent::Github { .. } => {}
+        StreamEvent::Plugins { .. } | StreamEvent::Github { .. } | StreamEvent::Usage { .. } => {}
         // Subagents show in their mate's box, which gets every event.
         StreamEvent::Subagent { .. } => {}
         // A queued message taken back: the boxes drop it themselves.

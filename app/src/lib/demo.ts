@@ -869,6 +869,29 @@ export function createDemoBridge(): Bridge {
       return githubApi(method, rid, body) as T
     }
     if (res === 'plugins') return pluginsApi(method, rid, body) as T
+    // Plan usage (docs/SPEC.md, "Usage"): `?usage=limited` starts with the 5-hour limit hit.
+    if (res === 'usage' && method === 'GET') {
+      const limited = new URLSearchParams(location.search).get('usage') === 'limited'
+      const reset = new Date()
+      reset.setHours(reset.getHours() + 2, 30, 0, 0)
+      const week = Date.now() + 3 * 86_400_000
+      return (
+        limited
+          ? {
+              windows: [
+                { kind: 'five_hour', status: 'limited', used: 100, resets_at: reset.getTime(), updated_at: Date.now() },
+                { kind: 'seven_day', status: 'allowed', used: 46, resets_at: week, updated_at: Date.now() },
+              ],
+              limited_until: reset.getTime(),
+            }
+          : {
+              windows: [
+                { kind: 'five_hour', status: 'allowed', used: 72, resets_at: reset.getTime(), updated_at: Date.now() },
+                { kind: 'seven_day', status: 'allowed', used: 41, resets_at: week, updated_at: Date.now() },
+              ],
+            }
+      ) as T
+    }
     if (res === 'agents' && method === 'GET')
       // A Mac with Claude, Codex and Gemini CLI installed.
       return AGENTS.map((a) => ({ id: a.id, label: a.label, maker: a.maker, installed: ['claude', 'codex', 'gemini'].includes(a.id) })) as T

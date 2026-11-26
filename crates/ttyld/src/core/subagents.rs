@@ -227,6 +227,7 @@ impl Core {
             new_model: None,
             attachments: vec![],
             steer: true,
+            at_reset: false,
         })
     }
 }

@@ -132,6 +132,21 @@ pub enum ChannelFrame {
         #[serde(default)]
         names: Vec<String>,
     },
+    /// Claude Code's plan usage changed (the Agent SDK's
+    /// `rate_limit_event`), passed on as it came: `kind` is its
+    /// `rateLimitType`, `status` `allowed`, `allowed_warning` or `rejected`,
+    /// `utilization` a fraction or a percent, `resets_at` Unix seconds or ms.
+    /// Like a search note, it never resolves an open approval.
+    RateLimit {
+        req: u64,
+        #[serde(default)]
+        kind: Option<String>,
+        status: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        utilization: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        resets_at: Option<f64>,
+    },
     /// One of the mate's subagents started or changed (see
     /// [`crate::api::SubagentUpdate`]). Like a search note, it never resolves
     /// an open approval.
