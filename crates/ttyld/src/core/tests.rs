@@ -1506,7 +1506,7 @@ fn named(core: &Core, name: &str, profile: Option<&str>) -> MateView {
     .unwrap()
 }
 
-fn handoff(core: &Core, id: &str, conn: u64, to: &str, task: &str) -> Result<(), String> {
+fn handoff(core: &Arc<Core>, id: &str, conn: u64, to: &str, task: &str) -> Result<(), String> {
     match core.channel_frame(
         id,
         conn,
@@ -1626,7 +1626,7 @@ async fn runs_stop_after_too_many_handoffs() {
     assert!(err.contains("reply to the owner"), "{err}");
 }
 
-fn request_merge(core: &Core, id: &str, conn: u64, pr: &str) -> Option<DaemonFrame> {
+fn request_merge(core: &Arc<Core>, id: &str, conn: u64, pr: &str) -> Option<DaemonFrame> {
     core.channel_frame(
         id,
         conn,
@@ -2451,4 +2451,142 @@ async fn mates_show_and_read_each_others_boxes() {
     let owner = text.find("owner: add CSV export").expect("owner line");
     let reply = text.find(": On it.").expect("reply line");
     assert!(owner < reply);
+}
+
+// ---- helpers ------------------------------------------------------------
+
+fn helper_frame(
+    core: &Arc<Core>,
+    id: &str,
+    conn: u64,
+    frame: ChannelFrame,
+) -> Result<String, String> {
+    match core.channel_frame(id, conn, frame) {
+        Some(DaemonFrame::Answer { text, .. }) => Ok(text),
+        Some(DaemonFrame::Ack { error, .. }) => Err(error.unwrap_or_default()),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+fn start(task: &str, name: Option<&str>) -> ChannelFrame {
+    ChannelFrame::StartHelper {
+        req: 1,
+        task: task.into(),
+        name: name.map(Into::into),
+        model: None,
+        agent_type: None,
+    }
+}
+
+#[tokio::test]
+async fn helpers_start_report_and_close_with_their_parent() {
+    let f = fixture();
+    let p = named(&f.core, "pam", None);
+    let (pc, mut prx) = connect(&f.core, &p.id);
+
+    let said = helper_frame(
+        &f.core,
+        &p.id,
+        pc,
+        start("Fix the flaky e2e tests", Some("e2e")),
+    )
+    .unwrap();
+    assert!(said.contains("#10 e2e"), "{said}");
+    let h = f
+        .core
+        .list()
+        .into_iter()
+        .find(|m| m.name.as_deref() == Some("e2e"))
+        .unwrap();
+    assert_eq!(h.number, 10);
+    assert_eq!(h.parent.as_deref(), Some(p.id.as_str()));
+    assert_eq!(h.slot, p.slot);
+    // Its first message is the task, from its parent.
+    let log = f.core.messages(&h.id, None, 10).unwrap();
+    assert_eq!(log[0].text, "Fix the flaky e2e tests");
+    assert_eq!(
+        log[0].from.as_deref(),
+        Some(format!("#{} pam", p.number).as_str())
+    );
+
+    // Its reply reaches the parent.
+    let (hc, _hrx) = connect(&f.core, &h.id);
+    f.core.channel_frame(
+        &h.id,
+        hc,
+        ChannelFrame::Reply {
+            req: 2,
+            text: "All green now.".into(),
+            msg_id: None,
+            options: vec![],
+            speak: None,
+        },
+    );
+    let got = events(&mut prx);
+    assert!(
+        got.iter().any(|(t, _)| t.contains("All green now.")),
+        "{got:?}"
+    );
+
+    // A helper can't start one; a parent has at most four.
+    let err = helper_frame(&f.core, &h.id, hc, start("more", None)).unwrap_err();
+    assert!(err.contains("can't start helpers"), "{err}");
+    for i in 0..3 {
+        helper_frame(&f.core, &p.id, pc, start(&format!("task {i}"), Some("e2e"))).unwrap();
+    }
+    let err = helper_frame(&f.core, &p.id, pc, start("fifth", None)).unwrap_err();
+    assert!(err.contains("close one first"), "{err}");
+    // Name clashes get a number.
+    assert!(f
+        .core
+        .list()
+        .iter()
+        .any(|m| m.name.as_deref() == Some("e2e-2")));
+
+    // Helpers don't count against the nine.
+    for _ in 0..8 {
+        new(&f.core);
+    }
+
+    // Steer and close by name.
+    assert_eq!(
+        helper_frame(
+            &f.core,
+            &p.id,
+            pc,
+            ChannelFrame::MessageHelper {
+                req: 3,
+                helper: "e2e".into(),
+                text: "also lint".into()
+            }
+        )
+        .unwrap(),
+        "Sent."
+    );
+    let err = helper_frame(
+        &f.core,
+        &p.id,
+        pc,
+        ChannelFrame::CloseHelper {
+            req: 4,
+            helper: "nobody".into(),
+        },
+    )
+    .unwrap_err();
+    assert!(err.contains("e2e"), "{err}");
+    helper_frame(
+        &f.core,
+        &p.id,
+        pc,
+        ChannelFrame::CloseHelper {
+            req: 5,
+            helper: "#10".into(),
+        },
+    )
+    .unwrap();
+    assert!(f.core.list().iter().all(|m| m.id != h.id));
+
+    // Closing the parent closes the rest.
+    f.core.close(&p.id).unwrap();
+    assert!(f.core.list().iter().all(|m| m.parent.is_none()));
 }

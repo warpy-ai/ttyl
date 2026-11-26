@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { allCommands, matchCommands, parseCommand, passthrough, registerSource, type CommandContext } from './commands.ts'
-import { nextWorkspace } from './commands-builtin.ts'
+import { nextWorkspace, parseHelper } from './commands-builtin.ts'
 
 function ctx(over: Partial<CommandContext> = {}): CommandContext & { sent: string[]; forms: unknown[]; active: number } {
   const sent: string[] = []
@@ -65,5 +65,19 @@ describe('slash commands', () => {
     expect(c.active).toBe(2)
     expect(await ws.run('7', c)).toEqual({ error: expect.stringContaining('no workspace 7') })
   })
-})
 
+  test('/helper takes a model first, then the task, and starts it on the addressed mate', async () => {
+    expect(parseHelper('codex fix the build')).toEqual({ model: 'codex', task: 'fix the build' })
+    expect(parseHelper('codex/gpt-5.5 fix it')).toEqual({ model: 'codex/gpt-5.5', task: 'fix it' })
+    expect(parseHelper('haiku')).toEqual({ task: 'haiku' })
+    expect(parseHelper('Fix the flaky tests')).toEqual({ task: 'Fix the flaky tests' })
+    const calls: unknown[] = []
+    const bridge = { api: async (...a: unknown[]) => (calls.push(a), { number: 10, name: 'fix' }) } as unknown as CommandContext['bridge']
+    const state = { mates: [{ id: 'c1' }], helpers: [] } as unknown as CommandContext['state']
+    const helper = allCommands().find((c) => c.name === 'helper')!
+    const out = await helper.run('sonnet fix the tests', ctx({ bridge, state }))
+    expect(calls).toEqual([['POST', '/v1/mates/c1/helpers', { task: 'fix the tests', model: 'sonnet' }]])
+    expect(out).toEqual({ note: expect.stringContaining('#10 fix') })
+    expect(await helper.run('x', ctx({ bridge, state, targets: [] }))).toEqual({ error: expect.stringContaining('Address one mate') })
+  })
+})

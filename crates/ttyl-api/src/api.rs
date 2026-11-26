@@ -57,6 +57,27 @@ pub struct MateView {
     /// session reported them. Empty until it does.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// For a helper: the mate that started it. Helpers show in their
+    /// parent's box, not in the workspace row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// For a helper: the Claude Code agent it runs as, e.g. a plugin's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+}
+
+/// `POST /v1/mates/:id/helpers`: start a helper of that mate.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StartHelper {
+    pub task: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// A model or another agent (`codex`, `codex/gpt-5.5`); the parent's when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// A Claude Code agent to run as, e.g. `pstack:reviewer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
 }
 
 /// An owner message a mate hasn't started on yet.

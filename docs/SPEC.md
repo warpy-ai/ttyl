@@ -200,6 +200,9 @@ When a mate changes to `waiting`, `ask` or `error` while its box is not visible,
 | `show_box` | `mate`? | Opens a mate's box (by name or number; absent, its own) beside the others without taking the keyboard. `ttyld` emits `show_box {mate_id, by}` and the shell opens the box. Open mates only: nothing is started |
 | `read_box` | `mate`, `limit`? | Returns the latest messages in an open mate's box (default 20, at most 50, each cut to 2,000 characters), oldest first, as `owner:`, `#2 eng:` or `handoff from #1 pm:` lines. `ttyld` answers with an `answer {req, text}` frame instead of an ack |
 | `request_merge` | `pr`, `summary` | Asks the owner to merge a reviewed pull request; ttyl shows a merge card and merges it on a yes |
+| `start_helper` | `task`, `name`?, `model`?, `agent_type`? | Starts a helper: a mate of its own with this mate as `parent`, its profile, workspace, effort and permission mode, and the task as its first message. Its replies come back as messages from it. At most four open per mate; a helper can't start one. Answers with an `answer` frame naming it (`#10 e2e`). See DESIGN.md, "Helpers and side panels". `POST /v1/mates/{id}/helpers` does the same for the owner |
+| `message_helper` | `helper`, `text` | Sends one of its helpers (by name, number or id) a message from this mate |
+| `close_helper` | `helper` | Closes one of its helpers. Closing a mate closes all of them |
 
 The channel knows its own `mate_id` from its launch environment, so tools do not take one.
 

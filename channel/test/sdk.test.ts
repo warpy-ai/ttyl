@@ -480,6 +480,9 @@ describe('compliance', () => {
       'mcp__ttyl__show_box',
       'mcp__ttyl__read_box',
       'mcp__ttyl__handoff',
+      'mcp__ttyl__start_helper',
+      'mcp__ttyl__message_helper',
+      'mcp__ttyl__close_helper',
       'mcp__ttyl__request_merge',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')

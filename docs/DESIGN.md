@@ -222,7 +222,14 @@ Proposal and mockups: [ttyl Helpers and Side Panels](https://claude.ai/artifact/
 - **Notes.** Claude Code takes no messages into a subagent from outside, so the panel's input says "via #1 research". Your note goes to the mate as a steered message asking it to pass the note on with SendMessage.
 - ttyld keeps subagents in memory only, the last 24 per mate with up to 400 transcript lines each. A worker restart marks running ones stopped.
 
-Next up: helpers that ttyl runs itself. You can type into them directly, they can be Codex or another agent, and you can start one with `/helper`. A plugin's background Agent calls (such as pstack's arena and swarm) will become helpers too.
+**Helpers** are mates another mate started to take part of its work. Each is an ordinary mate with a `parent`: its own session (Claude, or Codex or another agent by model), the shared plugins, and its parent's profile, workspace, effort and permission mode.
+
+- **Starting one.** A mate calls its `start_helper` tool (task, optional name, model and Claude Code agent type). You type `/helper [model] <task>` with one mate addressed (`POST /v1/mates/:id/helpers`). And a background Agent call in a Claude mate (`run_in_background: true`, which pstack's arena and swarm use) becomes a helper: the worker's PreToolUse hook starts it and tells the mate where its work went, so plugins that fan out get helpers you can steer.
+- **What it hears.** Its first message is the task, shown "from #1 research". Each reply it makes also reaches its parent, as "Your helper #10 tray-repro says: …". The parent can `message_helper` and `close_helper` it by name or number.
+- **Where it shows.** Not in the workspace row, the palette, `@all` or the nine dock numbers: helpers are numbered from 10 and live in their parent's box. Their chips come first in the footer strip, with a solid edge, the agent's mark and a dot (pulsing while working, amber when it needs a yes, red on a problem, green when idle). Opening one shows it as a tab in the same side panel as the quick agents: model, agent type, status and "close helper"; its conversation; its approval card, which opens the tab by itself when one arrives; and an input marked "direct" that sends to the helper as is (a steer while it works). Anything that would open a helper's own box opens its parent's.
+- **Limits.** At most four open helpers per mate, and a helper can't start one. They don't count against the nine. Closing a mate closes its helpers.
+
+Next up: pop a helper out into its own box, and a worktree per helper so parallel ones don't step on each other.
 
 ### Input bar
 
@@ -267,6 +274,7 @@ Type to filter: every word has to match, and labels that start with what you typ
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
 | `/settings [tab]` | Opens the settings panel. |
 | `/stop` | Stops the addressed mate, like ⌘. or the ■ button. |
+| `/helper [model] <task>` | Starts a helper for the addressed mate, on its model unless one is named (`/helper codex fix the build`). It shows in the side panel on the mate's box. See [Helpers and side panels](#helpers-and-side-panels). |
 | `/goal <criteria>` · `/compact` · `/clear` · `/context` · `/btw` … | Claude Code's own commands, as each open mate's session reports them (until one does: `/goal`, `/compact`, `/clear`, `/context`). The line goes to the addressed mates as typed and Claude Code runs it. `/goal` keeps the mate working across turns until the criteria are met. Terminal-only ones (`/login`, `/config`…) and ones ttyl has its own of (`/model`) are left out. |
 | `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Plugins tab in settings. |
 | `/<plugin>:<name> [args]` | A plugin's command or skill, listed under the built-ins. The line goes to the addressed mates as typed and Claude Code runs it. |

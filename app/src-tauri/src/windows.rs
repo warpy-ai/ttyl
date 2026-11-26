@@ -938,6 +938,8 @@ pub fn close_box_window(app: &AppHandle, id: &str) {
 /// takes a share of the free area and the others make room.
 #[tauri::command]
 pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> Result<(), String> {
+    // A helper lives in its parent's box, in the side panel.
+    let id = app.state::<Arc<crate::Daemon>>().box_of(&id);
     let label = box_label(&id);
     // In focus mode, opening another mate moves the focus to it.
     switch_focus(&app, &id);

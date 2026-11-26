@@ -18,6 +18,9 @@ pub use status::{ChannelState, Status};
 /// Maximum number of mates open at once (the size of the dock).
 pub const MAX_OPEN_MATES: u32 = 9;
 
+/// Helpers one mate can have running at once.
+pub const MAX_HELPERS: usize = 4;
+
 /// Subagents ttyld remembers per mate, newest kept.
 pub const MAX_SUBAGENTS: usize = 24;
 

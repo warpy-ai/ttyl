@@ -1,0 +1,326 @@
+//! Helpers (docs/DESIGN.md, "Helpers and side panels"): mates another mate
+//! started to take part of its work. A helper is an ordinary mate with a
+//! `parent`: its own session (Claude or another agent), the shared plugins,
+//! its parent's profile, workspace, effort and permission mode. The owner
+//! types to it directly from the side panel on the parent's box.
+//!
+//! - A mate starts one with the `start_helper` tool, the owner with
+//!   `/helper` (`POST /v1/mates/:id/helpers`), and a background Agent call
+//!   in the SDK worker becomes one too, so plugin skills that fan out
+//!   (pstack's arena and swarm) get helpers the owner can steer.
+//! - Its first message is the task, shown as from its parent. Each reply
+//!   it makes also goes to the parent, as a message from the helper.
+//! - Helpers are numbered from 10 up, outside the dock's nine, and don't
+//!   count against [`MAX_OPEN_MATES`]. A mate has at most [`MAX_HELPERS`]
+//!   open; a helper can't start one. Closing a mate closes its helpers.
+
+use super::*;
+use ttyl_api::api::StartHelper;
+use ttyl_api::MAX_HELPERS;
+
+/// The longest task a helper is given.
+pub const MAX_HELPER_TASK: usize = 8000;
+/// The longest report passed to the parent.
+const MAX_REPORT: usize = 8000;
+
+/// What a helper takes from its parent.
+pub(super) struct HelperSpec {
+    pub parent: String,
+    pub slot: u32,
+    pub effort: Option<String>,
+    pub permission_mode: PermissionMode,
+    pub agent_type: Option<String>,
+}
+
+/// The lowest helper number not in use, from 10.
+pub(super) fn pick_helper_number(inner: &Inner) -> u32 {
+    let in_use: HashSet<u32> = inner.live.values().map(|l| l.rec.number).collect();
+    (10..).find(|n| !in_use.contains(n)).unwrap()
+}
+
+/// A Claude Code agent name: a plugin's (`plugin:agent`) or a plain one.
+fn check_agent_type(t: &str) -> Result<String> {
+    let t = t.trim();
+    let ok = !t.is_empty()
+        && t.len() <= 80
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.:".contains(c));
+    if ok {
+        Ok(t.to_owned())
+    } else {
+        Err(CoreError::BadRequest(format!("`{t}` isn't an agent name")))
+    }
+}
+
+/// A helper's name from its task, when none was given: its first words.
+fn name_from(task: &str) -> Option<String> {
+    let words: Vec<String> = task
+        .split_whitespace()
+        .map(|w| {
+            w.chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .collect::<String>()
+                .to_ascii_lowercase()
+        })
+        .filter(|w| !w.is_empty())
+        .take(2)
+        .collect();
+    let n: String = words.join("-").chars().take(16).collect();
+    let n = n.trim_end_matches('-').to_owned();
+    (!n.is_empty() && n.chars().next().is_some_and(|c| c.is_ascii_lowercase())).then_some(n)
+}
+
+impl Core {
+    /// Starts a helper of `parent_id` and hands it the task.
+    pub fn start_helper(&self, parent_id: &str, req: StartHelper) -> Result<MateView> {
+        let task = req.task.trim();
+        if task.is_empty() {
+            return Err(CoreError::BadRequest(
+                "say what the helper should do".into(),
+            ));
+        }
+        if task.chars().count() > MAX_HELPER_TASK {
+            return Err(CoreError::BadRequest(format!(
+                "a helper's task is at most {MAX_HELPER_TASK} characters"
+            )));
+        }
+        let agent_type = req
+            .agent_type
+            .as_deref()
+            .map(check_agent_type)
+            .transpose()?;
+        let (spec, create) = {
+            let inner = self.lock();
+            let p = open_live(&inner, parent_id)?;
+            if p.rec.parent.is_some() {
+                return Err(CoreError::Conflict(
+                    "a helper can't start helpers of its own".into(),
+                ));
+            }
+            let live = inner
+                .live
+                .values()
+                .filter(|l| !l.closing && l.rec.parent.as_deref() == Some(parent_id))
+                .count();
+            if live >= MAX_HELPERS {
+                return Err(CoreError::Conflict(format!(
+                    "{} has {live} helpers open; close one first",
+                    p.label()
+                )));
+            }
+            // A taken name gets a number on the end.
+            let base = req
+                .name
+                .as_deref()
+                .map(|n| n.trim().to_ascii_lowercase())
+                .filter(|n| !n.is_empty())
+                .or_else(|| name_from(task));
+            let name = base.map(|b| {
+                let taken = |n: &str| {
+                    inner
+                        .live
+                        .values()
+                        .any(|l| !l.closing && l.rec.name.as_deref() == Some(n))
+                };
+                if !taken(&b) {
+                    return b;
+                }
+                let stem: String = b.chars().take(13).collect();
+                (2..)
+                    .map(|i| format!("{stem}-{i}"))
+                    .find(|n| !taken(n))
+                    .unwrap()
+            });
+            (
+                HelperSpec {
+                    parent: parent_id.into(),
+                    slot: p.rec.slot,
+                    effort: p.rec.effort.clone(),
+                    permission_mode: p.rec.permission_mode,
+                    agent_type,
+                },
+                CreateMate {
+                    profile: Some(p.rec.profile.clone()),
+                    name,
+                    workspace: Some(p.rec.workspace),
+                    model: req.model.clone().or_else(|| p.rec.model.clone()),
+                },
+            )
+        };
+        let view = self.create_with(create, Some(spec))?;
+        let mut inner = self.lock();
+        let from = inner
+            .live
+            .get(parent_id)
+            .map(Live::label)
+            .unwrap_or_default();
+        self.deliver_from(&mut inner, &view.id, &from, task)
+            .map_err(CoreError::from)?;
+        Self::audit(&inner, "helper_start", Some(parent_id), &view.id);
+        let l = open_live(&inner, &view.id)?;
+        Ok(Self::view(&inner, l))
+    }
+
+    /// A message to a mate shown as from another mate (`#3 research`),
+    /// sent to its session when it is connected.
+    fn deliver_from(
+        &self,
+        inner: &mut Inner,
+        to: &str,
+        from_label: &str,
+        text: &str,
+    ) -> rusqlite::Result<MessageView> {
+        let mut msg = insert_message(
+            inner,
+            to,
+            Role::User,
+            EventKind::Handoff,
+            text,
+            None,
+            None,
+            None,
+        )?;
+        inner.db.execute(
+            "UPDATE messages SET from_label = ?2 WHERE id = ?1",
+            params![msg.id, from_label],
+        )?;
+        msg.from = Some(from_label.into());
+        let now = now_ms();
+        if let Some(l) = inner.live.get_mut(to) {
+            l.last_user_msg_at = Some(now);
+            l.last_activity_at = now;
+            l.nudged = false;
+        }
+        self.emit(StreamEvent::Message {
+            message: msg.clone(),
+        });
+        let _ = flush(inner, to);
+        self.refresh(inner, to, false);
+        Ok(msg)
+    }
+
+    /// A helper replied: its parent hears it too.
+    pub(super) fn report_to_parent(&self, inner: &mut Inner, helper: &str, text: &str) {
+        let Some((parent, label)) = inner
+            .live
+            .get(helper)
+            .and_then(|l| l.rec.parent.clone().map(|p| (p, l.label())))
+        else {
+            return;
+        };
+        if inner.live.get(&parent).is_none_or(|l| l.closing) {
+            return;
+        }
+        let body = format!(
+            "Your helper {label} says:\n\n{}",
+            truncate(text.trim(), MAX_REPORT)
+        );
+        if let Err(e) = self.deliver_from(inner, &parent, &label, &body) {
+            tracing::warn!("couldn't pass {helper}'s reply to {parent}: {e}");
+        }
+    }
+
+    /// A mate's open helpers, by id.
+    pub(super) fn helpers_of(inner: &Inner, parent: &str) -> Vec<String> {
+        inner
+            .live
+            .values()
+            .filter(|l| !l.closing && l.rec.parent.as_deref() == Some(parent))
+            .map(|l| l.rec.id.clone())
+            .collect()
+    }
+
+    /// Finds a helper of `parent` by name, `#number` or id.
+    fn find_helper(&self, parent: &str, who: &str) -> std::result::Result<String, String> {
+        let inner = self.lock();
+        let want = who
+            .trim()
+            .trim_start_matches(['@', '#'])
+            .to_ascii_lowercase();
+        let n = want.parse::<u32>().ok();
+        let ids = Self::helpers_of(&inner, parent);
+        ids.iter()
+            .find(|id| {
+                let l = &inner.live[*id];
+                **id == want
+                    || l.rec.name.as_deref() == Some(want.as_str())
+                    || n == Some(l.rec.number)
+            })
+            .cloned()
+            .ok_or_else(|| {
+                let names: Vec<String> = ids.iter().map(|id| inner.live[id].label()).collect();
+                format!(
+                    "you have no helper `{want}`. Your helpers: {}",
+                    if names.is_empty() {
+                        "none".into()
+                    } else {
+                        names.join(", ")
+                    }
+                )
+            })
+    }
+
+    /// The `start_helper` tool. Answers with the helper's label.
+    pub(super) fn on_start_helper(
+        &self,
+        from: &str,
+        req: StartHelper,
+    ) -> std::result::Result<String, String> {
+        let v = self.start_helper(from, req).map_err(|e| e.to_string())?;
+        let label = match &v.name {
+            Some(n) => format!("#{} {n}", v.number),
+            None => format!("#{}", v.number),
+        };
+        Ok(format!(
+            "Started helper {label}. It has the task and works on its own; each reply it makes \
+             reaches you as a message from it. The owner can watch and steer it from your box. \
+             Use message_helper to tell it more, close_helper when you no longer need it."
+        ))
+    }
+
+    /// The `message_helper` tool.
+    pub(super) fn on_message_helper(
+        &self,
+        from: &str,
+        helper: &str,
+        text: &str,
+    ) -> std::result::Result<String, String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("the message is empty".into());
+        }
+        let id = self.find_helper(from, helper)?;
+        let mut inner = self.lock();
+        let label = inner.live.get(from).map(Live::label).unwrap_or_default();
+        self.deliver_from(&mut inner, &id, &label, &truncate(text, MAX_HELPER_TASK))
+            .map_err(|e| e.to_string())?;
+        Ok("Sent.".into())
+    }
+
+    /// The `close_helper` tool.
+    pub(super) fn on_close_helper(
+        self: &Arc<Self>,
+        from: &str,
+        helper: &str,
+    ) -> std::result::Result<String, String> {
+        let id = self.find_helper(from, helper)?;
+        self.close(&id).map_err(|e| e.to_string())?;
+        Ok("Closed.".into())
+    }
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn names_come_from_the_task() {
+        assert_eq!(
+            name_from("Fix the flaky e2e tests").as_deref(),
+            Some("fix-the")
+        );
+        assert_eq!(name_from("  123 go").as_deref(), None);
+        assert!(check_agent_type("pstack:reviewer").is_ok());
+        assert!(check_agent_type("rm -rf").is_err());
+    }
+}

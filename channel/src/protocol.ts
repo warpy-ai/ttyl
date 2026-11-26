@@ -94,6 +94,10 @@ export type Request =
   | { type: 'read_box'; mate: string; limit?: number }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
+  /** Helpers: mates of their own that take part of this mate's work. */
+  | { type: 'start_helper'; task: string; name?: string; model?: string; agent_type?: string }
+  | { type: 'message_helper'; helper: string; text: string }
+  | { type: 'close_helper'; helper: string }
   /** The messages waiting behind the running turn, and any dropped on request. */
   | { type: 'queue'; waiting: string[]; dropped?: string[] }
   /** The slash commands the session can run, without the slash. */

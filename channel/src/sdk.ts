@@ -33,7 +33,7 @@ import {
   type PermissionMode,
 } from './protocol.ts'
 import { searchTracker } from './search.ts'
-import { agentTracker } from './subagents.ts'
+import { agentToHelper, agentTracker } from './subagents.ts'
 import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
@@ -290,6 +290,8 @@ export interface WorkerOptions {
    * conversation) so added plugins load and removed ones are gone.
    */
   plugins?: () => PluginEntry[]
+  /** For a helper: the Claude Code agent it runs as (TTYL_AGENT_TYPE). */
+  agentType?: string
   /** The environment passed to the SDK, before ttyl adds its own keys. */
   baseEnv?: Record<string, string | undefined>
   log?(msg: string): void
@@ -523,6 +525,30 @@ export function createWorker(o: WorkerOptions): Worker {
       canUseTool,
       // The box shows each subagent's transcript and a one-line summary.
       forwardSubagentText: true,
+      ...(o.agentType ? { agent: o.agentType } : {}),
+      hooks: {
+        PreToolUse: [
+          {
+            matcher: 'Agent|Task',
+            hooks: [
+              async (input) => {
+                if (input.hook_event_name !== 'PreToolUse') return {}
+                const reason = await agentToHelper(input.tool_name, input.tool_input, !!input.agent_id, (h) =>
+                  hub.request({ type: 'start_helper', ...h }),
+                )
+                if (!reason) return {}
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'deny',
+                    permissionDecisionReason: reason,
+                  },
+                }
+              },
+            ],
+          },
+        ],
+      },
       agentProgressSummaries: true,
       env: sdkEnv(o.baseEnv ?? process.env, auth, o.home),
       ...(auth.kind === 'plan' && o.claudePath ? { pathToClaudeCodeExecutable: o.claudePath } : {}),

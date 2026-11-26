@@ -4,7 +4,10 @@ import type { Target } from './routing.ts'
 import type { SubagentDetail, ApprovalView, MateView, MergeView, MessageView, StreamEvent } from './types.ts'
 
 export interface DaemonState {
+  /** Open mates, without helpers. */
   mates: MateView[]
+  /** Helpers: mates another mate started, shown in its box's side panel. */
+  helpers: MateView[]
   approvals: ApprovalView[]
   /** Merge cards: open ones, and those answered in the last day. */
   merges: MergeView[]
@@ -94,13 +97,17 @@ export function useDaemon(bridge: Bridge): DaemonState {
   }, [bridge, reload])
 
   return useMemo(
-    () => ({
-      mates: [...mates.values()].sort((a, b) => a.number - b.number),
+    () => {
+      const all = [...mates.values()].sort((a, b) => a.number - b.number)
+      return {
+      mates: all.filter((m) => !m.parent),
+      helpers: all.filter((m) => m.parent),
       approvals: [...approvals.values()].sort((a, b) => a.created_at - b.created_at),
       merges: [...merges.values()].sort((a, b) => a.created_at - b.created_at),
       connected,
       passed,
-    }),
+      }
+    },
     [mates, approvals, merges, connected, passed],
   )
 }

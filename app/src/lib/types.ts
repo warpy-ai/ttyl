@@ -40,6 +40,11 @@ export interface MateView {
   queued?: QueuedMessage[]
   /** Slash commands its session can run, without the slash. */
   commands?: string[]
+  /** For a helper: the mate that started it. Helpers live in their
+   * parent's box, not in the workspace row. */
+  parent?: string
+  /** For a helper: the Claude Code agent it runs as, e.g. `pstack:reviewer`. */
+  agent_type?: string
 }
 
 /** A message waiting behind a mate's running turn. */

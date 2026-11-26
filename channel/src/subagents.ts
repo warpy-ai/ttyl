@@ -183,3 +183,48 @@ function usage(u: Record<string, unknown>) {
     ...(ms !== undefined ? { duration_ms: ms } : {}),
   }
 }
+
+/**
+ * A background Agent call becomes a ttyl helper (docs/DESIGN.md, "Helpers
+ * and side panels"): plugin skills that fan out workers, like pstack's
+ * arena and swarm, then get workers the person can watch and steer. Only
+ * calls that ask for the background explicitly, from the mate itself (not
+ * from inside a subagent), and only while the mate may start helpers.
+ *
+ * Returns the reason the Agent call is turned away, telling Claude what
+ * happened instead, or `null` to let it run as a subagent.
+ */
+export async function agentToHelper(
+  toolName: string,
+  input: unknown,
+  fromSubagent: boolean,
+  start: (h: { task: string; name?: string; model?: string; agent_type?: string }) => Promise<string | void>,
+): Promise<string | null> {
+  if (!AGENT_TOOLS.has(toolName) || fromSubagent || !isRecord(input)) return null
+  if (input.run_in_background !== true) return null
+  const prompt = str(input.prompt)
+  if (!prompt) return null
+  const type = str(input.subagent_type)
+  const model = str(input.model)
+  const name = str(input.name)
+  const description = str(input.description)
+  const task = description ? `${description}\n\n${prompt}` : prompt
+  try {
+    const said = await start({
+      task,
+      ...(name ? { name: name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').slice(0, 16) } : {}),
+      ...(model ? { model } : {}),
+      // general-purpose is what a helper is anyway.
+      ...(type && !['general-purpose', 'generalPurpose', 'fork'].includes(type) ? { agent_type: type } : {}),
+    })
+    return (
+      'ttyl ran this as a helper instead of a background subagent, so the person can watch and steer it. ' +
+      (said || 'It started.') +
+      ' Treat its replies as this agent\'s result: they arrive as messages from it. Do not start it again.'
+    )
+  } catch {
+    // No room for another helper, or this mate is a helper itself: run it
+    // as an ordinary subagent.
+    return null
+  }
+}

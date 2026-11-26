@@ -129,7 +129,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
           title="ttyl: click for routines and profiles"
           onClick={() => (wins.manage ? bridge.hideManage() : bridge.showManage('routines'))}
         >
-          <TrayIcon count={state.mates.filter((c) => c.status === 'ask').length} />
+          <TrayIcon count={[...state.mates, ...state.helpers].filter((c) => c.status === 'ask').length} />
         </span>
         <span>Wed 10:46</span>
       </div>

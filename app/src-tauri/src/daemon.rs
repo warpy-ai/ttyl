@@ -68,8 +68,24 @@ impl Daemon {
         v
     }
 
+    /// Open mates, not counting helpers.
     pub fn open_count(&self) -> usize {
-        self.mates.lock().unwrap().len()
+        self.mates
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|c| c.parent.is_none())
+            .count()
+    }
+
+    /// The box a mate shows in: its own, or for a helper its parent's.
+    pub fn box_of(&self, id: &str) -> String {
+        self.mates
+            .lock()
+            .unwrap()
+            .get(id)
+            .and_then(|c| c.parent.clone())
+            .unwrap_or_else(|| id.to_owned())
     }
 
     fn name_of(&self, id: &str) -> String {
@@ -428,6 +444,8 @@ fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
                 }
             }
         }
+        // A helper's replies reach its parent, which speaks for it.
+        Role::Mate if daemon.view(&m.mate_id).is_some_and(|c| c.parent.is_some()) => {}
         Role::Mate => {
             let routine = m
                 .reply_to
