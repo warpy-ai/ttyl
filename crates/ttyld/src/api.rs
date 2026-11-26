@@ -28,6 +28,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/stop", post(stop))
         .route("/v1/mates/{id}/queue/{msg}", delete(unqueue))
         .route("/v1/mates/{id}/queue/{msg}/now", post(send_now))
+        .route("/v1/mates/{id}/queue/{msg}/steer", post(steer))
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
@@ -168,6 +169,13 @@ async fn send_now(
     Path((id, msg)): Path<(String, String)>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.send_now(&id, &msg)?))
+}
+
+async fn steer(
+    State(core): State<Arc<Core>>,
+    Path((id, msg)): Path<(String, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.steer(&id, &msg)?))
 }
 
 async fn upload(

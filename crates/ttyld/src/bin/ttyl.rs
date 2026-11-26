@@ -362,6 +362,7 @@ async fn main() -> anyhow::Result<()> {
                         new_workspace: None,
                         new_model: None,
                         attachments: Vec::new(),
+                        steer: false,
                     },
                 )
                 .await?;

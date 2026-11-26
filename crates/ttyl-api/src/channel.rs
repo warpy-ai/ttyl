@@ -170,6 +170,12 @@ pub enum DaemonFrame {
     SendNow {
         msg_id: String,
     },
+    /// Hand a message to the running turn instead of waiting behind it.
+    /// The worker takes it out of its queue (and reports the queue again);
+    /// with no turn running it simply runs next.
+    Steer {
+        msg_id: String,
+    },
     Ack {
         req: u64,
         ok: bool,
@@ -340,6 +346,13 @@ mod tests {
             })
             .unwrap(),
             json!({"type": "send_now", "msg_id": "m2"})
+        );
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::Steer {
+                msg_id: "m3".into()
+            })
+            .unwrap(),
+            json!({"type": "steer", "msg_id": "m3"})
         );
         let f: ChannelFrame =
             serde_json::from_value(json!({"type": "queue", "req": 7, "waiting": ["m2", "m3"]}))

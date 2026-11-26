@@ -66,13 +66,15 @@ export type DaemonFrame =
   | { type: 'unqueue'; msg_id: string }
   /** Move a waiting message to the front and stop the running turn. */
   | { type: 'send_now'; msg_id: string }
+  /** Hand a message to the running turn, which takes it in as it goes. */
+  | { type: 'steer'; msg_id: string }
   | { type: 'ack'; req: number; ok: boolean; error?: string }
 
 /** What a mate may do without asking (ttyld's `PermissionMode`). */
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
 
 /** The owner's controls over the running turn, its queue and its settings. */
-export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' | 'settings' }>
+export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' | 'steer' | 'settings' }>
 
 /** Frames that get an ack, without the `req` the hub client adds. */
 export type Request =

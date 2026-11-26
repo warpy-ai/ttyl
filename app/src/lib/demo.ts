@@ -713,6 +713,11 @@ export function createDemoBridge(): Bridge {
         }
         const item = q.find((x) => x.id === parts[4]) ?? fail('the mate already started on it')!
         c.queued = q.filter((x) => x !== item)
+        if (parts[5] === 'steer') {
+          // It joins the running turn: out of the queue, nothing stopped.
+          emitMate(c)
+          return c as T
+        }
         if (parts[5] === 'now') {
           note('Stopped to take your next message')
           setStatus(c, 'running', 'on your next message')

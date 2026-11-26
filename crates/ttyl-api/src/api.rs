@@ -216,6 +216,10 @@ pub struct SendMessage {
     /// path on this Mac (a Finder drop, or an upload's `path`).
     #[serde(default)]
     pub attachments: Vec<AttachIn>,
+    /// Steer: a mate that is mid-turn takes the message in as it works,
+    /// instead of answering it after the turn (⌥⏎ in the input bar).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steer: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

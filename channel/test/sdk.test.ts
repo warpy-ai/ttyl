@@ -45,11 +45,13 @@ interface Ctx {
   options: Options
   /** Settles when the owner stops this turn. */
   stopped: Promise<void>
+  /** The next message steered into this turn. */
+  steered(): Promise<string>
 }
 type Script = (text: string, ctx: Ctx) => Promise<string | void>
 
 /** An SDK whose model is a script: one call per user message. */
-function fakeSdk(script: Script) {
+function fakeSdk(script: Script, fold = true) {
   const runs: Options[] = []
   /** Every user message the model got, as sent. */
   const inputs: unknown[] = []
@@ -66,9 +68,31 @@ function fakeSdk(script: Script) {
       runs.push(options)
       const server = (options.mcpServers!.ttyl as any).tools as { name: string; handler: (a: unknown) => Promise<unknown> }[]
       let interrupt: (() => void) | null = null
+      // Reads prompts as they come, like Claude Code. A 'next' message that
+      // arrives mid-turn joins it (ctx.steered), unless `fold` is off.
+      const waiting: any[] = []
+      let arrived = null as (() => void) | null
+      let ended = false
+      let folding = null as ((m: any) => void) | null
+      void (async () => {
+        for await (const m of prompt) {
+          if (m.priority === 'next' && folding && fold) folding(m)
+          else waiting.push(m)
+          arrived?.()
+        }
+        ended = true
+        arrived?.()
+      })()
       const gen = (async function* () {
         let started = false
-        for await (const m of prompt) {
+        while (true) {
+          const m = waiting.shift()
+          if (!m) {
+            if (ended) return
+            await new Promise<void>((r) => (arrived = r))
+            arrived = null
+            continue
+          }
           // Like Claude Code, the session lists its commands once it reads its first message.
           if (!started) {
             started = true
@@ -76,6 +100,16 @@ function fakeSdk(script: Script) {
           }
           const emitted: unknown[] = []
           const stopped = new Promise<void>((r) => (interrupt = r))
+          const answered: string[] = [m.uuid]
+          const folded: string[] = []
+          let onFold = null as ((t: string) => void) | null
+          folding = (f) => {
+            answered.push(f.uuid)
+            inputs.push(f.message.content)
+            const t = typeof f.message.content === 'string' ? f.message.content : f.message.content[0].text
+            folded.push(t)
+            onFold?.(t)
+          }
           const ctx: Ctx = {
             stopped,
             options,
@@ -83,15 +117,18 @@ function fakeSdk(script: Script) {
             call: (name, args) => server.find((t) => t.name === name)!.handler(args),
             ask: (tool, input) =>
               options.canUseTool!(tool, input, { signal: new AbortController().signal } as any) as any,
+            steered: () => (folded.length ? Promise.resolve(folded.shift()!) : new Promise((r) => (onFold = r))),
           }
           const STOP = Symbol('stop')
           inputs.push(m.message.content)
           const c = m.message.content
           const text = typeof c === 'string' ? c : (c[0] as { text: string }).text
           const r = await Promise.race([script(text, ctx), stopped.then(() => STOP)])
+          folding = null
           yield* emitted
-          if (r === STOP) yield { type: 'result', subtype: 'error_during_execution', errors: ['interrupted'] }
-          else yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '' }
+          const echo = { user_message_uuid: answered.at(-1), user_message_uuids: answered }
+          if (r === STOP) yield { type: 'result', subtype: 'error_during_execution', errors: ['interrupted'], ...echo }
+          else yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '', ...echo }
         }
       })()
       return Object.assign(gen, {
@@ -117,6 +154,7 @@ function setup(
   key: KeyLookup = { ok: true, key: 'sk-ant-test' },
   mode: 'api_key' | 'subscription' = 'api_key',
   plugins?: () => PluginEntry[],
+  fold = true,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
   const profileDir = join(dir, 'profile')
@@ -126,7 +164,7 @@ function setup(
   mkdirSync(home)
   if (mode === 'api_key') writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
   const hub = new FakeHub()
-  const { sdk, runs, inputs, live } = fakeSdk(script)
+  const { sdk, runs, inputs, live } = fakeSdk(script, fold)
   const make = () =>
     createWorker({
       hub,
@@ -190,6 +228,76 @@ describe('turns', () => {
     expect(hub.requests).toEqual([{ type: 'reply', text: 'done m_4', msg_id: 'm_4' }])
     // The session's commands went to ttyld once, when it started.
     expect(hub.commands).toEqual([['compact', 'review', 'pstack:x', 'mine']])
+  })
+
+  test('a steered message joins the running turn', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const seen: string[] = []
+    const { hub, worker, inputs } = setup(async (text, ctx) => {
+      seen.push(text.match(/msg_id="(m_\d)"/)![1])
+      await gate
+      const steer = await ctx.steered()
+      expect(steer).toContain('msg_id="m_2"')
+      expect(steer).toContain('use bun instead')
+      return 'switched to bun'
+    })
+    worker.deliver('set up the tests', meta('m_1'))
+    await Bun.sleep(5)
+    worker.deliver('use bun instead', meta('m_2'))
+    await Bun.sleep(5)
+    expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: ['m_2'] })
+    worker.control({ type: 'steer', msg_id: 'm_2' })
+    await Bun.sleep(5)
+    // It left the queue and went in without waiting for the turn to end.
+    expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: [] })
+    expect(inputs).toHaveLength(2)
+    release()
+    await worker.idle()
+    // One turn for both; its answer goes to the steered message, which
+    // answers the first one too.
+    expect(seen).toEqual(['m_1'])
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'switched to bun', msg_id: 'm_2' }])
+  })
+
+  test('a steered message the session runs on its own still ends the turn after it', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const seen: string[] = []
+    const { hub, worker } = setup(
+      async (text) => {
+        const id = text.match(/msg_id="(m_\d)"/)![1]
+        seen.push(id)
+        if (id === 'm_1') await gate
+        return `done ${id}`
+      },
+      undefined,
+      undefined,
+      undefined,
+      false,
+    )
+    worker.deliver('first', meta('m_1'))
+    worker.deliver('second', meta('m_2'))
+    worker.deliver('third', meta('m_3'))
+    await Bun.sleep(5)
+    worker.control({ type: 'steer', msg_id: 'm_2' })
+    await Bun.sleep(5)
+    release()
+    await worker.idle()
+    // m_3 waited for the steered message's own run, not just m_1's.
+    expect(seen).toEqual(['m_1', 'm_2', 'm_3'])
+    expect(hub.requests).toEqual([
+      { type: 'reply', text: 'done m_2', msg_id: 'm_2' },
+      { type: 'reply', text: 'done m_3', msg_id: 'm_3' },
+    ])
+  })
+
+  test('steering with no turn running leaves the message in line', async () => {
+    const { hub, worker } = setup(async (text) => `done ${text.match(/msg_id="(m_\d)"/)![1]}`)
+    worker.control({ type: 'steer', msg_id: 'm_9' })
+    worker.deliver('hello', meta('m_1'))
+    await worker.idle()
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'done m_1', msg_id: 'm_1' }])
   })
 
   test('a web search shows in the box as it starts and ends', async () => {
