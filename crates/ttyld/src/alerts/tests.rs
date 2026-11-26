@@ -168,3 +168,28 @@ async fn routine_reply_reads_ready() {
     assert_eq!(got[0].kind, AlertKind::Routine);
     assert_eq!(got[0].title, "Pam is ready");
 }
+
+#[tokio::test]
+async fn a_mate_put_off_keeps_quiet_then_says_it_is_back() {
+    let (a, mut rx) = setup(Timing::default());
+    let mut m = mate("m1", "Pam", "waiting", 1);
+    m.later_until = Some(0);
+    a.on_event(&StreamEvent::Mate { mate: m.clone() });
+    m.status = Status::Ask;
+    a.on_event(&StreamEvent::Mate { mate: m.clone() });
+    a.on_event(&StreamEvent::Message {
+        message: reply("r1", "m1", "Paddle it is.", None),
+    });
+    assert!(alerts(&mut rx).is_empty(), "nothing while it's later");
+
+    m.status = Status::Waiting;
+    m.later_until = None;
+    m.back = true;
+    m.last_reply = Some("Paddle it is.".into());
+    a.on_event(&StreamEvent::Mate { mate: m.clone() });
+    a.on_event(&StreamEvent::Mate { mate: m });
+    let got = alerts(&mut rx);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].title, "Pam is back from later");
+    assert_eq!(got[0].body, "Paddle it is.");
+}

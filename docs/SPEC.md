@@ -250,7 +250,7 @@ const mcp = new Server(
 | --- | --- | --- |
 | GET | `/v1/mates` | List open mates with number, name, profile, status and unread count |
 | POST | `/v1/mates` | Start a mate in a profile |
-| PATCH | `/v1/mates/{id}` | Rename, change profile, or save window state |
+| PATCH | `/v1/mates/{id}` | Rename, change profile, save window state, mark read (`read`), or put off (`later`, see "Inbox") |
 | DELETE | `/v1/mates/{id}` | Close a mate and end its session |
 | POST | `/v1/mates/{id}/restart` | Start a new session for a mate in `error`, replaying the last 20 messages |
 | GET | `/v1/closed` | Mates closed in the last 30 days |
@@ -268,6 +268,22 @@ const mcp = new Server(
 | WS | `/v1/stream` | Live replies, status changes and approvals |
 
 Routing (mentions, leading names, sticky target) is parsed in the app, which sends explicit targets; `ttyld` validates them.
+
+### Inbox
+
+Every open mate is in one inbox group, `attention` on `MateView` (docs/DESIGN.md, "Inbox"). `ttyld` works it out so the Mac and a paired phone agree; `attention_of` in `ttyl-api` is the rule and the app's `lib/inbox.ts` mirrors it:
+
+| `attention` | When |
+| --- | --- |
+| `needs_you` | `ask` or `error`; a helper of it in `ask` (`helper_ask` says which); `back` from Later; `stalled` for 10 minutes; or `waiting` with unread replies |
+| `working` | `running`, or `stalled` under 10 minutes |
+| `later` | Put off by the owner. Beats everything above |
+| `settled` | `waiting` with nothing unread. `settled_since` says since when |
+
+- `PATCH /v1/mates/{id}` takes `later`: `{"until": <unix ms>}`, `"changes"` (until its next reply, or until it starts asking or fails) or `"off"`. It is kept in `mates.later_until` (0 for "changes") across restarts. When the time comes or the mate changes, `later_until` clears and `back` is set until the owner reads it (`read: true`) or sends it a message; sending it a message also ends Later. Helpers can't be put off.
+- While a mate is in Later its alerts are held back (approvals and questions still show on its icon). Coming back with nothing new to say gives one `note` alert, "pam is back from later".
+- A mate settled for 24 hours closes itself, unless its box is open (memory is saved first, as with any close). With nine mates open, starting or reopening another closes the oldest settled mate first (one whose box is closed, if there is one); only when none is settled is it refused. Both are in the audit log as `auto_close`.
+- `last_reply` is the first line of its latest reply, for its inbox row.
 
 **Data model**: `clients`, `profiles`, `mates` (number, name, profile, status, session, window state, created and closed timestamps), `messages` (with `group`, `delivered`, `answered`, and `from_label` and `run` for handoffs), `approvals`, `routines`, `files`, `handoffs`, `merges`, `audit_log`.
 

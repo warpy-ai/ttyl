@@ -131,6 +131,13 @@ impl Alerter {
         body: &str,
         about: Option<&str>,
     ) {
+        // A mate put off with ⌘L keeps quiet until it comes back.
+        if mate_id
+            .and_then(|id| st.mates.get(id))
+            .is_some_and(|m| m.later_until.is_some())
+        {
+            return;
+        }
         st.next += 1;
         let alert = AlertView {
             id: format!("{}-{}", self.prefix, st.next),
@@ -155,10 +162,21 @@ impl Alerter {
                     .collect();
             }
             StreamEvent::Mate { mate } => {
-                let was = st
-                    .mates
-                    .insert(mate.id.clone(), mate.clone())
-                    .map(|p| p.status);
+                let prev = st.mates.insert(mate.id.clone(), mate.clone());
+                let was_back = prev.as_ref().is_some_and(|p| p.back);
+                let was = prev.map(|p| p.status);
+                // Back from Later with nothing new to say for itself: one
+                // tap. An ask or error that woke it announces itself below.
+                if mate.back && !was_back && !matches!(mate.status, Status::Ask | Status::Error) {
+                    let title = format!("{} is back from later", st.name_of(&mate.id));
+                    let body = mate
+                        .last_reply
+                        .as_deref()
+                        .or(mate.status_note.as_deref())
+                        .unwrap_or("You put this off until now.")
+                        .to_owned();
+                    self.emit(&mut st, AlertKind::Note, Some(&mate.id), title, &body, None);
+                }
                 if mate.status == Status::Error && was != Some(Status::Error) {
                     let title = format!("{} hit a problem", st.name_of(&mate.id));
                     let body = mate

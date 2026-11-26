@@ -225,8 +225,8 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 ## How many mates
 
 - At most nine are open at once (the dock size, and roughly what a plan's limits allow when several are busy).
-- Starting a tenth shows the oldest `waiting` mates as suggestions to close.
-- A mate that has been `waiting` for 24 hours dims in the dock. Closing it is one click, and its memory is saved first.
+- Starting a tenth closes the oldest settled mate (idle, last reply seen) to make room, preferring one whose box isn't open. Only when none is settled is the start refused, with a note to close one.
+- A mate settled for 24 hours closes itself, unless its box is open. Its memory is saved first, and it stays in the inbox's Settled group to reopen.
 - Closed mates' histories stay in `ttyld` and can be reopened from the menu bar for 30 days. Reopening starts a new session with the last 20 messages as context.
 
 ## Routines

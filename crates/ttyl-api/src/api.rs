@@ -64,6 +64,84 @@ pub struct MateView {
     /// For a helper: the Claude Code agent it runs as, e.g. a plugin's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_type: Option<String>,
+    /// Its group in the inbox (docs/DESIGN.md, "Inbox").
+    #[serde(default)]
+    pub attention: Attention,
+    /// Put off by the owner (⌘L) until this time, Unix ms. `0` means until
+    /// it next replies, asks or fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub later_until: Option<i64>,
+    /// Came back from Later and the owner hasn't looked yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub back: bool,
+    /// The first line of its latest reply, for its inbox row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reply: Option<String>,
+    /// Since when it has been settled (Unix ms). A mate settled for a day
+    /// closes itself, and the oldest settled one makes room for a tenth.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_since: Option<i64>,
+    /// One of its helpers waiting on the owner: `#11 tests: wants to use Bash`.
+    /// Its ask shows on this mate's inbox row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub helper_ask: Option<String>,
+}
+
+/// Which inbox group a mate is in, like t3code's sidebar: what needs you,
+/// what is working, what you put off, and what is done.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Attention {
+    /// An approval, question, merge or error; a reply you haven't seen;
+    /// back from Later; or stalled for over ten minutes.
+    NeedsYou,
+    Working,
+    /// Put off with ⌘L. Its notifications wait too.
+    Later,
+    /// Idle, and you've seen its last reply.
+    #[default]
+    Settled,
+}
+
+/// A mate stalled this long moves from Working to Needs you.
+pub const STALLED_NEEDS_YOU_MS: i64 = 10 * 60_000;
+/// A mate settled this long closes itself (its memory is saved first).
+pub const SETTLED_CLOSE_MS: i64 = 24 * 3_600_000;
+
+/// The inbox group for these facts. The app computes the same thing from
+/// a [`MateView`] so its rows move the moment a reply is read.
+pub fn attention_of(
+    status: Status,
+    unread: u32,
+    later: bool,
+    back: bool,
+    helper_asks: bool,
+    status_since: i64,
+    now: i64,
+) -> Attention {
+    if later {
+        return Attention::Later;
+    }
+    match status {
+        Status::Ask | Status::Error => Attention::NeedsYou,
+        _ if helper_asks || back => Attention::NeedsYou,
+        Status::Stalled if now - status_since >= STALLED_NEEDS_YOU_MS => Attention::NeedsYou,
+        Status::Running | Status::Stalled => Attention::Working,
+        Status::Waiting if unread > 0 => Attention::NeedsYou,
+        Status::Waiting => Attention::Settled,
+    }
+}
+
+/// `PATCH /v1/mates/:id` `later`: put a mate off, or bring it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Later {
+    /// `{"until": 1764230400000}`: until then (Unix ms).
+    Until(i64),
+    /// `"changes"`: until it next replies, asks or fails.
+    Changes,
+    /// `"off"`: back now.
+    Off,
 }
 
 /// `POST /v1/mates/:id/helpers`: start a helper of that mate.
@@ -159,6 +237,9 @@ pub struct PatchMate {
     /// Sets what the mate may do without asking, from the next tool call.
     #[serde(default)]
     pub permission_mode: Option<PermissionMode>,
+    /// Puts the mate off (⌘L in the inbox), or brings it back.
+    #[serde(default)]
+    pub later: Option<Later>,
 }
 
 /// What a mate may do without asking you. Full access (Claude Code's
@@ -1210,4 +1291,71 @@ pub struct WorkspaceUpdate {
     pub restarted: Vec<String>,
     /// Busy mates that pick the change up when they next restart.
     pub pending: Vec<String>,
+}
+
+#[cfg(test)]
+mod attention_tests {
+    use super::*;
+
+    #[test]
+    fn groups_follow_status_unread_and_later() {
+        let g = |s, unread, later, back, helper, since| {
+            attention_of(
+                s,
+                unread,
+                later,
+                back,
+                helper,
+                since,
+                STALLED_NEEDS_YOU_MS + 10,
+            )
+        };
+        assert_eq!(
+            g(Status::Ask, 0, false, false, false, 0),
+            Attention::NeedsYou
+        );
+        assert_eq!(
+            g(Status::Error, 0, false, false, false, 0),
+            Attention::NeedsYou
+        );
+        assert_eq!(g(Status::Ask, 0, true, false, false, 0), Attention::Later);
+        assert_eq!(
+            g(Status::Running, 3, false, false, false, 0),
+            Attention::Working
+        );
+        assert_eq!(
+            g(Status::Running, 0, false, false, true, 0),
+            Attention::NeedsYou
+        );
+        assert_eq!(
+            g(Status::Stalled, 0, false, false, false, 20),
+            Attention::Working
+        );
+        assert_eq!(
+            g(Status::Stalled, 0, false, false, false, 0),
+            Attention::NeedsYou
+        );
+        assert_eq!(
+            g(Status::Waiting, 1, false, false, false, 0),
+            Attention::NeedsYou
+        );
+        assert_eq!(
+            g(Status::Waiting, 0, false, true, false, 0),
+            Attention::NeedsYou
+        );
+        assert_eq!(
+            g(Status::Waiting, 0, false, false, false, 0),
+            Attention::Settled
+        );
+    }
+
+    #[test]
+    fn later_reads_and_writes_as_json() {
+        let p: PatchMate = serde_json::from_str(r#"{"later":{"until":5}}"#).unwrap();
+        assert_eq!(p.later, Some(Later::Until(5)));
+        let p: PatchMate = serde_json::from_str(r#"{"later":"changes"}"#).unwrap();
+        assert_eq!(p.later, Some(Later::Changes));
+        let p: PatchMate = serde_json::from_str(r#"{"later":"off"}"#).unwrap();
+        assert_eq!(p.later, Some(Later::Off));
+    }
 }

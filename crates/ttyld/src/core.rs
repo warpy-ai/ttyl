@@ -139,6 +139,8 @@ struct Live {
     commands: Vec<String>,
     /// Subagents its turns started, oldest first (core/agents.rs).
     subagents: Vec<ttyl_api::api::SubagentDetail>,
+    /// Inbox state (core/attention.rs).
+    inbox: attention::Inbox,
 }
 
 impl Live {
@@ -167,6 +169,7 @@ impl Live {
             waiting: Vec::new(),
             commands: Vec::new(),
             subagents: Vec::new(),
+            inbox: attention::Inbox::default(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -205,6 +208,8 @@ pub struct Core {
     github: std::sync::OnceLock<Arc<crate::github::Github>>,
     journal: std::sync::OnceLock<Arc<crate::stream::Journal>>,
     remote: std::sync::OnceLock<Arc<crate::remote::Remote>>,
+    /// Itself, for work that needs an `Arc` (closing a mate) from `&self`.
+    me: std::sync::OnceLock<std::sync::Weak<Core>>,
 }
 
 impl Core {
@@ -244,7 +249,10 @@ impl Core {
             github: std::sync::OnceLock::new(),
             journal: std::sync::OnceLock::new(),
             remote: std::sync::OnceLock::new(),
+            me: std::sync::OnceLock::new(),
         });
+        let _ = core.me.set(Arc::downgrade(&core));
+        core.load_later();
         core.ensure_default_profile()?;
         Ok(core)
     }
@@ -382,6 +390,12 @@ impl Core {
             commands: l.commands.clone(),
             parent: l.rec.parent.clone(),
             agent_type: l.rec.agent_type.clone(),
+            attention: l.inbox.attention,
+            later_until: l.inbox.later_until,
+            back: l.inbox.back,
+            last_reply: Self::last_reply_of(inner, &l.rec.id),
+            settled_since: l.inbox.settled_since,
+            helper_ask: Self::helper_ask_of(inner, &l.rec.id),
         }
     }
 
@@ -520,14 +534,23 @@ impl Core {
         };
         let derived = status::derive(&facts);
         let l = inner.live.get_mut(id).unwrap();
-        let changed = derived != l.derived;
+        let mut changed = derived != l.derived;
         if derived.status != l.derived.status {
             l.status_since = now;
         }
         l.derived = derived;
+        changed |= Self::sync_attention(inner, id, now);
+        let l = inner.live.get(id).unwrap();
+        let parent = l.rec.parent.clone();
         if (changed || force) && !l.closing {
             let view = Self::view(inner, inner.live.get(id).unwrap());
             self.emit(StreamEvent::Mate { mate: view });
+            // A helper's ask shows on its parent's inbox row.
+            if let Some(p) = parent.filter(|p| inner.live.contains_key(p)) {
+                Self::sync_attention(inner, &p, now);
+                let view = Self::view(inner, inner.live.get(&p).unwrap());
+                self.emit(StreamEvent::Mate { mate: view });
+            }
         }
     }
 
@@ -553,6 +576,9 @@ impl Core {
     ) -> Result<MateView> {
         let profile = req.profile.unwrap_or_else(|| "default".into());
         self.profile_dir(&profile)?;
+        if helper.is_none() {
+            self.make_room();
+        }
         let (rec, spec) = {
             let mut inner = self.lock();
             let open: Vec<&Live> = inner
@@ -562,7 +588,7 @@ impl Core {
                 .collect();
             if helper.is_none() && open.len() as u32 >= MAX_OPEN_MATES {
                 return Err(CoreError::Conflict(format!(
-                    "{MAX_OPEN_MATES} mates are open; close one first"
+                    "{MAX_OPEN_MATES} mates are open and none is settled; close one first"
                 )));
             }
             let name = match req.name.as_deref().filter(|n| !n.trim().is_empty()) {
@@ -807,6 +833,10 @@ impl Core {
                 "UPDATE messages SET read = 1 WHERE mate_id = ?1 AND read = 0",
                 [id],
             )?;
+            inner.live.get_mut(id).unwrap().inbox.back = false;
+        }
+        if let Some(later) = req.later {
+            self.set_later(&mut inner, id, later)?;
         }
         if let Some(profile) = req.profile.as_deref() {
             let current = &inner.live.get(id).unwrap().rec.profile;
@@ -923,6 +953,7 @@ impl Core {
                 .execute("UPDATE mates SET suggested_name = NULL WHERE id = ?1", [id])?;
             inner.live.get_mut(id).unwrap().rec.suggested_name = None;
         }
+        Self::sync_attention(&mut inner, id, now_ms());
         let view = Self::view(&inner, inner.live.get(id).unwrap());
         self.emit(StreamEvent::Mate { mate: view.clone() });
         Ok(view)
@@ -1090,6 +1121,7 @@ impl Core {
     /// Reopens a closed mate: same history, a new session with the last 20
     /// messages as context, and the lowest free number.
     pub fn reopen(&self, id: &str) -> Result<MateView> {
+        self.make_room();
         let spec = {
             let mut inner = self.lock();
             if inner.live.contains_key(id) {
@@ -1204,6 +1236,10 @@ impl Core {
         }
 
         let mut inner = self.lock();
+        // Talking to a mate takes it out of Later and clears "back".
+        for id in &targets {
+            Self::engage(&mut inner, id);
+        }
         // "your name is X" as the whole message renames directly.
         if targets.len() == 1 && attachments.is_empty() {
             if let Some(raw) = parse_rename(&text) {
@@ -2438,6 +2474,7 @@ impl Core {
     pub fn tick(&self) {
         let now = now_ms();
         self.tick_routines(now);
+        self.close_long_settled(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
             let inner = self.lock();
@@ -3044,6 +3081,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
     })
 }
 
+mod attention;
 mod factory;
 mod helpers;
 mod plugins;
