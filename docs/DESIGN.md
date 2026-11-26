@@ -139,7 +139,7 @@ The row is part of the bar's window: it never takes focus and is click-through o
 
 #### New workspace
 
-`/workspace create` opens the form above the input bar: Name and Folder side by side, then Git repositories, Environment and Context across. ⌘⏎ creates, Esc cancels (Esc in the repository list only closes the list).
+`/workspace create` opens the form above the input bar: Name and Folder side by side, then Git repositories, Environment and Context across. It never runs off the top of the screen: past the bar window's height (640 px, less on a short screen) the fields scroll while the header and buttons stay. ⌘⏎ creates, Esc cancels (Esc in the repository list only closes the list).
 
 - **Folder**: a path field with a folder icon and **Choose…**. ttyl looks at the folder as it changes: whether it exists (a quiet "No folder there yet" if not), whether it is a git checkout, and which `.env` files it has.
 - **Git repositories**: picked repositories show as chips (GitHub mark or folder icon, a lock for private ones, × to remove; Backspace in the empty box removes the last). Focusing the box opens a list under it, filtered as you type (name prefix first, then name, owner, description; every word must match), navigable with ↑ ↓ and ⏎:

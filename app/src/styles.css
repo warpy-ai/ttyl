@@ -1283,6 +1283,11 @@ html[data-view='demo'] body {
 .new-ws .field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .new-ws .field > span { font-size: 11px; color: var(--text-dim); }
 .new-ws .grid { grid-template-columns: 2fr 3fr; }
+/* The bar's window is only so tall: the fields scroll, the header and the
+   buttons stay put. 52px bar + 8px gap + 8px window padding below it. */
+.new-ws { max-height: calc(100vh - 76px); min-height: 0; }
+.new-ws .grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1px; margin: -1px; }
+.new-ws header, .new-ws footer, .new-ws .manage-error { flex: none; }
 
 /* Folder, repositories and environment (views/WorkspaceFields.tsx) */
 .btn.small { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; font-size: 12px; border-radius: 6px; color: var(--text); flex: none; }
