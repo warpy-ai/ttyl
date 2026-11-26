@@ -8,6 +8,26 @@ export type Preset =
   | { kind: 'weekly'; day: number; hour: number; minute: number }
   | { kind: 'hourly'; minute: number }
   | { kind: 'custom'; cron: string }
+  | { kind: 'github'; repo: string; events: string[] }
+
+/** GitHub events a routine can start on (crates/ttyld/src/core/gh_routines.rs). */
+export const GH_EVENTS: { key: string; label: string; phrase: string }[] = [
+  { key: 'pr_opened', label: 'Pull request opened', phrase: 'a pull request opens' },
+  { key: 'pr_merged', label: 'Pull request merged', phrase: 'a pull request merges' },
+  { key: 'issue_opened', label: 'Issue opened', phrase: 'an issue opens' },
+  { key: 'comment', label: 'New comment', phrase: 'someone comments' },
+  { key: 'ci_failed', label: 'CI run failed', phrase: 'a workflow run fails' },
+  { key: 'release', label: 'Release published', phrase: 'a release is published' },
+]
+
+/** "github owner/repo pr_merged,ci_failed" into its parts, or null. */
+export function parseGithub(schedule: string): { repo: string; events: string[] } | null {
+  const m = /^github\s+(\S+)\s+(\S+)$/i.exec(schedule.trim())
+  if (!m) return null
+  return { repo: m[1]!, events: m[2]!.split(',').filter(Boolean) }
+}
+
+export const isGithub = (schedule: string) => parseGithub(schedule) !== null
 
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
@@ -24,6 +44,8 @@ export function toCron(p: Preset): string {
       return `${p.minute} * * * *`
     case 'custom':
       return p.cron.trim()
+    case 'github':
+      return `github ${p.repo.trim()} ${p.events.join(',')}`
   }
 }
 
@@ -42,6 +64,8 @@ function weekday(s: string): number | null {
 
 /** Reads a cron string back into the preset that wrote it, if any. */
 export function fromCron(cron: string): Preset {
+  const gh = parseGithub(cron)
+  if (gh) return { kind: 'github', ...gh }
   const c = cron.trim().toLowerCase()
   if (c === '@hourly') return { kind: 'hourly', minute: 0 }
   if (c === '@daily' || c === '@midnight') return { kind: 'daily', hour: 0, minute: 0 }
@@ -78,6 +102,14 @@ export function describe(cron: string): string {
       return `${DAYS[p.day]}s at ${clock(p.hour, p.minute)}`
     case 'hourly':
       return p.minute === 0 ? 'Every hour' : `Every hour at :${String(p.minute).padStart(2, '0')}`
+    case 'github': {
+      const phrases = p.events.map((e) => GH_EVENTS.find((g) => g.key === e)?.phrase ?? e)
+      const list =
+        phrases.length <= 1
+          ? (phrases[0] ?? 'something happens')
+          : `${phrases.slice(0, -1).join(', ')} or ${phrases.at(-1)}`
+      return `When ${list} in ${p.repo}`
+    }
     case 'custom': {
       const c = cron.trim().toLowerCase()
       if (c === '@monthly') return 'The 1st of every month at 00:00'

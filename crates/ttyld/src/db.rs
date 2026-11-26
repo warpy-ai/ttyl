@@ -34,6 +34,17 @@ CREATE TABLE IF NOT EXISTS mate_prs (
     PRIMARY KEY (mate_id, repo, number)
 );
 
+-- Where GitHub-event routines left off, per repository and list
+-- (core/gh_routines.rs). `cursor` is JSON.
+CREATE TABLE IF NOT EXISTS gh_watch (
+    repo        TEXT NOT NULL,
+    list        TEXT NOT NULL,
+    etag        TEXT,
+    cursor      TEXT,
+    checked_at  INTEGER NOT NULL,
+    PRIMARY KEY (repo, list)
+);
+
 -- Workspace settings (docs/SPEC.md, "Workspaces"). Variables live in
 -- 0600 files beside the database, never here.
 CREATE TABLE IF NOT EXISTS workspaces (

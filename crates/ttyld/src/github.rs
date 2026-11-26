@@ -669,6 +669,7 @@ impl Github {
     }
 }
 
+pub mod lists;
 mod pulls;
 
 #[cfg(test)]

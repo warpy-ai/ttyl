@@ -9,6 +9,8 @@ import {
   DAYS,
   describe,
   fromCron,
+  GH_EVENTS,
+  isGithub,
   outcome,
   toCron,
   until,
@@ -199,7 +201,11 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
                 </div>
                 <div className="prompt">{r.prompt}</div>
                 <div className="line3 dim">
-                  {r.enabled ? `next ${until(r.next_run_at, now)}` : 'paused'}
+                  {!r.enabled
+                    ? 'paused'
+                    : isGithub(r.schedule)
+                      ? 'on GitHub events'
+                      : `next ${until(r.next_run_at, now)}`}
                   {' · '}
                   <span className={`outcome ${o.tone}`} title={r.last_result ?? undefined}>
                     {o.tone === 'warn' ? `skipped: ${o.text}` : o.text}
@@ -240,6 +246,7 @@ const PRESETS: { kind: Preset['kind']; label: string }[] = [
   { kind: 'daily', label: 'Every day' },
   { kind: 'weekly', label: 'Once a week' },
   { kind: 'hourly', label: 'Every hour' },
+  { kind: 'github', label: 'On GitHub events' },
   { kind: 'custom', label: 'Custom (cron)' },
 ]
 
@@ -263,7 +270,9 @@ function RoutineForm({
     'hour' in initial ? clock(initial.hour, initial.minute) : 'minute' in initial ? clock(8, initial.minute) : '08:00',
   )
   const [day, setDay] = useState(initial.kind === 'weekly' ? initial.day : 1)
-  const [cron, setCron] = useState(routine?.schedule ?? '0 8 * * 1-5')
+  const [cron, setCron] = useState(routine && initial.kind === 'custom' ? routine.schedule : '0 8 * * 1-5')
+  const [repo, setRepo] = useState(initial.kind === 'github' ? initial.repo : '')
+  const [events, setEvents] = useState<string[]>(initial.kind === 'github' ? initial.events : ['pr_merged'])
   const [mate, setMate] = useState(routine?.mate ?? '')
   const [profile, setProfile] = useState(routine?.profile ?? 'default')
   const [prompt, setPrompt] = useState(routine?.prompt ?? '')
@@ -274,15 +283,21 @@ function RoutineForm({
   const preset: Preset =
     kind === 'custom'
       ? { kind, cron }
-      : kind === 'hourly'
-        ? { kind, minute: mm || 0 }
-        : kind === 'weekly'
-          ? { kind, day, hour: hh || 0, minute: mm || 0 }
-          : { kind, hour: hh || 0, minute: mm || 0 }
+      : kind === 'github'
+        ? { kind, repo, events }
+        : kind === 'hourly'
+          ? { kind, minute: mm || 0 }
+          : kind === 'weekly'
+            ? { kind, day, hour: hh || 0, minute: mm || 0 }
+            : { kind, hour: hh || 0, minute: mm || 0 }
   const schedule = toCron(preset)
 
   async function save() {
     setError(null)
+    if (kind === 'github' && events.length === 0) {
+      setError('Pick at least one GitHub event.')
+      return
+    }
     const body = { mate: mate.trim(), profile, schedule, prompt: prompt.trim() }
     try {
       if (routine) await bridge.api('PATCH', `/v1/routines/${routine.id}`, body)
@@ -344,14 +359,51 @@ function RoutineForm({
               ))}
             </select>
           )}
-          {kind !== 'hourly' && kind !== 'custom' && (
+          {kind === 'github' && (
+            <input
+              className="mono"
+              value={repo}
+              onChange={(e) => setRepo(e.target.value.trim())}
+              placeholder="owner/repo"
+              pattern="[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+"
+              aria-label="Repository"
+              required
+            />
+          )}
+          {kind !== 'hourly' && kind !== 'custom' && kind !== 'github' && (
             <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" required />
           )}
           {kind === 'custom' && (
             <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} aria-label="Cron" required />
           )}
         </div>
-        <small className="dim">{kind === 'custom' ? 'minute hour day month weekday, in local time' : describe(schedule)}</small>
+        {kind === 'github' && (
+          <div className="gh-events">
+            {GH_EVENTS.map((g) => (
+              <label key={g.key} className="check">
+                <input
+                  type="checkbox"
+                  checked={events.includes(g.key)}
+                  onChange={(e) =>
+                    setEvents((list) =>
+                      e.target.checked
+                        ? GH_EVENTS.map((x) => x.key).filter((k) => k === g.key || list.includes(k))
+                        : list.filter((k) => k !== g.key),
+                    )
+                  }
+                />
+                <span>{g.label}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <small className="dim">
+          {kind === 'custom'
+            ? 'minute hour day month weekday, in local time'
+            : kind === 'github'
+              ? `${describe(schedule)}. Checked every 2 minutes (5 without GitHub sign-in); the mate gets what happened after the prompt.`
+              : describe(schedule)}
+        </small>
       </label>
       <label>
         <span>Prompt</span>
