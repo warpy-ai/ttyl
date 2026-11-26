@@ -22,9 +22,12 @@ class FakeHub implements Hub {
   requests: Request[] = []
   /** Queue reports, kept apart so other tests see only the turn's frames. */
   queues: Extract<Request, { type: 'queue' }>[] = []
+  /** The session's slash commands, as reported. */
+  commands: string[][] = []
   sent: ChannelFrame[] = []
   async request(req: Request) {
     if (req.type === 'queue') this.queues.push(req)
+    else if (req.type === 'commands') this.commands.push(req.names)
     else this.requests.push(req)
   }
   send(frame: ChannelFrame) {
@@ -151,6 +154,8 @@ describe('turns', () => {
     await worker.idle()
     expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: [] })
     expect(hub.requests).toEqual([{ type: 'reply', text: 'done m_4', msg_id: 'm_4' }])
+    // The session's commands went to ttyld once, when it started.
+    expect(hub.commands).toEqual([['compact', 'review']])
   })
 
   test('a web search shows in the box as it starts and ends', async () => {

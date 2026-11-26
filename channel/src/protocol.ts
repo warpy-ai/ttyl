@@ -73,6 +73,8 @@ export type Request =
   | { type: 'request_merge'; pr: string; summary: string }
   /** The messages waiting behind the running turn, and any dropped on request. */
   | { type: 'queue'; waiting: string[]; dropped?: string[] }
+  /** The slash commands the session can run, without the slash. */
+  | { type: 'commands'; names: string[] }
   /** A web search the mate ran; sent again with the same id when it ends. */
   | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
 

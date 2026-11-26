@@ -46,6 +46,10 @@ pub struct MateView {
     /// removed.
     #[serde(default)]
     pub queued: Vec<QueuedMessage>,
+    /// Slash commands its session can run, without the slash, as its
+    /// session reported them. Empty until it does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
 }
 
 /// An owner message a mate hasn't started on yet.

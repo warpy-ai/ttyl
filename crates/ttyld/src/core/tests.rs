@@ -2074,3 +2074,29 @@ async fn queue_stop_and_send_now() {
         .any(|x| x.role == Role::System && x.text == "Stopped"));
     assert!(matches!(f.core.stop(&m.id), Err(CoreError::Conflict(_))));
 }
+
+#[tokio::test]
+async fn sessions_report_their_slash_commands() {
+    let f = fixture();
+    let m = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &m.id);
+    assert!(f.core.get(&m.id).unwrap().commands.is_empty());
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::Commands {
+            req: 1,
+            names: vec![
+                "goal".into(),
+                "compact".into(),
+                "pstack:unslop".into(),
+                "bad name".into(),
+                "compact".into(),
+            ],
+        },
+    );
+    assert_eq!(
+        f.core.get(&m.id).unwrap().commands,
+        vec!["compact", "goal", "pstack:unslop"]
+    );
+}
