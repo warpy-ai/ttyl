@@ -196,11 +196,15 @@ Settings, setup and focus mode all use one place: a large panel directly above t
 | Minimized | Not drawn; lives as its dock icon. |
 | Several open | They share the screen side by side. ⌘\` cycles focus. |
 
-**Tiling.** Boxes never float or overlap. They share the free area of the main screen: 12 pt in from each side and under the menu bar, and 96 pt above the bottom so the input bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked.
+**Tiling.** Boxes never overlap. Each screen tiles on its own: its boxes share its free area, 12 pt in from each side and under the menu bar, and on the input bar's screen 96 pt above the bottom so the bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked. A new box opens on the input bar's screen, or on the screen it was last on.
+
+**Layering.** Boxes are ordinary windows: bring another app forward and it covers them. ⌥Space (or clicking any box) brings every box on that desktop forward together. "Keep mates on top" in the menu bar menu makes them float over every app instead; it is off by default and remembered. The input bar, pill and settings panel still float.
+
+**Screens and desktops.** Drag a box's header onto another screen and it joins that screen's tiling when you let go (dropping onto another box on its own screen still swaps them). Each box lives on one macOS desktop (Space); move it to another with Mission Control. A box that leaves a desktop gives its space back there and takes a share on the desktop it lands on. Boxes come back on their screen after a restart; an unplugged screen's boxes move to the input bar's screen.
 
 - **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). It pops in from 85% of its size while the others slide over to make room. Every move takes 380 ms on Hyprland's `bezier(0.05, 0.9, 0.1, 1.05)`: fast off the mark, a soft landing with a hint of overshoot. In the app each frame sets a window's position and size together, about 120 times a second.
 - **Hiding or closing** a box gives its space back to its neighbours.
-- **Drag a header onto another box** to swap the two. The box follows the pointer, the box under it shows "Drop to swap", and letting go anywhere else slides it back.
+- **Drag a header onto another box** to swap the two. The box follows the pointer, the box under it shows "Drop to swap", and letting go anywhere else on the same screen slides it back. Letting go on another screen moves it there.
 - **Drag the edge between two boxes** to move that split. No box gets narrower than 320 pt or shorter than 200 pt. A new box still takes an even share; the others keep their proportions.
 
 The behaviour follows the spaceman tiling window manager (github.com/anomalyco/spaceman); no code is shared. Rules live in `app/src-tauri/src/tiling.rs` (shell) and `app/src/lib/tiling.ts` (browser demo).
@@ -274,7 +278,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 ### Routines, profiles and integrations panel
 
-"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel, in the [panel](#panel) place above the input bar. Its sections (Team, Routines, Profiles, Integrations, Voice & alerts, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. It is an ordinary window, not always on top, and Esc or × hides it.
+"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel, in the [panel](#panel) place above the input bar. Its sections (Team, Routines, Profiles, Integrations, Voice & alerts, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. It floats just above the mate boxes, and Esc or × hides it.
 
 - **Team.** Under the roles, an activity graph (Rare UI's GitHub activity) counts the team's handoffs and merged pull requests per day over six months, from ttyl's own records; nothing is fetched from GitHub. Its footer lists the repositories the team merged into.
 

@@ -115,7 +115,7 @@ pub fn run() {
 
             let daemon = Arc::new(Daemon::new(daemon::socket_path()));
             app.manage(Arc::clone(&daemon));
-            app.manage(windows::Layout::default());
+            app.manage(windows::Layout::load());
             app.manage(voice::Voice::default());
             app.manage(speech::Speech::load());
             app.manage(alerts::Alerts::load());
@@ -142,6 +142,7 @@ pub fn run() {
             }
             windows::spawn_hit_test(app.handle().clone());
             windows::spawn_bar_follow(app.handle().clone());
+            windows::spawn_screen_watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(windows::on_window_event)
@@ -189,6 +190,17 @@ pub fn tray_menu(
         "Arrange boxes",
         true,
         Some("Alt+CmdOrCtrl+A"),
+    )?)?;
+    let on_top = app
+        .try_state::<windows::Layout>()
+        .is_some_and(|l| l.mates_on_top());
+    menu.append(&CheckMenuItem::with_id(
+        app,
+        "ontop",
+        "Keep mates on top",
+        true,
+        on_top,
+        None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -379,6 +391,11 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 "new" => app.emit_to_bar_new(),
                 "bar" => windows::toggle_bar(app),
                 "arrange" => windows::arrange_boxes(app.clone()),
+                "ontop" => {
+                    let on = app.state::<windows::Layout>().mates_on_top();
+                    windows::set_mates_on_top(app, !on);
+                    daemon::refresh_menu(app.clone());
+                }
                 "quit" => app.exit(0),
                 "setup" => {
                     let _ = windows::show_onboarding(app.clone());
