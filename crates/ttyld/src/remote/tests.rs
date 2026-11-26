@@ -151,6 +151,28 @@ async fn pairs_then_uses_the_token() {
 }
 
 #[tokio::test]
+async fn a_phone_can_unpair_itself() {
+    let (r, svc, _dir) = setup();
+    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    let (_, body) = call(
+        &svc,
+        "100.64.0.2",
+        "POST",
+        "/v1/pair",
+        None,
+        Some(serde_json::json!({ "code": code, "name": "phone" })),
+    )
+    .await;
+    let resp: PairResponse = serde_json::from_str(&body).unwrap();
+    let t = Some(resp.token.as_str());
+    let (s, _) = call(&svc, "100.64.0.2", "DELETE", "/v1/pair", t, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(r.view().devices.is_empty());
+    let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/mates", t, None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn other_accounts_tags_and_non_tailnet_are_refused() {
     let (r, svc, _dir) = setup();
     let code = r.start_pairing().unwrap().pairing.unwrap().code;
@@ -202,6 +224,8 @@ fn allowlist() {
     assert!(allowed(&Method::POST, "/v1/approvals/a1"));
     assert!(allowed(&Method::POST, "/v1/mates/m1/stop"));
     assert!(allowed(&Method::GET, "/v1/mates/m1/messages"));
+    assert!(allowed(&Method::PATCH, "/v1/mates/m1"));
+    assert!(allowed(&Method::DELETE, "/v1/pair"));
     assert!(!allowed(&Method::DELETE, "/v1/mates/m1"));
     assert!(!allowed(&Method::POST, "/v1/mates"));
     assert!(!allowed(&Method::GET, "/v1/integrations/x/headers"));

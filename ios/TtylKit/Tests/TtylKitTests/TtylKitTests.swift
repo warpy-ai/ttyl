@@ -1,0 +1,237 @@
+import XCTest
+@testable import TtylKit
+
+final class WireTests: XCTestCase {
+    // Shaped like ttyld's serde output (crates/ttyl-api/src/api.rs).
+    let mateJSON = """
+    {"id":"m1","number":3,"name":"inbox","profile":"default","slot":2,"status":"ask",
+     "status_note":"wants to push","suggested_name":null,"unread":1,"window":null,
+     "workspace":1,"model":null,"permission_mode":"ask","created_at":1,"status_since":50,
+     "queued":[{"id":"q1","text":"yes","created_at":2,"hold_until":99}],
+     "attention":"needs_you","last_reply":"Tests pass.","some_future_field":{"x":1}}
+    """
+
+    func testDecodesAMate() throws {
+        let m = try Wire.decoder().decode(Mate.self, from: Data(mateJSON.utf8))
+        XCTAssertEqual(m.id, "m1")
+        XCTAssertEqual(m.label, "inbox")
+        XCTAssertEqual(m.status, .ask)
+        XCTAssertEqual(m.attention, .needsYou)
+        XCTAssertEqual(m.statusNote, "wants to push")
+        XCTAssertEqual(m.queued.first?.holdUntil, 99)
+        XCTAssertTrue(m.isHeld)
+        XCTAssertFalse(m.isHelper)
+    }
+
+    func testUnknownValuesFallBack() throws {
+        let json = #"{"id":"m","number":1,"status":"dreaming","attention":"elsewhere"}"#
+        let m = try Wire.decoder().decode(Mate.self, from: Data(json.utf8))
+        XCTAssertEqual(m.status, .waiting)
+        XCTAssertEqual(m.attention, .settled)
+        XCTAssertEqual(m.workspace, 1)
+    }
+
+    func testDecodesFrames() {
+        let hello = StreamFrame.parse(#"{"type":"hello","protocol":2,"epoch":"e1","seq":7,"caps":["resume","alerts"],"host":"Lucas's Mac"}"#)
+        XCTAssertEqual(hello?.event, .hello(Hello(protocolVersion: 2, epoch: "e1", seq: 7, caps: ["resume", "alerts"], host: "Lucas's Mac")))
+
+        let approval = StreamFrame.parse(#"{"seq":8,"type":"approval","approval":{"id":"a1","mate_id":"m1","tool_name":"Bash","description":"git push","input_preview":"git push origin x","created_at":5}}"#)
+        XCTAssertEqual(approval?.seq, 8)
+        if case .approval(let a)? = approval?.event {
+            XCTAssertEqual(a.mateId, "m1")
+            XCTAssertEqual(a.inputPreview, "git push origin x")
+        } else { XCTFail("not an approval") }
+
+        let alert = StreamFrame.parse(#"{"seq":9,"type":"alert","alert":{"id":"al","kind":"approval","mate_id":"m1","title":"inbox needs a yes","body":"Bash","at":3}}"#)
+        if case .alert(let a)? = alert?.event { XCTAssertEqual(a.kind, .approval) } else { XCTFail() }
+
+        XCTAssertEqual(StreamFrame.parse(#"{"seq":10,"type":"plugins","plugins":[]}"#)?.event, .other("plugins"))
+        XCTAssertNil(StreamFrame.parse("not json"))
+    }
+
+    func testEncodesRequestsInSnakeCase() throws {
+        let send = SendMessage(newMate: "fix the OG image", workspace: 2, model: "codex")
+        let s = String(decoding: try Wire.encoder().encode(send), as: UTF8.self)
+        XCTAssertTrue(s.contains(#""new_workspace":2"#), s)
+        XCTAssertTrue(s.contains(#""new_model":"codex""#), s)
+        XCTAssertTrue(s.contains(#""at_reset":false"#), s)
+
+        let later = String(decoding: try Wire.encoder().encode(PatchMate(later: .changes)), as: UTF8.self)
+        XCTAssertEqual(later, #"{"later":"changes"}"#)
+        let until = String(decoding: try Wire.encoder().encode(PatchMate(later: .until(5))), as: UTF8.self)
+        XCTAssertEqual(until, #"{"later":{"until":5}}"#)
+        let move = String(decoding: try Wire.encoder().encode(PatchMate(workspace: 3)), as: UTF8.self)
+        XCTAssertEqual(move, #"{"workspace":3}"#)
+    }
+}
+
+final class BoardTests: XCTestCase {
+    func mate(_ id: String, _ n: Int, _ status: MateStatus, _ att: Attention, since: Int64 = 0, parent: String? = nil) -> Mate {
+        Mate(id: id, number: n, status: status, statusSince: since, parent: parent, attention: att)
+    }
+
+    func testSnapshotThenEvents() {
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "e", seq: 4, caps: [], host: "Mac"))))
+        XCTAssertEqual(b.resume, Resume(epoch: "e", since: 4))
+        b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [mate("a", 1, .running, .working)], approvals: [])))
+        b.apply(StreamFrame(seq: 5, event: .mate(mate("b", 2, .ask, .needsYou))))
+        XCTAssertEqual(b.mates.count, 2)
+        XCTAssertEqual(b.resume?.since, 5)
+
+        b.load(messages: [Message(id: "1", mateId: "a", role: .user, text: "hi", createdAt: 1)], for: "a")
+        b.apply(StreamFrame(seq: 6, event: .message(Message(id: "2", mateId: "a", role: .mate, text: "yo", createdAt: 2))))
+        b.apply(StreamFrame(seq: 7, event: .message(Message(id: "2", mateId: "a", role: .mate, text: "yo!", createdAt: 2))))
+        b.apply(StreamFrame(seq: 8, event: .message(Message(id: "3", mateId: "b", role: .mate, text: "unloaded", createdAt: 2))))
+        XCTAssertEqual(b.messages["a"]?.map(\.text), ["hi", "yo!"])
+        XCTAssertNil(b.messages["b"])
+
+        b.apply(StreamFrame(seq: 9, event: .approval(Approval(id: "ap", mateId: "b", toolName: "Bash", description: "", inputPreview: "ls", createdAt: 1))))
+        XCTAssertEqual(b.approval(for: "b")?.id, "ap")
+        b.apply(StreamFrame(seq: 10, event: .approvalResolved(id: "ap", mateId: "b")))
+        XCTAssertNil(b.approval(for: "b"))
+
+        b.apply(StreamFrame(seq: 11, event: .mateClosed(id: "a")))
+        XCTAssertNil(b.mates["a"])
+        XCTAssertNil(b.messages["a"])
+    }
+
+    func testANewEpochResetsTheResumePoint() {
+        var b = Board()
+        b.resume = Resume(epoch: "old", since: 900)
+        b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "new", seq: 3, caps: [], host: "Mac"))))
+        XCTAssertEqual(b.resume, Resume(epoch: "new", since: 3))
+        b.apply(StreamFrame(seq: nil, event: .hello(Hello(protocolVersion: 2, epoch: "new", seq: 10, caps: [], host: "Mac"))))
+        XCTAssertEqual(b.resume, Resume(epoch: "new", since: 3), "same epoch keeps our own position")
+    }
+
+    func testPriorityOrdersTheHoneycomb() {
+        var b = Board()
+        for m in [
+            mate("settled", 1, .waiting, .settled, since: 10),
+            mate("working", 2, .running, .working, since: 20),
+            mate("err", 3, .error, .needsYou, since: 30),
+            mate("ask-new", 4, .ask, .needsYou, since: 40),
+            mate("ask-old", 5, .ask, .needsYou, since: 5),
+            mate("reply", 6, .waiting, .needsYou, since: 50),
+            mate("later", 7, .ask, .later, since: 1),
+            mate("helper", 8, .ask, .needsYou, parent: "working"),
+        ] { b.mates[m.id] = m }
+        XCTAssertEqual(b.byPriority.map(\.id), ["ask-old", "ask-new", "err", "reply", "working", "settled", "later"])
+        XCTAssertEqual(b.helpers(of: "working").map(\.id), ["helper"])
+        XCTAssertEqual(b.needsYouCount, 4)
+        XCTAssertEqual(b.workspaceGroups.first?.mates.count, 7)
+    }
+}
+
+final class HoneycombTests: XCTestCase {
+    func testSpiral() {
+        let c = Honeycomb.cells(19)
+        XCTAssertEqual(c.count, 19)
+        XCTAssertEqual(c[0].q, 0); XCTAssertEqual(c[0].r, 0)
+        // Ring 1 cells are all one step from the center.
+        for cell in c[1...6] { XCTAssertEqual(max(abs(cell.q), abs(cell.r), abs(-cell.q - cell.r)), 1) }
+        for cell in c[7...18] { XCTAssertEqual(max(abs(cell.q), abs(cell.r), abs(-cell.q - cell.r)), 2) }
+        XCTAssertEqual(Set(c.map { "\($0.q),\($0.r)" }).count, 19)
+    }
+
+    func testLensShrinksAndFadesOutward() {
+        let mid = Honeycomb.lens(distance: 0, falloff: 200)
+        let edge = Honeycomb.lens(distance: 200, falloff: 200)
+        let far = Honeycomb.lens(distance: 1000, falloff: 200)
+        XCTAssertEqual(mid.scale, 1)
+        XCTAssertEqual(mid.opacity, 1)
+        XCTAssertLessThan(edge.scale, 0.5)
+        XCTAssertGreaterThanOrEqual(far.scale, 0.34)
+        XCTAssertGreaterThanOrEqual(far.opacity, 0.22)
+    }
+
+    func testFloatStaysSmall() {
+        for i in 0..<20 {
+            for t in stride(from: 0.0, to: 10, by: 0.37) {
+                let f = Honeycomb.float(index: i, time: t, amplitude: 3)
+                XCTAssertLessThanOrEqual(abs(f.dx), 3)
+                XCTAssertLessThanOrEqual(abs(f.dy), 3)
+            }
+        }
+        XCTAssertNotEqual(Honeycomb.float(index: 0, time: 1, amplitude: 3).dy,
+                          Honeycomb.float(index: 1, time: 1, amplitude: 3).dy)
+    }
+
+    func testNearest() {
+        let cells = Honeycomb.cells(7)
+        let p = Honeycomb.point(q: cells[3].q, r: cells[3].r, spacing: 70)
+        XCTAssertEqual(Honeycomb.nearest(to: p.x + 5, p.y - 4, cells: cells, spacing: 70), 3)
+    }
+}
+
+final class PairLinkTests: XCTestCase {
+    func testParsesTheQRCode() {
+        let l = PairLink(string: "ttyl://pair?host=mac.tail1.ts.net&ip=100.64.0.1&port=37130&code=AB12CD&name=Lucas%27s%20Mac")
+        XCTAssertEqual(l, PairLink(host: "mac.tail1.ts.net", ip: "100.64.0.1", port: 37130, code: "AB12CD", name: "Lucas's Mac"))
+        XCTAssertEqual(l?.address, "mac.tail1.ts.net")
+        XCTAssertNil(PairLink(string: "https://example.com/pair?code=1"))
+        XCTAssertNil(PairLink(string: "ttyl://pair?host=x"))
+        XCTAssertEqual(PairLink.normalize(code: "ab-12 cd"), "AB12CD")
+    }
+
+    func testBuildsURLs() {
+        let p = Pairing(address: "mac.tail1.ts.net", port: 37130, token: "t", deviceId: "d", macName: "Mac")
+        XCTAssertEqual(p.url("/v1/stream", query: Resume(epoch: "e", since: 4).query, scheme: "ws")?.absoluteString,
+                       "ws://mac.tail1.ts.net:37130/v1/stream?epoch=e&since=4")
+    }
+}
+
+final class GlyphTests: XCTestCase {
+    func testEveryGlyphParses() {
+        XCTAssertEqual(Glyph.all.count, 9)
+        for (i, shapes) in Glyph.all.enumerated() {
+            for s in shapes {
+                guard case .path(let d) = s else { continue }
+                let ops = SVGPath.parse(d)
+                XCTAssertFalse(ops.isEmpty, "glyph \(i)")
+                if case .move = ops[0] {} else { XCTFail("glyph \(i) starts with \(ops[0])") }
+                for op in ops {
+                    switch op {
+                    case .move(let x, let y), .line(let x, let y), .cubic(_, _, _, _, let x, let y):
+                        XCTAssert((0...24).contains(x) && (0...24).contains(y), "glyph \(i): \(op)")
+                    case .close: break
+                    }
+                }
+            }
+        }
+    }
+
+    func testRelativeAndShorthand() {
+        XCTAssertEqual(SVGPath.parse("M10 4h4"), [.move(10, 4), .line(14, 4)])
+        XCTAssertEqual(SVGPath.parse("M1 1 2 2l1-1z"), [.move(1, 1), .line(2, 2), .line(3, 1), .close])
+        XCTAssertEqual(SVGPath.parse("M.5.5V-1.5"), [.move(0.5, 0.5), .line(0.5, -1.5)])
+    }
+
+    func testArcEndsWhereItShould() {
+        let ops = SVGPath.parse("M9.5 16.5a2.5 2.5 0 0 0 5 0")
+        guard case .cubic(_, _, _, _, let x, let y)? = ops.last else { return XCTFail() }
+        XCTAssertEqual(x, 14.5, accuracy: 1e-9)
+        XCTAssertEqual(y, 16.5, accuracy: 1e-9)
+        // A half circle below the line dips to y = 19.
+        let lowest = ops.compactMap { op -> Double? in
+            if case .cubic(_, let y1, _, let y2, _, _) = op { return max(y1, y2) } else { return nil }
+        }.max() ?? 0
+        XCTAssertGreaterThan(lowest, 18)
+    }
+}
+
+final class BubbleTests: XCTestCase {
+    func testStates() {
+        var b = Board()
+        var held = Mate(id: "h", number: 1, status: .waiting, attention: .settled)
+        held.queued = [QueuedMessage(id: "q", text: "x", createdAt: 1, holdUntil: 5)]
+        b.mates = ["h": held]
+        XCTAssertEqual(b.bubble(of: held), .held)
+        XCTAssertFalse(BubbleState.held.floats)
+        let parent = Mate(id: "p", number: 2, status: .running, attention: .working)
+        b.mates["p"] = parent
+        b.approvals["a"] = Approval(id: "a", mateId: "p", toolName: "Bash", description: "", inputPreview: "", createdAt: 1)
+        XCTAssertEqual(b.bubble(of: parent), .ask)
+    }
+}

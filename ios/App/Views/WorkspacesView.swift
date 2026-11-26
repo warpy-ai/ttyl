@@ -1,0 +1,111 @@
+import SwiftUI
+import TtylKit
+
+/// Pinched out from home: mates grouped by workspace. Drag a mate onto
+/// another workspace to move it there, as on the Mac.
+struct WorkspacesView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var target: Int?
+
+    var body: some View {
+        let groups = model.board.workspaceGroups
+        let next = (groups.map(\.workspace.n).max() ?? 0) + 1
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Workspaces").font(.system(size: 24, weight: .bold))
+                Spacer()
+                Button("Done") { dismiss() }.buttonStyle(ChipStyle())
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            Text("Hold a mate and drag it to another workspace. Pinch in to go back.")
+                .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.top, 4)
+            ScrollView {
+                VStack(spacing: 14) {
+                    ForEach(groups) { g in
+                        cluster(g.workspace, g.mates)
+                    }
+                    if next <= 9 {
+                        dropZone(n: next) {
+                            Text("Drop here for a new workspace \(next)")
+                                .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                                .frame(maxWidth: .infinity, minHeight: 70)
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .background(Theme.bg)
+        .gesture(MagnifyGesture().onEnded { v in if v.magnification > 1.2 { dismiss() } })
+    }
+
+    private func cluster(_ w: Workspace, _ mates: [Mate]) -> some View {
+        let needs = mates.filter { model.board.priority(of: $0) <= 2 }.count
+        return dropZone(n: w.n) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Text("\(w.n)").font(Theme.mono(11, .semibold))
+                    Text((w.name ?? "workspace").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8)
+                    if needs > 0 {
+                        Text("\(needs)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.bg)
+                            .padding(.horizontal, 6).background(Theme.ask, in: Capsule())
+                    }
+                }
+                .foregroundStyle(Theme.dim)
+                if mates.isEmpty {
+                    Text("Empty").font(.system(size: 13)).foregroundStyle(Theme.faint)
+                } else {
+                    MiniHoneycomb(mates: mates)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func dropZone<C: View>(n: Int, @ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .background(target == n ? Theme.running.opacity(0.08) : Color.white.opacity(0.025),
+                        in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .stroke(target == n ? Theme.running : Color.white.opacity(0.06),
+                            style: StrokeStyle(lineWidth: 1.5, dash: target == n ? [5, 4] : [])))
+            .dropDestination(for: String.self) { ids, _ in
+                for id in ids { model.move(id, to: n) }
+                return !ids.isEmpty
+            } isTargeted: { on in
+                if on { target = n } else if target == n { target = nil }
+            }
+    }
+}
+
+/// A workspace's mates as a small honeycomb, each one draggable.
+struct MiniHoneycomb: View {
+    @EnvironmentObject var model: AppModel
+    let mates: [Mate]
+    private let spacing: Double = 54
+    private let size: CGFloat = 46
+
+    var body: some View {
+        let cells = Honeycomb.cells(mates.count)
+        let pts = cells.map { Honeycomb.point(q: $0.q, r: $0.r, spacing: spacing) }
+        let minX = pts.map(\.x).min() ?? 0, maxX = pts.map(\.x).max() ?? 0
+        let minY = pts.map(\.y).min() ?? 0, maxY = pts.map(\.y).max() ?? 0
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(mates.enumerated()), id: \.element.id) { i, m in
+                MateBubble(mate: m, state: model.board.bubble(of: m), size: size)
+                    .draggable(m.id) {
+                        MateBubble(mate: m, state: model.board.bubble(of: m), size: size * 1.15)
+                    }
+                    .offset(x: CGFloat(pts[i].x - minX), y: CGFloat(pts[i].y - minY))
+            }
+        }
+        .frame(width: CGFloat(maxX - minX) + size, height: CGFloat(maxY - minY) + size, alignment: .topLeading)
+        .frame(maxWidth: .infinity)
+    }
+}

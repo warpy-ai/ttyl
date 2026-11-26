@@ -1,0 +1,63 @@
+# The ttyl iPhone app. Generate the Xcode project with `xcodegen` (see README).
+name: ttyl
+options:
+  bundleIdPrefix: sh.ttyl
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+packages:
+  TtylKit:
+    path: TtylKit
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Set to the Apple Developer team id to run on a device or ship to TestFlight.
+    DEVELOPMENT_TEAM: ""
+targets:
+  ttyl:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    dependencies:
+      - package: TtylKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: sh.ttyl.phone
+        PRODUCT_NAME: ttyl
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_PREVIEWS: YES
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: ttyl
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: ttyl scans the pairing code shown on your Mac.
+        CFBundleURLTypes:
+          - CFBundleURLName: sh.ttyl.pair
+            CFBundleURLSchemes:
+              - ttyl
+        # ttyld listens only on the Mac's Tailscale address, and Tailscale
+        # encrypts that traffic end to end (WireGuard). iOS still wants TLS
+        # for plain HTTP, so allow it for MagicDNS names only. TLS via
+        # `tailscale cert` comes with the App Store build.
+        NSAppTransportSecurity:
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+schemes:
+  ttyl:
+    build:
+      targets:
+        ttyl: all
+    run:
+      config: Debug
