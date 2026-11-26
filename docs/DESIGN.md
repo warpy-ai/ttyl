@@ -201,8 +201,13 @@ From left to right it holds:
 
 1. **Target chips.** One chip per target: glyph in tint, then `#3 research`. `all` shows as a single chip, and `new` shows when there is no target. ⌫ on an empty field removes the last chip.
 2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line.
-3. **The model picker.** A small mono button with the addressed mate's model (Default, Opus, Sonnet or Haiku). Clicking opens a menu; picking switches the mate, which restarts on the new model at once if idle, or after its turn. With no mate addressed it sets the model of the next new mate.
-4. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
+3. **Stop (■).** Shown while an addressed mate is working. Click it or press ⌘. to stop the turn; anything queued behind it still runs. The box header has the same button.
+4. **The model picker.** A small mono button with the addressed mate's model (Default, Opus, Sonnet or Haiku). Clicking opens a menu; picking switches the mate, which restarts on the new model at once if idle, or after its turn. With no mate addressed it sets the model of the next new mate.
+5. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
+
+**Earlier prompts.** ↑ in an empty field brings back your last prompt to the addressed mate, and again for the one before; ↓ goes forward to an empty field. Editing a recalled prompt makes it a new draft. With no mate addressed, ↑ walks what this bar sent since it opened.
+
+**Queued messages.** A message sent while the mate is busy waits behind its turn. When the bar targets that one mate, a strip above it lists what waits, oldest first (three, then "+N more"), each with **Send now** (stop the current turn and run this next), **Edit** (take it back into the field; ⌥↑ for the newest) and **×** (remove). In the box, a queued message has a dashed edge until the mate starts on it.
 
 **Mention autocomplete.** Typing `@` (at the start or after a space) opens a popover above the bar, as wide as the bar, listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
 
@@ -215,6 +220,7 @@ From left to right it holds:
 | `/workspace <n>` · `/workspace settings [n]` | Switches to workspace n · opens its settings. |
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
 | `/settings [tab]` | Opens the settings panel. |
+| `/stop` | Stops the addressed mate, like ⌘. or the ■ button. |
 | `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Plugins tab in settings. |
 | `/<plugin>:<name> [args]` | A plugin's command or skill, listed under the built-ins. The line goes to the addressed mates as typed and Claude Code runs it. |
 

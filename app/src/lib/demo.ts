@@ -223,6 +223,13 @@ export function createDemoBridge(): Bridge {
     ),
   )
   messages.get('c_demo2')!.push(msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000))
+  {
+    // Two messages wait behind the running test suite.
+    const lint = msg('c_demo2', 'user', 'also run the linter when the tests pass', 120_000)
+    const pr = msg('c_demo2', 'user', 'then open a PR against main with a short summary', 60_000)
+    messages.get('c_demo2')!.push(lint, pr)
+    mates.get('c_demo2')!.queued = [lint, pr].map((m) => ({ id: m.id, text: m.text, created_at: m.created_at }))
+  }
   messages.get('c_demo3')!.push(
     msg('c_demo3', 'user', 'push the receipts branch so I can open a PR', 200_000),
     msg('c_demo3', 'mate', 'Rebased on main, tests pass. Pushing now.', 150_000),
@@ -617,6 +624,35 @@ export function createDemoBridge(): Bridge {
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!
       if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
+      if (sub === 'stop' || sub === 'queue') {
+        // Stop, and the queue's Send now / Edit / Remove (docs/SPEC.md, "Stopping and the queue").
+        const q = c.queued ?? []
+        const note = (text: string) => {
+          const m = msg(c.id, 'system', text)
+          messages.get(c.id)?.push(m)
+          events.emit({ type: 'message', message: m })
+        }
+        if (sub === 'stop') {
+          if (c.status !== 'running' && c.status !== 'stalled') fail("it isn't working on anything")
+          note('Stopped')
+          const next = q.shift()
+          c.queued = q
+          if (next) setStatus(c, 'running', 'on your next message')
+          else setStatus(c, 'waiting', null)
+          return c as T
+        }
+        const item = q.find((x) => x.id === parts[4]) ?? fail('the mate already started on it')!
+        c.queued = q.filter((x) => x !== item)
+        if (parts[5] === 'now') {
+          note('Stopped to take your next message')
+          setStatus(c, 'running', 'on your next message')
+          return c as T
+        }
+        messages.set(c.id, (messages.get(c.id) ?? []).filter((m) => m.id !== item.id))
+        events.emit({ type: 'message_deleted', id: item.id, mate_id: c.id })
+        emitMate(c)
+        return item as T
+      }
       if (sub === 'restart') {
         setStatus(c, 'running', 'starting')
         setTimeout(() => setStatus(c, 'waiting', null), 1200)

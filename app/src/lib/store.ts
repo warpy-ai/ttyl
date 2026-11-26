@@ -124,6 +124,9 @@ export function useMessages(bridge: Bridge, mateId: string): MessageView[] {
         setMessages((ms) =>
           ms.some((m) => m.id === ev.message.id) ? ms.map((m) => (m.id === ev.message.id ? ev.message : m)) : [...ms, ev.message],
         )
+      } else if (ev.type === 'message_deleted' && ev.mate_id === mateId) {
+        // A queued message you took back before the mate started on it.
+        setMessages((ms) => ms.filter((m) => m.id !== ev.id))
       }
     })
     return () => {

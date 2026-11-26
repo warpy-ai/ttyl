@@ -104,7 +104,10 @@ function Message({
   fresh,
   onOpen,
   asked,
+  queued,
 }: {
+  /** Waiting behind the running turn: drawn with a dashed edge. */
+  queued?: boolean
   m: MessageView
   prev?: MessageView
   /** For a reply: the message it answers, for its "Worked for" line. */
@@ -142,7 +145,7 @@ function Message({
           {m.text}
         </div>
       ) : (
-      <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}`} title={time}>
+      <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}${queued ? ' queued' : ''}`} title={queued ? `${time} · queued` : time}>
         {m.role === 'user' && m.from && <div className="to">from {m.from}</div>}
         {m.role === 'user' && m.recipients && <div className="to">to {m.recipients}</div>}
         {m.role === 'user' && m.routine && <div className="to">routine</div>}
@@ -345,6 +348,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const byId = new Map(messages.map((m) => [m.id, m]))
   const rail = railSections(messages)
   const stateText = mate.status_note && !live ? `${mate.status} · ${mate.status_note}` : mate.status
+  const queuedIds = new Set((mate.queued ?? []).map((q) => q.id))
+  const working = mate.status === 'running' || mate.status === 'stalled'
 
   return (
     <div
@@ -423,6 +428,16 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             </button>
           </span>
         )}
+        {working && (
+          <button
+            className="icon-btn"
+            title="Stop (⌘. in the input bar). Messages queued behind it still run."
+            aria-label="Stop"
+            onClick={() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {})}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" /></svg>
+          </button>
+        )}
         <button className="icon-btn" title="Minimize (⌘M)" onClick={() => bridge.hideBox(mateId)}>
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
@@ -468,6 +483,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             fresh={m.created_at > openedAt}
             onOpen={(url) => void bridge.openUrl(url).catch(() => {})}
             asked={m.reply_to ? byId.get(m.reply_to) : undefined}
+            queued={queuedIds.has(m.id)}
           />
         ))}
         {live && (

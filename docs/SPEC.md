@@ -126,10 +126,25 @@ Leading mentions and leading names are stripped from the text the mate receives;
 | `⌘1` to `⌘9` | From any ttyl window: switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
 | `⌘0` | Target all mates |
 | `⌘N` | New conversation (clear the target) |
+| `⌘.` | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |
+| `↑` / `↓` | In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent) |
+| `⌥↑` | Take the newest queued message back into the input bar to edit |
 | `⌘M` | Minimize the focused box to the dock |
 | `⌘W` | Hide the focused box (the mate keeps running in the dock) |
 | `⌘⇧W` | Close the mate: ends its session after a confirmation in the box. Also ⌥-click the box's ×, or right-click its dock icon → Close mate… |
 | Push-to-talk key (default: hold `⌃⌥Space`) | Record while held |
+
+### Stopping and the queue
+
+A message to a mate that is busy waits behind its running turn, in order. The SDK worker reports what waits in its inbox with a `queue` frame (`waiting`: message ids, oldest first), and `ttyld` lists those messages, plus any still waiting for the session to connect, as `queued` on the mate's `MateView`. The app shows them in a strip above the input bar and with a dashed edge in the box.
+
+| Call | Does |
+| --- | --- |
+| `POST /v1/mates/:id/stop` | Ends the running turn now. `ttyld` sends the worker `stop`, marks the turn's messages answered, clears its open approval cards, sets the mate back to `waiting` and adds a "Stopped" line to the box. Queued messages still run, in order. `409` when nothing is running. |
+| `POST /v1/mates/:id/queue/:msg/now` | Send now: the worker moves the message to the front and stops the running turn, so it runs next. |
+| `DELETE /v1/mates/:id/queue/:msg` | Takes a queued message back and returns it (`{id, text, created_at}`), for Remove and for Edit (the app puts the text in the input bar). The worker drops it and confirms in its next `queue` frame (`dropped`), and `ttyld` deletes the message and sends `message_deleted`. `409` once the mate has started on it. |
+
+The worker stops a turn with the SDK's `interrupt()`, denies any approval it had open, and sends no reply for it; if the turn hasn't ended 10 seconds later it aborts the query, which resumes the session on the next message. The terminal engine ignores these frames.
 
 ### Voice input
 

@@ -1977,3 +1977,100 @@ async fn plugins_from_a_zip_and_a_marketplace() {
         })
         .is_err());
 }
+
+#[tokio::test]
+async fn queue_stop_and_send_now() {
+    let f = fixture();
+    let m = new(&f.core);
+    // Before the session connects, a message waits in ttyld and can be
+    // taken back.
+    let early = f.core.send(to(&[&m.id], "first draft")).unwrap();
+    let early_id = early.deliveries[0].msg_id.clone();
+    assert_eq!(f.core.get(&m.id).unwrap().queued.len(), 1);
+    let back = f.core.unqueue(&m.id, &early_id).unwrap();
+    assert_eq!(back.text, "first draft");
+    assert!(f.core.get(&m.id).unwrap().queued.is_empty());
+
+    let (conn, mut rx) = connect(&f.core, &m.id);
+    let a = f.core.send(to(&[&m.id], "do a")).unwrap().deliveries[0]
+        .msg_id
+        .clone();
+    let b = f.core.send(to(&[&m.id], "do b")).unwrap().deliveries[0]
+        .msg_id
+        .clone();
+    let c = f.core.send(to(&[&m.id], "do c")).unwrap().deliveries[0]
+        .msg_id
+        .clone();
+    assert_eq!(events(&mut rx).len(), 3);
+    // Delivered messages only count as queued once the worker says so.
+    assert!(f.core.get(&m.id).unwrap().queued.is_empty());
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::Queue {
+            req: 1,
+            waiting: vec![b.clone(), c.clone()],
+            dropped: vec![],
+        },
+    );
+    let q: Vec<String> = f
+        .core
+        .get(&m.id)
+        .unwrap()
+        .queued
+        .into_iter()
+        .map(|q| q.id)
+        .collect();
+    assert_eq!(q, vec![b.clone(), c.clone()]);
+
+    // Removing a waiting message asks the worker; its answer deletes it.
+    assert_eq!(f.core.unqueue(&m.id, &c).unwrap().text, "do c");
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Unqueue { msg_id }) if msg_id == c));
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::Queue {
+            req: 2,
+            waiting: vec![b.clone()],
+            dropped: vec![c.clone()],
+        },
+    );
+    assert!(f
+        .core
+        .messages(&m.id, None, 50)
+        .unwrap()
+        .iter()
+        .all(|x| x.id != c));
+    // The running message can't be taken back.
+    assert!(matches!(
+        f.core.unqueue(&m.id, &a),
+        Err(CoreError::Conflict(_))
+    ));
+
+    // Send now stops `a` and leaves `b` to run next, unanswered.
+    f.core.send_now(&m.id, &b).unwrap();
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::SendNow { msg_id }) if msg_id == b));
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Stop)));
+    let v = f.core.get(&m.id).unwrap();
+    assert!(v.queued.is_empty());
+    assert_eq!(v.status, Status::Running);
+
+    // Stop ends `b` too; nothing is left running, so a second stop is refused.
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::Queue {
+            req: 3,
+            waiting: vec![],
+            dropped: vec![],
+        },
+    );
+    let v = f.core.stop(&m.id).unwrap();
+    assert_eq!(v.status, Status::Waiting);
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Stop)));
+    let log = f.core.messages(&m.id, None, 50).unwrap();
+    assert!(log
+        .iter()
+        .any(|x| x.role == Role::System && x.text == "Stopped"));
+    assert!(matches!(f.core.stop(&m.id), Err(CoreError::Conflict(_))));
+}

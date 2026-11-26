@@ -41,6 +41,20 @@ pub struct MateView {
     pub created_at: i64,
     /// Unix milliseconds of the last status change.
     pub status_since: i64,
+    /// The owner's messages waiting behind the running turn (or for the
+    /// session to connect), oldest first. Each can be sent now, edited or
+    /// removed.
+    #[serde(default)]
+    pub queued: Vec<QueuedMessage>,
+}
+
+/// An owner message a mate hasn't started on yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueuedMessage {
+    pub id: String,
+    pub text: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
 }
 
 fn first_workspace() -> u32 {
@@ -553,6 +567,11 @@ pub enum StreamEvent {
         mate_id: String,
         /// `None` when the approval was answered in the session's terminal.
         behavior: Option<Behavior>,
+    },
+    /// A queued message was removed before the mate started on it.
+    MessageDeleted {
+        id: String,
+        mate_id: String,
     },
     /// A mate passed on a group message.
     Passed {

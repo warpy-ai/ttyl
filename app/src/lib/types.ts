@@ -32,6 +32,15 @@ export interface MateView {
   model?: string | null
   created_at: number
   status_since: number
+  /** Your messages it hasn't started on yet, oldest first. Older ttyld builds leave it out. */
+  queued?: QueuedMessage[]
+}
+
+/** A message waiting behind a mate's running turn. */
+export interface QueuedMessage {
+  id: string
+  text: string
+  created_at: number
 }
 
 export interface FileRef {
@@ -229,6 +238,7 @@ export type StreamEvent =
   | { type: 'mate'; mate: MateView }
   | { type: 'mate_closed'; id: string }
   | { type: 'message'; message: MessageView }
+  | { type: 'message_deleted'; id: string; mate_id: string }
   | { type: 'approval'; approval: ApprovalView }
   | { type: 'approval_resolved'; id: string; mate_id: string; behavior: Behavior | null }
   | { type: 'passed'; mate_id: string; msg_id: string }

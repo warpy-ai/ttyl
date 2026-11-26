@@ -403,6 +403,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         // Workspace settings only matter to the pages, which get every event.
         StreamEvent::Workspace { .. } | StreamEvent::WorkspaceRemoved { .. } => {}
         StreamEvent::Plugins { .. } => {}
+        // A queued message taken back: the boxes drop it themselves.
+        StreamEvent::MessageDeleted { .. } => {}
         StreamEvent::Merge { merge } => {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());
