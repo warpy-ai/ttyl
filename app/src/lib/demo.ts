@@ -132,6 +132,7 @@ export function createDemoBridge(): Bridge {
   const events = new Bus<StreamEvent>()
   const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
   const targets = new Bus<Target[]>()
+  const closeAsks = new Bus<string>()
   const mates = new Map<string, MateView>()
   const messages = new Map<string, MessageView[]>()
   const approvals = new Map<string, ApprovalView>()
@@ -552,6 +553,8 @@ export function createDemoBridge(): Bridge {
   }
 
   const uploaded = new Map<string, Attachment>()
+  /** Pasted images by path, so previews work in the demo. */
+  const previewData = new Map<string, string>()
   const attachmentsOf = (req: SendMessage): Attachment[] =>
     (req.attachments ?? []).map((a) => uploaded.get(a.path) ?? fromPath(a.path))
 
@@ -754,7 +757,14 @@ export function createDemoBridge(): Bridge {
         size: Math.round((data_b64.length * 3) / 4),
       }
       uploaded.set(a.path, a)
+      if (a.kind === 'image') previewData.set(a.path, data_b64)
       return a as T
+    }
+    if (res === 'previews' && method === 'POST') {
+      const { path } = body as { path: string }
+      const data = previewData.get(path) ?? fail('previews are for attached images only')!
+      const ext = path.split('.').pop()!.toLowerCase()
+      return { mime: `image/${ext === 'jpg' ? 'jpeg' : ext}`, data_b64: data } as T
     }
     if (res === 'runs') return runsView() as T
     if (res === 'merges' && !rid) return [...merges.values()] as T
@@ -1005,6 +1015,8 @@ export function createDemoBridge(): Bridge {
       }
       publish()
     },
+    askClose: (cid) => closeAsks.emit(cid),
+    onAskClose: (cb) => closeAsks.on(cb),
     toggleExpand: async (cid) => {
       windows.focus = null
       const w = windows.open.get(cid)

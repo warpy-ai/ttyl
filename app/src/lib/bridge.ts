@@ -49,6 +49,9 @@ export interface Bridge {
   /** Hides a box (it stays open as its dock icon). */
   hideBox(id: string): Promise<void>
   toggleExpand(id: string): Promise<void>
+  /** Asks a mate's box to show its "Close this mate?" card (⌘⇧W from the input bar). */
+  askClose(id: string): void
+  onAskClose(cb: (id: string) => void): () => void
   /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
    * or end focus mode. */
   toggleFocus(id: string): Promise<void>

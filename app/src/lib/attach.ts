@@ -68,3 +68,19 @@ export async function upload(bridge: Bridge, file: File): Promise<Pending> {
   const saved = await bridge.api<Attachment>('POST', '/v1/uploads', { name: pastedName(file), data_b64 })
   return { ...saved, ...(saved.kind === 'image' ? { thumb: url } : {}) }
 }
+
+/** Thumbnails already fetched (or failed), by path, for this window's life. */
+const previews = new Map<string, Promise<string | null>>()
+
+/** A data: URL for an attached image, from ttyld; null when it can't be read. */
+export function preview(bridge: Bridge, path: string): Promise<string | null> {
+  let p = previews.get(path)
+  if (!p) {
+    p = bridge
+      .api<{ mime: string; data_b64: string }>('POST', '/v1/previews', { path })
+      .then((r) => `data:${r.mime};base64,${r.data_b64}`)
+      .catch(() => null)
+    previews.set(path, p)
+  }
+  return p
+}

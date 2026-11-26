@@ -67,6 +67,28 @@ export function readPlugins(path: string | undefined): PluginEntry[] {
  * as one: plugin commands (`/pstack:unslop …`) and any command the session
  * listed when it started. Anything else is ordinary text.
  */
+/**
+ * Claude Code's own commands, known before a session lists its commands.
+ * A session lists them only once it reads its first message, so without
+ * these a `/compact` sent first after a restart would reach the model as text.
+ */
+export const BUILTIN_COMMANDS = [
+  'clear',
+  'compact',
+  'context',
+  'goal',
+  'effort',
+  'model',
+  'fast',
+  'usage',
+  'init',
+  'review',
+  'security-review',
+  'recap',
+  'rename',
+  'autocompact',
+] as const
+
 export function slashCommand(content: string, known: ReadonlySet<string>): string | null {
   const m = /^\/([A-Za-z0-9][\w.-]*(?::[\w.-]+)?)(?:\s|$)/.exec(content.trimStart())
   if (!m) return null
@@ -104,6 +126,15 @@ export function readApiKey(profileDir: string): KeyLookup {
   const key = parseEnv(readFileSync(path, 'utf8')).ANTHROPIC_API_KEY
   if (!key) return { ok: false, why: `add ANTHROPIC_API_KEY to ${path}` }
   return { ok: true, key }
+}
+
+function savedCommands(path: string): string[] {
+  try {
+    const v = JSON.parse(readFileSync(path, 'utf8'))
+    return Array.isArray(v) ? v.filter((n): n is string => typeof n === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 const attr = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
@@ -191,6 +222,14 @@ interface Turn {
   attachments?: Attachment[]
   /** The owner stopped it: it ends without a reply. */
   stopped?: boolean
+  /** The slash command it ran, when it was one. */
+  command?: string
+}
+
+/** What to say when a command finished without output of its own. */
+export function commandDone(name: string): string {
+  if (name === 'clear') return 'Cleared. The next message starts a fresh conversation.'
+  return `Ran /${name}.`
 }
 
 /** How long an interrupted turn gets to wind down before the query is aborted. */
@@ -284,7 +323,10 @@ export function createWorker(o: WorkerOptions): Worker {
   let outsideJson = ''
   /** The plugins the running query loaded, and its slash commands. */
   let pluginsJson = ''
-  let commands = new Set<string>()
+  /** Last session's commands, kept so the first message after a restart can be one. */
+  const commandsFile = join(o.home, 'commands.json')
+  let listed = savedCommands(commandsFile)
+  let commands = new Set<string>([...BUILTIN_COMMANDS, ...listed])
   /** The queue ttyld last heard about, so unchanged ones aren't sent again. */
   let reportedQueue = '[]'
   let reportedCommands = false
@@ -369,6 +411,7 @@ export function createWorker(o: WorkerOptions): Worker {
       // the command; an unanswered turn still gets its reply (finishTurn).
       const m = next.meta
       const raw = m.sender === 'owner' && m.kind === 'chat' && slashCommand(next.content, commands)
+      if (raw) next.command = raw
       const text = raw ? next.content.trim() : channelTag(next.content, m)
       // Attached images reach the model as images; their paths are in the text too.
       const images = raw ? [] : imageBlocks(next.attachments ?? [], log)
@@ -462,7 +505,9 @@ export function createWorker(o: WorkerOptions): Worker {
     if (turn && !turn.replied && !turn.stopped) {
       // The model answered without the reply tool, or the turn failed:
       // either way the person should hear back.
-      const body = error ? `Something went wrong: ${error}` : text?.trim()
+      const body = error
+        ? `Something went wrong: ${error}`
+        : text?.trim() || (turn.command ? commandDone(turn.command) : '')
       if (body) {
         await hub.request({ type: 'reply', text: body, msg_id: turn.msgId }).catch((e) => log(`${e}`))
       }
@@ -509,8 +554,10 @@ export function createWorker(o: WorkerOptions): Worker {
         if (m.type === 'system' && m.subtype === 'init') {
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
           const names = m.slash_commands ?? []
-          const changed = JSON.stringify([...commands]) !== JSON.stringify(names)
-          commands = new Set(names)
+          const changed = JSON.stringify(listed) !== JSON.stringify(names)
+          listed = names
+          commands = new Set([...BUILTIN_COMMANDS, ...names])
+          if (changed) writeFileSync(commandsFile, JSON.stringify(names), { mode: 0o600 })
           // The app offers them in the input bar's / menu. Not gated: it is
           // no answer to an approval.
           if (changed || !reportedCommands) {
@@ -518,6 +565,8 @@ export function createWorker(o: WorkerOptions): Worker {
             o.hub.request({ type: 'commands', names }).catch((e) => log(`commands report failed: ${e}`))
           }
         } else if (m.type === 'result') {
+          // /clear starts a new conversation: resume that one after a restart.
+          if (m.session_id) writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
           if (m.subtype === 'success') await finishTurn(m.is_error ? null : m.result, m.is_error ? m.result : null)
           else await finishTurn(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '))
         }

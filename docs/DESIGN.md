@@ -209,7 +209,7 @@ The behaviour follows the spaceman tiling window manager (github.com/anomalyco/s
 
 ### Input bar
 
-The input bar is 720 px wide and 52 px tall, centred, 28 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
+The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
 
 From left to right it holds:
 
@@ -219,7 +219,7 @@ From left to right it holds:
 4. **The model picker.** A small mono button with the addressed mate's model (Default, Opus, Sonnet or Haiku). Clicking opens a menu; picking switches the mate, which restarts on the new model at once if idle, or after its turn. With no mate addressed it sets the model of the next new mate.
 5. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
 
-**Attachments.** Drag files, folders or images from Finder onto the bar, or paste a screenshot or copied file into the field. They wait in a strip above the bar (a thumbnail for pasted images, a name and size for the rest, × to drop one) and go with the next message, which can be empty apart from them. Finder drops go by path; a paste is saved by ttyld first. In the box, a message lists what it carried under its text. At most 20 per message.
+**Attachments.** Drag files, folders or images from Finder onto the bar, or paste a screenshot or copied file into the field. They wait in a strip above the bar (images as a small preview with no name, the rest by name and size, × to drop one) and go with the next message, which can be empty apart from them. Finder drops go by path; a paste is saved by ttyld first. In the box, a message shows its images as previews (from ttyld, `POST /v1/previews`) and the rest by name under its text. At most 20 per message.
 
 **Earlier prompts.** ↑ in an empty field brings back your last prompt to the addressed mate, and again for the one before; ↓ goes forward to an empty field. Editing a recalled prompt makes it a new draft. With no mate addressed, ↑ walks what this bar sent since it opened.
 

@@ -189,6 +189,21 @@ pub enum AttachmentKind {
     Folder,
 }
 
+/// `POST /v1/previews`: an image file's bytes, so the app can show a
+/// thumbnail of an attached image.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewIn {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Preview {
+    /// `image/png`, `image/jpeg`, `image/gif` or `image/webp`.
+    pub mime: String,
+    /// Standard base64, padded.
+    pub data_b64: String,
+}
+
 /// `POST /v1/uploads`: a pasted image or file, saved by ttyld so it can be
 /// attached by path.
 #[derive(Debug, Clone, Serialize, Deserialize)]

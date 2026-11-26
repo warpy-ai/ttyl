@@ -1315,6 +1315,27 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("no such file".into()))
     }
 
+    /// An attached image's bytes, for the app's thumbnail. Only image files
+    /// up to the model's limit; anything else is refused.
+    pub fn preview(&self, path: &str) -> Result<ttyl_api::api::Preview> {
+        let path = Path::new(path.trim());
+        let mime = image_mime(path)
+            .filter(|_| path.is_absolute())
+            .ok_or_else(|| CoreError::BadRequest("previews are for attached images only".into()))?;
+        let meta = std::fs::metadata(path)
+            .map_err(|_| CoreError::NotFound(format!("can't find {}", path.display())))?;
+        if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+            return Err(CoreError::BadRequest(
+                "that image is too big to preview".into(),
+            ));
+        }
+        let data = std::fs::read(path)?;
+        Ok(ttyl_api::api::Preview {
+            mime: mime.into(),
+            data_b64: base64::engine::general_purpose::STANDARD.encode(data),
+        })
+    }
+
     /// Saves a pasted image or file so it can be attached by path. Kept
     /// owner-only in ttyld's data folder.
     pub fn upload(&self, name: &str, data_b64: &str) -> Result<Attachment> {
@@ -2430,6 +2451,18 @@ pub const MAX_ATTACHMENTS: usize = 20;
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
 /// Largest paste or upload ttyld keeps for an attachment.
 pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
+
+/// An image's media type, by extension.
+fn image_mime(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
 
 /// What counts as an image the model can look at, by extension.
 fn image_ext(path: &Path) -> bool {
