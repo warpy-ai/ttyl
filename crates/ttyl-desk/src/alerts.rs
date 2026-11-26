@@ -6,25 +6,7 @@ use std::collections::{HashMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AlertKind {
-    /// A mate replied.
-    Reply,
-    /// A mate set `blocked` and is waiting on an answer.
-    Question,
-    /// A tool approval is waiting.
-    Approval,
-    /// A question or approval has waited five minutes.
-    Reminder,
-    Error,
-    /// A routine's reply, or a routine that couldn't run.
-    Routine,
-    /// One summary for a group message.
-    Group,
-    /// A mate called the `notify` tool.
-    Note,
-}
+pub use ttyl_api::api::AlertKind;
 
 fn yes() -> bool {
     true

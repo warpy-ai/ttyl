@@ -275,6 +275,33 @@ export type StreamEvent =
   | { type: 'workspace_removed'; n: number }
   | { type: 'github'; github: GithubView }
   | { type: 'plugins'; plugins: PluginView[] }
+  /** First frame on the stream: protocol, and where event numbering stands. */
+  | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }
+  /** Something ttyld decided deserves a notification. */
+  | { type: 'alert'; alert: AlertView }
+  /** Phone access changed. */
+  | { type: 'remote'; remote: RemoteView }
+
+export type AlertKind =
+  | 'reply'
+  | 'question'
+  | 'approval'
+  | 'reminder'
+  | 'error'
+  | 'routine'
+  | 'group'
+  | 'note'
+
+export interface AlertView {
+  id: string
+  kind: AlertKind
+  mate_id?: string
+  title: string
+  body: string
+  /** The message, approval or merge it's about. */
+  about?: string
+  at: number
+}
 
 /** A Claude Code plugin every mate in every workspace loads. */
 export interface PluginView {
@@ -360,3 +387,31 @@ export interface WorkspaceUpdate {
 
 /** What a mate may do without asking you (ttyld's `PermissionMode`). */
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
+
+/** Reaching this Mac from a paired phone over Tailscale (docs/SPEC.md, "Remote access"). */
+export interface RemoteView {
+  enabled: boolean
+  port: number
+  tailnet?: { dns_name: string; ips: string[]; login: string }
+  /** Addresses ttyld listens on right now. */
+  listening: string[]
+  error?: string
+  devices: DeviceView[]
+  pairing?: PairingView
+}
+
+export interface DeviceView {
+  id: string
+  name: string
+  login: string
+  created_at: number
+  last_seen_at?: number
+}
+
+export interface PairingView {
+  code: string
+  expires_at: number
+  url: string
+  /** The QR code as SVG, drawn by ttyld. */
+  qr_svg: string
+}

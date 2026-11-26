@@ -21,6 +21,7 @@ import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import { PluginsTab } from './Plugins.tsx'
+import { PhoneTab } from './Phone.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 
 export type { ManageTab }
@@ -33,6 +34,7 @@ const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'profiles', label: 'Profiles' },
   { tab: 'integrations', label: 'Integrations' },
   { tab: 'voice', label: 'Voice & alerts' },
+  { tab: 'phone', label: 'Phone' },
   { tab: 'about', label: 'About' },
 ]
 
@@ -108,6 +110,8 @@ export function Manage({
           <IntegrationsTab bridge={bridge} profiles={profiles.items ?? []} />
         ) : tab === 'voice' ? (
           <VoiceSettings bridge={bridge} />
+        ) : tab === 'phone' ? (
+          <PhoneTab bridge={bridge} />
         ) : (
           <About bridge={bridge} />
         )}

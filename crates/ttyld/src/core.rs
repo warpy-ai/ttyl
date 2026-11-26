@@ -196,6 +196,8 @@ pub struct Core {
     hub_url: Mutex<String>,
     integrations: std::sync::OnceLock<Arc<crate::integrations::Integrations>>,
     github: std::sync::OnceLock<Arc<crate::github::Github>>,
+    journal: std::sync::OnceLock<Arc<crate::stream::Journal>>,
+    remote: std::sync::OnceLock<Arc<crate::remote::Remote>>,
 }
 
 impl Core {
@@ -233,6 +235,8 @@ impl Core {
             hub_url: Mutex::new(String::new()),
             integrations: std::sync::OnceLock::new(),
             github: std::sync::OnceLock::new(),
+            journal: std::sync::OnceLock::new(),
+            remote: std::sync::OnceLock::new(),
         });
         core.ensure_default_profile()?;
         Ok(core)
@@ -416,6 +420,44 @@ impl Core {
         let inner = self.lock();
         let l = open_live(&inner, id)?;
         Ok(Self::view(&inner, l))
+    }
+
+    /// Hooks up phone access over Tailscale (once, at startup).
+    pub fn set_remote(&self, remote: Arc<crate::remote::Remote>) {
+        let _ = self.remote.set(remote);
+    }
+
+    pub fn remote(&self) -> Result<&Arc<crate::remote::Remote>> {
+        self.remote
+            .get()
+            .ok_or_else(|| CoreError::NotFound("phone access isn't set up in this ttyld".into()))
+    }
+
+    /// The numbered journal behind `/v1/stream`. Starts it, with the
+    /// alerts and keep-awake watchers, the first time it's asked for;
+    /// `ttyld` does that at startup so nothing is missed.
+    pub fn journal(&self) -> &Arc<crate::stream::Journal> {
+        self.journal.get_or_init(|| {
+            let journal = crate::stream::Journal::start(crate::util::host_name(), &self.events);
+            let mates = self.list();
+            crate::alerts::Alerter::new(
+                self.events.clone(),
+                mates.clone(),
+                self.approvals().unwrap_or_default(),
+                crate::alerts::Timing::default(),
+            )
+            .start();
+            crate::awake::start(&self.events, &mates);
+            journal
+        })
+    }
+
+    /// What a stream client starts from: open mates and pending approvals.
+    pub fn snapshot(&self) -> StreamEvent {
+        StreamEvent::Snapshot {
+            mates: self.list(),
+            approvals: self.approvals().unwrap_or_default(),
+        }
     }
 
     pub fn subscribe(&self) -> (StreamEvent, broadcast::Receiver<StreamEvent>) {

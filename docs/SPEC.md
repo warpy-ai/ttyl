@@ -268,6 +268,36 @@ Routing (mentions, leading names, sticky target) is parsed in the app, which sen
 
 **Data model**: `clients`, `profiles`, `mates` (number, name, profile, status, session, window state, created and closed timestamps), `messages` (with `group`, `delivered`, `answered`, and `from_label` and `run` for handoffs), `approvals`, `routines`, `files`, `handoffs`, `merges`, `audit_log`.
 
+### Event stream
+
+`/v1/stream` opens with a `hello` frame: the protocol version (`2`), the Mac's name, an `epoch` that changes whenever ttyld restarts, and the newest event number. Every later event carries a `seq`. ttyld keeps the last 4,096 events, so a client that reconnects with `?epoch=…&since=…` receives only what it missed; if its epoch is stale or the gap is too old, it gets a fresh `snapshot` instead. Clients skip any event whose `seq` they've already seen.
+
+ttyld also decides what deserves a notification (replies, questions, approvals and merge cards, errors, routines, `@all` summaries, five-minute ask reminders, `notify`, integration changes) and publishes each as an `alert` event. Every client applies its own settings and noise rules on top, so the Mac and a paired phone tap you on the shoulder for the same things.
+
+While any mate is running, ttyld keeps the Mac from idle-sleeping (`caffeinate -i`), and lets go two minutes after the last one stops. Closing the lid still sleeps the Mac. `TTYL_NO_KEEP_AWAKE=1` turns this off.
+
+### Remote access
+
+A paired phone reaches this Mac's ttyld over Tailscale. It's off until the owner turns it on in Settings › Phone. Then ttyld asks the `tailscale` CLI for the Mac's tailnet addresses and listens on those only, port 37130, never on `0.0.0.0`. It re-checks every 15 seconds, so it follows Tailscale going up, down or changing address. Traffic travels inside WireGuard; TLS on the MagicDNS name comes with the iOS app.
+
+Every request passes four checks:
+
+1. It arrived on a Tailscale address (100.64.0.0/10 or fd7a:115c:a1e0::/48).
+2. `tailscale whois` says the caller is signed in as the Mac's own Tailscale account and isn't a tagged node. Answers are cached for a minute.
+3. It carries `Authorization: Bearer <token>`. A device gets its token once, from `POST /v1/pair {code, name}` with the 8-character code from the QR on the Mac. Codes last five minutes, work once, and close after five wrong tries. ttyld keeps only a SHA-256 of each token, in `remote.json` (mode 0600).
+4. The route is on the phone allowlist: reading mates, messages, approvals, merges, workspaces and files; the stream; sending; answering approvals and merge cards; stopping and restarting a mate; and the queue's Send now and Remove. Setup (profiles, integrations, plugins, GitHub, routines, creating or closing mates, phone access itself) stays on the Mac.
+
+Removing a device in Settings › Phone deletes its token and closes its open streams at once.
+
+| Method | Path | Where | Purpose |
+| --- | --- | --- | --- |
+| GET, PUT | `/v1/remote` | Mac | Phone access state; `{enabled}` turns it on or off |
+| POST, DELETE | `/v1/remote/pair` | Mac | Show or cancel a pairing code (with its QR as SVG) |
+| DELETE | `/v1/remote/devices/{id}` | Mac | Remove a paired device |
+| POST | `/v1/pair` | Phone | Trade a pairing code for a device token |
+
+The QR holds `ttyl://pair?host=<MagicDNS name>&ip=<tailnet IP>&port=37130&code=<code>&name=<Mac name>`.
+
 ### Remote host
 
 `ttyld` can run on a separate always-on machine instead. It then listens on its Tailscale interface only, and the app pairs once by scanning or pasting a one-time code; later requests are signed with a device key kept in the macOS Keychain. Everything else is the same. Voice is still transcribed on the Mac.

@@ -48,7 +48,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
     const m = q.get('manage')
     const ws = Number(q.get('workspace'))
     if (ws) bridge.showManage('workspaces', ws)
-    if (m === 'team' || m === 'plugins' || m === 'routines' || m === 'profiles' || m === 'integrations' || m === 'voice' || m === 'about') bridge.showManage(m)
+    if (m === 'team' || m === 'plugins' || m === 'routines' || m === 'profiles' || m === 'integrations' || m === 'voice' || m === 'phone' || m === 'about') bridge.showManage(m)
     if (q.has('closed')) bridge.hideBar()
     if (q.has('focus')) {
       bridge.openBox('c_demo1', { focus: false })

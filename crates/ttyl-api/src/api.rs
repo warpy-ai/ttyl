@@ -739,6 +739,151 @@ pub enum StreamEvent {
     Github {
         github: GithubView,
     },
+    /// The first frame on `/v1/stream`: which protocol this ttyld speaks
+    /// and where its event numbering stands. Clients that resume pass
+    /// `epoch` and the last `seq` they saw back as `?epoch=&since=`.
+    Hello {
+        protocol: u32,
+        /// Changes whenever ttyld restarts or loses its event history, so
+        /// a client knows its `since` no longer means anything.
+        epoch: String,
+        /// The newest event number so far.
+        seq: u64,
+        /// Optional features: `resume`, `alerts`.
+        caps: Vec<String>,
+        /// The Mac's name, for clients that show which host they're on.
+        host: String,
+    },
+    /// Something worth a notification, decided once in ttyld so every
+    /// client (the Mac, a phone) taps you on the shoulder for the same
+    /// things. Each client still applies its own settings and noise rules.
+    Alert {
+        alert: AlertView,
+    },
+    /// Phone access changed: turned on or off, a device paired or removed.
+    Remote {
+        remote: RemoteView,
+    },
+}
+
+/// Reaching this Mac's ttyld from a phone over Tailscale
+/// (docs/SPEC.md, "Remote access").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RemoteView {
+    pub enabled: bool,
+    pub port: u16,
+    /// This Mac on the tailnet, when Tailscale is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet: Option<TailnetView>,
+    /// Addresses ttyld is listening on right now.
+    pub listening: Vec<String>,
+    /// Why it isn't listening, in words for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub devices: Vec<DeviceView>,
+    /// A pairing code waiting to be scanned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing: Option<PairingView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TailnetView {
+    /// MagicDNS name, like `lucas-mbp.tail1234.ts.net`.
+    pub dns_name: String,
+    pub ips: Vec<String>,
+    /// The Tailscale account; only devices signed in as it get in.
+    pub login: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeviceView {
+    pub id: String,
+    pub name: String,
+    pub login: String,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PairingView {
+    pub code: String,
+    pub expires_at: i64,
+    /// What the QR code holds: `ttyl://pair?host=…&port=…&code=…`.
+    pub url: String,
+    /// The QR code as an SVG document.
+    pub qr_svg: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PutRemote {
+    pub enabled: bool,
+}
+
+/// `POST /v1/pair` from a phone, with the code from the QR.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PairRequest {
+    pub code: String,
+    /// The phone's name, like "Lucas's iPhone".
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PairResponse {
+    pub device_id: String,
+    /// Sent as `Authorization: Bearer <token>` from now on. Shown once.
+    pub token: String,
+    /// The Mac's name.
+    pub host: String,
+}
+
+/// The version of the `/v1/stream` protocol (the `hello` frame).
+pub const STREAM_PROTOCOL: u32 = 2;
+
+/// One event on `/v1/stream` with its number. Events before `hello` and
+/// the snapshot carry no number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StreamFrame {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    #[serde(flatten)]
+    pub event: StreamEvent,
+}
+
+/// What a notification is about (docs/DESIGN.md, "Notifications").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertKind {
+    /// A mate replied.
+    Reply,
+    /// A mate set `blocked` and is waiting on an answer.
+    Question,
+    /// A tool approval or a merge card is waiting.
+    Approval,
+    /// A question or approval has waited five minutes.
+    Reminder,
+    Error,
+    /// A routine's reply, or a routine that couldn't run.
+    Routine,
+    /// One summary for a group message.
+    Group,
+    /// A mate called the `notify` tool, or an integration changed state.
+    Note,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AlertView {
+    pub id: String,
+    pub kind: AlertKind,
+    /// The mate it's about; tapping the notification opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_id: Option<String>,
+    pub title: String,
+    pub body: String,
+    /// The message, approval or merge it's about, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    pub at: i64,
 }
 
 /// The owner's GitHub sign-in, through the ttyl GitHub App, used to list

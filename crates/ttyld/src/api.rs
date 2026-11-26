@@ -14,7 +14,7 @@ use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, CloneRepo, ConnectIntegration, CreateMate, CreateProfile,
     CreateRoutine, ErrorBody, IntegrationApp, MergeAction, PatchMate, PatchProfile, PatchRoutine,
-    SendMessage, SetupFactory,
+    PutRemote, RemoteView, SendMessage, SetupFactory,
 };
 
 use crate::core::{Core, CoreError};
@@ -85,6 +85,9 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/previews", post(preview))
         .route("/v1/stream", get(stream))
+        .route("/v1/remote", get(remote).put(put_remote))
+        .route("/v1/remote/pair", post(remote_pair).delete(remote_unpair))
+        .route("/v1/remote/devices/{id}", delete(remote_device))
         .with_state(core)
 }
 
@@ -539,40 +542,131 @@ async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResul
         .unwrap())
 }
 
-async fn stream(ws: WebSocketUpgrade, State(core): State<Arc<Core>>) -> Response {
-    ws.on_upgrade(move |socket| pump(socket, core))
+#[derive(Debug, Deserialize)]
+struct StreamQuery {
+    /// The `epoch` and last `seq` a reconnecting client saw.
+    epoch: Option<String>,
+    since: Option<u64>,
 }
 
-async fn pump(mut socket: WebSocket, core: Arc<Core>) {
-    let (snapshot, mut rx) = core.subscribe();
-    let send = |ev: &ttyl_api::api::StreamEvent| {
+async fn remote(State(core): State<Arc<Core>>) -> Result<Json<RemoteView>, CoreError> {
+    Ok(Json(core.remote()?.view()))
+}
+
+async fn put_remote(
+    State(core): State<Arc<Core>>,
+    Json(body): Json<PutRemote>,
+) -> Result<Json<RemoteView>, CoreError> {
+    Ok(Json(core.remote()?.set_enabled(body.enabled)))
+}
+
+async fn remote_pair(State(core): State<Arc<Core>>) -> Result<Json<RemoteView>, CoreError> {
+    core.remote()?
+        .start_pairing()
+        .map(Json)
+        .map_err(CoreError::BadRequest)
+}
+
+async fn remote_unpair(State(core): State<Arc<Core>>) -> Result<Json<RemoteView>, CoreError> {
+    Ok(Json(core.remote()?.cancel_pairing()))
+}
+
+async fn remote_device(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> Result<Json<RemoteView>, CoreError> {
+    core.remote()?
+        .remove_device(&id)
+        .map(Json)
+        .map_err(CoreError::NotFound)
+}
+
+async fn stream(
+    ws: WebSocketUpgrade,
+    Query(q): Query<StreamQuery>,
+    State(core): State<Arc<Core>>,
+    device: Option<axum::Extension<crate::remote::DeviceAuth>>,
+) -> Response {
+    let revoked = device.map(|d| d.0.revoked);
+    ws.on_upgrade(move |socket| pump(socket, core, q, revoked))
+}
+
+/// `hello`, then the missed events or a snapshot, then live events.
+async fn pump(
+    mut socket: WebSocket,
+    core: Arc<Core>,
+    q: StreamQuery,
+    mut revoked: Option<tokio::sync::watch::Receiver<bool>>,
+) {
+    use crate::stream::Start;
+    let text = |ev: &ttyl_api::api::StreamEvent| {
         Message::Text(serde_json::to_string(ev).expect("events serialize").into())
     };
-    if socket.send(send(&snapshot)).await.is_err() {
-        return;
-    }
+    let journal = Arc::clone(core.journal());
+    let resume = match (&q.epoch, q.since) {
+        (Some(e), Some(s)) => Some((e.as_str(), s)),
+        _ => None,
+    };
+    let (mut hello, mut start, mut rx) = journal.attach(resume);
     loop {
-        tokio::select! {
-            ev = rx.recv() => match ev {
-                Ok(ev) => {
-                    if socket.send(send(&ev)).await.is_err() {
-                        return;
-                    }
-                }
-                Err(RecvError::Lagged(_)) => {
-                    // Fell behind: start over with a fresh snapshot.
-                    let (snapshot, fresh) = core.subscribe();
-                    rx = fresh;
-                    if socket.send(send(&snapshot)).await.is_err() {
-                        return;
-                    }
-                }
-                Err(RecvError::Closed) => return,
-            },
-            msg = socket.recv() => match msg {
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
-                _ => {}
-            },
+        // (Re)start: hello, then catch up.
+        let mut last = match &hello {
+            ttyl_api::api::StreamEvent::Hello { seq, .. } => *seq,
+            _ => 0,
+        };
+        if socket.send(text(&hello)).await.is_err() {
+            return;
         }
+        match start {
+            Start::Resume(missed) => {
+                for ev in missed {
+                    if socket
+                        .send(Message::Text(ev.json.clone().into()))
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+            Start::Fresh => {
+                if socket.send(text(&core.snapshot())).await.is_err() {
+                    return;
+                }
+            }
+        }
+        loop {
+            tokio::select! {
+                ev = rx.recv() => match ev {
+                    Ok(ev) => {
+                        if ev.seq <= last {
+                            continue;
+                        }
+                        last = ev.seq;
+                        if socket.send(Message::Text(ev.json.clone().into())).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => break,
+                    Err(RecvError::Closed) => return,
+                },
+                msg = socket.recv() => match msg {
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                    _ => {}
+                },
+                // A paired device that was removed: close at once.
+                _ = async {
+                    match revoked.as_mut() {
+                        Some(r) => { let _ = r.wait_for(|gone| *gone).await; }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {
+                    let _ = socket.send(Message::Close(None)).await;
+                    return;
+                }
+            }
+        }
+        // Fell behind: start over with a fresh hello and snapshot.
+        (hello, start, rx) = journal.attach(None);
     }
 }

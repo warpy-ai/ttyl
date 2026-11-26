@@ -121,7 +121,7 @@ const settings: SlashCommand = {
   usage: '[tab]',
   source: 'builtin',
   complete(args) {
-    return ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'integrations', 'voice'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
+    return ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'integrations', 'voice', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
   },
   async run(args, ctx) {
     const tab = (args.trim() || 'team') as Parameters<typeof ctx.bridge.showManage>[0]
