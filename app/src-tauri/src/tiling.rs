@@ -218,6 +218,61 @@ impl Tiling {
         }
     }
 
+    /// Makes `id`'s column `dw` points wider (narrower when negative),
+    /// taking the room from the other columns in proportion to their
+    /// width; none goes under [`MIN_W`]. Used when a box opens or closes
+    /// its side panel. Returns whether anything changed.
+    pub fn widen(&mut self, id: &str, area: Rect, dw: f64) -> bool {
+        let Some((ci, _)) = self.find(id) else {
+            return false;
+        };
+        let ws: Vec<f64> = self.cols.iter().map(|c| c.weight).collect();
+        let widths: Vec<f64> = split(area.x, area.w, &ws).iter().map(|s| s.1).collect();
+        if widths.len() < 2 {
+            return false;
+        }
+        let others: f64 = widths
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != ci)
+            .map(|(_, w)| w)
+            .sum();
+        let spare: f64 = widths
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != ci)
+            .map(|(_, w)| (w - MIN_W).max(0.0))
+            .sum();
+        // Growing takes at most what the others can spare; shrinking stops
+        // at the minimum.
+        let dw = if dw >= 0.0 {
+            dw.min(spare)
+        } else {
+            dw.max(MIN_W - widths[ci])
+        };
+        if dw.abs() < 1.0 {
+            return false;
+        }
+        let mut next = widths.clone();
+        next[ci] += dw;
+        for (i, w) in next.iter_mut().enumerate() {
+            if i == ci {
+                continue;
+            }
+            if dw > 0.0 {
+                // Each gives in proportion to what it can spare.
+                let can = (widths[i] - MIN_W).max(0.0);
+                *w -= if spare > 0.0 { dw * can / spare } else { 0.0 };
+            } else {
+                *w -= dw * widths[i] / others.max(f64::EPSILON);
+            }
+        }
+        for (c, w) in self.cols.iter_mut().zip(next) {
+            c.weight = w.max(1.0);
+        }
+        true
+    }
+
     /// Every box's place inside `area`.
     pub fn rects(&self, area: Rect) -> Vec<(String, Rect)> {
         let ws: Vec<f64> = self.cols.iter().map(|c| c.weight).collect();
@@ -483,6 +538,34 @@ pub fn pop_in(place: Rect) -> Rect {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn widen_takes_room_from_the_others_and_gives_it_back() {
+        let area = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 1216.0,
+            h: 800.0,
+        };
+        let mut t = Tiling::default();
+        for id in ["a", "b", "c"] {
+            t.insert(id, area);
+        }
+        let w = |t: &Tiling, id: &str| t.rect(id, area).unwrap().w;
+        assert_eq!(w(&t, "a"), 400.0);
+        assert!(t.widen("a", area, 360.0));
+        // b and c had 80 each to spare.
+        assert_eq!(w(&t, "a"), 560.0);
+        assert_eq!(w(&t, "b"), 320.0);
+        assert!(t.widen("a", area, -360.0));
+        assert_eq!(w(&t, "a"), 320.0, "never under the minimum");
+        let mut one = Tiling::default();
+        one.insert("a", area);
+        assert!(
+            !one.widen("a", area, 360.0),
+            "a lone box already has the screen"
+        );
+    }
+
     use super::*;
 
     const AREA: Rect = Rect {

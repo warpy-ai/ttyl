@@ -1522,3 +1522,54 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .phone-qr svg { width: 180px; height: 180px; }
 .phone-qr-side { display: flex; flex-direction: column; gap: 6px; font-size: 13px; align-items: flex-start; }
 .phone-code { letter-spacing: 0.12em; font-size: 14px; color: var(--text); }
+
+/* ---- Subagents: footer chips and the side panel (docs/DESIGN.md, "Helpers and side panels") ---- */
+/* The panel lives in the box's own window, so the two are one surface. */
+.box-row { flex: 1; min-height: 0; display: flex; }
+.box-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sub-strip { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 8px; border-top: 1px solid var(--edge); }
+.sub-chip {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 180px;
+  padding: 0 8px 0 6px; border-radius: 8px; border: 1px solid transparent;
+  background: var(--fill-soft); color: var(--text); font-size: 12px; cursor: default;
+}
+.sub-chip:hover { background: var(--fill); }
+.sub-chip.open { border-color: var(--edge); background: var(--fill); }
+.sub-chip.more { color: var(--text-dim); }
+.sub-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.sub-word { color: var(--text-dim); font-size: 11px; }
+.sub-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--text-dim); }
+.sub-dot.running { background: var(--text); opacity: 0.8; animation: sub-pulse 1.6s ease-in-out infinite; }
+.sub-dot.completed { background: var(--tint-2); }
+.sub-dot.failed { background: var(--error); }
+@keyframes sub-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .sub-dot.running { animation: none; } }
+
+.sub-panel {
+  width: 360px; flex: none; min-height: 0; display: flex; flex-direction: column;
+  border-left: 1px solid var(--edge);
+  animation: sub-in 260ms var(--ease);
+}
+@keyframes sub-in { from { opacity: 0; transform: translateX(12px); } }
+@media (prefers-reduced-motion: reduce) { .sub-panel { animation: sub-fade 120ms linear; } }
+@keyframes sub-fade { from { opacity: 0; } }
+.sub-tabs { flex: none; height: 36px; display: flex; align-items: center; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--edge); overflow: hidden; }
+.sub-tab { display: inline-flex; align-items: center; min-width: 0; border-radius: 7px; color: var(--text-dim); }
+.sub-tab.on { background: var(--fill); color: var(--text); }
+.sub-tab-pick { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 150px; height: 26px; padding: 0 6px; border: 0; background: none; color: inherit; font-size: 12px; }
+.sub-tab-x { border: 0; background: none; color: var(--text-dim); padding: 0 6px 0 0; font-size: 13px; }
+.sub-meta { flex: none; display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 8px 12px 0; font-size: 12px; color: var(--text-dim); }
+.sub-meta .mono { font-size: 11px; }
+.sub-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 19px; outline: none; }
+.sub-body::-webkit-scrollbar { display: none; }
+.sub-card { border: 1px solid var(--edge); border-radius: 8px; padding: 8px 10px; background: var(--fill-soft); display: grid; gap: 4px; }
+.sub-card.bad { border-color: var(--error); }
+.sub-label { font: 500 10px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-dim); }
+.sub-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.sub-tool { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub-error { color: var(--error); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sub-live { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); }
+.sub-foot { flex: none; padding: 8px 10px 10px; display: grid; gap: 6px; }
+.sub-input { display: flex; align-items: flex-end; gap: 8px; border: 1px solid var(--edge); border-radius: 10px; padding: 6px 8px; }
+.sub-input textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: 12px/18px var(--font); max-height: 90px; }
+.sub-via { flex: none; font-size: 11px; color: var(--text-dim); line-height: 18px; }

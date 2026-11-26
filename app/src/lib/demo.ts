@@ -31,6 +31,7 @@ import type {
   Status,
   StreamEvent,
   RemoteView,
+  SubagentDetail,
 } from './types.ts'
 
 type Listener<T> = (v: T) => void
@@ -47,7 +48,7 @@ class Bus<T> {
 }
 
 export interface DemoWindows {
-  open: Map<string, { expanded: boolean }>
+  open: Map<string, { expanded: boolean; panel?: boolean }>
   focused: string | null
   huddle: boolean
   manage: ManageTab | null
@@ -288,6 +289,79 @@ export function createDemoBridge(): Bridge {
       { reply_to: asked.id },
     ),
   )
+  // Subagents the research mate started (docs/DESIGN.md, "Helpers and side panels").
+  const subagents = new Map<string, SubagentDetail[]>()
+  {
+    const t0 = Date.now()
+    subagents.set('c_demo1', [
+      {
+        id: 'task_scout',
+        status: 'completed',
+        description: 'Search Tauri issues for the tray bug',
+        agent_type: 'general-purpose',
+        name: 'scout',
+        prompt: 'Search the Tauri GitHub issues for the macOS tray menu opening twice. Report the issue and the fixing release, links only.',
+        background: true,
+        tokens: 18_420,
+        tool_uses: 6,
+        duration_ms: 48_000,
+        result: 'tauri-apps/tauri#11204: the tray menu opened twice on a double click. Fixed in 2.11.3.',
+        started_at: t0 - 3_420_000,
+        ended_at: t0 - 3_372_000,
+        entries: [
+          { kind: 'tool', text: 'WebSearch tauri tray menu opens twice macOS', at: t0 - 3_410_000 },
+          { kind: 'tool', text: 'WebFetch https://github.com/tauri-apps/tauri/issues/11204', at: t0 - 3_400_000 },
+          { kind: 'text', text: 'Found it: #11204, closed by the 2.11.3 release.', at: t0 - 3_380_000 },
+        ],
+      },
+      {
+        id: 'task_explore',
+        status: 'running',
+        description: 'Find our TrayIconBuilder call sites',
+        agent_type: 'Explore',
+        prompt: 'Find every place we build the tray icon, and whether it passes a template image.',
+        background: false,
+        tokens: 6_100,
+        tool_uses: 2,
+        duration_ms: 9_000,
+        summary: 'Reading the tray setup in lib.rs',
+        last_tool: 'Read',
+        started_at: t0 - 9_000,
+        entries: [
+          { kind: 'tool', text: 'Grep TrayIconBuilder', at: t0 - 8_000 },
+          { kind: 'tool', text: 'Read app/src-tauri/src/lib.rs', at: t0 - 4_000 },
+        ],
+      },
+    ])
+    // The running one carries on for a while, then reports back.
+    const steps: [string, SubagentDetail['entries'][number]['kind'], string?][] = [
+      ['Grep icon_as_template', 'tool', 'Checking for template images'],
+      ['One call site, in lib.rs setup(). It passes a PNG, not a template image.', 'text'],
+      ['Read app/src-tauri/icons/tray.png', 'tool', 'Looking at the tray icon'],
+    ]
+    let step = 0
+    const tick = setInterval(() => {
+      const list = subagents.get('c_demo1')
+      const a = list?.find((x) => x.id === 'task_explore')
+      if (!a || a.status !== 'running') return clearInterval(tick)
+      const now = Date.now()
+      const s = steps[step++]
+      const added = s ? [{ kind: s[1], text: s[0], at: now }] : []
+      a.entries.push(...added)
+      a.tool_uses += s?.[1] === 'tool' ? 1 : 0
+      a.tokens += 2_300
+      a.duration_ms = now - a.started_at
+      if (s?.[2]) a.summary = s[2]
+      if (!s) {
+        a.status = 'completed'
+        a.ended_at = now
+        a.result = 'One call site: setup() in lib.rs builds the tray from tray.png with icon_as_template(false). Switching to a template image is one line.'
+        clearInterval(tick)
+      }
+      const { entries: _all, ...view } = a
+      events.emit({ type: 'subagent', mate_id: 'c_demo1', subagent: view, entries: added })
+    }, 6000)
+  }
   messages.get('c_demo2')!.push(msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000))
   {
     // Two messages wait behind the running test suite.
@@ -742,6 +816,31 @@ export function createDemoBridge(): Bridge {
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!
       if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
+      if (sub === 'subagents') {
+        const list = subagents.get(rid) ?? []
+        if (method === 'GET') return list.map((a) => ({ ...a, entries: [...a.entries] })) as T
+        const a = list.find((x) => x.id === parts[4]) ?? fail('no such subagent')!
+        if (parts[5] === 'stop') {
+          if (a.status !== 'running') fail('it has already finished')
+          a.status = 'stopped'
+          a.ended_at = Date.now()
+          const { entries: _all, ...view } = a
+          events.emit({ type: 'subagent', mate_id: rid, subagent: view })
+          return undefined as T
+        }
+        // A note goes to the mate, which passes it on.
+        const text = String((body as { text?: string })?.text ?? '').trim() || fail('the note is empty')!
+        const m = msg(rid, 'user', `For your subagent "${a.description}": ${text}`)
+        messages.get(rid)?.push(m)
+        events.emit({ type: 'message', message: m })
+        if (a.status === 'running') {
+          const at = Date.now()
+          a.entries.push({ kind: 'text', text: `${c.name ? `#${c.number} ${c.name}` : `#${c.number}`} passed on your note: ${text}`, at })
+          const { entries: _all, ...view } = a
+          events.emit({ type: 'subagent', mate_id: rid, subagent: view, entries: [a.entries[a.entries.length - 1]!] })
+        }
+        return { group: null, deliveries: [{ mate_id: rid, msg_id: m.id }], created: [] } as T
+      }
       if (sub === 'stop' || sub === 'queue') {
         // Stop, and the queue's Send now / Edit / Remove (docs/SPEC.md, "Stopping and the queue").
         const q = c.queued ?? []
@@ -1061,7 +1160,7 @@ export function createDemoBridge(): Bridge {
       // Boxes only show with the bar: opening one brings both back.
       windows.bar = true
       const prev = windows.open.get(cid)
-      windows.open.set(cid, { expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
+      windows.open.set(cid, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
       if (opts?.focus !== false) windows.focused = cid
       publish()
     },
@@ -1090,6 +1189,12 @@ export function createDemoBridge(): Bridge {
       windows.focus = null
       const w = windows.open.get(cid)
       if (w) w.expanded = !w.expanded
+      publish()
+    },
+    boxPanel: async (cid, open) => {
+      const w = windows.open.get(cid)
+      if (!w || !!w.panel === open) return
+      w.panel = open
       publish()
     },
     startDrag: () => {},

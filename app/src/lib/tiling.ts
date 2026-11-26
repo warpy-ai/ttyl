@@ -28,6 +28,8 @@ export interface TileInfo {
 
 export const GAP = 8
 export const MIN_W = 320
+/** How much wider a box gets with its side panel open. */
+export const PANEL_W = 360
 export const MIN_H = 200
 
 interface Cell {
@@ -119,6 +121,30 @@ export class Tiling {
       c.weight = 1
       for (const x of c.cells) x.weight = 1
     }
+  }
+
+  /**
+   * Makes `id`'s column `dw` wider (narrower when negative), taking the
+   * room from the other columns; none goes under MIN_W. A box opening or
+   * closing its side panel. Mirrors tiling.rs.
+   */
+  widen(id: string, area: Rect, dw: number): boolean {
+    const at = this.find(id)
+    if (!at) return false
+    const ci = at[0]
+    const widths = split(area.x, area.w, this.cols.map((c) => c.weight)).map((s) => s[1])
+    if (widths.length < 2) return false
+    const others = widths.reduce((a, w, i) => (i === ci ? a : a + w), 0)
+    const spare = widths.reduce((a, w, i) => (i === ci ? a : a + Math.max(0, w - MIN_W)), 0)
+    const d = dw >= 0 ? Math.min(dw, spare) : Math.max(dw, MIN_W - widths[ci])
+    if (Math.abs(d) < 1) return false
+    const next = widths.map((w, i) => {
+      if (i === ci) return w + d
+      if (d > 0) return w - (spare > 0 ? (d * Math.max(0, w - MIN_W)) / spare : 0)
+      return w - (d * w) / Math.max(others, Number.EPSILON)
+    })
+    this.cols.forEach((c, i) => (c.weight = Math.max(1, next[i])))
+    return true
   }
 
   rects(area: Rect): [string, Rect][] {

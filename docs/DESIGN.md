@@ -212,6 +212,18 @@ The behaviour follows the spaceman tiling window manager (github.com/anomalyco/s
 
 **Arrange.** ⌥⌘A evens out every share, gives each screen's tiling its full area back and puts an expanded box back; ⌥⌘M minimizes them all.
 
+### Helpers and side panels
+
+Proposal and mockups: [ttyl Helpers and Side Panels](https://claude.ai/artifact/M78KLsLX7j2DvR8oTu4f7A). A mate can hand work to subagents. Built so far: Claude Code's own subagents (the Agent tool, including agents plugins define), which ttyl tracks and you can watch.
+
+- **Chips.** The box footer shows one chip per subagent: the Claude mark, its name (the name the mate gave it, else its description), and a status dot. A grey dot pulses while it runs; green means done, red means failed. Running ones always show. Finished ones show for ten minutes, at most four chips, then "+N".
+- **Side panel.** Clicking a chip opens the subagent in a 360 pt panel that grows out of the box's right edge. It is part of the same window, split from the box by a hairline, with no gap between them. The box's column gets 360 pt wider, taken from the other columns but never below their minimum. Closing the panel gives the room back. Several open subagents are tabs. ⌘] opens the panel or moves to the next subagent, and ⌘[ closes it.
+- **Inside.** A meta line shows its type, status, time, tool calls and tokens. Below that come the "asked by" card (its prompt), its transcript (text, plus tool calls in mono), a live summary line while it runs, and at the end its report ("handed back to #1 research") or why it failed. ■ stops it.
+- **Notes.** Claude Code takes no messages into a subagent from outside, so the panel's input says "via #1 research". Your note goes to the mate as a steered message asking it to pass the note on with SendMessage.
+- ttyld keeps subagents in memory only, the last 24 per mate with up to 400 transcript lines each. A worker restart marks running ones stopped.
+
+Next up: helpers that ttyl runs itself. You can type into them directly, they can be Codex or another agent, and you can start one with `/helper`. A plugin's background Agent calls (such as pstack's arena and swarm) will become helpers too.
+
 ### Input bar
 
 The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.

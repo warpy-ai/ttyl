@@ -17,3 +17,9 @@ pub use status::{ChannelState, Status};
 
 /// Maximum number of mates open at once (the size of the dock).
 pub const MAX_OPEN_MATES: u32 = 9;
+
+/// Subagents ttyld remembers per mate, newest kept.
+pub const MAX_SUBAGENTS: usize = 24;
+
+/// Transcript lines ttyld keeps per subagent, newest kept.
+pub const MAX_SUBAGENT_ENTRIES: usize = 400;

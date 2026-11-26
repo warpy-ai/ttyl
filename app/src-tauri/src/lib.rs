@@ -70,6 +70,7 @@ pub fn run() {
             windows::open_box,
             windows::hide_box,
             windows::toggle_expand,
+            windows::box_panel,
             windows::toggle_focus,
             windows::show_bar,
             windows::hide_bar,

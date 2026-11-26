@@ -133,6 +133,8 @@ struct Live {
     waiting: Vec<String>,
     /// Slash commands the session reported it can run.
     commands: Vec<String>,
+    /// Subagents its turns started, oldest first (core/agents.rs).
+    subagents: Vec<ttyl_api::api::SubagentDetail>,
 }
 
 impl Live {
@@ -160,6 +162,7 @@ impl Live {
             searches: HashMap::new(),
             waiting: Vec::new(),
             commands: Vec::new(),
+            subagents: Vec::new(),
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -1516,7 +1519,9 @@ impl Core {
         }
         l.channel = None;
         l.disconnected_since = Some(now_ms());
-        if l.closing {
+        let closing = l.closing;
+        self.subagents_lost(&mut inner, mate_id);
+        if closing {
             drop(inner);
             self.finish_close(mate_id);
             return;
@@ -1606,6 +1611,7 @@ impl Core {
                 frame,
                 ChannelFrame::PermissionRequest { .. }
                     | ChannelFrame::Search { .. }
+                    | ChannelFrame::Subagent { .. }
                     | ChannelFrame::Queue { .. }
                     | ChannelFrame::Commands { .. }
             ) {
@@ -1678,6 +1684,9 @@ impl Core {
                     req,
                     self.on_search(&mut inner, mate_id, id, query, status, sources),
                 ),
+                ChannelFrame::Subagent { req, update } => {
+                    (req, self.on_subagent(&mut inner, mate_id, *update))
+                }
                 ChannelFrame::SuggestName { req, name } => {
                     (req, self.on_suggest_name(&mut inner, mate_id, name))
                 }
@@ -2918,6 +2927,7 @@ mod factory;
 mod plugins;
 mod profiles;
 mod routines;
+mod subagents;
 #[cfg(test)]
 mod tests;
 mod workspaces;

@@ -184,6 +184,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         return
       }
       if (frame.type === 'stop') return stop()
+      // Other agents have no Claude Code subagents to stop.
+      if (frame.type === 'stop_subagent') return
       const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
       if (frame.type === 'unqueue') {
         if (i >= 0) inbox.splice(i, 1)

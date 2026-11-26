@@ -864,6 +864,12 @@ async fn main() -> anyhow::Result<()> {
                             .map(|l| format!("signed in as {l}"))
                             .unwrap_or_else(|| "signed out".into())
                     ),
+                    StreamEvent::Subagent {
+                        mate_id, subagent, ..
+                    } => println!(
+                        "[{mate_id}] subagent {} {:?}: {}",
+                        subagent.id, subagent.status, subagent.description
+                    ),
                 }
             }
         }

@@ -85,6 +85,8 @@ pub struct Layout {
     hit: Mutex<HashMap<String, Vec<HitRect>>>,
     /// Bumped on every move or resize, so only the last one is saved.
     save_gen: Mutex<HashMap<String, u64>>,
+    /// Boxes with their side panel open: their column is that much wider.
+    panels: Mutex<std::collections::HashSet<String>>,
 }
 
 /// Window settings kept between runs.
@@ -1133,6 +1135,7 @@ fn untile(app: &AppHandle, id: &str) {
     }
     let layout = app.state::<Layout>();
     layout.parked.lock().unwrap().remove(id);
+    layout.panels.lock().unwrap().remove(id);
     let removed = {
         let mut tiling = layout.tiling.lock().unwrap();
         if let Some(screen) = tiling.screen_of(id) {
@@ -1185,6 +1188,41 @@ pub fn toggle_expand(app: AppHandle, id: String) {
     if let Some(w) = app.get_webview_window(&box_label(&id)) {
         let _ = w.set_focus();
     }
+}
+
+/// How much wider a box gets with its side panel open (a subagent's
+/// panel, docs/DESIGN.md "Helpers and side panels").
+pub const PANEL_W: f64 = 360.0;
+
+/// A box opened or closed its side panel: its column grows or gives the
+/// room back. The panel is part of the box's own window, so there is never
+/// a gap between them.
+#[tauri::command]
+pub fn box_panel(app: AppHandle, id: String, open: bool) {
+    let layout = app.state::<Layout>();
+    if layout.panels.lock().unwrap().contains(&id) == open {
+        return;
+    }
+    let Some(screen) = layout
+        .tiling
+        .lock()
+        .unwrap()
+        .screen_of(&id)
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    // Read before taking the tiling again: it locks the insets.
+    let area = tile_area(&app, &screen);
+    if let Some(t) = layout.tiling.lock().unwrap().of_mut(&id) {
+        t.widen(&id, area, if open { PANEL_W } else { -PANEL_W });
+    }
+    if open {
+        layout.panels.lock().unwrap().insert(id.clone());
+    } else {
+        layout.panels.lock().unwrap().remove(&id);
+    }
+    apply_tiling(&app, true);
 }
 
 fn window_state(w: &WebviewWindow) -> Option<WindowState> {

@@ -84,6 +84,8 @@ export function searchTracker() {
   const open = new Map<string, string>()
   return (message: unknown): SearchRequest[] => {
     if (!isRecord(message)) return []
+    // A subagent's searches belong to its own panel, not the mate's box.
+    if (message.parent_tool_use_id != null) return []
     const out: SearchRequest[] = []
     if (message.type === 'assistant') {
       for (const b of blocks(message)) {

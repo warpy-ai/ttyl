@@ -2,7 +2,7 @@
 // can be reviewed in a browser. The real app puts each in its own window.
 
 import { useEffect, useRef, useState } from 'react'
-import { GAP, MIN_W, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
+import { GAP, MIN_W, PANEL_W, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import { demoWindows, type DemoWindows } from '../lib/demo.ts'
 import { useActiveWorkspace, useDaemon, useTarget } from '../lib/store.ts'
@@ -32,6 +32,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false, manage: null, manageWorkspace: null, bar: true, focus: null })
   // Every open box has a place, like the app (lib/tiling.ts).
   const tiling = useRef(new Tiling()).current
+  const widened = useRef(new Set<string>())
   const [, relayout] = useState(0)
   const [view, setView] = useState({ w: innerWidth, h: innerHeight })
   const gesture = useRef<
@@ -82,8 +83,11 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   }
 
   // New boxes take a share; hidden ones give theirs back.
-  for (const id of tiling.ids()) if (!wins.open.has(id)) tiling.remove(id)
+  for (const id of tiling.ids()) if (!wins.open.has(id)) tiling.remove(id), widened.current.delete(id)
   for (const id of wins.open.keys()) tiling.insert(id, area)
+  // A box with its side panel open takes a wider column (tiling.rs, box_panel).
+  for (const id of [...widened.current]) if (!wins.open.get(id)?.panel) widened.current.delete(id), tiling.widen(id, area, -PANEL_W)
+  for (const [id, w] of wins.open) if (w.panel && !widened.current.has(id)) widened.current.add(id), tiling.widen(id, area, PANEL_W)
   const zoomed = [...wins.open.entries()].filter(([, w]) => w.expanded).pop()?.[0]
   const focus = wins.focus && wins.open.has(wins.focus) ? wins.focus : null
 
