@@ -89,6 +89,7 @@ export function createTauriBridge(): Bridge {
         off?.()
       }
     },
+    onSnapshot: (cb) => sub<string>('ttyl://snapshot', cb),
     onFocusChange: (cb) => {
       let off: (() => void) | null = null
       getCurrentWindow()

@@ -104,6 +104,8 @@ export interface Bridge {
    * never sends these; the bar takes HTML drops there instead.
    */
   onFileDrop(cb: (ev: { kind: 'over' | 'drop' | 'leave'; paths: string[] }) => void): () => void
+  /** A snapshot taken with both ⇧ keys (or the menu): the saved PNG's path. */
+  onSnapshot(cb: (path: string) => void): () => void
 
   /** The routines, profiles, integrations and voice panel. */
   showManage(tab?: ManageTab, workspace?: number): Promise<void>

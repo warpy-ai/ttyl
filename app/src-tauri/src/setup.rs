@@ -188,6 +188,7 @@ fn status_of(id: &str) -> String {
     match id {
         "microphone" => mac::microphone(),
         "input-monitoring" => mac::input_monitoring(false),
+        "screen-recording" => mac::screen_recording(false),
         "terminal" => mac::automate_terminal(false),
         // The notification plugin reports "granted" on every desktop, so the
         // only honest answer is a test notification the owner looks for.
@@ -208,6 +209,9 @@ pub async fn request_permission(app: AppHandle, id: String) -> Result<String, St
         }
         "input-monitoring" => {
             mac::input_monitoring(true);
+        }
+        "screen-recording" => {
+            mac::screen_recording(true);
         }
         "terminal" => {
             // macOS can only ask about an app that is running.
@@ -241,6 +245,9 @@ fn settings_url(id: &str) -> Option<&'static str> {
         }
         "input-monitoring" => {
             "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+        }
+        "screen-recording" => {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
         }
         "terminal" => "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
         "notifications" => "x-apple.systempreferences:com.apple.preference.notifications",
@@ -323,6 +330,8 @@ mod mac {
     extern "C" {
         fn CGPreflightListenEventAccess() -> bool;
         fn CGRequestListenEventAccess() -> bool;
+        fn CGPreflightScreenCaptureAccess() -> bool;
+        fn CGRequestScreenCaptureAccess() -> bool;
     }
 
     /// Big enough for `AEDesc` with or without its 2-byte packing; only the
@@ -393,6 +402,26 @@ mod mac {
         }
     }
 
+    /// Screen Recording, for snapshots (both ⇧). macOS only says yes or not
+    /// yet; a request after a refusal opens no prompt.
+    pub fn screen_recording(ask: bool) -> &'static str {
+        // SAFETY: plain C calls with no arguments.
+        let ok = unsafe {
+            if ask {
+                CGRequestScreenCaptureAccess()
+            } else {
+                CGPreflightScreenCaptureAccess()
+            }
+        };
+        if ok {
+            "granted"
+        } else if ask {
+            "denied"
+        } else {
+            "not_determined"
+        }
+    }
+
     /// Permission to tell Terminal to open a window (sign-in, installs and a
     /// new mate's channel prompt all open there).
     pub fn automate_terminal(ask: bool) -> &'static str {
@@ -434,6 +463,9 @@ mod mac {
         "unknown"
     }
     pub fn input_monitoring(_ask: bool) -> &'static str {
+        "unknown"
+    }
+    pub fn screen_recording(_ask: bool) -> &'static str {
         "unknown"
     }
     pub fn automate_terminal(_ask: bool) -> &'static str {
