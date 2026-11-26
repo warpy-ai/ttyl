@@ -88,7 +88,8 @@ export function createTauriBridge(): Bridge {
         t.startsWith('workspace:') ? cb('workspaces', Number(t.slice(10))) : cb(t as ManageTab),
       ),
     openUrl: (url) => invoke('open_url', { url }),
-    copyText: (text) => navigator.clipboard.writeText(text),
+    // pbcopy in the shell: the webview's clipboard API needs focus and a gesture it may not have.
+    copyText: (text) => invoke('copy_text', { text }),
     pickFolder: (start) => invoke('pick_folder', { start: start ?? null }),
     inspectFolder: (dir) => invoke('inspect_folder', { dir }),
     readEnvFile: (dir, name) => invoke('read_env_file', { dir, name }),

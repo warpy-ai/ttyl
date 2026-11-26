@@ -145,7 +145,7 @@ The row is part of the bar's window: it never takes focus and is click-through o
 - **Git repositories**: picked repositories show as chips (GitHub mark or folder icon, a lock for private ones, × to remove; Backspace in the empty box removes the last). Focusing the box opens a list under it, filtered as you type (name prefix first, then name, owner, description; every word must match), navigable with ↑ ↓ and ⏎:
   - *This folder's repository*, when the folder is a checkout and isn't picked yet.
   - The owner's GitHub repositories, once signed in. A footer says who is signed in, with *Change which repositories* (the app's install page on GitHub) and *Sign out*.
-  - *Sign in with GitHub to search your repositories*, when not signed in. It copies a one-time code, opens github.com/login/device, and shows an amber strip with the code and *Copy code and open GitHub* until GitHub says yes; the list then fills in by itself.
+  - *Sign in with GitHub to search your repositories*, when not signed in. It shows the one-time code large in an amber card (with a copy button and a line saying to paste it on GitHub's "Authorize your device" page) and *Copy code and open GitHub*, which copies it and opens github.com/login/device. GitHub never opens before the code is on screen. Once GitHub says yes the card goes away and the list fills in by itself.
   - *Add a local repository…* (the folder sheet; a folder that isn't a checkout is refused), and typing a path starting with `/` or `~` offers it as a local checkout.
 
   GitHub picks are cloned to `~/ttyl/repos/<owner>/<name>` when the workspace is saved (the button reads *Cloning owner/name…*); one already there is reused.

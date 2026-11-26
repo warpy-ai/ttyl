@@ -63,6 +63,7 @@ pub fn run() {
             daemon::open_terminal,
             daemon::open_url,
             folders::pick_folder,
+            folders::copy_text,
             folders::inspect_folder,
             folders::read_env_file,
             windows::open_box,
