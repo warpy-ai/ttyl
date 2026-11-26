@@ -252,6 +252,13 @@ pub fn tray_menu(
         true,
         None::<&str>,
     )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "phone",
+        "Phone…",
+        true,
+        None::<&str>,
+    )?)?;
     let recent = Submenu::with_id(app, "recent", "Reopen", !closed.is_empty())?;
     for c in closed.iter().take(10) {
         let name = c.name.clone().unwrap_or_else(|| "unnamed".into());
@@ -403,7 +410,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 }
                 "huddle" => windows::show_huddle(app.clone()),
                 "workspaces" | "team" | "plugins" | "routines" | "profiles" | "integrations"
-                | "about" => {
+                | "phone" | "about" => {
                     let _ = windows::show_manage(app.clone(), Some(id.clone()));
                 }
                 "voice:off" => set_voice(app, voice::Mode::Off),

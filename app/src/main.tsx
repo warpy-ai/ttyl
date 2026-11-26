@@ -77,7 +77,7 @@ function ManageView({ bridge }: { bridge: Bridge }) {
   const [tab, setTab] = useState<ManageTab>(
     asked.startsWith('workspace')
       ? 'workspaces'
-      : asked === 'team' || asked === 'plugins' || asked === 'profiles' || asked === 'integrations' || asked === 'voice' || asked === 'about'
+      : asked === 'team' || asked === 'plugins' || asked === 'profiles' || asked === 'integrations' || asked === 'voice' || asked === 'phone' || asked === 'about'
         ? asked
         : 'routines',
   )

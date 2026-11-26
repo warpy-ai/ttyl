@@ -760,6 +760,81 @@ pub enum StreamEvent {
     Alert {
         alert: AlertView,
     },
+    /// Phone access changed: turned on or off, a device paired or removed.
+    Remote {
+        remote: RemoteView,
+    },
+}
+
+/// Reaching this Mac's ttyld from a phone over Tailscale
+/// (docs/SPEC.md, "Remote access").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RemoteView {
+    pub enabled: bool,
+    pub port: u16,
+    /// This Mac on the tailnet, when Tailscale is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailnet: Option<TailnetView>,
+    /// Addresses ttyld is listening on right now.
+    pub listening: Vec<String>,
+    /// Why it isn't listening, in words for the owner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    pub devices: Vec<DeviceView>,
+    /// A pairing code waiting to be scanned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing: Option<PairingView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TailnetView {
+    /// MagicDNS name, like `lucas-mbp.tail1234.ts.net`.
+    pub dns_name: String,
+    pub ips: Vec<String>,
+    /// The Tailscale account; only devices signed in as it get in.
+    pub login: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeviceView {
+    pub id: String,
+    pub name: String,
+    pub login: String,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PairingView {
+    pub code: String,
+    pub expires_at: i64,
+    /// What the QR code holds: `ttyl://pair?host=…&port=…&code=…`.
+    pub url: String,
+    /// The QR code as an SVG document.
+    pub qr_svg: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PutRemote {
+    pub enabled: bool,
+}
+
+/// `POST /v1/pair` from a phone, with the code from the QR.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PairRequest {
+    pub code: String,
+    /// The phone's name, like "Lucas's iPhone".
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PairResponse {
+    pub device_id: String,
+    /// Sent as `Authorization: Bearer <token>` from now on. Shown once.
+    pub token: String,
+    /// The Mac's name.
+    pub host: String,
 }
 
 /// The version of the `/v1/stream` protocol (the `hello` frame).

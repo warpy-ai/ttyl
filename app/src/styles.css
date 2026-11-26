@@ -1502,3 +1502,14 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .palette-hint { margin-left: auto; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .palette .row .key { margin-left: auto; }
 .palette .row .palette-hint + .key { margin-left: 8px; }
+
+/* Phone: pair a phone over Tailscale (views/Phone.tsx). */
+.phone-tab { display: flex; flex-direction: column; gap: 12px; }
+.phone-tab .fine { font-size: 11px; }
+.phone-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
+.phone-status { font-size: 13px; }
+.phone-qr-wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.phone-qr { background: #fff; padding: 10px; border-radius: 10px; line-height: 0; }
+.phone-qr svg { width: 180px; height: 180px; }
+.phone-qr-side { display: flex; flex-direction: column; gap: 6px; font-size: 13px; align-items: flex-start; }
+.phone-code { letter-spacing: 0.12em; font-size: 14px; color: var(--text); }

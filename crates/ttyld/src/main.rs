@@ -225,6 +225,15 @@ async fn main() -> anyhow::Result<()> {
     ));
     // Number events, decide alerts and keep the Mac awake from the start.
     core.journal();
+    // Phone access over Tailscale; listens only once the owner turns it on.
+    let remote = ttyld::remote::Remote::new(
+        &data_dir,
+        ttyld::util::host_name(),
+        Arc::new(ttyld::remote::TailscaleCli::find()),
+        core.event_sender(),
+    );
+    core.set_remote(Arc::clone(&remote));
+    remote.start(ttyld::api::router(Arc::clone(&core)));
     let hub_url = hub::serve(Arc::clone(&core), args.hub_port).await?;
     core.set_hub_url(hub_url.clone())?;
     tracing::info!("channel hub at {hub_url}");
