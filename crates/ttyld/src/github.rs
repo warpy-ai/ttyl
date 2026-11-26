@@ -24,9 +24,18 @@ use crate::core::{CoreError, Result};
 use crate::secrets::SecretStore;
 
 /// The ttyl GitHub App. Its client id is public (the device flow has no
-/// secret); `TTYL_GITHUB_CLIENT_ID` and `TTYL_GITHUB_APP` override them.
-pub const CLIENT_ID: Option<&str> = option_env!("TTYL_GITHUB_CLIENT_ID");
-pub const APP_SLUG: Option<&str> = option_env!("TTYL_GITHUB_APP");
+/// secret); `TTYL_GITHUB_CLIENT_ID` and `TTYL_GITHUB_APP`, at build or run
+/// time, override them.
+pub const CLIENT_ID: &str = match option_env!("TTYL_GITHUB_CLIENT_ID") {
+    Some(id) => id,
+    None => "Iv23lip1VKFPdCK9lWa9",
+};
+/// The app's URL name (github.com/apps/<slug>). Once the owner has
+/// installed it, the slug GitHub reports for the installation wins.
+pub const APP_SLUG: &str = match option_env!("TTYL_GITHUB_APP") {
+    Some(slug) => slug,
+    None => "ttyl",
+};
 
 /// The Keychain account the sign-in is kept under.
 const ACCOUNT: &str = "github:owner";
@@ -53,8 +62,8 @@ impl GithubConfig {
     pub fn standard(home: &Path) -> Self {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
         Self {
-            client_id: env("TTYL_GITHUB_CLIENT_ID").or(CLIENT_ID.map(str::to_owned)),
-            app_slug: env("TTYL_GITHUB_APP").or(APP_SLUG.map(str::to_owned)),
+            client_id: env("TTYL_GITHUB_CLIENT_ID").or(Some(CLIENT_ID.to_owned())),
+            app_slug: env("TTYL_GITHUB_APP").or(Some(APP_SLUG.to_owned())),
             web: "https://github.com".into(),
             api: "https://api.github.com".into(),
             clone_base: "https://github.com".into(),
@@ -89,6 +98,8 @@ pub struct Github {
     http: reqwest::Client,
     events: broadcast::Sender<StreamEvent>,
     pending: Mutex<Option<Pending>>,
+    /// The app's slug as GitHub reports it on an installation.
+    learned_slug: Mutex<Option<String>>,
     round: Mutex<u64>,
     error: Mutex<Option<String>>,
     refresh: tokio::sync::Mutex<()>,
@@ -135,6 +146,7 @@ impl Github {
             http: http.build().expect("http client"),
             events,
             pending: Mutex::new(None),
+            learned_slug: Mutex::new(None),
             round: Mutex::new(0),
             error: Mutex::new(None),
             refresh: tokio::sync::Mutex::new(()),
@@ -148,7 +160,8 @@ impl Github {
     }
 
     fn install_url(&self) -> Option<String> {
-        let slug = self.cfg.app_slug.as_deref()?;
+        let learned = self.learned_slug.lock().unwrap().clone();
+        let slug = learned.or_else(|| self.cfg.app_slug.clone())?;
         Some(format!(
             "{}/apps/{slug}/installations/new",
             self.cfg.web.trim_end_matches('/')
@@ -456,6 +469,9 @@ impl Github {
                 .cloned()
                 .unwrap_or_default();
             installations.extend(items.iter().filter_map(|i| i["id"].as_u64()));
+            if let Some(slug) = items.iter().find_map(|i| i["app_slug"].as_str()) {
+                *self.learned_slug.lock().unwrap() = Some(slug.to_owned());
+            }
             if items.len() < 100 {
                 break;
             }

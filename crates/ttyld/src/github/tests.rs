@@ -64,7 +64,7 @@ async fn fake_github(deny: bool) -> String {
                 if !authed(&h) {
                     return Err(StatusCode::UNAUTHORIZED);
                 }
-                Ok(Json(json!({ "installations": [{ "id": 1 }, { "id": 2 }] })))
+                Ok(Json(json!({ "installations": [{ "id": 1, "app_slug": "ttyl-real" }, { "id": 2 }] })))
             }),
         )
         .route(
@@ -151,6 +151,11 @@ async fn device_sign_in_lists_repositories_and_signs_out() {
     let names: Vec<_> = repos.iter().map(|r| r.full_name.as_str()).collect();
     assert_eq!(names, ["warpy-ai/clippy", "warpy-ai/old"]);
     assert!(repos[0].private);
+    // The slug GitHub reports wins over the built-in one.
+    assert_eq!(
+        gh.view().install_url.as_deref(),
+        Some(format!("{base}/apps/ttyl-real/installations/new").as_str())
+    );
 
     let out = gh.logout().unwrap();
     assert!(!out.signed_in && out.login.is_none());
