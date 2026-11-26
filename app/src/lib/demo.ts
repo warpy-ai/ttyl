@@ -9,7 +9,7 @@ import type { PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins } from './plugins.ts'
 import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
-import { demoPull } from './demo-pulls.ts'
+import { demoIssue, demoPull } from './demo-pulls.ts'
 import type {
   GithubRepo,
   GithubView,
@@ -405,7 +405,10 @@ export function createDemoBridge(): Bridge {
       events.emit({ type: 'subagent', mate_id: 'c_demo1', subagent: view, entries: added })
     }, 6000)
   }
-  messages.get('c_demo2')!.push(msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000))
+  messages.get('c_demo2')!.push(
+    msg('c_demo2', 'mate', 'Opened #76 for the settle-on-merge work. While testing I saw the tray bug from #12 again; it looks unrelated.', 420_000),
+    msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000),
+  )
   {
     // Two messages wait behind the running test suite.
     const lint = msg('c_demo2', 'user', 'also run the linter when the tests pass', 120_000)
@@ -873,6 +876,16 @@ export function createDemoBridge(): Bridge {
       throw new Error(m)
     }
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
+    if (res === 'github' && rid === 'issues') {
+      const [, , , owner, name, num, action] = parts
+      const issue = demoIssue(`${owner}/${name}`, Number(num))
+      if (!issue) fail(`${owner}/${name}#${num} isn't an issue ttyl can see`)
+      if (action === 'state') {
+        const b = body as { state: 'open' | 'closed'; reason?: string }
+        return { ...issue!, state: b.state, state_reason: b.state === 'closed' ? b.reason ?? 'completed' : null } as T
+      }
+      return issue as T
+    }
     if (res === 'github' && rid === 'pulls') {
       // /v1/github/pulls/:owner/:repo/:n[/comment|review|merge]
       const [, , , owner, name, num, action] = parts

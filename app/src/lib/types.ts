@@ -473,6 +473,25 @@ export interface PullEvent {
   url?: string | null
 }
 
+/** An issue for its side panel tab (`GET /v1/github/issues/:owner/:repo/:n`). */
+export interface IssueDetail {
+  repo: string
+  number: number
+  url: string
+  title: string
+  body: string
+  state: 'open' | 'closed'
+  /** `completed`, `not_planned`, `duplicate`. */
+  state_reason?: string | null
+  author?: string | null
+  labels: string[]
+  assignees: string[]
+  created_at?: string | null
+  updated_at?: string | null
+  comments: PullEvent[]
+  can_act: boolean
+}
+
 export interface GithubView {
   /** Whether this build knows the ttyl GitHub App. */
   available: boolean

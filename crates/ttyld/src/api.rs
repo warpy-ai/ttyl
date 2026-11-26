@@ -13,8 +13,9 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, CloneRepo, ConnectIntegration, CreateMate, CreateProfile,
-    CreateRoutine, ErrorBody, IntegrationApp, MergeAction, PatchMate, PatchProfile, PatchRoutine,
-    PullComment, PullMerge, PullReview, PutRemote, RemoteView, SendMessage, SetupFactory,
+    CreateRoutine, ErrorBody, IntegrationApp, IssueState, MergeAction, PatchMate, PatchProfile,
+    PatchRoutine, PullComment, PullMerge, PullReview, PutRemote, RemoteView, SendMessage,
+    SetupFactory,
 };
 
 use crate::core::{Core, CoreError};
@@ -87,6 +88,18 @@ pub fn router(core: Arc<Core>) -> Router {
         .route(
             "/v1/github/pulls/{owner}/{repo}/{number}/merge",
             post(github_pull_merge),
+        )
+        .route(
+            "/v1/github/issues/{owner}/{repo}/{number}",
+            get(github_issue),
+        )
+        .route(
+            "/v1/github/issues/{owner}/{repo}/{number}/comment",
+            post(github_issue_comment),
+        )
+        .route(
+            "/v1/github/issues/{owner}/{repo}/{number}/state",
+            post(github_issue_state),
         )
         .route("/v1/factory", get(factory).post(setup_factory))
         .route("/v1/runs", get(runs))
@@ -606,6 +619,48 @@ async fn github_pull_merge(
     Ok(Json(
         core.github()?
             .pull_merge(&format!("{owner}/{repo}"), number, req.method.as_deref())
+            .await?,
+    ))
+}
+
+/// An issue for its side panel tab, and the owner's comment, close and
+/// reopen from there (github/pulls.rs).
+async fn github_issue(
+    State(core): State<Arc<Core>>,
+    Path((owner, repo, number)): Path<(String, String, u64)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .issue(&format!("{owner}/{repo}"), number)
+            .await?,
+    ))
+}
+
+async fn github_issue_comment(
+    State(core): State<Arc<Core>>,
+    Path((owner, repo, number)): Path<(String, String, u64)>,
+    Json(req): Json<PullComment>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .issue_comment(&format!("{owner}/{repo}"), number, &req.body)
+            .await?,
+    ))
+}
+
+async fn github_issue_state(
+    State(core): State<Arc<Core>>,
+    Path((owner, repo, number)): Path<(String, String, u64)>,
+    Json(req): Json<IssueState>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .issue_state(
+                &format!("{owner}/{repo}"),
+                number,
+                &req.state,
+                req.reason.as_deref(),
+            )
             .await?,
     ))
 }

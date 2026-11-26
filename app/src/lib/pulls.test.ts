@@ -77,3 +77,13 @@ describe('diffs', () => {
     ).toBe("Review notes on o/r#7:\n- src/a.ts:4\n  `const 'x' = 1`\n  off by one\n- b.rs:9 (removed line)\n  keep this")
   })
 })
+
+describe('issues', () => {
+  it('gives an issue to a mate as a task', async () => {
+    const { issueTask, issuePath } = await import('./pulls.ts')
+    expect(issuePath('o/r', 9, 'state')).toBe('/v1/github/issues/o/r/9/state')
+    expect(issueTask({ repo: 'o/r', number: 9, title: 'Tray icon vanishes', body: 'After sleep.', url: 'https://github.com/o/r/issues/9' })).toBe(
+      'Work on o/r#9: Tray icon vanishes\n\nAfter sleep.\n\nhttps://github.com/o/r/issues/9\nRead the comments on it first. Open a pull request that fixes it and mention o/r#9 in it.',
+    )
+  })
+})

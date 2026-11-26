@@ -18,6 +18,7 @@ import {
   type LineNote,
 } from '../lib/pulls.ts'
 import { Reply } from './Reply.tsx'
+import { IssueTab } from './IssueTab.tsx'
 
 type View = 'summary' | 'files' | 'conversation'
 
@@ -105,6 +106,9 @@ export function PullTab({
     }
   }
 
+  // GitHub numbers issues and pull requests alike: not a pull request
+  // means it is probably an issue.
+  if (!pr && error?.missing) return <IssueTab bridge={bridge} repo={repo} n={n} mateId={mateId} mateName={mateName} refs={refs} />
   if (!pr) {
     return (
       <div className="sub-body pr-empty">
