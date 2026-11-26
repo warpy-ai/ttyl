@@ -34,6 +34,7 @@ import {
   type PermissionMode,
   type Request,
 } from './protocol.ts'
+import { record, sdkToolLines } from './journal.ts'
 import { searchTracker } from './search.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
 import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
@@ -699,6 +700,8 @@ export function createWorker(o: WorkerOptions): Worker {
         for (const frame of agents(m)) {
           hub.request(frame).catch((e) => log(`subagent note failed: ${e}`))
         }
+        // What it ran and changed, for a later switch to another agent.
+        record(o.home, sdkToolLines(m))
         if (m.type === 'system' && m.subtype === 'init') {
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
           const names = m.slash_commands ?? []
