@@ -11,6 +11,7 @@ import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { MateView, QueuedMessage, SendResult } from '../lib/types.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
+import { addAll, fromPath, glyph, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { MODELS, modelLabel, runningOf } from '../lib/commands-builtin.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
@@ -80,8 +81,44 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useHitRegions(
     bridge,
     root,
-    '.bar, .popover, .ask-strip, .queue-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
+    '.bar, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
+
+  // ---- attachments: Finder drops by path, pastes saved by ttyld ----
+  const [attached, setAttached] = useState<Pending[]>([])
+  const [dropOver, setDropOver] = useState(false)
+  const attachedRef = useRef(attached)
+  attachedRef.current = attached
+  /** Pastes still being saved; a send waits for them. */
+  const uploads = useRef(new Set<Promise<unknown>>())
+  const [saving, setSaving] = useState(0)
+
+  useEffect(
+    () =>
+      bridge.onFileDrop((ev) => {
+        if (ev.kind === 'over') return setDropOver(true)
+        setDropOver(false)
+        if (ev.kind === 'drop' && ev.paths.length) {
+          setAttached((a) => addAll(a, ev.paths.map(fromPath)))
+          input.current?.focus()
+        }
+      }),
+    [bridge],
+  )
+
+  function attachFiles(files: File[]) {
+    for (const file of files) {
+      const p = upload(bridge, file)
+        .then((a) => setAttached((list) => addAll(list, [a])))
+        .catch((e) => setError(String((e as Error).message ?? e)))
+        .finally(() => {
+          uploads.current.delete(p)
+          setSaving(uploads.current.size)
+        })
+      uploads.current.add(p)
+    }
+    setSaving(uploads.current.size)
+  }
 
   // ---- slash commands and the model picker ----
   const [form, setForm] = useState<CommandForm | null>(null)
@@ -442,14 +479,18 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
     }
-    if (busy || !via.text.trim() || (closedSticky && via === typed)) return
+    if (busy || (!via.text.trim() && !attachedRef.current.length && !uploads.current.size) || (closedSticky && via === typed)) return
     setBusy(true)
     setError(null)
     setPending(null)
     try {
+      // A paste still saving goes with the message once it is saved.
+      if (uploads.current.size) await Promise.all([...uploads.current])
+      const files = attachedRef.current
+      if (!via.text.trim() && !files.length) return
       // New mates join the workspace you are in (or the one `@name:N`
       // named), on the model picked for them.
-      const req = { ...toRequest(via, workspace), new_model: newModel }
+      const req = { ...toRequest(via, workspace), new_model: newModel, attachments: files.map((a) => ({ path: a.path })) }
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       if (res.created.length) setNewModel(null)
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
@@ -460,6 +501,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       setSent(`→ ${names.join(', ')}`)
       setTimeout(() => setSent(null), 1500)
       setText('')
+      setAttached([])
       setRecall(null)
       setBarHistory((h) => remember(h, via.text))
       // Naming a mate switches the input to them (and keeps it there).
@@ -648,8 +690,24 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         />
       )}
       {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
+      {(attached.length > 0 || saving > 0) && (
+        <AttachStrip items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
+      )}
       <div className="bar-line">
-      <div className="bar glass">
+      <div
+        className={`bar glass${dropOver ? ' drop-over' : ''}`}
+        // In a browser (the demo), files arrive as HTML drops instead.
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) (e.preventDefault(), setDropOver(true))
+        }}
+        onDragLeave={() => setDropOver(false)}
+        onDrop={(e) => {
+          if (!e.dataTransfer.files.length) return
+          e.preventDefault()
+          setDropOver(false)
+          attachFiles([...e.dataTransfer.files])
+        }}
+      >
         <div className="chips">
           {chips.map((t, i) =>
             t.kind === 'new' && !t.name ? (
@@ -681,6 +739,13 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             placeholder={placeholder}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
+            onPaste={(e) => {
+              // A screenshot or copied file attaches; text pastes as usual.
+              const files = [...e.clipboardData.files]
+              if (!files.length) return
+              e.preventDefault()
+              attachFiles(files)
+            }}
             spellCheck
             aria-label="Message"
           />
@@ -770,6 +835,25 @@ function ModelPick({
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+/** What goes with the next message: thumbnails for pasted images, names for the rest. */
+function AttachStrip({ items, saving, onRemove }: { items: Pending[]; saving: number; onRemove(a: Pending): void }) {
+  return (
+    <div className="attach-strip glass" aria-label="Attached">
+      {items.map((a) => (
+        <span key={a.path} className="attachment" title={a.path}>
+          {a.thumb ? <img src={a.thumb} alt="" /> : <span className="glyph" aria-hidden>{glyph(a.kind)}</span>}
+          <span className="name">{a.name}</span>
+          {sizeLabel(a) && <span className="dim size">{sizeLabel(a)}</span>}
+          <button className="icon-btn" aria-label={`Remove ${a.name}`} onClick={() => onRemove(a)}>
+            ×
+          </button>
+        </span>
+      ))}
+      {saving > 0 && <span className="dim saving">Saving {saving > 1 ? `${saving} pastes` : 'the paste'}…</span>}
     </div>
   )
 }

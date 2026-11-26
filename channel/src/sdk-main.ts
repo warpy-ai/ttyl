@@ -39,7 +39,7 @@ const log = (msg: string) => console.error(`ttyl-sdk: ${msg}`)
 
 let worker: Worker
 const hub = new HubClient(() => readEnvFile(envFile), {
-  onEvent: (content, meta) => worker.deliver(content, meta),
+  onEvent: (content, meta, attachments) => worker.deliver(content, meta, attachments),
   onVerdict: (id, behavior) => worker.verdict(id, behavior),
   onControl: (frame) => worker.control(frame),
   log,

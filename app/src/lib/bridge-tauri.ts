@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import type { Bridge, ManageTab } from './bridge.ts'
 import type { SpeechEvent } from './speech.ts'
 import type { StreamEvent } from './types.ts'
@@ -54,6 +55,22 @@ export function createTauriBridge(): Bridge {
     cycleBoxes: () => invoke('cycle_boxes'),
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
     openTerminal: (mateId) => invoke('open_terminal', { id: mateId }),
+    onFileDrop: (cb) => {
+      let off: (() => void) | null = null
+      let dead = false
+      getCurrentWebview()
+        .onDragDropEvent((e) => {
+          const p = e.payload
+          if (p.type === 'drop') cb({ kind: 'drop', paths: p.paths })
+          else if (p.type === 'leave') cb({ kind: 'leave', paths: [] })
+          else cb({ kind: 'over', paths: p.type === 'enter' ? p.paths : [] })
+        })
+        .then((u) => (dead ? u() : (off = u)))
+      return () => {
+        dead = true
+        off?.()
+      }
+    },
     onFocusChange: (cb) => {
       let off: (() => void) | null = null
       getCurrentWindow()

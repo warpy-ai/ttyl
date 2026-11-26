@@ -23,7 +23,7 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { parseEnv } from './env.ts'
-import { TRUSTED_SENDERS, type Behavior, type Control, type EventMeta } from './protocol.ts'
+import { TRUSTED_SENDERS, type Attachment, type Behavior, type Control, type EventMeta } from './protocol.ts'
 import { searchTracker } from './search.ts'
 import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
 
@@ -117,6 +117,40 @@ export function channelTag(content: string, meta: EventMeta): string {
   return `<channel source="ttyl"${attrs}>\n${content}\n</channel>`
 }
 
+/** Largest image sent inline (the API's limit per image); bigger ones go by path. */
+export const MAX_INLINE_IMAGE = 5 * 1024 * 1024
+const IMAGE_TYPES: Record<string, 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+}
+
+type ImageBlock = {
+  type: 'image'
+  source: { type: 'base64'; media_type: (typeof IMAGE_TYPES)[string]; data: string }
+}
+
+/**
+ * The attached images as image blocks for the model. One that is missing,
+ * too big or not a known type is left out; the mate still has its path.
+ */
+export function imageBlocks(attachments: Attachment[], log?: (m: string) => void): ImageBlock[] {
+  const out: ImageBlock[] = []
+  for (const a of attachments) {
+    if (a.kind !== 'image') continue
+    const media = IMAGE_TYPES[a.path.split('.').pop()?.toLowerCase() ?? '']
+    try {
+      if (!media || statSync(a.path).size > MAX_INLINE_IMAGE) continue
+      out.push({ type: 'image', source: { type: 'base64', media_type: media, data: readFileSync(a.path).toString('base64') } })
+    } catch (e) {
+      log?.(`couldn't read attached image ${a.path}: ${(e as Error).message}`)
+    }
+  }
+  return out
+}
+
 /** Text for the app's approval card. Plain text only (rule 8). */
 export function describeTool(toolName: string, input: Record<string, unknown>, title?: string): string {
   if (title) return title
@@ -154,6 +188,7 @@ interface Turn {
   content: string
   meta: EventMeta
   replied: boolean
+  attachments?: Attachment[]
   /** The owner stopped it: it ends without a reply. */
   stopped?: boolean
 }
@@ -197,8 +232,8 @@ export interface WorkerOptions {
 }
 
 export interface Worker {
-  /** An event from ttyld. */
-  deliver(content: string, meta: EventMeta): void
+  /** An event from ttyld, with anything the owner attached. */
+  deliver(content: string, meta: EventMeta, attachments?: Attachment[]): void
   /** An approval verdict from the app. */
   verdict(requestId: string, behavior: Behavior): void
   /** The owner stopped the turn, or changed what waits behind it. */
@@ -334,9 +369,12 @@ export function createWorker(o: WorkerOptions): Worker {
       // the command; an unanswered turn still gets its reply (finishTurn).
       const m = next.meta
       const raw = m.sender === 'owner' && m.kind === 'chat' && slashCommand(next.content, commands)
+      const text = raw ? next.content.trim() : channelTag(next.content, m)
+      // Attached images reach the model as images; their paths are in the text too.
+      const images = raw ? [] : imageBlocks(next.attachments ?? [], log)
       yield {
         type: 'user',
-        message: { role: 'user', content: raw ? next.content.trim() : channelTag(next.content, m) },
+        message: { role: 'user', content: images.length ? [{ type: 'text', text }, ...images] : text },
         parent_tool_use_id: null,
       }
       await done
@@ -529,9 +567,9 @@ export function createWorker(o: WorkerOptions): Worker {
   }
 
   return {
-    deliver(content, meta) {
+    deliver(content, meta, attachments) {
       if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
-      inbox.push({ msgId: meta.msg_id, content, meta, replied: false })
+      inbox.push({ msgId: meta.msg_id, content, meta, replied: false, ...(attachments?.length ? { attachments } : {}) })
       // Behind a running turn it waits, and the app shows it queued.
       if (current) reportQueue()
       wake?.()

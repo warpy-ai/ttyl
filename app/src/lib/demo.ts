@@ -7,6 +7,7 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins } from './plugins.ts'
+import { fromPath } from './attach.ts'
 import type {
   PutWorkspace,
   WorkspaceView,
@@ -20,6 +21,7 @@ import type {
   ProfileView,
   RoutineView,
   ApprovalView,
+  Attachment,
   MateView,
   MessageView,
   SendMessage,
@@ -494,6 +496,10 @@ export function createDemoBridge(): Bridge {
     return c
   }
 
+  const uploaded = new Map<string, Attachment>()
+  const attachmentsOf = (req: SendMessage): Attachment[] =>
+    (req.attachments ?? []).map((a) => uploaded.get(a.path) ?? fromPath(a.path))
+
   function send(req: SendMessage) {
     let ids: string[] = []
     if (req.targets.all) ids = [...mates.values()].sort((a, b) => a.number - b.number).map((c) => c.id)
@@ -517,7 +523,7 @@ export function createDemoBridge(): Bridge {
         pipeline(c, req.text)
         return { mate_id: cid, msg_id: m.id }
       }
-      const m = msg(cid, 'user', req.text, 0, { group, recipients })
+      const m = msg(cid, 'user', req.text, 0, { group, recipients, attachments: attachmentsOf(req) })
       messages.get(cid)!.push(m)
       events.emit({ type: 'message', message: m })
       const blocked = () => [...approvals.values()].some((a) => a.mate_id === cid)
@@ -680,6 +686,17 @@ export function createDemoBridge(): Bridge {
       }
     }
     if (res === 'messages' && method === 'POST') return send(body as SendMessage) as T
+    if (res === 'uploads' && method === 'POST') {
+      const { name, data_b64 } = body as { name: string; data_b64: string }
+      const a: Attachment = {
+        name,
+        path: `/Users/you/Library/Application Support/ttyl/uploads/${id('u')}/${name}`,
+        kind: /\.(png|jpe?g|gif|webp)$/i.test(name) ? 'image' : 'file',
+        size: Math.round((data_b64.length * 3) / 4),
+      }
+      uploaded.set(a.path, a)
+      return a as T
+    }
     if (res === 'runs') return runsView() as T
     if (res === 'merges' && !rid) return [...merges.values()] as T
     if (res === 'merges' && rid) {
@@ -982,6 +999,7 @@ export function createDemoBridge(): Bridge {
     openFile: async () => {},
     openTerminal: async () => {},
     onFocusChange: () => () => {},
+    onFileDrop: () => () => {},
     showManage: async (tab, workspace) => {
       windows.manage = workspace ? 'workspaces' : (tab ?? windows.manage ?? 'routines')
       windows.manageWorkspace = workspace ?? windows.manageWorkspace

@@ -1,0 +1,70 @@
+// Files, folders and images in the input bar (docs/DESIGN.md, "Attachments"):
+// dropped from Finder by path, or pasted and saved by ttyld first.
+
+import type { Bridge } from './bridge.ts'
+import type { Attachment } from './types.ts'
+
+/** The most attachments one message can carry (ttyld's limit too). */
+export const MAX_ATTACHMENTS = 20
+/** Largest paste ttyld keeps (25 MB). */
+export const MAX_UPLOAD = 25 * 1024 * 1024
+
+/** An attachment waiting in the bar; pasted images keep a thumbnail. */
+export interface Pending extends Attachment {
+  /** A data: URL for the thumbnail, for pasted or dropped image files. */
+  thumb?: string
+}
+
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i
+
+/** What a dropped path looks like before ttyld checks it. */
+export function fromPath(path: string): Pending {
+  const trimmed = path.replace(/\/+$/, '')
+  const name = trimmed.split('/').pop() || trimmed
+  // A name without an extension is most likely a folder; ttyld decides on send.
+  const kind = IMAGE.test(name) ? 'image' : /\.[^./]+$/.test(name) ? 'file' : 'folder'
+  return { name, path: trimmed, kind, size: 0 }
+}
+
+/** Adds to the list, skipping paths already there and anything past the limit. */
+export function addAll(list: Pending[], more: Pending[]): Pending[] {
+  const out = [...list]
+  for (const a of more) if (out.length < MAX_ATTACHMENTS && !out.some((x) => x.path === a.path)) out.push(a)
+  return out
+}
+
+export function glyph(kind: Attachment['kind']): string {
+  return kind === 'image' ? '🖼' : kind === 'folder' ? '📁' : '📄'
+}
+
+/** `1.2 MB`, `840 KB`; nothing for a folder. */
+export function sizeLabel(a: Attachment): string {
+  if (a.kind === 'folder' || !a.size) return ''
+  return a.size >= 1024 * 1024 ? `${(a.size / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(a.size / 1024))} KB`
+}
+
+function readDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result))
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(file)
+  })
+}
+
+/** A pasted screenshot has no useful name; give it one with the time. */
+export function pastedName(file: { name: string; type: string }, now = new Date()): string {
+  if (file.name && file.name !== 'image.png') return file.name
+  const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png'
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `Pasted ${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())} at ${p(now.getHours())}.${p(now.getMinutes())}.${p(now.getSeconds())}.${ext}`
+}
+
+/** Saves a pasted or dropped file with ttyld, so it can be attached by path. */
+export async function upload(bridge: Bridge, file: File): Promise<Pending> {
+  if (file.size > MAX_UPLOAD) throw new Error(`${file.name || 'That file'} is over 25 MB. Drop it from Finder instead, so it goes by path.`)
+  const url = await readDataUrl(file)
+  const data_b64 = url.slice(url.indexOf(',') + 1)
+  const saved = await bridge.api<Attachment>('POST', '/v1/uploads', { name: pastedName(file), data_b64 })
+  return { ...saved, ...(saved.kind === 'image' ? { thumb: url } : {}) }
+}

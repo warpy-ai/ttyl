@@ -11,9 +11,9 @@ use base64::Engine as _;
 use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
-    ApprovalView, ClosedMate, CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate,
-    QueuedMessage, Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult,
-    StreamEvent, WindowState,
+    ApprovalView, AttachIn, Attachment, AttachmentKind, ClosedMate, CreateMate, Delivery, FileRef,
+    MateView, MessageView, PatchMate, QueuedMessage, Role, SearchSource, SearchStatus, SearchView,
+    SendMessage, SendResult, StreamEvent, WindowState,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
@@ -786,6 +786,7 @@ impl Core {
         l.rec.suggested_name = None;
         if let Some(n) = &name {
             l.send(DaemonFrame::Event {
+                attachments: Vec::new(),
                 content: format!("The owner named you `{n}`. Answer to that name from now on."),
                 meta: EventMeta {
                     mate_id: id.into(),
@@ -822,6 +823,7 @@ impl Core {
             let l = inner.live.get_mut(id).unwrap();
             l.closing = true;
             l.send(DaemonFrame::Event {
+                attachments: Vec::new(),
                 content: CLOSING_TEXT.into(),
                 meta: EventMeta {
                     mate_id: id.into(),
@@ -1020,7 +1022,8 @@ impl Core {
 
     pub fn send(&self, req: SendMessage) -> Result<SendResult> {
         let text = req.text.trim().to_owned();
-        if text.is_empty() {
+        let attachments = check_attachments(&req.attachments)?;
+        if text.is_empty() && attachments.is_empty() {
             return Err(CoreError::BadRequest("the message is empty".into()));
         }
         let mut created = Vec::new();
@@ -1044,7 +1047,7 @@ impl Core {
 
         let mut inner = self.lock();
         // "your name is X" as the whole message renames directly.
-        if targets.len() == 1 {
+        if targets.len() == 1 && attachments.is_empty() {
             if let Some(raw) = parse_rename(&text) {
                 let id = targets[0].clone();
                 let name = self.check_name(&inner, &raw, Some(&id))?;
@@ -1101,6 +1104,7 @@ impl Core {
                 id,
                 EventKind::Chat,
                 &text,
+                &attachments,
                 group.as_deref(),
                 recipients.as_deref(),
                 None,
@@ -1133,12 +1137,23 @@ impl Core {
         id: &str,
         kind: EventKind,
         text: &str,
+        attachments: &[Attachment],
         group: Option<&str>,
         recipients: Option<&str>,
         routine: Option<&str>,
         now: i64,
     ) -> Result<MessageView> {
         let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
+        if !attachments.is_empty() {
+            inner.db.execute(
+                "UPDATE messages SET attachments = ?2 WHERE id = ?1",
+                params![
+                    msg.id,
+                    serde_json::to_string(attachments).unwrap_or_default()
+                ],
+            )?;
+            msg.attachments = attachments.to_vec();
+        }
         if let Some(r) = routine {
             inner.db.execute(
                 "UPDATE messages SET routine_id = ?2 WHERE id = ?1",
@@ -1200,7 +1215,7 @@ impl Core {
         let mut stmt = inner.db.prepare(
             "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
                     m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
-                    m.from_label, m.run, m.search
+                    m.from_label, m.run, m.search, m.attachments
              FROM messages m LEFT JOIN files f ON f.id = m.file_id
              WHERE m.mate_id = ?1 AND m.kind != 'system' AND m.seq < ?2
              ORDER BY m.seq DESC LIMIT ?3",
@@ -1285,6 +1300,44 @@ impl Core {
             )
             .optional()?
             .ok_or_else(|| CoreError::NotFound("no such file".into()))
+    }
+
+    /// Saves a pasted image or file so it can be attached by path. Kept
+    /// owner-only in ttyld's data folder.
+    pub fn upload(&self, name: &str, data_b64: &str) -> Result<Attachment> {
+        let data = base64::engine::general_purpose::STANDARD
+            .decode(data_b64.trim())
+            .map_err(|_| CoreError::BadRequest("the upload isn't valid base64".into()))?;
+        if data.len() > MAX_UPLOAD_BYTES {
+            return Err(CoreError::BadRequest(format!(
+                "uploads are limited to {} MB",
+                MAX_UPLOAD_BYTES / (1024 * 1024)
+            )));
+        }
+        let name = Path::new(name)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .filter(|n| !n.is_empty() && n != "." && n != "..")
+            .unwrap_or_else(|| "pasted.png".into());
+        // Its own folder keeps the name readable and unique.
+        let dir = self.cfg.data_dir.join("uploads").join(new_id("u"));
+        std::fs::create_dir_all(&dir).map_err(anyhow::Error::from)?;
+        let path = dir.join(&name);
+        {
+            use std::io::Write;
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+                .map_err(anyhow::Error::from)?;
+            f.write_all(&data).map_err(anyhow::Error::from)?;
+        }
+        let mut out = check_attachments(&[AttachIn {
+            path: path.display().to_string(),
+        }])?;
+        Ok(out.remove(0))
     }
 
     // ---- channel side ---------------------------------------------------
@@ -1841,7 +1894,7 @@ impl Core {
                     .prepare(
                         "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
                                 m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id,
-                                m.speak, m.from_label, m.run, m.search
+                                m.speak, m.from_label, m.run, m.search, m.attachments
                          FROM messages m LEFT JOIN files f ON f.id = m.file_id WHERE m.id = ?1",
                     )
                     .map_err(|e| e.to_string())?;
@@ -2097,6 +2150,7 @@ impl Core {
             if l.derived.status == Status::Stalled && !l.nudged {
                 l.nudged = true;
                 l.send(DaemonFrame::Event {
+                    attachments: Vec::new(),
                     content: NUDGE_TEXT.into(),
                     meta: EventMeta {
                         mate_id: id.clone(),
@@ -2202,6 +2256,7 @@ fn insert_message(
         from: None,
         run: None,
         search: None,
+        attachments: Vec::new(),
     };
     let role_s = match role {
         Role::User => "user",
@@ -2250,10 +2305,11 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         Option<String>,
         Option<String>,
         Option<String>,
+        Option<String>,
     );
     let pending: Vec<Pending> = {
         let mut stmt = inner.db.prepare(
-            "SELECT id, kind, text, grp, recipients, from_label, run FROM messages
+            "SELECT id, kind, text, grp, recipients, from_label, run, attachments FROM messages
              WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL ORDER BY seq",
         )?;
         let rows = stmt.query_map([mate_id], |r| {
@@ -2265,12 +2321,17 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
                 r.get(4)?,
                 r.get(5)?,
                 r.get(6)?,
+                r.get(7)?,
             ))
         })?;
         rows.collect::<rusqlite::Result<_>>()?
     };
     let now = now_ms();
-    for (id, kind, text, group, recipients, from, run) in pending {
+    for (id, kind, text, group, recipients, from, run, attached) in pending {
+        let attachments: Vec<Attachment> = attached
+            .and_then(|a| serde_json::from_str(&a).ok())
+            .unwrap_or_default();
+        let text = with_attachment_list(&text, &attachments);
         let kind = match kind.as_str() {
             "routine" => EventKind::Routine,
             "system" => EventKind::System,
@@ -2283,6 +2344,7 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
             _ => "owner",
         };
         let sent = l.send(DaemonFrame::Event {
+            attachments,
             content: text,
             meta: EventMeta {
                 mate_id: mate_id.into(),
@@ -2347,6 +2409,88 @@ fn mark_answered(
         params![mate_id, upto, now],
     )?;
     Ok(answered)
+}
+
+/// The most files, folders and images one message can carry.
+pub const MAX_ATTACHMENTS: usize = 20;
+/// Largest image sent to the model as an image; bigger ones go by path.
+pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+/// Largest paste or upload ttyld keeps for an attachment.
+pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
+
+/// What counts as an image the model can look at, by extension.
+fn image_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .is_some_and(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+}
+
+/// Checks attached paths and says what each one is. Paths must be absolute
+/// and exist; the mate reads them itself, under its usual approvals.
+fn check_attachments(list: &[AttachIn]) -> Result<Vec<Attachment>> {
+    if list.len() > MAX_ATTACHMENTS {
+        return Err(CoreError::BadRequest(format!(
+            "at most {MAX_ATTACHMENTS} attachments per message"
+        )));
+    }
+    let mut out: Vec<Attachment> = Vec::new();
+    for a in list {
+        let path = Path::new(a.path.trim());
+        if !path.is_absolute() {
+            return Err(CoreError::BadRequest(format!(
+                "attach files by their full path, not `{}`",
+                a.path
+            )));
+        }
+        let meta = std::fs::metadata(path)
+            .map_err(|_| CoreError::BadRequest(format!("can't find {}", path.display())))?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.display().to_string());
+        let (kind, size) = if meta.is_dir() {
+            (AttachmentKind::Folder, 0)
+        } else if image_ext(path) && meta.len() <= MAX_IMAGE_BYTES {
+            (AttachmentKind::Image, meta.len())
+        } else {
+            (AttachmentKind::File, meta.len())
+        };
+        let path = path.display().to_string();
+        if out.iter().any(|x| x.path == path) {
+            continue;
+        }
+        out.push(Attachment {
+            name,
+            path,
+            kind,
+            size,
+        });
+    }
+    Ok(out)
+}
+
+/// The message as a session reads it: the text, then one line per
+/// attachment with its full path.
+fn with_attachment_list(text: &str, attachments: &[Attachment]) -> String {
+    if attachments.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = text.to_owned();
+    out.push_str(if text.is_empty() {
+        "Attached:"
+    } else {
+        "\n\nAttached:"
+    });
+    for a in attachments {
+        let what = match a.kind {
+            AttachmentKind::Image => "image",
+            AttachmentKind::File => "file",
+            AttachmentKind::Folder => "folder",
+        };
+        out.push_str(&format!("\n- {} ({what})", a.path));
+    }
+    out
 }
 
 fn recent_transcript(db: &Connection, mate_id: &str, n: u32) -> rusqlite::Result<String> {
@@ -2464,6 +2608,10 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         search: r
             .get::<_, Option<String>>(16)?
             .and_then(|o| serde_json::from_str(&o).ok()),
+        attachments: r
+            .get::<_, Option<String>>(17)?
+            .and_then(|o| serde_json::from_str(&o).ok())
+            .unwrap_or_default(),
     })
 }
 

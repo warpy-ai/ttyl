@@ -134,6 +134,10 @@ Leading mentions and leading names are stripped from the text the mate receives;
 | `⌘⇧W` | Close the mate: ends its session after a confirmation in the box. Also ⌥-click the box's ×, or right-click its dock icon → Close mate… |
 | Push-to-talk key (default: hold `⌃⌥Space`) | Record while held |
 
+### Attachments
+
+`POST /v1/messages` takes `attachments: [{path}]`, full paths on this Mac (at most 20). `ttyld` checks each exists and records it as an `image` (`png`, `jpg`, `gif`, `webp`, up to 10 MB), `file` or `folder` on the message (`MessageView.attachments`). The session gets the message text followed by an `Attached:` list of the paths, so either engine can read them with its own tools and approvals; the event also carries the list, and the SDK worker hands images of up to 5 MB to the model as image blocks after the text. A paste has no path, so the app first saves it with `POST /v1/uploads {name, data_b64}` (up to 25 MB, owner-only, under `<data>/uploads/`), which returns the attachment.
+
 ### Stopping and the queue
 
 A message to a mate that is busy waits behind its running turn, in order. The SDK worker reports what waits in its inbox with a `queue` frame (`waiting`: message ids, oldest first), and `ttyld` lists those messages, plus any still waiting for the session to connect, as `queued` on the mate's `MateView`. The app shows them in a strip above the input bar and with a dashed edge in the box.

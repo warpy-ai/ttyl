@@ -159,6 +159,43 @@ pub struct SendMessage {
     /// With no targets, the model the new mate runs on.
     #[serde(default)]
     pub new_model: Option<String>,
+    /// Files, folders and images to send with the message, by absolute
+    /// path on this Mac (a Finder drop, or an upload's `path`).
+    #[serde(default)]
+    pub attachments: Vec<AttachIn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachIn {
+    pub path: String,
+}
+
+/// A file, folder or image sent with an owner message. The mate gets its
+/// path; an image also reaches the model as an image.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attachment {
+    pub name: String,
+    pub path: String,
+    pub kind: AttachmentKind,
+    /// Bytes; 0 for a folder.
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentKind {
+    Image,
+    File,
+    Folder,
+}
+
+/// `POST /v1/uploads`: a pasted image or file, saved by ttyld so it can be
+/// attached by path.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Upload {
+    pub name: String,
+    /// Standard base64, padded.
+    pub data_b64: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -217,6 +254,9 @@ pub struct MessageView {
     /// same id, when its results land.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub search: Option<SearchView>,
+    /// Files, folders and images the owner sent with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
 }
 
 /// One web search by a mate. Every field comes from the web or the model

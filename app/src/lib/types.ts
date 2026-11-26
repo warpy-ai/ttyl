@@ -52,6 +52,8 @@ export interface FileRef {
 }
 
 export interface MessageView {
+  /** What you attached to it. */
+  attachments?: Attachment[]
   id: string
   mate_id: string
   role: Role
@@ -109,6 +111,17 @@ export interface SendMessage {
   new_workspace?: number | null
   /** The model a new mate runs on. */
   new_model?: string | null
+  /** Files, folders and images, by full path on this Mac. */
+  attachments?: { path: string }[]
+}
+
+/** A file, folder or image sent with a message. */
+export interface Attachment {
+  name: string
+  path: string
+  kind: 'image' | 'file' | 'folder'
+  /** Bytes; 0 for a folder. */
+  size: number
 }
 
 export interface SendResult {
