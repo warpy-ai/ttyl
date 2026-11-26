@@ -231,6 +231,7 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 - At most nine are open at once (the dock size, and roughly what a plan's limits allow when several are busy).
 - Starting a tenth closes the oldest settled mate (idle, last reply seen) to make room, preferring one whose box isn't open. Only when none is settled is the start refused, with a note to close one.
 - A mate settled for 24 hours closes itself, unless its box is open. Its memory is saved first, and it stays in the inbox's Settled group to reopen.
+- A mate idle for 30 minutes (a helper for 10) goes to sleep to free memory: "waiting · asleep" in its box. Your next message wakes it, picking up the same conversation, after a few seconds' start.
 - Closed mates' histories stay in `ttyld` and can be reopened from the menu bar for 30 days. Reopening starts a new session with the last 20 messages as context.
 
 ## Routines

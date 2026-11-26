@@ -2983,3 +2983,83 @@ async fn a_held_message_can_go_now_and_without_a_limit_nothing_is_held() {
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].1.msg_id, held);
 }
+
+// ---- hibernation (core/sleep.rs) -------------------------------------------
+
+#[derive(Default)]
+struct Counting {
+    starts: std::sync::Mutex<Vec<String>>,
+    stops: std::sync::Mutex<Vec<String>>,
+}
+
+impl crate::engine::Engine for Counting {
+    fn start(&self, spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        self.starts.lock().unwrap().push(spec.mate_id.clone());
+        Ok(())
+    }
+    fn stop(&self, mate_id: &str) {
+        self.stops.lock().unwrap().push(mate_id.into());
+    }
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Arc::new(Counting::default());
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: dir.path().join("profiles"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        engine.clone(),
+        crate::db::open_memory().unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    let a = new(&core);
+    let (conn, _rx) = connect(&core, &a.id);
+    core.send(to(&[&a.id], "hi")).unwrap();
+    reply(&core, &a.id, conn, "hello");
+    let starts = engine.starts.lock().unwrap().len();
+
+    // Not idle long enough yet.
+    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    assert!(!core.get(&a.id).unwrap().asleep);
+
+    core.age(&a.id, 120_000);
+    core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    let v = core.get(&a.id).unwrap();
+    assert!(v.asleep);
+    assert_eq!(v.status, Status::Waiting, "asleep is not an error");
+    assert_eq!(*engine.stops.lock().unwrap(), vec![a.id.clone()]);
+    // The old channel closing late changes nothing.
+    core.channel_closed(&a.id, conn);
+    core.tick();
+    assert_eq!(core.get(&a.id).unwrap().status, Status::Waiting);
+
+    // A message wakes it: the session starts and the message waits for it.
+    core.send(to(&[&a.id], "one more thing")).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert_eq!(engine.starts.lock().unwrap().len(), starts + 1);
+    let v = core.get(&a.id).unwrap();
+    assert!(!v.asleep);
+    assert_eq!(v.status, Status::Running);
+    let (_conn, mut rx) = connect(&core, &a.id);
+    let got = events(&mut rx);
+    assert_eq!(got.last().unwrap().0, "one more thing");
+}
+
+#[tokio::test]
+async fn a_busy_mate_never_sleeps() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "long job")).unwrap();
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    assert!(!f.core.get(&a.id).unwrap().asleep);
+}
