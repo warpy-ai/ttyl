@@ -36,11 +36,11 @@ export function createTauriBridge(): Bridge {
     toggleExpand: (id) => invoke('toggle_expand', { id }),
     boxPanel: (id, open) => invoke('box_panel', { id, open }),
     askClose: (id) => void emit('ttyl://ask-close', id),
-    quote: (mateId, text) => {
-      void emit('ttyl://quote', { mateId, text })
+    quote: (mateId, text, note) => {
+      void emit('ttyl://quote', { mateId, text, ...(note !== undefined ? { note } : {}) })
       void invoke('show_bar')
     },
-    onQuote: (cb) => sub<{ mateId: string; text: string }>('ttyl://quote', cb),
+    onQuote: (cb) => sub<{ mateId: string; text: string; note?: string }>('ttyl://quote', cb),
     palette: () => {
       void emit('ttyl://palette', null)
       void invoke('show_bar')

@@ -326,6 +326,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const [closing, setClosing] = useState(false)
   // Text selected in a reply offers "Quote", which puts it in the input bar.
   const [quote, setQuote] = useState<{ text: string; x: number; y: number } | null>(null)
+  // "Note" turns the selection into a note: you type what you think of it.
+  const [noting, setNoting] = useState<{ text: string; x: number; y: number; note: string } | null>(null)
   useEffect(() => {
     const onSel = () => {
       const sel = document.getSelection()
@@ -596,19 +598,51 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       </div>
 
       <div className="box-body">
-      {quote && (
-        <button
-          className="quote-btn"
-          style={{ left: quote.x, top: Math.max(quote.y - 34, 4) }}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            bridge.quote(mateId, quote.text)
+      {quote && !noting && (
+        <div className="quote-btns" style={{ left: quote.x, top: Math.max(quote.y - 34, 4) }}>
+          <button
+            className="quote-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              bridge.quote(mateId, quote.text)
+              document.getSelection()?.removeAllRanges()
+              setQuote(null)
+            }}
+          >
+            Quote
+          </button>
+          <button
+            className="quote-btn"
+            title="Add a note on this part. Notes go together with your next message."
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setNoting({ ...quote, note: '' })}
+          >
+            Note
+          </button>
+        </div>
+      )}
+      {noting && (
+        <form
+          className="note-pop glass"
+          style={{ left: noting.x, top: Math.max(noting.y - 40, 4) }}
+          onSubmit={(e) => {
+            e.preventDefault()
+            bridge.quote(mateId, noting.text, noting.note)
             document.getSelection()?.removeAllRanges()
+            setNoting(null)
             setQuote(null)
           }}
         >
-          Quote
-        </button>
+          <input
+            autoFocus
+            value={noting.note}
+            placeholder="Your note, then ⏎"
+            aria-label="Note on the selected text"
+            onChange={(e) => setNoting({ ...noting, note: e.target.value })}
+            onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setNoting(null))}
+            onBlur={() => setNoting(null)}
+          />
+        </form>
       )}
       <div className="messages" ref={list} tabIndex={-1}>
         {messages.length === 0 && <div className="empty">Say something to {name}.</div>}

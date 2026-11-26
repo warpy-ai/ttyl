@@ -138,7 +138,7 @@ export function createDemoBridge(): Bridge {
   const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
   const targets = new Bus<Target[]>()
   const closeAsks = new Bus<string>()
-  const quotes = new Bus<{ mateId: string; text: string }>()
+  const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const palettes = new Bus<null>()
   const inboxes = new Bus<null>()
   const mates = new Map<string, MateView>()
@@ -1264,7 +1264,7 @@ export function createDemoBridge(): Bridge {
       publish()
     },
     askClose: (cid) => closeAsks.emit(cid),
-    quote: (mateId, text) => quotes.emit({ mateId, text }),
+    quote: (mateId, text, note) => quotes.emit({ mateId, text, ...(note !== undefined ? { note } : {}) }),
     onQuote: (cb) => quotes.on(cb),
     palette: () => palettes.emit(null),
     onPalette: (cb) => palettes.on(() => cb()),

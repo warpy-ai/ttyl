@@ -54,9 +54,12 @@ export interface Bridge {
   boxPanel(id: string, open: boolean): Promise<void>
   /** Asks a mate's box to show its "Close this mate?" card (⌘⇧W from the input bar). */
   askClose(id: string): void
-  /** Text selected in a mate's reply, quoted into the input bar. */
-  quote(mateId: string, text: string): void
-  onQuote(cb: (q: { mateId: string; text: string }) => void): () => void
+  /**
+   * Text selected in a mate's reply, quoted into the input bar. With a
+   * `note` it waits as a note instead, sent with your next message.
+   */
+  quote(mateId: string, text: string, note?: string): void
+  onQuote(cb: (q: { mateId: string; text: string; note?: string }) => void): () => void
   /** ⌘K from any ttyl window: shows the input bar with the command palette open. */
   palette(): void
   onPalette(cb: () => void): () => void
