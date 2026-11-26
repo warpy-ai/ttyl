@@ -1630,6 +1630,82 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .sub-input textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: none; background: none; color: var(--text); font: 12px/18px var(--font); max-height: 90px; }
 .sub-via { flex: none; font-size: 11px; color: var(--text-dim); line-height: 18px; }
 
+/* ---- pull request tab in the side panel: docs/DESIGN.md "Pull request tab" ---- */
+:root { --pr-add: #1a7f37; --pr-del: #cf222e; --pr-add-bg: rgba(46, 160, 67, 0.12); --pr-del-bg: rgba(248, 81, 73, 0.12); --pr-merged: #8250df; }
+@media (prefers-color-scheme: dark) { :root { --pr-add: #3fb950; --pr-del: #f85149; --pr-add-bg: rgba(46, 160, 67, 0.16); --pr-del-bg: rgba(248, 81, 73, 0.16); --pr-merged: #a371f7; } }
+.pr-glyph { flex: none; color: var(--text-dim); }
+.sub-tab.on .pr-glyph { color: var(--text); }
+.pr-meta { align-items: center; padding-bottom: 6px; flex-wrap: nowrap; white-space: nowrap; }
+.pr-meta > * { flex: none; }
+.pr-meta > .mono:not(.pr-delta) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pr-meta .link, .pr-event .link, .pr-hint .link, .pr-notes-foot .link { border: 0; background: none; padding: 0; color: var(--text-dim); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.pr-state { padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 600; color: #fff; background: var(--pr-add); }
+.pr-state.draft { background: var(--text-dim); }
+.pr-state.merged { background: var(--pr-merged); }
+.pr-state.closed { background: var(--pr-del); }
+.pr-delta { font-size: 11px; }
+.pr-delta .add { color: var(--pr-add); }
+.pr-delta .del { color: var(--pr-del); }
+.pr-views { flex: none; display: flex; gap: 2px; padding: 0 8px; border-bottom: 1px solid var(--edge); }
+.pr-view { position: relative; border: 0; background: none; padding: 7px 8px; font-size: 12px; color: var(--text-dim); display: inline-flex; align-items: center; gap: 5px; }
+.pr-view.on { color: var(--text); }
+.pr-view.on::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: -1px; height: 2px; border-radius: 1px; background: var(--text); }
+.pr-badge { min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--ask); color: #000; font-size: 10px; line-height: 15px; text-align: center; }
+.pr-body { gap: 10px; }
+.pr-empty { justify-content: flex-start; }
+.pr-title { font-size: 15px; line-height: 21px; font-weight: 600; user-select: text; }
+.pr-by { font-size: 12px; margin-top: -6px; }
+.pr-ready { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.pr-light { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim); }
+.pr-ready.ok .pr-light, .pr-light.ok { background: var(--pr-add); }
+.pr-ready.bad .pr-light, .pr-light.bad { background: var(--pr-del); }
+.pr-ready.running .pr-light, .pr-light.running { background: var(--ask); animation: sub-pulse 1.6s ease-in-out infinite; }
+.pr-check { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 2px 0; font-size: 12px; color: var(--text); text-align: left; min-width: 0; }
+.pr-check:not(:disabled):hover .pr-check-name { text-decoration: underline; }
+.pr-check-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; }
+.pr-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pr-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; }
+.pr-btn:hover:not(:disabled) { background: var(--fill); }
+.pr-btn:disabled { opacity: 0.5; }
+.pr-btn.primary { background: var(--text); color: var(--solid); border-color: transparent; }
+.pr-btn.ok { background: var(--pr-add); color: #fff; border-color: transparent; }
+.sub-card > .pr-btn { justify-self: start; margin-top: 4px; }
+.pr-desc { border-top: 1px solid var(--edge); padding-top: 8px; }
+.pr-merge { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; border-top: 1px solid var(--edge); padding-top: 10px; }
+.pr-merge select { height: 26px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; padding: 0 6px; }
+.pr-event-head { display: flex; align-items: baseline; gap: 6px; font-size: 12px; min-width: 0; }
+.pr-author { font-weight: 600; }
+.pr-where { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pr-event.pr-ev-approved { border-color: var(--pr-add); }
+.pr-event.pr-ev-changes_requested { border-color: var(--pr-del); }
+.pr-file { border: 1px solid var(--edge); border-radius: 8px; overflow: hidden; flex: none; }
+.pr-file-head { width: 100%; display: flex; align-items: center; gap: 6px; border: 0; background: var(--fill-soft); padding: 6px 8px; color: var(--text); text-align: left; min-width: 0; }
+.pr-chev { flex: none; width: 10px; color: var(--text-dim); font-size: 10px; }
+.pr-fstat { flex: none; width: 14px; font: 600 10px/1 var(--mono); color: var(--ask); }
+.pr-fstat.added { color: var(--pr-add); }
+.pr-fstat.removed { color: var(--pr-del); }
+.pr-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.pr-diff { font-size: 11px; line-height: 17px; overflow-x: auto; }
+.pr-diff::-webkit-scrollbar { display: none; }
+.pr-hunk { padding: 2px 8px; color: var(--text-dim); background: var(--fill-soft); white-space: pre; }
+.pr-line { display: flex; width: 100%; min-width: max-content; border: 0; background: none; padding: 0; color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.pr-line:hover, .pr-line.picked { box-shadow: inset 2px 0 var(--ask); }
+.pr-line.add { background: var(--pr-add-bg); }
+.pr-line.del { background: var(--pr-del-bg); }
+.pr-ln { flex: none; width: 34px; padding-right: 6px; text-align: right; color: var(--text-dim); user-select: none; opacity: 0.7; }
+.pr-sign { flex: none; width: 12px; color: var(--text-dim); user-select: none; }
+.pr-line.add .pr-sign { color: var(--pr-add); }
+.pr-line.del .pr-sign { color: var(--pr-del); }
+.pr-code { white-space: pre; padding-right: 10px; }
+.pr-note { display: flex; align-items: flex-start; gap: 6px; margin: 2px 8px 4px 52px; padding: 5px 8px; border-radius: 7px; border: 1px solid var(--ask); background: var(--fill-soft); font: 12px/17px var(--font); white-space: pre-wrap; }
+.pr-note > span { flex: 1; }
+.pr-note-input { margin: 2px 8px 6px 52px; }
+.pr-note-input textarea { width: 100%; resize: none; border: 1px solid var(--edge); border-radius: 7px; outline: none; background: var(--fill-soft); color: var(--text); font: 12px/17px var(--font); padding: 5px 8px; }
+.pr-nodiff { padding: 8px 10px; font-size: 12px; }
+.pr-notes-foot { display: flex; align-items: center; gap: 10px; }
+.pr-hint { font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .pr-light.running, .pr-ready.running .pr-light { animation: none; } }
+
 /* ---- inbox stack (⌘0) and pill island: docs/DESIGN.md "Inbox" ---- */
 :root { --later: #7d6740; }
 @media (prefers-color-scheme: dark) { :root { --later: #d8c29a; } }
@@ -1741,3 +1817,5 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .msg .reply ul, .msg .reply ol, .sub-reply .reply ul, .sub-reply .reply ol { margin: 0; }
 .sub-reply .reply > div:first-child { gap: 6px; }
 .sub-reply code, .msg .from-reply code { font: 12px var(--mono); }
+.pr-body .sub-card { grid-template-columns: minmax(0, 1fr); }
+.pr-body .sub-reply { min-width: 0; overflow-wrap: anywhere; }

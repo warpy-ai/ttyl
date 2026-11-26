@@ -331,3 +331,213 @@ async fn pull_state_reads_merged_and_uses_the_etag() {
     ));
     assert_eq!(gh.pull_state("o/r", 4, None).await, PullCheck::Missing);
 }
+
+/// A pretend GitHub with one pull request (o/r#7) and its parts. Writes
+/// need the owner's token and are counted.
+async fn fake_pulls(writes: Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use axum::routing::put;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let authed = |h: &HeaderMap| h.get("authorization").is_some();
+    let w1 = Arc::clone(&writes);
+    let w2 = Arc::clone(&writes);
+    let w3 = Arc::clone(&writes);
+    let app = Router::new()
+        .route(
+            "/repos/o/r/pulls/7",
+            get(|| async {
+                Json(json!({
+                    "number": 7, "title": "Add the PR tab", "body": "Shows `files`.", "state": "open",
+                    "draft": false, "merged": false, "merged_at": null,
+                    "html_url": "https://github.com/o/r/pull/7", "user": { "login": "builder" },
+                    "head": { "ref": "feat/pr-tab", "sha": "abc123" }, "base": { "ref": "main" },
+                    "additions": 12, "deletions": 3, "changed_files": 2, "commits": 1,
+                    "mergeable": true, "mergeable_state": "unstable",
+                    "created_at": "2026-11-26T10:00:00Z", "updated_at": "2026-11-26T11:00:00Z"
+                }))
+            }),
+        )
+        .route(
+            "/repos/o/r/pulls/7/files",
+            get(|| async {
+                Json(json!([
+                    { "filename": "src/a.ts", "status": "modified", "additions": 10, "deletions": 3, "patch": "@@ -1,3 +1,10 @@\n-old\n+new" },
+                    { "filename": "logo.png", "status": "added", "additions": 0, "deletions": 0 }
+                ]))
+            }),
+        )
+        .route(
+            "/repos/o/r/issues/7/comments",
+            get(|| async {
+                Json(json!([{ "user": { "login": "lucas" }, "body": "Looks good", "created_at": "2026-11-26T10:30:00Z" }]))
+            }),
+        )
+        .route(
+            "/repos/o/r/pulls/7/reviews",
+            get(|| async {
+                Json(json!([
+                    { "user": { "login": "reviewer" }, "state": "CHANGES_REQUESTED", "body": "Fix the test", "submitted_at": "2026-11-26T10:20:00Z" },
+                    { "user": { "login": "reviewer" }, "state": "COMMENTED", "body": "", "submitted_at": "2026-11-26T10:21:00Z" }
+                ]))
+            }),
+        )
+        .route(
+            "/repos/o/r/pulls/7/comments",
+            get(|| async {
+                Json(json!([{ "user": { "login": "reviewer" }, "body": "off by one", "path": "src/a.ts", "line": 4, "created_at": "2026-11-26T10:21:00Z" }]))
+            }),
+        )
+        .route(
+            "/repos/o/r/commits/abc123/check-runs",
+            get(|| async {
+                Json(json!({ "check_runs": [
+                    { "name": "lint", "status": "completed", "conclusion": "success", "html_url": "https://ci/lint" },
+                    { "name": "test", "status": "completed", "conclusion": "failure", "html_url": "https://ci/test" }
+                ] }))
+            }),
+        )
+        // The app can't read commit statuses here; the rest still shows.
+        .route("/repos/o/r/commits/abc123/status", get(|| async { StatusCode::FORBIDDEN }))
+        .route(
+            "/repos/o/r/issues/7/comments",
+            post(move |h: HeaderMap, Json(b): Json<Value>| {
+                let w = Arc::clone(&w1);
+                async move {
+                    if !authed(&h) {
+                        return Err(StatusCode::UNAUTHORIZED);
+                    }
+                    w.lock().unwrap().push(format!("comment {}", b["body"].as_str().unwrap()));
+                    Ok(Json(json!({ "id": 1 })))
+                }
+            }),
+        )
+        .route(
+            "/repos/o/r/pulls/7/reviews",
+            post(move |Json(b): Json<Value>| {
+                let w = Arc::clone(&w2);
+                async move {
+                    w.lock().unwrap().push(format!("review {}", b["event"].as_str().unwrap()));
+                    Json(json!({ "id": 2 }))
+                }
+            }),
+        )
+        .route(
+            "/repos/o/r/pulls/7/merge",
+            put(move |Json(b): Json<Value>| {
+                let w = Arc::clone(&w3);
+                async move {
+                    let m = b["merge_method"].as_str().unwrap().to_owned();
+                    if m == "rebase" {
+                        return Err((StatusCode::METHOD_NOT_ALLOWED, Json(json!({ "message": "Pull Request is not mergeable" }))));
+                    }
+                    w.lock().unwrap().push(format!("merge {m}"));
+                    Ok(Json(json!({ "merged": true })))
+                }
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+
+fn sign_in(gh: &Github) {
+    let saved = Saved {
+        access_token: "user-token".into(),
+        refresh_token: None,
+        expires_at: None,
+        login: "lucas".into(),
+        avatar_url: None,
+    };
+    gh.store
+        .set(ACCOUNT, &serde_json::to_string(&saved).unwrap())
+        .unwrap();
+}
+
+#[tokio::test]
+async fn reads_a_pull_request_with_its_files_checks_and_conversation() {
+    let writes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let base = fake_pulls(Arc::clone(&writes)).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, _rx) = github(&base, Some("Iv1.test"), tmp.path());
+
+    // Signed out still reads a public repository, but can't act.
+    let pr = gh.pull("o/r", 7).await.unwrap();
+    assert!(!pr.can_act);
+    assert_eq!(pr.title, "Add the PR tab");
+    assert_eq!(pr.state, PrState::Open);
+    assert_eq!(
+        (pr.head.as_str(), pr.base.as_str()),
+        ("feat/pr-tab", "main")
+    );
+    assert_eq!(pr.mergeable_state.as_deref(), Some("unstable"));
+    assert_eq!(pr.files.len(), 2);
+    assert_eq!(
+        pr.files[0].patch.as_deref(),
+        Some("@@ -1,3 +1,10 @@\n-old\n+new")
+    );
+    assert_eq!(pr.files[1].patch, None);
+    // Failures first.
+    let names: Vec<_> = pr.checks.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(names, ["test", "lint"]);
+    // Oldest first; the empty "commented" review that only holds a line
+    // comment is left out.
+    let kinds: Vec<_> = pr.timeline.iter().map(|e| e.kind.as_str()).collect();
+    assert_eq!(kinds, ["review", "line", "comment"]);
+    assert_eq!(pr.timeline[0].state.as_deref(), Some("changes_requested"));
+    assert_eq!(pr.timeline[1].path.as_deref(), Some("src/a.ts"));
+    assert_eq!(pr.timeline[1].line, Some(4));
+
+    assert!(matches!(
+        gh.pull("o/r", 8).await,
+        Err(CoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        gh.pull("not a repo", 7).await,
+        Err(CoreError::BadRequest(_))
+    ));
+    // Acting needs the sign-in.
+    assert!(matches!(
+        gh.pull_comment("o/r", 7, "hi").await,
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(writes.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn comments_reviews_and_merges_as_the_owner() {
+    let writes = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let base = fake_pulls(Arc::clone(&writes)).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, _rx) = github(&base, Some("Iv1.test"), tmp.path());
+    sign_in(&gh);
+
+    assert!(gh.pull("o/r", 7).await.unwrap().can_act);
+    gh.pull_comment("o/r", 7, "  Ship it  ").await.unwrap();
+    assert!(matches!(
+        gh.pull_comment("o/r", 7, "  ").await,
+        Err(CoreError::BadRequest(_))
+    ));
+    gh.pull_review("o/r", 7, "approve", "").await.unwrap();
+    // Asking for changes says what to change.
+    assert!(matches!(
+        gh.pull_review("o/r", 7, "request_changes", "").await,
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(matches!(
+        gh.pull_review("o/r", 7, "lgtm", "x").await,
+        Err(CoreError::BadRequest(_))
+    ));
+    gh.pull_merge("o/r", 7, None).await.unwrap();
+    // GitHub's reason comes back as a conflict.
+    match gh.pull_merge("o/r", 7, Some("rebase")).await {
+        Err(CoreError::Conflict(why)) => assert!(why.contains("not mergeable")),
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(
+        gh.pull_merge("o/r", 7, Some("yolo")).await,
+        Err(CoreError::BadRequest(_))
+    ));
+    assert_eq!(
+        *writes.lock().unwrap(),
+        ["comment Ship it", "review APPROVE", "merge squash"]
+    );
+}

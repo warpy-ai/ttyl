@@ -14,7 +14,7 @@ use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, CloneRepo, ConnectIntegration, CreateMate, CreateProfile,
     CreateRoutine, ErrorBody, IntegrationApp, MergeAction, PatchMate, PatchProfile, PatchRoutine,
-    PutRemote, RemoteView, SendMessage, SetupFactory,
+    PullComment, PullMerge, PullReview, PutRemote, RemoteView, SendMessage, SetupFactory,
 };
 
 use crate::core::{Core, CoreError};
@@ -75,6 +75,19 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/github/login", post(github_login))
         .route("/v1/github/repos", get(github_repos))
         .route("/v1/github/clone", post(github_clone))
+        .route("/v1/github/pulls/{owner}/{repo}/{number}", get(github_pull))
+        .route(
+            "/v1/github/pulls/{owner}/{repo}/{number}/comment",
+            post(github_pull_comment),
+        )
+        .route(
+            "/v1/github/pulls/{owner}/{repo}/{number}/review",
+            post(github_pull_review),
+        )
+        .route(
+            "/v1/github/pulls/{owner}/{repo}/{number}/merge",
+            post(github_pull_merge),
+        )
         .route("/v1/factory", get(factory).post(setup_factory))
         .route("/v1/runs", get(runs))
         .route("/v1/factory/activity", get(activity))
@@ -546,6 +559,55 @@ async fn github_logout(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResp
 
 async fn github_repos(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.github()?.repos().await?))
+}
+
+/// A pull request for its side panel tab, and the owner's comment, review
+/// and merge from there (github/pulls.rs).
+async fn github_pull(
+    State(core): State<Arc<Core>>,
+    Path((owner, repo, number)): Path<(String, String, u64)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .pull(&format!("{owner}/{repo}"), number)
+            .await?,
+    ))
+}
+
+async fn github_pull_comment(
+    State(core): State<Arc<Core>>,
+    Path((owner, repo, number)): Path<(String, String, u64)>,
+    Json(req): Json<PullComment>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .pull_comment(&format!("{owner}/{repo}"), number, &req.body)
+            .await?,
+    ))
+}
+
+async fn github_pull_review(
+    State(core): State<Arc<Core>>,
+    Path((owner, repo, number)): Path<(String, String, u64)>,
+    Json(req): Json<PullReview>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .pull_review(&format!("{owner}/{repo}"), number, &req.event, &req.body)
+            .await?,
+    ))
+}
+
+async fn github_pull_merge(
+    State(core): State<Arc<Core>>,
+    Path((owner, repo, number)): Path<(String, String, u64)>,
+    Json(req): Json<PullMerge>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(
+        core.github()?
+            .pull_merge(&format!("{owner}/{repo}"), number, req.method.as_deref())
+            .await?,
+    ))
 }
 
 async fn github_clone(
