@@ -341,7 +341,19 @@ The workspace form lists the owner's GitHub repositories through the **ttyl GitH
 
 ### Models
 
-A mate can pin a model: `model` on `MateView`, set with `PATCH /v1/mates/:id {"model": "opus"}` (`""` goes back to the profile's default from `ttyl.json`). Aliases (`opus`, `sonnet`, `haiku`) and model ids are accepted (lowercase letters, digits, `-._[]`, up to 64 characters). It reaches the session as `--model` (tmux) or `TTYL_MODEL` (Agent SDK worker, overriding the profile's model). An idle mate restarts on the new model at once with its recent conversation; a busy one on its next restart.
+A mate can pin a model: `model` on `MateView`, set with `PATCH /v1/mates/:id {"model": "opus"}` (`""` goes back to the profile's default from `ttyl.json`). Aliases (`opus`, `sonnet`, `haiku`) and model ids are accepted (lowercase letters, digits, `-._[]`, up to 64 characters), and so are other agents (`codex`, `codex/<model>`; see "Other agents"). It reaches the session as `--model` (tmux) or `TTYL_MODEL` (Agent SDK worker, overriding the profile's model). An idle mate restarts on the new model at once with its recent conversation; a busy one on its next restart.
+
+### Other agents
+
+A mate can run on another coding agent instead of Claude Code. Its model names the agent: `codex` runs Codex on its default model, `codex/gpt-5.5` on that model, and `gemini`, `opencode`, `cursor`, `copilot`, `goose`, `qwen` and `kimi` run Gemini CLI, OpenCode, Cursor, GitHub Copilot, Goose, Qwen Code and Kimi Code. The catalog lives in `channel/src/agents.ts`, `crates/ttyld/src/agents.rs` and `app/src/lib/agents.ts` (keep them in step). `GET /v1/agents` lists them with `installed`, found on PATH or in the usual install folders; the model menu shows the installed ones, each under its maker's icon, and the mate's icon shows on its box and in the workspace row.
+
+- **How they run.** The same `ttyl-sdk` worker starts the agent's own program over stdio, headless: Codex through `codex app-server` (the JSON-RPC protocol its IDE extension uses), the others through the Agent Client Protocol v1 (agentclientprotocol.com). `channel/src/turns.ts` keeps ttyld's promises for them: one turn at a time, the visible queue, stop, steer (Codex only; the rest queue), approvals on the app's card, and a reply for every message, which is the agent's last message of the turn.
+- **Sign-in.** Each agent uses its own login (`codex login`, `gemini`, …), made by the owner in Terminal. ttyl never reads it. The agent gets the owner's environment and the workspace's variables, without any `TTYL_`, `ANTHROPIC_` or `CLAUDE_` key, so a Claude credential never reaches another agent.
+- **Persona.** The profile's `CLAUDE.md` goes to Codex as developer instructions when a thread starts, and to the other agents ahead of the first message of a session.
+- **Settings.** Permission modes map to Codex's approval policy and sandbox (`ask` = untrusted, `plan` = read-only, the others = on-request in a workspace-write sandbox; never full access) and to an ACP agent's session mode when it offers a matching one. Effort reaches Claude and Codex. Approvals are always answered once, never "always allow".
+- **Sessions.** Codex threads and ACP sessions (where the agent can load them) resume after a restart, kept in the mate's SDK home. Switching a mate to another agent starts a fresh conversation there.
+- **Engine.** They always run in the worker, also under `--engine tmux` (which only runs `claude`), and in either profile mode: an API key in the profile is never passed to them.
+- **Not yet.** Other agents don't get the ttyl tools (ask with options, handoff, files, show and read boxes, rename), plugins or the profile's MCP connectors; they answer in plain text.
 
 ### Plugins
 

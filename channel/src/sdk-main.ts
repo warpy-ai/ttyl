@@ -1,6 +1,9 @@
 #!/usr/bin/env bun
 // ttyl-sdk: started by ttyld for one mate. Runs Claude Code headless through
-// the Agent SDK, on the owner's own login or the profile's Console key.
+// the Agent SDK, on the owner's own login or the profile's Console key. A
+// mate whose model names another agent (`codex`, `gemini/...`, see
+// src/agents.ts) runs that agent instead, on its own login: Codex through
+// its app server, the others through the Agent Client Protocol.
 // TTYL_ENV_FILE holds the mate's id, secret and hub address;
 // TTYL_PROFILE_DIR is its profile; TTYL_SDK_HOME is a private folder for
 // the SDK's config and session id; TTYL_MCP_CONFIG lists the profile's
@@ -14,7 +17,13 @@ import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { readEnvFile } from './env.ts'
 import { HubClient } from './hub.ts'
 import { loadMcpServers } from './mcp-config.ts'
+import { createAcp } from './acp.ts'
+import { agentEnv, agentInstructions, findCommand, VERSION } from './agent-env.ts'
+import { parseModel, type AgentSpec } from './agents.ts'
+import { createCodex } from './codex.ts'
+import { Rpc, processTransport } from './rpc.ts'
 import { createWorker, readPlugins, type Worker } from './sdk.ts'
+import { createTurnWorker } from './turns.ts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -44,20 +53,43 @@ const hub = new HubClient(() => readEnvFile(envFile), {
   onControl: (frame) => worker.control(frame),
   log,
 })
-worker = createWorker({
+// The mate's model says which agent it runs on (src/agents.ts).
+const picked = parseModel(process.env.TTYL_MODEL)
+const addDirs = (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean)
+worker = picked.agent.protocol === 'claude' ? createWorker({
   hub,
   sdk: { query, createSdkMcpServer, tool },
   profileDir,
   workspace: process.cwd(),
-  addDirs: (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean),
-  model: process.env.TTYL_MODEL || undefined,
+  addDirs,
+  model: picked.model,
   home,
   claudePath: claudePath(),
   mcpServers: () => loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log),
   plugins: () => readPlugins(process.env.TTYL_PLUGINS),
   log,
-})
+}) : otherAgent(picked.agent, picked.model)
 hub.start()
+
+/** A mate on Codex or an Agent Client Protocol agent, signed in with its own login. */
+function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
+  const cwd = process.cwd()
+  const instructions = agentInstructions(profileDir)
+  return createTurnWorker({
+    hub,
+    log,
+    backend(ask) {
+      const command = findCommand(agent.command, process.env)
+      if (!command) throw new Error(`${agent.label} isn't installed: ttyl couldn't find \`${agent.command}\`.`)
+      const env = agentEnv(process.env)
+      const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log }), { jsonrpc: agent.protocol === 'acp', log })
+      const common = { rpc, ask, cwd, instructions, home, version: VERSION, log }
+      return agent.protocol === 'codex'
+        ? createCodex({ ...common, writableRoots: [profileDir, ...addDirs], ...(model ? { model } : {}) })
+        : createAcp({ ...common, agent })
+    },
+  })
+}
 
 const shutdown = () => {
   worker.close()

@@ -16,6 +16,8 @@ import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { noEdges, type Edge, type TileInfo } from '../lib/tiling.ts'
+import { AgentIcon } from '../components/AgentIcon.tsx'
+import { agentOf } from '../lib/agents.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -463,6 +465,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           />
         ) : (
           <span className="title" onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))} title="Double-click to rename">
+            <AgentIcon agent={agentOf(mate.model).agent.id} size={12} />
             <span className="mono">#{mate.number}</span> {mate.name}
           </span>
         )}

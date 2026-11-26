@@ -1,15 +1,13 @@
 // The slash commands ttyl ships with (docs/DESIGN.md, "Slash commands").
 
+import { AGENTS, modelLabel } from './agents.ts'
 import { registerSource, type ArgSuggestion, type SlashCommand } from './commands.ts'
 import type { PermissionMode } from './types.ts'
 
-/** The models the picker offers; `null` is the profile's default. */
-export const MODELS: { id: string | null; label: string; hint: string }[] = [
-  { id: null, label: 'Default', hint: "the profile's model" },
-  { id: 'opus', label: 'Opus', hint: 'most capable' },
-  { id: 'sonnet', label: 'Sonnet', hint: 'fast and capable' },
-  { id: 'haiku', label: 'Haiku', hint: 'fastest' },
-]
+/** Claude's models in the picker; `null` is the profile's default. Other agents are in agents.ts. */
+export const MODELS = AGENTS[0].models
+
+export { modelLabel }
 
 /** Effort levels; `null` is the model's default. */
 export const EFFORTS: { id: string | null; label: string; hint: string }[] = [
@@ -37,10 +35,6 @@ export function settingsLabel(model: string | null | undefined, effort?: string 
   return parts.join(' · ')
 }
 
-/** The name shown for a model id, e.g. `opus` → `Opus`. */
-export function modelLabel(id: string | null | undefined): string {
-  return MODELS.find((m) => m.id === (id ?? null))?.label ?? id ?? 'Default'
-}
 
 /** The lowest workspace number not in use. */
 export function nextWorkspace(used: number[]): number | null {
@@ -104,15 +98,17 @@ const workspace: SlashCommand = {
 const model: SlashCommand = {
   name: 'model',
   description: 'Pick the model for the addressed mate (or the next new one)',
-  usage: 'opus | sonnet | haiku',
+  usage: 'opus | sonnet | haiku | codex | codex/<model> | gemini | …',
   source: 'builtin',
   complete(args) {
     const q = args.toLowerCase()
-    return MODELS.map((m) => ({ value: m.id ?? 'default', label: m.id ?? 'default', hint: m.hint })).filter((m) => m.value.startsWith(q))
+    return AGENTS.flatMap((a) =>
+      a.models.map((m) => ({ value: m.id ?? 'default', label: m.id ?? 'default', hint: a.id === 'claude' ? m.hint : `${a.label} by ${a.maker}` })),
+    ).filter((m) => m.value.startsWith(q))
   },
   async run(args, ctx) {
     const raw = args.trim().toLowerCase()
-    if (!raw) return { error: 'Which model? /model opus, sonnet, haiku or default' }
+    if (!raw) return { error: 'Which model? /model opus, sonnet, haiku, default, or an agent such as codex or gemini' }
     const id = raw === 'default' ? null : raw
     await ctx.chooseModel(id)
     return { note: `Model: ${modelLabel(id)}${ctx.targets.length ? '' : ' for the next new mate'}.` }

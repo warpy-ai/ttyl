@@ -1,0 +1,178 @@
+// A mate on Codex, through `codex app-server`: the JSON-RPC protocol Codex's
+// own IDE extension uses (github.com/openai/codex, codex-rs/app-server).
+// Codex signs in with the owner's own `codex login`; ttyl never sees it.
+
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Behavior, PermissionMode } from './protocol.ts'
+import type { Rpc } from './rpc.ts'
+import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
+
+export interface CodexOptions {
+  rpc: Rpc
+  ask(a: Ask): Promise<Behavior>
+  /** Where the session runs. */
+  cwd: string
+  /** Folders outside it the mate may write to (its worktrees' git folders). */
+  writableRoots: string[]
+  /** The model to ask Codex for; its own default when absent. */
+  model?: string
+  /** Persona and rules, from the profile's CLAUDE.md. */
+  instructions: string
+  /** Keeps the thread id, so a restart resumes the conversation. */
+  home: string
+  version: string
+  log?(m: string): void
+}
+
+/** ttyl's effort levels in Codex's words. */
+export function codexEffort(e: string | null): string | undefined {
+  if (!e) return undefined
+  return e === 'max' ? 'xhigh' : e
+}
+
+/** ttyl's permission modes as Codex's approval policy and sandbox. Full access is never asked for. */
+export function codexPolicy(mode: PermissionMode, writableRoots: string[]) {
+  const write = { type: 'workspaceWrite', writableRoots, networkAccess: false }
+  switch (mode) {
+    case 'plan':
+      return { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
+    case 'accept_edits':
+    case 'auto':
+      return { approvalPolicy: 'on-request', sandboxPolicy: write }
+    default:
+      return { approvalPolicy: 'untrusted', sandboxPolicy: write }
+  }
+}
+
+function inputs(t: TurnInput) {
+  return [{ type: 'text', text: t.text, text_elements: [] }, ...t.images.map((path) => ({ type: 'localImage', path }))]
+}
+
+export function createCodex(o: CodexOptions): Backend {
+  const log = (m: string) => o.log?.(m)
+  const threadFile = join(o.home, 'codex-thread')
+  let effort: string | null = null
+  let mode: PermissionMode = 'ask'
+  let thread: Promise<string> | null = null
+  /** The running turn: its id once Codex gives it, and how it ends. */
+  let turn: { id: string | null; texts: string[]; done(r: TurnResult): void } | null = null
+  /** turn/completed can come before turn/start answers. */
+  const early = new Map<string, any>()
+
+  o.rpc.on('item/completed', (p: any) => {
+    const item = p?.item
+    if (turn && item?.type === 'agentMessage' && typeof item.text === 'string' && (!turn.id || p.turnId === turn.id)) {
+      turn.texts.push(item.text)
+    }
+  })
+  o.rpc.on('turn/completed', (p: any) => {
+    const t = p?.turn
+    if (!t?.id) return
+    if (!turn || (turn.id && turn.id !== t.id)) return void early.set(t.id, t)
+    if (!turn.id) return void early.set(t.id, t)
+    finish(t)
+  })
+  o.rpc.on('error', (p: any) => log(`codex: ${p?.error?.message ?? JSON.stringify(p)}`))
+  o.rpc.onClose = (why) => turn?.done({ text: null, error: why })
+
+  function finish(t: any) {
+    const cur = turn
+    if (!cur) return
+    turn = null
+    const text = cur.texts.at(-1) ?? null
+    if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed' })
+    else cur.done({ text, error: null })
+  }
+
+  const approval = (accept: string) => async (p: any, tool: string, description: string, input: Record<string, unknown>) => {
+    const b = await o.ask({ tool, description, input })
+    return { decision: b === 'allow' ? accept : 'decline' }
+  }
+  const command = approval('accept')
+  o.rpc.handle('item/commandExecution/requestApproval', (p: any) =>
+    command(p, 'Bash', p?.reason ?? '', { command: p?.command ?? '', ...(p?.cwd ? { cwd: p.cwd } : {}) }),
+  )
+  o.rpc.handle('item/fileChange/requestApproval', (p: any) =>
+    command(p, 'Edit', p?.reason || 'Change files', p?.grantRoot ? { folder: p.grantRoot } : {}),
+  )
+
+  async function start(): Promise<string> {
+    await o.rpc.request('initialize', { clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version } })
+    o.rpc.notify('initialized')
+    const policy = codexPolicy(mode, o.writableRoots)
+    const base = {
+      cwd: o.cwd,
+      approvalPolicy: policy.approvalPolicy,
+      sandbox: mode === 'plan' ? 'read-only' : 'workspace-write',
+      ...(o.model ? { model: o.model } : {}),
+    }
+    const saved = existsSync(threadFile) ? readFileSync(threadFile, 'utf8').trim() : ''
+    if (saved) {
+      try {
+        const r = await o.rpc.request('thread/resume', { threadId: saved, ...base })
+        return r.thread.id
+      } catch (e) {
+        log(`couldn't resume ${saved}, starting fresh: ${(e as Error).message}`)
+      }
+    }
+    const r = await o.rpc.request('thread/start', { ...base, developerInstructions: o.instructions })
+    writeFileSync(threadFile, r.thread.id, { mode: 0o600 })
+    return r.thread.id
+  }
+
+  return {
+    async turn(input) {
+      thread ??= start()
+      let threadId: string
+      try {
+        threadId = await thread
+      } catch (e) {
+        thread = null
+        throw e
+      }
+      const done = new Promise<TurnResult>((resolve) => (turn = { id: null, texts: [], done: resolve }))
+      const policy = codexPolicy(mode, o.writableRoots)
+      const r = await o.rpc.request('turn/start', {
+        threadId,
+        input: inputs(input),
+        approvalPolicy: policy.approvalPolicy,
+        sandboxPolicy: policy.sandboxPolicy,
+        ...(o.model ? { model: o.model } : {}),
+        ...(codexEffort(effort) ? { effort: codexEffort(effort) } : {}),
+      })
+      const id: string = r.turn.id
+      if (turn) {
+        turn.id = id
+        const t = early.get(id)
+        early.clear()
+        if (t) finish(t)
+      }
+      return done
+    },
+    async interrupt() {
+      const t = turn
+      const threadId = thread && (await thread)
+      if (t?.id && threadId) await o.rpc.request('turn/interrupt', { threadId, turnId: t.id })
+    },
+    async steer(input) {
+      const t = turn
+      const threadId = thread && (await thread)
+      if (!t?.id || !threadId) return false
+      try {
+        await o.rpc.request('turn/steer', { threadId, input: inputs(input), expectedTurnId: t.id })
+        return true
+      } catch (e) {
+        log(`steer refused: ${(e as Error).message}`)
+        return false
+      }
+    },
+    settings(e, m) {
+      effort = e
+      mode = m
+    },
+    close() {
+      o.rpc.close()
+    },
+  }
+}

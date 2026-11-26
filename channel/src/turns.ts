@@ -1,0 +1,240 @@
+// The worker for mates that run on another coding agent (Codex, or any
+// Agent Client Protocol agent). It keeps the same promises to ttyld as the
+// Claude worker in sdk.ts: one turn at a time, a visible queue, stop,
+// steer, approvals through the app's card, and a reply for every message.
+// The agent's own last message of a turn is the reply.
+
+import type { Attachment, Behavior, Control, EventMeta, PermissionMode } from './protocol.ts'
+import { TRUSTED_SENDERS } from './protocol.ts'
+import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
+import type { Hub } from './tools.ts'
+
+/** What the agent wants to do, for the app's approval card. */
+export interface Ask {
+  tool: string
+  description: string
+  input: Record<string, unknown>
+}
+
+export interface TurnInput {
+  text: string
+  /** Attached images, by path. */
+  images: string[]
+}
+
+export interface TurnResult {
+  text: string | null
+  error: string | null
+}
+
+/** One agent session; turns are run one at a time. */
+export interface Backend {
+  /** Runs one turn to its end. */
+  turn(input: TurnInput): Promise<TurnResult>
+  /** Ends the running turn early. */
+  interrupt(): Promise<void>
+  /** Hands more input to the running turn; false when the agent can't take it. */
+  steer?(input: TurnInput): Promise<boolean>
+  /** Effort and permission mode, from the next turn on. */
+  settings(effort: string | null, mode: PermissionMode): void
+  close(): void
+}
+
+export interface TurnWorkerOptions {
+  hub: Hub
+  /** Starts the agent session; `ask` puts a tool call in front of the owner. */
+  backend(ask: (a: Ask) => Promise<Behavior>): Backend
+  log?(msg: string): void
+}
+
+interface Turn {
+  msgId: string
+  content: string
+  meta: EventMeta
+  attachments?: Attachment[]
+  stopped?: boolean
+  steered?: Turn[]
+}
+
+const ID_LETTERS = 'abcdefghijkmnopqrstuvwxyz'
+function requestId(): string {
+  let id = ''
+  for (let i = 0; i < 5; i++) id += ID_LETTERS[Math.floor(Math.random() * ID_LETTERS.length)]
+  return id
+}
+
+/** The owner's own chat goes as typed; anything else carries where it came from. */
+export function promptText(content: string, meta: EventMeta): string {
+  return meta.sender === 'owner' && meta.kind === 'chat' ? content : channelTag(content, meta)
+}
+
+export function turnInput(t: { content: string; meta: EventMeta; attachments?: Attachment[] }): TurnInput {
+  return {
+    text: promptText(t.content, t.meta),
+    images: (t.attachments ?? []).filter((a) => a.kind === 'image').map((a) => a.path),
+  }
+}
+
+export function createTurnWorker(o: TurnWorkerOptions): Worker {
+  const log = (m: string) => o.log?.(m)
+  const inbox: Turn[] = []
+  const approvals = new Map<string, (b: Behavior) => void>()
+  const idleWaiters: (() => void)[] = []
+  let current: Turn | null = null
+  let backend: Backend | null = null
+  let running = false
+  let closed = false
+  let effort: string | null = null
+  let mode: PermissionMode = 'ask'
+  let reported = '[]'
+
+  const ask = (a: Ask): Promise<Behavior> => {
+    if (closed || current?.stopped) return Promise.resolve('deny')
+    const id = requestId()
+    const answer = new Promise<Behavior>((resolve) => approvals.set(id, resolve))
+    o.hub.send({
+      type: 'permission_request',
+      request_id: id,
+      tool_name: a.tool,
+      description: describeTool(a.tool, a.input, a.description || undefined),
+      input_preview: preview(a.input),
+    })
+    return answer
+  }
+
+  function session(): Backend {
+    if (!backend) {
+      backend = o.backend(ask)
+      backend.settings(effort, mode)
+    }
+    return backend
+  }
+
+  function reportQueue(dropped: string[] = []) {
+    const waiting = inbox.map((t) => t.msgId)
+    const json = JSON.stringify(waiting)
+    if (json === reported && !dropped.length) return
+    reported = json
+    o.hub.request({ type: 'queue', waiting, ...(dropped.length ? { dropped } : {}) }).catch((e) => log(`queue report failed: ${e}`))
+  }
+
+  function denyAll() {
+    for (const [, resolve] of approvals) resolve('deny')
+    approvals.clear()
+  }
+
+  function settle() {
+    if (!current && inbox.length === 0 && !running) for (const w of idleWaiters.splice(0)) w()
+  }
+
+  async function loop() {
+    if (running || closed) return
+    running = true
+    try {
+      while (!closed && inbox.length) {
+        const turn = inbox.shift()!
+        current = turn
+        reportQueue()
+        let result: TurnResult
+        try {
+          result = await session().turn(turnInput(turn))
+        } catch (e) {
+          result = { text: null, error: (e as Error).message }
+          // A session that failed starts afresh for the next message.
+          backend?.close()
+          backend = null
+        }
+        current = null
+        denyAll()
+        if (turn.stopped || closed) continue
+        const body = result.error ? `Something went wrong: ${result.error}` : result.text?.trim()
+        if (body) {
+          const msgId = turn.steered?.at(-1)?.msgId ?? turn.msgId
+          await o.hub.request({ type: 'reply', text: body, msg_id: msgId }).catch((e) => log(`${e}`))
+        }
+      }
+    } finally {
+      running = false
+      settle()
+    }
+  }
+
+  function stop() {
+    const turn = current
+    if (!turn || turn.stopped) return
+    turn.stopped = true
+    log('stopped by the owner')
+    denyAll()
+    backend?.interrupt().catch((e) => log(`interrupt failed: ${(e as Error).message}`))
+  }
+
+  return {
+    deliver(content, meta, attachments) {
+      if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
+      inbox.push({ msgId: meta.msg_id, content, meta, ...(attachments?.length ? { attachments } : {}) })
+      if (current) reportQueue()
+      void loop()
+    },
+    control(frame: Control) {
+      if (closed) return
+      if (frame.type === 'settings') {
+        effort = frame.effort ?? null
+        mode = frame.permission_mode
+        backend?.settings(effort, mode)
+        return
+      }
+      if (frame.type === 'stop') return stop()
+      const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
+      if (frame.type === 'unqueue') {
+        if (i >= 0) inbox.splice(i, 1)
+        reportQueue(i >= 0 ? [frame.msg_id] : [])
+        settle()
+        return
+      }
+      if (frame.type === 'steer') {
+        const turn = current
+        const b = backend
+        if (i < 0 || !turn || turn.stopped || !b?.steer) return
+        const [s] = inbox.splice(i, 1)
+        reportQueue()
+        b.steer(turnInput(s)).then(
+          (ok) => {
+            if (ok && current === turn) (turn.steered ??= []).push(s)
+            else {
+              // The turn ended first, or the agent can't take it: it waits in line.
+              inbox.unshift(s)
+              reportQueue()
+              void loop()
+            }
+          },
+          () => {
+            inbox.unshift(s)
+            reportQueue()
+            void loop()
+          },
+        )
+        return
+      }
+      // send_now: to the front, then end the running turn.
+      if (i > 0) inbox.unshift(...inbox.splice(i, 1))
+      reportQueue()
+      stop()
+    },
+    verdict(id, behavior) {
+      const resolve = approvals.get(id)
+      if (!resolve) return
+      approvals.delete(id)
+      resolve(behavior)
+    },
+    idle() {
+      if (!current && inbox.length === 0 && !running) return Promise.resolve()
+      return new Promise((r) => idleWaiters.push(r))
+    },
+    close() {
+      closed = true
+      denyAll()
+      backend?.close()
+      backend = null
+    },
+  }
+}

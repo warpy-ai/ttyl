@@ -2783,20 +2783,10 @@ fn truncate(s: &str, max: usize) -> String {
     }
 }
 
-/// A model alias (`opus`, `sonnet`, `haiku`) or a model id such as
-/// `claude-sonnet-4-5`; it goes to Claude Code's `--model`.
+/// A model alias, a Claude model id, or another agent and its model
+/// (crate::agents).
 fn check_model(m: &str) -> Result<String> {
-    let ok = m.len() <= 64
-        && m.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && m.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._[]".contains(c));
-    if ok {
-        Ok(m.to_owned())
-    } else {
-        Err(CoreError::BadRequest(format!(
-            "`{m}` isn't a model: use opus, sonnet, haiku or a model id"
-        )))
-    }
+    crate::agents::check_model(m).map_err(CoreError::BadRequest)
 }
 
 fn settings_frame(rec: &Record) -> DaemonFrame {

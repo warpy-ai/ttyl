@@ -1,0 +1,63 @@
+// The coding agents a mate can run on besides Claude Code. A mate's model
+// says which: `opus` is Claude, `codex` is Codex on its default model,
+// `codex/gpt-5.5` is Codex on that model, `gemini` is Gemini CLI.
+// Keep the ids and commands in step with crates/ttyld/src/agents.rs.
+
+export type AgentProtocol = 'claude' | 'codex' | 'acp'
+
+export interface AgentSpec {
+  id: string
+  /** The name people know it by. */
+  label: string
+  /** Its maker, for the icon and the menu. */
+  maker: string
+  protocol: AgentProtocol
+  /** The program, found on PATH or in the usual install folders. */
+  command: string
+  /** Arguments that start its protocol server on stdio. */
+  args: string[]
+  /** How the owner signs in, said when a mate can't start. */
+  login: string
+}
+
+export const AGENTS: AgentSpec[] = [
+  { id: 'claude', label: 'Claude Code', maker: 'Anthropic', protocol: 'claude', command: 'claude', args: [], login: 'claude auth login' },
+  // Codex's own app server, the protocol its IDE extension uses.
+  { id: 'codex', label: 'Codex', maker: 'OpenAI', protocol: 'codex', command: 'codex', args: ['app-server'], login: 'codex login' },
+  // The rest speak the Agent Client Protocol (agentclientprotocol.com).
+  { id: 'gemini', label: 'Gemini CLI', maker: 'Google', protocol: 'acp', command: 'gemini', args: ['--experimental-acp'], login: 'gemini (then pick a sign-in)' },
+  { id: 'opencode', label: 'OpenCode', maker: 'SST', protocol: 'acp', command: 'opencode', args: ['acp'], login: 'opencode auth login' },
+  { id: 'cursor', label: 'Cursor', maker: 'Anysphere', protocol: 'acp', command: 'cursor-agent', args: ['acp'], login: 'cursor-agent login' },
+  { id: 'copilot', label: 'GitHub Copilot', maker: 'GitHub', protocol: 'acp', command: 'copilot', args: ['--acp'], login: 'copilot (then /login)' },
+  { id: 'goose', label: 'Goose', maker: 'Block', protocol: 'acp', command: 'goose', args: ['acp'], login: 'goose configure' },
+  { id: 'qwen', label: 'Qwen Code', maker: 'Alibaba', protocol: 'acp', command: 'qwen', args: ['--acp'], login: 'qwen (then pick a sign-in)' },
+  { id: 'kimi', label: 'Kimi Code', maker: 'Moonshot AI', protocol: 'acp', command: 'kimi', args: ['acp'], login: 'kimi (then /login)' },
+]
+
+export const agentById = (id: string): AgentSpec | undefined => AGENTS.find((a) => a.id === id)
+
+/** Which agent a mate's model runs on, and the model to ask that agent for. */
+export function parseModel(model: string | undefined | null): { agent: AgentSpec; model?: string } {
+  const claude = AGENTS[0]
+  const m = (model ?? '').trim()
+  if (!m) return { agent: claude }
+  const slash = m.indexOf('/')
+  const head = slash >= 0 ? m.slice(0, slash) : m
+  const agent = agentById(head)
+  if (!agent) return { agent: claude, model: m }
+  const rest = slash >= 0 ? m.slice(slash + 1) : ''
+  return rest ? { agent, model: rest } : { agent }
+}
+
+/** Folders apps install command-line tools into, beyond PATH. */
+export function searchDirs(home: string): string[] {
+  return [
+    `${home}/.local/bin`,
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    `${home}/.bun/bin`,
+    `${home}/.npm-global/bin`,
+    `${home}/.opencode/bin`,
+    `${home}/.cargo/bin`,
+  ]
+}

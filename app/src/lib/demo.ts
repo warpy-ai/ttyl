@@ -7,6 +7,7 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins } from './plugins.ts'
+import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
 import type {
   GithubRepo,
@@ -147,6 +148,9 @@ export function createDemoBridge(): Bridge {
     newMate(4, null, 'stalled', 'quiet for 10 minutes'),
     newMate(5, 'deploy', 'error', 'session ended unexpectedly'),
   ]
+  // One mate on Codex and one on Gemini CLI, to show their marks.
+  seed[1].model = 'codex'
+  seed[2].model = 'gemini'
   // Workspace settings; variable values stay here, like ttyld's 0600 files.
   const wsSettings = new Map<number, { name: string | null; dir: string | null; repos: string[]; context: string; env: Record<string, string> }>([
     [1, { name: 'ttyl', dir: '~/code/ttyl', repos: ['~/code/ttyl'], context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
@@ -688,6 +692,9 @@ export function createDemoBridge(): Bridge {
       return githubApi(method, rid, body) as T
     }
     if (res === 'plugins') return pluginsApi(method, rid, body) as T
+    if (res === 'agents' && method === 'GET')
+      // A Mac with Claude, Codex and Gemini CLI installed.
+      return AGENTS.map((a) => ({ id: a.id, label: a.label, maker: a.maker, installed: ['claude', 'codex', 'gemini'].includes(a.id) })) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')

@@ -1,0 +1,172 @@
+// A mate on any agent that speaks the Agent Client Protocol, version 1
+// (agentclientprotocol.com): Gemini CLI, OpenCode, Cursor, Copilot, Goose,
+// Qwen Code, Kimi and others. Each signs in with its own login.
+
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { AgentSpec } from './agents.ts'
+import type { Behavior, PermissionMode } from './protocol.ts'
+import type { Rpc } from './rpc.ts'
+import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
+
+export interface AcpOptions {
+  rpc: Rpc
+  agent: AgentSpec
+  ask(a: Ask): Promise<Behavior>
+  cwd: string
+  /** Persona and rules, sent ahead of the first message of a session. */
+  instructions: string
+  /** Keeps the session id, so a restart resumes it where the agent can. */
+  home: string
+  version: string
+  log?(m: string): void
+}
+
+const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
+const MAX_IMAGE = 5 * 1024 * 1024
+
+/** The agent's session mode closest to ttyl's permission mode, if it offers one. */
+export function pickMode(mode: PermissionMode, available: { id: string; name?: string }[]): string | null {
+  const find = (re: RegExp) => available.find((m) => re.test(m.id) || re.test(m.name ?? ''))?.id ?? null
+  if (mode === 'plan') return find(/plan/i)
+  if (mode === 'accept_edits') return find(/accept|auto.?edit/i)
+  if (mode === 'auto') return find(/^auto$|auto.?(mode|approve)/i) ?? find(/accept|auto.?edit/i)
+  return find(/^default$|^ask$|^normal$/i)
+}
+
+/** The option to pick for an allow or a deny: once, never "always". */
+export function permissionOutcome(b: Behavior, options: { optionId: string; kind: string }[]) {
+  const want = b === 'allow' ? 'allow_once' : 'reject_once'
+  const o = options.find((x) => x.kind === want) ?? options.find((x) => x.kind.startsWith(b === 'allow' ? 'allow' : 'reject'))
+  return o ? { outcome: { outcome: 'selected', optionId: o.optionId } } : { outcome: { outcome: 'cancelled' } }
+}
+
+export function createAcp(o: AcpOptions): Backend {
+  const log = (m: string) => o.log?.(m)
+  const sessionFile = join(o.home, `acp-${o.agent.id}-session`)
+  let mode: PermissionMode = 'ask'
+  let session: Promise<string> | null = null
+  let images = false
+  let modes: { id: string; name?: string }[] = []
+  let currentMode: string | null = null
+  /** The persona still has to go with the next message. */
+  let introduce = false
+  let turn: { texts: string[]; stopped: boolean } | null = null
+
+  o.rpc.on('session/update', (p: any) => {
+    const u = p?.update
+    if (!turn || !u) return
+    if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
+      if (!turn.texts.length) turn.texts.push('')
+      turn.texts[turn.texts.length - 1] += u.content.text
+    } else if (u.sessionUpdate === 'tool_call' && turn.texts.at(-1)) {
+      // What it says after its last tool call is the answer.
+      turn.texts.push('')
+    } else if (u.sessionUpdate === 'current_mode_update' && typeof u.currentModeId === 'string') {
+      currentMode = u.currentModeId
+    }
+  })
+  o.rpc.handle('session/request_permission', async (p: any) => {
+    const call = p?.toolCall ?? {}
+    const input = (call.rawInput && typeof call.rawInput === 'object' ? call.rawInput : {}) as Record<string, unknown>
+    const tool = call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.kind === 'fetch' ? 'WebFetch' : (call.kind ?? 'tool')
+    const b = turn?.stopped ? 'deny' : await o.ask({ tool, description: call.title ?? '', input })
+    return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
+  })
+
+  async function start(): Promise<string> {
+    const init = await o.rpc.request('initialize', {
+      protocolVersion: 1,
+      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version },
+    })
+    images = !!init?.agentCapabilities?.promptCapabilities?.image
+    const saved = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
+    if (saved && init?.agentCapabilities?.loadSession) {
+      try {
+        const r = await o.rpc.request('session/load', { sessionId: saved, cwd: o.cwd, mcpServers: [] })
+        modes = r?.modes?.availableModes ?? []
+        currentMode = r?.modes?.currentModeId ?? null
+        return saved
+      } catch (e) {
+        log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
+      }
+    }
+    let r: any
+    try {
+      r = await o.rpc.request('session/new', { cwd: o.cwd, mcpServers: [] })
+    } catch (e) {
+      const msg = (e as Error).message
+      if (/auth/i.test(msg)) throw new Error(`${o.agent.label} isn't signed in. Run \`${o.agent.login}\` in Terminal, then send this again.`)
+      throw e
+    }
+    modes = r?.modes?.availableModes ?? []
+    currentMode = r?.modes?.currentModeId ?? null
+    introduce = !!o.instructions
+    writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
+    return r.sessionId
+  }
+
+  async function applyMode(sessionId: string) {
+    const want = pickMode(mode, modes)
+    if (!want || want === currentMode) return
+    try {
+      await o.rpc.request('session/set_mode', { sessionId, modeId: want })
+      currentMode = want
+    } catch (e) {
+      log(`couldn't switch to ${want}: ${(e as Error).message}`)
+    }
+  }
+
+  function prompt(t: TurnInput) {
+    const text = introduce ? `${o.instructions}\n\n${t.text}` : t.text
+    introduce = false
+    const blocks: unknown[] = [{ type: 'text', text }]
+    if (images) {
+      for (const path of t.images) {
+        const mimeType = IMAGE_TYPES[path.split('.').pop()?.toLowerCase() ?? '']
+        try {
+          if (mimeType && statSync(path).size <= MAX_IMAGE) blocks.push({ type: 'image', mimeType, data: readFileSync(path).toString('base64') })
+        } catch (e) {
+          log(`couldn't read ${path}: ${(e as Error).message}`)
+        }
+      }
+    }
+    return blocks
+  }
+
+  return {
+    async turn(input): Promise<TurnResult> {
+      session ??= start()
+      let sessionId: string
+      try {
+        sessionId = await session
+      } catch (e) {
+        session = null
+        throw e
+      }
+      await applyMode(sessionId)
+      turn = { texts: [], stopped: false }
+      const t = turn
+      try {
+        const r = await o.rpc.request('session/prompt', { sessionId, prompt: prompt(input) })
+        const text = t.texts.filter((x) => x.trim()).at(-1) ?? null
+        if (r?.stopReason === 'refusal') return { text: null, error: `${o.agent.label} refused this` }
+        return { text, error: null }
+      } finally {
+        if (turn === t) turn = null
+      }
+    },
+    async interrupt() {
+      if (turn) turn.stopped = true
+      const sessionId = session && (await session.catch(() => null))
+      if (sessionId) o.rpc.notify('session/cancel', { sessionId })
+    },
+    settings(_effort, m) {
+      mode = m
+    },
+    close() {
+      o.rpc.close()
+    },
+  }
+}

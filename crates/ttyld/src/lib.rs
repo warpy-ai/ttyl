@@ -1,5 +1,6 @@
 //! ttyld: the ttyl daemon. See docs/SPEC.md ("Gateway service").
 
+pub mod agents;
 pub mod api;
 pub mod core;
 pub mod cron;
