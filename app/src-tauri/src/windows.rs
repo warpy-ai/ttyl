@@ -27,7 +27,9 @@ pub const BOX_EXPANDED: (f64, f64) = (720.0, 640.0);
 pub const BAR_W: f64 = 720.0;
 /// The bar's window spans the whole screen width, so the workspaces fit
 /// beside the bar; it is click-through outside what the UI draws.
-const BAR_WINDOW_H: f64 = 400.0;
+/// Tall enough for the New workspace form above the bar (it scrolls past
+/// this); capped by the screen in `bar_frame`.
+const BAR_WINDOW_H: f64 = 640.0;
 const HUDDLE_WINDOW: (f64, f64) = (BAR_W, 520.0);
 /// The closed bar's pill (⌥Space), just above the macOS Dock.
 const PILL_WINDOW: (f64, f64) = (240.0, 44.0);
@@ -166,7 +168,7 @@ type Frame = (i32, i32, u32, u32);
 /// The bar's window: the full width of the screen, along its bottom.
 fn bar_frame(s: &Screen) -> Frame {
     let (x, y, w, h) = s.area;
-    let height = BAR_WINDOW_H * s.scale;
+    let height = (BAR_WINDOW_H * s.scale).min(h - (BAR_BOTTOM + 24.0) * s.scale);
     (
         x.round() as i32,
         (y + h - height - (BAR_BOTTOM - 8.0) * s.scale).round() as i32,

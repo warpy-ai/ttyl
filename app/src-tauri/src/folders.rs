@@ -34,6 +34,31 @@ fn tilde(p: &Path) -> String {
     p.display().to_string()
 }
 
+/// Puts text on the clipboard (a GitHub sign-in code) with `pbcopy`.
+#[tauri::command]
+pub fn copy_text(text: String) -> Result<(), String> {
+    use std::io::Write;
+    if text.len() > 4096 {
+        return Err("too long to copy".into());
+    }
+    let mut child = std::process::Command::new("pbcopy")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    child
+        .stdin
+        .take()
+        .ok_or("no stdin")?
+        .write_all(text.as_bytes())
+        .map_err(|e| e.to_string())?;
+    let status = child.wait().map_err(|e| e.to_string())?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("pbcopy failed".into())
+    }
+}
+
 /// Opens the macOS folder picker. `None` when the owner cancels.
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option<String>, String> {

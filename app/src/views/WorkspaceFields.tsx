@@ -180,11 +180,9 @@ export function RepoPicker({
     try {
       const v = await bridge.api<GithubView>('POST', '/v1/github/login')
       setGh(v)
-      if (v.pending) {
-        await bridge.copyText(v.pending.user_code).catch(() => {})
-        setCopied(true)
-        await bridge.openUrl(v.pending.verification_uri)
-      }
+      // Show the code first; GitHub opens from the card's button, so the
+      // code is on screen (and on the clipboard) before the browser is.
+      setCopied(false)
     } catch (e) {
       setReposError(String((e as Error).message ?? e))
     } finally {
@@ -305,24 +303,38 @@ export function RepoPicker({
 
       {gh?.pending && (
         <div className="gh-device" role="status">
-          <span>
-            Enter <b className="mono">{gh.pending.user_code}</b> on GitHub to finish signing in.
+          <span className="gh-step dim">Your GitHub sign-in code</span>
+          <span className="gh-code mono" aria-label={`Code ${gh.pending.user_code}`}>
+            {gh.pending.user_code}
+            <button
+              type="button"
+              className="icon"
+              title="Copy the code"
+              aria-label="Copy the code"
+              onClick={async () => {
+                await bridge.copyText(gh.pending!.user_code).then(() => setCopied(true), () => setCopied(false))
+              }}
+            >
+              {copied ? <Check size={14} /> : <Copy size={14} />}
+            </button>
           </span>
-          <button
-            type="button"
-            className="btn small"
-            onClick={async () => {
-              await bridge.copyText(gh.pending!.user_code).catch(() => {})
-              setCopied(true)
-              await bridge.openUrl(gh.pending!.verification_uri)
-            }}
-          >
-            {copied ? <Check size={12} /> : <Copy size={12} />}
-            {copied ? 'Copied · Open GitHub' : 'Copy code and open GitHub'}
-          </button>
-          <button type="button" className="link dim" onClick={() => bridge.api<GithubView>('DELETE', '/v1/github').then(setGh)}>
-            Cancel
-          </button>
+          <span className="gh-help dim">Paste it (⌘V) into the boxes on GitHub's "Authorize your device" page. This form fills in once GitHub says yes.</span>
+          <span className="gh-actions">
+            <button
+              type="button"
+              className="btn small primary"
+              onClick={async () => {
+                await bridge.copyText(gh.pending!.user_code).then(() => setCopied(true), () => {})
+                await bridge.openUrl(gh.pending!.verification_uri)
+              }}
+            >
+              <GithubMark size={12} />
+              Copy code and open GitHub
+            </button>
+            <button type="button" className="link dim" onClick={() => bridge.api<GithubView>('DELETE', '/v1/github').then(setGh)}>
+              Cancel
+            </button>
+          </span>
         </div>
       )}
 

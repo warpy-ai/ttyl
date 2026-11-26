@@ -1283,6 +1283,11 @@ html[data-view='demo'] body {
 .new-ws .field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .new-ws .field > span { font-size: 11px; color: var(--text-dim); }
 .new-ws .grid { grid-template-columns: 2fr 3fr; }
+/* The bar's window is only so tall: the fields scroll, the header and the
+   buttons stay put. 52px bar + 8px gap + 8px window padding below it. */
+.new-ws { max-height: calc(100vh - 76px); min-height: 0; }
+.new-ws .grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1px; margin: -1px; }
+.new-ws header, .new-ws footer, .new-ws .manage-error { flex: none; }
 
 /* Folder, repositories and environment (views/WorkspaceFields.tsx) */
 .btn.small { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; font-size: 12px; border-radius: 6px; color: var(--text); flex: none; }
@@ -1334,8 +1339,14 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px; border-radius: 8px;
   font-size: 12px; background: color-mix(in srgb, var(--ask) 12%, transparent);
 }
-.gh-device b { font-size: 13px; letter-spacing: 0.06em; }
-.gh-device > span { flex: 1; min-width: 180px; }
+.gh-device { flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; }
+.gh-device .gh-step { font-size: 11px; }
+.gh-device .gh-code { display: inline-flex; align-items: center; gap: 8px; font-size: 26px; font-weight: 600; letter-spacing: 0.12em; user-select: text; -webkit-user-select: text; }
+.gh-device .gh-code .icon { border: 0; background: none; width: 26px; height: 26px; border-radius: 6px; display: grid; place-items: center; color: var(--text-dim); letter-spacing: 0; }
+.gh-device .gh-code .icon:hover { background: var(--fill); color: var(--text); }
+.gh-device .gh-help { font-size: 11px; }
+.gh-device .gh-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+.btn.small.primary { color: var(--glass); }
 
 .env-editor { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .env-tools { position: absolute; right: 0; top: -22px; display: flex; align-items: center; gap: 4px; }
