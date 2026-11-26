@@ -219,7 +219,9 @@ From left to right it holds:
 4. **The model picker.** A small mono button with the addressed mate's model (Default, Opus, Sonnet or Haiku). Clicking opens a menu; picking switches the mate, which restarts on the new model at once if idle, or after its turn. With no mate addressed it sets the model of the next new mate.
 5. **The mic button.** Its state matches the voice mode (see [Voice](#voice)).
 
-**Attachments.** Drag files, folders or images from Finder onto the bar, or paste a screenshot or copied file into the field. They wait in a strip above the bar (images as a small preview with no name, the rest by name and size, × to drop one) and go with the next message, which can be empty apart from them. Finder drops go by path; a paste is saved by ttyld first. In the box, a message shows its images as previews (from ttyld, `POST /v1/previews`) and the rest by name under its text. At most 20 per message.
+**Attachments.** Drag files, folders or images from Finder onto the bar, or paste a screenshot or copied file into the field. They wait in a strip above the bar (images as a small preview with no name, the rest by name and size, × to drop one) and go with the next message, which can be empty apart from them. Finder drops go by path; a paste is saved by ttyld first. In the box, a message shows its images as previews (from ttyld, `POST /v1/previews`) and the rest by name under its text. At most 20 per message. A text paste over 16,000 characters or 300 lines goes as a text file (`Pasted text … .txt`) instead of filling the field; ⌘⇧V pastes it inline anyway.
+
+**Quoting a reply.** Select text in a mate's reply and a **Quote** button appears over it. It puts the selection in the input bar as a Markdown quote ("pam said:" then `> ` lines), addresses that mate and puts the caret after it.
 
 **Earlier prompts.** ↑ in an empty field brings back your last prompt to the addressed mate, and again for the one before; ↓ goes forward to an empty field. Editing a recalled prompt makes it a new draft. With no mate addressed, ↑ walks what this bar sent since it opened.
 

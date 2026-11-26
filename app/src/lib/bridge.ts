@@ -51,6 +51,9 @@ export interface Bridge {
   toggleExpand(id: string): Promise<void>
   /** Asks a mate's box to show its "Close this mate?" card (⌘⇧W from the input bar). */
   askClose(id: string): void
+  /** Text selected in a mate's reply, quoted into the input bar. */
+  quote(mateId: string, text: string): void
+  onQuote(cb: (q: { mateId: string; text: string }) => void): () => void
   onAskClose(cb: (id: string) => void): () => void
   /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
    * or end focus mode. */
@@ -97,6 +100,8 @@ export interface Bridge {
   onManage(cb: (tab: ManageTab, workspace?: number) => void): () => void
   /** Opens an https URL in the default browser (sign-ins, consoles). */
   openUrl(url: string): Promise<void>
+  /** The clipboard's text (⌘⇧V: paste a long text inline). */
+  pasteText(): Promise<string>
   /** Copies text to the clipboard (a sign-in code). */
   copyText(text: string): Promise<void>
 

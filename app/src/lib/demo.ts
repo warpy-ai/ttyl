@@ -133,6 +133,7 @@ export function createDemoBridge(): Bridge {
   const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
   const targets = new Bus<Target[]>()
   const closeAsks = new Bus<string>()
+  const quotes = new Bus<{ mateId: string; text: string }>()
   const mates = new Map<string, MateView>()
   const messages = new Map<string, MessageView[]>()
   const approvals = new Map<string, ApprovalView>()
@@ -1016,6 +1017,8 @@ export function createDemoBridge(): Bridge {
       publish()
     },
     askClose: (cid) => closeAsks.emit(cid),
+    quote: (mateId, text) => quotes.emit({ mateId, text }),
+    onQuote: (cb) => quotes.on(cb),
     onAskClose: (cb) => closeAsks.on(cb),
     toggleExpand: async (cid) => {
       windows.focus = null
@@ -1089,6 +1092,7 @@ export function createDemoBridge(): Bridge {
     copyText: async (text) => {
       await navigator.clipboard?.writeText(text).catch(() => {})
     },
+    pasteText: async () => (await navigator.clipboard?.readText().catch(() => '')) ?? '',
     // The demo has no Finder: a picked folder is always the same project.
     pickFolder: async () => '~/code/ttyl',
     inspectFolder: async (dir) => {

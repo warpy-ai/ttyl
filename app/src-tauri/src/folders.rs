@@ -59,6 +59,19 @@ pub fn copy_text(text: String) -> Result<(), String> {
     }
 }
 
+/// The clipboard's text, with `pbpaste`: ⌘⇧V in the input bar pastes a
+/// long text inline, which the webview has no menu item for.
+#[tauri::command]
+pub fn paste_text() -> Result<String, String> {
+    let out = std::process::Command::new("pbpaste")
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err("pbpaste failed".into());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// Opens the macOS folder picker. `None` when the owner cancels.
 #[tauri::command]
 pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option<String>, String> {

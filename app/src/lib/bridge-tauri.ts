@@ -35,6 +35,11 @@ export function createTauriBridge(): Bridge {
     hideBox: (id) => invoke('hide_box', { id }),
     toggleExpand: (id) => invoke('toggle_expand', { id }),
     askClose: (id) => void emit('ttyl://ask-close', id),
+    quote: (mateId, text) => {
+      void emit('ttyl://quote', { mateId, text })
+      void invoke('show_bar')
+    },
+    onQuote: (cb) => sub<{ mateId: string; text: string }>('ttyl://quote', cb),
     onAskClose: (cb) => sub<string>('ttyl://ask-close', cb),
     toggleFocus: (id) => invoke('toggle_focus', { id }),
     startDrag: () => void getCurrentWindow().startDragging(),
@@ -90,6 +95,7 @@ export function createTauriBridge(): Bridge {
     openUrl: (url) => invoke('open_url', { url }),
     // pbcopy in the shell: the webview's clipboard API needs focus and a gesture it may not have.
     copyText: (text) => invoke('copy_text', { text }),
+    pasteText: () => invoke<string>('paste_text'),
     pickFolder: (start) => invoke('pick_folder', { start: start ?? null }),
     inspectFolder: (dir) => invoke('inspect_folder', { dir }),
     readEnvFile: (dir, name) => invoke('read_env_file', { dir, name }),

@@ -12,7 +12,7 @@ import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { MateView, QueuedMessage, SendResult } from '../lib/types.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
-import { addAll, fromPath, sizeLabel, upload, type Pending } from '../lib/attach.ts'
+import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { MODELS, modelLabel, runningOf } from '../lib/commands-builtin.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
@@ -104,6 +104,21 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           setAttached((a) => addAll(a, ev.paths.map(fromPath)))
           input.current?.focus()
         }
+      }),
+    [bridge],
+  )
+
+  // Text selected in a reply comes in as a quote, addressed to that mate.
+  useEffect(
+    () =>
+      bridge.onQuote(({ mateId, text: q }) => {
+        const m = ctx.current.open.find((c) => c.id === mateId)
+        setTarget([{ kind: 'mate', id: mateId }])
+        setText((t) => quoteBlock(q, m ? label(m) : undefined) + t)
+        requestAnimationFrame(() => {
+          const el = input.current
+          if (el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
+        })
       }),
     [bridge],
   )
@@ -526,6 +541,18 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   sendRef.current = send
 
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyV') {
+      // ⌘⇧V: paste inline, however long (a long ⌘V paste goes as a file).
+      e.preventDefault()
+      const el = e.currentTarget
+      void bridge.pasteText().then((t) => {
+        if (!t) return
+        const start = el.selectionStart
+        const end = el.selectionEnd
+        setText((cur) => cur.slice(0, start) + t + cur.slice(end))
+      })
+      return
+    }
     if (pending) {
       // Esc cancels a voice send; any other key edits it instead.
       setPending(null)
@@ -758,11 +785,19 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
             onPaste={(e) => {
-              // A screenshot or copied file attaches; text pastes as usual.
+              // A screenshot or copied file attaches; text pastes as usual,
+              // except a very long paste, which goes as a text file
+              // (⌘⇧V pastes it inline anyway).
               const files = [...e.clipboardData.files]
-              if (!files.length) return
-              e.preventDefault()
-              attachFiles(files)
+              if (files.length) {
+                e.preventDefault()
+                return attachFiles(files)
+              }
+              const pasted = e.clipboardData.getData('text/plain')
+              if (isLongPaste(pasted)) {
+                e.preventDefault()
+                attachFiles([pasteFile(pasted)])
+              }
             }}
             spellCheck
             aria-label="Message"

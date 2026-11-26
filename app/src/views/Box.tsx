@@ -265,6 +265,25 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   // window.confirm() never shows in the app's webview, so closing the mate
   // asks with a card in the box instead.
   const [closing, setClosing] = useState(false)
+  // Text selected in a reply offers "Quote", which puts it in the input bar.
+  const [quote, setQuote] = useState<{ text: string; x: number; y: number } | null>(null)
+  useEffect(() => {
+    const onSel = () => {
+      const sel = document.getSelection()
+      const text = sel?.toString().trim() ?? ''
+      const at = sel?.rangeCount ? sel.getRangeAt(0) : null
+      const host = at?.commonAncestorContainer
+      const el = host instanceof Element ? host : host?.parentElement
+      const body = list.current?.parentElement
+      if (!text || !at || !body || !el || !list.current?.contains(el) || el.closest('.msg.user')) return setQuote(null)
+      const r = at.getBoundingClientRect()
+      const b = body.getBoundingClientRect()
+      setQuote({ text, x: Math.min(Math.max(r.left + r.width / 2 - b.left, 40), b.width - 40), y: r.top - b.top })
+    }
+    document.addEventListener('selectionchange', onSel)
+    return () => document.removeEventListener('selectionchange', onSel)
+  }, [])
+
   // ⌘⇧W in the input bar asks this box to confirm closing its mate.
   useEffect(() => bridge.onAskClose((id) => id === mateId && setClosing(true)), [bridge, mateId])
   const approval = state.approvals.find((a) => a.mate_id === mateId)
@@ -507,6 +526,20 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       </div>
 
       <div className="box-body">
+      {quote && (
+        <button
+          className="quote-btn"
+          style={{ left: quote.x, top: Math.max(quote.y - 34, 4) }}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            bridge.quote(mateId, quote.text)
+            document.getSelection()?.removeAllRanges()
+            setQuote(null)
+          }}
+        >
+          Quote
+        </button>
+      )}
       <div className="messages" ref={list} tabIndex={-1}>
         {messages.length === 0 && <div className="empty">Say something to {name}.</div>}
         {messages.map((m, i) => (
