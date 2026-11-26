@@ -9,6 +9,8 @@ import type { PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins } from './plugins.ts'
 import { fromPath } from './attach.ts'
 import type {
+  GithubRepo,
+  GithubView,
   PutWorkspace,
   WorkspaceView,
   ActivityView,
@@ -197,6 +199,59 @@ export function createDemoBridge(): Bridge {
     events.emit({ type: 'workspace', workspace })
     const idle = workspace.mates.filter((id) => mates.get(id)?.status === 'waiting')
     return { workspace, restarted: idle, pending: workspace.mates.filter((id) => !idle.includes(id)) }
+  }
+  // GitHub sign-in (docs/SPEC.md, "GitHub"): `?github=in` starts signed in.
+  const ghSignedIn = typeof location !== 'undefined' && new URLSearchParams(location.search).get('github') === 'in'
+  const github: GithubView = {
+    available: true,
+    signed_in: ghSignedIn,
+    login: ghSignedIn ? 'lucas' : null,
+    avatar_url: null,
+    install_url: 'https://github.com/apps/ttyl-app/installations/new',
+    pending: null,
+    error: null,
+  }
+  const ghRepos: GithubRepo[] = [
+    ['warpy-ai/clippy', true, 'ttyl: a desk of Claude mates for macOS', '2026-11-26T08:00:00Z'],
+    ['warpy-ai/site', false, 'ttyl.sh', '2026-11-25T18:00:00Z'],
+    ['warpy-ai/rare-ui', false, 'Rare UI components', '2026-11-20T10:00:00Z'],
+    ['lucas/dotfiles', false, null, '2026-11-02T10:00:00Z'],
+    ['lucas/blog', false, 'Notes and essays', '2026-10-12T10:00:00Z'],
+    ['warpy-ai/infra', true, 'Terraform and deploys', '2026-09-30T10:00:00Z'],
+    ['warpy-ai/billing', true, 'Stripe webhooks and invoices', '2026-09-01T10:00:00Z'],
+  ].map(([full_name, priv, description, pushed_at]) => ({
+    full_name: full_name as string,
+    private: priv as boolean,
+    description: description as string | null,
+    pushed_at: pushed_at as string,
+  }))
+  const githubApi = (method: string, sub: string | undefined, body: unknown): unknown => {
+    const emit = () => events.emit({ type: 'github', github: { ...github } })
+    if (!sub && method === 'GET') return { ...github }
+    if (!sub && method === 'DELETE') {
+      Object.assign(github, { signed_in: false, login: null, pending: null, error: null })
+      emit()
+      return { ...github }
+    }
+    if (sub === 'login') {
+      github.pending = { user_code: 'WDJB-MJHT', verification_uri: 'https://github.com/login/device', expires_at: Date.now() + 900_000 }
+      github.error = null
+      // The owner types the code on GitHub a few seconds later.
+      setTimeout(() => {
+        if (!github.pending) return
+        Object.assign(github, { signed_in: true, login: 'lucas', pending: null })
+        emit()
+      }, 4000)
+      emit()
+      return { ...github }
+    }
+    if (!github.signed_in) throw new Error('sign in to GitHub first')
+    if (sub === 'repos') return ghRepos
+    if (sub === 'clone') {
+      const full = (body as { full_name: string }).full_name
+      return { path: `~/ttyl/repos/${full}`, cloned: true }
+    }
+    throw new Error('not found')
   }
   for (const c of seed) {
     mates.set(c.id, c)
@@ -626,6 +681,10 @@ export function createDemoBridge(): Bridge {
       throw new Error(m)
     }
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
+    if (res === 'github') {
+      if (rid === 'clone') await new Promise((r) => setTimeout(r, 900))
+      return githubApi(method, rid, body) as T
+    }
     if (res === 'plugins') return pluginsApi(method, rid, body) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
@@ -1027,6 +1086,19 @@ export function createDemoBridge(): Bridge {
       // The demo has no browser sign-in; the connect call simulates one.
       if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')
     },
+    copyText: async (text) => {
+      await navigator.clipboard?.writeText(text).catch(() => {})
+    },
+    // The demo has no Finder: a picked folder is always the same project.
+    pickFolder: async () => '~/code/ttyl',
+    inspectFolder: async (dir) => {
+      const known = /\/(ttyl|app|clippy)$/.test(dir.replace(/\/+$/, ''))
+      return { exists: dir.startsWith('~/') || dir.startsWith('/'), git: known, env_files: known ? ['.env', '.env.local', '.env.example'] : [] }
+    },
+    readEnvFile: async (_dir, name) =>
+      name === '.env.local'
+        ? 'API_BASE=http://localhost:3000\nDEBUG=1\n'
+        : '# ttyl demo\nDATABASE_URL=postgres://localhost/ttyl\nAPI_BASE=https://api.ttyl.sh\nSTRIPE_SECRET_KEY="sk_test_123"\nnode_env=development\n',
     voiceSetMode: async (mode) => setVoice(mode),
     voicePtt: async (down) => {
       if (voiceMode === 'open_mic') return

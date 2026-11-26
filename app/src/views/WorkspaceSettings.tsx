@@ -9,11 +9,14 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { label } from '../lib/store.ts'
 import type { MateView, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
+import { rowsToEnv, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
+import { resolveRepos } from './NewWorkspace.tsx'
+import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 
 interface Draft {
   name: string
   dir: string
-  repos: string
+  repos: RepoChoice[]
   context: string
   /** New or changed values; null removes. */
   env: Record<string, string | null>
@@ -22,7 +25,7 @@ interface Draft {
 const toDraft = (w: WorkspaceView): Draft => ({
   name: w.name ?? '',
   dir: w.dir ?? '',
-  repos: w.repos.join('\n'),
+  repos: w.repos.map((path) => ({ kind: 'local', path })),
   context: w.context,
   env: {},
 })
@@ -31,12 +34,12 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
   const [list, setList] = useState<WorkspaceView[]>([])
   const [mates, setMates] = useState<MateView[]>([])
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [newKey, setNewKey] = useState('')
-  const [newValue, setNewValue] = useState('')
+  const [rows, setRows] = useState<EnvRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
+  const info = useFolderInfo(bridge, draft?.dir ?? '')
 
   const current = list.find((w) => w.n === workspace)
   useEffect(() => {
@@ -55,6 +58,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
   useEffect(() => {
     setNote(null)
     setError(null)
+    setRows([])
     if (current) setDraft(toDraft(current))
     else bridge.api<WorkspaceView>('GET', `/v1/workspaces/${workspace}`).then((w) => setDraft(toDraft(w)), () => {})
   }, [workspace, current?.n])
@@ -76,21 +80,21 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
     const body: PutWorkspace = {}
     if (draft.name !== (base.name ?? '')) body.name = draft.name
     if (draft.dir !== (base.dir ?? '')) body.dir = draft.dir
-    const repos = draft.repos.split('\n').map((r) => r.trim()).filter(Boolean)
-    if (repos.join('\n') !== base.repos.join('\n')) body.repos = repos
     if (draft.context !== base.context) body.context = draft.context
-    const env = { ...draft.env }
-    if (newKey.trim()) env[newKey.trim()] = newValue
+    const added = rowsToEnv(rows)
+    if (added.error) return setError(added.error)
+    const env = { ...draft.env, ...added.env }
     if (Object.keys(env).length) body.env = env
-    if (!Object.keys(body).length && !fresh) return setNote('Nothing changed.')
+    const reposChanged = draft.repos.map((r) => (r.kind === 'local' ? r.path : r.full_name)).join('\n') !== base.repos.join('\n')
+    if (!reposChanged && !Object.keys(body).length && !fresh) return setNote('Nothing changed.')
     setBusy(true)
     setError(null)
     try {
+      if (reposChanged) body.repos = await resolveRepos(bridge, draft.repos, setNote)
       const out = await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace}`, body)
       setList((xs) => [...xs.filter((w) => w.n !== out.workspace.n), out.workspace].sort((a, b) => a.n - b.n))
       setDraft(toDraft(out.workspace))
-      setNewKey('')
-      setNewValue('')
+      setRows([])
       const name = (id: string) => {
         const c = mates.find((m) => m.id === id)
         return c ? label(c) : id
@@ -159,16 +163,18 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         <span>Name</span>
         <input value={draft.name} maxLength={24} placeholder={`Workspace ${workspace}`} onChange={(e) => set({ name: e.target.value })} />
       </label>
-      <label className="field">
+      <div className="field">
         <span>Folder</span>
-        <input className="mono" value={draft.dir} placeholder="~/code/app" onChange={(e) => set({ dir: e.target.value })} spellCheck={false} />
+        <FolderField bridge={bridge} value={draft.dir} onChange={(dir) => set({ dir })} info={info} />
         <small className="dim">Mates run here. Empty: each mate works in its own folder.</small>
-      </label>
-      <label className="field">
+      </div>
+      <div className="field">
         <span>Git repositories</span>
-        <textarea className="mono" rows={2} value={draft.repos} placeholder="~/code/app (one per line)" onChange={(e) => set({ repos: e.target.value })} spellCheck={false} />
-        <small className="dim">Each mate gets its own worktree of every one, so they never step on each other or on your checkout.</small>
-      </label>
+        <RepoPicker bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} folderInfo={info} />
+        <small className="dim">
+          Each mate gets its own worktree of every one, so they never step on each other or on your checkout. GitHub ones are cloned to ~/ttyl/repos first.
+        </small>
+      </div>
       <label className="field">
         <span>Context</span>
         <textarea rows={6} value={draft.context} placeholder="What this workspace is about, conventions, where things live…" onChange={(e) => set({ context: e.target.value })} />
@@ -177,30 +183,33 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
 
       <div className="field">
         <span>Environment</span>
-        <ul className="ws-env">
-          {keys.map((k) => (
-            <li key={k}>
-              <span className="mono">{k}</span>
+        <EnvEditor
+          bridge={bridge}
+          rows={rows}
+          onChange={setRows}
+          folder={draft.dir}
+          folderInfo={info}
+          existing={keys}
+          existingRow={(k) => (
+            <li key={`saved:${k}`} className="saved">
+              <span className="mono key">{k}</span>
               {draft.env[k] !== undefined ? (
-                <span className="dim">changed</span>
+                <span className="dim value">changed</span>
               ) : (
                 <input
-                  className="mono"
+                  className="mono value"
                   type="password"
+                  aria-label={`New value for ${k}`}
                   placeholder="••••••  (type to replace)"
                   onChange={(e) => set({ env: { ...draft.env, [k]: e.target.value } })}
                 />
               )}
-              <button className="icon" aria-label={`Remove ${k}`} title="Remove" onClick={() => set({ env: { ...draft.env, [k]: null } })}>
+              <button type="button" className="icon" aria-label={`Remove ${k}`} title="Remove" onClick={() => set({ env: { ...draft.env, [k]: null } })}>
                 ×
               </button>
             </li>
-          ))}
-          <li>
-            <input className="mono" value={newKey} placeholder="NEW_VARIABLE" onChange={(e) => setNewKey(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_'))} spellCheck={false} />
-            <input className="mono" type="password" value={newValue} placeholder="value" onChange={(e) => setNewValue(e.target.value)} />
-          </li>
-        </ul>
+          )}
+        />
         <small className="dim">Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed.</small>
       </div>
 

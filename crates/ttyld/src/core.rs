@@ -193,6 +193,7 @@ pub struct Core {
     cfg: Config,
     hub_url: Mutex<String>,
     integrations: std::sync::OnceLock<Arc<crate::integrations::Integrations>>,
+    github: std::sync::OnceLock<Arc<crate::github::Github>>,
 }
 
 impl Core {
@@ -228,6 +229,7 @@ impl Core {
             cfg,
             hub_url: Mutex::new(String::new()),
             integrations: std::sync::OnceLock::new(),
+            github: std::sync::OnceLock::new(),
         });
         core.ensure_default_profile()?;
         Ok(core)
@@ -254,6 +256,17 @@ impl Core {
     /// Hooks up third-party integrations (once, at startup).
     pub fn set_integrations(&self, integrations: Arc<crate::integrations::Integrations>) {
         let _ = self.integrations.set(integrations);
+    }
+
+    /// Hooks up the owner's GitHub sign-in (once, at startup).
+    pub fn set_github(&self, github: Arc<crate::github::Github>) {
+        let _ = self.github.set(github);
+    }
+
+    pub fn github(&self) -> Result<&Arc<crate::github::Github>> {
+        self.github
+            .get()
+            .ok_or_else(|| CoreError::NotFound("GitHub sign-in is off in this ttyld".into()))
     }
 
     pub fn integrations(&self) -> Result<&Arc<crate::integrations::Integrations>> {

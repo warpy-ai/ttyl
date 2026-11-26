@@ -672,6 +672,67 @@ pub enum StreamEvent {
     WorkspaceRemoved {
         n: u32,
     },
+    /// The GitHub sign-in used to pick repositories changed.
+    Github {
+        github: GithubView,
+    },
+}
+
+/// The owner's GitHub sign-in, through the ttyl GitHub App, used to list
+/// and clone repositories for a workspace (docs/SPEC.md, "GitHub").
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GithubView {
+    /// Whether this build knows the GitHub App (its client id).
+    pub available: bool,
+    pub signed_in: bool,
+    pub login: Option<String>,
+    pub avatar_url: Option<String>,
+    /// Where the owner picks which repositories ttyl can see.
+    pub install_url: Option<String>,
+    /// A device sign-in waiting for the owner to enter the code.
+    pub pending: Option<GithubDevice>,
+    /// Why the last sign-in failed, or why the saved one stopped working.
+    pub error: Option<String>,
+}
+
+/// A device-flow code to type at `verification_uri`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GithubDevice {
+    pub user_code: String,
+    pub verification_uri: String,
+    /// Unix milliseconds.
+    pub expires_at: i64,
+}
+
+/// A repository the GitHub App can see.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GithubRepo {
+    /// `owner/name`.
+    pub full_name: String,
+    pub private: bool,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub pushed_at: Option<String>,
+}
+
+/// `POST /v1/github/clone`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CloneRepo {
+    /// `owner/name`.
+    pub full_name: String,
+    /// The folder to clone into (as `<into>/<name>`). Default
+    /// `~/ttyl/repos/<owner>/<name>`.
+    #[serde(default)]
+    pub into: Option<String>,
+}
+
+/// Where a repository was cloned (or already was).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ClonedRepo {
+    pub path: String,
+    /// `false` when a checkout of it was already there.
+    pub cloned: bool,
 }
 
 /// A Claude Code plugin added to ttyl once and loaded by every mate in

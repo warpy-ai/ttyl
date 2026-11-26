@@ -838,6 +838,13 @@ async fn main() -> anyhow::Result<()> {
                             .collect::<Vec<_>>()
                             .join(", ")
                     ),
+                    StreamEvent::Github { github } => println!(
+                        "github: {}",
+                        github
+                            .login
+                            .map(|l| format!("signed in as {l}"))
+                            .unwrap_or_else(|| "signed out".into())
+                    ),
                 }
             }
         }

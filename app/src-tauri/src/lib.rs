@@ -5,6 +5,7 @@
 
 mod alerts;
 mod daemon;
+mod folders;
 mod setup;
 mod speech;
 mod tiling;
@@ -33,6 +34,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -60,6 +62,9 @@ pub fn run() {
             daemon::open_file,
             daemon::open_terminal,
             daemon::open_url,
+            folders::pick_folder,
+            folders::inspect_folder,
+            folders::read_env_file,
             windows::open_box,
             windows::hide_box,
             windows::toggle_expand,
