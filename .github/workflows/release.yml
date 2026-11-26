@@ -1,0 +1,161 @@
+name: Release
+
+# Push a tag like v0.1.0 and this builds ttyl for Apple Silicon and Intel
+# Macs, then attaches the .dmg, a zipped .app and the CLI to the GitHub
+# release for that tag (made if it doesn't exist yet).
+#
+# Signing is optional. With none of the secrets below the builds are
+# ad-hoc signed and Gatekeeper asks before the first launch.
+#   APPLE_CERTIFICATE            base64 of a "Developer ID Application" .p12
+#   APPLE_CERTIFICATE_PASSWORD   the .p12's password
+#   APPLE_SIGNING_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"
+# Notarization, with an App Store Connect API key (preferred):
+#   APPLE_API_KEY                the key ID
+#   APPLE_API_ISSUER             the issuer ID
+#   APPLE_API_KEY_P8             the .p8 file's contents
+# or with an Apple ID:
+#   APPLE_ID, APPLE_PASSWORD (an app-specific password), APPLE_TEAM_ID
+#
+# Pull requests that touch the release files build without publishing.
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - 'scripts/release-build.sh'
+      - 'app/src-tauri/tauri.release.conf.json'
+      - 'app/src-tauri/Entitlements.plist'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and attach (e.g. v0.1.0)
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: aarch64
+            target: aarch64-apple-darwin
+            runner: macos-15
+          - arch: x64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+      - name: Version
+        id: version
+        run: |
+          ref="${{ github.event.inputs.tag || github.ref_name }}"
+          case "$ref" in
+            v[0-9]*) version="${ref#v}" ;;
+            *) version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' app/src-tauri/tauri.conf.json)" ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Building ttyl $version for ${{ matrix.target }}" >> "$GITHUB_STEP_SUMMARY"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.target }}
+          workspaces: |
+            . -> target
+            app/src-tauri -> target
+      - uses: oven-sh/setup-bun@v2
+      - name: Signing
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+        run: |
+          if [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_SIGNING_IDENTITY" ]; then
+            echo "Signing as $APPLE_SIGNING_IDENTITY" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No signing certificate: ad-hoc signed, not notarized." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$APPLE_API_KEY" ] && [ -n "$APPLE_API_KEY_P8" ]; then
+            path="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$path"
+            echo "APPLE_API_KEY_PATH=$path" >> "$GITHUB_ENV"
+            echo "Notarizing with an App Store Connect API key." >> "$GITHUB_STEP_SUMMARY"
+          elif [ -n "$APPLE_ID" ]; then
+            echo "Notarizing with an Apple ID." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Build
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY || '-' }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: sh scripts/release-build.sh "${{ matrix.target }}" "${{ steps.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttyl-${{ matrix.arch }}
+          path: dist/release/*
+          if-no-files-found: error
+
+  publish:
+    name: attach to the release
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          SIGNED: ${{ secrets.APPLE_CERTIFICATE != '' }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            notes="$RUNNER_TEMP/notes.md"
+            {
+              echo "## Install"
+              echo
+              echo "Download the .dmg for your Mac: **aarch64** for Apple Silicon (M1 and later), **x64** for Intel. ttyl needs macOS 13 or later, with [Claude Code](https://docs.claude.com/en/docs/claude-code) and [Bun](https://bun.sh) installed."
+              if [ "$SIGNED" != "true" ]; then
+                echo
+                echo "This build isn't notarized yet. After dragging ttyl to Applications, run \`xattr -dr com.apple.quarantine /Applications/ttyl.app\` once, or open it, then choose Open Anyway in System Settings › Privacy & Security."
+              fi
+              echo
+              echo "The ttyl-cli tarballs hold the \`ttyl\` command and \`ttyld\` for scripts and other agents."
+            } > "$notes"
+            prerelease=
+            case "$TAG" in *-*) prerelease=--prerelease ;; esac
+            gh release create "$TAG" --verify-tag --generate-notes --notes-file "$notes" \
+              $prerelease --title "ttyl ${TAG#v}"
+          fi
+          gh release upload "$TAG" dist/* --clobber
+          echo "Attached to https://github.com/$GH_REPO/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"

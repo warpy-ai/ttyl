@@ -10,3 +10,7 @@ dist/
 .env
 *.env
 app/src-tauri/gen/
+
+# Release builds (scripts/release-build.sh)
+/dist/
+app/src-tauri/binaries/

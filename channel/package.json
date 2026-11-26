@@ -12,7 +12,7 @@
     "start": "bun src/index.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "build": "bun build src/index.ts --target bun --outfile dist/index.js"
+    "build": "bun build src/index.ts --target bun --outfile dist/index.js && bun build src/sdk-main.ts --target bun --outfile dist/sdk.js"
   },
   "license": "Apache-2.0",
   "dependencies": {
