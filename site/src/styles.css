@@ -173,3 +173,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .typing-dot, .drift, .marquee { animation: none; }
 }
+
+/* Docs: a heading reached from search or a link glows for a moment. */
+@keyframes docs-flash {
+  0% { background: color-mix(in srgb, var(--tint-1) 22%, transparent); }
+  100% { background: transparent; }
+}
+.docs-flash { animation: docs-flash 1.4s var(--ease); border-radius: 6px; }
