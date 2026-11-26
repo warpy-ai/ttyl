@@ -521,6 +521,7 @@ impl Core {
         if summary.is_empty() {
             return Err("say in a line or two why it's ready to merge".into());
         }
+        Self::link_prs(inner, mate_id, &[(repo.clone(), number)]);
         let now = now_ms();
         let existing: Option<String> = inner
             .db

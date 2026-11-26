@@ -19,6 +19,21 @@ CREATE TABLE IF NOT EXISTS mates (
 );
 CREATE INDEX IF NOT EXISTS mates_open ON mates(closed_at);
 
+-- Pull requests a mate linked in a reply (core/prs.rs). `settled` is 1
+-- once its merge has settled the mate.
+CREATE TABLE IF NOT EXISTS mate_prs (
+    mate_id     TEXT NOT NULL,
+    repo        TEXT NOT NULL,
+    number      INTEGER NOT NULL,
+    state       TEXT NOT NULL DEFAULT 'open',
+    title       TEXT,
+    etag        TEXT,
+    checked_at  INTEGER,
+    settled     INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (mate_id, repo, number)
+);
+
 -- Workspace settings (docs/SPEC.md, "Workspaces"). Variables live in
 -- 0600 files beside the database, never here.
 CREATE TABLE IF NOT EXISTS workspaces (

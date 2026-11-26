@@ -18,7 +18,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::broadcast;
-use ttyl_api::api::{ClonedRepo, GithubDevice, GithubRepo, GithubView, StreamEvent};
+use ttyl_api::api::{ClonedRepo, GithubDevice, GithubRepo, GithubView, PrState, StreamEvent};
 
 use crate::core::{CoreError, Result};
 use crate::secrets::SecretStore;
@@ -90,6 +90,22 @@ struct Pending {
     device: GithubDevice,
     /// Bumped by each new sign-in, so an old poll stops.
     round: u64,
+}
+
+/// What GitHub said about a pull request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PullCheck {
+    Now {
+        state: PrState,
+        title: Option<String>,
+        etag: Option<String>,
+    },
+    /// 304: same as last time.
+    Unchanged,
+    /// 404: gone, or private and out of reach.
+    Missing,
+    /// Couldn't ask (offline, rate limited); try again later.
+    Unknown,
 }
 
 pub struct Github {
@@ -451,6 +467,77 @@ impl Github {
         *self.error.lock().unwrap() = Some("Your GitHub sign-in expired. Sign in again.".into());
         self.emit();
         CoreError::Conflict("your GitHub sign-in expired; sign in again".into())
+    }
+
+    /// A pull request's state, for settling the mate that opened it
+    /// (core/prs.rs). Uses the owner's sign-in when there is one and asks
+    /// without it otherwise (public repositories only). `etag` makes a
+    /// repeat ask cheap: GitHub answers 304 when nothing changed.
+    pub async fn pull_state(&self, repo: &str, number: u64, etag: Option<&str>) -> PullCheck {
+        let token = match self.saved() {
+            Some(_) => self.token().await.ok(),
+            None => None,
+        };
+        let url = format!("{}/repos/{repo}/pulls/{number}", self.api());
+        let ask = |auth: Option<&str>| {
+            let mut req = self
+                .http
+                .get(&url)
+                .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+                .header("X-GitHub-Api-Version", "2022-11-28");
+            if let Some(t) = auth {
+                req = req.bearer_auth(t);
+            }
+            if let Some(e) = etag {
+                req = req.header(reqwest::header::IF_NONE_MATCH, e);
+            }
+            req.send()
+        };
+        let mut res = match ask(token.as_deref()).await {
+            Ok(r) => r,
+            Err(_) => return PullCheck::Unknown,
+        };
+        // The app may not be installed on that repository; it may still be
+        // public.
+        if token.is_some()
+            && matches!(
+                res.status(),
+                reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::UNAUTHORIZED
+            )
+        {
+            res = match ask(None).await {
+                Ok(r) => r,
+                Err(_) => return PullCheck::Unknown,
+            };
+        }
+        match res.status() {
+            reqwest::StatusCode::NOT_MODIFIED => return PullCheck::Unchanged,
+            reqwest::StatusCode::NOT_FOUND => return PullCheck::Missing,
+            s if !s.is_success() => return PullCheck::Unknown,
+            _ => {}
+        }
+        let etag = res
+            .headers()
+            .get(reqwest::header::ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
+        let Ok(body) = res.json::<Value>().await else {
+            return PullCheck::Unknown;
+        };
+        let state = if body["merged"].as_bool() == Some(true) || !body["merged_at"].is_null() {
+            PrState::Merged
+        } else if body["state"].as_str() == Some("closed") {
+            PrState::Closed
+        } else if body["draft"].as_bool() == Some(true) {
+            PrState::Draft
+        } else {
+            PrState::Open
+        };
+        PullCheck::Now {
+            state,
+            title: body["title"].as_str().map(str::to_owned),
+            etag,
+        }
     }
 
     /// Every repository the app can see, across the owner's installations,

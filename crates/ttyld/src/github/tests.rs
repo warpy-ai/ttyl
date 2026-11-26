@@ -273,3 +273,61 @@ async fn clones_once_and_reuses_the_checkout() {
     assert!(missing.to_string().contains("couldn't clone"));
     assert!(!tmp.path().join("repos/acme/nope").exists());
 }
+
+#[tokio::test]
+async fn pull_state_reads_merged_and_uses_the_etag() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route(
+        "/repos/{owner}/{name}/pulls/{n}",
+        get(
+            |h: HeaderMap, UrlPath((_o, _r, n)): UrlPath<(String, String, u64)>| async move {
+                use axum::response::IntoResponse;
+                if h.get("if-none-match").and_then(|v| v.to_str().ok()) == Some("\"v1\"") {
+                    return StatusCode::NOT_MODIFIED.into_response();
+                }
+                match n {
+                    1 => (
+                        [("etag", "\"v1\"")],
+                        Json(json!({ "state": "closed", "merged": true, "merged_at": "2026-11-26T00:00:00Z", "title": "Ship" })),
+                    )
+                        .into_response(),
+                    2 => Json(json!({ "state": "open", "draft": true, "merged_at": null })).into_response(),
+                    3 => Json(json!({ "state": "closed", "merged_at": null })).into_response(),
+                    _ => StatusCode::NOT_FOUND.into_response(),
+                }
+            },
+        ),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let tmp = tempfile::tempdir().unwrap();
+    let (gh, _rx) = github(&base, Some("Iv1.test"), tmp.path());
+
+    assert_eq!(
+        gh.pull_state("o/r", 1, None).await,
+        PullCheck::Now {
+            state: PrState::Merged,
+            title: Some("Ship".into()),
+            etag: Some("\"v1\"".into()),
+        }
+    );
+    assert_eq!(
+        gh.pull_state("o/r", 1, Some("\"v1\"")).await,
+        PullCheck::Unchanged
+    );
+    assert!(matches!(
+        gh.pull_state("o/r", 2, None).await,
+        PullCheck::Now {
+            state: PrState::Draft,
+            ..
+        }
+    ));
+    assert!(matches!(
+        gh.pull_state("o/r", 3, None).await,
+        PullCheck::Now {
+            state: PrState::Closed,
+            ..
+        }
+    ));
+    assert_eq!(gh.pull_state("o/r", 4, None).await, PullCheck::Missing);
+}

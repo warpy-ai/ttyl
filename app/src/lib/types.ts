@@ -57,6 +57,18 @@ export interface MateView {
   settled_since?: number
   /** One of its helpers waiting on you, e.g. `#11 tests: wants to use Bash`. */
   helper_ask?: string
+  /** Pull requests it linked, with their state on GitHub. When the last
+   * one merges and it's idle, ttyld settles it. */
+  prs?: PrLink[]
+}
+
+export interface PrLink {
+  /** `owner/name`. */
+  repo: string
+  number: number
+  url: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  title?: string
 }
 
 /** Inbox groups, like t3code's sidebar. */

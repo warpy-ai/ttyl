@@ -1,6 +1,6 @@
 use super::*;
 use crate::engine::ManualEngine;
-use ttyl_api::api::{MergeState, PutWorkspace, SearchSource, SearchStatus, Targets};
+use ttyl_api::api::{MergeState, PrState, PutWorkspace, SearchSource, SearchStatus, Targets};
 
 struct Fixture {
     core: Arc<Core>,
@@ -2788,4 +2788,101 @@ async fn a_mate_settled_for_a_day_closes_unless_its_box_is_open() {
     f.core.tick();
     assert!(f.core.get(&a.id).is_err());
     assert!(f.core.get(&b.id).is_ok());
+}
+
+// ---- pull requests (core/prs.rs) -----------------------------------------
+
+fn pr_state(state: PrState) -> crate::github::PullCheck {
+    crate::github::PullCheck::Now {
+        state,
+        title: Some("Ship it".into()),
+        etag: Some("\"e1\"".into()),
+    }
+}
+
+#[tokio::test]
+async fn a_mate_settles_when_its_last_pull_request_merges() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "fix it")).unwrap();
+    reply(
+        &f.core,
+        &a.id,
+        conn,
+        "Opened https://github.com/o/r/pull/7 and https://github.com/o/r/pull/8.",
+    );
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!(v.prs.len(), 2);
+    assert_eq!(v.prs[0].url, "https://github.com/o/r/pull/7");
+    assert_eq!(
+        (v.unread, v.attention),
+        (1, ttyl_api::api::Attention::NeedsYou)
+    );
+
+    // Seen open first, then one merges while the other is still open.
+    f.core
+        .record_pr(&a.id, "o/r", 7, pr_state(PrState::Open), true);
+    f.core
+        .record_pr(&a.id, "o/r", 8, pr_state(PrState::Open), true);
+    f.core
+        .record_pr(&a.id, "o/r", 7, pr_state(PrState::Merged), false);
+    f.core.settle_merged();
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!(v.prs[0].state, PrState::Merged);
+    assert_eq!(v.prs[0].title.as_deref(), Some("Ship it"));
+    assert_eq!(v.unread, 1, "#8 is still open");
+
+    f.core
+        .record_pr(&a.id, "o/r", 8, pr_state(PrState::Merged), false);
+    f.core.settle_merged();
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!(
+        (v.unread, v.attention),
+        (0, ttyl_api::api::Attention::Settled)
+    );
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    let last = log.last().unwrap();
+    assert_eq!(last.role, Role::System);
+    assert_eq!(last.text, "o/r#7, o/r#8 merged, so this mate is settled.");
+
+    // Once only.
+    f.core.settle_merged();
+    assert_eq!(f.core.messages(&a.id, None, 50).unwrap().len(), log.len());
+}
+
+#[tokio::test]
+async fn an_old_merged_link_or_a_busy_mate_does_not_settle() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "why?")).unwrap();
+    reply(
+        &f.core,
+        &a.id,
+        conn,
+        "Like in https://github.com/o/r/pull/1",
+    );
+    // Already merged the first time ttyld looked: old work.
+    f.core
+        .record_pr(&a.id, "o/r", 1, pr_state(PrState::Merged), true);
+    f.core.settle_merged();
+    assert_eq!(f.core.get(&a.id).unwrap().unread, 1);
+
+    // Its own pull request merges while it is busy with the next ask.
+    f.core.send(to(&[&a.id], "and now?")).unwrap();
+    reply(&f.core, &a.id, conn, "https://github.com/o/r/pull/2");
+    f.core
+        .record_pr(&a.id, "o/r", 2, pr_state(PrState::Open), true);
+    f.core.send(to(&[&a.id], "one more thing")).unwrap();
+    f.core
+        .record_pr(&a.id, "o/r", 2, pr_state(PrState::Merged), false);
+    f.core.settle_merged();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+    assert!(f
+        .core
+        .messages(&a.id, None, 50)
+        .unwrap()
+        .iter()
+        .all(|m| m.role != Role::System));
 }

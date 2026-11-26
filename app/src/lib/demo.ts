@@ -149,7 +149,7 @@ export function createDemoBridge(): Bridge {
 
   const seed: MateView[] = [
     newMate(1, 'research', 'waiting', null, '🎉'),
-    newMate(2, 'code', 'running', 'running 212 tests', '🧪'),
+    { ...newMate(2, 'code', 'running', 'running 212 tests', '🧪'), prs: [{ repo: 'warpy-ai/clippy', number: 76, url: 'https://github.com/warpy-ai/clippy/pull/76', state: 'open', title: 'Settle a mate when its PR merges' }, { repo: 'warpy-ai/clippy', number: 71, url: 'https://github.com/warpy-ai/clippy/pull/71', state: 'merged', title: 'Inbox' }] },
     newMate(3, 'inbox', 'ask', 'needs approval'),
     newMate(4, null, 'stalled', 'quiet for 10 minutes'),
     newMate(5, 'deploy', 'error', 'session ended unexpectedly'),

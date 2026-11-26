@@ -85,6 +85,56 @@ pub struct MateView {
     /// Its ask shows on this mate's inbox row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_ask: Option<String>,
+    /// Pull requests it linked in its replies, with their state on GitHub.
+    /// When the last one merges, the mate settles.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prs: Vec<PrLink>,
+}
+
+/// A pull request a mate opened or linked (docs/SPEC.md, "Pull requests").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrLink {
+    /// `owner/name`.
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+    pub state: PrState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PrState {
+    Open,
+    Draft,
+    Merged,
+    Closed,
+}
+
+impl PrState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PrState::Open => "open",
+            PrState::Draft => "draft",
+            PrState::Merged => "merged",
+            PrState::Closed => "closed",
+        }
+    }
+
+    pub fn parse(s: &str) -> PrState {
+        match s {
+            "draft" => PrState::Draft,
+            "merged" => PrState::Merged,
+            "closed" => PrState::Closed,
+            _ => PrState::Open,
+        }
+    }
+
+    /// Still worth asking GitHub about.
+    pub fn is_live(self) -> bool {
+        matches!(self, PrState::Open | PrState::Draft)
+    }
 }
 
 /// Which inbox group a mate is in, like t3code's sidebar: what needs you,

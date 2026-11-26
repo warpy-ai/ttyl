@@ -539,6 +539,16 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           </span>
         )}
         <span className="state">{stateText}</span>
+        {(mate.prs ?? []).slice(-3).map((pr) => (
+          <button
+            key={`${pr.repo}#${pr.number}`}
+            className={`pr-chip ${pr.state}`}
+            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? '. It settles when this merges.' : ''}`}
+            onClick={() => bridge.openUrl(pr.url)}
+          >
+            <span className="dot" />#{pr.number}
+          </button>
+        ))}
         {mate.suggested_name && !mate.name && (
           <span style={{ display: 'flex', gap: 2 }}>
             <button
