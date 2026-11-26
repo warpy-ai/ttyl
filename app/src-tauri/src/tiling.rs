@@ -191,6 +191,14 @@ impl Tiling {
         true
     }
 
+    /// The smallest area that still fits every box at the minimum size.
+    pub fn min_size(&self) -> (f64, f64) {
+        let fit = |n: usize, min: f64| n as f64 * (min + GAP) - GAP;
+        let cols = self.cols.len().max(1);
+        let rows = self.cols.iter().map(|c| c.cells.len()).max().unwrap_or(1);
+        (fit(cols, MIN_W), fit(rows, MIN_H))
+    }
+
     /// Puts `to` in `from`'s place, keeping the place's size.
     fn rename(&mut self, from: &str, to: &str) -> bool {
         let Some((c, r)) = self.find(from) else {
@@ -610,6 +618,14 @@ mod tests {
         assert_eq!(t.rect("b", AREA).unwrap().w, MIN_W);
         t.resize(AREA, "a", Edge::Right, 0.0, 0.0);
         assert_eq!(t.rect("a", AREA).unwrap().w, MIN_W);
+    }
+
+    #[test]
+    fn min_size_fits_every_box() {
+        let t = tiling(&["a", "b", "c", "d"]);
+        // Three columns, one of them two high.
+        assert_eq!(t.min_size(), (3.0 * MIN_W + 2.0 * GAP, 2.0 * MIN_H + GAP));
+        assert_eq!(Tiling::default().min_size(), (MIN_W, MIN_H));
     }
 
     #[test]
