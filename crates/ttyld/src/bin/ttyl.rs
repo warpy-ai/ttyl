@@ -793,6 +793,15 @@ async fn main() -> anyhow::Result<()> {
                         }
                     }
                     StreamEvent::Mate { mate } => println!("{}", line(&mate)),
+                    StreamEvent::Hello {
+                        host,
+                        protocol,
+                        seq,
+                        ..
+                    } => println!("connected to {host} (protocol {protocol}, at event {seq})"),
+                    StreamEvent::Alert { alert } => {
+                        println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
+                    }
                     StreamEvent::MateClosed { id } => println!("closed {id}"),
                     StreamEvent::Message { message } => {
                         println!("[{}] {:?}: {}", message.mate_id, message.role, message.text)

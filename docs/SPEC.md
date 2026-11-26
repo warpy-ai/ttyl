@@ -268,6 +268,14 @@ Routing (mentions, leading names, sticky target) is parsed in the app, which sen
 
 **Data model**: `clients`, `profiles`, `mates` (number, name, profile, status, session, window state, created and closed timestamps), `messages` (with `group`, `delivered`, `answered`, and `from_label` and `run` for handoffs), `approvals`, `routines`, `files`, `handoffs`, `merges`, `audit_log`.
 
+### Event stream
+
+`/v1/stream` opens with a `hello` frame: the protocol version (`2`), the Mac's name, an `epoch` that changes whenever ttyld restarts, and the newest event number. Every later event carries a `seq`. ttyld keeps the last 4,096 events, so a client that reconnects with `?epoch=…&since=…` receives only what it missed; if its epoch is stale or the gap is too old, it gets a fresh `snapshot` instead. Clients skip any event whose `seq` they've already seen.
+
+ttyld also decides what deserves a notification (replies, questions, approvals and merge cards, errors, routines, `@all` summaries, five-minute ask reminders, `notify`, integration changes) and publishes each as an `alert` event. Every client applies its own settings and noise rules on top, so the Mac and a paired phone tap you on the shoulder for the same things.
+
+While any mate is running, ttyld keeps the Mac from idle-sleeping (`caffeinate -i`), and lets go two minutes after the last one stops. Closing the lid still sleeps the Mac. `TTYL_NO_KEEP_AWAKE=1` turns this off.
+
 ### Remote host
 
 `ttyld` can run on a separate always-on machine instead. It then listens on its Tailscale interface only, and the app pairs once by scanning or pasting a one-time code; later requests are signed with a device key kept in the macOS Keychain. Everything else is the same. Voice is still transcribed on the Mac.

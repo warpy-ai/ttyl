@@ -318,6 +318,8 @@ Finishing writes `onboarding.json` in the data folder, closes the window and sho
 
 Native macOS notifications appear only when the mate's box is not visible. Clicking one opens the box.
 
+What counts as worth a notification is decided in ttyld (an `alert` event, docs/SPEC.md "Event stream"), so a paired phone notifies for the same things. The Mac only decides whether to show each one: its settings, the box being visible, the noise rules below, and the huddle being open for an `@all` summary.
+
 | Event | Title | Body | Sound |
 | --- | --- | --- | --- |
 | Reply | `research` | The first line of the reply | Pop |

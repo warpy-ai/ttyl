@@ -531,40 +531,82 @@ async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResul
         .unwrap())
 }
 
-async fn stream(ws: WebSocketUpgrade, State(core): State<Arc<Core>>) -> Response {
-    ws.on_upgrade(move |socket| pump(socket, core))
+#[derive(Debug, Deserialize)]
+struct StreamQuery {
+    /// The `epoch` and last `seq` a reconnecting client saw.
+    epoch: Option<String>,
+    since: Option<u64>,
 }
 
-async fn pump(mut socket: WebSocket, core: Arc<Core>) {
-    let (snapshot, mut rx) = core.subscribe();
-    let send = |ev: &ttyl_api::api::StreamEvent| {
+async fn stream(
+    ws: WebSocketUpgrade,
+    Query(q): Query<StreamQuery>,
+    State(core): State<Arc<Core>>,
+) -> Response {
+    ws.on_upgrade(move |socket| pump(socket, core, q))
+}
+
+/// `hello`, then the missed events or a snapshot, then live events.
+async fn pump(mut socket: WebSocket, core: Arc<Core>, q: StreamQuery) {
+    use crate::stream::Start;
+    let text = |ev: &ttyl_api::api::StreamEvent| {
         Message::Text(serde_json::to_string(ev).expect("events serialize").into())
     };
-    if socket.send(send(&snapshot)).await.is_err() {
-        return;
-    }
+    let journal = Arc::clone(core.journal());
+    let resume = match (&q.epoch, q.since) {
+        (Some(e), Some(s)) => Some((e.as_str(), s)),
+        _ => None,
+    };
+    let (mut hello, mut start, mut rx) = journal.attach(resume);
     loop {
-        tokio::select! {
-            ev = rx.recv() => match ev {
-                Ok(ev) => {
-                    if socket.send(send(&ev)).await.is_err() {
-                        return;
-                    }
-                }
-                Err(RecvError::Lagged(_)) => {
-                    // Fell behind: start over with a fresh snapshot.
-                    let (snapshot, fresh) = core.subscribe();
-                    rx = fresh;
-                    if socket.send(send(&snapshot)).await.is_err() {
-                        return;
-                    }
-                }
-                Err(RecvError::Closed) => return,
-            },
-            msg = socket.recv() => match msg {
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
-                _ => {}
-            },
+        // (Re)start: hello, then catch up.
+        let mut last = match &hello {
+            ttyl_api::api::StreamEvent::Hello { seq, .. } => *seq,
+            _ => 0,
+        };
+        if socket.send(text(&hello)).await.is_err() {
+            return;
         }
+        match start {
+            Start::Resume(missed) => {
+                for ev in missed {
+                    if socket
+                        .send(Message::Text(ev.json.clone().into()))
+                        .await
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            }
+            Start::Fresh => {
+                if socket.send(text(&core.snapshot())).await.is_err() {
+                    return;
+                }
+            }
+        }
+        loop {
+            tokio::select! {
+                ev = rx.recv() => match ev {
+                    Ok(ev) => {
+                        if ev.seq <= last {
+                            continue;
+                        }
+                        last = ev.seq;
+                        if socket.send(Message::Text(ev.json.clone().into())).await.is_err() {
+                            return;
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => break,
+                    Err(RecvError::Closed) => return,
+                },
+                msg = socket.recv() => match msg {
+                    Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                    _ => {}
+                },
+            }
+        }
+        // Fell behind: start over with a fresh hello and snapshot.
+        (hello, start, rx) = journal.attach(None);
     }
 }
