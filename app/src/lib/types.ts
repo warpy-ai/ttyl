@@ -266,6 +266,8 @@ export type StreamEvent =
   | { type: 'routine'; routine: RoutineView }
   | { type: 'routine_deleted'; id: string }
   | { type: 'notify'; mate_id: string; title: string | null; body: string }
+  /** A mate's show_box: the shell opens that box without taking the keyboard. */
+  | { type: 'show_box'; mate_id: string; by: string }
   | { type: 'integration'; integration: IntegrationView }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }

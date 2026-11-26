@@ -1525,6 +1525,25 @@ impl Core {
                 error: result.err(),
             });
         }
+        if let ChannelFrame::ReadBox { req, mate, limit } = frame {
+            let inner = self.lock();
+            let current = inner
+                .live
+                .get(mate_id)
+                .and_then(|l| l.channel.as_ref())
+                .map(|c| c.0);
+            if current != Some(conn) {
+                return None;
+            }
+            return Some(match read_box(&inner, mate_id, &mate, limit) {
+                Ok(text) => DaemonFrame::Answer { req, text },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                },
+            });
+        }
         let (req, result) = {
             let mut inner = self.lock();
             let current = inner
@@ -1554,7 +1573,23 @@ impl Core {
                 self.resolve_in_terminal(&mut inner, mate_id);
             }
             let out = match frame {
-                ChannelFrame::Hello { .. } | ChannelFrame::Handoff { .. } => return None,
+                ChannelFrame::Hello { .. }
+                | ChannelFrame::Handoff { .. }
+                | ChannelFrame::ReadBox { .. } => return None,
+                ChannelFrame::ShowBox { req, mate } => {
+                    let found = match mate.as_deref() {
+                        Some(m) => open_mate(&inner, mate_id, m),
+                        None => Ok(mate_id.to_owned()),
+                    };
+                    let out = found.map(|id| {
+                        Self::audit(&inner, "show_box", Some(mate_id), &id);
+                        self.emit(StreamEvent::ShowBox {
+                            mate_id: id,
+                            by: mate_id.into(),
+                        });
+                    });
+                    (req, out)
+                }
                 ChannelFrame::RequestMerge { req, pr, summary } => (
                     req,
                     self.on_request_merge(&mut inner, mate_id, &pr, &summary),
@@ -2522,6 +2557,91 @@ fn mark_answered(
         params![mate_id, upto, now],
     )?;
     Ok(answered)
+}
+
+/// An open mate by name or number, for the tools that point at another
+/// mate (`show_box`, `read_box`). Unlike a handoff, nothing is started.
+fn open_mate(inner: &Inner, from: &str, want: &str) -> Result<String, String> {
+    let want = want
+        .trim()
+        .trim_start_matches(['@', '#'])
+        .to_ascii_lowercase();
+    if want.is_empty() {
+        return Err("say which mate: a name or a number".into());
+    }
+    let open = || inner.live.values().filter(|l| !l.closing);
+    let by_number = want.parse::<u32>().ok();
+    open()
+        .find(|l| match by_number {
+            Some(n) => l.rec.number == n,
+            None => l.rec.name.as_deref() == Some(want.as_str()),
+        })
+        .map(|l| l.rec.id.clone())
+        .ok_or_else(|| {
+            let mut others: Vec<(u32, String)> = open()
+                .filter(|l| l.rec.id != from)
+                .map(|l| (l.rec.number, l.label()))
+                .collect();
+            others.sort();
+            let names: Vec<String> = others.into_iter().map(|(_, s)| s).collect();
+            format!(
+                "no open mate is `{want}`. Open mates: {}",
+                if names.is_empty() {
+                    "none".into()
+                } else {
+                    names.join(", ")
+                }
+            )
+        })
+}
+
+/// Messages `read_box` returns by default, and at most.
+pub const READ_BOX_DEFAULT: u32 = 20;
+pub const READ_BOX_MAX: u32 = 50;
+/// Longest single message `read_box` passes on.
+const READ_BOX_MSG_CHARS: usize = 2_000;
+
+/// role, kind, text and handoff sender of one message in a box.
+type BoxLine = (String, String, String, Option<String>);
+
+/// The latest messages in a mate's box, oldest first, one per paragraph.
+fn read_box(inner: &Inner, from: &str, want: &str, limit: Option<u32>) -> Result<String, String> {
+    let id = open_mate(inner, from, want)?;
+    let l = inner.live.get(&id).ok_or("that mate just closed")?;
+    let who = l.label();
+    let limit = limit.unwrap_or(READ_BOX_DEFAULT).clamp(1, READ_BOX_MAX);
+    let rows = (|| -> rusqlite::Result<Vec<BoxLine>> {
+        let mut stmt = inner.db.prepare(
+            "SELECT role, kind, text, from_label FROM messages
+             WHERE mate_id = ?1 AND NOT (role = 'user' AND kind = 'system')
+             ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![id, limit], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect();
+        rows
+    })()
+    .map_err(|e| format!("couldn't read that box: {e}"))?;
+    let status = format!("{:?}", l.derived.status).to_ascii_lowercase();
+    let mut out = format!("{who}'s box ({status}), latest {} messages:\n", rows.len());
+    for (role, kind, text, from_label) in rows.into_iter().rev() {
+        let speaker = match (role.as_str(), kind.as_str()) {
+            ("user", "handoff") => {
+                format!("handoff from {}", from_label.as_deref().unwrap_or("a mate"))
+            }
+            ("user", "routine") => "routine".to_owned(),
+            ("user", _) => "owner".to_owned(),
+            ("mate", _) => who.clone(),
+            _ => "ttyl".to_owned(),
+        };
+        out.push_str(&format!(
+            "\n{speaker}: {}\n",
+            truncate(text.trim(), READ_BOX_MSG_CHARS)
+        ));
+    }
+    Ok(out)
 }
 
 /// The most files, folders and images one message can carry.

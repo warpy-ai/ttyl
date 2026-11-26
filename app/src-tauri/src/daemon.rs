@@ -453,6 +453,13 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             };
             alerts::show(app, Some(mate_id), AlertKind::Note, &title, body);
         }
+        StreamEvent::ShowBox { mate_id, .. } => {
+            // A mate's `show_box`: beside the others, keyboard stays put.
+            let (app, id) = (app.clone(), mate_id.clone());
+            tauri::async_runtime::spawn(async move {
+                let _ = crate::windows::open_box(app, id, false, false).await;
+            });
+        }
         StreamEvent::Integration { integration: i } => {
             use ttyl_api::api::IntegrationState;
             let alert = match i.state {

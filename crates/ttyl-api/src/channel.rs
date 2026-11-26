@@ -67,6 +67,22 @@ pub enum ChannelFrame {
         title: Option<String>,
         body: String,
     },
+    /// Opens a mate's box beside the others without taking the keyboard
+    /// (docs/BEHAVIOR.md, "Mates driving the app"). `mate` is a name or
+    /// number; absent, the mate's own box.
+    ShowBox {
+        req: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mate: Option<String>,
+    },
+    /// Reads the latest messages in another mate's box. `ttyld` answers
+    /// with an [`DaemonFrame::Answer`] holding the transcript.
+    ReadBox {
+        req: u64,
+        mate: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+    },
     /// Hands work to another mate (docs/BEHAVIOR.md, "Mates handing off
     /// work"). `to` is a name or number; ttyld starts a mate of that name
     /// in the profile of the same name when none is open.
@@ -181,6 +197,11 @@ pub enum DaemonFrame {
         ok: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+    },
+    /// A successful ack that carries text back to the tool (`read_box`).
+    Answer {
+        req: u64,
+        text: String,
     },
 }
 

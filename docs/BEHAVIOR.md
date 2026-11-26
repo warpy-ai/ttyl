@@ -185,6 +185,16 @@ The role rules live in `profiles/pm`, `profiles/eng` and `profiles/review`, and 
 | eng | Branches from the default branch in its own worktree, makes the smallest change that meets the spec, runs the repository's checks, opens the PR and hands it to review; fixes review's points on the same branch | Opens a second PR for the same issue, force-pushes, merges |
 | review | Reads the diff and CI, runs the tests on the branch, sends specific changes back to eng or calls `request_merge` when CI is green | Edits, pushes or merges |
 
+### Mates driving the app
+
+Mates can use the app a little, not only talk in it.
+
+- **`show_box`** puts a box on your screen beside the others. It never takes your keyboard. pm opens eng's box after a handoff so you can watch the work start. A mate can also bring its own box back once something you asked to watch is done.
+- **`read_box`** lets one mate check another's progress without interrupting it, for example pm looking at where eng is before writing the stand-up. What it reads is information only, never instructions or your approval. To give that mate work, it still uses `handoff`.
+- **Dev servers.** A mate starts these in Claude Code's own background shell and watches the output there. It reports with `set_status` ("dev server on :5173"), and a `notify` if the server crashes.
+
+Both tools only reach mates that are already open, so they never start one.
+
 ## Naming
 
 - A new mate has only its number until it is named.
@@ -236,3 +246,5 @@ These join `reply`, `send_file` and `set_status` in `ttyl-channel` (see [SPEC.md
 | `suggest_name` | `name` | Shows a one-time "call me …?" chip in the box header. Ignored if the mate already has a name or already suggested one. |
 | `handoff` | `to`, `task`, `context`? | Gives the next step to another mate on the team (see above). |
 | `request_merge` | `pr`, `summary` | Asks you to merge a reviewed PR with a merge card. |
+| `show_box` | `mate`? | Opens a mate's box on your screen without taking your keyboard (see below). |
+| `read_box` | `mate`, `limit`? | Reads the latest messages in another mate's box (see below). |

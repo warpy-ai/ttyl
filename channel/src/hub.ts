@@ -22,7 +22,7 @@ export interface HubHandlers {
 }
 
 interface Pending {
-  resolve(): void
+  resolve(text?: string): void
   reject(err: Error): void
   timer: ReturnType<typeof setTimeout>
 }
@@ -61,11 +61,14 @@ export class HubClient {
     this.pending.clear()
   }
 
-  /** Sends a frame that ttyld acknowledges; rejects with its error. */
-  request(req: Request): Promise<void> {
+  /**
+   * Sends a frame that ttyld acknowledges; rejects with its error. Resolves
+   * with the text of an `answer` (read_box), otherwise with nothing.
+   */
+  request(req: Request): Promise<string | void> {
     const n = this.nextReq++
     const frame = { ...req, req: n } as ChannelFrame
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<string | void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(n)
         reject(new Error('the ttyl app did not answer; it may not be running'))
@@ -159,6 +162,14 @@ export class HubClient {
         clearTimeout(p.timer)
         if (frame.ok) p.resolve()
         else p.reject(new Error(frame.error ?? 'refused'))
+        return
+      }
+      case 'answer': {
+        const p = this.pending.get(frame.req)
+        if (!p) return
+        this.pending.delete(frame.req)
+        clearTimeout(p.timer)
+        p.resolve(frame.text)
         return
       }
       case 'event':

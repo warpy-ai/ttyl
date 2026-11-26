@@ -813,6 +813,9 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Notify { mate_id, body, .. } => {
                         println!("[{mate_id}] notify: {body}")
                     }
+                    StreamEvent::ShowBox { mate_id, by } => {
+                        println!("[{by}] shows {mate_id}'s box")
+                    }
                     StreamEvent::Integration { integration } => {
                         println!(
                             "{}: {}",

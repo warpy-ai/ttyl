@@ -2285,3 +2285,79 @@ async fn steer_a_queued_message_or_send_one_steered() {
     assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Event { meta, .. }) if meta.msg_id == c));
     assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Steer { msg_id }) if msg_id == c));
 }
+
+#[tokio::test]
+async fn mates_show_and_read_each_others_boxes() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    let (ca, _ra) = connect(&f.core, &a.id);
+    let (cb, _rb) = connect(&f.core, &b.id);
+    let (_, mut stream) = f.core.subscribe();
+    f.core.send(to(&[&b.id], "add CSV export")).unwrap();
+    f.core.channel_frame(
+        &b.id,
+        cb,
+        ChannelFrame::Reply {
+            req: 1,
+            text: "On it.".into(),
+            msg_id: None,
+            options: vec![],
+            speak: None,
+        },
+    );
+
+    // show_box: by number, or its own box with no mate.
+    let show = |mate: Option<&str>, req| {
+        f.core.channel_frame(
+            &a.id,
+            ca,
+            ChannelFrame::ShowBox {
+                req,
+                mate: mate.map(Into::into),
+            },
+        )
+    };
+    assert!(matches!(
+        show(Some(&format!("#{}", b.number)), 1),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    assert!(matches!(
+        show(None, 2),
+        Some(DaemonFrame::Ack { ok: true, .. })
+    ));
+    let Some(DaemonFrame::Ack {
+        ok: false, error, ..
+    }) = show(Some("nobody"), 3)
+    else {
+        panic!("expected a refusal")
+    };
+    assert!(error.unwrap().contains("Open mates"));
+    let mut shown = Vec::new();
+    while let Ok(ev) = stream.try_recv() {
+        if let StreamEvent::ShowBox { mate_id, by } = ev {
+            shown.push((mate_id, by));
+        }
+    }
+    assert_eq!(
+        shown,
+        vec![(b.id.clone(), a.id.clone()), (a.id.clone(), a.id.clone())]
+    );
+
+    // read_box answers with the transcript, oldest first.
+    let read = f.core.channel_frame(
+        &a.id,
+        ca,
+        ChannelFrame::ReadBox {
+            req: 4,
+            mate: b.number.to_string(),
+            limit: Some(5),
+        },
+    );
+    let Some(DaemonFrame::Answer { req: 4, text }) = read else {
+        panic!("expected an answer, got {read:?}")
+    };
+    let owner = text.find("owner: add CSV export").expect("owner line");
+    let reply = text.find(": On it.").expect("reply line");
+    assert!(owner < reply);
+}
