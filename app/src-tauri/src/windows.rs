@@ -18,7 +18,7 @@ use ttyl_api::api::{PatchMate, WindowState};
 use ttyl_client::Method;
 
 use crate::daemon::Daemon;
-use crate::tiling::{self, Edge, Edges, Rect, Tiling};
+use crate::tiling::{self, Edge, Edges, Rect, Tilings};
 
 pub const BOX_SIZE: (f64, f64) = (420.0, 520.0);
 pub const BOX_EXPANDED: (f64, f64) = (720.0, 640.0);
@@ -52,8 +52,17 @@ pub struct HitRect {
 
 #[derive(Default)]
 pub struct Layout {
-    /// Where every open box sits.
-    tiling: Mutex<Tiling>,
+    /// Where every open box sits, one tiling per screen.
+    tiling: Mutex<Tilings>,
+    /// Open boxes on another macOS Space (desktop) than the one showing on
+    /// their screen, and the screen each was on. They are out of the tiling
+    /// until their Space shows again.
+    parked: Mutex<HashMap<String, String>>,
+    /// The screen a box was last tiled on, so it reopens there.
+    last_screen: Mutex<HashMap<String, String>>,
+    /// "Keep mates on top" in the menu bar menu: boxes float over other
+    /// apps' windows. Off, they are ordinary windows.
+    on_top: AtomicBool,
     /// The box covering the whole free area (⌘⇧E), if any.
     zoomed: Mutex<Option<String>>,
     /// Focus mode (⌘⇧F): one mate attached above the input bar, the
@@ -73,6 +82,49 @@ pub struct Layout {
     hit: Mutex<HashMap<String, Vec<HitRect>>>,
     /// Bumped on every move or resize, so only the last one is saved.
     save_gen: Mutex<HashMap<String, u64>>,
+}
+
+/// Window settings kept between runs.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct WindowPrefs {
+    #[serde(default)]
+    mates_on_top: bool,
+}
+
+fn prefs_path() -> std::path::PathBuf {
+    crate::daemon::data_dir().join("windows.json")
+}
+
+impl Layout {
+    pub fn load() -> Self {
+        let prefs: WindowPrefs = std::fs::read(prefs_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let layout = Self::default();
+        layout.on_top.store(prefs.mates_on_top, Ordering::SeqCst);
+        layout
+    }
+
+    pub fn mates_on_top(&self) -> bool {
+        self.on_top.load(Ordering::SeqCst)
+    }
+}
+
+/// "Keep mates on top": boxes float over every app, or (the default) are
+/// ordinary windows that go behind whatever app you bring forward.
+pub fn set_mates_on_top(app: &AppHandle, on: bool) {
+    app.state::<Layout>().on_top.store(on, Ordering::SeqCst);
+    let prefs = WindowPrefs { mates_on_top: on };
+    if let Ok(json) = serde_json::to_vec_pretty(&prefs) {
+        let _ = std::fs::create_dir_all(crate::daemon::data_dir());
+        let _ = std::fs::write(prefs_path(), json);
+    }
+    for (label, w) in app.webview_windows() {
+        if label.starts_with("box-") {
+            let _ = w.set_always_on_top(on);
+        }
+    }
 }
 
 fn boot_script(view: &str, id: Option<&str>, expanded: bool) -> String {
@@ -136,20 +188,115 @@ fn screen_of(m: &tauri::Monitor) -> Screen {
 /// Where the input bar lives: the screen showing the macOS Dock, so the bar
 /// follows the Dock from screen to screen and sits above it. With the Dock
 /// hidden, the screen under the pointer; otherwise the primary screen.
-fn bar_screen(app: &AppHandle) -> Option<Screen> {
-    let all: Vec<Screen> = app
-        .available_monitors()
-        .map(|ms| ms.iter().map(screen_of).collect())
-        .unwrap_or_default();
-    if let Some(s) = all.iter().find(|s| s.has_dock) {
-        return Some(*s);
+fn bar_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
+    let all = app.available_monitors().unwrap_or_default();
+    if let Some(m) = all.iter().find(|m| screen_of(m).has_dock) {
+        return Some(m.clone());
     }
-    if let Ok(c) = app.cursor_position() {
-        if let Ok(Some(m)) = app.monitor_from_point(c.x, c.y) {
-            return Some(screen_of(&m));
+    if let Some((x, y)) = cursor_logical(app) {
+        if let Some(m) = all.iter().find(|m| logical_frame(m).contains(x, y)) {
+            return Some(m.clone());
         }
     }
-    app.primary_monitor().ok().flatten().map(|m| screen_of(&m))
+    app.primary_monitor().ok().flatten()
+}
+
+fn bar_screen(app: &AppHandle) -> Option<Screen> {
+    bar_monitor(app).map(|m| screen_of(&m))
+}
+
+/// The pointer in logical points, measured like window positions (from the
+/// top-left of the main screen). The shell reports it in pixels at the
+/// main screen's scale whichever screen it is on, so it is divided by that
+/// scale, not by a window's.
+fn cursor_logical(app: &AppHandle) -> Option<(f64, f64)> {
+    let c = app.cursor_position().ok()?;
+    let scale = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| m.scale_factor())
+        .unwrap_or(1.0);
+    Some((c.x / scale, c.y / scale))
+}
+
+/// A screen's whole frame in logical points.
+fn logical_frame(m: &tauri::Monitor) -> Rect {
+    let s = m.scale_factor();
+    let (p, z) = (m.position(), m.size());
+    Rect {
+        x: p.x as f64 / s,
+        y: p.y as f64 / s,
+        w: z.width as f64 / s,
+        h: z.height as f64 / s,
+    }
+}
+
+/// A screen as the boxes see it: a name that stays put while it is
+/// plugged in, and its work area in logical points.
+#[derive(Debug, Clone)]
+struct Display {
+    key: String,
+    frame: Rect,
+    area: Rect,
+}
+
+fn display_of(m: &tauri::Monitor) -> Display {
+    let s = m.scale_factor();
+    let frame = logical_frame(m);
+    let a = m.work_area();
+    // Two screens of the same model share a name; where they sit tells
+    // them apart.
+    let name = m.name().cloned().unwrap_or_default();
+    Display {
+        key: format!("{name}@{},{}", frame.x.round(), frame.y.round()),
+        frame,
+        area: Rect {
+            x: a.position.x as f64 / s,
+            y: a.position.y as f64 / s,
+            w: a.size.width as f64 / s,
+            h: a.size.height as f64 / s,
+        },
+    }
+}
+
+fn displays(app: &AppHandle) -> Vec<Display> {
+    app.available_monitors()
+        .map(|ms| ms.iter().map(display_of).collect())
+        .unwrap_or_default()
+}
+
+/// The screen holding a point, or the nearest one.
+fn display_at(all: &[Display], x: f64, y: f64) -> Option<&Display> {
+    all.iter().find(|d| d.frame.contains(x, y)).or_else(|| {
+        all.iter().min_by(|a, b| {
+            let dist = |d: &Display| {
+                let cx = x.clamp(d.frame.x, d.frame.x + d.frame.w);
+                let cy = y.clamp(d.frame.y, d.frame.y + d.frame.h);
+                (cx - x).powi(2) + (cy - y).powi(2)
+            };
+            dist(a).total_cmp(&dist(b))
+        })
+    })
+}
+
+/// The screen with the input bar: where new boxes open.
+fn bar_display(app: &AppHandle) -> Option<Display> {
+    bar_monitor(app).map(|m| display_of(&m))
+}
+
+/// The screen a box is on now, by its middle.
+fn display_of_window(app: &AppHandle, w: &WebviewWindow) -> Option<Display> {
+    let r = rect_of(w)?;
+    display_at(&displays(app), r.x + r.w / 2.0, r.y + r.h / 2.0).cloned()
+}
+
+/// The input bar's screen's work area in logical points.
+fn bar_area(app: &AppHandle) -> (f64, f64, f64, f64) {
+    match bar_display(app) {
+        Some(d) => (d.area.x, d.area.y, d.area.w, d.area.h),
+        None => work_area(app),
+    }
 }
 
 /// Top-left corner, in physical pixels, of a window of `size` (logical
@@ -293,6 +440,131 @@ pub fn spawn_bar_follow(app: AppHandle) {
     });
 }
 
+/// Which open boxes are on the Space showing on their screen.
+#[cfg(target_os = "macos")]
+fn on_active_space(app: &AppHandle, labels: Vec<String>) -> HashMap<String, bool> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let app2 = app.clone();
+    let sent = app.run_on_main_thread(move || {
+        let mut out = HashMap::new();
+        for label in labels {
+            let Some(w) = app2.get_webview_window(&label) else {
+                continue;
+            };
+            let Ok(ptr) = w.ns_window() else {
+                continue;
+            };
+            // SAFETY: looked up just now, on the main thread, so it is alive.
+            let win: &objc2_app_kit::NSWindow =
+                unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+            out.insert(label, win.isOnActiveSpace());
+        }
+        let _ = tx.send(out);
+    });
+    if sent.is_err() {
+        return HashMap::new();
+    }
+    // Not known in time: leave everything where it is.
+    rx.recv_timeout(Duration::from_secs(2)).unwrap_or_default()
+}
+
+/// Without Spaces, every box is on the one showing.
+#[cfg(not(target_os = "macos"))]
+fn on_active_space(_app: &AppHandle, labels: Vec<String>) -> HashMap<String, bool> {
+    labels.into_iter().map(|l| (l, true)).collect()
+}
+
+/// Keeps each screen's tiling true to what is on it:
+///
+/// - A box moved to another Space (desktop), with Mission Control, leaves
+///   the tiling, and its neighbours grow into the space. When its Space
+///   shows again it takes a share there, on whichever screen it is on.
+/// - A screen that is unplugged hands its boxes to the screen they ended
+///   up on (or the input bar's).
+///
+/// macOS sends nothing the shell sees for either, so check twice a second.
+pub fn spawn_screen_watch(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(500));
+        let boxes = visible_boxes(&app);
+        if boxes.is_empty()
+            && app
+                .state::<Layout>()
+                .tiling
+                .lock()
+                .unwrap()
+                .ids()
+                .is_empty()
+        {
+            continue;
+        }
+        if reconcile_screens(&app, boxes) {
+            apply_tiling(&app, true);
+        }
+    });
+}
+
+fn reconcile_screens(app: &AppHandle, boxes: Vec<(String, WebviewWindow)>) -> bool {
+    let all = displays(app);
+    let home = bar_display(app).map(|d| d.key).unwrap_or_default();
+    let spaces = on_active_space(app, boxes.iter().map(|(l, _)| l.clone()).collect());
+    let layout = app.state::<Layout>();
+    let mut changed = false;
+    // Screens that went away.
+    {
+        let mut tiling = layout.tiling.lock().unwrap();
+        for screen in tiling.screens() {
+            if all.iter().any(|d| d.key == screen) {
+                continue;
+            }
+            for id in tiling.get(&screen).map(|t| t.ids()).unwrap_or_default() {
+                let to = app
+                    .get_webview_window(&box_label(&id))
+                    .and_then(|w| display_of_window(app, &w))
+                    .map(|d| d.key)
+                    .filter(|k| *k != screen)
+                    .unwrap_or_else(|| home.clone());
+                tiling.move_to(&id, &to, tile_area(app, &to));
+                changed = true;
+            }
+        }
+    }
+    // Boxes leaving or coming back to the Space on show.
+    let focus = layout.focus.lock().unwrap().clone();
+    for (label, w) in boxes {
+        let Some(id) = label.strip_prefix("box-") else {
+            continue;
+        };
+        let Some(&here) = spaces.get(&label) else {
+            continue;
+        };
+        // Focus mode holds its one box above the bar; leave it be.
+        if focus.as_deref() == Some(id) {
+            continue;
+        }
+        let parked = layout.parked.lock().unwrap().contains_key(id);
+        let mut tiling = layout.tiling.lock().unwrap();
+        if !here && tiling.contains(id) {
+            let screen = tiling.screen_of(id).unwrap_or_default().to_owned();
+            tiling.remove(id);
+            layout.parked.lock().unwrap().insert(id.to_owned(), screen);
+            let mut zoomed = layout.zoomed.lock().unwrap();
+            if zoomed.as_deref() == Some(id) {
+                *zoomed = None;
+            }
+            changed = true;
+        } else if here && parked {
+            layout.parked.lock().unwrap().remove(id);
+            let screen = display_of_window(app, &w)
+                .map(|d| d.key)
+                .unwrap_or_else(|| home.clone());
+            tiling.insert(&screen, id, tile_area(app, &screen));
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn overlay<'a>(
     app: &'a AppHandle,
     label: &str,
@@ -370,10 +642,19 @@ fn hide_bar_now(app: &AppHandle) {
     let boxes = visible_boxes(app);
     {
         let layout = app.state::<Layout>();
+        // Boxes on another Space stay there: hidden and shown again, a
+        // window comes back on the Space you are looking at.
+        let parked = layout.parked.lock().unwrap().clone();
         let mut stash = layout.with_bar.lock().unwrap();
         for (label, w) in boxes {
+            let Some(id) = label.strip_prefix("box-") else {
+                continue;
+            };
+            if parked.contains_key(id) {
+                continue;
+            }
             let _ = w.hide();
-            if let Some(id) = label.strip_prefix("box-") {
+            {
                 if !stash.iter().any(|s| s == id) {
                     stash.push(id.to_owned());
                 }
@@ -420,6 +701,53 @@ pub fn show_bar_now(app: &AppHandle) {
         let _ = w.set_focus();
     }
     sync_pill(app);
+    // ⌥Space brings the mates forward with the bar, over whatever app was
+    // in front.
+    raise_boxes(app);
+}
+
+/// Brings every box on this Space in front of other apps' windows, without
+/// taking the keyboard from whichever window has it. An expanded box goes
+/// last, so it stays over the others.
+pub fn raise_boxes(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        let layout = app.state::<Layout>();
+        let parked = layout.parked.lock().unwrap().clone();
+        let zoomed = layout.zoomed.lock().unwrap().clone();
+        let mut labels: Vec<String> = visible_boxes(app)
+            .into_iter()
+            .map(|(l, _)| l)
+            .filter(|l| {
+                l.strip_prefix("box-")
+                    .is_some_and(|id| !parked.contains_key(id))
+            })
+            .collect();
+        if let Some(z) = zoomed {
+            let z = box_label(&z);
+            if let Some(i) = labels.iter().position(|l| *l == z) {
+                let z = labels.remove(i);
+                labels.push(z);
+            }
+        }
+        let app2 = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            for label in labels {
+                let Some(w) = app2.get_webview_window(&label) else {
+                    continue;
+                };
+                let Ok(ptr) = w.ns_window() else {
+                    continue;
+                };
+                // SAFETY: looked up just now, on the main thread, so it is alive.
+                let win: &objc2_app_kit::NSWindow =
+                    unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+                win.orderFrontRegardless();
+            }
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 #[tauri::command]
@@ -440,11 +768,12 @@ pub fn show_huddle(app: AppHandle) {
     }
 }
 
-/// The settings panel (routines, profiles, integrations, voice): an
-/// ordinary (not always-on-top) glass window attached above the input bar,
-/// as wide as the bar, created on first use.
-/// Mate boxes float (always on top). The settings and setup windows go one
-/// level higher, so an open box never covers them.
+/// The settings panel (routines, profiles, integrations, voice): a glass
+/// window attached above the input bar, as wide as the bar, created on
+/// first use.
+/// Mate boxes are ordinary windows unless "Keep mates on top" makes them
+/// float. The settings and setup windows go one level above floating, so
+/// an open box never covers them.
 fn above_boxes(app: &AppHandle, label: &'static str) {
     #[cfg(target_os = "macos")]
     {
@@ -599,9 +928,29 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
     if bar_hidden {
         show_bar_now(&app);
     }
+    // A box on another Space keeps its place there; focusing it takes you
+    // to that Space.
+    let parked = app
+        .state::<Layout>()
+        .parked
+        .lock()
+        .unwrap()
+        .contains_key(&id);
+    if parked {
+        if let Some(w) = app.get_webview_window(&label) {
+            w.set_focus().map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        app.state::<Layout>().parked.lock().unwrap().remove(&id);
+    }
     {
+        let screen = home_screen(&app, &id);
         let layout = app.state::<Layout>();
-        layout.tiling.lock().unwrap().insert(&id, tile_area(&app));
+        layout
+            .tiling
+            .lock()
+            .unwrap()
+            .insert(&screen, &id, tile_area(&app, &screen));
         if expand {
             let mut zoomed = layout.zoomed.lock().unwrap();
             *zoomed = if zoomed.as_deref() == Some(id.as_str()) {
@@ -642,9 +991,11 @@ pub async fn open_box(app: AppHandle, id: String, focus: bool, expand: bool) -> 
         .transparent(true)
         .decorations(false)
         .shadow(true)
-        .always_on_top(true)
+        // An ordinary window: it goes behind an app you bring forward, and
+        // lives on one Space, so Mission Control can move it to another.
+        // "Keep mates on top" in the menu bar menu makes boxes float.
+        .always_on_top(app.state::<Layout>().mates_on_top())
         .skip_taskbar(true)
-        .visible_on_all_workspaces(true)
         // Tiles resize from the splits between them, not the window edges.
         .resizable(false)
         // The first click on a box that isn't focused still grabs a split
@@ -732,9 +1083,10 @@ pub fn toggle_focus(app: AppHandle, id: String) {
         let layout = app.state::<Layout>();
         *layout.zoomed.lock().unwrap() = None;
         let mut hidden = Vec::new();
+        let parked = layout.parked.lock().unwrap().clone();
         for (label, w) in visible_boxes(&app) {
             if let Some(other) = label.strip_prefix("box-") {
-                if other != id {
+                if other != id && !parked.contains_key(other) {
                     let _ = w.hide();
                     hidden.push(other.to_owned());
                 }
@@ -762,7 +1114,18 @@ fn untile(app: &AppHandle, id: &str) {
         }
     }
     let layout = app.state::<Layout>();
-    let removed = layout.tiling.lock().unwrap().remove(id);
+    layout.parked.lock().unwrap().remove(id);
+    let removed = {
+        let mut tiling = layout.tiling.lock().unwrap();
+        if let Some(screen) = tiling.screen_of(id) {
+            layout
+                .last_screen
+                .lock()
+                .unwrap()
+                .insert(id.to_owned(), screen.to_owned());
+        }
+        tiling.remove(id)
+    };
     let mut zoomed = layout.zoomed.lock().unwrap();
     if zoomed.as_deref() == Some(id) {
         *zoomed = None;
@@ -886,6 +1249,11 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 save_window(app, id, &w);
             }
         }
+        WindowEvent::Focused(true) => {
+            // Clicking one box brings its neighbours forward too, so the
+            // tiling comes back whole from behind another app.
+            raise_boxes(app);
+        }
         WindowEvent::CloseRequested { api, .. } => {
             // ⌘W hides the box; the mate keeps running.
             api.prevent_close();
@@ -945,16 +1313,46 @@ pub fn spawn_hit_test(app: AppHandle) {
 }
 
 /// Reopens the boxes that were open when the app last quit.
+/// Each comes back on the screen it was on (if that screen is still
+/// there), left to right in the order they sat.
 pub fn restore_boxes(app: &AppHandle, mates: &[ttyl_api::api::MateView]) {
-    let ids: Vec<String> = mates
-        .iter()
-        .filter(|c| c.window.is_some_and(|w| w.open))
-        .filter(|c| app.get_webview_window(&box_label(&c.id)).is_none())
-        .map(|c| c.id.clone())
-        .collect();
-    if ids.is_empty() {
+    let all = displays(app);
+    let mut open: Vec<(String, String, f64, f64)> = Vec::new();
+    for c in mates {
+        let Some(w) = c.window.filter(|w| w.open) else {
+            continue;
+        };
+        if app.get_webview_window(&box_label(&c.id)).is_some() {
+            continue;
+        }
+        let (cx, cy) = (w.x + w.width / 2.0, w.y + w.height / 2.0);
+        let screen = all
+            .iter()
+            .find(|d| d.frame.contains(cx, cy))
+            .map(|d| d.key.clone())
+            .unwrap_or_default();
+        open.push((c.id.clone(), screen, w.x, w.y));
+    }
+    if open.is_empty() {
         return;
     }
+    open.sort_by(|a, b| {
+        (&a.1, a.2.round() as i64, a.3.round() as i64).cmp(&(
+            &b.1,
+            b.2.round() as i64,
+            b.3.round() as i64,
+        ))
+    });
+    {
+        let layout = app.state::<Layout>();
+        let mut last = layout.last_screen.lock().unwrap();
+        for (id, screen, _, _) in &open {
+            if !screen.is_empty() {
+                last.insert(id.clone(), screen.clone());
+            }
+        }
+    }
+    let ids: Vec<String> = open.into_iter().map(|o| o.0).collect();
     let app = app.clone();
     // One after another, so they take their places in mate order.
     tauri::async_runtime::spawn(async move {
@@ -981,11 +1379,18 @@ pub fn arrange_boxes(app: AppHandle) {
     end_focus(&app);
     {
         let layout = app.state::<Layout>();
-        let area = tile_area(&app);
+        let parked = layout.parked.lock().unwrap().clone();
+        let home = bar_display(&app).map(|d| d.key).unwrap_or_default();
         let mut tiling = layout.tiling.lock().unwrap();
-        for (label, _) in visible_boxes(&app) {
+        for (label, w) in visible_boxes(&app) {
             if let Some(id) = label.strip_prefix("box-") {
-                tiling.insert(id, area);
+                if parked.contains_key(id) || tiling.contains(id) {
+                    continue;
+                }
+                let screen = display_of_window(&app, &w)
+                    .map(|d| d.key)
+                    .unwrap_or_else(|| home.clone());
+                tiling.insert(&screen, id, tile_area(&app, &screen));
             }
         }
         tiling.balance();
@@ -1015,7 +1420,19 @@ pub fn minimize_boxes(app: AppHandle) {
         }
     }
     *layout.focus.lock().unwrap() = None;
-    *layout.tiling.lock().unwrap() = Tiling::default();
+    {
+        let mut tiling = layout.tiling.lock().unwrap();
+        let mut last = layout.last_screen.lock().unwrap();
+        for screen in tiling.screens() {
+            if let Some(t) = tiling.get(&screen) {
+                for id in t.ids() {
+                    last.insert(id, screen.clone());
+                }
+            }
+        }
+        tiling.clear();
+    }
+    layout.parked.lock().unwrap().clear();
     *layout.zoomed.lock().unwrap() = None;
 }
 
@@ -1040,17 +1457,51 @@ const BAR_CLEAR: f64 = 80.0;
 /// Space kept along the top and right of the screen.
 const TILE_MARGIN: f64 = 12.0;
 
-/// The part of the screen the boxes share: above the input bar, on the main
-/// screen. Nothing sits along the left any more: the mate icons live
-/// beside the input bar.
-fn tile_area(app: &AppHandle) -> Rect {
-    let (x, y, w, h) = work_area(app);
+/// The part of a screen the boxes share: its work area less a margin,
+/// and on the input bar's screen, above the bar. Nothing sits along the
+/// left any more: the mate icons live beside the input bar.
+fn tile_area(app: &AppHandle, screen: &str) -> Rect {
+    let bar = bar_display(app);
+    let d = displays(app)
+        .into_iter()
+        .find(|d| d.key == screen)
+        .or_else(|| bar.clone());
+    let Some(d) = d else {
+        let (x, y, w, h) = work_area(app);
+        return area_inside(Rect { x, y, w, h }, true);
+    };
+    let has_bar = bar.is_some_and(|b| b.key == d.key);
+    area_inside(d.area, has_bar)
+}
+
+fn area_inside(a: Rect, has_bar: bool) -> Rect {
+    let bottom = if has_bar { BAR_CLEAR } else { TILE_MARGIN };
     Rect {
-        x: x + TILE_MARGIN,
-        y: y + TILE_MARGIN,
-        w: (w - 2.0 * TILE_MARGIN).max(tiling::MIN_W),
-        h: (h - TILE_MARGIN - BAR_CLEAR).max(tiling::MIN_H),
+        x: a.x + TILE_MARGIN,
+        y: a.y + TILE_MARGIN,
+        w: (a.w - 2.0 * TILE_MARGIN).max(tiling::MIN_W),
+        h: (a.h - TILE_MARGIN - bottom).max(tiling::MIN_H),
     }
+}
+
+/// The screen a box opens on: where it was last, if that screen is still
+/// plugged in, otherwise the input bar's.
+fn home_screen(app: &AppHandle, id: &str) -> String {
+    let all = displays(app);
+    let last = app
+        .state::<Layout>()
+        .last_screen
+        .lock()
+        .unwrap()
+        .get(id)
+        .cloned();
+    if let Some(k) = last.filter(|k| all.iter().any(|d| &d.key == k)) {
+        return k;
+    }
+    bar_display(app)
+        .or_else(|| all.first().cloned())
+        .map(|d| d.key)
+        .unwrap_or_default()
 }
 
 /// What a box shows of its place: which edges can be dragged, and
@@ -1065,15 +1516,21 @@ pub struct TileInfo {
 
 /// A box's place now, accounting for an expanded box.
 fn place_of(app: &AppHandle, id: &str) -> Option<Rect> {
-    let area = tile_area(app);
     let layout = app.state::<Layout>();
     if layout.focus.lock().unwrap().as_deref() == Some(id) {
-        return Some(panel_logical(work_area(app)));
+        return Some(panel_logical(bar_area(app)));
     }
+    let screen = layout.tiling.lock().unwrap().screen_of(id)?.to_owned();
+    let area = tile_area(app, &screen);
     if layout.zoomed.lock().unwrap().as_deref() == Some(id) {
         return Some(area);
     }
-    let r = layout.tiling.lock().unwrap().rect(id, area);
+    let r = layout
+        .tiling
+        .lock()
+        .unwrap()
+        .of(id)
+        .and_then(|t| t.rect(id, area));
     r
 }
 
@@ -1085,7 +1542,13 @@ fn info_of(app: &AppHandle, id: &str) -> TileInfo {
         edges: if zoomed || focus {
             Edges::default()
         } else {
-            layout.tiling.lock().unwrap().edges(id)
+            layout
+                .tiling
+                .lock()
+                .unwrap()
+                .of(id)
+                .map(|t| t.edges(id))
+                .unwrap_or_default()
         },
         zoomed,
         focus,
@@ -1308,18 +1771,25 @@ fn start_gesture(window: Window, g: Gesture) {
 
 fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u64) {
     let layout = app.state::<Layout>();
-    let scale = w.scale_factor().unwrap_or(1.0);
-    let cursor = || {
-        app.cursor_position()
-            .ok()
-            .map(|p| (p.x / scale, p.y / scale))
-    };
+    let cursor = || cursor_logical(&app);
     let Some(start) = cursor() else {
         return;
     };
+    let Some(home) = layout
+        .tiling
+        .lock()
+        .unwrap()
+        .screen_of(&id)
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    let all = displays(&app);
     let origin = rect_of(&w);
     let mut last = start;
     let mut target: Option<String> = None;
+    // The screen under the pointer, while it is not the box's own.
+    let mut elsewhere: Option<String> = None;
     let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         std::thread::sleep(Duration::from_millis(10));
@@ -1337,16 +1807,30 @@ fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u6
             continue;
         }
         last = c;
-        let area = tile_area(&app);
         match g {
             Gesture::Drag => {
+                // The box follows the pointer, onto another screen too.
                 if let Some(o) = origin {
                     let _ = w.set_position(LogicalPosition::new(
                         o.x + c.0 - start.0,
                         o.y + c.1 - start.1,
                     ));
                 }
-                let hit = layout.tiling.lock().unwrap().hit(area, c.0, c.1, &id);
+                let over = display_at(&all, c.0, c.1).map(|d| d.key.clone());
+                elsewhere = over.filter(|k| *k != home);
+                // On its own screen, the box under the pointer swaps with
+                // it. On another screen it joins that screen's tiling.
+                let hit = if elsewhere.is_some() {
+                    None
+                } else {
+                    let area = tile_area(&app, &home);
+                    layout
+                        .tiling
+                        .lock()
+                        .unwrap()
+                        .get(&home)
+                        .and_then(|t| t.hit(area, c.0, c.1, &id))
+                };
                 if hit != target {
                     for (t, on) in [(&target, false), (&hit, true)] {
                         if let Some(t) = t {
@@ -1357,11 +1841,13 @@ fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u6
                 }
             }
             Gesture::Resize(edge) => {
+                let area = tile_area(&app, &home);
                 let moved = layout
                     .tiling
                     .lock()
                     .unwrap()
-                    .resize(area, &id, edge, c.0, c.1);
+                    .of_mut(&id)
+                    .is_some_and(|t| t.resize(area, &id, edge, c.0, c.1));
                 if moved {
                     apply_tiling(&app, false);
                 }
@@ -1372,6 +1858,16 @@ fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u6
         if let Some(t) = &target {
             layout.tiling.lock().unwrap().swap(&id, t);
             let _ = app.emit_to(box_label(t).as_str(), "ttyl://tile-target", false);
+        } else if let Some(screen) = &elsewhere {
+            let area = tile_area(&app, screen);
+            if layout.tiling.lock().unwrap().move_to(&id, screen, area) {
+                // An expanded box stays expanded on its new screen.
+                layout
+                    .last_screen
+                    .lock()
+                    .unwrap()
+                    .insert(id.clone(), screen.clone());
+            }
         }
         apply_tiling(&app, true);
     }

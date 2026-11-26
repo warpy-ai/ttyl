@@ -9,6 +9,10 @@
 //! - Dropping a box onto another swaps their places.
 //! - Dragging the edge between two neighbours moves the split between them.
 //!
+//! Each screen has its own tiling ([`Tilings`]): boxes on one screen never
+//! make room for boxes on another, and a box dropped on another screen
+//! joins that screen's tiling.
+//!
 //! Pure geometry, no windows, so the shell and the tests share it. The
 //! browser demo has the same rules in `app/src/lib/tiling.ts`.
 
@@ -187,6 +191,15 @@ impl Tiling {
         true
     }
 
+    /// Puts `to` in `from`'s place, keeping the place's size.
+    fn rename(&mut self, from: &str, to: &str) -> bool {
+        let Some((c, r)) = self.find(from) else {
+            return false;
+        };
+        self.cols[c].cells[r].id = to.to_owned();
+        true
+    }
+
     /// Even shares for everyone.
     pub fn balance(&mut self) {
         for c in &mut self.cols {
@@ -300,6 +313,120 @@ impl Tiling {
                 true
             }
         }
+    }
+}
+
+/// One tiling per screen, keyed by the shell's name for the screen. A box
+/// is in at most one of them.
+#[derive(Debug, Clone, Default)]
+pub struct Tilings {
+    screens: Vec<(String, Tiling)>,
+}
+
+impl Tilings {
+    /// The screen whose tiling holds the box.
+    pub fn screen_of(&self, id: &str) -> Option<&str> {
+        self.screens
+            .iter()
+            .find(|(_, t)| t.contains(id))
+            .map(|(k, _)| k.as_str())
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.screen_of(id).is_some()
+    }
+
+    /// Every box, screen by screen.
+    pub fn ids(&self) -> Vec<String> {
+        self.screens.iter().flat_map(|(_, t)| t.ids()).collect()
+    }
+
+    /// The screens that hold boxes.
+    pub fn screens(&self) -> Vec<String> {
+        self.screens.iter().map(|(k, _)| k.clone()).collect()
+    }
+
+    pub fn get(&self, screen: &str) -> Option<&Tiling> {
+        self.screens
+            .iter()
+            .find(|(k, _)| k == screen)
+            .map(|(_, t)| t)
+    }
+
+    /// The tiling that holds the box.
+    pub fn of(&self, id: &str) -> Option<&Tiling> {
+        self.screens
+            .iter()
+            .find(|(_, t)| t.contains(id))
+            .map(|(_, t)| t)
+    }
+
+    pub fn of_mut(&mut self, id: &str) -> Option<&mut Tiling> {
+        self.screens
+            .iter_mut()
+            .find(|(_, t)| t.contains(id))
+            .map(|(_, t)| t)
+    }
+
+    /// Gives a box a place on `screen`. Does nothing if it has one anywhere.
+    pub fn insert(&mut self, screen: &str, id: &str, area: Rect) {
+        if self.contains(id) {
+            return;
+        }
+        match self.screens.iter_mut().find(|(k, _)| k == screen) {
+            Some((_, t)) => t.insert(id, area),
+            None => {
+                let mut t = Tiling::default();
+                t.insert(id, area);
+                self.screens.push((screen.to_owned(), t));
+            }
+        }
+    }
+
+    /// Takes a box out; its neighbours on that screen grow into the space.
+    pub fn remove(&mut self, id: &str) -> bool {
+        let removed = self.screens.iter_mut().any(|(_, t)| t.remove(id));
+        self.screens.retain(|(_, t)| !t.cols.is_empty());
+        removed
+    }
+
+    /// Moves a box to another screen, where it takes a share. Returns
+    /// whether it moved.
+    pub fn move_to(&mut self, id: &str, screen: &str, area: Rect) -> bool {
+        if self.screen_of(id).is_none_or(|k| k == screen) {
+            return false;
+        }
+        self.remove(id);
+        self.insert(screen, id, area);
+        true
+    }
+
+    /// Swaps two boxes' places, on one screen or across two.
+    pub fn swap(&mut self, a: &str, b: &str) -> bool {
+        let (Some(ka), Some(kb)) = (self.screen_of(a), self.screen_of(b)) else {
+            return false;
+        };
+        if ka == kb {
+            return self.of_mut(a).is_some_and(|t| t.swap(a, b));
+        }
+        // Through a name no box has, so neither rename finds the other.
+        const HOLE: &str = "\u{0}swap";
+        for (from, to) in [(a, HOLE), (b, a), (HOLE, b)] {
+            if let Some(t) = self.of_mut(from) {
+                t.rename(from, to);
+            }
+        }
+        true
+    }
+
+    pub fn balance(&mut self) {
+        for (_, t) in &mut self.screens {
+            t.balance();
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.screens.clear();
     }
 }
 
@@ -496,6 +623,58 @@ mod tests {
         assert!((c.y + c.h + GAP / 2.0 - target).abs() <= 1.0);
         // Other columns are untouched.
         assert_eq!(t.rect("a", AREA).unwrap().h, AREA.h);
+    }
+
+    const SECOND: Rect = Rect {
+        x: 1452.0,
+        y: 12.0,
+        w: 1896.0,
+        h: 1000.0,
+    };
+
+    #[test]
+    fn each_screen_tiles_on_its_own() {
+        let mut t = Tilings::default();
+        t.insert("left", "a", AREA);
+        t.insert("left", "b", AREA);
+        t.insert("right", "c", SECOND);
+        assert_eq!(t.screen_of("c"), Some("right"));
+        // c fills the second screen; a and b share the first.
+        assert_eq!(t.of("c").unwrap().rect("c", SECOND), Some(SECOND));
+        assert_eq!(t.of("a").unwrap().ids(), vec!["a", "b"]);
+        // Inserting again elsewhere does nothing.
+        t.insert("right", "a", SECOND);
+        assert_eq!(t.screen_of("a"), Some("left"));
+    }
+
+    #[test]
+    fn a_box_moved_to_another_screen_leaves_room_behind() {
+        let mut t = Tilings::default();
+        t.insert("left", "a", AREA);
+        t.insert("left", "b", AREA);
+        assert!(t.move_to("b", "right", SECOND));
+        assert_eq!(t.of("a").unwrap().rect("a", AREA), Some(AREA));
+        assert_eq!(t.of("b").unwrap().rect("b", SECOND), Some(SECOND));
+        assert!(!t.move_to("b", "right", SECOND));
+        // The last box leaving a screen drops that screen's tiling.
+        assert!(t.move_to("a", "right", SECOND));
+        assert_eq!(t.screens(), vec!["right".to_owned()]);
+    }
+
+    #[test]
+    fn boxes_swap_across_screens() {
+        let mut t = Tilings::default();
+        t.insert("left", "a", AREA);
+        t.insert("left", "b", AREA);
+        t.insert("right", "c", SECOND);
+        let b = t.of("b").unwrap().rect("b", AREA);
+        assert!(t.swap("b", "c"));
+        assert_eq!(t.screen_of("b"), Some("right"));
+        assert_eq!(t.screen_of("c"), Some("left"));
+        assert_eq!(t.of("c").unwrap().rect("c", AREA), b);
+        assert!(t.swap("a", "c"));
+        assert_eq!(t.of("a").unwrap().ids(), vec!["c", "a"]);
+        assert!(!t.swap("a", "zz"));
     }
 
     #[test]
