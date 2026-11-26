@@ -2,6 +2,23 @@ import { useEffect } from 'react'
 import type { Bridge } from './bridge.ts'
 import type { MateView } from './types.ts'
 
+/** The box shortcuts, which the input bar applies to the addressed mate's box. */
+export type BoxShortcut = 'keyboard' | 'minimize' | 'expand' | 'focus' | 'close'
+
+/** A box shortcut pressed in the input bar, if this key is one. */
+export function boxShortcut(e: Pick<KeyboardEvent, 'metaKey' | 'altKey' | 'shiftKey' | 'code'>): BoxShortcut | null {
+  if (!e.metaKey || e.altKey) return null
+  if (!e.shiftKey) {
+    if (e.code === 'KeyJ') return 'keyboard'
+    if (e.code === 'KeyM' || e.code === 'KeyW') return 'minimize'
+    return null
+  }
+  if (e.code === 'KeyE') return 'expand'
+  if (e.code === 'KeyF') return 'focus'
+  if (e.code === 'KeyW') return 'close'
+  return null
+}
+
 /** Shortcuts that work from any ttyl window (docs/DESIGN.md, "Shortcuts"). */
 export function useWindowShortcuts(bridge: Bridge) {
   useEffect(() => {

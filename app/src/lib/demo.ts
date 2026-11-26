@@ -130,6 +130,7 @@ export function createDemoBridge(): Bridge {
   const events = new Bus<StreamEvent>()
   const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
   const targets = new Bus<Target[]>()
+  const closeAsks = new Bus<string>()
   const mates = new Map<string, MateView>()
   const messages = new Map<string, MessageView[]>()
   const approvals = new Map<string, ApprovalView>()
@@ -955,6 +956,8 @@ export function createDemoBridge(): Bridge {
       }
       publish()
     },
+    askClose: (cid) => closeAsks.emit(cid),
+    onAskClose: (cb) => closeAsks.on(cb),
     toggleExpand: async (cid) => {
       windows.focus = null
       const w = windows.open.get(cid)
