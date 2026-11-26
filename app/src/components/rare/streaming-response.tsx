@@ -1,7 +1,9 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
-// Changed for ttyl: links never become click targets, and finished code blocks can render through renderCode.
+// Changed for ttyl: finished code blocks can render through renderCode; "•" bullets are list items; and with
+// `refs`, https links, #N references, and paths or identifiers left without backticks become links and code
+// (lib/refs.ts). Without `refs`, links stay plain text.
 
 
 import { Check, Copy, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
@@ -9,6 +11,7 @@ import { AnimatePresence, motion, useReducedMotion, type Transition, type Varian
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
+import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
 
 export type StreamingResponseStatus = 'streaming' | 'done' | 'stopped'
 export type StreamingResponseFeedback = 'up' | 'down' | null
@@ -58,7 +61,7 @@ type Block =
 const FENCE = /^\s*```(.*)$/
 const HEADING = /^(#{1,3})\s+(.*)$/
 const QUOTE = /^>\s?(.*)$/
-const BULLET = /^\s*[-*+]\s+(.*)$/
+const BULLET = /^\s*[-*+•]\s+(.*)$/
 const ORDERED = /^\s*(\d+)[.)]\s+(.*)$/
 const SAFE_HREF = /^(https?:|mailto:|\/|#)/i
 
@@ -255,36 +258,84 @@ function Word({ animate, ink, children }: { animate: boolean; ink?: string; chil
     return <span ref={ref}>{children}</span>
 }
 
-type Ctx = { i: number; from: number; ink?: string; caret: React.ReactNode; renderCode?: (lang: string, text: string) => React.ReactNode }
+type Ctx = {
+    i: number
+    from: number
+    ink?: string
+    caret: React.ReactNode
+    renderCode?: (lang: string, text: string) => React.ReactNode
+    refs?: Refs
+}
+
+const CODE = 'rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/[0.08]'
+
+// ttyl: a reference the box resolved, as a link that says where it goes.
+function RefLink({ target, children }: { target: RefTarget; children: React.ReactNode }) {
+    return (
+        <a
+            href="#"
+            className="ref-link"
+            title={target.title}
+            onClick={(e) => {
+                e.preventDefault()
+                target.open()
+            }}
+        >
+            {children}
+        </a>
+    )
+}
+
+function words(text: string, ctx: Ctx, key: string): React.ReactNode[] {
+    return text.split(/(\s+)/).map((token, t) => {
+        if (!token) {
+            return null
+        }
+        if (/^\s+$/.test(token)) {
+            return token.includes('\n') ? <br key={`b${key}-${t}`} /> : token
+        }
+        ctx.i += 1
+        return (
+            <Word key={`w${ctx.i}`} animate={ctx.i > ctx.from} ink={ctx.ink}>
+                {token}
+            </Word>
+        )
+    })
+}
+
+function word(ctx: Ctx, node: React.ReactNode): React.ReactNode {
+    ctx.i += 1
+    return (
+        <Word key={`w${ctx.i}`} animate={ctx.i > ctx.from} ink={ctx.ink}>
+            {node}
+        </Word>
+    )
+}
+
+// ttyl: prose with its references picked out (lib/refs.ts).
+function refText(text: string, ctx: Ctx, key: number): React.ReactNode[] {
+    const refs = ctx.refs!
+    return refSegments(text).flatMap((seg, n): React.ReactNode[] => {
+        if (seg.t === 'text') {
+            return words(seg.s, ctx, `${key}-${n}`)
+        }
+        if (seg.t === 'code') {
+            return [word(ctx, <code className={CODE}>{seg.s}</code>)]
+        }
+        const target = seg.t === 'url' ? refs.url(seg.url) : refs.hash(seg.n, seg.repo)
+        const label = seg.t === 'url' ? urlLabel(seg.url) : seg.s
+        return [word(ctx, target ? <RefLink target={target}>{label}</RefLink> : label)]
+    })
+}
 
 function renderInline(nodes: Inline[], ctx: Ctx): React.ReactNode[] {
     return nodes.flatMap((node): React.ReactNode[] => {
         const key = ctx.i
         if (node.type === 'text') {
-            return node.text.split(/(\s+)/).map((token, t) => {
-                if (!token) {
-                    return null
-                }
-                if (/^\s+$/.test(token)) {
-                    return token.includes('\n') ? <br key={`b${key}-${t}`} /> : token
-                }
-                ctx.i += 1
-                return (
-                    <Word key={`w${ctx.i}`} animate={ctx.i > ctx.from} ink={ctx.ink}>
-                        {token}
-                    </Word>
-                )
-            })
+            return ctx.refs ? refText(node.text, ctx, key) : words(node.text, ctx, String(key))
         }
         if (node.type === 'code') {
-            ctx.i += 1
-            return [
-                <Word key={`w${ctx.i}`} animate={ctx.i > ctx.from} ink={ctx.ink}>
-                    <code className="rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/[0.08]">
-                        {node.text}
-                    </code>
-                </Word>,
-            ]
+            return [word(ctx, <code className={CODE}>{node.text}</code>)]
         }
         const children = renderInline(node.children, ctx)
         if (node.type === 'strong') {
@@ -297,7 +348,11 @@ function renderInline(nodes: Inline[], ctx: Ctx): React.ReactNode[] {
         if (node.type === 'em') {
             return [<em key={`e${key}`}>{children}</em>]
         }
-        // ttyl: a mate's words never become a click target, so links stay text.
+        // ttyl: a link opens only through the box, and only to https.
+        const target = node.href && ctx.refs ? ctx.refs.url(node.href) : null
+        if (target) {
+            return [<RefLink key={`a${key}`} target={target}>{children}</RefLink>]
+        }
         return [
             <span key={`a${key}`} className="underline decoration-[1.5px] underline-offset-4 opacity-80">
                 {children}
@@ -431,6 +486,8 @@ export type StreamingResponseProps = Omit<React.ComponentProps<'div'>, 'children
     onCopy?: (text: string) => void
     /** ttyl: renders a finished fenced code block. */
     renderCode?: (lang: string, text: string) => React.ReactNode
+    /** ttyl: resolves links and #N references; without it they stay text. */
+    refs?: Refs
 }
 
 function StreamingResponse({
@@ -444,6 +501,7 @@ function StreamingResponse({
     onRetry,
     onCopy,
     renderCode,
+    refs,
     className,
     ...props
 }: StreamingResponseProps) {
@@ -454,7 +512,7 @@ function StreamingResponse({
     const [initial] = useState(() => (status === 'streaming' ? 0 : text.length))
     const [shown, setShown] = useState(initial)
     const [initialWords] = useState(() => {
-        const ctx: Ctx = { i: 0, from: Infinity, ink, caret: null }
+        const ctx: Ctx = { i: 0, from: Infinity, ink, caret: null, refs }
         parseBlocks(text.slice(0, initial)).forEach((block) => renderBlock(block, ctx, false))
         return ctx.i
     })
@@ -509,7 +567,7 @@ function StreamingResponse({
     const caretTrack = useRef<CaretTrack>(null)
     const caret = !settled ? <Caret key="caret" ink={ink} reduced={reduced} trackRef={caretTrack} /> : null
 
-    const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : initialWords, ink, caret, renderCode }
+    const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : initialWords, ink, caret, renderCode, refs }
     const blocks = parseBlocks(visible)
     const content = blocks.map((block, n) => (
         <React.Fragment key={`b${run}-${n}`}>{renderBlock(block, ctx, n === blocks.length - 1 && !!caret, !streaming)}</React.Fragment>

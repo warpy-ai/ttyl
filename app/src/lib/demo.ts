@@ -315,7 +315,15 @@ export function createDemoBridge(): Bridge {
     messages.set(h.id, [
       msg(h.id, 'user', 'Build a minimal Tauri 2.12 app that opens a tray menu on double click, and tell me whether the menu still opens twice.', 300_000, { from: '#1 research' }),
       msg(h.id, 'mate', 'Scaffolded `tray-repro` with the 2.12 template. Building now; I will double-click the tray icon twenty times and count the menus.', 240_000),
+      msg(h.id, 'mate', 'Repro is up as #82. 20 double clicks, 20 menus: fixed.\n- tray code lives in src-tauri/src/tray.rs\n- run it with `bun tauri dev --features tray-repro`\n- upstream fix: https://github.com/tauri-apps/tauri/pull/12345', 120_000),
     ])
+    // Its report reaches the parent, which sums it up.
+    const report = msg('c_demo1', 'user', 'Your helper #10 tray-repro says:\n\nRepro is up as #82. 20 double clicks, 20 menus: fixed.\n• tray code lives in src-tauri/src/tray.rs\n• run it with --features tray-repro', 110_000, { from: '#10 tray-repro' })
+    messages.get('c_demo1')!.push(
+      report,
+      msg('c_demo1', 'mate', '#10 confirms the double-click bug is gone on 2.12: 20/20 single menus in the repro (#82). The fix is upstream in tauri-apps/tauri#12345, so we can drop the debounce in src-tauri/src/tray.rs and the `TRAY_DEBOUNCE_MS` env var once we bump. Want me to open that PR?', 100_000, { reply_to: report.id }),
+    )
+    mates.get('c_demo1')!.prs = [{ repo: 'warpy-ai/clippy', number: 82, url: 'https://github.com/warpy-ai/clippy/pull/82', state: 'open', title: 'Tray double-click repro' }]
   }
   // Each inbox row shows the first line of the mate's latest reply.
   for (const [mid, list] of messages) {

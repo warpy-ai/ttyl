@@ -1593,9 +1593,19 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 
 .sub-panel {
   width: 360px; flex: none; min-height: 0; display: flex; flex-direction: column;
-  border-left: 1px solid var(--edge);
   animation: sub-in 260ms var(--ease);
 }
+/* The divider: a hairline with a wider grip. Drag, arrow keys, or
+   double-click to reset (views/Box.tsx). */
+.sub-split { position: relative; flex: none; width: 1px; background: var(--edge); cursor: col-resize; outline: none; z-index: 2; }
+.sub-split::before { content: ''; position: absolute; inset: 0 -4px; }
+.sub-split::after {
+  content: ''; position: absolute; top: 50%; left: -1px; width: 3px; height: 32px; margin-top: -16px;
+  border-radius: 2px; background: var(--text-dim); opacity: 0; transition: opacity 120ms;
+}
+.sub-split:hover::after, .sub-split:focus-visible::after, .box-row.splitting .sub-split::after { opacity: 0.6; }
+.box-row.splitting { cursor: col-resize; user-select: none; -webkit-user-select: none; }
+.box-row.splitting .sub-panel { animation: none; }
 @keyframes sub-in { from { opacity: 0; transform: translateX(12px); } }
 @media (prefers-reduced-motion: reduce) { .sub-panel { animation: sub-fade 120ms linear; } }
 @keyframes sub-fade { from { opacity: 0; } }
@@ -1712,3 +1722,22 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .island .ib-icon { width: 22px; height: 22px; border-radius: 6px; }
 .island .ib-line { color: var(--text); }
 .island-foot { display: flex; justify-content: space-between; padding: 6px 8px 2px; font-size: 10.5px; color: var(--text-dim); border-top: 1px solid var(--edge); margin-top: 2px; }
+
+/* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
+:root { --link: #2f6bd3; }
+@media (prefers-color-scheme: dark) { :root { --link: #84b4ff; } }
+.ref-link {
+  color: var(--link); text-decoration: none; border-radius: 3px; cursor: pointer;
+  background-image: linear-gradient(currentColor, currentColor); background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 100%;
+  background-color: transparent; transition: background-color 120ms;
+}
+.ref-link:hover { background-color: color-mix(in srgb, var(--link) 14%, transparent); }
+.ref-link:focus-visible { outline: 1.5px solid var(--link); outline-offset: 1px; }
+.reply code .ref-link, .ref-link code { color: inherit; }
+/* A helper's report in the parent's box reads like a reply. */
+.msg.user.from-mate { white-space: normal; }
+.msg .from-reply { font-size: 13px; line-height: 19px; }
+.msg .from-reply > div:first-child { gap: 6px; }
+.msg .reply ul, .msg .reply ol, .sub-reply .reply ul, .sub-reply .reply ol { margin: 0; }
+.sub-reply .reply > div:first-child { gap: 6px; }
+.sub-reply code, .msg .from-reply code { font: 12px var(--mono); }

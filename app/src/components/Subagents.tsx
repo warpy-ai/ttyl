@@ -12,6 +12,7 @@ import { label, useMessages } from '../lib/store.ts'
 import type { ApprovalView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
 import { AgentIcon } from './AgentIcon.tsx'
 import { Reply } from './Reply.tsx'
+import type { Refs } from '../lib/refs.ts'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
   running: 'running',
@@ -152,7 +153,13 @@ export function SubagentPanel({
   onPick,
   onCloseTab,
   onClose,
+  width,
+  refs,
 }: {
+  /** Set by the divider beside it. */
+  width: number
+  /** Links and #N references in the helper's words. */
+  refs?: Refs
   bridge: Bridge
   mateId: string
   mateName: string
@@ -176,7 +183,7 @@ export function SubagentPanel({
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
   return (
-    <aside className="sub-panel" aria-label={helper ? `Helper ${label(helper)}` : `Subagent ${subagentName(a!)}`}>
+    <aside className="sub-panel" style={{ width }} aria-label={helper ? `Helper ${label(helper)}` : `Subagent ${subagentName(a!)}`}>
       <div className="sub-tabs">
         {tabs.map((id) => {
           const t = tabOf(id, agents, helpers)
@@ -218,9 +225,10 @@ export function SubagentPanel({
           mateName={mateName}
           approval={approvals.find((x) => x.mate_id === helper.id)}
           renderApproval={renderApproval}
+          refs={refs}
         />
       ) : (
-        <SubagentBody key={a!.id} bridge={bridge} mateId={mateId} mateName={mateName} a={a!} />
+        <SubagentBody key={a!.id} bridge={bridge} mateId={mateId} mateName={mateName} a={a!} refs={refs} />
       )}
     </aside>
   )
@@ -285,7 +293,7 @@ function NoteInput({ id, placeholder, via, viaTitle, send }: { id: string; place
   )
 }
 
-function SubagentBody({ bridge, mateId, mateName, a }: { bridge: Bridge; mateId: string; mateName: string; a: SubagentDetail }) {
+function SubagentBody({ bridge, mateId, mateName, a, refs }: { bridge: Bridge; mateId: string; mateName: string; a: SubagentDetail; refs?: Refs }) {
   const now = useNow(a.status === 'running')
   const { list, onScroll } = useFollow([a.entries.length, a.status])
   return (
@@ -307,9 +315,13 @@ function SubagentBody({ bridge, mateId, mateName, a }: { bridge: Bridge; mateId:
             <div key={i} className="sub-tool mono">
               {e.text}
             </div>
-          ) : (
-            <div key={i} className={e.kind === 'error' ? 'sub-error' : 'sub-text'}>
+          ) : e.kind === 'error' ? (
+            <div key={i} className="sub-error">
               {e.text}
+            </div>
+          ) : (
+            <div key={i} className="sub-reply">
+              <Reply text={e.text} fresh={false} refs={refs} />
             </div>
           ),
         )}
@@ -321,7 +333,9 @@ function SubagentBody({ bridge, mateId, mateName, a }: { bridge: Bridge; mateId:
         {a.status !== 'running' && a.result && (
           <div className={`sub-card${a.status === 'completed' ? '' : ' bad'}`}>
             <div className="sub-label">{a.status === 'completed' ? `handed back to ${mateName}` : STATUS_WORD[a.status]}</div>
-            <div className="sub-text">{a.result}</div>
+            <div className="sub-reply">
+              <Reply text={a.result} fresh={false} refs={refs} />
+            </div>
           </div>
         )}
       </div>
@@ -344,7 +358,9 @@ function HelperBody({
   mateName,
   approval,
   renderApproval,
+  refs,
 }: {
+  refs?: Refs
   bridge: Bridge
   helper: MateView
   mateName: string
@@ -379,12 +395,14 @@ function HelperBody({
         {messages.map((m, i) =>
           m.role === 'mate' ? (
             <div key={m.id} className="sub-reply">
-              <Reply text={m.text} fresh={m.created_at > openedAt} />
+              <Reply text={m.text} fresh={m.created_at > openedAt} refs={refs} />
             </div>
           ) : m.role === 'user' && m.from ? (
             <div key={m.id} className="sub-card">
               <div className="sub-label">{i === 0 ? `asked by ${m.from}` : `from ${m.from}`}</div>
-              <div className="sub-text">{m.text}</div>
+              <div className="sub-reply">
+                <Reply text={m.text} fresh={false} refs={refs} />
+              </div>
             </div>
           ) : m.role === 'user' ? (
             <div key={m.id} className="sub-text sub-you">
