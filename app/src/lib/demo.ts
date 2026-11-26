@@ -735,9 +735,20 @@ export function createDemoBridge(): Bridge {
         return null as T
       }
       if (method === 'PATCH') {
-        const p = body as { name?: string; read?: boolean; dismiss_suggestion?: boolean; window?: unknown; workspace?: number; model?: string }
+        const p = body as {
+          name?: string
+          read?: boolean
+          dismiss_suggestion?: boolean
+          window?: unknown
+          workspace?: number
+          model?: string
+          effort?: string
+          permission_mode?: MateView['permission_mode']
+        }
         if (p.workspace !== undefined) c.workspace = Math.min(9, Math.max(1, p.workspace))
         if (p.model !== undefined) c.model = p.model.trim() || null
+        if (p.effort !== undefined) c.effort = p.effort.trim() || null
+        if (p.permission_mode !== undefined) c.permission_mode = p.permission_mode
         if (p.name !== undefined) {
           c.name = p.name ? p.name.toLowerCase() : null
           c.suggested_name = null

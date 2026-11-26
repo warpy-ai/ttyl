@@ -461,3 +461,7 @@ The biggest risk is that Channels is still a research preview, so its flags and 
 - [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview)
 - [Use the Claude Agent SDK with your Claude plan, Help Center](https://support.claude.com/en/articles/15036540)
 - [Tauri 2](https://v2.tauri.app/) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+
+### Effort and permission mode
+
+`PATCH /v1/mates/{id}` takes `effort` (`low`, `medium`, `high`, `xhigh`, `max`, or `""` for the model's default) and `permission_mode` (`ask`, `accept_edits`, `plan`, `auto`). Both are stored on the mate, shown on `MateView`, and sent to its session as a `settings` frame right after `welcome` and on every change. The SDK worker starts each query with them (`effort`, `permissionMode`: `default`, `acceptEdits`, `plan`, `auto`) and applies a change to the running query at once (`applyFlagSettings({effortLevel})`, `setPermissionMode`), so nothing restarts. Claude Code's bypass mode is never used.

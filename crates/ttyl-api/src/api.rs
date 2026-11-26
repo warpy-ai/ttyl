@@ -37,6 +37,13 @@ pub struct MateView {
     /// full model id); `None` uses its profile's default.
     #[serde(default)]
     pub model: Option<String>,
+    /// How hard it thinks: `low`, `medium`, `high`, `xhigh` or `max`;
+    /// `None` uses the model's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// What it may do without asking (see [`PermissionMode`]).
+    #[serde(default)]
+    pub permission_mode: PermissionMode,
     /// Unix milliseconds.
     pub created_at: i64,
     /// Unix milliseconds of the last status change.
@@ -124,7 +131,53 @@ pub struct PatchMate {
     /// An idle session restarts on it at once; a busy one when its turn ends.
     #[serde(default)]
     pub model: Option<String>,
+    /// Sets the effort level (`low` to `max`); `Some("")` goes back to the
+    /// model's default. Applies from the next turn, without a restart.
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// Sets what the mate may do without asking, from the next tool call.
+    #[serde(default)]
+    pub permission_mode: Option<PermissionMode>,
 }
+
+/// What a mate may do without asking you. Full access (Claude Code's
+/// bypass mode) is left out on purpose: ttyl's asks are the safety net.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionMode {
+    /// Asks before edits and commands, as a mate always has.
+    #[default]
+    Ask,
+    /// File edits go ahead; commands still ask.
+    AcceptEdits,
+    /// Plans only: reads and researches, changes nothing.
+    Plan,
+    /// Claude Code's auto mode: a classifier allows safe actions and asks
+    /// about the rest.
+    Auto,
+}
+
+impl PermissionMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::AcceptEdits => "accept_edits",
+            Self::Plan => "plan",
+            Self::Auto => "auto",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "accept_edits" => Self::AcceptEdits,
+            "plan" => Self::Plan,
+            "auto" => Self::Auto,
+            _ => Self::Ask,
+        }
+    }
+}
+
+/// The effort levels a mate can run at.
+pub const EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
 /// Who a message goes to. The app resolves mentions, leading names and the
 /// sticky target; `ttyld` validates what it gets.

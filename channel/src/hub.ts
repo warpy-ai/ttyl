@@ -169,6 +169,7 @@ export class HubClient {
         if (!this.ready) return
         this.handlers.onVerdict(frame.request_id, frame.behavior)
         return
+      case 'settings':
       case 'stop':
       case 'unqueue':
       case 'send_now':

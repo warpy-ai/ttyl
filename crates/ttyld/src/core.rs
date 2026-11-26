@@ -12,8 +12,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
     ApprovalView, AttachIn, Attachment, AttachmentKind, ClosedMate, CreateMate, Delivery, FileRef,
-    MateView, MessageView, PatchMate, QueuedMessage, Role, SearchSource, SearchStatus, SearchView,
-    SendMessage, SendResult, StreamEvent, WindowState,
+    MateView, MessageView, PatchMate, PermissionMode, QueuedMessage, Role, SearchSource,
+    SearchStatus, SearchView, SendMessage, SendResult, StreamEvent, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
@@ -101,6 +101,8 @@ struct Record {
     created_at: i64,
     workspace: u32,
     model: Option<String>,
+    effort: Option<String>,
+    permission_mode: PermissionMode,
 }
 
 struct Live {
@@ -207,7 +209,8 @@ impl Core {
         {
             let mut stmt = db.prepare(
                 "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                        suggested_once, created_at, workspace, model
+                        suggested_once, created_at, workspace, model,
+                        effort, permission_mode
                  FROM mates WHERE closed_at IS NULL",
             )?;
             let rows = stmt.query_map([], row_to_record)?;
@@ -360,6 +363,8 @@ impl Core {
             window: l.rec.window,
             workspace: l.rec.workspace,
             model: l.rec.model.clone(),
+            effort: l.rec.effort.clone(),
+            permission_mode: l.rec.permission_mode,
             created_at: l.rec.created_at,
             status_since: l.status_since,
             queued: Self::queued_of(inner, l),
@@ -529,6 +534,8 @@ impl Core {
                 created_at: now,
                 workspace,
                 model,
+                effort: None,
+                permission_mode: PermissionMode::Ask,
             };
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
@@ -778,6 +785,43 @@ impl Core {
                 }
             }
         }
+        if req.effort.is_some() || req.permission_mode.is_some() {
+            let l = inner.live.get_mut(id).unwrap();
+            if let Some(raw) = req.effort.as_deref() {
+                l.rec.effort = match raw.trim() {
+                    "" => None,
+                    e if EFFORT_LEVELS.contains(&e) => Some(e.to_owned()),
+                    e => {
+                        return Err(CoreError::BadRequest(format!(
+                            "`{e}` isn't an effort level: use {}",
+                            EFFORT_LEVELS.join(", ")
+                        )))
+                    }
+                };
+            }
+            if let Some(mode) = req.permission_mode {
+                l.rec.permission_mode = mode;
+            }
+            let frame = settings_frame(&l.rec);
+            if let Some((_, tx)) = &l.channel {
+                let _ = tx.send(frame);
+            }
+            let (effort, mode) = (l.rec.effort.clone(), l.rec.permission_mode);
+            inner.db.execute(
+                "UPDATE mates SET effort = ?2, permission_mode = ?3 WHERE id = ?1",
+                params![id, effort, mode.as_str()],
+            )?;
+            Self::audit(
+                &inner,
+                "mate_settings",
+                Some(id),
+                &format!(
+                    "{} {}",
+                    effort.as_deref().unwrap_or("default"),
+                    mode.as_str()
+                ),
+            );
+        }
         if req.dismiss_suggestion {
             inner
                 .db
@@ -955,10 +999,11 @@ impl Core {
                 .db
                 .query_row(
                     "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                            suggested_once, created_at, workspace, model, closed_at
+                            suggested_once, created_at, workspace, model,
+                            effort, permission_mode, closed_at
                      FROM mates WHERE id = ?1 AND closed_at IS NOT NULL",
                     [id],
-                    |r| Ok((row_to_record(r)?, r.get(12)?)),
+                    |r| Ok((row_to_record(r)?, r.get(14)?)),
                 )
                 .optional()?;
             let now = now_ms();
@@ -1393,6 +1438,7 @@ impl Core {
         let _ = tx.send(DaemonFrame::Welcome {
             mate_id: mate_id.into(),
         });
+        let _ = tx.send(settings_frame(&l.rec));
         l.channel = Some((conn, tx));
         l.ever_connected = true;
         // A new session starts with an empty queue of its own.
@@ -2600,6 +2646,13 @@ fn check_model(m: &str) -> Result<String> {
     }
 }
 
+fn settings_frame(rec: &Record) -> DaemonFrame {
+    DaemonFrame::Settings {
+        effort: rec.effort.clone(),
+        permission_mode: rec.permission_mode,
+    }
+}
+
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
     let window: Option<String> = r.get(6)?;
     Ok(Record {
@@ -2615,6 +2668,10 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         created_at: r.get(9)?,
         workspace: r.get::<_, Option<u32>>(10)?.unwrap_or(1).max(1),
         model: r.get(11)?,
+        effort: r.get(12)?,
+        permission_mode: PermissionMode::parse(
+            r.get::<_, Option<String>>(13)?.as_deref().unwrap_or(""),
+        ),
     })
 }
 

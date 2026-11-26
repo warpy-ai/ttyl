@@ -32,6 +32,7 @@ fn connect(core: &Core, id: &str) -> (u64, mpsc::UnboundedReceiver<DaemonFrame>)
     let (tx, mut rx) = mpsc::unbounded_channel();
     let conn = core.channel_hello(id, &secret(core, id), tx).expect("auth");
     assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Welcome { .. })));
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Settings { .. })));
     (conn, rx)
 }
 
@@ -2175,4 +2176,68 @@ async fn attachments_reach_the_session_by_path() {
         path: "notes.txt".into(),
     }];
     assert!(matches!(f.core.send(bad), Err(CoreError::BadRequest(_))));
+}
+
+#[tokio::test]
+async fn effort_and_permission_mode_reach_the_session() {
+    let f = fixture();
+    let m = new(&f.core);
+    assert_eq!(m.permission_mode, PermissionMode::Ask);
+    assert_eq!(m.effort, None);
+    let (_conn, mut rx) = connect(&f.core, &m.id);
+    let v = f
+        .core
+        .patch(
+            &m.id,
+            PatchMate {
+                effort: Some("high".into()),
+                permission_mode: Some(PermissionMode::Plan),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(v.effort.as_deref(), Some("high"));
+    assert_eq!(v.permission_mode, PermissionMode::Plan);
+    assert_eq!(
+        rx.try_recv().unwrap(),
+        DaemonFrame::Settings {
+            effort: Some("high".into()),
+            permission_mode: PermissionMode::Plan
+        }
+    );
+    // A reconnecting session gets them with its welcome.
+    let (tx, mut rx2) = mpsc::unbounded_channel();
+    f.core
+        .channel_hello(&m.id, &secret(&f.core, &m.id), tx)
+        .unwrap();
+    assert!(matches!(rx2.try_recv(), Ok(DaemonFrame::Welcome { .. })));
+    assert!(matches!(
+        rx2.try_recv(),
+        Ok(DaemonFrame::Settings {
+            permission_mode: PermissionMode::Plan,
+            ..
+        })
+    ));
+    // "" goes back to the model's default; nonsense is refused.
+    let v = f
+        .core
+        .patch(
+            &m.id,
+            PatchMate {
+                effort: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(v.effort, None);
+    assert!(matches!(
+        f.core.patch(
+            &m.id,
+            PatchMate {
+                effort: Some("turbo".into()),
+                ..Default::default()
+            }
+        ),
+        Err(CoreError::BadRequest(_))
+    ));
 }
