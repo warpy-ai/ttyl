@@ -130,6 +130,7 @@ Leading mentions and leading names are stripped from the text the mate receives;
 | `⌘.` | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |
 | `↑` / `↓` | In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent) |
 | `⌥↑` | Take the newest queued message back into the input bar to edit |
+| `⌘⇧V` | Paste inline, however long (a long `⌘V` paste goes as a text file) |
 | `⌘M` | Minimize the focused box to the dock (in the input bar: the addressed mate's box) |
 | `⌘⇧E` | Expand or shrink the focused box, or from the input bar the addressed mate's box |
 | `⌘⇧F` | Focus mode on the focused box, or from the input bar the addressed mate's box |

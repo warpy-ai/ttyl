@@ -84,3 +84,30 @@ export function preview(bridge: Bridge, path: string): Promise<string | null> {
   }
   return p
 }
+
+/** A paste longer than this goes as a text file (⌘⇧V still pastes it inline). */
+export const LONG_PASTE_CHARS = 16_000
+export const LONG_PASTE_LINES = 300
+
+export function isLongPaste(text: string): boolean {
+  if (text.length > LONG_PASTE_CHARS) return true
+  let lines = 1
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10 && ++lines > LONG_PASTE_LINES) return true
+  return false
+}
+
+/** A long paste as a text file, named like a pasted screenshot. */
+export function pasteFile(text: string, now = new Date()): File {
+  const name = pastedName({ name: '', type: 'text/plain' }, now).replace(/^Pasted /, 'Pasted text ').replace(/\.plain$/, '.txt')
+  return new File([text], name, { type: 'text/plain' })
+}
+
+/** A selection from a reply, as a Markdown quote ahead of what you type. */
+export function quoteBlock(text: string, who?: string): string {
+  const body = text
+    .trim()
+    .split('\n')
+    .map((l) => (l ? `> ${l}` : '>'))
+    .join('\n')
+  return `${who ? `${who} said:\n` : ''}${body}\n\n`
+}
