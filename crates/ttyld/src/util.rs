@@ -61,6 +61,25 @@ pub fn write_private(path: &std::path::Path, contents: &str) -> std::io::Result<
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
+/// This machine's name, as clients show it ("Lucas's MacBook Pro").
+pub fn host_name() -> String {
+    let run = |cmd: &str, args: &[&str]| {
+        std::process::Command::new(cmd)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .filter(|s| !s.is_empty())
+    };
+    if cfg!(target_os = "macos") {
+        if let Some(n) = run("/usr/sbin/scutil", &["--get", "ComputerName"]) {
+            return n;
+        }
+    }
+    run("hostname", &[]).unwrap_or_else(|| "this computer".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

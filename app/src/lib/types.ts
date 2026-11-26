@@ -275,6 +275,31 @@ export type StreamEvent =
   | { type: 'workspace_removed'; n: number }
   | { type: 'github'; github: GithubView }
   | { type: 'plugins'; plugins: PluginView[] }
+  /** First frame on the stream: protocol, and where event numbering stands. */
+  | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }
+  /** Something ttyld decided deserves a notification. */
+  | { type: 'alert'; alert: AlertView }
+
+export type AlertKind =
+  | 'reply'
+  | 'question'
+  | 'approval'
+  | 'reminder'
+  | 'error'
+  | 'routine'
+  | 'group'
+  | 'note'
+
+export interface AlertView {
+  id: string
+  kind: AlertKind
+  mate_id?: string
+  title: string
+  body: string
+  /** The message, approval or merge it's about. */
+  about?: string
+  at: number
+}
 
 /** A Claude Code plugin every mate in every workspace loads. */
 export interface PluginView {

@@ -1,6 +1,8 @@
 //! ttyld: the ttyl daemon. See docs/SPEC.md ("Gateway service").
 
+pub mod alerts;
 pub mod api;
+pub mod awake;
 pub mod core;
 pub mod cron;
 pub mod db;
@@ -12,6 +14,7 @@ pub mod migrate;
 pub mod paths;
 pub mod secrets;
 pub mod status;
+pub mod stream;
 pub mod util;
 
 use std::path::Path;

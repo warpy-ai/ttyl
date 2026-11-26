@@ -223,6 +223,8 @@ async fn main() -> anyhow::Result<()> {
         store,
         core.event_sender(),
     ));
+    // Number events, decide alerts and keep the Mac awake from the start.
+    core.journal();
     let hub_url = hub::serve(Arc::clone(&core), args.hub_port).await?;
     core.set_hub_url(hub_url.clone())?;
     tracing::info!("channel hub at {hub_url}");

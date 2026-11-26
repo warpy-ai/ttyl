@@ -739,6 +739,76 @@ pub enum StreamEvent {
     Github {
         github: GithubView,
     },
+    /// The first frame on `/v1/stream`: which protocol this ttyld speaks
+    /// and where its event numbering stands. Clients that resume pass
+    /// `epoch` and the last `seq` they saw back as `?epoch=&since=`.
+    Hello {
+        protocol: u32,
+        /// Changes whenever ttyld restarts or loses its event history, so
+        /// a client knows its `since` no longer means anything.
+        epoch: String,
+        /// The newest event number so far.
+        seq: u64,
+        /// Optional features: `resume`, `alerts`.
+        caps: Vec<String>,
+        /// The Mac's name, for clients that show which host they're on.
+        host: String,
+    },
+    /// Something worth a notification, decided once in ttyld so every
+    /// client (the Mac, a phone) taps you on the shoulder for the same
+    /// things. Each client still applies its own settings and noise rules.
+    Alert {
+        alert: AlertView,
+    },
+}
+
+/// The version of the `/v1/stream` protocol (the `hello` frame).
+pub const STREAM_PROTOCOL: u32 = 2;
+
+/// One event on `/v1/stream` with its number. Events before `hello` and
+/// the snapshot carry no number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StreamFrame {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    #[serde(flatten)]
+    pub event: StreamEvent,
+}
+
+/// What a notification is about (docs/DESIGN.md, "Notifications").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertKind {
+    /// A mate replied.
+    Reply,
+    /// A mate set `blocked` and is waiting on an answer.
+    Question,
+    /// A tool approval or a merge card is waiting.
+    Approval,
+    /// A question or approval has waited five minutes.
+    Reminder,
+    Error,
+    /// A routine's reply, or a routine that couldn't run.
+    Routine,
+    /// One summary for a group message.
+    Group,
+    /// A mate called the `notify` tool, or an integration changed state.
+    Note,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AlertView {
+    pub id: String,
+    pub kind: AlertKind,
+    /// The mate it's about; tapping the notification opens it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mate_id: Option<String>,
+    pub title: String,
+    pub body: String,
+    /// The message, approval or merge it's about, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    pub at: i64,
 }
 
 /// The owner's GitHub sign-in, through the ttyl GitHub App, used to list
