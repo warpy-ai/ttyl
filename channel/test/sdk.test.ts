@@ -53,6 +53,8 @@ function fakeSdk(script: Script) {
   const runs: Options[] = []
   /** Every user message the model got, as sent. */
   const inputs: unknown[] = []
+  /** Settings changed on a running query: [method, value]. */
+  const live: [string, unknown][] = []
   const sdk = {
     tool: (name: string, _d: string, _s: unknown, handler: (a: unknown) => Promise<unknown>) => ({ name, handler }),
     createSdkMcpServer: (o: { tools: { name: string; handler: (a: unknown) => Promise<unknown> }[] }) => ({
@@ -92,10 +94,14 @@ function fakeSdk(script: Script) {
           else yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '' }
         }
       })()
-      return Object.assign(gen, { interrupt: async () => interrupt?.() })
+      return Object.assign(gen, {
+        interrupt: async () => interrupt?.(),
+        setPermissionMode: async (m: string) => void live.push(['mode', m]),
+        applyFlagSettings: async (v: unknown) => void live.push(['flags', v]),
+      })
     },
   }
-  return { sdk: sdk as unknown as Sdk, runs, inputs }
+  return { sdk: sdk as unknown as Sdk, runs, inputs, live }
 }
 
 const meta = (msg_id: string, extra: Partial<EventMeta> = {}): EventMeta => ({
@@ -120,7 +126,7 @@ function setup(
   mkdirSync(home)
   if (mode === 'api_key') writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
   const hub = new FakeHub()
-  const { sdk, runs, inputs } = fakeSdk(script)
+  const { sdk, runs, inputs, live } = fakeSdk(script)
   const make = () =>
     createWorker({
       hub,
@@ -133,7 +139,7 @@ function setup(
       ...(plugins ? { plugins } : {}),
       baseEnv: { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 'plan-token', ANTHROPIC_API_KEY: 'other' },
     })
-  return { hub, runs, inputs, worker: make(), make, profileDir, home }
+  return { hub, runs, inputs, live, worker: make(), make, profileDir, home }
 }
 
 describe('turns', () => {
@@ -553,6 +559,26 @@ describe('plugins', () => {
     expect(seen[3]).toContain('<channel')
     // Still answered in the right box.
     expect(hub.requests[0]).toEqual({ type: 'reply', text: 'done', msg_id: 'm_1' })
+  })
+
+  test('effort and permission mode: at start and while running', async () => {
+    const { worker, runs, live } = setup(async () => 'ok')
+    worker.control({ type: 'settings', effort: 'high', permission_mode: 'plan' })
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    expect(runs[0]!.permissionMode).toBe('plan')
+    expect(runs[0]!.effort).toBe('high')
+    // Changed while the session runs: applied to it, no restart.
+    worker.control({ type: 'settings', effort: null, permission_mode: 'accept_edits' })
+    expect(live).toEqual([
+      ['flags', { effortLevel: null }],
+      ['mode', 'acceptEdits'],
+    ])
+    expect(runs.length).toBe(1)
+    // Nonsense effort falls back to the default; the mode never becomes bypass.
+    worker.control({ type: 'settings', effort: 'turbo', permission_mode: 'ask' })
+    expect(live.at(-1)).toEqual(['mode', 'default'])
+    worker.close()
   })
 
   test('a command can be the first message after a restart', async () => {

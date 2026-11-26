@@ -23,7 +23,14 @@ import type {
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk'
 import { parseEnv } from './env.ts'
-import { TRUSTED_SENDERS, type Attachment, type Behavior, type Control, type EventMeta } from './protocol.ts'
+import {
+  TRUSTED_SENDERS,
+  type Attachment,
+  type Behavior,
+  type Control,
+  type EventMeta,
+  type PermissionMode,
+} from './protocol.ts'
 import { searchTracker } from './search.ts'
 import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
 
@@ -72,6 +79,14 @@ export function readPlugins(path: string | undefined): PluginEntry[] {
  * A session lists them only once it reads its first message, so without
  * these a `/compact` sent first after a restart would reach the model as text.
  */
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+type EffortLevel = (typeof EFFORTS)[number]
+
+/** ttyl's permission modes in Claude Code's words. Full access is never offered. */
+export function sdkMode(m: PermissionMode): 'default' | 'acceptEdits' | 'plan' | 'auto' {
+  return m === 'accept_edits' ? 'acceptEdits' : m === 'plan' ? 'plan' : m === 'auto' ? 'auto' : 'default'
+}
+
 export const BUILTIN_COMMANDS = [
   'clear',
   'compact',
@@ -317,6 +332,8 @@ export function createWorker(o: WorkerOptions): Worker {
   const idleWaiters: (() => void)[] = []
   /** The running query, its mate server and the outside servers it got. */
   let activeQuery: Query | null = null
+  /** The running query, when it can take new settings mid-session. */
+  let tunable: Partial<Pick<Query, 'applyFlagSettings' | 'setPermissionMode'>> | null = null
   /** The running query, when it can interrupt a turn. */
   let interruptible: Pick<Query, 'interrupt'> | null = null
   let ttylServer: McpServerConfig | null = null
@@ -327,6 +344,9 @@ export function createWorker(o: WorkerOptions): Worker {
   const commandsFile = join(o.home, 'commands.json')
   let listed = savedCommands(commandsFile)
   let commands = new Set<string>([...BUILTIN_COMMANDS, ...listed])
+  /** The owner's effort level and permission mode for this mate. */
+  let effort: EffortLevel | null = null
+  let mode: PermissionMode = 'ask'
   /** The queue ttyld last heard about, so unchanged ones aren't sent again. */
   let reportedQueue = '[]'
   let reportedCommands = false
@@ -448,7 +468,8 @@ export function createWorker(o: WorkerOptions): Worker {
       allowedTools: TOOLS.map((t) => `mcp__ttyl__${t.name}`),
       // Questions go through reply with options, so the person sees them.
       disallowedTools: ['AskUserQuestion'],
-      permissionMode: 'default',
+      permissionMode: sdkMode(mode),
+      ...(effort ? { effort } : {}),
       canUseTool,
       env: sdkEnv(o.baseEnv ?? process.env, auth, o.home),
       ...(auth.kind === 'plan' && o.claudePath ? { pathToClaudeCodeExecutable: o.claudePath } : {}),
@@ -456,6 +477,23 @@ export function createWorker(o: WorkerOptions): Worker {
       ...(o.model || cfg.model ? { model: o.model || cfg.model } : {}),
       ...(resume ? { resume } : {}),
       stderr: (d) => log(d.trimEnd()),
+    }
+  }
+
+  /** New settings reach the running session at once; a new one starts with them. */
+  function applySettings(e: string | null, m: PermissionMode) {
+    const nextEffort = e && (EFFORTS as readonly string[]).includes(e) ? (e as EffortLevel) : null
+    const effortChanged = nextEffort !== effort
+    const modeChanged = m !== mode
+    effort = nextEffort
+    mode = m
+    const q = tunable
+    if (!q) return
+    if (effortChanged && typeof q.applyFlagSettings === 'function') {
+      q.applyFlagSettings({ effortLevel: effort }).catch((err) => log(`effort change failed: ${err}`))
+    }
+    if (modeChanged && typeof q.setPermissionMode === 'function') {
+      q.setPermissionMode(sdkMode(mode)).catch((err) => log(`permission mode change failed: ${err}`))
     }
   }
 
@@ -542,6 +580,7 @@ export function createWorker(o: WorkerOptions): Worker {
     const q = o.sdk.query({ prompt: prompts(), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
     interruptible = typeof (q as Query).interrupt === 'function' ? (q as Query) : null
+    tunable = q as Partial<Query>
     // Web searches show in the mate's box as they run (src/search.ts).
     const searches = searchTracker()
     try {
@@ -580,6 +619,7 @@ export function createWorker(o: WorkerOptions): Worker {
       running = null
       activeQuery = null
       interruptible = null
+      tunable = null
       // A turn queued while the query was failing starts a fresh one.
       if (!closed && inbox.length > 0) start()
     }
@@ -626,6 +666,7 @@ export function createWorker(o: WorkerOptions): Worker {
     },
     control(frame) {
       if (closed) return
+      if (frame.type === 'settings') return applySettings(frame.effort ?? null, frame.permission_mode)
       if (frame.type === 'stop') return stop()
       const i = inbox.findIndex((t) => t.msgId === frame.msg_id)
       if (frame.type === 'unqueue') {

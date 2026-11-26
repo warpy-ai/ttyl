@@ -30,6 +30,10 @@ export interface MateView {
   workspace?: number
   /** `opus`, `sonnet`, `haiku` or a model id; null uses the profile's. */
   model?: string | null
+  /** `low` to `max`; null or absent uses the model's default. */
+  effort?: string | null
+  /** What it may do without asking. Older ttyld builds leave it out (ask). */
+  permission_mode?: PermissionMode
   created_at: number
   status_since: number
   /** Your messages it hasn't started on yet, oldest first. Older ttyld builds leave it out. */
@@ -349,3 +353,6 @@ export interface WorkspaceUpdate {
   restarted: string[]
   pending: string[]
 }
+
+/** What a mate may do without asking you (ttyld's `PermissionMode`). */
+export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'

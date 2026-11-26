@@ -58,6 +58,8 @@ export type DaemonFrame =
   | { type: 'welcome'; mate_id: string }
   | { type: 'event'; content: string; meta: EventMeta; attachments?: Attachment[] }
   | { type: 'permission_verdict'; request_id: string; behavior: Behavior }
+  /** The mate's effort level and permission mode: on welcome and on change. */
+  | { type: 'settings'; effort?: string | null; permission_mode: PermissionMode }
   /** The owner stopped the mate: end the running turn. */
   | { type: 'stop' }
   /** Drop a message still waiting behind the running turn. */
@@ -66,8 +68,11 @@ export type DaemonFrame =
   | { type: 'send_now'; msg_id: string }
   | { type: 'ack'; req: number; ok: boolean; error?: string }
 
-/** The owner's controls over the running turn and its queue. */
-export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' }>
+/** What a mate may do without asking (ttyld's `PermissionMode`). */
+export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
+
+/** The owner's controls over the running turn, its queue and its settings. */
+export type Control = Extract<DaemonFrame, { type: 'stop' | 'unqueue' | 'send_now' | 'settings' }>
 
 /** Frames that get an ack, without the `req` the hub client adds. */
 export type Request =

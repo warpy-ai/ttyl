@@ -10,11 +10,11 @@ import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { MateView, QueuedMessage, SendResult } from '../lib/types.ts'
+import type { MateView, PermissionMode, QueuedMessage, SendResult } from '../lib/types.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
-import { MODELS, modelLabel, runningOf } from '../lib/commands-builtin.ts'
+import { EFFORTS, MODELS, MODES, modelLabel, runningOf, settingsLabel } from '../lib/commands-builtin.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
@@ -817,6 +817,15 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             return open.find((c) => c.id === ids[0])?.model ?? null
           })()}
           forNew={!addressed().length}
+          mate={(() => {
+            const ids = addressed()
+            return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
+          })()}
+          onSettings={(patch) => {
+            const ids = addressed()
+            for (const id of ids)
+              void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
+          }}
           open={modelMenu}
           setOpen={setModelMenu}
           onPick={(m) => {
@@ -856,17 +865,24 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
 /** The model the addressed mate runs on, and a menu to switch it. */
 function ModelPick({
   current,
+  mate,
   forNew,
   open,
   setOpen,
   onPick,
+  onSettings,
 }: {
   current: string | null
+  /** The addressed mate, when exactly one is: its effort and mode show too. */
+  mate: MateView | null
   forNew: boolean
   open: boolean
   setOpen(o: boolean): void
   onPick(model: string | null): void
+  onSettings(patch: { effort?: string; permission_mode?: PermissionMode }): void
 }) {
+  const effort = mate?.effort ?? null
+  const mode = mate?.permission_mode ?? 'ask'
   return (
     <div className="model-pick">
       <button
@@ -876,7 +892,7 @@ function ModelPick({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {modelLabel(current)}
+        {mate ? settingsLabel(current, effort, mode) : modelLabel(current)}
       </button>
       {open && (
         <div className="model-menu menu glass" role="menu" onMouseLeave={() => setOpen(false)}>
@@ -886,6 +902,31 @@ function ModelPick({
               {m.label} <span className="dim">{m.hint}</span>
             </button>
           ))}
+          {mate && (
+            <>
+              <div className="menu-head">Effort</div>
+              <div className="menu-row" role="group" aria-label="Effort">
+                {EFFORTS.map((e) => (
+                  <button
+                    key={e.label}
+                    role="menuitemradio"
+                    aria-checked={e.id === effort}
+                    className={e.id === effort ? 'on' : ''}
+                    title={e.hint || e.label}
+                    onClick={() => onSettings({ effort: e.id ?? '' })}
+                  >
+                    {e.id === null ? 'Default' : e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? 'Med' : e.label}
+                  </button>
+                ))}
+              </div>
+              <div className="menu-head">Permissions</div>
+              {MODES.map((m) => (
+                <button key={m.id} role="menuitemradio" aria-checked={m.id === mode} className={m.id === mode ? 'on' : ''} onClick={() => onSettings({ permission_mode: m.id })}>
+                  {m.label} <span className="dim">{m.hint}</span>
+                </button>
+              ))}
+            </>
+          )}
         </div>
       )}
     </div>

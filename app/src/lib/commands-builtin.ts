@@ -1,6 +1,7 @@
 // The slash commands ttyl ships with (docs/DESIGN.md, "Slash commands").
 
 import { registerSource, type ArgSuggestion, type SlashCommand } from './commands.ts'
+import type { PermissionMode } from './types.ts'
 
 /** The models the picker offers; `null` is the profile's default. */
 export const MODELS: { id: string | null; label: string; hint: string }[] = [
@@ -9,6 +10,32 @@ export const MODELS: { id: string | null; label: string; hint: string }[] = [
   { id: 'sonnet', label: 'Sonnet', hint: 'fast and capable' },
   { id: 'haiku', label: 'Haiku', hint: 'fastest' },
 ]
+
+/** Effort levels; `null` is the model's default. */
+export const EFFORTS: { id: string | null; label: string; hint: string }[] = [
+  { id: null, label: 'Default', hint: "the model's own" },
+  { id: 'low', label: 'Low', hint: 'quick answers' },
+  { id: 'medium', label: 'Medium', hint: '' },
+  { id: 'high', label: 'High', hint: 'thinks harder' },
+  { id: 'xhigh', label: 'Extra high', hint: '' },
+  { id: 'max', label: 'Max', hint: 'slowest, deepest' },
+]
+
+/** What a mate may do without asking. Full access is not offered. */
+export const MODES: { id: PermissionMode; label: string; hint: string }[] = [
+  { id: 'ask', label: 'Ask first', hint: 'asks before edits and commands' },
+  { id: 'accept_edits', label: 'Accept edits', hint: 'edits files, asks before commands' },
+  { id: 'plan', label: 'Plan only', hint: 'reads and plans, changes nothing' },
+  { id: 'auto', label: 'Auto', hint: 'allows safe actions, asks about the rest' },
+]
+
+/** The bar's model button: `Opus`, `Opus · high`, `Opus · plan`. */
+export function settingsLabel(model: string | null | undefined, effort?: string | null, mode?: PermissionMode): string {
+  const parts = [modelLabel(model)]
+  if (effort) parts.push(effort)
+  if (mode && mode !== 'ask') parts.push(MODES.find((m) => m.id === mode)!.label.toLowerCase())
+  return parts.join(' · ')
+}
 
 /** The name shown for a model id, e.g. `opus` → `Opus`. */
 export function modelLabel(id: string | null | undefined): string {

@@ -147,6 +147,14 @@ pub enum DaemonFrame {
         request_id: String,
         behavior: Behavior,
     },
+    /// The mate's effort level and permission mode, sent on welcome and
+    /// whenever the owner changes them. Engines that can't change them
+    /// mid-session ignore it.
+    Settings {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+        permission_mode: crate::api::PermissionMode,
+    },
     /// The owner stopped the mate: end the running turn now. Messages
     /// queued behind it still run, in order. Engines that can't stop a
     /// turn ignore it.

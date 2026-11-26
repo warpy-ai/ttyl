@@ -1386,6 +1386,10 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .model-menu { position: absolute; right: 0; bottom: calc(100% + 10px); min-width: 200px; }
 .model-menu button.on { font-weight: 600; }
 .model-menu button .dim { font-size: 11px; margin-left: 6px; }
+.model-menu { min-width: 330px; z-index: 40; background: var(--solid); }
+.model-menu .menu-row { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 4px 4px; }
+.model-menu .menu-row button { width: auto; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
+.model-menu .menu-row button.on { background: var(--fill); }
 
 /* Plugins tab */
 .plugins .who.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
