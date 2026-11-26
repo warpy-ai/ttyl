@@ -2152,6 +2152,20 @@ async fn attachments_reach_the_session_by_path() {
     assert_eq!(log[0].text, "what's wrong here?");
     assert_eq!(log[0].attachments[1].kind, AttachmentKind::Folder);
 
+    // The app previews attached images, and nothing else.
+    let p = f.core.preview(&shot.path).unwrap();
+    assert_eq!(p.mime, "image/png");
+    assert_eq!(
+        base64::engine::general_purpose::STANDARD
+            .decode(p.data_b64)
+            .unwrap(),
+        b"\x89PNG fake"
+    );
+    assert!(matches!(
+        f.core.preview(&folder.display().to_string()),
+        Err(CoreError::BadRequest(_))
+    ));
+
     // An attachment alone is a message; a relative path is not allowed.
     let mut only = to(&[&m.id], "");
     only.attachments = vec![AttachIn { path: shot.path }];

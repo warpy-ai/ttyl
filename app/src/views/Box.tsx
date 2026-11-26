@@ -2,6 +2,7 @@
 // window (docs/DESIGN.md, "Chat box" and "Ask moments").
 
 import { glyph } from '../lib/attach.ts'
+import { Thumb } from '../components/Thumb.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
@@ -106,7 +107,9 @@ function Message({
   onOpen,
   asked,
   queued,
+  bridge,
 }: {
+  bridge: Bridge
   /** Waiting behind the running turn: drawn with a dashed edge. */
   queued?: boolean
   m: MessageView
@@ -173,12 +176,18 @@ function Message({
             {m.text}
             {!!m.attachments?.length && (
               <div className="attachments">
-                {m.attachments.map((a) => (
-                  // Plain text: the full path shows on hover.
-                  <span key={a.path} title={a.path}>
-                    {glyph(a.kind)} {a.name}
-                  </span>
-                ))}
+                {m.attachments.map((a) =>
+                  // Images as a small preview; the rest by name. The full path shows on hover.
+                  a.kind === 'image' ? (
+                    <span key={a.path} className="image" title={a.path}>
+                      <Thumb bridge={bridge} a={a} />
+                    </span>
+                  ) : (
+                    <span key={a.path} title={a.path}>
+                      {glyph(a.kind)} {a.name}
+                    </span>
+                  ),
+                )}
               </div>
             )}
           </>
@@ -305,6 +314,18 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
     }
   }, [mate != null])
 
+  // With the keyboard on this box, the messages take it, so arrows,
+  // Page Up/Down and Space scroll them.
+  useEffect(() => {
+    const take = () => {
+      const a = document.activeElement
+      if (!a || a === document.body) list.current?.focus({ preventScroll: true })
+    }
+    if (document.hasFocus()) take()
+    window.addEventListener('focus', take)
+    return () => window.removeEventListener('focus', take)
+  }, [mate != null])
+
   // Reading the box marks replies read.
   useEffect(() => {
     if (mate && mate.unread > 0 && (focused || hovered)) {
@@ -326,6 +347,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       }
       if (!e.metaKey || e.altKey) return
       const k = e.key.toLowerCase()
+      // ⌘J: back to the input bar (⌘J there brings the keyboard here).
+      if (k === 'j' && !e.shiftKey) (e.preventDefault(), void bridge.focusBar())
       if (k === 'm') (e.preventDefault(), bridge.hideBox(mateId))
       if (k === 'w' && !e.shiftKey) (e.preventDefault(), bridge.hideBox(mateId))
       if (k === 'w' && e.shiftKey) (e.preventDefault(), close())
@@ -497,6 +520,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             onOpen={(url) => void bridge.openUrl(url).catch(() => {})}
             asked={m.reply_to ? byId.get(m.reply_to) : undefined}
             queued={queuedIds.has(m.id)}
+            bridge={bridge}
           />
         ))}
         {live && (

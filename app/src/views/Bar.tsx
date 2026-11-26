@@ -11,12 +11,13 @@ import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { MateView, QueuedMessage, SendResult } from '../lib/types.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
-import { addAll, fromPath, glyph, sizeLabel, upload, type Pending } from '../lib/attach.ts'
+import { addAll, fromPath, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { MODELS, modelLabel, runningOf } from '../lib/commands-builtin.ts'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
+import { Thumb } from '../components/Thumb.tsx'
 import { useWorkspaceList } from './Workspaces.tsx'
 import {
   decide,
@@ -581,6 +582,13 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       else targetNumber(Number(e.key))
       return
     }
+    // ⌘J moves the keyboard to the addressed mate's box, to scroll it; ⌘J there comes back.
+    if (e.metaKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j') {
+      e.preventDefault()
+      const [only] = target
+      if (target.length === 1 && only?.kind === 'mate') void bridge.openBox(only.id, { focus: true })
+      return
+    }
     if (e.metaKey && e.key.toLowerCase() === 'n') {
       e.preventDefault()
       return setTarget([])
@@ -691,7 +699,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       )}
       {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
       {(attached.length > 0 || saving > 0) && (
-        <AttachStrip items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
+        <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
       )}
       <div className="bar-line">
       <div
@@ -840,14 +848,24 @@ function ModelPick({
 }
 
 /** What goes with the next message: thumbnails for pasted images, names for the rest. */
-function AttachStrip({ items, saving, onRemove }: { items: Pending[]; saving: number; onRemove(a: Pending): void }) {
+function AttachStrip({
+  bridge,
+  items,
+  saving,
+  onRemove,
+}: {
+  bridge: Bridge
+  items: Pending[]
+  saving: number
+  onRemove(a: Pending): void
+}) {
   return (
     <div className="attach-strip glass" aria-label="Attached">
       {items.map((a) => (
-        <span key={a.path} className="attachment" title={a.path}>
-          {a.thumb ? <img src={a.thumb} alt="" /> : <span className="glyph" aria-hidden>{glyph(a.kind)}</span>}
-          <span className="name">{a.name}</span>
-          {sizeLabel(a) && <span className="dim size">{sizeLabel(a)}</span>}
+        <span key={a.path} className={a.kind === 'image' ? 'attachment image' : 'attachment'} title={a.path}>
+          <Thumb bridge={bridge} a={a} {...(a.thumb ? { src: a.thumb } : {})} />
+          {a.kind !== 'image' && <span className="name">{a.name}</span>}
+          {a.kind !== 'image' && sizeLabel(a) && <span className="dim size">{sizeLabel(a)}</span>}
           <button className="icon-btn" aria-label={`Remove ${a.name}`} onClick={() => onRemove(a)}>
             ×
           </button>

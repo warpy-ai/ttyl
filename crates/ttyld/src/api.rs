@@ -77,6 +77,7 @@ pub fn router(core: Arc<Core>) -> Router {
                 crate::core::MAX_UPLOAD_BYTES * 4 / 3 + 64 * 1024,
             )),
         )
+        .route("/v1/previews", post(preview))
         .route("/v1/stream", get(stream))
         .with_state(core)
 }
@@ -170,6 +171,13 @@ async fn upload(
     Json(req): Json<ttyl_api::api::Upload>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.upload(&req.name, &req.data_b64)?))
+}
+
+async fn preview(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::PreviewIn>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.preview(&req.path)?))
 }
 
 async fn reopen(

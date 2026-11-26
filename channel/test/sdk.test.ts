@@ -65,8 +65,13 @@ function fakeSdk(script: Script) {
       const server = (options.mcpServers!.ttyl as any).tools as { name: string; handler: (a: unknown) => Promise<unknown> }[]
       let interrupt: (() => void) | null = null
       const gen = (async function* () {
-        yield { type: 'system', subtype: 'init', session_id: `s${runs.length}`, slash_commands: ['compact', 'review'] }
+        let started = false
         for await (const m of prompt) {
+          // Like Claude Code, the session lists its commands once it reads its first message.
+          if (!started) {
+            started = true
+            yield { type: 'system', subtype: 'init', session_id: `s${runs.length}`, slash_commands: ['compact', 'review', 'pstack:x', 'mine'] }
+          }
           const emitted: unknown[] = []
           const stopped = new Promise<void>((r) => (interrupt = r))
           const ctx: Ctx = {
@@ -178,7 +183,7 @@ describe('turns', () => {
     expect(hub.queues.at(-1)).toEqual({ type: 'queue', waiting: [] })
     expect(hub.requests).toEqual([{ type: 'reply', text: 'done m_4', msg_id: 'm_4' }])
     // The session's commands went to ttyld once, when it started.
-    expect(hub.commands).toEqual([['compact', 'review']])
+    expect(hub.commands).toEqual([['compact', 'review', 'pstack:x', 'mine']])
   })
 
   test('a web search shows in the box as it starts and ends', async () => {
@@ -548,6 +553,34 @@ describe('plugins', () => {
     expect(seen[3]).toContain('<channel')
     // Still answered in the right box.
     expect(hub.requests[0]).toEqual({ type: 'reply', text: 'done', msg_id: 'm_1' })
+  })
+
+  test('a command can be the first message after a restart', async () => {
+    const seen: string[] = []
+    const { hub, worker, make } = setup(async (text) => {
+      seen.push(text)
+      return text.startsWith('/clear') ? '' : 'done'
+    })
+    // Before the session has listed anything: Claude Code's own commands.
+    worker.deliver('/compact', meta('m_1'))
+    worker.deliver('/clear new session', meta('m_2'))
+    worker.deliver('/mine', meta('m_3'))
+    await worker.idle()
+    expect(seen.slice(0, 2)).toEqual(['/compact', '/clear new session'])
+    // A command with no output of its own still gets an answer in its box.
+    expect(hub.requests).toContainEqual({
+      type: 'reply',
+      text: 'Cleared. The next message starts a fresh conversation.',
+      msg_id: 'm_2',
+    })
+    expect(seen[2]).toBe('/mine')
+    worker.close()
+    // A restarted worker remembers what the last session listed.
+    const again = make()
+    again.deliver('/mine', meta('m_4'))
+    await again.idle()
+    expect(seen[3]).toBe('/mine')
+    again.close()
   })
 
   test('slashCommand and readPlugins', () => {
