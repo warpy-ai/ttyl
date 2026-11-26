@@ -215,6 +215,9 @@ pub struct QueuedMessage {
     pub text: String,
     /// Unix milliseconds.
     pub created_at: i64,
+    /// Held until then (Unix ms): sent with "send when limits reset".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hold_until: Option<i64>,
 }
 
 fn first_workspace() -> u32 {
@@ -372,6 +375,49 @@ pub struct SendMessage {
     /// instead of answering it after the turn (⌥⏎ in the input bar).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub steer: bool,
+    /// Hold it until the plan's usage limit resets, when a limit is hit
+    /// right now ([`UsageView::limited_until`]); otherwise it goes now.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub at_reset: bool,
+}
+
+/// The owner's Claude plan usage, as Claude Code reports it to the mates'
+/// sessions (`rate_limit_event` in the Agent SDK). Nothing here comes from
+/// reading a credential or calling Anthropic: ttyld only keeps what the
+/// sessions saw. Empty until a session on a plan has run.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct UsageView {
+    /// One per limit window, e.g. `five_hour`, `seven_day`, `seven_day_opus`.
+    #[serde(default)]
+    pub windows: Vec<UsageWindow>,
+    /// When a limit is hit: when the last one blocking work resets (Unix ms).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limited_until: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UsageWindow {
+    /// Claude Code's `rateLimitType`: `five_hour`, `seven_day`, ….
+    pub kind: String,
+    pub status: LimitStatus,
+    /// Percent of the window used, 0 to 100, when Claude Code said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used: Option<f64>,
+    /// Unix ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resets_at: Option<i64>,
+    /// When a session last reported it (Unix ms).
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitStatus {
+    Allowed,
+    /// Getting close.
+    Warning,
+    /// Hit: sessions are refused until it resets.
+    Limited,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -835,6 +881,10 @@ pub enum StreamEvent {
         mate_id: String,
         /// `None` when the approval was answered in the session's terminal.
         behavior: Option<Behavior>,
+    },
+    /// The plan's usage changed ([`UsageView`]).
+    Usage {
+        usage: UsageView,
     },
     /// A queued message was removed before the mate started on it.
     MessageDeleted {

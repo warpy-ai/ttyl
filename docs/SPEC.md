@@ -319,6 +319,13 @@ Removing a device in Settings › Phone deletes its token and closes its open st
 
 The QR holds `ttyl://pair?host=<MagicDNS name>&ip=<tailnet IP>&port=37130&code=<code>&name=<Mac name>`.
 
+### Usage
+
+The owner's Claude plan usage, for the meter in the input bar (docs/DESIGN.md, "Usage") and for holding messages until a limit resets. It comes only from Claude Code: the Agent SDK's `rate_limit_event` in a mate's session, which the worker passes on as a `rate_limit` frame (`kind`, `status`, `utilization`, `resets_at`, as Claude Code gave them). ttyld never reads a Claude credential or asks Anthropic for it (rules 2 and 4), so before a session on a plan has run there is nothing to show, and API-key profiles report nothing.
+
+- `GET /v1/usage` returns `{windows: [{kind, status, used, resets_at, updated_at}], limited_until}`; a `usage` stream event carries the same when it changes. `kind` is Claude Code's window (`five_hour`, `seven_day`, `seven_day_opus`, …), `status` is `allowed`, `warning` or `limited`, `used` a percent. A window whose reset has passed reads as fresh. Kept in memory only. A paired phone may read it.
+- `POST /v1/messages` takes `at_reset: true`: while a limit is hit, the message is stored with `hold_until` (the reset plus a minute), shown in the mate's `queued` with `hold_until`, and not delivered; the mate stays idle. The watchdog sends it when the time comes (audit `held_released`). Send now on the queue sends it at once, and × removes it. With no limit hit it goes as usual. `ttyl mcp`'s `send_message` takes `at_reset` too.
+
 ### MCP server
 
 `ttyl mcp` serves ttyl as an MCP server on stdin and stdout (JSON-RPC 2.0, one message per line), so another app or agent, such as Claude desktop, a chat bot or a coding agent, can see and run the owner's mates. Add it to a client as the command `ttyl mcp`. Each tool call becomes requests on ttyld's own socket, the same API the `ttyl` command uses, so it only works for the user who runs ttyld.

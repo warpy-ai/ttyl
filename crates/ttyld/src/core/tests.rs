@@ -58,6 +58,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         new_model: None,
         attachments: Vec::new(),
         steer: false,
+        at_reset: false,
     }
 }
 
@@ -552,6 +553,7 @@ async fn group_messages_carry_group_and_recipients() {
             new_model: None,
             attachments: Vec::new(),
             steer: false,
+            at_reset: false,
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -633,6 +635,7 @@ async fn names_by_target_and_unknown_names() {
             new_model: None,
             attachments: Vec::new(),
             steer: false,
+            at_reset: false,
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -647,6 +650,7 @@ async fn names_by_target_and_unknown_names() {
         new_model: None,
         attachments: Vec::new(),
         steer: false,
+        at_reset: false,
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -664,6 +668,7 @@ async fn no_target_starts_a_new_mate() {
             new_model: None,
             attachments: Vec::new(),
             steer: false,
+            at_reset: false,
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -1807,6 +1812,7 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
             new_model: None,
             attachments: Vec::new(),
             steer: false,
+            at_reset: false,
         })
         .unwrap();
     assert_eq!(f.core.get(&sent.created[0]).unwrap().profile, "pm");
@@ -2885,4 +2891,95 @@ async fn an_old_merged_link_or_a_busy_mate_does_not_settle() {
         .unwrap()
         .iter()
         .all(|m| m.role != Role::System));
+}
+
+// ---- usage (core/usage.rs) ------------------------------------------------
+
+#[tokio::test]
+async fn usage_comes_from_the_sessions_and_holds_messages_until_reset() {
+    use ttyl_api::api::LimitStatus;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    assert!(f.core.usage().windows.is_empty());
+
+    let reset_s = (now_ms() / 1000 + 3600) as f64;
+    for (kind, status, used) in [
+        ("seven_day", "allowed", 0.4),
+        ("five_hour", "rejected", 1.0),
+    ] {
+        f.core.channel_frame(
+            &a.id,
+            conn,
+            ChannelFrame::RateLimit {
+                req: 1,
+                kind: Some(kind.into()),
+                status: status.into(),
+                utilization: Some(used),
+                resets_at: Some(reset_s),
+            },
+        );
+    }
+    let u = f.core.usage();
+    assert_eq!(u.windows[0].kind, "five_hour", "the session window first");
+    assert_eq!(u.windows[0].status, LimitStatus::Limited);
+    assert_eq!(u.windows[0].used, Some(100.0));
+    assert_eq!(u.windows[1].used, Some(40.0));
+    let reset_ms = reset_s as i64 * 1000;
+    assert_eq!(u.limited_until, Some(reset_ms));
+
+    // Held: stored and shown as queued, not sent, and the mate stays idle.
+    let mut req = to(&[&a.id], "carry on");
+    req.at_reset = true;
+    let sent = f.core.send(req).unwrap();
+    let held = sent.deliveries[0].msg_id.clone();
+    assert!(events(&mut rx).is_empty());
+    let v = f.core.get(&a.id).unwrap();
+    assert_eq!(v.status, Status::Waiting);
+    let q = v.queued;
+    assert_eq!(
+        q[0].hold_until,
+        Some(reset_ms + super::usage::RESET_MARGIN_MS)
+    );
+
+    // Not due yet; then the limit resets and it goes.
+    f.core.release_due(now_ms());
+    assert!(events(&mut rx).is_empty());
+    f.core.release_due(reset_ms + super::usage::RESET_MARGIN_MS);
+    let got = events(&mut rx);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].1.msg_id, held);
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+    assert_eq!(f.core.usage().limited_until, None, "the reset has passed");
+}
+
+#[tokio::test]
+async fn a_held_message_can_go_now_and_without_a_limit_nothing_is_held() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    let mut req = to(&[&a.id], "no limit hit");
+    req.at_reset = true;
+    f.core.send(req).unwrap();
+    assert_eq!(events(&mut rx).len(), 1, "goes at once");
+
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::RateLimit {
+            req: 1,
+            kind: None,
+            status: "rejected".into(),
+            utilization: None,
+            resets_at: Some((now_ms() + 3_600_000) as f64),
+        },
+    );
+    let mut req = to(&[&a.id], "later please");
+    req.at_reset = true;
+    let held = f.core.send(req).unwrap().deliveries[0].msg_id.clone();
+    assert!(events(&mut rx).is_empty());
+    f.core.send_now(&a.id, &held).unwrap();
+    let got = events(&mut rx);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].1.msg_id, held);
 }

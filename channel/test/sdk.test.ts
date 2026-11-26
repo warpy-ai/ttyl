@@ -6,6 +6,7 @@ import type { Options } from '@anthropic-ai/claude-agent-sdk'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
 import {
   channelTag,
+  rateLimitFrame,
   createWorker,
   readApiKey,
   readPlugins,
@@ -739,5 +740,20 @@ describe('plugins', () => {
     expect(readPlugins(file)).toEqual([{ name: 'kit', path: dir }])
     writeFileSync(file, 'not json')
     expect(readPlugins(file)).toEqual([])
+  })
+})
+
+describe('rateLimitFrame', () => {
+  test('passes on what Claude Code said, and nothing else', () => {
+    expect(rateLimitFrame({ status: 'rejected', rateLimitType: 'five_hour', utilization: 1, resetsAt: 1764230400, isUsingOverage: false })).toEqual({
+      type: 'rate_limit',
+      status: 'rejected',
+      kind: 'five_hour',
+      utilization: 1,
+      resets_at: 1764230400,
+    })
+    expect(rateLimitFrame({ status: 'allowed' })).toEqual({ type: 'rate_limit', status: 'allowed' })
+    expect(rateLimitFrame({ rateLimitType: 'five_hour' })).toBeNull()
+    expect(rateLimitFrame(null)).toBeNull()
   })
 })

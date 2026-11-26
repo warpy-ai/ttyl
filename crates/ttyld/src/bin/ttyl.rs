@@ -374,6 +374,7 @@ async fn main() -> anyhow::Result<()> {
                         new_model: None,
                         attachments: Vec::new(),
                         steer: false,
+                        at_reset: false,
                     },
                 )
                 .await?;
@@ -875,6 +876,7 @@ async fn main() -> anyhow::Result<()> {
                             .map(|l| format!("signed in as {l}"))
                             .unwrap_or_else(|| "signed out".into())
                     ),
+                    StreamEvent::Usage { usage } => println!("usage: {}", usage_line(&usage)),
                     StreamEvent::Subagent {
                         mate_id, subagent, ..
                     } => println!(
@@ -965,6 +967,32 @@ async fn doctor(client: &Client) {
     if auth.state == State::Missing && env.find("claude").is_some() {
         println!("           fix: {}", ttyl_setup::SIGN_IN_COMMAND);
     }
+}
+
+/// `5h 72% · 7d 40%`, and when work can go again if a limit is hit.
+fn usage_line(u: &ttyl_api::api::UsageView) -> String {
+    let mut parts: Vec<String> = u
+        .windows
+        .iter()
+        .map(|w| {
+            let label = match w.kind.as_str() {
+                "five_hour" => "5h".to_owned(),
+                "seven_day" => "7d".to_owned(),
+                k => k.replace('_', " "),
+            };
+            match w.used {
+                Some(p) => format!("{label} {p:.0}%"),
+                None => format!("{label} {:?}", w.status).to_lowercase(),
+            }
+        })
+        .collect();
+    if parts.is_empty() {
+        parts.push("nothing reported yet".into());
+    }
+    if let Some(t) = u.limited_until {
+        parts.push(format!("limited until {t}"));
+    }
+    parts.join(" · ")
 }
 
 #[cfg(test)]

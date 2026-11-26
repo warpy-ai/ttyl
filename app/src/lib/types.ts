@@ -82,6 +82,8 @@ export interface QueuedMessage {
   id: string
   text: string
   created_at: number
+  /** Held until then (Unix ms): sent with "send when limits reset". */
+  hold_until?: number
 }
 
 export interface FileRef {
@@ -154,6 +156,25 @@ export interface SendMessage {
   attachments?: { path: string }[]
   /** A mate mid-turn takes it in as it works, instead of after (⌥⏎). */
   steer?: boolean
+  /** With a plan limit hit, hold it until the limit resets. */
+  at_reset?: boolean
+}
+
+/** Claude plan usage, as Claude Code reported it to the mates' sessions. */
+export interface UsageView {
+  windows: UsageWindow[]
+  /** When a limit is hit: when work can go again (Unix ms). */
+  limited_until?: number
+}
+
+export interface UsageWindow {
+  /** `five_hour`, `seven_day`, `seven_day_opus`, … */
+  kind: string
+  status: 'allowed' | 'warning' | 'limited'
+  /** Percent used, 0 to 100. */
+  used?: number
+  resets_at?: number
+  updated_at: number
 }
 
 /** A file, folder or image sent with a message. */
@@ -309,6 +330,7 @@ export type StreamEvent =
   | { type: 'workspace'; workspace: WorkspaceView }
   | { type: 'workspace_removed'; n: number }
   | { type: 'github'; github: GithubView }
+  | { type: 'usage'; usage: UsageView }
   | { type: 'plugins'; plugins: PluginView[] }
   | { type: 'subagent'; mate_id: string; subagent: SubagentView; entries?: SubagentEntry[] }
   /** First frame on the stream: protocol, and where event numbering stands. */

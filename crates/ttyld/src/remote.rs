@@ -209,6 +209,7 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("GET", ["v1", "approvals"])
             | ("GET", ["v1", "merges"])
             | ("GET", ["v1", "workspaces"])
+            | ("GET", ["v1", "usage"])
             | ("GET", ["v1", "files", _])
             | ("POST", ["v1", "messages"])
             | ("POST", ["v1", "approvals", _])

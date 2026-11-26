@@ -10,7 +10,8 @@ import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ClosedMate, MateView, PermissionMode, QueuedMessage, SendResult } from '../lib/types.ts'
+import type { Attention, ClosedMate, MateView, PermissionMode, QueuedMessage, SendResult, UsageView } from '../lib/types.ts'
+import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
@@ -118,7 +119,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useHitRegions(
     bridge,
     root,
-    '.bar, .inbox, .ib-count, .stash-count, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
+    '.bar, .inbox, .ib-count, .stash-count, .usage-meter, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld ----
@@ -190,6 +191,20 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const [contextIds, setContextIds] = useState<string[]>([])
   const [stashList, setStashList] = useState<Stashed[]>(() => loadStash())
   const [stashOpen, setStashOpen] = useState(false)
+  // ---- plan usage: the meter, and "send when limits reset" ----
+  const [usage, setUsage] = useState<UsageView | null>(null)
+  useEffect(() => {
+    bridge.api<UsageView>('GET', '/v1/usage').then(setUsage, () => setUsage(null))
+    return bridge.onEvent((ev) => {
+      if (ev.type === 'usage') setUsage(ev.usage)
+    })
+  }, [bridge])
+  const limitedUntil = usage?.limited_until && usage.limited_until > Date.now() ? usage.limited_until : null
+  /** With a limit hit, ⏎ holds the message until the reset (click the chip to send now instead). */
+  const [atReset, setAtReset] = useState(true)
+  useEffect(() => {
+    if (!limitedUntil) setAtReset(true)
+  }, [limitedUntil])
 
   // Switching who the bar talks to swaps in that mate's draft.
   useLayoutEffect(() => {
@@ -839,7 +854,14 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       const base = toRequest(via, workspace)
       const contextMates = contextIds.flatMap((id) => open.filter((c) => c.id === id))
       if (extras) base.text = compose(via.text, withNotes, contextMates, toIds)
-      const req = { ...base, new_model: newModel, attachments: files.map((a) => ({ path: a.path })), ...(steer ? { steer: true } : {}) }
+      const hold = limitedUntil != null && atReset && !steer
+      const req = {
+        ...base,
+        new_model: newModel,
+        attachments: files.map((a) => ({ path: a.path })),
+        ...(steer ? { steer: true } : {}),
+        ...(hold ? { at_reset: true } : {}),
+      }
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       if (res.created.length) setNewModel(null)
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
@@ -853,7 +875,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           : null
         setSent(backgroundNote(created ? [label(created)] : names, created?.workspace, created?.number))
       } else {
-        setSent(`→ ${names.join(', ')}`)
+        setSent(`→ ${names.join(', ')}${hold ? ` at ${resetLabel(limitedUntil + 60_000)}` : ''}`)
       }
       setTimeout(() => setSent(null), background ? 3000 : 1500)
       setText('')
@@ -1251,6 +1273,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             </svg>
           </button>
         )}
+        <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
         <ModelPick
           agents={agents}
           current={(() => {
@@ -1478,6 +1501,50 @@ function AttachStrip({
 const QUEUE_SHOWN = 3
 
 /** Your messages waiting behind the mate's running turn (docs/DESIGN.md, "Queued messages"). */
+/**
+ * The plan usage meter: quiet until a window is half used. With a limit
+ * hit it says when it resets, and whether ⏎ holds messages until then.
+ */
+function UsageMeter({ usage, atReset, onToggle }: { usage: UsageView | null; atReset: boolean; onToggle(): void }) {
+  const m = meterOf(usage)
+  if (!m) return null
+  const tip = m.lines.join('\n')
+  if (m.level === 'limited' && usage?.limited_until) {
+    const at = resetLabel(usage.limited_until)
+    return (
+      <button
+        className={`usage-meter limited${atReset ? ' holding' : ''}`}
+        title={`${tip}\n\n${atReset ? 'Messages wait and go when it resets. Click to send now instead.' : 'Messages go now. Click to hold them until it resets.'}`}
+        aria-pressed={atReset}
+        onMouseDown={(e) => (e.preventDefault(), onToggle())}
+      >
+        <span className="dot" />
+        {atReset ? `Sends at ${at}` : `Limit until ${at}`}
+      </button>
+    )
+  }
+  const used = m.used ?? 0
+  return (
+    <span className={`usage-meter ${m.level}`} title={tip} aria-label={`${windowLabel(m.window.kind)} usage ${used}%`}>
+      <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
+        <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
+        <circle
+          cx="7"
+          cy="7"
+          r="5.5"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeDasharray={`${(used / 100) * 34.56} 34.56`}
+          transform="rotate(-90 7 7)"
+          strokeLinecap="round"
+        />
+      </svg>
+      <span className="mono">{used}%</span>
+    </span>
+  )
+}
+
 function QueueStrip({
   items,
   mate,
@@ -1500,15 +1567,19 @@ function QueueStrip({
     <div className="queue-strip glass" aria-label={`Queued for ${label(mate)}`}>
       {shown.map((q) => (
         <div key={q.id} className="queued">
-          <span className="label dim">queued</span>
+          <span className="label dim" title={q.hold_until ? 'Held until your plan limit resets' : undefined}>
+            {q.hold_until ? `at ${resetLabel(q.hold_until)}` : 'queued'}
+          </span>
           {/* Your own words, as plain text. */}
           <span className="text" title={q.text}>{q.text}</span>
           <button className="chip answer" onClick={() => onNow(q)} title="Stop the current turn and send this next">
             Send now
           </button>
-          <button className="chip answer" onClick={() => onSteer(q)} title="Give it to the current turn without stopping it">
-            Steer
-          </button>
+          {!q.hold_until && (
+            <button className="chip answer" onClick={() => onSteer(q)} title="Give it to the current turn without stopping it">
+              Steer
+            </button>
+          )}
           <button className="chip answer" onClick={() => onEdit(q)} title={q === newest ? 'Edit (⌥↑)' : 'Edit'}>
             {q === newest && <kbd className="key">⌥↑</kbd>}
             Edit

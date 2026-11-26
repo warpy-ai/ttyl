@@ -210,6 +210,8 @@ pub struct Core {
     remote: std::sync::OnceLock<Arc<crate::remote::Remote>>,
     /// Itself, for work that needs an `Arc` (closing a mate) from `&self`.
     me: std::sync::OnceLock<std::sync::Weak<Core>>,
+    /// Plan usage as the sessions last reported it (core/usage.rs).
+    usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
 }
 
 impl Core {
@@ -250,6 +252,7 @@ impl Core {
             journal: std::sync::OnceLock::new(),
             remote: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
+            usage: Mutex::new(HashMap::new()),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -405,7 +408,7 @@ impl Core {
     /// behind its running turn.
     fn queued_of(inner: &Inner, l: &Live) -> Vec<QueuedMessage> {
         let Ok(mut stmt) = inner.db.prepare_cached(
-            "SELECT id, text, created_at, delivered_at FROM messages
+            "SELECT id, text, created_at, delivered_at, hold_until FROM messages
              WHERE mate_id = ?1 AND role = 'user' AND kind = 'chat' AND answered_at IS NULL
              ORDER BY seq",
         ) else {
@@ -417,6 +420,7 @@ impl Core {
                     id: r.get(0)?,
                     text: r.get(1)?,
                     created_at: r.get(2)?,
+                    hold_until: r.get(4)?,
                 },
                 r.get::<_, Option<i64>>(3)?.is_some(),
             ))
@@ -511,8 +515,9 @@ impl Core {
             .db
             .query_row(
                 "SELECT COUNT(*) FROM messages
-                 WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL",
-                [id],
+                 WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL
+                   AND (hold_until IS NULL OR hold_until <= ?2)",
+                params![id, now],
                 |r| r.get(0),
             )
             .unwrap_or(0);
@@ -1293,6 +1298,13 @@ impl Core {
         });
         let mut deliveries = Vec::new();
         let now = now_ms();
+        let hold_until = if req.at_reset {
+            self.usage()
+                .limited_until
+                .map(|t| t + usage::RESET_MARGIN_MS)
+        } else {
+            None
+        };
         for id in &targets {
             let msg = self.deliver(
                 &mut inner,
@@ -1303,9 +1315,10 @@ impl Core {
                 group.as_deref(),
                 recipients.as_deref(),
                 None,
+                hold_until,
                 now,
             )?;
-            if req.steer {
+            if req.steer && hold_until.is_none() {
                 // Right behind the event: a busy worker takes it into the
                 // running turn, an idle one ignores it.
                 if let Some(l) = inner.live.get(id) {
@@ -1345,9 +1358,16 @@ impl Core {
         group: Option<&str>,
         recipients: Option<&str>,
         routine: Option<&str>,
+        hold_until: Option<i64>,
         now: i64,
     ) -> Result<MessageView> {
         let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
+        if let Some(t) = hold_until {
+            inner.db.execute(
+                "UPDATE messages SET hold_until = ?2 WHERE id = ?1",
+                params![msg.id, t],
+            )?;
+        }
         if !attachments.is_empty() {
             inner.db.execute(
                 "UPDATE messages SET attachments = ?2 WHERE id = ?1",
@@ -1765,6 +1785,7 @@ impl Core {
                     | ChannelFrame::Subagent { .. }
                     | ChannelFrame::Queue { .. }
                     | ChannelFrame::Commands { .. }
+                    | ChannelFrame::RateLimit { .. }
             ) {
                 // The session moved on, so any prompt it raised was answered
                 // in the terminal. (A search note can arrive while the
@@ -1849,6 +1870,16 @@ impl Core {
                     waiting,
                     dropped,
                 } => (req, self.on_queue(&mut inner, mate_id, waiting, dropped)),
+                ChannelFrame::RateLimit {
+                    req,
+                    kind,
+                    status,
+                    utilization,
+                    resets_at,
+                } => {
+                    self.on_rate_limit(kind, &status, utilization, resets_at);
+                    (req, Ok(()))
+                }
                 ChannelFrame::Commands { req, names } => {
                     // Names only: letters, digits and `-_.:`, short, at most 200.
                     let mut names: Vec<String> = names
@@ -2047,6 +2078,11 @@ impl Core {
     /// Stops the running turn so this queued message goes next.
     pub fn send_now(&self, id: &str, msg_id: &str) -> Result<MateView> {
         let mut inner = self.lock();
+        open_live(&inner, id)?;
+        if Self::release_held(&mut inner, id, Some(msg_id), now_ms())? {
+            self.refresh(&mut inner, id, true);
+            return Ok(Self::view(&inner, inner.live.get(id).unwrap()));
+        }
         let l = open_live(&inner, id)?;
         if !l.waiting.iter().any(|m| m == msg_id) {
             return Err(CoreError::Conflict(
@@ -2476,6 +2512,7 @@ impl Core {
     pub fn tick(&self) {
         let now = now_ms();
         self.tick_routines(now);
+        self.release_due(now);
         self.close_long_settled(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
@@ -2667,9 +2704,10 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
     let pending: Vec<Pending> = {
         let mut stmt = inner.db.prepare(
             "SELECT id, kind, text, grp, recipients, from_label, run, attachments FROM messages
-             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL ORDER BY seq",
+             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
+               AND (hold_until IS NULL OR hold_until <= ?2) ORDER BY seq",
         )?;
-        let rows = stmt.query_map([mate_id], |r| {
+        let rows = stmt.query_map(params![mate_id, now_ms()], |r| {
             Ok((
                 r.get(0)?,
                 r.get(1)?,
@@ -3093,4 +3131,5 @@ mod routines;
 mod subagents;
 #[cfg(test)]
 mod tests;
+mod usage;
 mod workspaces;

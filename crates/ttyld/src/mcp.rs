@@ -74,6 +74,7 @@ pub fn tools(approvals: bool) -> Vec<Value> {
                 "text": { "type": "string" },
                 "new_name": { "type": "string", "description": "Name for a new mate: a letter, then letters, digits or dashes." },
                 "steer": { "type": "boolean", "description": "Fold it into a busy mate's current turn instead of queueing it." },
+                "at_reset": { "type": "boolean", "description": "If the Claude plan's usage limit is hit right now, hold it until the limit resets." },
             }),
             &["text"],
         ),
@@ -287,6 +288,10 @@ impl<A: Api> Server<A> {
                     new_model: None,
                     attachments: Vec::new(),
                     steer: args.get("steer").and_then(Value::as_bool).unwrap_or(false),
+                    at_reset: args
+                        .get("at_reset")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false),
                 };
                 let r: SendResult = serde_json::from_value(
                     self.api
