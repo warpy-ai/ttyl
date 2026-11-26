@@ -57,6 +57,8 @@ export interface MateView {
   settled_since?: number
   /** One of its helpers waiting on you, e.g. `#11 tests: wants to use Bash`. */
   helper_ask?: string
+  /** Idle long enough that its session was stopped; its next message starts it again. */
+  asleep?: boolean
   /** Pull requests it linked, with their state on GitHub. When the last
    * one merges and it's idle, ttyld settles it. */
   prs?: PrLink[]

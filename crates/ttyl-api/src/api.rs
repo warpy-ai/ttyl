@@ -85,6 +85,10 @@ pub struct MateView {
     /// Its ask shows on this mate's inbox row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_ask: Option<String>,
+    /// Idle long enough that its session was stopped to save memory. It
+    /// starts again, picking up its conversation, on its next message.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asleep: bool,
     /// Pull requests it linked in its replies, with their state on GitHub.
     /// When the last one merges, the mate settles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -569,7 +569,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const live = mate.status === 'running' || mate.status === 'stalled'
   const byId = new Map(messages.map((m) => [m.id, m]))
   const rail = railSections(messages)
-  const stateText = mate.status_note && !live ? `${mate.status} · ${mate.status_note}` : mate.status
+  const stateText = mate.asleep
+    ? `${mate.status} · asleep`
+    : mate.status_note && !live
+      ? `${mate.status} · ${mate.status_note}`
+      : mate.status
   const queuedIds = new Set((mate.queued ?? []).map((q) => q.id))
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.

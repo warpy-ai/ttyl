@@ -141,6 +141,8 @@ struct Live {
     subagents: Vec<ttyl_api::api::SubagentDetail>,
     /// Inbox state (core/attention.rs).
     inbox: attention::Inbox,
+    /// Since when its session has been stopped for being idle (core/sleep.rs).
+    asleep: Option<i64>,
 }
 
 impl Live {
@@ -170,6 +172,7 @@ impl Live {
             commands: Vec::new(),
             subagents: Vec::new(),
             inbox: attention::Inbox::default(),
+            asleep: None,
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -308,7 +311,7 @@ impl Core {
         let specs: Vec<(String, LaunchSpec)> = {
             let inner = self.lock();
             let mut out = Vec::new();
-            for l in inner.live.values() {
+            for l in inner.live.values().filter(|l| l.asleep.is_none()) {
                 out.push((l.rec.id.clone(), self.prepare_launch(&inner, &l.rec)?));
             }
             out
@@ -399,6 +402,7 @@ impl Core {
             last_reply: Self::last_reply_of(inner, &l.rec.id),
             settled_since: l.inbox.settled_since,
             helper_ask: Self::helper_ask_of(inner, &l.rec.id),
+            asleep: l.asleep.is_some(),
             prs: Self::prs_of(inner, &l.rec.id),
         }
     }
@@ -1392,6 +1396,9 @@ impl Core {
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
+        if hold_until.is_none() {
+            self.wake(inner, id);
+        }
         flush(inner, id)?;
         self.refresh(inner, id, false);
         Ok(msg)
@@ -1608,6 +1615,8 @@ impl Core {
         let _ = tx.send(settings_frame(&l.rec));
         l.channel = Some((conn, tx));
         l.ever_connected = true;
+        // A session that started for any reason is awake.
+        l.asleep = None;
         // A new session starts with an empty queue of its own.
         l.waiting.clear();
         l.disconnected_since = None;
@@ -2080,6 +2089,7 @@ impl Core {
         let mut inner = self.lock();
         open_live(&inner, id)?;
         if Self::release_held(&mut inner, id, Some(msg_id), now_ms())? {
+            self.wake(&mut inner, id);
             self.refresh(&mut inner, id, true);
             return Ok(Self::view(&inner, inner.live.get(id).unwrap()));
         }
@@ -2513,6 +2523,8 @@ impl Core {
         let now = now_ms();
         self.tick_routines(now);
         self.release_due(now);
+        self.wake_due();
+        self.hibernate_idle(now);
         self.close_long_settled(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
@@ -2520,7 +2532,7 @@ impl Core {
             inner
                 .live
                 .values()
-                .filter(|l| !l.closing)
+                .filter(|l| !l.closing && l.asleep.is_none())
                 .map(|l| l.rec.id.clone())
                 .collect()
         };
@@ -3128,6 +3140,7 @@ mod plugins;
 mod profiles;
 mod prs;
 mod routines;
+mod sleep;
 mod subagents;
 #[cfg(test)]
 mod tests;

@@ -1,0 +1,165 @@
+//! Hibernating idle mates (docs/SPEC.md, "Hibernation"). Every open mate
+//! and helper keeps a worker process (Node, plus Claude Code or another
+//! agent). One that has sat idle for a while is stopped to give the memory
+//! back; its conversation stays in its session file, so the next message
+//! starts it again where it left off.
+//!
+//! Only mates whose session ttyld runs headless are put to sleep: one in a
+//! terminal (tmux) might be on the owner's screen.
+
+use super::*;
+
+/// Idle this long before sleeping. `TTYL_HIBERNATE_MINUTES` changes it;
+/// 0 turns hibernation off.
+const MATE_IDLE_MS: i64 = 30 * 60_000;
+/// Helpers finish a piece of work and wait to be told more; they sleep
+/// sooner.
+const HELPER_IDLE_MS: i64 = 10 * 60_000;
+
+fn idle_after() -> Option<(i64, i64)> {
+    match std::env::var("TTYL_HIBERNATE_MINUTES")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+    {
+        Some(0) => None,
+        Some(m) if m > 0 => Some((m * 60_000, (m * 60_000).min(HELPER_IDLE_MS))),
+        _ => Some((MATE_IDLE_MS, HELPER_IDLE_MS)),
+    }
+}
+
+impl Core {
+    /// Puts to sleep every mate idle for long enough, from the watchdog.
+    pub(super) fn hibernate_idle(&self, now: i64) {
+        let Some((mate_ms, helper_ms)) = idle_after() else {
+            return;
+        };
+        self.hibernate_older_than(now, mate_ms, helper_ms);
+    }
+
+    pub(super) fn hibernate_older_than(&self, now: i64, mate_ms: i64, helper_ms: i64) {
+        let ids: Vec<String> = {
+            let inner = self.lock();
+            inner
+                .live
+                .values()
+                .filter(|l| {
+                    let idle = if l.rec.parent.is_some() {
+                        helper_ms
+                    } else {
+                        mate_ms
+                    };
+                    !l.closing
+                        && l.asleep.is_none()
+                        && l.channel.is_some()
+                        && l.derived.status == Status::Waiting
+                        && now - l.last_activity_at >= idle
+                        && l.waiting.is_empty()
+                        && !l
+                            .subagents
+                            .iter()
+                            .any(|s| s.agent.status == ttyl_api::api::SubagentStatus::Running)
+                })
+                .map(|l| l.rec.id.clone())
+                .collect()
+        };
+        for id in ids {
+            // A mate in a terminal might be on screen; leave it.
+            if self.engine.attach_command(&id).is_some() {
+                continue;
+            }
+            {
+                let mut inner = self.lock();
+                let undelivered: i64 = inner
+                    .db
+                    .query_row(
+                        "SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND role = 'user'
+                           AND (delivered_at IS NULL OR answered_at IS NULL)
+                           AND (hold_until IS NULL OR hold_until <= ?2)",
+                        params![id, now],
+                        |r| r.get(0),
+                    )
+                    .unwrap_or(1);
+                if undelivered > 0 {
+                    continue;
+                }
+                let Some(l) = inner.live.get_mut(&id) else {
+                    continue;
+                };
+                l.asleep = Some(now);
+                // Dropping the channel first means its close isn't taken
+                // for a crash.
+                l.channel = None;
+                Self::audit(&inner, "mate_asleep", Some(&id), "idle");
+                self.refresh(&mut inner, &id, true);
+            }
+            self.engine.stop(&id);
+        }
+    }
+
+    /// Starts a sleeping mate's session again, because something is on its
+    /// way to it. Its messages wait in the database and go out when its
+    /// channel connects. Safe to call on a mate that is awake.
+    pub(super) fn wake(&self, inner: &mut Inner, id: &str) {
+        let Some(l) = inner.live.get_mut(id) else {
+            return;
+        };
+        if l.asleep.take().is_none() || l.closing {
+            return;
+        }
+        let now = now_ms();
+        l.started_at = now;
+        l.ever_connected = false;
+        l.disconnected_since = None;
+        l.session_dead = None;
+        l.last_activity_at = now;
+        let rec = l.rec.clone();
+        Self::audit(inner, "mate_wake", Some(id), "");
+        let spec = match self.prepare_launch(inner, &rec) {
+            Ok(s) => s,
+            Err(e) => {
+                if let Some(l) = inner.live.get_mut(id) {
+                    l.session_dead = Some(format!("could not wake: {e}"));
+                }
+                return;
+            }
+        };
+        // Starting can run git (worktrees), so not under the lock.
+        let Some(me) = self.me.get().and_then(|w| w.upgrade()) else {
+            return;
+        };
+        let id = id.to_owned();
+        std::thread::spawn(move || {
+            if let Err(e) = me.start_session(&spec) {
+                me.mark_dead(&id, format!("could not wake the session: {e:#}"));
+            }
+        });
+    }
+
+    /// Wakes sleeping mates that have messages due (a held message whose
+    /// limit reset, a reconnect's resend).
+    pub(super) fn wake_due(&self) {
+        let now = now_ms();
+        let mut inner = self.lock();
+        let asleep: Vec<String> = inner
+            .live
+            .values()
+            .filter(|l| l.asleep.is_some() && !l.closing)
+            .map(|l| l.rec.id.clone())
+            .collect();
+        for id in asleep {
+            let due: i64 = inner
+                .db
+                .query_row(
+                    "SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND role = 'user'
+                       AND delivered_at IS NULL AND (hold_until IS NULL OR hold_until <= ?2)",
+                    params![id, now],
+                    |r| r.get(0),
+                )
+                .unwrap_or(0);
+            if due > 0 {
+                self.wake(&mut inner, &id);
+                self.refresh(&mut inner, &id, true);
+            }
+        }
+    }
+}
