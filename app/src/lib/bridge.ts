@@ -129,6 +129,11 @@ export interface Bridge {
   /** Starts (down) or ends a push-to-talk hold. */
   voicePtt(down: boolean): Promise<void>
   voiceState(): Promise<{ mode: VoiceMode; live: boolean }>
+  /** The open mates' names, so speech recognition spells them right. */
+  voiceSetMates(names: string[]): Promise<void>
+  /** Your own words for speech recognition (Voice & alerts). */
+  voiceWords(): Promise<string[]>
+  voiceSetWords(words: string[]): Promise<string[]>
   onVoice(cb: (ev: VoiceEvent) => void): () => void
 
   /** Voice output (docs/DESIGN.md, "Voice output"). */

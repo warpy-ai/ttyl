@@ -203,6 +203,76 @@ pub fn clean_transcript(raw: &str) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+// ---- vocabulary ---------------------------------------------------------
+
+/// Longest prompt handed to Whisper; it only reads the last 224 tokens.
+const MAX_PROMPT: usize = 400;
+/// Most custom words kept.
+pub const MAX_WORDS: usize = 60;
+
+/// The words Whisper should expect: ttyl itself, your mates' names and
+/// your own words. A prompt in Whisper's own style ("pam, eng, …") makes
+/// it spell those names the way they are written, which voice routing
+/// depends on (docs/DESIGN.md, "Voice knows your words").
+pub fn vocab_prompt(mates: &[String], custom: &[String]) -> String {
+    let mut seen = std::collections::HashSet::new();
+    let mut words: Vec<&str> = Vec::new();
+    for w in std::iter::once("ttyl")
+        .chain(mates.iter().map(String::as_str))
+        .chain(custom.iter().map(String::as_str))
+    {
+        let w = w.trim();
+        if w.is_empty() || !seen.insert(w.to_lowercase()) {
+            continue;
+        }
+        words.push(w);
+    }
+    let mut out = String::new();
+    for w in words {
+        if out.len() + w.len() + 2 > MAX_PROMPT {
+            break;
+        }
+        if !out.is_empty() {
+            out.push_str(", ");
+        }
+        out.push_str(w);
+    }
+    if out.is_empty() {
+        out
+    } else {
+        format!("{out}.")
+    }
+}
+
+/// Custom words from settings: trimmed, one per entry, no repeats.
+pub fn clean_words(words: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    words
+        .iter()
+        .map(|w| w.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|w| !w.is_empty() && w.len() <= 40 && seen.insert(w.to_lowercase()))
+        .take(MAX_WORDS)
+        .collect()
+}
+
+fn words_path() -> PathBuf {
+    crate::daemon::data_dir().join("voice-words.json")
+}
+
+fn load_words() -> Vec<String> {
+    std::fs::read(words_path())
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Vec<String>>(&b).ok())
+        .map(|w| clean_words(&w))
+        .unwrap_or_default()
+}
+
+#[derive(Default)]
+struct Vocab {
+    mates: Vec<String>,
+    custom: Option<Vec<String>>,
+}
+
 // ---- model --------------------------------------------------------------
 
 pub fn model_path(name: &str) -> PathBuf {
@@ -259,7 +329,7 @@ impl Transcriber {
         Ok(Self { ctx })
     }
 
-    pub fn transcribe(&self, audio: &[f32]) -> anyhow::Result<String> {
+    pub fn transcribe(&self, audio: &[f32], prompt: &str) -> anyhow::Result<String> {
         use whisper_rs::{FullParams, SamplingStrategy};
         let mut state = self
             .ctx
@@ -271,6 +341,9 @@ impl Transcriber {
         params.set_no_context(true);
         params.set_single_segment(true);
         params.set_suppress_blank(true);
+        if !prompt.is_empty() {
+            params.set_initial_prompt(prompt);
+        }
         params.set_print_progress(false);
         params.set_print_realtime(false);
         params.set_print_special(false);
@@ -384,11 +457,25 @@ pub struct Voice {
     state: Mutex<State>,
     transcriber: Mutex<Option<Arc<Transcriber>>>,
     busy: Arc<AtomicBool>,
+    vocab: Mutex<Vocab>,
 }
 
 impl Voice {
     pub fn mode(&self) -> Mode {
         self.state.lock().unwrap().mode.unwrap_or(Mode::Off)
+    }
+
+    /// Your custom words, read from disk the first time.
+    pub fn custom_words(&self) -> Vec<String> {
+        let mut v = self.vocab.lock().unwrap();
+        v.custom.get_or_insert_with(load_words).clone()
+    }
+
+    /// What Whisper is told to expect right now.
+    pub fn prompt(&self) -> String {
+        let custom = self.custom_words();
+        let v = self.vocab.lock().unwrap();
+        vocab_prompt(&v.mates, &custom)
     }
 
     fn emit(app: &AppHandle, ev: VoiceEvent) {
@@ -528,7 +615,8 @@ fn transcribe_and_emit(app: &AppHandle, audio: Vec<f32>, mode: Mode) {
                 return;
             }
         };
-        match tauri::async_runtime::spawn_blocking(move || t.transcribe(&audio)).await {
+        let prompt = voice.prompt();
+        match tauri::async_runtime::spawn_blocking(move || t.transcribe(&audio, &prompt)).await {
             Ok(Ok(text)) if !text.is_empty() => Voice::emit(&app, VoiceEvent::Final { text, mode }),
             Ok(Ok(_)) => {}
             Ok(Err(e)) => Voice::emit(
@@ -572,6 +660,7 @@ pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
         Voice::publish(&app);
         let busy = Arc::clone(&voice.busy);
         let app2 = app.clone();
+        let prompt = voice.prompt();
         std::thread::spawn(move || {
             let mut last_level = Instant::now();
             let mut last_partial = Instant::now();
@@ -592,9 +681,14 @@ pub async fn push_to_talk(app: AppHandle, down: bool) -> Result<(), String> {
                 if let Some(audio) = snapshot {
                     if !busy.swap(true, Ordering::SeqCst) {
                         last_partial = Instant::now();
-                        let (t, busy, app3) = (Arc::clone(&t), Arc::clone(&busy), app2.clone());
+                        let (t, busy, app3, prompt) = (
+                            Arc::clone(&t),
+                            Arc::clone(&busy),
+                            app2.clone(),
+                            prompt.clone(),
+                        );
                         std::thread::spawn(move || {
-                            if let Ok(text) = t.transcribe(&audio) {
+                            if let Ok(text) = t.transcribe(&audio, &prompt) {
                                 if !text.is_empty() {
                                     Voice::emit(&app3, VoiceEvent::Partial { text });
                                 }
@@ -632,6 +726,37 @@ pub async fn voice_set_mode(app: AppHandle, mode: Mode) -> Result<(), String> {
 #[tauri::command]
 pub async fn voice_ptt(app: AppHandle, down: bool) -> Result<(), String> {
     push_to_talk(app, down).await
+}
+
+/// The open mates' names, sent by the input bar whenever they change.
+#[tauri::command]
+pub fn voice_set_mates(voice: tauri::State<'_, Voice>, names: Vec<String>) {
+    voice.vocab.lock().unwrap().mates = names;
+}
+
+#[tauri::command]
+pub fn voice_words(voice: tauri::State<'_, Voice>) -> Vec<String> {
+    voice.custom_words()
+}
+
+/// Saves your own words (Settings > Voice & alerts).
+#[tauri::command]
+pub fn voice_set_words(
+    voice: tauri::State<'_, Voice>,
+    words: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let words = clean_words(&words);
+    let path = words_path();
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(
+        &path,
+        serde_json::to_vec(&words).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    voice.vocab.lock().unwrap().custom = Some(words.clone());
+    Ok(words)
 }
 
 #[tauri::command]
@@ -672,6 +797,31 @@ pub(crate) fn screen_locked() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prompt_lists_names_once() {
+        let mates = vec!["pam".to_string(), "eng".to_string(), "Pam".to_string()];
+        let custom = vec!["Tauri".to_string(), " ".to_string()];
+        assert_eq!(vocab_prompt(&mates, &custom), "ttyl, pam, eng, Tauri.");
+        assert_eq!(vocab_prompt(&[], &[]), "ttyl.");
+    }
+
+    #[test]
+    fn prompt_stays_short() {
+        let mates: Vec<String> = (0..200).map(|i| format!("mate-number-{i}")).collect();
+        assert!(vocab_prompt(&mates, &[]).len() <= MAX_PROMPT + 1);
+    }
+
+    #[test]
+    fn words_are_cleaned() {
+        let w = clean_words(&[
+            "  Supabase ".into(),
+            "supabase".into(),
+            "".into(),
+            "two  words".into(),
+        ]);
+        assert_eq!(w, vec!["Supabase".to_string(), "two words".to_string()]);
+    }
 
     fn tone(secs: f32, amp: f32) -> Vec<f32> {
         let n = (SAMPLE_RATE as f32 * secs) as usize;

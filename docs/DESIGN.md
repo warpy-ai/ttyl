@@ -432,6 +432,10 @@ What counts as worth a notification is decided in ttyld (an `alert` event, docs/
 4. **Send window.** The 600 ms grace in push-to-talk, or the end of the utterance in open mic. A thin bar along the input bar's bottom edge shows the countdown. Esc cancels, and any key starts editing instead of sending.
 5. **Sent.** It shows briefly as "→ #3 research" in the field, and the field clears.
 
+### Voice knows your words
+
+Speech recognition is told what to expect before every transcript: "ttyl", the open mates' names, and your own words from **Voice & alerts > Words to listen for** (comma-separated, up to 60, saved on this Mac). That makes Whisper write "pam" and "eng" the way they are spelled, which routing by name depends on, and spell your project terms and ticket ids right. It is a hint, not a filter: anything else you say still comes through.
+
 ### Routing by voice
 
 Voice uses the same rules as typing, with three additions for speech:
