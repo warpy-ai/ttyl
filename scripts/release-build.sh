@@ -26,6 +26,12 @@ case "$target" in
   *) echo "release-build: unsupported target $target" >&2; exit 1 ;;
 esac
 export COPYFILE_DISABLE=1
+# CI passes every signing secret, set or not. Tauri acts on a variable
+# that exists even when it's empty, so drop the empty ones.
+for v in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+  APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_PATH APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+  eval "[ -n \"\${$v:-}\" ]" || unset "$v"
+done
 : "${APPLE_SIGNING_IDENTITY:=-}"
 export APPLE_SIGNING_IDENTITY
 
