@@ -5,6 +5,7 @@
 
 import { Kbd } from '@/components/desk.tsx'
 import { Act, Keys, type Page } from './shell.tsx'
+import { commands, connect, helpers, inbox, input } from './pages-more.tsx'
 
 const S = '/shots/guide'
 
@@ -18,7 +19,8 @@ const keyboard: Page = {
   intro: (
     <>
       Every shortcut in one place. The short version: <Kbd>⌥Space</Kbd> to type, <Kbd>@name</Kbd> or <Kbd>⌘1</Kbd>–<Kbd>⌘9</Kbd> to
-      pick a mate, <Kbd>⌥1</Kbd>–<Kbd>⌥9</Kbd> or <Kbd>⌘⏎</Kbd> to answer one, <Kbd>⌘⇧F</Kbd> to focus on one.
+      pick a mate, <Kbd>⌘0</Kbd> for what needs you, <Kbd>⌥1</Kbd>–<Kbd>⌥9</Kbd> or <Kbd>⌘⏎</Kbd> to answer one, <Kbd>⌘K</Kbd> for
+      everything else.
     </>
   ),
   sections: [
@@ -30,6 +32,11 @@ const keyboard: Page = {
         { keys: <Keys k={['⌥Space']} />, what: 'Show the bar with the caret in it, from any app. Press it again to hide it; the mate boxes hide with it and come back in their places.' },
         { keys: <Act>Click the ⌥ space pill</Act>, what: 'While the bar is hidden, a small pill above the Dock stands in for it. Clicking it opens the bar.' },
         { keys: <Keys k={['⌘L']} />, what: 'Back to the bar from a mate’s box, the settings panel or the huddle.' },
+        { keys: <Keys k={['⌘K']} />, what: 'The command palette: every action, mate, workspace and / command, with its shortcut. From any ttyl window.' },
+        {
+          keys: <Keys k={['⌘J']} />,
+          what: 'Move the keyboard into the addressed mate’s box, where arrows, Page Up/Down and Space scroll the messages. Again to come back.',
+        },
         { keys: <Keys k={['Esc']} />, what: 'Clear what you typed, then the target, then hide the bar.' },
       ],
     },
@@ -52,16 +59,48 @@ const keyboard: Page = {
           what: 'Start with a mate’s name and a comma. Same result.',
         },
         { keys: <Keys k={['⌘1', '…', '⌘9']} />, what: 'Switch to mate 1 to 9 and open its box. Works from any ttyl window.' },
-        { keys: <Keys k={['⌘0']} />, what: 'Talk to every open mate at once. Replies stack in the huddle.' },
+        {
+          keys: <span className="font-mono text-[13px] text-ink">@all</span>,
+          what: 'Talk to every open mate at once. Replies stack in the huddle.',
+        },
+        { keys: <Keys k={['⌘0']} />, what: 'Open the inbox: who needs you, who is working, who is later and who is settled.' },
         { keys: <Keys k={['⌘N']} />, what: 'Clear the target: the next message starts a new mate in the workspace you are in.' },
         { keys: <Act>Click a mate’s icon</Act>, what: 'Switch to that mate and open its box. ⌘-click adds it to a group instead.' },
         { keys: <Keys k={['@']} />, what: 'Opens the picker. ↑ ↓ to move, ⇥ or ⏎ to pick.' },
       ],
     },
     {
+      id: 'send',
+      title: 'Write and send',
+      lede: 'See the input bar guide for attachments, quotes, notes and drafts.',
+      rows: [
+        { keys: <Keys k={['⏎']} />, what: 'Send. To a busy mate, it queues behind the current turn.' },
+        { keys: <Keys k={['⇧⏎']} />, what: 'A new line.' },
+        { keys: <Keys k={['⌥⏎']} />, what: 'Steer: hand the message to the turn that is running instead of queuing it.' },
+        { keys: <Keys k={['⌘⏎']} />, what: 'Send to the background: nothing opens and the bar frees up for the next task.' },
+        { keys: <Keys k={['⌘.']} />, what: 'Stop the addressed mate’s turn. What is queued still runs.' },
+        { keys: <Keys k={['↑', '/', '↓']} />, what: 'In an empty field, walk your earlier prompts to this mate.' },
+        { keys: <Keys k={['⌥↑']} />, what: 'Take the newest queued message back into the field to edit it.' },
+        { keys: <Keys k={['⌘S']} />, what: 'Stash what you typed. On an empty field, bring the newest stash back.' },
+        { keys: <Keys k={['⌘⇧V']} />, what: 'Paste long text inline instead of as a file.' },
+      ],
+    },
+    {
+      id: 'inbox',
+      title: 'Inbox',
+      lede: 'The stack above the bar sorts mates into Needs you, Working, Later and Settled. See the inbox guide.',
+      rows: [
+        { keys: <Keys k={['⌘0']} />, what: 'Open or close the stack. The highlighted row is the target, so typing replies to it.' },
+        { keys: <Keys k={['⌘O']} />, what: 'Open the highlighted mate’s box and mark it read.' },
+        { keys: <Keys k={['⌘E']} />, what: 'Settle it.' },
+        { keys: <Keys k={['⌘L']} />, what: 'Put it off until later: 1 hour, this evening, tomorrow 9:00, or until it changes.' },
+        { keys: <Keys k={['⇥', '/', '⇧⇥']} />, what: 'Next or previous group.' },
+      ],
+    },
+    {
       id: 'boxes',
       title: 'Move around the boxes',
-      lede: 'Open boxes tile side by side above the bar. Hiding a box never stops the mate; its icon stays beside the bar and keeps its status.',
+      lede: 'Open boxes tile side by side above the bar. Hiding a box never stops the mate. These keys also work from the input bar, on the addressed mate’s box.',
       rows: [
         { keys: <Keys k={['⌘`']} />, what: 'Focus the next open box.' },
         { keys: <Keys k={['⌘W', '/', '⌘M']} />, what: 'Hide the focused box. Its neighbours take its space back.' },
@@ -69,8 +108,10 @@ const keyboard: Page = {
         { keys: <Keys k={['⌘⇧F']} />, what: 'Focus mode: attach this box above the bar and tuck the others away. Again to bring them back.' },
         { keys: <Keys k={['⌥⌘A']} />, what: 'Even out every box’s share and put an expanded box back.' },
         { keys: <Keys k={['⌥⌘M']} />, what: 'Hide every box.' },
-        { keys: <Act>Drag a header onto a box</Act>, what: 'Swap the two boxes’ places.' },
+        { keys: <Act>Drag a header onto a box</Act>, what: 'Swap the two boxes’ places. Onto another screen, move it there.' },
         { keys: <Act>Drag the gap between boxes</Act>, what: 'Move that split.' },
+        { keys: <Act>Drag a box’s outer edge</Act>, what: 'Pull that side of the tiling area in or out.' },
+        { keys: <Keys k={['⌘]', '/', '⌘[']} />, what: 'Open the side panel with a mate’s helpers and subagents, or close it.' },
       ],
     },
     {
@@ -107,7 +148,10 @@ const keyboard: Page = {
           keys: <Keys k={['⌥1', '…', '⌥9']} />,
           what: 'Pick that suggested answer, from the input bar or a box. In a box, plain 1 to 9 work too; the answer chips show their numbers.',
         },
-        { keys: <Keys k={['⌘⏎']} />, what: 'Allow what a mate is asking for, or merge its pull request. Works in the box and in the input bar.' },
+        {
+          keys: <Keys k={['⌘⏎']} />,
+          what: 'Allow what a mate is asking for, or merge its pull request. In the input bar only on an empty field: with text in it, ⌘⏎ sends that text to the background.',
+        },
         {
           keys: <Keys k={['⌘⌫']} />,
           what: 'Deny it and tell the mate what to do instead, or send the merge back. In the input bar it only works on an empty field, so it never eats a line you are typing.',
@@ -122,6 +166,10 @@ const keyboard: Page = {
       rows: [
         { keys: <Keys k={['⌃⌥Space']} />, what: 'Hold to talk, let go to send. Say a mate’s name first to pick who hears it.' },
         { keys: <Keys k={['⌥⌘V']} />, what: 'Turn open mic on or off.' },
+        {
+          keys: <Act>Words to listen for</Act>,
+          what: 'In Settings › Voice & alerts: comma-separated project terms, ticket ids or names (up to 60) so speech spells them right. Your mates’ names are added for you.',
+        },
       ],
     },
   ],
@@ -195,6 +243,31 @@ const layout: Page = {
       shot: { src: `${S}/tiles-drag-swap.webp`, alt: 'A mate box being dragged by its header over another box to swap them', wide: true },
     },
     {
+      id: 'edges',
+      title: 'Resize from the edges',
+      lede: 'Every edge of a box drags. Between two boxes it moves the split; on the outside it moves the edge of the whole tiling area.',
+      points: [
+        'Drag an outer edge (one facing the screen, not another box) to keep boxes clear of part of the screen, like a column you keep for your editor. Every box on that screen follows.',
+        'It goes no further than the screen and no smaller than the boxes need.',
+        <>
+          Each screen remembers its own edges, across restarts too. <Kbd>⌥⌘A</Kbd> gives every screen its full area back.
+        </>,
+      ],
+      shot: { src: `${S}/tiles-resize.webp`, alt: 'Mate boxes tiled in two rows with the tiling area pulled in from the screen’s left edge', wide: true },
+    },
+    {
+      id: 'screens',
+      title: 'Screens and desktops',
+      lede: 'Boxes are ordinary windows. Each screen tiles its own boxes, and each box lives on one macOS desktop.',
+      rows: [
+        { keys: <Act>Drag a header to another screen</Act>, what: 'The box joins that screen’s tiling when you let go.' },
+        { keys: <Act>Mission Control</Act>, what: 'Move a box to another desktop. It gives its space back where it was and takes a share where it lands.' },
+        { keys: <Keys k={['⌥Space']} />, what: 'Brings every box on this desktop forward, with the bar. Clicking any box does the same.' },
+        { keys: <Act>Keep mates on top</Act>, what: 'In the menu bar menu: boxes float over every app instead of behaving like normal windows. Off by default.' },
+      ],
+      points: ['Boxes reopen on the screen they were last on, after a restart too. An unplugged screen’s boxes move to the input bar’s screen.'],
+    },
+    {
       id: 'expand',
       title: 'Expand one box',
       lede: (
@@ -251,6 +324,50 @@ const workspaces: Page = {
         'Click +N to see the mates that don’t fit in the row.',
       ],
       shot: { src: `${S}/workspace-move-menu.webp`, alt: 'A mate’s right-click menu: Rename, Minimize, Move to workspace, New workspace, Close mate' },
+    },
+    {
+      id: 'new',
+      title: 'Create a workspace',
+      lede: (
+        <>
+          Type <span className="font-mono text-[13px] text-ink">/workspace create</span> in the bar, or use + in workspace settings. The form opens
+          above the bar.
+        </>
+      ),
+      rows: [
+        { keys: <Act>Name and Folder</Act>, what: 'Type a path or click Choose…. ttyl checks it as you go: whether it exists, whether it is a git checkout, which .env files it has.' },
+        { keys: <Act>Git repositories</Act>, what: 'Click the box for a list: this folder’s repository, your GitHub repositories once signed in, or Add a local repository…. Type to filter, ↑ ↓ and ⏎ to pick.' },
+        { keys: <Act>Environment and Context</Act>, what: 'Variables and a note every mate reads first. More on both below.' },
+        { keys: <Keys k={['⌘⏎']} />, what: 'Create the workspace on the next free number and switch to it. Esc cancels.' },
+      ],
+      shot: { src: `${S}/new-workspace.webp`, alt: 'The New workspace form: name, folder ~/code/ttyl, the repository list, environment and context' },
+    },
+    {
+      id: 'github',
+      title: 'Sign in with GitHub',
+      lede: 'To pick from your GitHub repositories, sign in once through the ttyl GitHub App. It only reads your repositories.',
+      rows: [
+        { keys: <Act>1. Sign in with GitHub…</Act>, what: 'In the repository list. Your one-time code shows large in an amber card.' },
+        { keys: <Act>2. Copy code and open GitHub</Act>, what: 'Copies the code and opens GitHub’s “Authorize your device” page. Paste it there.' },
+        { keys: <Act>3. Back in ttyl</Act>, what: 'The card goes away by itself and your repositories fill the list, most recently pushed first.' },
+      ],
+      points: [
+        'Change which repositories (in the list’s footer) picks which ones the app can see, on GitHub. Sign out forgets the sign-in.',
+        'A GitHub pick is cloned to ~/ttyl/repos/owner/name when you save; one already there is reused.',
+        'The sign-in is kept in your macOS Keychain, never in a file.',
+      ],
+      shot: { src: `${S}/new-workspace-github.webp`, alt: 'The GitHub sign-in code WDJB-MJHT in an amber card with Copy code and open GitHub' },
+    },
+    {
+      id: 'env',
+      title: 'Bring your .env',
+      lede: 'When the folder has .env files, Import .env reads one in, so you don’t type secrets by hand.',
+      points: [
+        'export, quotes and comments are understood. A key already there takes the new value.',
+        'Names ttyl refuses are skipped and listed under the rows.',
+        'Pasting KEY=value lines into a name splits them into rows. Values stay hidden as dots until you click the eye.',
+      ],
+      shot: { src: `${S}/new-workspace-env.webp`, alt: 'Three variables imported from .env, shown as dots, with a note that node_env was skipped' },
     },
     {
       id: 'settings',
@@ -350,4 +467,4 @@ const focus: Page = {
   ],
 }
 
-export const PAGES: Page[] = [keyboard, layout, workspaces, focus]
+export const PAGES: Page[] = [keyboard, layout, workspaces, focus, input, commands, inbox, helpers, connect]
