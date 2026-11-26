@@ -10,7 +10,7 @@ import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { MateView, PermissionMode, QueuedMessage, SendResult } from '../lib/types.ts'
+import type { Attention, ClosedMate, MateView, PermissionMode, QueuedMessage, SendResult } from '../lib/types.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
@@ -21,6 +21,8 @@ import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { Palette } from './Palette.tsx'
+import { backgroundNote, groupMates, laterChoices, needsYouCount, type LaterChoice } from '../lib/inbox.ts'
+import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
 import { paletteActions } from '../lib/palette.ts'
 import { Thumb } from '../components/Thumb.tsx'
 import { useWorkspaceList } from './Workspaces.tsx'
@@ -87,7 +89,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useHitRegions(
     bridge,
     root,
-    '.bar, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
+    '.bar, .inbox, .ib-count, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld ----
@@ -156,6 +158,155 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   // ⌘K from any ttyl window opens the palette here; again closes it.
   const [palette, setPalette] = useState(false)
   useEffect(() => bridge.onPalette(() => setPalette((p) => !p)), [bridge])
+
+  // ---- the inbox stack (⌘0, docs/DESIGN.md "Inbox") ----
+  const [inbox, setInbox] = useState(false)
+  const [expanded, setExpanded] = useState<Set<Attention>>(() => new Set(['needs_you']))
+  const [sel, setSel] = useState<string | null>(null)
+  const [closedList, setClosedList] = useState<ClosedMate[]>([])
+  const [laterMenu, setLaterMenu] = useState<{ choices: LaterChoice[]; active: number } | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(t)
+  }, [])
+  const groups = useMemo(() => groupMates(open, now), [open, now])
+  const rows = useMemo(() => inboxRows(groups, closedList, expanded), [groups, closedList, expanded])
+  const needsYou = needsYouCount(open, now)
+  const selIndex = useRef(0)
+
+  function selectRow(row: InboxRow | undefined) {
+    if (!row) return setSel(null)
+    setSel(rowId(row))
+    if (row.kind === 'mate') setTarget([{ kind: 'mate', id: row.mate.id }])
+  }
+
+  function openInbox() {
+    setNow(Date.now())
+    setPalette(false)
+    setLaterMenu(null)
+    bridge.api<ClosedMate[]>('GET', '/v1/closed').then(setClosedList, () => setClosedList([]))
+    const g = groupMates(ctx.current.open, Date.now())
+    const first: Attention = g.needs_you.length ? 'needs_you' : g.working.length ? 'working' : 'needs_you'
+    const exp = new Set<Attention>(['needs_you', first])
+    setExpanded(exp)
+    selectRow(inboxRows(g, [], exp)[0])
+    setInbox(true)
+    input.current?.focus()
+  }
+
+  function closeInbox() {
+    setInbox(false)
+    setLaterMenu(null)
+  }
+
+  // ⌘0 from any ttyl window toggles the stack here.
+  const inboxRef = useRef({ inbox, openInbox, closeInbox })
+  inboxRef.current = { inbox, openInbox, closeInbox }
+  useEffect(() => bridge.onInbox(() => (inboxRef.current.inbox ? inboxRef.current.closeInbox() : inboxRef.current.openInbox())), [bridge])
+
+  // A row that leaves the list (answered, read, closed) hands the
+  // selection to the one that took its place.
+  useEffect(() => {
+    if (!inbox) return
+    const i = rows.findIndex((r) => rowId(r) === sel)
+    if (i >= 0) return void (selIndex.current = i)
+    if (rows.length) selectRow(rows[Math.min(selIndex.current, rows.length - 1)])
+    else setSel(null)
+  }, [inbox, rows, sel])
+
+  function moveSel(by: number) {
+    if (!rows.length) return
+    const i = rows.findIndex((r) => rowId(r) === sel)
+    selectRow(rows[Math.max(0, Math.min(rows.length - 1, (i < 0 ? 0 : i) + by))])
+  }
+
+  /** ⇥: on to the next group that has rows, opening it. */
+  function nextGroup(back: boolean) {
+    const order: Attention[] = ['needs_you', 'working', 'later', 'settled']
+    const cur = rows.find((r) => rowId(r) === sel)
+    const at = cur?.kind === 'mate' ? order.indexOf(cur.group) : cur ? 3 : -1
+    for (let k = 1; k <= 4; k++) {
+      const g = order[(at + (back ? -k : k) + 8) % 4]!
+      const has = groups[g].length || (g === 'settled' && closedList.length)
+      if (!has) continue
+      const exp = new Set(expanded).add(g)
+      setExpanded(exp)
+      const first = inboxRows(groups, closedList, exp).find((r) => (r.kind === 'mate' ? r.group === g : g === 'settled'))
+      return selectRow(first)
+    }
+  }
+
+  function toggleGroup(g: Attention) {
+    const exp = new Set(expanded)
+    if (exp.has(g)) exp.delete(g)
+    else exp.add(g)
+    setExpanded(exp)
+  }
+
+  const selRow = rows.find((r) => rowId(r) === sel)
+
+  async function inboxAction(what: 'open' | 'settle' | 'reopen', row = selRow) {
+    if (!row) return
+    try {
+      if (row.kind === 'closed') {
+        const m = await bridge.api<MateView>('POST', `/v1/mates/${row.closed.id}/reopen`)
+        setClosedList((l) => l.filter((c) => c.id !== row.closed.id))
+        setTarget([{ kind: 'mate', id: m.id }])
+        return void bridge.openBox(m.id, { focus: false })
+      }
+      const id = row.mate.id
+      if (what === 'open') void bridge.openBox(id, { focus: false })
+      await bridge.api('PATCH', `/v1/mates/${id}`, { read: true, ...(what === 'settle' && row.mate.later_until != null ? { later: 'off' } : {}) })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
+  function startLater() {
+    if (selRow?.kind !== 'mate') return
+    const choices = laterChoices(Date.now())
+    if (selRow.mate.later_until != null) choices.unshift({ label: 'Back now', req: 'off' })
+    setLaterMenu({ choices, active: 0 })
+  }
+
+  async function pickLater(i: number) {
+    const c = laterMenu?.choices[i]
+    setLaterMenu(null)
+    if (!c || selRow?.kind !== 'mate') return
+    try {
+      await bridge.api('PATCH', `/v1/mates/${selRow.mate.id}`, { later: c.req })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
+  /** The stack's keys; true when one was used. */
+  function inboxKey(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
+    const plain = !e.metaKey && !e.altKey && !e.ctrlKey
+    if (laterMenu) {
+      const n = laterMenu.choices.length
+      if (plain && /^[1-9]$/.test(e.key) && Number(e.key) <= n) return void pickLater(Number(e.key) - 1), true
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') return setLaterMenu({ ...laterMenu, active: (laterMenu.active + 1) % n }), true
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') return setLaterMenu({ ...laterMenu, active: (laterMenu.active - 1 + n) % n }), true
+      if (e.key === 'Enter') return void pickLater(laterMenu.active), true
+      if (e.key === 'Escape') return setLaterMenu(null), true
+      return false
+    }
+    if (plain && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) return moveSel(e.key === 'ArrowDown' ? 1 : -1), true
+    if (plain && e.key === 'Tab') return nextGroup(e.shiftKey), true
+    if (e.metaKey && !e.altKey && !e.shiftKey) {
+      if (e.code === 'KeyO') return void inboxAction('open'), true
+      if (e.code === 'KeyE') return void inboxAction('settle'), true
+      if (e.code === 'KeyL') return startLater(), true
+    }
+    // ⏎ on an empty field opens the row (or reopens a closed mate).
+    if (plain && !e.shiftKey && e.key === 'Enter' && !hasDraft() && selRow) {
+      return void inboxAction(selRow.kind === 'closed' ? 'reopen' : 'open'), true
+    }
+    if (e.key === 'Escape' && !text) return closeInbox(), true
+    return false
+  }
   useEffect(() => onCommandsChanged(() => setCommandsVersion((v) => v + 1)), [])
   // Plugin commands and skills join the slash menu as /<plugin>:<name>.
   useEffect(() => watchPlugins(bridge), [bridge])
@@ -498,6 +649,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         close: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askClose(m.id)),
         newMate: () => (setTarget([]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
+        inbox: () => openInbox(),
         switchWorkspace: (n) => (setWorkspace(n), setCmdNote(`In workspace ${n}: new mates start here.`), focus()),
         newWorkspace: () => void runCommand('/workspace create'),
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
@@ -536,7 +688,9 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
 
   /** `spoken` marks a voice transcript, so replies to it can talk back. */
   /** `steer` hands it to a mate mid-turn instead of queueing it (⌥⏎). */
-  async function send(via: Route = r, spoken = false, steer = false) {
+  /** `background` (⌘⏎) opens nothing: the mate works unseen and the bar
+   * is free for the next thing. */
+  async function send(via: Route = r, spoken = false, steer = false, background = false) {
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
     }
@@ -559,12 +713,27 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         const c = open.find((x) => x.id === d.mate_id)
         return c ? label(c) : req.new_name ? `new: ${req.new_name}` : 'new mate'
       })
-      setSent(`→ ${names.join(', ')}`)
-      setTimeout(() => setSent(null), 1500)
+      if (background) {
+        const created = res.created.length
+          ? await bridge.api<MateView>('GET', `/v1/mates/${res.created[0]}`).catch(() => null)
+          : null
+        setSent(backgroundNote(created ? [label(created)] : names, created?.workspace, created?.number))
+      } else {
+        setSent(`→ ${names.join(', ')}`)
+      }
+      setTimeout(() => setSent(null), background ? 3000 : 1500)
       setText('')
       setAttached([])
       setRecall(null)
       setBarHistory((h) => remember(h, via.text))
+      if (background) {
+        // Sent off: tuck away any box that was showing, and free the bar.
+        for (const d of res.deliveries) {
+          if (open.find((c) => c.id === d.mate_id)?.window?.open) void bridge.hideBox(d.mate_id)
+        }
+        setTarget([])
+        return
+      }
       // Naming a mate switches the input to them (and keeps it there).
       const next = switchTo(via)
       if (next) setTarget(next)
@@ -583,6 +752,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   }
 
   sendRef.current = send
+
+  /** Something to send: text, or files waiting in the strip. */
+  function hasDraft() {
+    return !!text.trim() || attachedRef.current.length > 0
+  }
 
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyV') {
@@ -611,6 +785,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       }
       return
     }
+    if (inbox && !options.length && inboxKey(e)) return e.preventDefault()
     if (ask) {
       // ⌥1–9 picks an option; ⌘⏎ allows or merges; ⌘⌫ (on an empty field)
       // denies or sends a merge back. Plain keys always type.
@@ -619,7 +794,9 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         if (i !== null) return (e.preventDefault(), void answerAsk(i))
       }
       if (ask.kind !== 'options' && e.metaKey && !e.altKey && !e.shiftKey) {
-        if (e.key === 'Enter') return (e.preventDefault(), void answerAsk('yes'))
+        // With text in the field ⌘⏎ sends it to the background instead
+        // (below), so finishing a sentence never approves anything.
+        if (e.key === 'Enter' && !hasDraft()) return (e.preventDefault(), void answerAsk('yes'))
         if (e.key === 'Backspace' && !text) return (e.preventDefault(), void answerAsk('no'))
       }
     }
@@ -650,7 +827,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     }
     if (e.metaKey && /^[0-9]$/.test(e.key)) {
       e.preventDefault()
-      if (e.key === '0') setTarget(open.length ? [{ kind: 'all' }] : [])
+      // ⌘0 is the inbox; ⌘1–9 a mate.
+      if (e.key === '0') inbox ? closeInbox() : openInbox()
       else targetNumber(Number(e.key))
       return
     }
@@ -673,6 +851,12 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     if (e.metaKey && e.key.toLowerCase() === 'n') {
       e.preventDefault()
       return setTarget([])
+    }
+    // ⌘⏎ sends to the background (t3code's key): nothing opens.
+    if (e.key === 'Enter' && e.metaKey && !e.altKey && !e.shiftKey) {
+      e.preventDefault()
+      if (hasDraft()) return void send(r, false, false, true)
+      return
     }
     if (e.key === 'Enter' && e.altKey && !e.shiftKey && !e.metaKey) {
       e.preventDefault()
@@ -711,7 +895,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       : `Message ${label(one)}…`
       : r.targets.some((t) => t.kind === 'all')
         ? 'Message every mate…'
-        : 'Ask a new mate anything…  (@ to pick one, / for commands)'
+        : 'Ask a new mate anything…  (@ to pick one, / for commands, ⌘⏎ runs it in the background)'
   const listening = live && !text
 
   return (
@@ -738,6 +922,20 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             </button>
           ))}
         </div>
+      )}
+      {inbox && !palette && (
+        <Inbox
+          groups={groups}
+          closed={closedList}
+          expanded={expanded}
+          selected={sel}
+          now={now}
+          later={laterMenu}
+          onSelect={(row) => (selectRow(row), input.current?.focus())}
+          onOpen={(row) => void inboxAction(row.kind === 'closed' ? 'reopen' : 'open', row)}
+          onToggle={toggleGroup}
+          onLater={(i) => void pickLater(i)}
+        />
       )}
       {palette && (
         <Palette
@@ -813,6 +1011,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           attachFiles([...e.dataTransfer.files])
         }}
       >
+        {needsYou > 0 && !inbox && (
+          <button className="ib-count mono" title="What needs you (⌘0)" onMouseDown={(e) => (e.preventDefault(), openInbox())}>
+            {needsYou} need{needsYou > 1 ? '' : 's'} you <kbd>⌘0</kbd>
+          </button>
+        )}
         <div className="chips">
           {chips.map((t, i) =>
             t.kind === 'new' && !t.name ? (

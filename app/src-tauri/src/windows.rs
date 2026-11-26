@@ -32,7 +32,9 @@ pub const BAR_W: f64 = 720.0;
 const BAR_WINDOW_H: f64 = 640.0;
 const HUDDLE_WINDOW: (f64, f64) = (BAR_W, 520.0);
 /// The closed bar's pill (⌥Space), just above the macOS Dock.
-const PILL_WINDOW: (f64, f64) = (240.0, 44.0);
+/// Tall enough for the island that grows over the pill on hover; the rest
+/// is click-through.
+const PILL_WINDOW: (f64, f64) = (420.0, 300.0);
 /// The input bar sits 12 px above the bottom of the work area, close to
 /// the Dock.
 const BAR_BOTTOM: f64 = 12.0;

@@ -24,6 +24,8 @@ export interface PaletteHooks {
   close(mate: MateView): void
   newMate(): void
   everyMate(): void
+  /** The inbox stack: what needs you, working, later, settled. */
+  inbox(): void
   switchWorkspace(n: number): void
   newWorkspace(): void
   workspaceSettings(n: number): void
@@ -50,8 +52,9 @@ export function paletteActions(
     const name = label(m)
     out.push({ id: `talk:${m.id}`, group: 'Mates', label: `Talk to ${name}`, hint: m.status, keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })
   }
+  out.push({ id: 'inbox', group: 'Mates', label: 'Inbox', hint: 'what needs you, working, later, settled', keys: '⌘0', run: h.inbox })
   out.push({ id: 'new-mate', group: 'Mates', label: 'New mate', hint: 'ask a new mate anything', run: h.newMate })
-  if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: 'Message every mate', keys: '⌘0', run: h.everyMate })
+  if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: 'Message every mate', run: h.everyMate })
   for (const m of mates) {
     const name = label(m)
     out.push({ id: `open:${m.id}`, group: 'Mates', label: `Open ${name}'s box`, run: () => h.openBox(m) })

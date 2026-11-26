@@ -126,7 +126,8 @@ Leading mentions and leading names are stripped from the text the mate receives;
 | `⌘K` | From any ttyl window: the command palette over the input bar (mates, workspaces, boxes, settings and every / command) |
 | `⌘J` | Toggle the keyboard between the input bar and the addressed mate's box, so arrows, Page Up/Down and Space scroll its messages |
 | `⌘1` to `⌘9` | From any ttyl window: switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
-| `⌘0` | Target all mates |
+| `⌘0` | From any ttyl window: the inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate |
+| `⌘⏎` | With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again. On an empty field it allows an approval or a merge, as before |
 | `⌘N` | New conversation (clear the target) |
 | `⌘.` | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |
 | `↑` / `↓` | In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent) |

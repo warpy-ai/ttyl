@@ -23,7 +23,7 @@ function build(calls: string[] = []) {
 describe('command palette', () => {
   test('lists mates in order, then workspaces, windows, settings and commands', () => {
     const labels = build().map((a) => a.label)
-    expect(labels.slice(0, 4)).toEqual(['Talk to #1 research', 'Talk to #2 code', 'New mate', 'Message every mate'])
+    expect(labels.slice(0, 5)).toEqual(['Talk to #1 research', 'Talk to #2 code', 'Inbox', 'New mate', 'Message every mate'])
     // Only a running mate can be stopped.
     expect(labels).toContain('Stop #2 code')
     expect(labels).not.toContain('Stop #1 research')
