@@ -7,6 +7,8 @@ export function useWindowShortcuts(bridge: Bridge) {
   useEffect(() => {
     /** ⌘1–9 switches the input to mate N and shows its box; ⌘0 to every mate. */
     async function switchTo(n: number) {
+      // The input bar takes the keyboard at once; the box follows.
+      void bridge.focusBar()
       const open = await bridge.api<MateView[]>('GET', '/v1/mates').catch(() => [] as MateView[])
       if (n === 0) {
         if (!open.length) return
@@ -17,7 +19,6 @@ export function useWindowShortcuts(bridge: Bridge) {
         bridge.setTarget([{ kind: 'mate', id: c.id }])
         await bridge.openBox(c.id, { focus: false })
       }
-      await bridge.focusBar()
     }
 
     const onKey = (e: KeyboardEvent) => {

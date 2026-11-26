@@ -14,38 +14,83 @@ import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 
 const DAY = 24 * 3600_000
-/** Icons a workspace shows before the rest fold into "+N". */
-export const SHOWN = 3
+/** No cap: a fitted workspace shows every mate. */
+const SHOWN_ALL = 99
 
-/** A workspace box's width in px with `shown` icons and `hidden` folded into "+N" (styles.css, .ws). */
-export function workspaceWidth(shown: number, hidden: number): number {
-  const parts = 1 + shown + (hidden > 0 ? 1 : 0)
-  return 3 + 7 + 18 + 40 * shown + (hidden > 0 ? 30 : 0) + 9 * (parts - 1)
+/** Icon sizes in px: the current workspace's, the others', the smallest. */
+export const BIG = 36
+export const SMALL = 26
+export const TINY = 20
+
+/** How the row draws its workspaces (docs/DESIGN.md, "Workspaces"). */
+export type RowStyle =
+  /** The current workspace shows every mate at full size, the others small. */
+  | 'expand'
+  /** Every workspace the same size, like a segmented control. */
+  | 'uniform'
+  /** Only the current workspace shows icons; the others are numbers. */
+  | 'focus'
+
+/** What one workspace shows: its icon size (0: number only) and how many. */
+export interface Fit {
+  size: number
+  shown: number
 }
 
-/** The row's width: 2 px padding each side and 4 px between boxes. */
-export function rowWidth(boxes: { shown: number; count: number }[]): number {
-  return 4 + boxes.reduce((s, b) => s + workspaceWidth(b.shown, b.count - b.shown), 0) + 4 * Math.max(0, boxes.length - 1)
+/** A workspace's width in px (styles.css, .ws). */
+export function workspaceWidth(size: number, shown: number, hidden: number): number {
+  const gap = size >= 28 ? 6 : 4
+  const icons = size && shown ? 6 + shown * size + (shown - 1) * gap : 0
+  return 16 + 10 + icons + (hidden > 0 ? 4 + 24 : 0)
+}
+
+/** The row's width: 4 px padding each side and 2 px between workspaces. */
+export function rowWidth(boxes: { size: number; shown: number; count: number }[]): number {
+  return 8 + boxes.reduce((s, b) => s + workspaceWidth(b.size, b.size ? b.shown : 0, b.count - (b.size ? b.shown : 0)), 0) + 2 * Math.max(0, boxes.length - 1)
+}
+
+/** [current workspace's size, the others'] to try in order, per style. */
+const PLANS: Record<RowStyle, [number, number][]> = {
+  expand: [
+    [BIG, SMALL],
+    [BIG, TINY],
+    [28, TINY],
+    [28, 0],
+    [SMALL, 0],
+  ],
+  uniform: [
+    [28, 28],
+    [SMALL, SMALL],
+    [TINY, TINY],
+    [TINY, 0],
+  ],
+  focus: [
+    [BIG, 0],
+    [28, 0],
+    [SMALL, 0],
+  ],
 }
 
 /**
- * How many icons each workspace shows so the row fits in `room` px: up to
- * three each, then the busiest boxes fold icons into "+N" first, the
- * current workspace last. If even numbers alone don't fit, the row wraps
- * upward (styles.css) instead of running off the screen.
+ * Sizes the row to fit in `room` px. Every mate shows while a plan fits;
+ * past the last plan the current workspace folds its last icons into
+ * "+N", and if numbers alone still don't fit the row wraps upward
+ * (styles.css) instead of running off the screen.
  */
-export function fitWorkspaces(groups: { n: number; count: number }[], active: number, room: number): Map<number, number> {
-  // Numbers alone overflow: the row wraps to two lines, so use both.
-  if (rowWidth(groups.map((g) => ({ shown: 0, count: g.count }))) > room) room = room * 2 - 80
-  const boxes = groups.map((g) => ({ n: g.n, count: g.count, shown: Math.min(SHOWN, g.count) }))
-  while (rowWidth(boxes) > room) {
-    const pick = [...boxes]
-      .filter((b) => b.shown > 0)
-      .sort((a, b) => b.shown - a.shown || Number(a.n === active) - Number(b.n === active) || b.n - a.n)[0]
-    if (!pick) break
-    pick.shown--
+export function fitWorkspaces(groups: { n: number; count: number }[], active: number, room: number, style: RowStyle = 'expand'): Map<number, Fit> {
+  const build = ([a, o]: [number, number]) => groups.map((g) => ({ n: g.n, count: g.count, size: g.n === active ? a : o, shown: g.count }))
+  const plans = PLANS[style]
+  let boxes = build(plans[plans.length - 1]!)
+  for (const plan of plans) {
+    const b = build(plan)
+    if (rowWidth(b) <= room) {
+      boxes = b
+      break
+    }
   }
-  return new Map(boxes.map((b) => [b.n, b.shown]))
+  const cur = boxes.find((b) => b.n === active)
+  while (rowWidth(boxes) > room && cur && cur.shown > 1) cur.shown--
+  return new Map(boxes.map((b) => [b.n, { size: b.size, shown: b.size ? b.shown : 0 }]))
 }
 
 interface Props {
@@ -56,6 +101,8 @@ interface Props {
   /** The workspace new mates join: the one last picked or targeted. */
   active: number
   setActive(n: number): void
+  /** How the row draws workspaces; the demo page tries the others. */
+  rowStyle?: RowStyle
 }
 
 export interface Workspace {
@@ -85,7 +132,7 @@ export function freeWorkspace(mates: MateView[], created: Iterable<number> = [])
   return n
 }
 
-export function Workspaces({ bridge, state, target, setTarget, active, setActive }: Props) {
+export function Workspaces({ bridge, state, target, setTarget, active, setActive, rowStyle = 'expand' }: Props) {
   const [hover, setHover] = useState<{ c: MateView; x: number; y: number } | null>(null)
   const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean } | null>(null)
   const [more, setMore] = useState<{ n: number; x: number; y: number } | null>(null)
@@ -94,6 +141,24 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const groups = workspacesOf(state.mates, list.keys())
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
   const free = freeWorkspace(state.mates, list.keys())
+  // The current workspace's highlight slides to it (docs/DESIGN.md).
+  const row = useRef<HTMLDivElement>(null)
+  const [glow, setGlow] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const measureGlow = () => {
+    const el = row.current?.querySelector<HTMLElement>(`.ws[data-ws="${active}"]`)
+    const next = el ? { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight } : null
+    setGlow((g) => (JSON.stringify(next) === JSON.stringify(g) ? g : next))
+  }
+  useLayoutEffect(measureGlow)
+  // Icons grow and shrink with a transition: follow them as they do.
+  useEffect(() => {
+    const r = row.current
+    if (!r || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => measureGlow())
+    ro.observe(r)
+    r.querySelectorAll('.ws').forEach((el) => ro.observe(el))
+    return () => ro.disconnect()
+  })
   // The space between the bar and the screen's right edge.
   const strip = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(10_000)
@@ -204,18 +269,27 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     groups.map((w) => ({ n: w.n, count: w.mates.length })),
     active,
     room,
+    rowStyle,
   )
-  const shownOf = (n: number) => fit.get(n) ?? SHOWN
+  const fitOf = (n: number): Fit => fit.get(n) ?? { size: BIG, shown: SHOWN_ALL }
+  const shownOf = (n: number) => fitOf(n).shown
   const opened = more && groups.find((g) => g.n === more.n)
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
-      <div className="ws-row" role="toolbar" aria-label="Workspaces" style={{ maxWidth: room }}>
+      <div className={`ws-row ${rowStyle}`} ref={row} role="toolbar" aria-label="Workspaces" style={{ maxWidth: room }}>
+        {glow && <span className="ws-glow" aria-hidden style={{ transform: `translate(${glow.x}px, ${glow.y}px)`, width: glow.w, height: glow.h }} />}
         {groups.map((w) => {
           const hidden = w.mates.slice(shownOf(w.n))
           // A workspace whose hidden mates need you says so on its "+N".
           const needs = hidden.some((c) => c.status === 'ask' || c.status === 'error')
           return (
-            <div key={w.n} className={`ws${w.n === active ? ' active' : ''}`} aria-label={`Workspace ${w.n}`}>
+            <div
+              key={w.n}
+              data-ws={w.n}
+              className={`ws${w.n === active ? ' active' : ''}${fitOf(w.n).size && fitOf(w.n).size < 28 ? ' small' : ''}`}
+              style={{ '--ic': `${fitOf(w.n).size || BIG}px` } as React.CSSProperties}
+              aria-label={`Workspace ${w.n}`}
+            >
               <button
                 className="ws-num mono"
                 title={`${names.get(w.n) ?? `Workspace ${w.n}`}: click to show its mates' boxes, right-click for its settings`}

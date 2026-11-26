@@ -11,7 +11,7 @@ import { Box } from './Box.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Pill } from './Pill.tsx'
-import { Workspaces } from './Workspaces.tsx'
+import { Workspaces, type RowStyle } from './Workspaces.tsx'
 
 /** The macOS Dock, faked: 64 px tall, 6 px off the bottom. */
 const MAC_DOCK = 76
@@ -26,6 +26,8 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
   const state = useDaemon(bridge)
   const [target, setTarget] = useTarget(bridge)
   const [ws, setWs] = useActiveWorkspace(state, target)
+  // ?row=uniform|focus tries the other workspace row designs.
+  const rowStyle = (new URLSearchParams(location.search).get('row') ?? 'expand') as RowStyle
   const huddle = useHuddle(bridge)
   const [wins, setWins] = useState<DemoWindows>({ open: new Map(), focused: null, huddle: false, manage: null, manageWorkspace: null, bar: true, focus: null })
   // Every open box has a place, like the app (lib/tiling.ts).
@@ -198,7 +200,7 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
             setTarget={setTarget}
             workspace={ws}
             setWorkspace={setWs}
-            aside={<Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={ws} setActive={setWs} />}
+            aside={<Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={ws} setActive={setWs} rowStyle={rowStyle} />}
           />
         </div>
       ) : (
