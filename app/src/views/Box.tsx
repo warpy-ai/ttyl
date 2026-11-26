@@ -1,6 +1,7 @@
 // A chat box: one mate's conversation in a borderless, semi-transparent
 // window (docs/DESIGN.md, "Chat box" and "Ask moments").
 
+import { glyph } from '../lib/attach.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
@@ -168,7 +169,19 @@ function Message({
             </button>
           </>
         ) : (
-          m.text
+          <>
+            {m.text}
+            {!!m.attachments?.length && (
+              <div className="attachments">
+                {m.attachments.map((a) => (
+                  // Plain text: the full path shows on hover.
+                  <span key={a.path} title={a.path}>
+                    {glyph(a.kind)} {a.name}
+                  </span>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
       )}

@@ -7,13 +7,14 @@ import {
   type ChannelFrame,
   type DaemonFrame,
   type EventMeta,
+  type Attachment,
   type Behavior,
   type Control,
   type Request,
 } from './protocol.ts'
 
 export interface HubHandlers {
-  onEvent(content: string, meta: EventMeta): void
+  onEvent(content: string, meta: EventMeta, attachments?: Attachment[]): void
   onVerdict(requestId: string, behavior: Behavior): void
   /** Stop, unqueue and send-now; engines that can't act on them leave it out. */
   onControl?(frame: Control): void
@@ -162,7 +163,7 @@ export class HubClient {
       }
       case 'event':
         if (!this.ready) return
-        this.handlers.onEvent(frame.content, frame.meta)
+        this.handlers.onEvent(frame.content, frame.meta, frame.attachments)
         return
       case 'permission_verdict':
         if (!this.ready) return

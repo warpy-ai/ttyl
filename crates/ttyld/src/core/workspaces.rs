@@ -406,6 +406,7 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
     }
     if let Some(content) = &text {
         l.send(DaemonFrame::Event {
+            attachments: Vec::new(),
             content: content.clone(),
             meta: EventMeta {
                 mate_id: id.into(),

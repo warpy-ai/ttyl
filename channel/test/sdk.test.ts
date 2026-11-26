@@ -51,6 +51,8 @@ type Script = (text: string, ctx: Ctx) => Promise<string | void>
 /** An SDK whose model is a script: one call per user message. */
 function fakeSdk(script: Script) {
   const runs: Options[] = []
+  /** Every user message the model got, as sent. */
+  const inputs: unknown[] = []
   const sdk = {
     tool: (name: string, _d: string, _s: unknown, handler: (a: unknown) => Promise<unknown>) => ({ name, handler }),
     createSdkMcpServer: (o: { tools: { name: string; handler: (a: unknown) => Promise<unknown> }[] }) => ({
@@ -76,7 +78,10 @@ function fakeSdk(script: Script) {
               options.canUseTool!(tool, input, { signal: new AbortController().signal } as any) as any,
           }
           const STOP = Symbol('stop')
-          const r = await Promise.race([script(m.message.content as string, ctx), stopped.then(() => STOP)])
+          inputs.push(m.message.content)
+          const c = m.message.content
+          const text = typeof c === 'string' ? c : (c[0] as { text: string }).text
+          const r = await Promise.race([script(text, ctx), stopped.then(() => STOP)])
           yield* emitted
           if (r === STOP) yield { type: 'result', subtype: 'error_during_execution', errors: ['interrupted'] }
           else yield { type: 'result', subtype: 'success', is_error: false, result: r ?? '' }
@@ -85,7 +90,7 @@ function fakeSdk(script: Script) {
       return Object.assign(gen, { interrupt: async () => interrupt?.() })
     },
   }
-  return { sdk: sdk as unknown as Sdk, runs }
+  return { sdk: sdk as unknown as Sdk, runs, inputs }
 }
 
 const meta = (msg_id: string, extra: Partial<EventMeta> = {}): EventMeta => ({
@@ -110,7 +115,7 @@ function setup(
   mkdirSync(home)
   if (mode === 'api_key') writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
   const hub = new FakeHub()
-  const { sdk, runs } = fakeSdk(script)
+  const { sdk, runs, inputs } = fakeSdk(script)
   const make = () =>
     createWorker({
       hub,
@@ -123,10 +128,28 @@ function setup(
       ...(plugins ? { plugins } : {}),
       baseEnv: { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 'plan-token', ANTHROPIC_API_KEY: 'other' },
     })
-  return { hub, runs, worker: make(), make, profileDir, home }
+  return { hub, runs, inputs, worker: make(), make, profileDir, home }
 }
 
 describe('turns', () => {
+  test('attached images reach the model as images, after the text', async () => {
+    const { worker, inputs, home } = setup(async () => 'looks fine')
+    const png = join(home, 'shot.png')
+    writeFileSync(png, Buffer.from('fake png'))
+    const big = join(home, 'huge.png')
+    writeFileSync(big, Buffer.alloc(6 * 1024 * 1024))
+    worker.deliver('what is this?\n\nAttached:\n- ' + png + ' (image)', meta('m_1'), [
+      { name: 'shot.png', path: png, kind: 'image', size: 8 },
+      { name: 'huge.png', path: big, kind: 'image', size: 6 * 1024 * 1024 },
+      { name: 'notes', path: home, kind: 'folder', size: 0 },
+    ])
+    await worker.idle()
+    const content = inputs[0] as { type: string; text?: string; source?: { media_type: string; data: string } }[]
+    expect(content).toHaveLength(2)
+    expect(content[0]!.text).toContain('what is this?')
+    expect(content[1]!.source).toEqual({ type: 'base64', media_type: 'image/png', data: Buffer.from('fake png').toString('base64') } as never)
+  })
+
   test('the queue is reported, and stop, unqueue and send now act on it', async () => {
     const order: string[] = []
     const { hub, worker } = setup(async (text, ctx) => {

@@ -38,7 +38,7 @@ fn connect(core: &Core, id: &str) -> (u64, mpsc::UnboundedReceiver<DaemonFrame>)
 fn events(rx: &mut mpsc::UnboundedReceiver<DaemonFrame>) -> Vec<(String, EventMeta)> {
     let mut out = Vec::new();
     while let Ok(f) = rx.try_recv() {
-        if let DaemonFrame::Event { content, meta } = f {
+        if let DaemonFrame::Event { content, meta, .. } = f {
             out.push((content, meta));
         }
     }
@@ -55,6 +55,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         new_name: None,
         new_workspace: None,
         new_model: None,
+        attachments: Vec::new(),
     }
 }
 
@@ -452,6 +453,7 @@ async fn group_messages_carry_group_and_recipients() {
             new_name: None,
             new_workspace: None,
             new_model: None,
+            attachments: Vec::new(),
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -531,6 +533,7 @@ async fn names_by_target_and_unknown_names() {
             new_name: None,
             new_workspace: None,
             new_model: None,
+            attachments: Vec::new(),
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -543,6 +546,7 @@ async fn names_by_target_and_unknown_names() {
         new_name: None,
         new_workspace: None,
         new_model: None,
+        attachments: Vec::new(),
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -558,6 +562,7 @@ async fn no_target_starts_a_new_mate() {
             new_name: Some("invoices".into()),
             new_workspace: None,
             new_model: None,
+            attachments: Vec::new(),
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -1699,6 +1704,7 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
             new_name: Some("pm".into()),
             new_workspace: None,
             new_model: None,
+            attachments: Vec::new(),
         })
         .unwrap();
     assert_eq!(f.core.get(&sent.created[0]).unwrap().profile, "pm");
@@ -2099,4 +2105,60 @@ async fn sessions_report_their_slash_commands() {
         f.core.get(&m.id).unwrap().commands,
         vec!["compact", "goal", "pstack:unslop"]
     );
+}
+
+#[tokio::test]
+async fn attachments_reach_the_session_by_path() {
+    let f = fixture();
+    let m = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &m.id);
+    // A pasted screenshot is saved by ttyld; a folder is attached as is.
+    let shot = f
+        .core
+        .upload(
+            "Screen Shot.png",
+            &base64::engine::general_purpose::STANDARD.encode(b"\x89PNG fake"),
+        )
+        .unwrap();
+    assert_eq!(shot.kind, AttachmentKind::Image);
+    assert!(shot.path.ends_with("/Screen Shot.png"));
+    let folder = f._dir.path().join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut req = to(&[&m.id], "what's wrong here?");
+    req.attachments = vec![
+        AttachIn {
+            path: shot.path.clone(),
+        },
+        AttachIn {
+            path: folder.display().to_string(),
+        },
+    ];
+    f.core.send(req).unwrap();
+    let f0 = rx.try_recv().unwrap();
+    let DaemonFrame::Event {
+        content,
+        attachments,
+        ..
+    } = f0
+    else {
+        panic!("not an event")
+    };
+    assert!(content.starts_with("what's wrong here?\n\nAttached:\n- "));
+    assert!(content.contains("Screen Shot.png (image)"));
+    assert!(content.contains("project (folder)"));
+    assert_eq!(attachments.len(), 2);
+    let log = f.core.messages(&m.id, None, 10).unwrap();
+    // The box shows the text as typed, with the attachments beside it.
+    assert_eq!(log[0].text, "what's wrong here?");
+    assert_eq!(log[0].attachments[1].kind, AttachmentKind::Folder);
+
+    // An attachment alone is a message; a relative path is not allowed.
+    let mut only = to(&[&m.id], "");
+    only.attachments = vec![AttachIn { path: shot.path }];
+    f.core.send(only).unwrap();
+    let mut bad = to(&[&m.id], "hi");
+    bad.attachments = vec![AttachIn {
+        path: "notes.txt".into(),
+    }];
+    assert!(matches!(f.core.send(bad), Err(CoreError::BadRequest(_))));
 }

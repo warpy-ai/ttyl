@@ -33,6 +33,14 @@ export type ChannelFrame =
       input_preview: string
     }
 
+/** A file, folder or image the owner sent; `content` lists its path too. */
+export interface Attachment {
+  name: string
+  path: string
+  kind: 'image' | 'file' | 'folder'
+  size: number
+}
+
 export interface EventMeta {
   mate_id: string
   msg_id: string
@@ -48,7 +56,7 @@ export interface EventMeta {
 
 export type DaemonFrame =
   | { type: 'welcome'; mate_id: string }
-  | { type: 'event'; content: string; meta: EventMeta }
+  | { type: 'event'; content: string; meta: EventMeta; attachments?: Attachment[] }
   | { type: 'permission_verdict'; request_id: string; behavior: Behavior }
   /** The owner stopped the mate: end the running turn. */
   | { type: 'stop' }

@@ -277,6 +277,7 @@ impl Core {
                 &id,
                 EventKind::Routine,
                 &r.prompt,
+                &[],
                 None,
                 None,
                 Some(&r.id),

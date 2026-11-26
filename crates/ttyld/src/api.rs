@@ -70,6 +70,13 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/merges", get(merges))
         .route("/v1/merges/{id}", post(answer_merge))
         .route("/v1/files/{id}", get(file))
+        .route(
+            "/v1/uploads",
+            // Base64 of the largest upload, with room to spare.
+            post(upload).layer(axum::extract::DefaultBodyLimit::max(
+                crate::core::MAX_UPLOAD_BYTES * 4 / 3 + 64 * 1024,
+            )),
+        )
         .route("/v1/stream", get(stream))
         .with_state(core)
 }
@@ -156,6 +163,13 @@ async fn send_now(
     Path((id, msg)): Path<(String, String)>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.send_now(&id, &msg)?))
+}
+
+async fn upload(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::Upload>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.upload(&req.name, &req.data_b64)?))
 }
 
 async fn reopen(

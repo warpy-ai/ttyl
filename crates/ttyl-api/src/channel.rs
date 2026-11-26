@@ -137,6 +137,11 @@ pub enum DaemonFrame {
     Event {
         content: String,
         meta: EventMeta,
+        /// What the owner attached. `content` already lists their paths,
+        /// so an engine that ignores this still sees them; the SDK worker
+        /// also hands images to the model as images.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<crate::api::Attachment>,
     },
     PermissionVerdict {
         request_id: String,
@@ -288,6 +293,7 @@ mod tests {
     #[test]
     fn daemon_frames_match_wire_format() {
         let f = DaemonFrame::Event {
+            attachments: vec![],
             content: "hello".into(),
             meta: EventMeta {
                 mate_id: "c1".into(),

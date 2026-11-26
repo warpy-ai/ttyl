@@ -73,6 +73,12 @@ export interface Bridge {
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
   openTerminal(mateId: string): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
+  /**
+   * Files dragged from Finder over this window: `over` while hovering,
+   * `drop` with their full paths, `leave` when the drag goes away. The demo
+   * never sends these; the bar takes HTML drops there instead.
+   */
+  onFileDrop(cb: (ev: { kind: 'over' | 'drop' | 'leave'; paths: string[] }) => void): () => void
 
   /** The routines, profiles, integrations and voice panel. */
   showManage(tab?: ManageTab, workspace?: number): Promise<void>
