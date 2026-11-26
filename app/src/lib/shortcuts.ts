@@ -57,6 +57,10 @@ export function useWindowShortcuts(bridge: Bridge) {
       } else if (!e.altKey && !e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
         e.preventDefault()
         void switchTo(Number(e.code.slice(5)))
+      } else if (!e.altKey && !e.shiftKey && e.code === 'KeyK') {
+        // ⌘K: the command palette, in the input bar.
+        e.preventDefault()
+        bridge.palette()
       } else if (!e.altKey && !e.shiftKey && e.code === 'KeyL') {
         // ⌘L: back to the input bar from a box, the dock or the huddle.
         e.preventDefault()

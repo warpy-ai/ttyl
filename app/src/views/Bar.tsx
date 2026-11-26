@@ -18,6 +18,8 @@ import { EFFORTS, MODELS, MODES, modelLabel, runningOf, settingsLabel } from '..
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
+import { Palette } from './Palette.tsx'
+import { paletteActions } from '../lib/palette.ts'
 import { Thumb } from '../components/Thumb.tsx'
 import { useWorkspaceList } from './Workspaces.tsx'
 import {
@@ -143,6 +145,9 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const [newModel, setNewModel] = useState<string | null>(null)
   const [modelMenu, setModelMenu] = useState(false)
   const [, setCommandsVersion] = useState(0)
+  // ⌘K from any ttyl window opens the palette here; again closes it.
+  const [palette, setPalette] = useState(false)
+  useEffect(() => bridge.onPalette(() => setPalette((p) => !p)), [bridge])
   useEffect(() => onCommandsChanged(() => setCommandsVersion((v) => v + 1)), [])
   // Plugin commands and skills join the slash menu as /<plugin>:<name>.
   useEffect(() => watchPlugins(bridge), [bridge])
@@ -470,6 +475,36 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     return true
   }
 
+  function paletteList() {
+    const focus = () => requestAnimationFrame(() => input.current?.focus())
+    return paletteActions(
+      { mates: open, workspaces: workspaceNumbers, active: workspace, commands: allCommands() },
+      {
+        talkTo: (m) => targetNumber(m.number),
+        openBox: (m) => void bridge.openBox(m.id, { focus: true }),
+        stop: (m) =>
+          void bridge.api('POST', `/v1/mates/${m.id}/stop`).then(
+            () => setCmdNote(`Stopped ${label(m)}.`),
+            (e) => setError(String((e as Error).message ?? e)),
+          ),
+        close: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askClose(m.id)),
+        newMate: () => (setTarget([]), focus()),
+        everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
+        switchWorkspace: (n) => (setWorkspace(n), setCmdNote(`In workspace ${n}: new mates start here.`), focus()),
+        newWorkspace: () => void runCommand('/workspace create'),
+        workspaceSettings: (n) => void bridge.showManage('workspaces', n),
+        arrange: () => void bridge.arrangeBoxes(),
+        minimizeAll: () => void bridge.minimizeAll(),
+        cycle: () => void bridge.cycleBoxes(),
+        settings: (t) => void bridge.showManage(t, t === 'workspaces' ? workspace : undefined),
+        command: (name) => {
+          setText(`/${name} `)
+          focus()
+        },
+      },
+    )
+  }
+
   function targetNumber(n: number) {
     const c = open.find((x) => x.number === n)
     if (!c) return
@@ -696,7 +731,16 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           ))}
         </div>
       )}
-      {options.length > 0 && (
+      {palette && (
+        <Palette
+          actions={paletteList()}
+          onClose={(ran) => {
+            setPalette(false)
+            if (!ran) input.current?.focus()
+          }}
+        />
+      )}
+      {options.length > 0 && !palette && (
         <div className="popover glass" role="listbox">
           {options.map((o, i) => (
             <div
