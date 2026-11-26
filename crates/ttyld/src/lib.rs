@@ -57,6 +57,7 @@ pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Resul
         loop {
             every.tick().await;
             prs.check_prs().await;
+            prs.check_repo_events().await;
         }
     });
 
