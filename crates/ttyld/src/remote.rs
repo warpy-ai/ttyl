@@ -205,6 +205,7 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("GET", ["v1", "stream"])
             | ("GET", ["v1", "mates"])
             | ("GET", ["v1", "mates", _])
+            | ("PATCH", ["v1", "mates", _])
             | ("GET", ["v1", "mates", _, "messages"])
             | ("GET", ["v1", "approvals"])
             | ("GET", ["v1", "merges"])
@@ -218,6 +219,7 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("POST", ["v1", "mates", _, "restart"])
             | ("POST", ["v1", "mates", _, "queue", _, "now"])
             | ("DELETE", ["v1", "mates", _, "queue", _])
+            | ("DELETE", ["v1", "pair"])
     )
 }
 
@@ -718,7 +720,7 @@ impl Remote {
     /// the checks.
     pub fn router(self: &Arc<Self>, app: Router) -> Router {
         Router::new()
-            .route("/v1/pair", post(pair))
+            .route("/v1/pair", post(pair).delete(unpair))
             .with_state(Arc::clone(self))
             .merge(app)
             .layer(axum::middleware::from_fn_with_state(
@@ -806,6 +808,17 @@ async fn pair(
     match remote.pair(&body, &login) {
         Ok(r) => Json(r).into_response(),
         Err((status, msg)) => deny(status, msg),
+    }
+}
+
+/// A phone's `DELETE /v1/pair`: it unpairs itself.
+async fn unpair(
+    State(remote): State<Arc<Remote>>,
+    axum::Extension(auth): axum::Extension<DeviceAuth>,
+) -> Response {
+    match remote.remove_device(&auth.id) {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => deny(StatusCode::NOT_FOUND, e),
     }
 }
 

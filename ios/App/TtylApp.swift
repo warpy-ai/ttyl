@@ -1,0 +1,69 @@
+import SwiftUI
+import TtylKit
+
+@main
+struct TtylApp: App {
+    @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var phase
+
+    init() {
+        Notifications.install()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(model)
+                .preferredColorScheme(.dark)
+                .tint(Theme.text)
+                .onAppear { Notifications.shared.model = model }
+                // Scanning the Mac's QR code with the Camera app opens this.
+                .onOpenURL { url in
+                    if let link = PairLink(url: url) { model.pendingLink = link }
+                }
+        }
+        .onChange(of: phase) { _, now in
+            if now == .active { model.wake() }
+        }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Theme.bg.ignoresSafeArea()
+            if model.pairing == nil {
+                PairView()
+                    .transition(.opacity)
+            } else {
+                HomeView()
+                    .transition(.opacity)
+            }
+            if let toast = model.toast {
+                Toast(text: toast)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .onTapGesture { model.toast = nil }
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: model.pairing == nil)
+        .animation(.spring(response: 0.35), value: model.toast)
+    }
+}
+
+struct Toast: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Theme.text)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(Theme.raised, in: Capsule())
+            .overlay(Capsule().stroke(Color.white.opacity(0.1)))
+            .padding(.horizontal, 16)
+    }
+}

@@ -1,0 +1,97 @@
+import SwiftUI
+import TtylKit
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage(Prefs.notifyAsks) private var asks = true
+    @AppStorage(Prefs.notifyReplies) private var replies = true
+    @AppStorage(Prefs.notifyErrors) private var errors = true
+    @AppStorage(Prefs.quietHours) private var quiet = false
+    @AppStorage(Prefs.floating) private var floating = true
+    @State private var confirmUnpair = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Mac") {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Circle().fill(model.connection == .live ? Theme.ok : Theme.error).frame(width: 8, height: 8)
+                            Text(model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
+                        }
+                        Text(connectionText).font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                        if let p = model.pairing {
+                            Text("\(p.address):\(p.port)").font(Theme.mono(12)).foregroundStyle(Theme.faint)
+                        }
+                    }
+                }
+                Section("Notify me when") {
+                    Toggle("A mate asks or needs approval", isOn: $asks)
+                    Toggle("A mate replies", isOn: $replies)
+                    Toggle("Something crashes", isOn: $errors)
+                    Toggle(isOn: $quiet) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Quiet hours")
+                            Text("23:00 to 08:00, approvals and crashes still come through")
+                                .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                        }
+                    }
+                }
+                Section {
+                    Toggle(isOn: .constant(false)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Live Activity")
+                            Text("Arrives with push notifications").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                        }
+                    }
+                    .disabled(true)
+                } header: {
+                    Text("Lock screen")
+                } footer: {
+                    Text("Notifications show while ttyl is open or was used recently. Notifications that reach a closed app need push, which is coming next.")
+                }
+                Section("Home") {
+                    Toggle(isOn: $floating) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Floating bubbles")
+                            Text("Turns off with Reduce Motion").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                        }
+                    }
+                }
+                Section {
+                    Button("Unpair this phone", role: .destructive) { confirmUnpair = true }
+                } footer: {
+                    Text("ttyl \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · protocol \(2)")
+                        .font(Theme.mono(12))
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.bg)
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .confirmationDialog("Unpair this phone?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+                Button("Unpair", role: .destructive) {
+                    Task {
+                        await model.unpair()
+                        dismiss()
+                    }
+                }
+            } message: {
+                Text("The Mac forgets this phone. Pair again from Settings › Phone on the Mac.")
+            }
+        }
+        .presentationBackground(Theme.bg)
+    }
+
+    private var connectionText: String {
+        switch model.connection {
+        case .live: return "Connected over Tailscale"
+        case .connecting: return "Connecting…"
+        case .offline(let why): return why ?? "Offline"
+        }
+    }
+}

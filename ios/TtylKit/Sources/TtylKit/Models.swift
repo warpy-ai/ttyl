@@ -1,0 +1,372 @@
+import Foundation
+
+// The session server's types, as ttyld serializes them (crates/ttyl-api).
+// Every decoder tolerates fields it doesn't know and values added later, so
+// an older phone keeps working against a newer Mac.
+
+/// A mate's status, as on its icon.
+public enum MateStatus: String, Codable, Sendable {
+    case running, waiting, ask, stalled, error
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = MateStatus(rawValue: raw) ?? .waiting
+    }
+}
+
+/// Which inbox group a mate is in.
+public enum Attention: String, Codable, Sendable {
+    case needsYou = "needs_you"
+    case working
+    case later
+    case settled
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Attention(rawValue: raw) ?? .settled
+    }
+}
+
+public struct QueuedMessage: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var text: String
+    public var createdAt: Int64
+    /// Held until then (Unix ms), sent when the usage limit resets.
+    public var holdUntil: Int64?
+
+    public init(id: String, text: String, createdAt: Int64, holdUntil: Int64? = nil) {
+        self.id = id; self.text = text; self.createdAt = createdAt; self.holdUntil = holdUntil
+    }
+}
+
+public struct Mate: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var number: Int
+    public var name: String?
+    public var profile: String
+    public var slot: Int
+    public var status: MateStatus
+    public var statusNote: String?
+    public var statusEmoji: String?
+    public var unread: Int
+    public var workspace: Int
+    public var model: String?
+    public var createdAt: Int64
+    public var statusSince: Int64
+    public var queued: [QueuedMessage]
+    /// For a helper: the mate that started it.
+    public var parent: String?
+    public var attention: Attention
+    public var laterUntil: Int64?
+    public var back: Bool
+    public var lastReply: String?
+    public var settledSince: Int64?
+    public var helperAsk: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
+        case workspace, model, createdAt, statusSince, queued, parent, attention
+        case laterUntil, back, lastReply, settledSince, helperAsk
+    }
+
+    public init(
+        id: String, number: Int, name: String? = nil, profile: String = "default",
+        slot: Int = 0, status: MateStatus = .waiting, statusNote: String? = nil,
+        unread: Int = 0, workspace: Int = 1, model: String? = nil,
+        createdAt: Int64 = 0, statusSince: Int64 = 0, queued: [QueuedMessage] = [],
+        parent: String? = nil, attention: Attention = .settled, laterUntil: Int64? = nil,
+        back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
+        helperAsk: String? = nil
+    ) {
+        self.id = id; self.number = number; self.name = name; self.profile = profile
+        self.slot = slot; self.status = status; self.statusNote = statusNote
+        self.statusEmoji = nil; self.unread = unread; self.workspace = workspace
+        self.model = model; self.createdAt = createdAt; self.statusSince = statusSince
+        self.queued = queued; self.parent = parent; self.attention = attention
+        self.laterUntil = laterUntil; self.back = back; self.lastReply = lastReply
+        self.settledSince = settledSince; self.helperAsk = helperAsk
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        number = try c.decode(Int.self, forKey: .number)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        profile = try c.decodeIfPresent(String.self, forKey: .profile) ?? "default"
+        slot = try c.decodeIfPresent(Int.self, forKey: .slot) ?? 0
+        status = try c.decodeIfPresent(MateStatus.self, forKey: .status) ?? .waiting
+        statusNote = try c.decodeIfPresent(String.self, forKey: .statusNote)
+        statusEmoji = try c.decodeIfPresent(String.self, forKey: .statusEmoji)
+        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
+        workspace = try c.decodeIfPresent(Int.self, forKey: .workspace) ?? 1
+        model = try c.decodeIfPresent(String.self, forKey: .model)
+        createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
+        statusSince = try c.decodeIfPresent(Int64.self, forKey: .statusSince) ?? 0
+        queued = try c.decodeIfPresent([QueuedMessage].self, forKey: .queued) ?? []
+        parent = try c.decodeIfPresent(String.self, forKey: .parent)
+        attention = try c.decodeIfPresent(Attention.self, forKey: .attention) ?? .settled
+        laterUntil = try c.decodeIfPresent(Int64.self, forKey: .laterUntil)
+        back = try c.decodeIfPresent(Bool.self, forKey: .back) ?? false
+        lastReply = try c.decodeIfPresent(String.self, forKey: .lastReply)
+        settledSince = try c.decodeIfPresent(Int64.self, forKey: .settledSince)
+        helperAsk = try c.decodeIfPresent(String.self, forKey: .helperAsk)
+    }
+
+    /// `#3 inbox`, or `#3` for a mate without a name.
+    public var label: String { name ?? "#\(number)" }
+    public var isHelper: Bool { parent != nil }
+    /// Waiting on a message held until the usage limit resets.
+    public var isHeld: Bool { queued.contains { $0.holdUntil != nil } }
+}
+
+public enum Role: String, Codable, Sendable {
+    case user, mate, system
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Role(rawValue: raw) ?? .system
+    }
+}
+
+public struct Message: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var mateId: String
+    public var role: Role
+    public var text: String
+    public var replyTo: String?
+    /// Suggested answers the mate offered with a question.
+    public var options: [String]
+    public var createdAt: Int64
+    public var from: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, mateId, role, text, replyTo, options, createdAt, from
+    }
+
+    public init(id: String, mateId: String, role: Role, text: String, createdAt: Int64,
+                options: [String] = [], replyTo: String? = nil, from: String? = nil) {
+        self.id = id; self.mateId = mateId; self.role = role; self.text = text
+        self.createdAt = createdAt; self.options = options; self.replyTo = replyTo
+        self.from = from
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        mateId = try c.decode(String.self, forKey: .mateId)
+        role = try c.decodeIfPresent(Role.self, forKey: .role) ?? .system
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        replyTo = try c.decodeIfPresent(String.self, forKey: .replyTo)
+        options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
+        createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
+        from = try c.decodeIfPresent(String.self, forKey: .from)
+    }
+}
+
+/// A tool call waiting for a yes.
+public struct Approval: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var mateId: String
+    public var toolName: String
+    public var description: String
+    public var inputPreview: String
+    public var createdAt: Int64
+
+    public init(id: String, mateId: String, toolName: String, description: String,
+                inputPreview: String, createdAt: Int64) {
+        self.id = id; self.mateId = mateId; self.toolName = toolName
+        self.description = description; self.inputPreview = inputPreview
+        self.createdAt = createdAt
+    }
+}
+
+public enum Behavior: String, Codable, Sendable {
+    case allow, deny
+}
+
+public enum LimitStatus: String, Codable, Sendable {
+    case allowed, warning, limited
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = LimitStatus(rawValue: raw) ?? .allowed
+    }
+}
+
+public struct UsageWindow: Codable, Equatable, Sendable {
+    /// `five_hour`, `seven_day`, …
+    public var kind: String
+    public var status: LimitStatus
+    /// Percent used, 0 to 100.
+    public var used: Double?
+    public var resetsAt: Int64?
+}
+
+public struct Usage: Codable, Equatable, Sendable {
+    public var windows: [UsageWindow]
+    public var limitedUntil: Int64?
+
+    public init(windows: [UsageWindow] = [], limitedUntil: Int64? = nil) {
+        self.windows = windows; self.limitedUntil = limitedUntil
+    }
+
+    enum CodingKeys: String, CodingKey { case windows, limitedUntil }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        windows = try c.decodeIfPresent([UsageWindow].self, forKey: .windows) ?? []
+        limitedUntil = try c.decodeIfPresent(Int64.self, forKey: .limitedUntil)
+    }
+
+    /// The window the ring shows: the five-hour one when Claude Code
+    /// reported it, else the fullest.
+    public var headline: UsageWindow? {
+        windows.first { $0.kind == "five_hour" } ?? windows.max { ($0.used ?? 0) < ($1.used ?? 0) }
+    }
+}
+
+public struct Workspace: Codable, Equatable, Sendable, Identifiable {
+    public var n: Int
+    public var name: String?
+    public var mates: [String]
+    public var id: Int { n }
+
+    public init(n: Int, name: String? = nil, mates: [String] = []) {
+        self.n = n; self.name = name; self.mates = mates
+    }
+
+    enum CodingKeys: String, CodingKey { case n, name, mates }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        n = try c.decode(Int.self, forKey: .n)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        mates = try c.decodeIfPresent([String].self, forKey: .mates) ?? []
+    }
+}
+
+public enum AlertKind: String, Codable, Sendable {
+    case reply, question, approval, reminder, error, routine, group, note
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = AlertKind(rawValue: raw) ?? .note
+    }
+}
+
+/// Something worth a notification, decided by ttyld.
+public struct Alert: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var kind: AlertKind
+    public var mateId: String?
+    public var title: String
+    public var body: String
+    /// The message or approval it's about.
+    public var about: String?
+    public var at: Int64
+}
+
+// ---- requests -------------------------------------------------------------
+
+public struct Targets: Codable, Equatable, Sendable {
+    public var all: Bool = false
+    public var ids: [String] = []
+    public var names: [String] = []
+
+    public init(ids: [String] = []) { self.ids = ids }
+}
+
+public struct SendMessage: Codable, Equatable, Sendable {
+    public var targets: Targets
+    public var text: String
+    public var newWorkspace: Int?
+    public var newModel: String?
+    public var steer: Bool = false
+    public var atReset: Bool = false
+
+    public init(to ids: [String], text: String, steer: Bool = false, atReset: Bool = false) {
+        self.targets = Targets(ids: ids); self.text = text
+        self.steer = steer; self.atReset = atReset
+    }
+
+    /// Starts a new mate with this as its first message.
+    public init(newMate text: String, workspace: Int?, model: String?) {
+        self.targets = Targets(); self.text = text
+        self.newWorkspace = workspace; self.newModel = model
+    }
+}
+
+public struct SendResult: Codable, Equatable, Sendable {
+    /// Mates started by this message.
+    public var created: [String]
+
+    enum CodingKeys: String, CodingKey { case created }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        created = try c.decodeIfPresent([String].self, forKey: .created) ?? []
+    }
+}
+
+/// `PATCH /v1/mates/:id`, only the fields the phone changes.
+public struct PatchMate: Encodable, Equatable, Sendable {
+    public var read: Bool?
+    public var workspace: Int?
+    public var later: LaterChoice?
+
+    public init(read: Bool? = nil, workspace: Int? = nil, later: LaterChoice? = nil) {
+        self.read = read; self.workspace = workspace; self.later = later
+    }
+}
+
+public enum LaterChoice: Encodable, Equatable, Sendable {
+    /// Until it next replies, asks or fails.
+    case changes
+    /// Back now.
+    case off
+    case until(Int64)
+
+    public func encode(to encoder: Encoder) throws {
+        switch self {
+        case .changes:
+            var c = encoder.singleValueContainer(); try c.encode("changes")
+        case .off:
+            var c = encoder.singleValueContainer(); try c.encode("off")
+        case .until(let ms):
+            var c = encoder.container(keyedBy: Key.self); try c.encode(ms, forKey: .until)
+        }
+    }
+
+    enum Key: String, CodingKey { case until }
+}
+
+public struct PairRequest: Codable, Equatable, Sendable {
+    public var code: String
+    public var name: String
+    public init(code: String, name: String) { self.code = code; self.name = name }
+}
+
+public struct PairResponse: Codable, Equatable, Sendable {
+    public var deviceId: String
+    public var token: String
+    public var host: String
+}
+
+public struct ErrorBody: Codable, Sendable {
+    public var error: String
+}
+
+/// The JSON coders that match ttyld's snake_case field names.
+public enum Wire {
+    public static func decoder() -> JSONDecoder {
+        let d = JSONDecoder()
+        d.keyDecodingStrategy = .convertFromSnakeCase
+        return d
+    }
+
+    public static func encoder() -> JSONEncoder {
+        let e = JSONEncoder()
+        e.keyEncodingStrategy = .convertToSnakeCase
+        return e
+    }
+}

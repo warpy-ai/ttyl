@@ -97,3 +97,36 @@ jobs:
       - name: Test
         working-directory: app/src-tauri
         run: cargo test
+
+  ios:
+    name: iPhone app
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode_16.app || true
+          xcodebuild -version
+      - name: Test the core
+        working-directory: ios/TtylKit
+        run: swift test
+      - name: Generate the project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build for the Simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project ttyl.xcodeproj -scheme ttyl -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 300
+      - name: Package for the Simulator
+        working-directory: ios/build/Build/Products/Debug-iphonesimulator
+        run: ditto -c -k --sequesterRsrc --keepParent ttyl.app $GITHUB_WORKSPACE/ttyl-simulator.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ttyl-simulator
+          path: ttyl-simulator.zip
+          retention-days: 14
