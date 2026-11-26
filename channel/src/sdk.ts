@@ -10,6 +10,7 @@
 //   nothing else, with the SDK's own empty config folder so no plan login is
 //   picked up. No query starts without a key.
 
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type {
@@ -239,6 +240,14 @@ interface Turn {
   stopped?: boolean
   /** The slash command it ran, when it was one. */
   command?: string
+  /** Sent to the SDK with the message, and echoed on the result that answers it. */
+  uuid?: string
+  /** Messages the owner steered into this turn while it ran. */
+  steered?: Turn[]
+  /** Uuids sent for this turn that no result has answered yet. */
+  pending?: Set<string>
+  /** A result that came while steered messages were still unanswered. */
+  held?: { text: string | null; error: string | null }
 }
 
 /** What to say when a command finished without output of its own. */
@@ -324,6 +333,9 @@ export function createWorker(o: WorkerOptions): Worker {
   let wake: (() => void) | null = null
   let current: Turn | null = null
   let turnDone: (() => void) | null = null
+  /** Steered messages waiting to be handed to the running turn. */
+  const steers: Turn[] = []
+  let poke: (() => void) | null = null
   let running: Promise<void> | null = null
   let abort: AbortController | null = null
   let closed = false
@@ -424,6 +436,8 @@ export function createWorker(o: WorkerOptions): Worker {
         return
       }
       current = next
+      next.uuid = randomUUID()
+      next.pending = new Set([next.uuid])
       reportQueue()
       await refreshServers()
       const done = new Promise<void>((r) => (turnDone = r))
@@ -435,12 +449,47 @@ export function createWorker(o: WorkerOptions): Worker {
       const text = raw ? next.content.trim() : channelTag(next.content, m)
       // Attached images reach the model as images; their paths are in the text too.
       const images = raw ? [] : imageBlocks(next.attachments ?? [], log)
-      yield {
-        type: 'user',
-        message: { role: 'user', content: images.length ? [{ type: 'text', text }, ...images] : text },
-        parent_tool_use_id: null,
+      yield userMessage(next, text, images)
+      // While the turn runs, steered messages join it: Claude Code takes a
+      // 'next' message in between tool calls, or right after the turn.
+      let over = false
+      void done.then(() => {
+        over = true
+        poke?.()
+      })
+      while (!over) {
+        const s = steers.shift()
+        if (s) {
+          s.uuid = randomUUID()
+          next.pending?.add(s.uuid)
+          ;(next.steered ??= []).push(s)
+          yield userMessage(s, channelTag(s.content, s.meta), imageBlocks(s.attachments ?? [], log), 'next')
+          continue
+        }
+        await new Promise<void>((r) => (poke = r))
+        poke = null
       }
-      await done
+      // Steered after the turn ended: they wait in line like any other.
+      if (steers.length) {
+        inbox.unshift(...steers.splice(0))
+        reportQueue()
+      }
+    }
+  }
+
+  function userMessage(
+    turn: Turn,
+    text: string,
+    images: ImageBlock[],
+    priority?: 'next',
+  ): SDKUserMessage {
+    turn.uuid ??= randomUUID()
+    return {
+      type: 'user',
+      message: { role: 'user', content: images.length ? [{ type: 'text', text }, ...images] : text },
+      parent_tool_use_id: null,
+      uuid: turn.uuid as SDKUserMessage['uuid'],
+      ...(priority ? { priority } : {}),
     }
   }
 
@@ -535,6 +584,23 @@ export function createWorker(o: WorkerOptions): Worker {
     } else hardStop()
   }
 
+  /**
+   * A result came. With steered messages that Claude Code ran as a turn of
+   * their own, the turn ends at the result that answers the last of them.
+   */
+  async function onResult(text: string | null, error: string | null, answered: string[] | undefined) {
+    const turn = current
+    const known = turn?.pending && answered?.filter((u) => turn.pending!.has(u))
+    if (turn && known?.length) {
+      for (const u of known) turn.pending!.delete(u)
+      if (turn.pending!.size > 0) {
+        turn.held = { text, error: error ?? turn.held?.error ?? null }
+        return
+      }
+    }
+    await finishTurn(text, error ?? turn?.held?.error ?? null)
+  }
+
   async function finishTurn(text: string | null, error: string | null) {
     const turn = current
     current = null
@@ -547,7 +613,9 @@ export function createWorker(o: WorkerOptions): Worker {
         ? `Something went wrong: ${error}`
         : text?.trim() || (turn.command ? commandDone(turn.command) : '')
       if (body) {
-        await hub.request({ type: 'reply', text: body, msg_id: turn.msgId }).catch((e) => log(`${e}`))
+        // Answering the last steered message answers the ones before it too.
+        const msgId = turn.steered?.at(-1)?.msgId ?? turn.msgId
+        await hub.request({ type: 'reply', text: body, msg_id: msgId }).catch((e) => log(`${e}`))
       }
     }
     done?.()
@@ -606,8 +674,9 @@ export function createWorker(o: WorkerOptions): Worker {
         } else if (m.type === 'result') {
           // /clear starts a new conversation: resume that one after a restart.
           if (m.session_id) writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
-          if (m.subtype === 'success') await finishTurn(m.is_error ? null : m.result, m.is_error ? m.result : null)
-          else await finishTurn(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '))
+          const answered = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : undefined)
+          if (m.subtype === 'success') await onResult(m.is_error ? null : m.result, m.is_error ? m.result : null, answered)
+          else await onResult(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '), answered)
         }
       }
     } catch (e) {
@@ -675,6 +744,15 @@ export function createWorker(o: WorkerOptions): Worker {
         settle()
         return
       }
+      if (frame.type === 'steer') {
+        // Only into a running turn; otherwise it simply runs next in line.
+        if (i >= 0 && current && !current.stopped) {
+          steers.push(...inbox.splice(i, 1))
+          reportQueue()
+          poke?.()
+        }
+        return
+      }
       // send_now: to the front, then end the running turn.
       if (i > 0) inbox.unshift(...inbox.splice(i, 1))
       reportQueue()
@@ -702,6 +780,7 @@ export function createWorker(o: WorkerOptions): Worker {
       abort?.abort()
       wake?.()
       turnDone?.()
+      poke?.()
     },
   }
 }

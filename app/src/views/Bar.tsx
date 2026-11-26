@@ -298,11 +298,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     }
   }
 
-  async function queueAction(q: QueuedMessage, how: 'now' | 'remove') {
+  async function queueAction(q: QueuedMessage, how: 'now' | 'steer' | 'remove') {
     if (!askMate) return
     setError(null)
     try {
-      if (how === 'now') await bridge.api('POST', `/v1/mates/${askMate.id}/queue/${q.id}/now`)
+      if (how === 'now' || how === 'steer') await bridge.api('POST', `/v1/mates/${askMate.id}/queue/${q.id}/${how}`)
       else await bridge.api('DELETE', `/v1/mates/${askMate.id}/queue/${q.id}`)
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -492,7 +492,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   }
 
   /** `spoken` marks a voice transcript, so replies to it can talk back. */
-  async function send(via: Route = r, spoken = false) {
+  /** `steer` hands it to a mate mid-turn instead of queueing it (⌥⏎). */
+  async function send(via: Route = r, spoken = false, steer = false) {
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
     }
@@ -507,7 +508,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       if (!via.text.trim() && !files.length) return
       // New mates join the workspace you are in (or the one `@name:N`
       // named), on the model picked for them.
-      const req = { ...toRequest(via, workspace), new_model: newModel, attachments: files.map((a) => ({ path: a.path })) }
+      const req = { ...toRequest(via, workspace), new_model: newModel, attachments: files.map((a) => ({ path: a.path })), ...(steer ? { steer: true } : {}) }
       const res = await bridge.api<SendResult>('POST', '/v1/messages', req)
       if (res.created.length) setNewModel(null)
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
@@ -630,6 +631,10 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       e.preventDefault()
       return setTarget([])
     }
+    if (e.key === 'Enter' && e.altKey && !e.shiftKey && !e.metaKey) {
+      e.preventDefault()
+      return void send(r, false, true)
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.metaKey) {
       e.preventDefault()
       return void send()
@@ -656,9 +661,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const heard = live && partial && !text ? route(partial, open, vmode === 'open_mic' ? [] : target, { voice: true }).targets : null
   const shown = heard ?? (listeningTo.length ? listeningTo : r.targets)
   const chips = shown.length ? shown : [{ kind: 'new', name: '' } as const]
-  const placeholder =
-    r.targets.length === 1 && r.targets[0]!.kind === 'mate'
-      ? `Message ${label(open.find((c) => c.id === (r.targets[0] as { id: string }).id)!)}…`
+  const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
+  const placeholder = one
+    ? one.status === 'running'
+      ? `Message ${label(one)}…  (⏎ queues, ⌥⏎ steers the current turn)`
+      : `Message ${label(one)}…`
       : r.targets.some((t) => t.kind === 'all')
         ? 'Message every mate…'
         : 'Ask a new mate anything…  (@ to pick one, / for commands)'
@@ -730,6 +737,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           items={queued}
           mate={askMate}
           onNow={(q) => void queueAction(q, 'now')}
+          onSteer={(q) => void queueAction(q, 'steer')}
           onEdit={(q) => void editQueued(q)}
           onRemove={(q) => void queueAction(q, 'remove')}
         />
@@ -970,12 +978,14 @@ function QueueStrip({
   items,
   mate,
   onNow,
+  onSteer,
   onEdit,
   onRemove,
 }: {
   items: QueuedMessage[]
   mate: MateView
   onNow(q: QueuedMessage): void
+  onSteer(q: QueuedMessage): void
   onEdit(q: QueuedMessage): void
   onRemove(q: QueuedMessage): void
 }) {
@@ -991,6 +1001,9 @@ function QueueStrip({
           <span className="text" title={q.text}>{q.text}</span>
           <button className="chip answer" onClick={() => onNow(q)} title="Stop the current turn and send this next">
             Send now
+          </button>
+          <button className="chip answer" onClick={() => onSteer(q)} title="Give it to the current turn without stopping it">
+            Steer
           </button>
           <button className="chip answer" onClick={() => onEdit(q)} title={q === newest ? 'Edit (⌥↑)' : 'Edit'}>
             {q === newest && <kbd className="key">⌥↑</kbd>}

@@ -57,6 +57,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         new_workspace: None,
         new_model: None,
         attachments: Vec::new(),
+        steer: false,
     }
 }
 
@@ -455,6 +456,7 @@ async fn group_messages_carry_group_and_recipients() {
             new_workspace: None,
             new_model: None,
             attachments: Vec::new(),
+            steer: false,
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -535,6 +537,7 @@ async fn names_by_target_and_unknown_names() {
             new_workspace: None,
             new_model: None,
             attachments: Vec::new(),
+            steer: false,
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -548,6 +551,7 @@ async fn names_by_target_and_unknown_names() {
         new_workspace: None,
         new_model: None,
         attachments: Vec::new(),
+        steer: false,
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -564,6 +568,7 @@ async fn no_target_starts_a_new_mate() {
             new_workspace: None,
             new_model: None,
             attachments: Vec::new(),
+            steer: false,
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -1706,6 +1711,7 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
             new_workspace: None,
             new_model: None,
             attachments: Vec::new(),
+            steer: false,
         })
         .unwrap();
     assert_eq!(f.core.get(&sent.created[0]).unwrap().profile, "pm");
@@ -2240,4 +2246,42 @@ async fn effort_and_permission_mode_reach_the_session() {
         ),
         Err(CoreError::BadRequest(_))
     ));
+}
+
+#[tokio::test]
+async fn steer_a_queued_message_or_send_one_steered() {
+    let f = fixture();
+    let m = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &m.id);
+    let _a = f.core.send(to(&[&m.id], "do a")).unwrap();
+    let b = f.core.send(to(&[&m.id], "do b")).unwrap().deliveries[0]
+        .msg_id
+        .clone();
+    assert_eq!(events(&mut rx).len(), 2);
+    // Only a message waiting behind the turn can be steered.
+    assert!(matches!(
+        f.core.steer(&m.id, &b),
+        Err(CoreError::Conflict(_))
+    ));
+    f.core.channel_frame(
+        &m.id,
+        conn,
+        ChannelFrame::Queue {
+            req: 1,
+            waiting: vec![b.clone()],
+            dropped: vec![],
+        },
+    );
+    let v = f.core.steer(&m.id, &b).unwrap();
+    assert!(v.queued.is_empty());
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Steer { msg_id }) if msg_id == b));
+    // Nothing is stopped.
+    assert!(rx.try_recv().is_err());
+
+    // Sent steered (⌥⏎): the steer frame follows the event.
+    let mut req = to(&[&m.id], "use bun");
+    req.steer = true;
+    let c = f.core.send(req).unwrap().deliveries[0].msg_id.clone();
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Event { meta, .. }) if meta.msg_id == c));
+    assert!(matches!(rx.try_recv(), Ok(DaemonFrame::Steer { msg_id }) if msg_id == c));
 }

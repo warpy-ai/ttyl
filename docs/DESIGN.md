@@ -225,7 +225,7 @@ From left to right it holds:
 
 **Earlier prompts.** ↑ in an empty field brings back your last prompt to the addressed mate, and again for the one before; ↓ goes forward to an empty field. Editing a recalled prompt makes it a new draft. With no mate addressed, ↑ walks what this bar sent since it opened.
 
-**Queued messages.** A message sent while the mate is busy waits behind its turn. When the bar targets that one mate, a strip above it lists what waits, oldest first (three, then "+N more"), each with **Send now** (stop the current turn and run this next), **Edit** (take it back into the field; ⌥↑ for the newest) and **×** (remove). In the box, a queued message has a dashed edge until the mate starts on it.
+**Queued messages.** A message sent while the mate is busy waits behind its turn. When the bar targets that one mate, a strip above it lists what waits, oldest first (three, then "+N more"), each with **Send now** (stop the current turn and run this next), **Steer** (give it to the current turn without stopping it), **Edit** (take it back into the field; ⌥↑ for the newest) and **×** (remove). In the box, a queued message has a dashed edge until the mate starts on it. While the addressed mate is running, the empty field reads "⏎ queues, ⌥⏎ steers the current turn". ⌥⏎ sends straight in as a steer, which suits a correction like "use bun, not npm" that should change the work in flight rather than wait for it.
 
 **Mention autocomplete.** Typing `@` (at the start or after a space) opens a popover above the bar, as wide as the bar, listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
 

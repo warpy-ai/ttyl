@@ -117,6 +117,8 @@ export interface SendMessage {
   new_model?: string | null
   /** Files, folders and images, by full path on this Mac. */
   attachments?: { path: string }[]
+  /** A mate mid-turn takes it in as it works, instead of after (⌥⏎). */
+  steer?: boolean
 }
 
 /** A file, folder or image sent with a message. */

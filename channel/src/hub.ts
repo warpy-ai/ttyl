@@ -173,6 +173,7 @@ export class HubClient {
       case 'stop':
       case 'unqueue':
       case 'send_now':
+      case 'steer':
         if (!this.ready) return
         this.handlers.onControl?.(frame)
         return

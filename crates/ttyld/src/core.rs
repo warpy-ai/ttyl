@@ -1168,6 +1168,15 @@ impl Core {
                 None,
                 now,
             )?;
+            if req.steer {
+                // Right behind the event: a busy worker takes it into the
+                // running turn, an idle one ignores it.
+                if let Some(l) = inner.live.get(id) {
+                    l.send(DaemonFrame::Steer {
+                        msg_id: msg.id.clone(),
+                    });
+                }
+            }
             deliveries.push(Delivery {
                 mate_id: id.clone(),
                 msg_id: msg.id,
@@ -1820,6 +1829,30 @@ impl Core {
         if !stopped {
             self.refresh(&mut inner, id, true);
         }
+        Ok(Self::view(&inner, inner.live.get(id).unwrap()))
+    }
+
+    /// Hands a queued message to the running turn, without stopping it.
+    pub fn steer(&self, id: &str, msg_id: &str) -> Result<MateView> {
+        let mut inner = self.lock();
+        let l = open_live(&inner, id)?;
+        if !l.waiting.iter().any(|m| m == msg_id) {
+            return Err(CoreError::Conflict(
+                "it isn't waiting behind a running turn".into(),
+            ));
+        }
+        l.send(DaemonFrame::Steer {
+            msg_id: msg_id.into(),
+        });
+        // The worker's next `queue` frame confirms it; show it taken now.
+        inner
+            .live
+            .get_mut(id)
+            .unwrap()
+            .waiting
+            .retain(|m| m != msg_id);
+        Self::audit(&inner, "steer", Some(id), msg_id);
+        self.refresh(&mut inner, id, true);
         Ok(Self::view(&inner, inner.live.get(id).unwrap()))
     }
 

@@ -130,6 +130,7 @@ Leading mentions and leading names are stripped from the text the mate receives;
 | `⌘.` | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |
 | `↑` / `↓` | In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent) |
 | `⌥↑` | Take the newest queued message back into the input bar to edit |
+| `⌥⏎` | Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue)) |
 | `⌘⇧V` | Paste inline, however long (a long `⌘V` paste goes as a text file) |
 | `⌘M` | Minimize the focused box to the dock (in the input bar: the addressed mate's box) |
 | `⌘⇧E` | Expand or shrink the focused box, or from the input bar the addressed mate's box |
@@ -150,7 +151,10 @@ A message to a mate that is busy waits behind its running turn, in order. The SD
 | --- | --- |
 | `POST /v1/mates/:id/stop` | Ends the running turn now. `ttyld` sends the worker `stop`, marks the turn's messages answered, clears its open approval cards, sets the mate back to `waiting` and adds a "Stopped" line to the box. Queued messages still run, in order. `409` when nothing is running. |
 | `POST /v1/mates/:id/queue/:msg/now` | Send now: the worker moves the message to the front and stops the running turn, so it runs next. |
+| `POST /v1/mates/:id/queue/:msg/steer` | Steer: the worker hands the message to the running turn without stopping it (`steer` frame), and it leaves the queue. `409` when it isn't waiting. |
 | `DELETE /v1/mates/:id/queue/:msg` | Takes a queued message back and returns it (`{id, text, created_at}`), for Remove and for Edit (the app puts the text in the input bar). The worker drops it and confirms in its next `queue` frame (`dropped`), and `ttyld` deletes the message and sends `message_deleted`. `409` once the mate has started on it. |
+
+**Queue or steer.** Each message chooses. `⏎` queues it behind the running turn, as above. `⌥⏎` sends it with `steer: true` on `POST /v1/messages`, and `ttyld` follows the event with a `steer` frame. The Steer button in the queue strip does the same for a message already waiting. An idle worker ignores `steer`, so the message just runs. A busy SDK worker gives the message to the running query at priority `next`. Claude Code takes it in between tool calls, so the mate changes course mid-turn. When the turn is already wrapping up, Claude Code runs it as a turn of its own straight after. The worker stamps every message it hands over with a uuid, and Claude Code echoes those uuids on each result (`user_message_uuids`). The turn counts as done once every uuid it handed over is answered, so a message queued behind it waits for both. A fallback reply goes to the last steered message, which marks the earlier ones answered too. The terminal engine ignores `steer`.
 
 **Slash commands.** When a session starts, the worker sends ttyld the commands the SDK listed (`commands` frame, names only), and `ttyld` shows them as `commands` on the mate's `MateView`. The input bar offers them in its `/` menu, and an owner message that starts with one goes to Claude Code as typed.
 
