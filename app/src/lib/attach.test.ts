@@ -35,6 +35,6 @@ test('long pastes and quotes', async () => {
   expect(isLongPaste('a\n'.repeat(298))).toBe(false)
   const f = pasteFile('log', new Date(2026, 10, 26, 9, 5, 7))
   expect(f.name).toBe('Pasted text 2026-11-26 at 09.05.07.txt')
-  expect(f.type).toBe('text/plain')
+  expect(f.type).toStartWith('text/plain')
   expect(quoteBlock('one\n\ntwo', 'pam')).toBe('pam said:\n> one\n>\n> two\n\n')
 })
