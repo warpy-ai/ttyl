@@ -822,7 +822,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let tab: String = match tab.as_deref() {
         Some(
             t @ ("profiles" | "voice" | "integrations" | "team" | "about" | "workspaces"
-            | "plugins"),
+            | "plugins" | "phone"),
         ) => t.to_owned(),
         Some(t)
             if t.strip_prefix("workspace:")

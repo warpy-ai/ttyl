@@ -799,6 +799,12 @@ async fn main() -> anyhow::Result<()> {
                         seq,
                         ..
                     } => println!("connected to {host} (protocol {protocol}, at event {seq})"),
+                    StreamEvent::Remote { remote } => println!(
+                        "phone access {}: {} device(s){}",
+                        if remote.enabled { "on" } else { "off" },
+                        remote.devices.len(),
+                        remote.error.map(|e| format!(" ({e})")).unwrap_or_default()
+                    ),
                     StreamEvent::Alert { alert } => {
                         println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
                     }

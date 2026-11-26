@@ -18,6 +18,7 @@ export type ManageTab =
   | 'profiles'
   | 'integrations'
   | 'voice'
+  | 'phone'
   | 'about'
 
 export interface FolderInfo {

@@ -12,6 +12,7 @@ pub mod hub;
 pub mod integrations;
 pub mod migrate;
 pub mod paths;
+pub mod remote;
 pub mod secrets;
 pub mod status;
 pub mod stream;

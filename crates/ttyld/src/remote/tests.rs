@@ -1,0 +1,246 @@
+use super::*;
+use axum::routing::get;
+use tower::ServiceExt;
+
+const ME: i64 = 7;
+
+struct Fake;
+
+impl Tailnet for Fake {
+    fn status(&self) -> Result<SelfNode, String> {
+        Ok(node())
+    }
+    fn whois(&self, ip: IpAddr) -> Result<Peer, String> {
+        match ip.to_string().as_str() {
+            "100.64.0.2" => Ok(Peer {
+                user_id: ME,
+                login: "lucas@example.com".into(),
+                tags: vec![],
+            }),
+            "100.64.0.3" => Ok(Peer {
+                user_id: 99,
+                login: "friend@example.com".into(),
+                tags: vec![],
+            }),
+            "100.64.0.4" => Ok(Peer {
+                user_id: ME,
+                login: "tagged-devices".into(),
+                tags: vec!["tag:server".into()],
+            }),
+            _ => Err("no such peer".into()),
+        }
+    }
+}
+
+fn node() -> SelfNode {
+    SelfNode {
+        dns_name: "mac.tail1.ts.net".into(),
+        ips: vec!["100.64.0.1".parse().unwrap()],
+        user_id: ME,
+        login: "lucas@example.com".into(),
+    }
+}
+
+fn setup() -> (Arc<Remote>, Router, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, _) = broadcast::channel(16);
+    let r = Remote::new(dir.path(), "Lucas's Mac".into(), Arc::new(Fake), tx);
+    r.set_enabled(true);
+    r.lock().node = Some(node());
+    let app = Router::new()
+        .route("/v1/health", get(|| async { "ok" }))
+        .route("/v1/mates", get(|| async { "[]" }))
+        .route("/v1/profiles", get(|| async { "[]" }));
+    let svc = r.router(app);
+    (r, svc, dir)
+}
+
+async fn call(
+    svc: &Router,
+    from: &str,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: Option<serde_json::Value>,
+) -> (StatusCode, String) {
+    let mut req = Request::builder().method(method).uri(path);
+    if let Some(t) = token {
+        req = req.header("authorization", format!("Bearer {t}"));
+    }
+    let mut req = match body {
+        Some(b) => req
+            .header("content-type", "application/json")
+            .body(Body::from(b.to_string()))
+            .unwrap(),
+        None => req.body(Body::empty()).unwrap(),
+    };
+    let addr: SocketAddr = format!("{from}:50000").parse().unwrap();
+    req.extensions_mut().insert(ConnectInfo(addr));
+    let res = svc.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (status, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+#[tokio::test]
+async fn pairs_then_uses_the_token() {
+    let (r, svc, dir) = setup();
+    // No token yet.
+    let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/mates", None, None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    let view = r.start_pairing().unwrap();
+    let p = view.pairing.unwrap();
+    assert!(p
+        .url
+        .starts_with("ttyl://pair?host=mac.tail1.ts.net&ip=100.64.0.1&port=37130&code="));
+    assert!(p.qr_svg.contains("<svg"));
+
+    let (s, body) = call(
+        &svc,
+        "100.64.0.2",
+        "POST",
+        "/v1/pair",
+        None,
+        Some(serde_json::json!({ "code": p.code.to_lowercase(), "name": "Lucas's iPhone" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let resp: PairResponse = serde_json::from_str(&body).unwrap();
+    assert_eq!(resp.host, "Lucas's Mac");
+
+    // The code is used up.
+    let (s, _) = call(
+        &svc,
+        "100.64.0.2",
+        "POST",
+        "/v1/pair",
+        None,
+        Some(serde_json::json!({ "code": p.code, "name": "again" })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::GONE);
+
+    let t = Some(resp.token.as_str());
+    let (s, body) = call(&svc, "100.64.0.2", "GET", "/v1/mates", t, None).await;
+    assert_eq!((s, body.as_str()), (StatusCode::OK, "[]"));
+    // Setup routes stay on the Mac.
+    let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/profiles", t, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // A wrong token.
+    let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/mates", Some("nope"), None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+
+    // Saved without the token itself, and survives a restart.
+    let saved = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
+    assert!(!saved.contains(&resp.token));
+    assert!(saved.contains("Lucas's iPhone"));
+    let (tx, _) = broadcast::channel(16);
+    let again = Remote::new(dir.path(), "x".into(), Arc::new(Fake), tx);
+    assert_eq!(again.view().devices.len(), 1);
+    assert!(again.view().enabled);
+
+    // Removing the device locks it out.
+    let auth = r.authenticate(&resp.token).unwrap();
+    r.remove_device(&resp.device_id).unwrap();
+    assert!(*auth.revoked.borrow());
+    let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/mates", t, None).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn other_accounts_tags_and_non_tailnet_are_refused() {
+    let (r, svc, _dir) = setup();
+    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    for from in ["100.64.0.3", "100.64.0.4", "192.168.1.5", "100.64.0.9"] {
+        let (s, _) = call(
+            &svc,
+            from,
+            "POST",
+            "/v1/pair",
+            None,
+            Some(serde_json::json!({ "code": code, "name": "x" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{from}");
+    }
+    assert!(r.view().devices.is_empty());
+}
+
+#[tokio::test]
+async fn wrong_codes_close_the_pairing() {
+    let (r, svc, _dir) = setup();
+    r.start_pairing().unwrap();
+    for _ in 0..PAIRING_TRIES {
+        let (s, _) = call(
+            &svc,
+            "100.64.0.2",
+            "POST",
+            "/v1/pair",
+            None,
+            Some(serde_json::json!({ "code": "WRONGONE", "name": "x" })),
+        )
+        .await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+    assert!(r.view().pairing.is_none());
+}
+
+#[test]
+fn pairing_needs_it_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (tx, _) = broadcast::channel(16);
+    let r = Remote::new(dir.path(), "m".into(), Arc::new(Fake), tx);
+    assert!(r.start_pairing().is_err());
+}
+
+#[test]
+fn allowlist() {
+    assert!(allowed(&Method::GET, "/v1/stream?since=3"));
+    assert!(allowed(&Method::POST, "/v1/approvals/a1"));
+    assert!(allowed(&Method::POST, "/v1/mates/m1/stop"));
+    assert!(allowed(&Method::GET, "/v1/mates/m1/messages"));
+    assert!(!allowed(&Method::DELETE, "/v1/mates/m1"));
+    assert!(!allowed(&Method::POST, "/v1/mates"));
+    assert!(!allowed(&Method::GET, "/v1/integrations/x/headers"));
+    assert!(!allowed(&Method::POST, "/v1/github/clone"));
+    assert!(!allowed(&Method::POST, "/v1/plugins"));
+    assert!(!allowed(&Method::GET, "/v1/remote"));
+    assert!(!allowed(&Method::POST, "/v1/remote/pair"));
+}
+
+#[test]
+fn tailnet_ranges() {
+    assert!(is_tailnet_ip("100.64.0.1".parse().unwrap()));
+    assert!(is_tailnet_ip("100.127.255.1".parse().unwrap()));
+    assert!(!is_tailnet_ip("100.128.0.1".parse().unwrap()));
+    assert!(!is_tailnet_ip("10.0.0.1".parse().unwrap()));
+    assert!(is_tailnet_ip("fd7a:115c:a1e0::1".parse().unwrap()));
+    assert!(!is_tailnet_ip("::1".parse().unwrap()));
+}
+
+#[test]
+fn parses_tailscale_json() {
+    let status = serde_json::json!({
+        "BackendState": "Running",
+        "Self": { "DNSName": "mac.tail1.ts.net.", "TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"], "UserID": 7 },
+        "User": { "7": { "LoginName": "lucas@example.com" } }
+    });
+    let n = parse_status(&status).unwrap();
+    assert_eq!(n.dns_name, "mac.tail1.ts.net");
+    assert_eq!(n.ips.len(), 2);
+    assert_eq!(n.login, "lucas@example.com");
+    assert!(
+        parse_status(&serde_json::json!({ "BackendState": "NeedsLogin" }))
+            .unwrap_err()
+            .contains("sign in")
+    );
+    let who = serde_json::json!({
+        "Node": { "Tags": ["tag:ci"] },
+        "UserProfile": { "ID": 7, "LoginName": "tagged-devices" }
+    });
+    let p = parse_whois(&who).unwrap();
+    assert_eq!(p.tags, vec!["tag:ci"]);
+}

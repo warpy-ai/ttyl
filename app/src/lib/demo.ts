@@ -29,6 +29,7 @@ import type {
   SendMessage,
   Status,
   StreamEvent,
+  RemoteView,
 } from './types.ts'
 
 type Listener<T> = (v: T) => void
@@ -675,6 +676,44 @@ export function createDemoBridge(): Bridge {
     askMerge(review, 57, 'CSV export on the reports page, respecting filters. CI green; I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
   }
 
+  // Phone access (docs/SPEC.md, "Remote access"): a pretend tailnet.
+  const remote: RemoteView = { enabled: false, port: 37130, listening: [], devices: [] }
+  const remoteApi = (method: string, sub: string | undefined, id: string | undefined): RemoteView => {
+    const emit = () => events.emit({ type: 'remote', remote: { ...remote } })
+    if (!sub && method === 'PUT') {
+      remote.enabled = !remote.enabled
+      if (remote.enabled) {
+        remote.tailnet = { dns_name: 'demo-mac.tail1234.ts.net', ips: ['100.101.102.103'], login: 'you@example.com' }
+        remote.listening = ['100.101.102.103:37130']
+      } else {
+        remote.listening = []
+        delete remote.pairing
+      }
+    } else if (sub === 'pair' && method === 'POST') {
+      const code = 'K7QM4XRP'
+      remote.pairing = {
+        code,
+        expires_at: Date.now() + 5 * 60_000,
+        url: `ttyl://pair?host=demo-mac.tail1234.ts.net&port=37130&code=${code}`,
+        qr_svg:
+          '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 21 21"><rect width="21" height="21" fill="#fff"/><path d="M1 1h7v7H1zM13 1h7v7h-7zM1 13h7v7H1z" fill="none" stroke="#000"/><path d="M3 3h3v3H3zM15 3h3v3h-3zM3 15h3v3H3zM10 10h2v2h-2zM13 13h2v2h-2zM16 16h2v2h-2z"/></svg>',
+      }
+      // Pretend a phone scans it a few seconds later.
+      setTimeout(() => {
+        if (!remote.pairing) return
+        delete remote.pairing
+        remote.devices = [...remote.devices, { id: `dev_${Date.now()}`, name: 'iPhone', login: 'you@example.com', created_at: Date.now(), last_seen_at: Date.now() }]
+        emit()
+      }, 6000)
+    } else if (sub === 'pair' && method === 'DELETE') {
+      delete remote.pairing
+    } else if (sub === 'devices' && method === 'DELETE') {
+      remote.devices = remote.devices.filter((d) => d.id !== id)
+    }
+    if (method !== 'GET') emit()
+    return { ...remote }
+  }
+
   async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
     await new Promise((r) => setTimeout(r, 30))
     const parts = path.split('?')[0]!.split('/').filter(Boolean)
@@ -688,6 +727,7 @@ export function createDemoBridge(): Bridge {
       return githubApi(method, rid, body) as T
     }
     if (res === 'plugins') return pluginsApi(method, rid, body) as T
+    if (res === 'remote') return remoteApi(method, rid, parts[3]) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')
