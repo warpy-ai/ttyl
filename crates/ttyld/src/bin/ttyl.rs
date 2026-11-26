@@ -91,6 +91,14 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<TeamCmd>,
     },
+    /// Serve ttyl as an MCP server on stdin and stdout, so another app or
+    /// agent can see and run your mates. Add it to a client as the command
+    /// `ttyl mcp`.
+    Mcp {
+        /// Also let the client allow or deny your mates' tool calls.
+        #[arg(long)]
+        allow_approvals: bool,
+    },
     /// Plugins every mate loads: list, or `add`/`rm`.
     Plugin {
         #[command(subcommand)]
@@ -310,6 +318,9 @@ async fn main() -> anyhow::Result<()> {
     let client = Client::new(cli.socket.unwrap_or_else(paths::socket_path));
     match cli.cmd {
         Cmd::Doctor => doctor(&client).await,
+        Cmd::Mcp { allow_approvals } => {
+            ttyld::mcp::serve_stdio(ttyld::mcp::Server::new(client, allow_approvals)).await?
+        }
         Cmd::Ls => {
             let all: Vec<MateView> = client.get("/v1/mates").await?;
             if all.is_empty() {
