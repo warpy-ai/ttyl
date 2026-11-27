@@ -47,9 +47,13 @@ Choose who can use it, as for any app, and click **Add**. Your apps sit in **Add
 
 Keys you paste go to the macOS Keychain, never to a file. A remote server gets its headers from ttyl on each start, and a command with keys is started by ttyl, which hands it its environment. Only add servers you trust: a mate can call any tool they offer, after you approve it.
 
-## One-time app setup
+## Slack, Gmail and Drive
 
-Slack, Gmail and Drive have no dynamic client registration, so they show **Needs a one-time app setup** until you save an OAuth app. **Set up…** walks through it: a link to the provider's console, the redirect URL, and fields for the client ID and secret.
+Slack, Gmail and Drive have no dynamic client registration, so ttyl ships its own OAuth apps for them: one Google client for Gmail and Drive, and one Slack app. They connect with one click, like the rest.
+
+### Using your own app
+
+You can still use an OAuth app of your own, for example when your Google Workspace only allows approved apps, or in a build without ttyl's apps (where these rows show **Needs a one-time app setup**). An app you save wins over ttyl's. **Set up…** walks through it: a link to the provider's console, the redirect URL, and fields for the client ID and secret.
 
 Register the app with this redirect URL:
 

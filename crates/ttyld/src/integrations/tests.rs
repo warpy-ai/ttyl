@@ -168,6 +168,10 @@ struct Setup {
 }
 
 fn setup(providers: Vec<Provider>) -> Setup {
+    setup_with(providers, HashMap::new())
+}
+
+fn setup_with(providers: Vec<Provider>, apps: HashMap<String, IntegrationApp>) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     let profiles = dir.path().join("profiles");
@@ -191,6 +195,7 @@ fn setup(providers: Vec<Provider>) -> Setup {
             ],
             callback_port: 0,
             providers,
+            apps,
         },
         Arc::clone(&store) as Arc<dyn SecretStore>,
         tx,
@@ -427,6 +432,78 @@ async fn owner_apps_are_needed_first_and_shared() {
     let v = &s.integ.list("work").unwrap()[0];
     assert_eq!(v.state, IntegrationState::Error);
     assert!(v.note.as_deref().unwrap().contains("access_denied"));
+}
+
+#[tokio::test]
+async fn built_in_apps_need_no_setup_and_owner_apps_win() {
+    let fake = fake_provider(false).await;
+    let mut p = provider(
+        "mail",
+        &fake,
+        Registration::App {
+            app: "google".into(),
+            console: "https://console.example".into(),
+        },
+    );
+    p.send_resource = false;
+    let apps = HashMap::from([(
+        "google".to_owned(),
+        IntegrationApp {
+            client_id: "ttyl-client".into(),
+            client_secret: Some("not-really-secret".into()),
+        },
+    )]);
+    let s = setup_with(vec![p], apps);
+    let v = &s.integ.list("default").unwrap()[0];
+    assert!(!v.needs_app);
+
+    let url = s
+        .integ
+        .connect("mail", "default", None)
+        .await
+        .unwrap()
+        .auth_url;
+    assert_eq!(
+        query_param(&url, "client_id").as_deref(),
+        Some("ttyl-client")
+    );
+    assert!(query_param(&url, "code_challenge").is_some());
+    let state = query_param(&url, "state").unwrap();
+    browser_returns(&url, &format!("code=good&state={state}")).await;
+    assert_eq!(
+        s.integ.list("default").unwrap()[0].state,
+        IntegrationState::Connected
+    );
+
+    // An app the owner saves takes over.
+    s.integ
+        .set_app(
+            "mail",
+            IntegrationApp {
+                client_id: "mine".into(),
+                client_secret: None,
+            },
+        )
+        .unwrap();
+    let url = s
+        .integ
+        .connect("mail", "work", None)
+        .await
+        .unwrap()
+        .auth_url;
+    assert_eq!(query_param(&url, "client_id").as_deref(), Some("mine"));
+}
+
+#[test]
+fn built_in_apps_need_a_secret() {
+    // Whatever this build was given, every app it lists is complete.
+    for (name, app) in builtin_apps() {
+        assert!(!app.client_id.is_empty(), "{name}");
+        assert!(
+            app.client_secret.as_deref().is_some_and(|s| !s.is_empty()),
+            "{name}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -758,6 +835,7 @@ async fn custom_apps_with_a_key_keep_it_in_the_store() {
             launcher: vec!["ttyld".into(), "mcp".into()],
             callback_port: 0,
             providers: vec![],
+            apps: HashMap::new(),
         },
         Arc::clone(&s.store) as Arc<dyn SecretStore>,
         broadcast::channel(4).0,
