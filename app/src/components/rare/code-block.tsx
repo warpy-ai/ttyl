@@ -1,7 +1,8 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
-// Changed for ttyl: diff additions and removals are green and red.
+// Changed for ttyl: diff additions and removals are green and red, and `palette="github"` colours tokens
+// as GitHub does, so each language reads like it does there.
 
 
 import { Copy } from 'lucide-react'
@@ -37,6 +38,8 @@ export type CodeBlockProps = Omit<React.ComponentProps<'div'>, 'children'> & {
     showCopyButton?: boolean
     /** Optional 1-based line numbers to highlight with an accent wash. Off when omitted. */
     highlightLines?: number[]
+    /** ttyl: "github" colours tokens with GitHub's palette; the accent still tints the frame. */
+    palette?: 'accent' | 'github'
 }
 function resolvePageMode(): 'dark' | 'light' {
     const root = document.documentElement
@@ -115,7 +118,7 @@ const hsl = (h: number, s: number, l: number, a = 1) => {
         : `hsl(${hue.toFixed(1)} ${s.toFixed(1)}% ${l.toFixed(1)}% / ${a})`
 }
 
-function buildTheme(accent: string, mode: 'dark' | 'light' = 'dark') {
+function buildTheme(accent: string, mode: 'dark' | 'light' = 'dark', palette: 'accent' | 'github' = 'accent') {
     const [h, s, l] = hexToHsl(accent)
     const tint = (lightness: number, sat = s) => hsl(h, sat, lightness)
     const dark = mode !== 'light'
@@ -154,6 +157,10 @@ function buildTheme(accent: string, mode: 'dark' | 'light' = 'dark') {
               lineWash: hsl(h, s, 45, 0.08),
           }
 
+    if (palette === 'github') {
+        return { colors, theme: githubTheme(dark) }
+    }
+
     const theme: PrismTheme = {
         plain: { color: colors.plain, backgroundColor: 'transparent' },
         styles: [
@@ -175,6 +182,30 @@ function buildTheme(accent: string, mode: 'dark' | 'light' = 'dark') {
     }
 
     return { colors, theme }
+}
+
+// ttyl: GitHub's own syntax colours (Primer "prettylights", dark and light default).
+function githubTheme(dark: boolean): PrismTheme {
+    const c = dark
+        ? { plain: '#e6edf3', comment: '#8b949e', keyword: '#ff7b72', string: '#a5d6ff', fn: '#d2a8ff', constant: '#79c0ff', entity: '#ffa657', tag: '#7ee787', inserted: '#3fb950', deleted: '#f85149' }
+        : { plain: '#1f2328', comment: '#6e7781', keyword: '#cf222e', string: '#0a3069', fn: '#8250df', constant: '#0550ae', entity: '#953800', tag: '#116329', inserted: '#1a7f37', deleted: '#cf222e' }
+    return {
+        plain: { color: c.plain, backgroundColor: 'transparent' },
+        styles: [
+            { types: ['comment', 'prolog', 'doctype', 'cdata'], style: { color: c.comment } },
+            { types: ['punctuation'], style: { color: c.plain } },
+            { types: ['keyword', 'operator', 'important', 'atrule', 'rule', 'module', 'control-flow'], style: { color: c.keyword } },
+            { types: ['string', 'char', 'template-string', 'attr-value', 'url'], style: { color: c.string } },
+            { types: ['function', 'function-variable', 'method', 'macro'], style: { color: c.fn } },
+            { types: ['number', 'boolean', 'constant', 'symbol', 'property', 'attr-name', 'unit', 'hexcode', 'key'], style: { color: c.constant } },
+            { types: ['class-name', 'maybe-class-name', 'builtin', 'variable', 'parameter', 'namespace', 'lifetime-annotation'], style: { color: c.entity } },
+            { types: ['tag', 'selector', 'regex', 'section', 'table'], style: { color: c.tag } },
+            { types: ['inserted'], style: { color: c.inserted } },
+            { types: ['deleted'], style: { color: c.deleted } },
+            { types: ['bold'], style: { fontWeight: 'bold' } },
+            { types: ['italic'], style: { fontStyle: 'italic' } },
+        ],
+    }
 }
 
 /* ------------------------------- copy button ------------------------------- */
@@ -291,6 +322,7 @@ export function CodeBlock({
     showLineNumbers = true,
     showCopyButton = true,
     highlightLines,
+    palette = 'accent',
     className,
     style,
     ...props
@@ -299,7 +331,7 @@ export function CodeBlock({
     const safeLanguage = typeof language === 'string' ? language : 'tsx'
     const pageMode = useSyncExternalStore(subscribeToPageMode, resolvePageMode, serverMode)
     const safeMode = mode === 'light' || mode === 'dark' ? mode : pageMode
-    const { colors, theme } = useMemo(() => buildTheme(accent, safeMode), [accent, safeMode])
+    const { colors, theme } = useMemo(() => buildTheme(accent, safeMode, palette), [accent, safeMode, palette])
     const trimmed = useMemo(() => {
         const source = typeof code === 'string' ? code : String(code ?? '')
         return source.replace(/^\n+/, '').trimEnd()

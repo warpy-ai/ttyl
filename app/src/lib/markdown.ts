@@ -177,3 +177,52 @@ export function alertOf(el: Element): AlertKind | null {
 export function parseHtml(html: string): HTMLElement {
   return new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, 'text/html').body
 }
+
+/** What the code block's header calls a Prism grammar. */
+const NAMES: Record<string, string> = {
+  ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX', json: 'JSON', bash: 'Shell', rust: 'Rust',
+  python: 'Python', go: 'Go', swift: 'Swift', kotlin: 'Kotlin', java: 'Java', csharp: 'C#', cpp: 'C++', c: 'C',
+  objectivec: 'Objective-C', ruby: 'Ruby', php: 'PHP', css: 'CSS', scss: 'SCSS', markup: 'HTML', markdown: 'Markdown',
+  yaml: 'YAML', toml: 'TOML', ini: 'INI', sql: 'SQL', graphql: 'GraphQL', diff: 'Diff', docker: 'Dockerfile',
+  makefile: 'Makefile', lua: 'Lua', powershell: 'PowerShell', hcl: 'HCL', nginx: 'nginx', elixir: 'Elixir',
+  zig: 'Zig', protobuf: 'Protobuf', dart: 'Dart', scala: 'Scala', http: 'HTTP', properties: 'Properties',
+  git: 'Git', csv: 'CSV', text: 'Text',
+}
+
+export function languageName(prism: string): string {
+  return NAMES[prism] ?? prism
+}
+
+/**
+ * A fence left without a language, guessed from what's in it, so a mate's
+ * unlabelled code still highlights. Only clear signs count; anything else
+ * stays plain text, as GitHub shows it.
+ */
+export function guessLanguage(code: string): string {
+  const t = code.trim()
+  if (!t) return 'text'
+  const lines = t.split('\n')
+  if (/^(diff --git|--- a\/|\+\+\+ b\/|@@ -\d)/m.test(t) || (lines.length > 1 && lines.every((l) => /^[-+ @]/.test(l) || !l))) return 'diff'
+  if (/^[[{]/.test(t)) {
+    try {
+      JSON.parse(t)
+      return 'json'
+    } catch {
+      /* not JSON */
+    }
+  }
+  if (/^\s*(\$|❯|%) \S/m.test(t) || /^(cd|git|npm|bun|bunx|npx|cargo|brew|curl|ls|mkdir|export|sudo|pnpm|yarn|docker|make|gh) /m.test(lines[0]!)) return 'bash'
+  if (/^#!.*\b(ba|z)?sh\b/.test(t)) return 'bash'
+  if (/\b(fn \w+\s*[<(]|let mut |impl\b.*\{|pub (fn|struct|enum|mod)\b|use [\w:]+(::\{?[\w, ]+\}?)?;)/.test(t)) return 'rust'
+  if (/^\s*(def \w+\(.*\):|from [\w.]+ import |import \w+$|class \w+(\(.*\))?:$)/m.test(t)) return 'python'
+  if (/^\s*(func \w+|package \w+$)/m.test(t) && /\bfunc\b/.test(t) && !/=>/.test(t)) return /package \w+/.test(t) ? 'go' : 'swift'
+  if (/^\s*(import SwiftUI|import Foundation|struct \w+: View|@State )/m.test(t)) return 'swift'
+  if (/<\/?[A-Z][\w.]*[\s/>]/.test(t) && /(return|=>|const |function )/.test(t)) return 'tsx'
+  if (/\b(interface \w+|type \w+ =|: (string|number|boolean)\b|as const\b|import type )/.test(t)) return 'ts'
+  if (/\b(const|let|function|=>|import .* from ['"]|export (default )?)\b/.test(t)) return 'js'
+  if (/^\s*(SELECT|INSERT INTO|UPDATE \w+ SET|CREATE TABLE|ALTER TABLE|DELETE FROM)\b/im.test(t)) return 'sql'
+  if (/^\s*\[[\w.-]+\]\s*$/m.test(t) && /^\s*[\w.-]+\s*=\s*\S/m.test(t)) return 'toml'
+  if (/^<(!doctype|html|div|svg|\?xml)/i.test(t)) return 'markup'
+  if (lines.length > 1 && lines.filter((l) => l.trim()).every((l) => /^\s*(- |#|[\w.-]+:(\s|$))/.test(l))) return 'yaml'
+  return 'text'
+}

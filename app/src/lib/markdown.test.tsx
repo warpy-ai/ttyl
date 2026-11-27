@@ -1,7 +1,7 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { closeDangling, prismLanguage, toHtml } from './markdown.ts'
+import { closeDangling, guessLanguage, languageName, prismLanguage, toHtml } from './markdown.ts'
 import { StreamingResponse } from '../components/rare/streaming-response.tsx'
 import type { Refs } from './refs.ts'
 
@@ -122,4 +122,18 @@ test('fence languages map to Prism grammars', () => {
   expect(prismLanguage('rust {.numberLines}')).toBe('rust')
   expect(prismLanguage('')).toBe('text')
   expect(prismLanguage('diff')).toBe('diff')
+})
+
+test('an unlabelled fence is guessed only from clear signs', () => {
+  expect(guessLanguage('{"a": 1}')).toBe('json')
+  expect(guessLanguage('$ bun test src')).toBe('bash')
+  expect(guessLanguage('cargo test -p ttyld')).toBe('bash')
+  expect(guessLanguage('fn main() {\n    let mut a = 1;\n}')).toBe('rust')
+  expect(guessLanguage('def add(a, b):\n    return a + b')).toBe('python')
+  expect(guessLanguage('-old\n+new')).toBe('diff')
+  expect(guessLanguage('interface A { b: string }')).toBe('ts')
+  expect(guessLanguage('const a = <Box id={1} />\nreturn a')).toBe('tsx')
+  expect(guessLanguage('[package]\nname = "ttyl"')).toBe('toml')
+  expect(guessLanguage('Just some notes, nothing more.')).toBe('text')
+  expect(languageName('ts')).toBe('TypeScript')
 })

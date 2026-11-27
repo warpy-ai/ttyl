@@ -7,7 +7,7 @@
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
 import { StreamingResponse } from './rare/streaming-response.tsx'
 import type { Refs } from '../lib/refs.ts'
-import { prismLanguage } from '../lib/markdown.ts'
+import { guessLanguage, languageName, prismLanguage } from '../lib/markdown.ts'
 
 // Highlighting is the heaviest part of the UI, and most replies have no code,
 // so it and the extra grammars load the first time one does.
@@ -57,19 +57,24 @@ export function Reply({
       ink={accent}
       speed={40}
       actions={false}
-      renderCode={(lang, code) => (
-        <Suspense fallback={<pre className="mono">{code}</pre>}>
-          <CodeBlock
-            className="reply-code"
-            code={code}
-            language={prismLanguage(lang)}
-            filename={lang.toLowerCase() || 'code'}
-            accent={accent}
-            showLineNumbers={code.split('\n').length > 4}
-            style={GLASS}
-          />
-        </Suspense>
-      )}
+      renderCode={(lang, code) => {
+        // The fence's language, or a guess for an unlabelled one; GitHub's colours for it.
+        const prism = lang ? prismLanguage(lang) : guessLanguage(code)
+        return (
+          <Suspense fallback={<pre className="mono">{code}</pre>}>
+            <CodeBlock
+              className="reply-code"
+              code={code}
+              language={prism}
+              filename={prism === 'text' ? lang || 'code' : languageName(prism)}
+              accent={accent}
+              palette="github"
+              showLineNumbers={code.split('\n').length > 4}
+              style={GLASS}
+            />
+          </Suspense>
+        )
+      }}
     />
   )
 }
