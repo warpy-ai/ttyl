@@ -5,7 +5,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import useMeasure from 'react-use-measure'
 import { AiStatus } from '@/components/rare/ai-status.tsx'
 import { Glyph } from '@/lib/glyphs.tsx'
-import { Box, Chip, CREW, DockIcon, InputBar, Kbd, Reply, You, type Clippy, type Status } from './desk.tsx'
+import { Box, Chip, CREW, DockIcon, InputBar, Kbd, Reply, statusWord, You, type Clippy, type Status } from './desk.tsx'
+import { t, tx } from '@/i18n.ts'
 
 const W = 1040
 const H = 650
@@ -39,18 +40,18 @@ const SCENES: Scene[] = [
     key: 'mention',
     prefix: '@research ',
     chip: <Chip slot={0} label="#1 research" />,
-    text: "what's new in Tauri 2.12?",
+    text: t("what's new in Tauri 2.12?"),
     sentTo: '#1 research',
-    work: { state: 'researching', label: 'reading 4 pages' },
+    work: { state: 'researching', label: t('reading 4 pages') },
     reply: (
       <>
-        Short version: faster cold starts and a proper tray API on macOS. Three details worth knowing:
+        {t('Short version: faster cold starts and a proper tray API on macOS. Three details worth knowing:')}
         <ol className="mt-2 list-decimal pl-5">
           <li>
-            <code className="rounded bg-fill px-1 font-mono text-[12px]">TrayIconBuilder</code> takes a template image.
+            {tx('{api} takes a template image.', { api: <code className="rounded bg-fill px-1 font-mono text-[12px]">TrayIconBuilder</code> })}
           </li>
-          <li>Window vibrancy moved into core.</li>
-          <li>The updater signs with minisign by default.</li>
+          <li>{t('Window vibrancy moved into core.')}</li>
+          <li>{t('The updater signs with minisign by default.')}</li>
         </ol>
       </>
     ),
@@ -60,8 +61,8 @@ const SCENES: Scene[] = [
     key: 'all',
     prefix: '@all ',
     chip: <Chip label="all" />,
-    text: 'how is everyone doing?',
-    sentTo: 'all 5',
+    text: t('how is everyone doing?'),
+    sentTo: t('all 5'),
     work: { state: 'thinking', label: '' },
     reply: null,
     target: [0, 1, 3],
@@ -70,20 +71,20 @@ const SCENES: Scene[] = [
     key: 'cmd',
     prefix: '',
     chip: <Chip slot={1} label="#2 code" />,
-    text: 'run the tests again',
+    text: t('run the tests again'),
     sentTo: '#2 code',
-    work: { state: 'analyzing', label: 'running 212 tests' },
-    reply: <>All 212 tests pass. The flaky one behaved itself for once.</>,
+    work: { state: 'analyzing', label: t('running 212 tests') },
+    reply: <>{t('All 212 tests pass. The flaky one behaved itself for once.')}</>,
     target: [1],
   },
 ]
 
 const HUDDLE: { slot: number; n: number; name: string; text: ReactNode; at: number }[] = [
-  { slot: 0, n: 1, name: 'research', text: 'Done. It was less dramatic than the error message suggested.', at: 0 },
-  { slot: 1, n: 2, name: 'code', text: 'Short version: it works now. Long version: a trailing comma, as is tradition.', at: 700 },
-  { slot: 2, n: 3, name: 'inbox', text: <i className="text-dim">waiting on an approval…</i>, at: 0 },
-  { slot: 3, n: 4, name: 'deploy', text: "Two ways to read this. I went with the one that doesn't delete anything.", at: 1400 },
-  { slot: 4, n: 5, name: 'notes', text: <i className="text-dim">working…</i>, at: 0 },
+  { slot: 0, n: 1, name: 'research', text: t('Done. It was less dramatic than the error message suggested.'), at: 0 },
+  { slot: 1, n: 2, name: 'code', text: t('Short version: it works now. Long version: a trailing comma, as is tradition.'), at: 700 },
+  { slot: 2, n: 3, name: 'inbox', text: <i className="text-dim">{t('waiting on an approval…')}</i>, at: 0 },
+  { slot: 3, n: 4, name: 'deploy', text: t("Two ways to read this. I went with the one that doesn't delete anything."), at: 1400 },
+  { slot: 4, n: 5, name: 'notes', text: <i className="text-dim">{t('working…')}</i>, at: 0 },
 ]
 
 const TYPE_MS = 42
@@ -103,7 +104,7 @@ export function LiveDesktop() {
   const reduced = useReducedMotion()
   const [ref, bounds] = useMeasure()
   const [scene, setScene] = useState(0)
-  const [t, setT] = useState(0)
+  const [clock, setClock] = useState(0)
   const [hover, setHover] = useState<number | null>(null)
   const visible = useRef(true)
   const host = useRef<HTMLDivElement>(null)
@@ -118,7 +119,7 @@ export function LiveDesktop() {
 
   useEffect(() => {
     if (reduced) {
-      setT(SCENE_MS - 1)
+      setClock(SCENE_MS - 1)
       return
     }
     let last = performance.now()
@@ -127,7 +128,7 @@ export function LiveDesktop() {
       const dt = now - last
       last = now
       if (visible.current && !document.hidden) {
-        setT((v) => {
+        setClock((v) => {
           if (v + dt >= SCENE_MS) {
             setScene((s) => (s + 1) % SCENES.length)
             return 0
@@ -149,34 +150,34 @@ export function LiveDesktop() {
   let chips: ReactNode = undefined
   let text: ReactNode = undefined
   let pressed = false
-  if (t >= tl.start && t < tl.sent) {
+  if (clock >= tl.start && clock < tl.sent) {
     if (!s.prefix) {
-      pressed = t < tl.prefixEnd
-      if (t >= tl.start + 250) chips = s.chip
-    } else if (t < tl.prefixEnd) {
-      text = s.prefix.slice(0, Math.floor((t - tl.start) / TYPE_MS))
+      pressed = clock < tl.prefixEnd
+      if (clock >= tl.start + 250) chips = s.chip
+    } else if (clock < tl.prefixEnd) {
+      text = s.prefix.slice(0, Math.floor((clock - tl.start) / TYPE_MS))
     } else chips = s.chip
-    if (t >= tl.prefixEnd + 250) text = s.text.slice(0, Math.floor((t - tl.prefixEnd - 250) / TYPE_MS))
-  } else if (t >= tl.sent && t < tl.cleared) {
+    if (clock >= tl.prefixEnd + 250) text = s.text.slice(0, Math.floor((clock - tl.prefixEnd - 250) / TYPE_MS))
+  } else if (clock >= tl.sent && clock < tl.cleared) {
     text = <span className="text-dim">→ {s.sentTo}</span>
   }
-  const typing = t >= tl.start && t < tl.sent
-  const sent = t >= tl.sent
-  const replied = t >= tl.replied
+  const typing = clock >= tl.start && clock < tl.sent
+  const sent = clock >= tl.sent
+  const replied = clock >= tl.replied
 
   // dock statuses follow the scene
   const crew: Clippy[] = CREW.map((c, i) => {
     let status: Status = c.status
     if (sent && s.target.includes(i)) status = replied && s.key !== 'all' ? 'waiting' : 'running'
-    if (s.key === 'all' && sent && i === 0 && t >= tl.sent + 900) status = 'waiting'
-    if (s.key === 'all' && sent && i === 1 && t >= tl.sent + 1600) status = 'waiting'
-    if (s.key === 'all' && sent && i === 3 && t >= tl.sent + 2300) status = 'waiting'
+    if (s.key === 'all' && sent && i === 0 && clock >= tl.sent + 900) status = 'waiting'
+    if (s.key === 'all' && sent && i === 1 && clock >= tl.sent + 1600) status = 'waiting'
+    if (s.key === 'all' && sent && i === 3 && clock >= tl.sent + 2300) status = 'waiting'
     return { ...c, status, unread: c.unread || (status === 'waiting' && sent) }
   })
   const focusIdx = s.target[0]!
   const focus = crew[focusIdx]!
   // ⌘2 opens code's box: it pops in as a third column and the others slide over.
-  const tiles = s.key === 'cmd' && t >= tl.start + 250 ? ['research', 'inbox', 'code'] : ['research', 'inbox']
+  const tiles = s.key === 'cmd' && clock >= tl.start + 250 ? ['research', 'inbox', 'code'] : ['research', 'inbox']
 
   return (
     <div ref={host} className="relative">
@@ -184,7 +185,7 @@ export function LiveDesktop() {
         ref={ref}
         className="relative w-full overflow-hidden rounded-[18px] shadow-[0_40px_120px_-40px_rgba(0,0,0,0.6)] ring-1 ring-edge"
         style={{ height: H * scale }}
-        aria-label="A demo of the ttyl desktop: mate boxes tiled side by side above one input bar, with the mates in workspaces beside it"
+        aria-label={t('A demo of the ttyl desktop: mate boxes tiled side by side above one input bar, with the mates in workspaces beside it')}
         role="img"
       >
         <div className="wallpaper absolute top-0 left-0 origin-top-left" style={{ width: W, height: H, transform: `scale(${scale})` }}>
@@ -219,47 +220,47 @@ export function LiveDesktop() {
                   <Box
                     clippy={CREW[2]!}
                     number={3}
-                    statusText="ask · needs approval"
+                    statusText={t('ask · needs approval')}
                     solid
                     className="h-full"
                     footer={
                       <div className="m-2.5 rounded-xl bg-fill p-3 text-[12.5px]">
                         <div className="flex items-center gap-2 font-semibold text-ink">
                           <span className="grid size-4 shrink-0 place-items-center rounded-full bg-ask text-[10px] font-bold text-black">?</span>
-                          inbox wants to run a command
+                          {t('inbox wants to run a command')}
                         </div>
                         <div className="mt-1.5 truncate pl-6 font-mono text-[12px] text-ink">Bash git push origin feat/receipts</div>
                         <div className="mt-2.5 flex items-center justify-between pl-6">
                           <span className="rounded-md bg-fill px-2 py-1 text-ink">
-                            Deny <span className="font-mono text-[10px] text-dim">⌘⌫</span>
+                            {t('Deny')} <span className="font-mono text-[10px] text-dim">⌘⌫</span>
                           </span>
                           <span className="rounded-md bg-cta px-2 py-1 text-cta-text">
-                            Allow <span className="font-mono text-[10px] opacity-60">⌘⏎</span>
+                            {t('Allow')} <span className="font-mono text-[10px] opacity-60">⌘⏎</span>
                           </span>
                         </div>
                       </div>
                     }
                   >
-                    <You>push the receipts branch so I can open a PR</You>
-                    <Reply>Rebased on main, tests pass. Pushing now.</Reply>
+                    <You>{t('push the receipts branch so I can open a PR')}</You>
+                    <Reply>{t('Rebased on main, tests pass. Pushing now.')}</Reply>
                   </Box>
                 ) : k === 'research' && s.key !== 'mention' ? (
-                  <Box clippy={crew[0]!} number={1} statusText={crew[0]!.status} solid className="h-full">
-                    <You>what&apos;s new in Tauri 2.12?</You>
-                    <Reply>Short version: faster cold starts and a proper tray API on macOS.</Reply>
+                  <Box clippy={crew[0]!} number={1} statusText={statusWord(crew[0]!.status)} solid className="h-full">
+                    <You>{t("what's new in Tauri 2.12?")}</You>
+                    <Reply>{t('Short version: faster cold starts and a proper tray API on macOS.')}</Reply>
                   </Box>
                 ) : (
                   <Box
                     clippy={focus}
                     number={focusIdx + 1}
-                    statusText={sent && !replied ? `running · ${s.work.label}` : 'waiting'}
+                    statusText={sent && !replied ? `${t('running')} · ${s.work.label}` : t('waiting')}
                     solid
                     className="h-full"
                   >
                     {s.key === 'cmd' && (
                       <>
-                        <You>fix the date parser</You>
-                        <Reply>Fixed: it assumed every month has 31 days, which is optimistic.</Reply>
+                        <You>{t('fix the date parser')}</You>
+                        <Reply>{t('Fixed: it assumed every month has 31 days, which is optimistic.')}</Reply>
                       </>
                     )}
                     <AnimatePresence>
@@ -296,10 +297,10 @@ export function LiveDesktop() {
                 transition={{ duration: 0.26 }}
                 className="glass-shadow absolute bottom-[92px] left-[300px] w-[440px] rounded-2xl border border-edge bg-[var(--solid)] p-4 text-[13.5px] leading-5"
               >
-                <div className="text-dim">You to 5 mates: how is everyone doing?</div>
+                <div className="text-dim">{t('You to 5 mates: how is everyone doing?')}</div>
                 <div className="mt-3 flex flex-col gap-3">
                   {HUDDLE.map((h) => {
-                    const done = h.at > 0 && t >= tl.sent + 900 + h.at
+                    const done = h.at > 0 && clock >= tl.sent + 900 + h.at
                     return (
                       <div key={h.slot} className="flex gap-2.5">
                         <Glyph slot={h.slot} size={17} className="mt-0.5 shrink-0" />
@@ -307,7 +308,7 @@ export function LiveDesktop() {
                           <div className="text-[12.5px] font-semibold text-ink">
                             <span className="font-mono">#{h.n}</span> {h.name}
                           </div>
-                          <div className="text-ink">{done || h.at === 0 ? h.text : <i className="text-dim">thinking…</i>}</div>
+                          <div className="text-ink">{done || h.at === 0 ? h.text : <i className="text-dim">{t('thinking…')}</i>}</div>
                         </div>
                       </div>
                     )
@@ -375,7 +376,7 @@ export function LiveDesktop() {
             tabIndex={-1}
             onClick={() => {
               setScene(i)
-              setT(0)
+              setClock(0)
             }}
             className={`h-1 cursor-pointer rounded-full transition-all ${i === scene ? 'w-6 bg-ink' : 'w-2 bg-fill-strong'}`}
           />

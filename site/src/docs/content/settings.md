@@ -15,7 +15,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | **Apps** | [Apps](/docs/integrations/) mates can use, for every profile or the ones you pick. |
 | **Phone** | [Phone access](/docs/phone/) and paired devices. |
 | **Voice & alerts** | [Voice](/docs/voice/), words to listen for, spoken replies and voices, [notifications](/docs/notifications/). |
-| **About** | Version, credits and licenses. |
+| **About** | Version, credits, licenses and language. |
 
 ## Defaults
 
@@ -32,6 +32,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | Permissions | Ask first |
 | Touch ID for Allow | Per profile, off |
 | Appearance | Follows the system |
+| Language | Same as macOS |
 
 ## Accessibility
 

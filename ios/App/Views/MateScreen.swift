@@ -60,7 +60,7 @@ struct MateScreen: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
                     Text(mate.label).font(.system(size: 16, weight: .semibold))
-                    Text("#\(mate.number)").font(Theme.mono(13)).foregroundStyle(Theme.faint)
+                    Text(verbatim: "#\(mate.number)").font(Theme.mono(13)).foregroundStyle(Theme.faint)
                 }
                 Text(statusLine(mate)).font(.system(size: 12.5)).foregroundStyle(statusColor(mate)).lineLimit(1)
             }
@@ -71,7 +71,7 @@ struct MateScreen: View {
                         .frame(width: 44, height: 44).background(Theme.surface, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Stop \(mate.label)")
+                .accessibilityLabel(t("Stop {name}", ["name": mate.label]))
             } else {
                 Menu {
                     Button("Later", systemImage: "moon") { model.later(mate.id) }
@@ -125,11 +125,11 @@ struct MateScreen: View {
         var parts: [String] = []
         if let model = m.model { parts.append(model) }
         switch m.status {
-        case .running: parts.append("running · \(Theme.ago(m.statusSince))")
-        case .ask: parts.append("needs you")
-        case .error: parts.append(m.statusNote ?? "error")
-        case .stalled: parts.append("stalled")
-        case .waiting: parts.append("waiting")
+        case .running: parts.append(t("running · {ago}", ["ago": Theme.ago(m.statusSince)]))
+        case .ask: parts.append(t("needs you"))
+        case .error: parts.append(m.statusNote ?? t("error"))
+        case .stalled: parts.append(t("stalled"))
+        case .waiting: parts.append(t("waiting"))
         }
         return parts.joined(separator: " · ")
     }
@@ -185,7 +185,7 @@ struct MateScreen: View {
         return VStack(spacing: 8) {
             ForEach(m.queued) { q in
                 HStack(spacing: 10) {
-                    Text(q.holdUntil.map { "at \(Theme.clock($0))" } ?? "queued")
+                    Text(q.holdUntil.map { t("at {time}", ["time": Theme.clock($0)]) } ?? t("queued"))
                         .font(Theme.mono(12)).foregroundStyle(Theme.ask)
                     Text(q.text).font(.system(size: 14)).lineLimit(1)
                     Spacer(minLength: 4)
@@ -215,7 +215,7 @@ struct MateScreen: View {
                     Button { atReset.toggle() } label: {
                         HStack(spacing: 6) {
                             Circle().fill(Theme.error).frame(width: 7, height: 7)
-                            Text(atReset ? "Sends at \(Theme.clock(until))" : "Limit until \(Theme.clock(until))")
+                            Text(atReset ? t("Sends at {time}", ["time": Theme.clock(until)]) : t("Limit until {time}", ["time": Theme.clock(until)]))
                         }
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.errorText)
@@ -225,7 +225,7 @@ struct MateScreen: View {
                     }
                     .buttonStyle(.plain)
                 }
-                TextField(m.isHelper ? "Note for \(m.statusNote ?? m.label)" : "Message \(m.label)…",
+                TextField(m.isHelper ? t("Note for {name}", ["name": m.statusNote ?? m.label]) : t("Message {name}…", ["name": m.label]),
                           text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .font(.system(size: 15))
@@ -271,7 +271,7 @@ struct MessageRow: View {
         case .mate:
             VStack(alignment: .leading, spacing: 4) {
                 if let from = message.from {
-                    Text("from \(from)").font(.system(size: 12)).foregroundStyle(Theme.faint)
+                    Text(t("from {name}", ["name": from])).font(.system(size: 12)).foregroundStyle(Theme.faint)
                 }
                 Text(Self.markdown(message.text))
                     .font(.system(size: 15))
@@ -306,7 +306,7 @@ struct ApprovalInline: View {
             HStack(spacing: 8) {
                 Text("?").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.bg)
                     .frame(width: 22, height: 22).background(Theme.ask, in: Circle())
-                Text("Wants to use \(approval.toolName)").font(.system(size: 15, weight: .semibold))
+                Text(t("Wants to use {tool}", ["tool": approval.toolName])).font(.system(size: 15, weight: .semibold))
             }
             if !approval.inputPreview.isEmpty {
                 Text(approval.inputPreview).font(Theme.mono(13)).lineLimit(6)

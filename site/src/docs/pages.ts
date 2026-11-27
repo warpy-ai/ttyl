@@ -7,24 +7,27 @@
 //   ---
 //
 // Add a page by writing the file and listing its slug in GROUPS below.
+// A translation lives at ./content/<locale>/<slug>.md with the same
+// front matter keys; a page without one shows the English page.
 
 import type { Token } from 'marked'
 import { headings, lex, type Heading } from './markdown.tsx'
+import { href, locale, stripLocale, t } from '@/i18n.ts'
 
 export const GROUPS: { label: string; slugs: string[] }[] = [
-  { label: 'Get started', slugs: ['introduction', 'installation', 'quick-start'] },
+  { label: t('Get started'), slugs: ['introduction', 'installation', 'quick-start'] },
   {
-    label: 'Using ttyl',
+    label: t('Using ttyl'),
     slugs: ['desktop', 'talking-to-mates', 'input-bar', 'inbox', 'answering-asks', 'boxes-and-tiling', 'focus-mode', 'helpers', 'voice'],
   },
-  { label: 'Workspaces', slugs: ['workspaces', 'github'] },
+  { label: t('Workspaces'), slugs: ['workspaces', 'github'] },
   {
-    label: 'Customize',
+    label: t('Customize'),
     slugs: ['keyboard-shortcuts', 'commands', 'models-and-agents', 'profiles', 'routines', 'plugins', 'integrations', 'notifications', 'settings'],
   },
-  { label: 'Coding team', slugs: ['coding-team'] },
-  { label: 'Connect', slugs: ['phone', 'mcp-server', 'cli'] },
-  { label: 'Reference', slugs: ['how-it-works', 'privacy-and-safety', 'releases', 'troubleshooting'] },
+  { label: t('Coding team'), slugs: ['coding-team'] },
+  { label: t('Connect'), slugs: ['phone', 'mcp-server', 'cli'] },
+  { label: t('Reference'), slugs: ['how-it-works', 'privacy-and-safety', 'releases', 'troubleshooting'] },
 ]
 
 export type DocPage = {
@@ -38,7 +41,7 @@ export type DocPage = {
   source: string
 }
 
-const files = import.meta.glob('./content/*.md', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+const files = import.meta.glob(['./content/*.md', './content/*/*.md'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 
 function frontMatter(src: string) {
   const m = /^---\n([\s\S]*?)\n---\n?/.exec(src)
@@ -53,25 +56,27 @@ function frontMatter(src: string) {
 
 export const PAGES: DocPage[] = GROUPS.flatMap((g) =>
   g.slugs.map((slug) => {
-    const src = files[`./content/${slug}.md`]
+    const own = locale === 'en' ? undefined : `content/${locale}/${slug}.md`
+    const file = own && files[`./${own}`] !== undefined ? own : `content/${slug}.md`
+    const src = files[`./${file}`]
     if (src === undefined) throw new Error(`docs: no content/${slug}.md`)
     const { meta, body } = frontMatter(src)
     const tokens = lex(body)
     return {
       slug,
-      href: `/docs/${slug}/`,
+      href: href(`/docs/${slug}/`),
       title: meta.title ?? slug,
       description: meta.description ?? '',
       group: g.label,
       tokens,
       headings: headings(tokens),
-      source: `site/src/docs/content/${slug}.md`,
+      source: `site/src/docs/${file}`,
     }
   }),
 )
 
 export function pageFor(path: string): DocPage | undefined {
-  const slug = path.replace(/^\/docs\/?/, '').replace(/\/$/, '')
+  const slug = stripLocale(path).replace(/^\/docs\/?/, '').replace(/\/$/, '')
   if (!slug) return PAGES[0]
   return PAGES.find((p) => p.slug === slug)
 }

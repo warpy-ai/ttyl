@@ -9,6 +9,7 @@ import { Highlight, type PrismTheme } from 'prism-react-renderer'
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 
 import { cn } from '@/lib/utils'
+import { t } from '@/i18n.ts'
 
 const TAP_SPRING = { type: 'spring', stiffness: 500, damping: 30 } as const
 const SWAP_SPRING = { type: 'spring', duration: 0.3, bounce: 0 } as const
@@ -223,7 +224,7 @@ function CopyButton({ code, floating }: { code: string; floating?: boolean }) {
         <motion.button
             type='button'
             data-slot='code-block-copy'
-            aria-label={copied ? 'Copied' : 'Copy code'}
+            aria-label={copied ? t('Copied') : t('Copy code')}
             onClick={copy}
             whileTap={reduceMotion ? undefined : { scale: 0.9 }}
             transition={TAP_SPRING}

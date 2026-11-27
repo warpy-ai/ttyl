@@ -45,3 +45,11 @@ and that traffic stays inside Tailscale's WireGuard tunnel.
   push.ttyl.sh, session server phase 4). Until then notifications show
   while the app is open or recently used.
 - HTTPS with `tailscale cert` for the App Store review.
+
+## Languages
+
+The app speaks English and Brazilian Portuguese and follows the phone's
+language (iOS Settings › ttyl › Language picks one for ttyl alone). Strings
+live in `App/Localizable.xcstrings`, keyed by the English text; see
+docs/I18N.md. `python3 scripts/check-i18n.py` fails when a string has no
+pt-BR entry.

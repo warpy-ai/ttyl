@@ -22,7 +22,7 @@ struct SettingsView: View {
                         }
                         Text(connectionText).font(.system(size: 12.5)).foregroundStyle(Theme.faint)
                         if let p = model.pairing {
-                            Text("\(p.address):\(p.port)").font(Theme.mono(12)).foregroundStyle(Theme.faint)
+                            Text(verbatim: "\(p.address):\(p.port)").font(Theme.mono(12)).foregroundStyle(Theme.faint)
                         }
                     }
                 }
@@ -62,7 +62,7 @@ struct SettingsView: View {
                 Section {
                     Button("Unpair this phone", role: .destructive) { confirmUnpair = true }
                 } footer: {
-                    Text("ttyl \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") · protocol \(2)")
+                    Text(t("ttyl {version} · protocol {n}", ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", "n": 2]))
                         .font(Theme.mono(12))
                 }
             }
@@ -89,9 +89,9 @@ struct SettingsView: View {
 
     private var connectionText: String {
         switch model.connection {
-        case .live: return "Connected over Tailscale"
-        case .connecting: return "Connecting…"
-        case .offline(let why): return why ?? "Offline"
+        case .live: return t("Connected over Tailscale")
+        case .connecting: return t("Connecting…")
+        case .offline(let why): return why ?? t("Offline")
         }
     }
 }

@@ -1,0 +1,1186 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    ", resets {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", renova às {time}"
+          }
+        }
+      }
+    },
+    "23:00 to 08:00, approvals and crashes still come through": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "23:00 às 08:00, aprovações e falhas ainda passam"
+          }
+        }
+      }
+    },
+    "A mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um parça"
+          }
+        }
+      }
+    },
+    "A mate asks or needs approval": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um parça pergunta ou precisa de aprovação"
+          }
+        }
+      }
+    },
+    "A mate replies": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um parça responde"
+          }
+        }
+      }
+    },
+    "AGENT": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "AGENTE"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitir"
+          }
+        }
+      }
+    },
+    "Arrives with push notifications": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chega junto com as notificações push"
+          }
+        }
+      }
+    },
+    "Ask a new mate anything…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pergunte qualquer coisa pra um parça novo…"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar"
+          }
+        }
+      }
+    },
+    "Bring back": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazer de volta"
+          }
+        }
+      }
+    },
+    "Can I use {tool}?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Posso usar {tool}?"
+          }
+        }
+      }
+    },
+    "Can't reach the Mac. Is Tailscale on here and on the Mac?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não consigo chegar no Mac. O Tailscale está ligado aqui e no Mac?"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelar"
+          }
+        }
+      }
+    },
+    "Connect to your Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte ao seu Mac"
+          }
+        }
+      }
+    },
+    "Connected over Tailscale": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado pelo Tailscale"
+          }
+        }
+      }
+    },
+    "Connecting…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando…"
+          }
+        }
+      }
+    },
+    "Deny": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negar"
+          }
+        }
+      }
+    },
+    "Deny with a note (optional)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negar com uma nota (opcional)"
+          }
+        }
+      }
+    },
+    "Deny…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Negar…"
+          }
+        }
+      }
+    },
+    "Done": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OK"
+          }
+        }
+      }
+    },
+    "Drag to look around · pinch out for workspaces": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arraste pra olhar em volta · abra os dedos pros workspaces"
+          }
+        }
+      }
+    },
+    "Drop here for a new workspace {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solte aqui pra um workspace novo {n}"
+          }
+        }
+      }
+    },
+    "Empty": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vazio"
+          }
+        }
+      }
+    },
+    "Floating bubbles": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bolhas flutuantes"
+          }
+        }
+      }
+    },
+    "Hold a mate and drag it to another workspace. Pinch in to go back.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segure um parça e arraste pra outro workspace. Junte os dedos pra voltar."
+          }
+        }
+      }
+    },
+    "Home": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Início"
+          }
+        }
+      }
+    },
+    "In the background it joins the honeycomb and taps you when it needs you.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em segundo plano ele entra na colmeia e te cutuca quando precisar de você."
+          }
+        }
+      }
+    },
+    "Later": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois"
+          }
+        }
+      }
+    },
+    "Limit until {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limite até {time}"
+          }
+        }
+      }
+    },
+    "Live Activity": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atividade ao Vivo"
+          }
+        }
+      }
+    },
+    "Lock screen": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tela bloqueada"
+          }
+        }
+      }
+    },
+    "Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac"
+          }
+        }
+      }
+    },
+    "Message {name}…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mensagem pro {name}…"
+          }
+        }
+      }
+    },
+    "More": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mais"
+          }
+        }
+      }
+    },
+    "New mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parça novo"
+          }
+        }
+      }
+    },
+    "No mates yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum parça ainda"
+          }
+        }
+      }
+    },
+    "Note for {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota pro {name}"
+          }
+        }
+      }
+    },
+    "Nothing needs you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada precisa de você"
+          }
+        }
+      }
+    },
+    "Notifications show while ttyl is open or was used recently. Notifications that reach a closed app need push, which is coming next.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As notificações aparecem enquanto o ttyl está aberto ou foi usado há pouco. Pra chegar com o app fechado precisa de push, que vem na próxima."
+          }
+        }
+      }
+    },
+    "Notify me when": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Me avise quando"
+          }
+        }
+      }
+    },
+    "Offline": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Offline"
+          }
+        }
+      }
+    },
+    "On your Mac, open Settings › Phone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Mac, abra Ajustes › Celular"
+          }
+        }
+      }
+    },
+    "Open": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir"
+          }
+        }
+      }
+    },
+    "Open the PR as a draft instead": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o PR como rascunho"
+          }
+        }
+      }
+    },
+    "Pair": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parear"
+          }
+        }
+      }
+    },
+    "Pairing…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pareando…"
+          }
+        }
+      }
+    },
+    "Point at the QR code": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aponte pro QR code"
+          }
+        }
+      }
+    },
+    "Quiet hours": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Horário de silêncio"
+          }
+        }
+      }
+    },
+    "Remove queued message": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tirar a mensagem da fila"
+          }
+        }
+      }
+    },
+    "Restart": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reiniciar"
+          }
+        }
+      }
+    },
+    "Scan the QR code instead": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanear o QR code"
+          }
+        }
+      }
+    },
+    "Send": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar"
+          }
+        }
+      }
+    },
+    "Send now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviar agora"
+          }
+        }
+      }
+    },
+    "Sends at {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Envia às {time}"
+          }
+        }
+      }
+    },
+    "Settings": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes"
+          }
+        }
+      }
+    },
+    "Settings, {status}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes, {status}"
+          }
+        }
+      }
+    },
+    "Settle": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resolver"
+          }
+        }
+      }
+    },
+    "Signed in to the same account as the Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logado na mesma conta do Mac"
+          }
+        }
+      }
+    },
+    "Something crashes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algo falha"
+          }
+        }
+      }
+    },
+    "Start a mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar um parça"
+          }
+        }
+      }
+    },
+    "Start and watch": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar e acompanhar"
+          }
+        }
+      }
+    },
+    "Start in the background": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar em segundo plano"
+          }
+        }
+      }
+    },
+    "Start one here and it runs on your Mac. Each mate becomes a bubble, and the ones that need you float to the middle.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie um aqui e ele roda no seu Mac. Cada parça vira uma bolha, e os que precisam de você flutuam pro meio."
+          }
+        }
+      }
+    },
+    "Stop": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        }
+      }
+    },
+    "Stop {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar {name}"
+          }
+        }
+      }
+    },
+    "Stopped unexpectedly": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou do nada"
+          }
+        }
+      }
+    },
+    "The Mac forgets this phone. Pair again from Settings › Phone on the Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Mac esquece este celular. Pareie de novo em Ajustes › Celular no Mac."
+          }
+        }
+      }
+    },
+    "The Mac's Tailscale name, shown under the QR code": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O nome do Mac no Tailscale, que aparece embaixo do QR code"
+          }
+        }
+      }
+    },
+    "The code": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O código"
+          }
+        }
+      }
+    },
+    "This mate closed.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este parça fechou."
+          }
+        }
+      }
+    },
+    "This phone was removed on the Mac. Pair it again.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este celular foi removido no Mac. Pareie de novo."
+          }
+        }
+      }
+    },
+    "Touch and hold to deny with a note": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toque e segure pra negar com uma nota"
+          }
+        }
+      }
+    },
+    "Turn it on, then choose Pair a phone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue, depois escolha Parear um celular"
+          }
+        }
+      }
+    },
+    "Turn on MagicDNS in Tailscale so the phone can reach the Mac by name.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue o MagicDNS no Tailscale pro celular achar o Mac pelo nome."
+          }
+        }
+      }
+    },
+    "Turn on Tailscale on this phone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligue o Tailscale neste celular"
+          }
+        }
+      }
+    },
+    "Turns off with Reduce Motion": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desliga com Reduzir Movimento"
+          }
+        }
+      }
+    },
+    "Type the code instead": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digitar o código"
+          }
+        }
+      }
+    },
+    "Unpair": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desparear"
+          }
+        }
+      }
+    },
+    "Unpair this phone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desparear este celular"
+          }
+        }
+      }
+    },
+    "Unpair this phone?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desparear este celular?"
+          }
+        }
+      }
+    },
+    "Usage {n} percent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uso {n} por cento"
+          }
+        }
+      }
+    },
+    "WORKSPACE": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WORKSPACE"
+          }
+        }
+      }
+    },
+    "Waiting for the usage limit": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando o limite de uso"
+          }
+        }
+      }
+    },
+    "Waiting for you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando você"
+          }
+        }
+      }
+    },
+    "Wants to use {tool}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quer usar {tool}"
+          }
+        }
+      }
+    },
+    "Watch": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acompanhar"
+          }
+        }
+      }
+    },
+    "What should it do?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que ele deve fazer?"
+          }
+        }
+      }
+    },
+    "Working…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trabalhando…"
+          }
+        }
+      }
+    },
+    "Workspaces": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspaces"
+          }
+        }
+      }
+    },
+    "You can also scan it with the Camera app.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dá pra escanear com o app Câmera também."
+          }
+        }
+      }
+    },
+    "Your mates": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus parças"
+          }
+        }
+      }
+    },
+    "Your mates keep running on the Mac. This phone watches them and answers for you, over your own Tailscale network.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seus parças seguem rodando no Mac. Este celular acompanha eles e responde por você, pela sua própria rede Tailscale."
+          }
+        }
+      }
+    },
+    "at {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "às {time}"
+          }
+        }
+      }
+    },
+    "connected": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "conectado"
+          }
+        }
+      }
+    },
+    "connecting": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "conectando"
+          }
+        }
+      }
+    },
+    "crashed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "falhou"
+          }
+        }
+      }
+    },
+    "error": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "erro"
+          }
+        }
+      }
+    },
+    "from {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "de {name}"
+          }
+        }
+      }
+    },
+    "later": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "depois"
+          }
+        }
+      }
+    },
+    "needs you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "precisa de você"
+          }
+        }
+      }
+    },
+    "needs your answer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "precisa da sua resposta"
+          }
+        }
+      }
+    },
+    "now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "agora"
+          }
+        }
+      }
+    },
+    "offline": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "offline"
+          }
+        }
+      }
+    },
+    "queued": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "na fila"
+          }
+        }
+      }
+    },
+    "replied": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "respondeu"
+          }
+        }
+      }
+    },
+    "running · {ago}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rodando · {ago}"
+          }
+        }
+      }
+    },
+    "settled": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "resolvido"
+          }
+        }
+      }
+    },
+    "stalled": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "travado"
+          }
+        }
+      }
+    },
+    "ttyl": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ttyl"
+          }
+        }
+      }
+    },
+    "ttyl {version} · protocol {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ttyl {version} · protocolo {n}"
+          }
+        }
+      }
+    },
+    "waiting": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "esperando"
+          }
+        }
+      }
+    },
+    "waiting for the usage limit": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "esperando o limite de uso"
+          }
+        }
+      }
+    },
+    "working": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "trabalhando"
+          }
+        }
+      }
+    },
+    "workspace": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "workspace"
+          }
+        }
+      }
+    },
+    "{i} OF {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{i} DE {n}"
+          }
+        }
+      }
+    },
+    "{name} asks: ": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} pergunta: "
+          }
+        }
+      }
+    },
+    "{name} wants to use {tool}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} quer usar {tool}"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

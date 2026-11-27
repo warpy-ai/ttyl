@@ -5,6 +5,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { CornerDownLeft, Search as SearchIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { escape, search, snippet, words } from './search.ts'
+import { t, tx } from '@/i18n.ts'
 
 export function Highlight({ text, ws }: { text: string; ws: string[] }): ReactNode {
   if (!ws.length) return text
@@ -20,7 +21,7 @@ export function Highlight({ text, ws }: { text: string; ws: string[] }): ReactNo
   )
 }
 
-const SUGGESTIONS = ['inbox', 'workspace', 'approval', 'plugin', 'ttyl mcp', 'focus mode', 'voice', 'routines']
+const SUGGESTIONS = [t('inbox'), 'workspace', t('approval'), 'plugin', 'ttyl mcp', t('focus mode'), t('voice'), t('routines')]
 
 export function SearchModal({ open, onClose, go }: { open: boolean; onClose: () => void; go: (href: string) => void }) {
   const [q, setQ] = useState('')
@@ -82,7 +83,7 @@ export function SearchModal({ open, onClose, go }: { open: boolean; onClose: () 
           <motion.div
             role="dialog"
             aria-modal="true"
-            aria-label="Search the docs"
+            aria-label={t('Search the docs')}
             className="relative flex max-h-[min(640px,76vh)] w-full max-w-[640px] flex-col overflow-hidden rounded-2xl border border-line bg-[var(--solid)] shadow-[0_30px_80px_rgba(0,0,0,0.45)]"
             initial={{ y: reduced ? 0 : -8, scale: reduced ? 1 : 0.985 }}
             animate={{ y: 0, scale: 1 }}
@@ -96,7 +97,7 @@ export function SearchModal({ open, onClose, go }: { open: boolean; onClose: () 
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={onKey}
-                placeholder="Search the docs"
+                placeholder={t('Search the docs')}
                 spellCheck={false}
                 autoComplete="off"
                 role="combobox"
@@ -113,7 +114,7 @@ export function SearchModal({ open, onClose, go }: { open: boolean; onClose: () 
             <div ref={list} id="docs-search-results" role="listbox" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
               {!ws.length && (
                 <div className="px-3 py-4">
-                  <div className="font-mono text-[11.5px] tracking-wide text-faint uppercase">Try</div>
+                  <div className="font-mono text-[11.5px] tracking-wide text-faint uppercase">{t('Try')}</div>
                   <div className="mt-3 flex flex-wrap gap-2">
                     {SUGGESTIONS.map((s) => (
                       <button key={s} onClick={() => setQ(s)} className="rounded-full bg-fill px-3 py-1 font-mono text-[12.5px] text-dim hover:bg-fill-strong hover:text-ink">
@@ -125,7 +126,7 @@ export function SearchModal({ open, onClose, go }: { open: boolean; onClose: () 
               )}
               {ws.length > 0 && !flat.length && (
                 <div className="px-3 py-10 text-center text-[14px] text-dim">
-                  Nothing for “{q}”. Try fewer words, or a shortcut like <span className="font-mono text-ink">⌘0</span>.
+                  {tx('Nothing for “{q}”. Try fewer words, or a shortcut like {key}.', { q, key: <span className="font-mono text-ink">⌘0</span> })}
                 </div>
               )}
               {groups.map((g) => (
@@ -171,9 +172,9 @@ export function SearchModal({ open, onClose, go }: { open: boolean; onClose: () 
             </div>
 
             <div className="flex items-center gap-4 border-t border-line px-4 py-2 font-mono text-[11.5px] text-faint">
-              <span>↑ ↓ move</span>
-              <span>⏎ open</span>
-              <span>esc close</span>
+              <span>{t('↑ ↓ move')}</span>
+              <span>{t('⏎ open')}</span>
+              <span>{t('esc close')}</span>
               <span className="ml-auto">{flat.length ? `${flat.length} result${flat.length === 1 ? '' : 's'}` : ''}</span>
             </div>
           </motion.div>

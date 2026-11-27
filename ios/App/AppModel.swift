@@ -86,7 +86,7 @@ final class AppModel: ObservableObject {
                 backoff = 1
             } catch let e as ClientError where e.isUnpaired {
                 forget()
-                show("This phone was removed on the Mac. Pair it again.")
+                show(t("This phone was removed on the Mac. Pair it again."))
                 return
             } catch {
                 if Task.isCancelled { return }
@@ -150,9 +150,9 @@ final class AppModel: ObservableObject {
             switch ns.code {
             case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorTimedOut,
                  NSURLErrorCannotConnectToHost, NSURLErrorNotConnectedToInternet:
-                return "Can't reach the Mac. Is Tailscale on here and on the Mac?"
+                return t("Can't reach the Mac. Is Tailscale on here and on the Mac?")
             case NSURLErrorAppTransportSecurityRequiresSecureConnection:
-                return "Turn on MagicDNS in Tailscale so the phone can reach the Mac by name."
+                return t("Turn on MagicDNS in Tailscale so the phone can reach the Mac by name.")
             default: break
             }
         }

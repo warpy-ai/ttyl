@@ -13,6 +13,7 @@ import { RailToc } from '@/components/rare/rail-toc.tsx'
 import { Markdown } from './markdown.tsx'
 import { GROUPS, PAGES, pageFor } from './pages.ts'
 import { SearchModal } from './Search.tsx'
+import { href, t, tx } from '@/i18n.ts'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 const MOD = isMac ? '⌘' : 'Ctrl '
@@ -75,7 +76,7 @@ function Sidebar({ path, go, onSearch, onHide }: { path: string; go: (h: string)
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 px-5 pt-6">
-        <a href="/" className="flex items-center gap-2" aria-label="ttyl home">
+        <a href={href('/')} className="flex items-center gap-2" aria-label={t('ttyl home')}>
           <Mark size={30} />
           <Wordmark dots={false} className="text-[21px]" />
         </a>
@@ -84,8 +85,8 @@ function Sidebar({ path, go, onSearch, onHide }: { path: string; go: (h: string)
           <button
             onClick={onHide}
             className="ml-auto rounded-lg p-1.5 text-faint transition-colors hover:bg-fill hover:text-ink"
-            aria-label="Hide the sidebar"
-            title={`Hide the sidebar (${MOD}\\)`}
+            aria-label={t('Hide the sidebar')}
+            title={t('Hide the sidebar ({key})', { key: `${MOD}\\` })}
           >
             <PanelLeft size={16} />
           </button>
@@ -97,11 +98,11 @@ function Sidebar({ path, go, onSearch, onHide }: { path: string; go: (h: string)
         className="mx-4 mt-6 flex h-10 items-center gap-2.5 rounded-xl border border-line bg-fill/40 px-3 text-[14px] text-faint transition-colors hover:border-edge hover:text-dim"
       >
         <SearchIcon size={15} aria-hidden />
-        <span>Search</span>
+        <span>{t('Search')}</span>
         <span className="ml-auto font-mono text-[12px]">{MOD}K</span>
       </button>
 
-      <nav className="mt-5 min-h-0 flex-1 overflow-y-auto px-4 pb-8" aria-label="Docs">
+      <nav className="mt-5 min-h-0 flex-1 overflow-y-auto px-4 pb-8" aria-label={t('Docs')}>
         {GROUPS.map((g) => {
           const pages = g.slugs.map((s) => PAGES.find((p) => p.slug === s)!)
           const here = pages.some((p) => p.href === pathname)
@@ -153,7 +154,7 @@ function Sidebar({ path, go, onSearch, onHide }: { path: string; go: (h: string)
           <GitHubIcon /> GitHub
         </a>
         <a href="https://rareui.com" className="ml-auto hover:text-ink">
-          Components by Rare UI
+          {t('Components by Rare UI')}
         </a>
       </div>
     </div>
@@ -205,7 +206,7 @@ export function DocsApp() {
         go(location.pathname + href)
         return
       }
-      if (!href.startsWith('/docs')) return
+      if (!href.startsWith('/docs') && !href.startsWith('/pt-BR/docs')) return
       e.preventDefault()
       setDrawer(false)
       go(href)
@@ -216,9 +217,9 @@ export function DocsApp() {
 
   // Title, description and the first load's hash.
   useEffect(() => {
-    document.title = page ? `${page.title} · ttyl docs` : 'Not found · ttyl docs'
+    document.title = page ? t('{title} · ttyl docs', { title: page.title }) : t('Not found · ttyl docs')
     document.querySelector('meta[name="description"]')?.setAttribute('content', page?.description ?? '')
-    document.querySelector('link[rel="canonical"]')?.setAttribute('href', `https://www.ttyl.sh${page?.href ?? '/docs/'}`)
+    document.querySelector('link[rel="canonical"]')?.setAttribute('href', `https://www.ttyl.sh${page?.href ?? href('/docs/')}`)
   }, [page])
   useEffect(() => {
     if (location.hash) requestAnimationFrame(() => document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView())
@@ -238,15 +239,15 @@ export function DocsApp() {
     <div className="min-h-screen">
       {/* Phone and tablet: a top bar with the drawer. */}
       <header className="glass sticky top-0 z-40 flex h-14 items-center gap-2 px-4 lg:hidden">
-        <button onClick={() => setDrawer(true)} className="-ml-1.5 rounded-lg p-2 text-dim hover:text-ink" aria-label="Open the docs menu">
+        <button onClick={() => setDrawer(true)} className="-ml-1.5 rounded-lg p-2 text-dim hover:text-ink" aria-label={t('Open the docs menu')}>
           <Menu size={18} />
         </button>
-        <a href="/" className="flex items-center gap-2" aria-label="ttyl home">
+        <a href={href('/')} className="flex items-center gap-2" aria-label={t('ttyl home')}>
           <Mark size={24} />
           <Wordmark dots={false} className="text-[18px]" />
         </a>
         <span className="rounded-full bg-fill px-2 py-0.5 font-mono text-[10px] tracking-wide text-dim uppercase">docs</span>
-        <button onClick={() => setSearchOpen(true)} className="ml-auto rounded-lg p-2 text-dim hover:text-ink" aria-label="Search the docs">
+        <button onClick={() => setSearchOpen(true)} className="ml-auto rounded-lg p-2 text-dim hover:text-ink" aria-label={t('Search the docs')}>
           <SearchIcon size={18} />
         </button>
       </header>
@@ -261,7 +262,7 @@ export function DocsApp() {
               exit={{ x: reduced ? 0 : -300 }}
               transition={{ type: 'spring', stiffness: 420, damping: 40 }}
             >
-              <button onClick={() => setDrawer(false)} className="absolute top-6 right-3 rounded-lg p-1.5 text-faint hover:text-ink" aria-label="Close the menu">
+              <button onClick={() => setDrawer(false)} className="absolute top-6 right-3 rounded-lg p-1.5 text-faint hover:text-ink" aria-label={t('Close the menu')}>
                 <X size={16} />
               </button>
               <Sidebar path={path} go={go} onSearch={() => setSearchOpen(true)} />
@@ -288,12 +289,12 @@ export function DocsApp() {
             <button
               onClick={() => setHide(false)}
               className="rounded-lg p-1.5 text-faint hover:bg-fill hover:text-ink"
-              aria-label="Show the sidebar"
-              title={`Show the sidebar (${MOD}\\)`}
+              aria-label={t('Show the sidebar')}
+              title={t('Show the sidebar ({key})', { key: `${MOD}\\` })}
             >
               <PanelLeft size={16} />
             </button>
-            <button onClick={() => setSearchOpen(true)} className="rounded-lg p-1.5 text-faint hover:bg-fill hover:text-ink" aria-label="Search the docs">
+            <button onClick={() => setSearchOpen(true)} className="rounded-lg p-1.5 text-faint hover:bg-fill hover:text-ink" aria-label={t('Search the docs')}>
               <SearchIcon size={16} />
             </button>
           </div>
@@ -315,11 +316,11 @@ export function DocsApp() {
                       <Markdown tokens={page.tokens} ids={page.headings} />
                     </div>
 
-                    <nav className="mt-16 grid gap-3 border-t border-line pt-8 sm:grid-cols-2" aria-label="More pages">
+                    <nav className="mt-16 grid gap-3 border-t border-line pt-8 sm:grid-cols-2" aria-label={t('More pages')}>
                       {prev ? (
                         <a href={prev.href} className="group rounded-xl border border-line px-4 py-3 transition-colors hover:border-edge hover:bg-fill/40">
                           <div className="flex items-center gap-1 font-mono text-[11.5px] text-faint">
-                            <ChevronLeft size={13} /> Previous
+                            <ChevronLeft size={13} /> {t('Previous')}
                           </div>
                           <div className="mt-1 text-[15px] text-ink">{prev.title}</div>
                         </a>
@@ -329,7 +330,7 @@ export function DocsApp() {
                       {next && (
                         <a href={next.href} className="group rounded-xl border border-line px-4 py-3 text-right transition-colors hover:border-edge hover:bg-fill/40">
                           <div className="flex items-center justify-end gap-1 font-mono text-[11.5px] text-faint">
-                            Next <ChevronRight size={13} />
+                            {t('Next')} <ChevronRight size={13} />
                           </div>
                           <div className="mt-1 text-[15px] text-ink">{next.title}</div>
                         </a>
@@ -337,19 +338,26 @@ export function DocsApp() {
                     </nav>
                     <div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 font-mono text-[11.5px] text-faint">
                       <a href={`${REPO}/blob/main/${page.source}`} className="hover:text-ink">
-                        Edit this page on GitHub
+                        {t('Edit this page on GitHub')}
                       </a>
-                      <span>Runs Claude Code, Codex, Gemini CLI and more. Not affiliated with any agent maker.</span>
+                      <span>{t('Runs Claude Code, Codex, Gemini CLI and more. Not affiliated with any agent maker.')}</span>
                       <a href="https://rareui.com" className="hover:text-ink sm:ml-auto">
-                        Components by Rare UI
+                        {t('Components by Rare UI')}
                       </a>
                     </div>
                   </>
                 ) : (
                   <div className="py-20">
-                    <h1 className="font-display text-[40px] font-semibold tracking-[-0.03em]">No page here</h1>
+                    <h1 className="font-display text-[40px] font-semibold tracking-[-0.03em]">{t('No page here')}</h1>
                     <p className="mt-4 text-dim">
-                      Try <a href="/docs/" className="text-ink underline">the docs home</a> or press <span className="font-mono text-ink">{MOD}K</span> to search.
+                      {tx('Try {home} or press {key} to search.', {
+                        home: (
+                          <a href={href('/docs/')} className="text-ink underline">
+                            {t('the docs home')}
+                          </a>
+                        ),
+                        key: <span className="font-mono text-ink">{MOD}K</span>,
+                      })}
                     </p>
                   </div>
                 )}

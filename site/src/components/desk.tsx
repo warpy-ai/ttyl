@@ -2,18 +2,35 @@
 import type { ReactNode } from 'react'
 import { Glyph, tintVar } from '@/lib/glyphs.tsx'
 import { cn } from '@/lib/utils.ts'
+import { t } from '@/i18n.ts'
 
 export type Status = 'running' | 'waiting' | 'ask' | 'stalled' | 'error'
 
 export type Clippy = { slot: number; name: string; status: Status; unread?: boolean; note?: string }
 
 export const CREW: Clippy[] = [
-  { slot: 0, name: 'research', status: 'waiting', unread: true, note: 'read 4 pages' },
-  { slot: 1, name: 'code', status: 'running', note: 'running 212 tests' },
-  { slot: 2, name: 'inbox', status: 'ask', note: 'wants to push a branch' },
-  { slot: 3, name: 'deploy', status: 'stalled', note: 'no output for 6 min' },
+  { slot: 0, name: 'research', status: 'waiting', unread: true, note: t('read 4 pages') },
+  { slot: 1, name: 'code', status: 'running', note: t('running 212 tests') },
+  { slot: 2, name: 'inbox', status: 'ask', note: t('wants to push a branch') },
+  { slot: 3, name: 'deploy', status: 'stalled', note: t('no output for 6 min') },
   { slot: 4, name: 'notes', status: 'error', note: 'git: permission denied' },
 ]
+
+/** A status in the page's language. */
+export function statusWord(s: Status): string {
+  switch (s) {
+    case 'running':
+      return t('running')
+    case 'waiting':
+      return t('waiting')
+    case 'ask':
+      return t('ask')
+    case 'stalled':
+      return t('stalled')
+    case 'error':
+      return t('error')
+  }
+}
 
 export function StatusRing({ status, size = 46 }: { status: Status; size?: number }) {
   const r = 21.5
@@ -56,7 +73,7 @@ export function DockIcon({
       onMouseLeave={() => onHover?.(false)}
       onFocus={() => onHover?.(true)}
       onBlur={() => onHover?.(false)}
-      aria-label={`ttyl ${number}, ${name}, ${status}`}
+      aria-label={`ttyl ${number}, ${name}, ${statusWord(status)}`}
       className={cn(
         'glass relative grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl transition-transform duration-150 hover:-translate-y-px',
         active && 'outline-2 outline-offset-2 outline-[var(--ring)]/30',
@@ -111,7 +128,7 @@ export function MicIcon({ live }: { live?: boolean }) {
 export function InputBar({
   chips,
   text,
-  placeholder = 'Ask a new mate anything…  (@ to pick one)',
+  placeholder = t('Ask a new mate anything…  (@ to pick one)'),
   typing,
   live,
   className,

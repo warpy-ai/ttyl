@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Mark, Wordmark } from '@/components/brand.tsx'
+import { href, locale, LOCALES, switchTo, t } from '@/i18n.ts'
 
 export const REPO = 'https://github.com/warpy-ai/ttyl'
 
@@ -23,22 +24,24 @@ export function Nav({ base = '' }: { base?: string }) {
     window.addEventListener('scroll', on, { passive: true })
     return () => window.removeEventListener('scroll', on)
   }, [])
+  // The home page's anchors, in this page's language.
+  const home = base ? href(base) : ''
   const links = [
-    ['Mates', '#glance'],
-    ['Agents', '#agents'],
-    ['Talk', '#talk'],
-    ['Voice', '#voice'],
-    ['Safety', '#asks'],
-    ['Gallery', '#gallery'],
-    ['FAQ', '#faq'],
-  ].map(([l, h]) => [l, `${base}${h}`])
-  links.push(['Docs', '/docs/'])
+    [t('Mates'), '#glance'],
+    [t('Agents'), '#agents'],
+    [t('Talk'), '#talk'],
+    [t('Voice'), '#voice'],
+    [t('Safety'), '#asks'],
+    [t('Gallery'), '#gallery'],
+    [t('FAQ'), '#faq'],
+  ].map(([l, h]) => [l, `${home}${h}`])
+  links.push([t('Docs'), href('/docs/')])
   return (
     <header className="sticky top-0 z-50 px-3 pt-3">
       <div
         className={`mx-auto flex h-12 max-w-6xl items-center gap-6 rounded-2xl pr-2 pl-3 transition-all duration-300 ${scrolled ? 'glass glass-shadow' : ''}`}
       >
-        <a href={`${base}#top`} className="flex items-center gap-2" aria-label="ttyl home">
+        <a href={`${home}#top`} className="flex items-center gap-2" aria-label={t('ttyl home')}>
           <Mark size={28} />
           <Wordmark dots={false} className="text-[21px]" />
         </a>
@@ -53,12 +56,34 @@ export function Nav({ base = '' }: { base?: string }) {
           <a href={REPO} className="hidden items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] text-dim hover:text-ink sm:flex">
             <GitHubIcon /> GitHub
           </a>
-          <a href={`${base}#start`} className="rounded-full bg-cta px-4 py-2 text-[14px] font-medium text-cta-text transition-transform hover:-translate-y-px">
-            Get ttyl
+          <a href={`${home}#start`} className="rounded-full bg-cta px-4 py-2 text-[14px] font-medium text-cta-text transition-transform hover:-translate-y-px">
+            {t('Get ttyl')}
           </a>
+          <LanguageSwitch />
         </div>
       </div>
     </header>
+  )
+}
+
+/** English or Português: opens this page in the other language and remembers the pick. */
+export function LanguageSwitch({ className = '' }: { className?: string }) {
+  return (
+    <div className={`flex items-center rounded-full bg-fill p-0.5 font-mono text-[11.5px] ${className}`} role="group" aria-label={t('Language')}>
+      {LOCALES.map((l) => (
+        <button
+          key={l.tag}
+          type="button"
+          lang={l.tag}
+          title={l.name}
+          aria-pressed={l.tag === locale}
+          onClick={() => l.tag !== locale && switchTo(l.tag)}
+          className={`cursor-pointer rounded-full px-2 py-1 transition-colors ${l.tag === locale ? 'bg-bg text-ink' : 'text-dim hover:text-ink'}`}
+        >
+          {l.short}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -74,16 +99,16 @@ export function Footer() {
             <Wordmark dots={false} className="text-[18px]" />
           </div>
           <p className="mt-3 leading-5">
-            ttyl runs Claude Code, Codex, Gemini CLI and other coding agents, unmodified and signed in by you. Not affiliated with Anthropic, OpenAI, Google or any agent maker; their marks belong to them.
+            {t('ttyl runs Claude Code, Codex, Gemini CLI and other coding agents, unmodified and signed in by you. Not affiliated with Anthropic, OpenAI, Google or any agent maker; their marks belong to them.')}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-x-10 gap-y-2 font-mono text-[12.5px]">
           <a className="hover:text-ink" href={REPO}>GitHub</a>
-          <a className="hover:text-ink" href="/docs/">Docs</a>
+          <a className="hover:text-ink" href={href('/docs/')}>{t('Docs')}</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/docs/DESIGN.md`}>Design</a>
-          <a className="hover:text-ink" href={`${REPO}/blob/main/docs/BEHAVIOR.md`}>Behaviour</a>
+          <a className="hover:text-ink" href={`${REPO}/blob/main/docs/BEHAVIOR.md`}>{t('Behaviour')}</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/LICENSE`}>Apache 2.0</a>
-          <a className="hover:text-ink" href="https://rareui.com">Components by Rare UI</a>
+          <a className="hover:text-ink" href="https://rareui.com">{t('Components by Rare UI')}</a>
         </div>
       </div>
       <div className="pointer-events-none mt-8 px-3 select-none sm:px-6" aria-hidden>

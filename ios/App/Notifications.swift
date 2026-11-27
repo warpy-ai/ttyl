@@ -14,8 +14,8 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
     static func install() {
         let c = UNUserNotificationCenter.current()
         c.delegate = shared
-        let allow = UNNotificationAction(identifier: "allow", title: "Allow", options: [.authenticationRequired])
-        let deny = UNNotificationAction(identifier: "deny", title: "Deny", options: [.destructive])
+        let allow = UNNotificationAction(identifier: "allow", title: t("Allow"), options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: "deny", title: t("Deny"), options: [.destructive])
         c.setNotificationCategories([
             UNNotificationCategory(identifier: approvalCategory, actions: [allow, deny], intentIdentifiers: []),
         ])
