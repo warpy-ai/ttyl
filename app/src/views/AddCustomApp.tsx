@@ -9,15 +9,16 @@ import { SHARED } from '../lib/apps.ts'
 import { type CustomMode, type CustomServer, formProblem, parseServers, toRequest } from '../lib/custom-apps.ts'
 import type { ConnectStarted, IntegrationView } from '../lib/types.ts'
 import { WhoPicker } from '../components/WhoPicker.tsx'
+import { t, tx } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
 const EMPTY: CustomServer = { name: '', url: '', command: '', signIn: 'auto', keys: [] }
 
 const MODES: { id: CustomMode; label: string }[] = [
-  { id: 'url', label: 'Server address' },
-  { id: 'command', label: 'Command' },
-  { id: 'paste', label: 'Paste config' },
+  { id: 'url', label: t('Server address') },
+  { id: 'command', label: t('Command') },
+  { id: 'paste', label: t('Paste config') },
 ]
 
 function KeyRows({
@@ -29,7 +30,7 @@ function KeyRows({
   keys: CustomServer['keys']
   setKeys: (k: CustomServer['keys']) => void
 }) {
-  const what = mode === 'url' ? 'header' : 'variable'
+  const url = mode === 'url'
   const set = (i: number, part: 'name' | 'value', v: string) => setKeys(keys.map((k, j) => (j === i ? { ...k, [part]: v } : k)))
   return (
     <div className="custom-keys">
@@ -39,7 +40,7 @@ function KeyRows({
             value={k.name}
             onChange={(e) => set(i, 'name', e.target.value)}
             placeholder={mode === 'url' ? 'Authorization' : 'API_KEY'}
-            aria-label={`${what} ${i + 1} name`}
+            aria-label={url ? t('header {n} name', { n: i + 1 }) : t('variable {n} name', { n: i + 1 })}
             spellCheck={false}
             className="mono"
           />
@@ -47,18 +48,18 @@ function KeyRows({
             type="password"
             value={k.value}
             onChange={(e) => set(i, 'value', e.target.value)}
-            placeholder={mode === 'url' ? 'Bearer sk-…' : 'Paste the value'}
-            aria-label={`${what} ${i + 1} value`}
+            placeholder={mode === 'url' ? 'Bearer sk-…' : t('Paste the value')}
+            aria-label={url ? t('header {n} value', { n: i + 1 }) : t('variable {n} value', { n: i + 1 })}
             autoComplete="off"
             className={`mono${!k.value.trim() && k.name.trim() ? ' missing' : ''}`}
           />
-          <button type="button" className="btn link" onClick={() => setKeys(keys.filter((_, j) => j !== i))} aria-label={`Remove ${what} ${i + 1}`}>
+          <button type="button" className="btn link" onClick={() => setKeys(keys.filter((_, j) => j !== i))} aria-label={url ? t('Remove header {n}', { n: i + 1 }) : t('Remove variable {n}', { n: i + 1 })}>
             ✕
           </button>
         </div>
       ))}
       <button type="button" className="btn link add-key" onClick={() => setKeys([...keys, { name: '', value: '' }])}>
-        + Add {what}
+        {url ? t('+ Add header') : t('+ Add variable')}
       </button>
     </div>
   )
@@ -94,8 +95,8 @@ export function AddCustomSheet({
     const missing = s.keys.filter((k) => !k.value.trim()).map((k) => k.name)
     setNote(
       missing.length
-        ? `Read ${s.name || 'the server'}. Fill in ${missing.join(' and ')} before adding it.`
-        : `Read ${s.name || 'the server'}. Check it, then add it.`,
+        ? t('Read {name}. Fill in {keys} before adding it.', { name: s.name || t('the server'), keys: missing.join(t(' and ')) })
+        : t('Read {name}. Check it, then add it.', { name: s.name || t('the server') }),
     )
   }
 
@@ -152,11 +153,11 @@ export function AddCustomSheet({
           +
         </span>
         <div className="tx">
-          <h3>Add an app of your own</h3>
-          <div className="dim">Any MCP server works: one on the web, or one that runs on this Mac.</div>
+          <h3>{t('Add an app of your own')}</h3>
+          <div className="dim">{t('Any MCP server works: one on the web, or one that runs on this Mac.')}</div>
         </div>
       </div>
-      <div className="seg wide" role="tablist" aria-label="How to add it">
+      <div className="seg wide" role="tablist" aria-label={t('How to add it')}>
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -182,24 +183,28 @@ export function AddCustomSheet({
       {mode === 'paste' ? (
         <>
           <label className="custom-field">
-            <span>What the app’s docs show</span>
+            <span>{t('What the app’s docs show')}</span>
             <textarea
               className="mono"
               rows={7}
               value={pasted}
               onChange={(e) => setPasted(e.target.value)}
-              placeholder={'{\n  "mcpServers": {\n    "acme": { "url": "https://mcp.acme.com/mcp" }\n  }\n}\n\nor: claude mcp add --transport http acme https://mcp.acme.com/mcp'}
+              placeholder={`{\n  "mcpServers": {\n    "acme": { "url": "https://mcp.acme.com/mcp" }\n  }\n}\n\n${t('or:')} claude mcp add --transport http acme https://mcp.acme.com/mcp`}
               spellCheck={false}
-              aria-label="Pasted config"
+              aria-label={t('Pasted config')}
             />
             <small className="dim">
-              An <code>mcpServers</code> block from Claude or Cursor, VS Code’s <code>servers</code>, Zed’s{' '}
-              <code>context_servers</code>, or a <code>claude mcp add</code> line.
+              {tx('An {a} block from Claude or Cursor, VS Code’s {b}, Zed’s {c}, or a {d} line.', {
+                a: <code>mcpServers</code>,
+                b: <code>servers</code>,
+                c: <code>context_servers</code>,
+                d: <code>claude mcp add</code>,
+              })}
             </small>
           </label>
           {found && (
-            <div className="custom-found" aria-label="Servers found">
-              <span className="dim">That has {found.length} servers. Pick one:</span>
+            <div className="custom-found" aria-label={t('Servers found')}>
+              <span className="dim">{t('That has {n} servers. Pick one:', { n: found.length })}</span>
               {found.map((s) => (
                 <button key={s.name} type="button" className="chip" onClick={() => use(s)}>
                   {s.name}
@@ -212,13 +217,13 @@ export function AddCustomSheet({
         <>
           {note && <div className="key-hint">{note}</div>}
           <label className="custom-field">
-            <span>Name</span>
-            <input value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="Team wiki" maxLength={40} />
+            <span>{t('Name')}</span>
+            <input value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder={t('Team wiki')} maxLength={40} />
           </label>
           {kind === 'url' ? (
             <>
               <label className="custom-field">
-                <span>Server address</span>
+                <span>{t('Server address')}</span>
                 <input
                   className="mono"
                   value={form.url ?? ''}
@@ -229,13 +234,13 @@ export function AddCustomSheet({
                 />
               </label>
               <fieldset className="custom-signin">
-                <legend>Sign-in</legend>
+                <legend>{t('Sign-in')}</legend>
                 {(
                   [
-                    ['auto', 'Find out', 'ttyl asks the server when you add it'],
-                    ['browser', 'In the browser', 'You sign in once; tokens stay in the Keychain'],
-                    ['key', 'API key', 'A header with your key, sent with every request'],
-                    ['none', 'None', 'An open server'],
+                    ['auto', t('Find out'), t('ttyl asks the server when you add it')],
+                    ['browser', t('In the browser'), t('You sign in once; tokens stay in the Keychain')],
+                    ['key', t('API key'), t('A header with your key, sent with every request')],
+                    ['none', t('None'), t('An open server')],
                   ] as const
                 ).map(([id, label, hint]) => (
                   <label key={id} className={`app-opt${form.signIn === id ? ' on' : ''}`}>
@@ -251,7 +256,7 @@ export function AddCustomSheet({
           ) : (
             <>
               <label className="custom-field">
-                <span>Command</span>
+                <span>{t('Command')}</span>
                 <input
                   className="mono"
                   value={form.command ?? ''}
@@ -259,18 +264,18 @@ export function AddCustomSheet({
                   placeholder="npx -y @acme/mcp-server"
                   spellCheck={false}
                 />
-                <small className="dim">Runs on this Mac each time a mate starts. Quote a path with spaces.</small>
+                <small className="dim">{t('Runs on this Mac each time a mate starts. Quote a path with spaces.')}</small>
               </label>
               <label className="custom-check">
                 <input type="checkbox" checked={form.signIn === 'key'} onChange={(e) => signIn(e.target.checked ? 'key' : 'none')} />
-                <span>It needs a key or other environment variables</span>
+                <span>{t('It needs a key or other environment variables')}</span>
               </label>
             </>
           )}
           {form.signIn === 'key' && (
             <>
               <KeyRows mode={kind} keys={form.keys} setKeys={(keys) => set({ keys })} />
-              <small className="dim">Kept in your macOS Keychain. ttyl hands it to the server, never to a file.</small>
+              <small className="dim">{t('Kept in your macOS Keychain. ttyl hands it to the server, never to a file.')}</small>
             </>
           )}
           <WhoPicker id="custom" profiles={profiles} who={who} setWho={(w) => {
@@ -281,16 +286,16 @@ export function AddCustomSheet({
       {error && <div className="manage-error">{error}</div>}
       <footer>
         <small className="dim">
-          Only add servers you trust: a mate can call any tool they offer, after you approve it.
+          {t('Only add servers you trust: a mate can call any tool they offer, after you approve it.')}
         </small>
         <span style={{ flex: 1 }} />
         {mode === 'paste' ? (
           <button type="submit" className="btn primary" disabled={!pasted.trim()}>
-            Read it
+            {t('Read it')}
           </button>
         ) : (
           <button type="submit" className="btn primary" disabled={busy}>
-            {busy ? 'Adding…' : form.signIn === 'browser' ? 'Add and sign in' : 'Add'}
+            {busy ? t('Adding…') : form.signIn === 'browser' ? t('Add and sign in') : t('Add')}
           </button>
         )}
       </footer>

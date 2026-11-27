@@ -2,6 +2,8 @@
 // (crates/ttyld/src/cron.rs); the app offers a few presets and shows any
 // schedule as a short sentence. Pure, so it is tested.
 
+import { locale, t } from './i18n/index.ts'
+
 export type Preset =
   | { kind: 'daily'; hour: number; minute: number }
   | { kind: 'weekdays'; hour: number; minute: number }
@@ -12,12 +14,12 @@ export type Preset =
 
 /** GitHub events a routine can start on (crates/ttyld/src/core/gh_routines.rs). */
 export const GH_EVENTS: { key: string; label: string; phrase: string }[] = [
-  { key: 'pr_opened', label: 'Pull request opened', phrase: 'a pull request opens' },
-  { key: 'pr_merged', label: 'Pull request merged', phrase: 'a pull request merges' },
-  { key: 'issue_opened', label: 'Issue opened', phrase: 'an issue opens' },
-  { key: 'comment', label: 'New comment', phrase: 'someone comments' },
-  { key: 'ci_failed', label: 'CI run failed', phrase: 'a workflow run fails' },
-  { key: 'release', label: 'Release published', phrase: 'a release is published' },
+  { key: 'pr_opened', label: t('Pull request opened'), phrase: t('a pull request opens') },
+  { key: 'pr_merged', label: t('Pull request merged'), phrase: t('a pull request merges') },
+  { key: 'issue_opened', label: t('Issue opened'), phrase: t('an issue opens') },
+  { key: 'comment', label: t('New comment'), phrase: t('someone comments') },
+  { key: 'ci_failed', label: t('CI run failed'), phrase: t('a workflow run fails') },
+  { key: 'release', label: t('Release published'), phrase: t('a release is published') },
 ]
 
 /** "github owner/repo pr_merged,ci_failed" into its parts, or null. */
@@ -29,7 +31,9 @@ export function parseGithub(schedule: string): { repo: string; events: string[] 
 
 export const isGithub = (schedule: string) => parseGithub(schedule) !== null
 
-export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+export const DAYS = [t('Sunday'), t('Monday'), t('Tuesday'), t('Wednesday'), t('Thursday'), t('Friday'), t('Saturday')]
+/** "Mondays at 08:00". */
+const EVERY_DAY_OF = [t('Sundays'), t('Mondays'), t('Tuesdays'), t('Wednesdays'), t('Thursdays'), t('Fridays'), t('Saturdays')]
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 
 export function toCron(p: Preset): string {
@@ -95,29 +99,32 @@ export function describe(cron: string): string {
   const p = fromCron(cron)
   switch (p.kind) {
     case 'daily':
-      return `Every day at ${clock(p.hour, p.minute)}`
+      return t('Every day at {time}', { time: clock(p.hour, p.minute) })
     case 'weekdays':
-      return `Weekdays at ${clock(p.hour, p.minute)}`
+      return t('Weekdays at {time}', { time: clock(p.hour, p.minute) })
     case 'weekly':
-      return `${DAYS[p.day]}s at ${clock(p.hour, p.minute)}`
+      return t('{days} at {time}', { days: EVERY_DAY_OF[p.day] ?? '', time: clock(p.hour, p.minute) })
     case 'hourly':
-      return p.minute === 0 ? 'Every hour' : `Every hour at :${String(p.minute).padStart(2, '0')}`
+      return p.minute === 0 ? t('Every hour') : t('Every hour at :{mm}', { mm: String(p.minute).padStart(2, '0') })
     case 'github': {
       const phrases = p.events.map((e) => GH_EVENTS.find((g) => g.key === e)?.phrase ?? e)
       const list =
         phrases.length <= 1
-          ? (phrases[0] ?? 'something happens')
-          : `${phrases.slice(0, -1).join(', ')} or ${phrases.at(-1)}`
-      return `When ${list} in ${p.repo}`
+          ? (phrases[0] ?? t('something happens'))
+          : t('{some} or {last}', { some: phrases.slice(0, -1).join(', '), last: phrases.at(-1) ?? '' })
+      return t('When {events} in {repo}', { events: list, repo: p.repo })
     }
     case 'custom': {
       const c = cron.trim().toLowerCase()
-      if (c === '@monthly') return 'The 1st of every month at 00:00'
-      if (c === '@yearly' || c === '@annually') return 'Every 1 January at 00:00'
+      if (c === '@monthly') return t('The 1st of every month at 00:00')
+      if (c === '@yearly' || c === '@annually') return t('Every 1 January at 00:00')
       const m = /^(\d{1,2}) (\d{1,2}) (\d{1,2}) \* \*$/.exec(c)
       if (m && Number(m[1]) < 60 && Number(m[2]) < 24 && Number(m[3]) >= 1 && Number(m[3]) <= 31)
-        return `Monthly on the ${ordinal(Number(m[3]))} at ${clock(Number(m[2]), Number(m[1]))}`
-      return `Cron: ${cron.trim()}`
+        return t('Monthly on the {day} at {time}', {
+          day: locale === 'en' ? ordinal(Number(m[3])) : Number(m[3]),
+          time: clock(Number(m[2]), Number(m[1])),
+        })
+      return t('Cron: {cron}', { cron: cron.trim() })
     }
   }
 }
@@ -129,27 +136,27 @@ function ordinal(n: number): string {
 
 /** "in 5 min", "in 9 h", "tomorrow 08:00", "Mon 08:00". */
 export function until(at: number | null, now: number): string {
-  if (at === null) return 'paused'
+  if (at === null) return t('paused')
   const ms = at - now
-  if (ms < 60_000) return 'in under a minute'
-  if (ms < 3_600_000) return `in ${Math.round(ms / 60_000)} min`
+  if (ms < 60_000) return t('in under a minute')
+  if (ms < 3_600_000) return t('in {n} min', { n: Math.round(ms / 60_000) })
   const d = new Date(at)
-  const t = clock(d.getHours(), d.getMinutes())
+  const hm = clock(d.getHours(), d.getMinutes())
   const today = new Date(now)
   const days = Math.round(
     (new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() -
       new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()) /
       86_400_000,
   )
-  if (days === 0) return `today ${t}`
-  if (days === 1) return `tomorrow ${t}`
-  if (days < 7) return `${DAYS[d.getDay()]!.slice(0, 3)} ${t}`
-  return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' })} ${t}`
+  if (days === 0) return t('today {time}', { time: hm })
+  if (days === 1) return t('tomorrow {time}', { time: hm })
+  if (days < 7) return `${DAYS[d.getDay()]!.slice(0, 3)} ${hm}`
+  return `${d.getDate()} ${d.toLocaleString(locale, { month: 'short' })} ${hm}`
 }
 
 /** Routine-run outcomes as the UI shows them. */
 export function outcome(result: string | null): { tone: 'ok' | 'warn' | 'none'; text: string } {
-  if (!result) return { tone: 'none', text: 'never run' }
-  if (result === 'sent') return { tone: 'ok', text: 'sent' }
+  if (!result) return { tone: 'none', text: t('never run') }
+  if (result === 'sent') return { tone: 'ok', text: t('sent') }
   return { tone: 'warn', text: result.replace(/^(skipped|failed): /, '') }
 }

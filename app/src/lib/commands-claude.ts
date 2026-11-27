@@ -5,21 +5,22 @@
 
 import { commandsChanged, passthrough, registerSource, type SlashCommand } from './commands.ts'
 import type { MateView } from './types.ts'
+import { t } from './i18n/index.ts'
 
 /** What each well-known command does, for the menu. */
 export const DESCRIBED: Record<string, string> = {
-  goal: 'Keep working across turns until a goal is met: /goal <criteria>, /goal to see it, /goal clear',
-  compact: 'Summarise the conversation so far to free up context',
-  clear: 'Start a fresh session (the box keeps its history)',
-  context: 'Show how much of the context window is used',
-  btw: 'Ask a quick side question without changing the task',
-  cost: 'Show what this session has used',
-  usage: 'Show your plan usage',
-  review: 'Review a pull request',
-  'security-review': 'Review the pending changes for security issues',
-  'pr-comments': 'Fetch the comments on a pull request',
-  init: 'Write a CLAUDE.md for the workspace',
-  todos: "Show the session's to-do list",
+  goal: t('Keep working across turns until a goal is met: /goal <criteria>, /goal to see it, /goal clear'),
+  compact: t('Summarise the conversation so far to free up context'),
+  clear: t('Start a fresh session (the box keeps its history)'),
+  context: t('Show how much of the context window is used'),
+  btw: t('Ask a quick side question without changing the task'),
+  cost: t('Show what this session has used'),
+  usage: t('Show your plan usage'),
+  review: t('Review a pull request'),
+  'security-review': t('Review the pending changes for security issues'),
+  'pr-comments': t('Fetch the comments on a pull request'),
+  init: t('Write a CLAUDE.md for the workspace'),
+  todos: t("Show the session's to-do list"),
 }
 
 /** Shown before any session has reported its own list. */
@@ -47,7 +48,7 @@ export function claudeCommands(mates: Pick<MateView, 'commands'>[]): SlashComman
   const known = Object.keys(DESCRIBED)
   const rank = (n: string) => (known.includes(n) ? known.indexOf(n) : known.length)
   names.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
-  return names.map((n) => passthrough(n, DESCRIBED[n] ?? 'Claude Code command', 'claude'))
+  return names.map((n) => passthrough(n, DESCRIBED[n] ?? t('Claude Code command'), 'claude'))
 }
 
 let current: SlashCommand[] = claudeCommands([])

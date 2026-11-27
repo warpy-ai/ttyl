@@ -10,6 +10,7 @@ import { pluginSummary } from '../lib/plugins.ts'
 import { groupListings, looksLikeSource, pluginLine, searchAdded, sourceText } from '../lib/skills.ts'
 import type { PluginView, ProfileView, SkillListing, SkillPreview, SkillView } from '../lib/types.ts'
 import { WhoPicker } from '../components/WhoPicker.tsx'
+import { t, tx } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -79,16 +80,18 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
   return (
     <div className="manage-body apps skills">
       <p className="dim intro">
-        Skills teach a mate a task, and it can call each one as <span className="mono">/name</span>. Plugins bring
-        several skills and commands at once. Mates pick up changes on their next message.
+        {tx(
+          'Skills teach a mate a task, and it can call each one as {name}. Plugins bring several skills and commands at once. Mates pick up changes on their next message.',
+          { name: <span className="mono">/name</span> },
+        )}
       </p>
       <input
         className="apps-search"
         type="search"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search, or paste a GitHub link, a folder or a .zip"
-        aria-label="Search skills, or paste where to add them from"
+        placeholder={t('Search, or paste a GitHub link, a folder or a .zip')}
+        aria-label={t('Search skills, or paste where to add them from')}
         spellCheck={false}
       />
       {source && (
@@ -105,9 +108,9 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
       )}
       {error && <div className="manage-error">{error}</div>}
 
-      <section className="apps-group" aria-label="Added">
+      <section className="apps-group" aria-label={t('Added')}>
         <div className="apps-group-head">
-          <b>Added</b>
+          <b>{t('Added')}</b>
           <span className="dim">{count}</span>
         </div>
         <ul className="skills-list">
@@ -117,9 +120,9 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
           {added.skills.map((s) => (
             <SkillRow key={`s-${s.name}`} bridge={bridge} skill={s} profiles={profiles} onError={setError} />
           ))}
-          {skills && plugins && count === 0 && <li className="dim empty">Nothing yet. Add one below, or paste a link above.</li>}
+          {skills && plugins && count === 0 && <li className="dim empty">{t('Nothing yet. Add one below, or paste a link above.')}</li>}
           {count > 0 && !added.plugins.length && !added.skills.length && (
-            <li className="dim empty">Nothing added matches “{query.trim()}”.</li>
+            <li className="dim empty">{t('Nothing added matches “{query}”.', { query: query.trim() })}</li>
           )}
         </ul>
       </section>
@@ -128,7 +131,7 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
         <section key={g.id} className="apps-group" aria-label={g.label}>
           <div className="apps-group-head">
             <b>{g.label}</b>
-            <span className="dim">from ttyl</span>
+            <span className="dim">{t('from ttyl')}</span>
           </div>
           <ul className="apps-grid">
             {g.items.map((l) => (
@@ -143,10 +146,10 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
                   </span>
                 </span>
                 {l.added ? (
-                  <span className="dim added-mark">Added ✓</span>
+                  <span className="dim added-mark">{t('Added ✓')}</span>
                 ) : (
                   <button className="btn" onClick={() => void addStarter(l)}>
-                    + Add
+                    {t('+ Add')}
                   </button>
                 )}
               </li>
@@ -155,8 +158,10 @@ export function SkillsTab({ bridge }: { bridge: Bridge }) {
         </section>
       ))}
       <p className="dim fine">
-        Skills and plugins come with instructions mates follow, and plugins can run commands on your Mac. Only add ones
-        you trust. You can also type <span className="mono">/plugin add …</span> in the input bar.
+        {tx(
+          'Skills and plugins come with instructions mates follow, and plugins can run commands on your Mac. Only add ones you trust. You can also type {command} in the input bar.',
+          { command: <span className="mono">/plugin add …</span> },
+        )}
       </p>
     </div>
   )
@@ -225,12 +230,12 @@ function Finder({
       {!found && (
         <div className="finder-head">
           <span className="dim">
-            Add from <span className="mono">{source}</span>
+            {tx('Add from {source}', { source: <span className="mono">{source}</span> })}
           </span>
           <span style={{ flex: 1 }} />
           {!marketplace && (
             <button className="btn primary" disabled={looking} onClick={() => void look()}>
-              {looking ? 'Looking…' : 'Look'}
+              {looking ? t('Looking…') : t('Look')}
             </button>
           )}
         </div>
@@ -246,12 +251,12 @@ function Finder({
           <input
             value={market}
             onChange={(e) => setMarket(e.target.value)}
-            placeholder="Which plugin"
-            aria-label="Which plugin from the marketplace"
+            placeholder={t('Which plugin')}
+            aria-label={t('Which plugin from the marketplace')}
             spellCheck={false}
           />
           <button className="btn primary" disabled={!market.trim() || busy}>
-            {busy ? 'Adding…' : 'Add plugin'}
+            {busy ? t('Adding…') : t('Add plugin')}
           </button>
         </form>
       )}
@@ -265,12 +270,12 @@ function Finder({
             </span>
           </div>
           {found.plugin.description && <p className="dim">{found.plugin.description}</p>}
-          {found.plugin.hooks && <div className="key-hint">This plugin has hooks: they run commands on your Mac.</div>}
+          {found.plugin.hooks && <div className="key-hint">{t('This plugin has hooks: they run commands on your Mac.')}</div>}
           <footer>
-            <small className="dim">A plugin goes to every mate in every profile.</small>
+            <small className="dim">{t('A plugin goes to every mate in every profile.')}</small>
             <span style={{ flex: 1 }} />
             <button className="btn primary" disabled={busy} onClick={() => void add()}>
-              {busy ? 'Adding…' : 'Add plugin'}
+              {busy ? t('Adding…') : t('Add plugin')}
             </button>
           </footer>
         </>
@@ -278,8 +283,9 @@ function Finder({
       {found?.kind === 'skills' && (
         <>
           <div className="dim">
-            Found {found.skills.length} skill{found.skills.length === 1 ? '' : 's'} in{' '}
-            <span className="mono">{source}</span>
+            {found.skills.length === 1
+              ? tx('Found {n} skill in {source}', { n: 1, source: <span className="mono">{source}</span> })
+              : tx('Found {n} skills in {source}', { n: found.skills.length, source: <span className="mono">{source}</span> })}
           </div>
           <ul className="found-list">
             {found.skills.map((s) => (
@@ -307,7 +313,7 @@ function Finder({
           <footer>
             <span style={{ flex: 1 }} />
             <button className="btn primary" disabled={busy || pick.size === 0} onClick={() => void add()}>
-              {busy ? 'Adding…' : pick.size === 1 ? 'Add skill' : `Add ${pick.size} skills`}
+              {busy ? t('Adding…') : pick.size === 1 ? t('Add skill') : t('Add {n} skills', { n: pick.size })}
             </button>
           </footer>
         </>
@@ -365,15 +371,15 @@ function SkillRow({
               setEditing(!editing)
             }}
           >
-            {editing ? 'Close' : 'Who…'}
+            {editing ? t('Close') : t('Who…')}
           </button>
           {confirm ? (
             <button className="btn danger" disabled={busy} onClick={() => void act(() => bridge.api('DELETE', `/v1/skills/${encodeURIComponent(s.name)}`))}>
-              Remove from every profile
+              {t('Remove from every profile')}
             </button>
           ) : (
             <button className="btn" onClick={() => setConfirm(true)}>
-              Remove…
+              {t('Remove…')}
             </button>
           )}
         </span>
@@ -393,7 +399,7 @@ function SkillRow({
                 })
               }
             >
-              Save
+              {t('Save')}
             </button>
           </footer>
         </div>
@@ -422,17 +428,17 @@ function PluginRow({ bridge, plugin: p, onError }: { bridge: Bridge; plugin: Plu
             {p.name} {p.version && <span className="dim mono">{p.version}</span>}
           </span>
           <span className="ds dim">
-            {pluginLine(p)} · Every profile · {sourceText(p.source)}
+            {pluginLine(p)} · {t('Every profile')} · {sourceText(p.source)}
           </span>
         </button>
         <span className="row-actions">
           {confirm ? (
             <button className="btn danger" onClick={() => void remove()}>
-              Remove for all mates
+              {t('Remove for all mates')}
             </button>
           ) : (
             <button className="btn" onClick={() => setConfirm(true)}>
-              Remove…
+              {t('Remove…')}
             </button>
           )}
         </span>
@@ -440,7 +446,7 @@ function PluginRow({ bridge, plugin: p, onError }: { bridge: Bridge; plugin: Plu
       {open && (
         <div className="skill-edit">
           {p.description && <p className="dim">{p.description}</p>}
-          {p.hooks && <div className="key-hint">This plugin has hooks: they run commands on your Mac.</div>}
+          {p.hooks && <div className="key-hint">{t('This plugin has hooks: they run commands on your Mac.')}</div>}
           {p.commands.length > 0 && (
             <ul className="plugin-commands">
               {p.commands.map((c) => (
@@ -449,7 +455,7 @@ function PluginRow({ bridge, plugin: p, onError }: { bridge: Bridge; plugin: Plu
                   {c.argument_hint && <span className="mono dim"> {c.argument_hint}</span>}
                   <span className="dim">
                     {' '}
-                    {c.kind === 'skill' ? 'skill' : 'command'}
+                    {c.kind === 'skill' ? t('skill') : t('command')}
                     {c.description ? ` · ${c.description}` : ''}
                   </span>
                 </li>

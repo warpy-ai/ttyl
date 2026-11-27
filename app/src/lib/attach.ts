@@ -3,6 +3,7 @@
 
 import type { Bridge } from './bridge.ts'
 import type { Attachment } from './types.ts'
+import { t } from './i18n/index.ts'
 
 /** The most attachments one message can carry (ttyld's limit too). */
 export const MAX_ATTACHMENTS = 20
@@ -62,7 +63,7 @@ export function pastedName(file: { name: string; type: string }, now = new Date(
 
 /** Saves a pasted or dropped file with ttyld, so it can be attached by path. */
 export async function upload(bridge: Bridge, file: File): Promise<Pending> {
-  if (file.size > MAX_UPLOAD) throw new Error(`${file.name || 'That file'} is over 25 MB. Drop it from Finder instead, so it goes by path.`)
+  if (file.size > MAX_UPLOAD) throw new Error(file.name ? t('{name} is over 25 MB. Drop it from Finder instead, so it goes by path.', { name: file.name }) : t('That file is over 25 MB. Drop it from Finder instead, so it goes by path.'))
   const url = await readDataUrl(file)
   const data_b64 = url.slice(url.indexOf(',') + 1)
   const saved = await bridge.api<Attachment>('POST', '/v1/uploads', { name: pastedName(file), data_b64 })

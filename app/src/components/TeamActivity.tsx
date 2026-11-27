@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react'
 import { GitHubActivity, type Contribution, type ContributionLevel } from './rare/github-activity.tsx'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ActivityView } from '../lib/types.ts'
+import { t } from '../lib/i18n/index.ts'
 
 export const WEEKS = 26
 
@@ -45,7 +46,7 @@ export function TeamActivity({ bridge, version }: { bridge: Bridge; version: num
       repos={activity.repos.map((r) => ({ name: r.repo.split('/').pop() || r.repo, count: r.merged }))}
       months={6}
       showMonths
-      label="Merged into:"
+      label={t('Merged into:')}
     />
   )
 }

@@ -2,6 +2,7 @@
 // (pm to eng to review) and its merge card, kept current from stream events.
 
 import type { HandoffView, MergeView, RunView } from './types.ts'
+import { t, tn } from './i18n/index.ts'
 
 /** Folds a handoff into the runs, newest run first. */
 export function applyHandoff(runs: RunView[], h: HandoffView): RunView[] {
@@ -28,7 +29,7 @@ export function applyMerge(runs: RunView[], m: MergeView): RunView[] {
 
 /** The run's headline: the first task handed over ("LIN-42: CSV export"). */
 export function runTitle(r: RunView): string {
-  return r.steps[0]?.task.split('\n')[0] ?? 'Team run'
+  return r.steps[0]?.task.split('\n')[0] ?? t('Team run')
 }
 
 /** Who the run went through, in order: `pm → eng → review`. */
@@ -56,16 +57,16 @@ export function runPhase(r: RunView): RunPhase {
 
 export function phaseText(r: RunView): string {
   const n = r.steps.length
-  const steps = `${n} handoff${n === 1 ? '' : 's'}`
+  const steps = tn(n, '{n} handoff', '{n} handoffs')
   switch (runPhase(r)) {
     case 'needs-you':
-      return `${steps} · waiting for your merge`
+      return `${steps} · ${t('waiting for your merge')}`
     case 'shipped':
-      return `${steps} · shipped`
+      return `${steps} · ${t('shipped')}`
     case 'parked':
-      return `${steps} · sent back`
+      return `${steps} · ${t('sent back')}`
     default:
-      return `${steps} · in progress`
+      return `${steps} · ${t('in progress')}`
   }
 }
 

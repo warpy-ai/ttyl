@@ -3,6 +3,7 @@
 // repository from the same branch, and they merge together.
 
 import type { MergeView, SetPr } from './types.ts'
+import { t } from './i18n/index.ts'
 
 /**
  * `lone`: no set, merge as before. `ready`: every open one is green.
@@ -28,9 +29,9 @@ export function live(p: SetPr): boolean {
 
 /** The dot beside a set row. */
 export function setMark(p: SetPr): { glyph: string; label: string; tone: 'ok' | 'bad' | 'dim' } {
-  if (p.state === 'merged') return { glyph: '✓', label: 'merged', tone: 'dim' }
-  if (p.state === 'draft') return { glyph: '◌', label: 'draft', tone: 'dim' }
-  if (p.green === true) return { glyph: '●', label: 'green', tone: 'ok' }
-  if (p.green === false) return { glyph: '●', label: 'not green', tone: 'bad' }
-  return { glyph: '○', label: 'not checked yet', tone: 'dim' }
+  if (p.state === 'merged') return { glyph: '✓', label: t('merged'), tone: 'dim' }
+  if (p.state === 'draft') return { glyph: '◌', label: t('draft'), tone: 'dim' }
+  if (p.green === true) return { glyph: '●', label: t('green'), tone: 'ok' }
+  if (p.green === false) return { glyph: '●', label: t('not green'), tone: 'bad' }
+  return { glyph: '○', label: t('not checked yet'), tone: 'dim' }
 }

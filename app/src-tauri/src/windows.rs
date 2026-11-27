@@ -172,7 +172,10 @@ fn boot_script(view: &str, id: Option<&str>, expanded: bool) -> String {
     let id = id
         .map(|i| format!("'{}'", i.replace(['\'', '\\'], "")))
         .unwrap_or("undefined".into());
-    format!("window.__TTYL__ = {{ view: '{view}', id: {id}, expanded: {expanded} }};")
+    format!(
+        "{} window.__TTYL__ = {{ view: '{view}', id: {id}, expanded: {expanded} }};",
+        crate::language::boot_script()
+    )
 }
 
 /// The primary screen's work area (excluding the menu bar and Dock), in
@@ -905,9 +908,10 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let r = padded(panel_logical(work_area(&app)));
     let win = WebviewWindowBuilder::new(&app, "manage", WebviewUrl::App("index.html".into()))
         .initialization_script(format!(
-            "window.__TTYL__ = {{ view: 'manage', tab: '{tab}' }};"
+            "{} window.__TTYL__ = {{ view: 'manage', tab: '{tab}' }};",
+            crate::language::boot_script()
         ))
-        .title("ttyl settings")
+        .title(ttyl_api::i18n::tr("ttyl settings"))
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -924,6 +928,16 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     show_bar_now(&app);
     let _ = win.set_focus();
     Ok(())
+}
+
+/// Window titles in the current language, after it changes.
+pub fn retitle(app: &AppHandle) {
+    use ttyl_api::i18n::tr;
+    for (label, title) in [("manage", "ttyl settings"), ("onboarding", "Set up ttyl")] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_title(tr(title));
+        }
+    }
 }
 
 #[tauri::command]
@@ -944,8 +958,11 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
     }
     let r = padded(panel_logical(work_area(&app)));
     let win = WebviewWindowBuilder::new(&app, "onboarding", WebviewUrl::App("index.html".into()))
-        .initialization_script("window.__TTYL__ = { view: 'onboarding' };")
-        .title("Set up ttyl")
+        .initialization_script(format!(
+            "{} window.__TTYL__ = {{ view: 'onboarding' }};",
+            crate::language::boot_script()
+        ))
+        .title(ttyl_api::i18n::tr("Set up ttyl"))
         .transparent(true)
         .decorations(false)
         .shadow(false)

@@ -37,7 +37,7 @@ import {
 import { record, sdkToolLines } from './journal.ts'
 import { searchTracker } from './search.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
-import { ArgsSchemas, INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
+import { ArgsSchemas, TOOLS, callTool, instructionsFor, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
 export interface Sdk {
@@ -297,6 +297,8 @@ export interface WorkerOptions {
   plugins?: () => PluginEntry[]
   /** For a helper: the Claude Code agent it runs as (TTYL_AGENT_TYPE). */
   agentType?: string
+  /** The owner's ttyl language (TTYL_LOCALE in the env file), for the language rule. */
+  locale?: string
   /** The environment passed to the SDK, before ttyl adds its own keys. */
   baseEnv?: Record<string, string | undefined>
   log?(msg: string): void
@@ -517,7 +519,7 @@ export function createWorker(o: WorkerOptions): Worker {
       // `project` loads the profile's CLAUDE.md (persona and memory index).
       settingSources: ['project'],
       ...(existsSync(settings) ? { settings } : {}),
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: INSTRUCTIONS },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: instructionsFor(o.locale) },
       mcpServers: { ...outside, ttyl: ttylServer },
       ...(plugins.length
         ? { plugins: plugins.map((p): SdkPluginConfig => ({ type: 'local', path: p.path })) }

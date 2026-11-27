@@ -22,6 +22,7 @@ import {
   type EnvRow,
   type RepoChoice,
 } from '../lib/workspace-form.ts'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 
 export function GithubMark({ size = 14 }: { size?: number }) {
   return (
@@ -69,7 +70,7 @@ export function FolderField({
         <Folder size={14} className="dim" aria-hidden />
         <input
           className="mono"
-          aria-label="Folder"
+          aria-label={t('Folder')}
           autoFocus={autoFocus}
           value={value}
           placeholder="~/code/app"
@@ -85,10 +86,10 @@ export function FolderField({
           }}
         >
           <FolderOpen size={13} aria-hidden />
-          Choose…
+          {t('Choose…')}
         </button>
       </div>
-      {missing && <small className="warn">No folder there yet.</small>}
+      {missing && <small className="warn">{t('No folder there yet.')}</small>}
     </div>
   )
 }
@@ -113,14 +114,14 @@ export function GithubDeviceCode({
   useEffect(() => setCopied(false), [device.user_code])
   return (
     <div className="gh-device" role="status">
-      <span className="gh-step dim">Your GitHub sign-in code</span>
-      <span className="gh-code mono" aria-label={`Code ${device.user_code}`}>
+      <span className="gh-step dim">{t('Your GitHub sign-in code')}</span>
+      <span className="gh-code mono" aria-label={t('Code {code}', { code: device.user_code })}>
         {device.user_code}
         <button
           type="button"
           className="icon"
-          title="Copy the code"
-          aria-label="Copy the code"
+          title={t('Copy the code')}
+          aria-label={t('Copy the code')}
           onClick={async () => {
             await bridge.copyText(device.user_code).then(() => setCopied(true), () => setCopied(false))
           }}
@@ -139,10 +140,10 @@ export function GithubDeviceCode({
           }}
         >
           <GithubMark size={12} />
-          Copy code and open GitHub
+          {t('Copy code and open GitHub')}
         </button>
         <button type="button" className="link dim" onClick={onCancel}>
-          Cancel
+          {t('Cancel')}
         </button>
       </span>
     </div>
@@ -310,7 +311,7 @@ export function RepoPicker({
           <>
             <GithubMark size={13} />
             <span className="name">{o.repo.full_name}</span>
-            {o.repo.private && <Lock size={11} className="dim" aria-label="private" />}
+            {o.repo.private && <Lock size={11} className="dim" aria-label={t('private')} />}
             {o.repo.description && <span className="dim desc">{o.repo.description}</span>}
           </>
         )
@@ -319,14 +320,14 @@ export function RepoPicker({
           <>
             <Folder size={13} />
             <span className="name mono">{o.path}</span>
-            <span className="dim desc">{o.path.endsWith('.code-workspace') ? 'workspace file' : 'checkout or folder of checkouts'}</span>
+            <span className="dim desc">{o.path.endsWith('.code-workspace') ? t('workspace file') : t('checkout or folder of checkouts')}</span>
           </>
         )
       case 'this-folder':
         return (
           <>
             <Folder size={13} />
-            <span className="name">This folder's repository</span>
+            <span className="name">{t("This folder's repository")}</span>
             <span className="dim desc mono">{o.path}</span>
           </>
         )
@@ -334,21 +335,21 @@ export function RepoPicker({
         return (
           <>
             <GithubMark size={13} />
-            <span className="name">Sign in with GitHub to search your repositories</span>
+            <span className="name">{t('Sign in with GitHub to search your repositories')}</span>
           </>
         )
       case 'folder':
         return (
           <>
             <FolderOpen size={13} />
-            <span className="name">Add a repository or a folder of repositories…</span>
+            <span className="name">{t('Add a repository or a folder of repositories…')}</span>
           </>
         )
       case 'workspace-file':
         return (
           <>
             <FileCode size={13} />
-            <span className="name">Add a .code-workspace file…</span>
+            <span className="name">{t('Add a .code-workspace file…')}</span>
           </>
         )
     }
@@ -366,14 +367,14 @@ export function RepoPicker({
               {r.kind === 'source' ? (
                 <button type="button" className="chip-toggle" aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)}>
                   <span>{baseName(r.path).replace(/\.code-workspace$/, '')}</span>
-                  <span className="dim">{count ? (count.on === count.all ? `${count.all} repos` : `${count.on} of ${count.all} repos`) : '…'}</span>
+                  <span className="dim">{count ? (count.on === count.all ? t('{n} repos', { n: count.all }) : t('{on} of {n} repos', { on: count.on, n: count.all })) : '…'}</span>
                   {expanded === key ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
                 </button>
               ) : (
                 <span>{r.kind === 'github' ? r.full_name : baseName(r.path)}</span>
               )}
-              {r.kind === 'github' && r.private && <Lock size={10} className="dim" aria-label="private" />}
-              <button type="button" aria-label={`Remove ${r.kind === 'github' ? r.full_name : r.path}`} onClick={() => onChange(value.filter((x) => repoKey(x) !== key))}>
+              {r.kind === 'github' && r.private && <Lock size={10} className="dim" aria-label={t('private')} />}
+              <button type="button" aria-label={t('Remove {name}', { name: r.kind === 'github' ? r.full_name : r.path })} onClick={() => onChange(value.filter((x) => repoKey(x) !== key))}>
                 <X size={11} />
               </button>
             </span>
@@ -383,14 +384,14 @@ export function RepoPicker({
           {!value.length && <Search size={13} className="dim" aria-hidden />}
           <input
             ref={input}
-            aria-label="Search repositories"
+            aria-label={t('Search repositories')}
             role="combobox"
             aria-expanded={open}
             aria-controls="repo-options"
             className="mono"
             value={query}
             disabled={full}
-            placeholder={full ? (max === 1 ? '' : `${max} at most`) : value.length ? 'Add another…' : signedIn ? 'Search your GitHub repositories, or type a path' : 'Pick a repository or type a path'}
+            placeholder={full ? (max === 1 ? '' : t('{n} at most', { n: max })) : value.length ? t('Add another…') : signedIn ? t('Search your GitHub repositories, or type a path') : t('Pick a repository or type a path')}
             spellCheck={false}
             onFocus={() => setOpen(true)}
             onChange={(e) => {
@@ -423,7 +424,7 @@ export function RepoPicker({
         <GithubDeviceCode
           bridge={bridge}
           device={gh.pending}
-          help={'Paste it (⌘V) into the boxes on GitHub\'s "Authorize your device" page. This form fills in once GitHub says yes.'}
+          help={t('Paste it (⌘V) into the boxes on GitHub\'s "Authorize your device" page. This form fills in once GitHub says yes.')}
           onCancel={() => void bridge.api<GithubView>('DELETE', '/v1/github').then(setGh)}
         />
       )}
@@ -431,18 +432,18 @@ export function RepoPicker({
       {open && !full && (
         <div className="repo-pop">
           <ul id="repo-options" role="listbox" ref={listRef}>
-            {signedIn && !repos && !reposError && <li className="dim note">Loading your repositories…</li>}
+            {signedIn && !repos && !reposError && <li className="dim note">{t('Loading your repositories…')}</li>}
             {signedIn && repos && !repos.length && (
               <li className="dim note">
-                ttyl can't see any repositories yet.{' '}
+                {t("ttyl can't see any repositories yet.")}{' '}
                 {gh?.install_url && (
                   <button type="button" className="link" onMouseDown={(e) => e.preventDefault()} onClick={() => bridge.openUrl(gh.install_url!)}>
-                    Choose which ones on GitHub
+                    {t('Choose which ones on GitHub')}
                   </button>
                 )}
               </li>
             )}
-            {signedIn && repos && !!repos.length && q && !options.some((o) => o.kind === 'repo') && <li className="dim note">No repository matches "{q}".</li>}
+            {signedIn && repos && !!repos.length && q && !options.some((o) => o.kind === 'repo') && <li className="dim note">{t('No repository matches "{q}".', { q })}</li>}
             {options.map((o, i) => (
               <li
                 key={o.kind === 'repo' ? o.repo.full_name : o.kind}
@@ -461,16 +462,14 @@ export function RepoPicker({
           {signedIn && (
             <footer>
               <GithubMark size={12} />
-              <span>
-                Signed in as <b>{gh?.login}</b>
-              </span>
+              <span>{tx('Signed in as {login}', { login: <b>{gh?.login}</b> })}</span>
               {gh?.install_url && (
                 <button type="button" className="link" onMouseDown={(e) => e.preventDefault()} onClick={() => bridge.openUrl(gh.install_url!)}>
-                  Change which repositories
+                  {t('Change which repositories')}
                 </button>
               )}
               <button type="button" className="link dim" onMouseDown={(e) => e.preventDefault()} onClick={() => bridge.api<GithubView>('DELETE', '/v1/github').then(setGh)}>
-                Sign out
+                {t('Sign out')}
               </button>
             </footer>
           )}
@@ -486,7 +485,7 @@ export function RepoPicker({
         ) : null,
       )}
       {(reposError || gh?.error) && <small className="warn">{reposError ?? gh?.error}</small>}
-      {busy && <small className="dim">Asking GitHub for a code…</small>}
+      {busy && <small className="dim">{t('Asking GitHub for a code…')}</small>}
     </div>
   )
 }
@@ -498,15 +497,16 @@ export function RepoPicker({
  */
 function SourceList({ choice, onChange }: { choice: Extract<RepoChoice, { kind: 'source' }>; onChange(next: Extract<RepoChoice, { kind: 'source' }>): void }) {
   const found = choice.found
-  if (!found) return <div className="source-list dim">Looking in {choice.path}…</div>
+  if (!found) return <div className="source-list dim">{t('Looking in {path}…', { path: choice.path })}</div>
   const toggle = (path: string, on: boolean) =>
     onChange({ ...choice, excluded: on ? choice.excluded.filter((p) => p !== path) : [...choice.excluded, path] })
   const many = found.repos.length > 15
   return (
-    <div className="source-list" role="group" aria-label={`Repositories in ${baseName(choice.path)}`}>
+    <div className="source-list" role="group" aria-label={t('Repositories in {name}', { name: baseName(choice.path) })}>
       <small className="dim">
-        {found.kind === 'code_workspace' ? 'From this workspace file.' : 'Checkouts in this folder, two levels deep.'} Each mate gets its own worktree of every ticked one; one branch covers them all.
-        {many && ' That is a lot of worktrees per mate: untick the ones they won\'t need.'}
+        {found.kind === 'code_workspace' ? t('From this workspace file.') : t('Checkouts in this folder, two levels deep.')}{' '}
+        {t('Each mate gets its own worktree of every ticked one; one branch covers them all.')}
+        {many && ` ${t("That is a lot of worktrees per mate: untick the ones they won't need.")}`}
       </small>
       <ul>
         {found.repos.map((r) => {
@@ -519,7 +519,7 @@ function SourceList({ choice, onChange }: { choice: Extract<RepoChoice, { kind: 
                 <span className="dim mono">{r.path}</span>
                 {!!r.submodules.length && (
                   <span className="dim" title={r.submodules.join('\n')}>
-                    {r.submodules.length} submodule{r.submodules.length > 1 ? 's' : ''}, pinned
+                    {tn(r.submodules.length, '{n} submodule, pinned', '{n} submodules, pinned')}
                   </span>
                 )}
               </label>
@@ -530,7 +530,7 @@ function SourceList({ choice, onChange }: { choice: Extract<RepoChoice, { kind: 
           <li key={f} className="shared">
             <Folder size={12} className="dim" aria-hidden />
             <span className="name">{baseName(f)}</span>
-            <span className="dim">not in git: shared, mates edit it in place</span>
+            <span className="dim">{t('not in git: shared, mates edit it in place')}</span>
           </li>
         ))}
       </ul>
@@ -573,9 +573,9 @@ export function EnvEditor({
     onChange(next.length ? next : [{ key: '', value: '' }])
     const added = incoming.length - skipped.length
     const replaced = incoming.filter((r) => existing.includes(r.key)).length
-    const parts = [`${added} variable${added === 1 ? '' : 's'} from ${from}`]
-    if (replaced) parts.push(`${replaced} replace${replaced === 1 ? 's' : ''} a saved one`)
-    if (skipped.length) parts.push(`skipped ${skipped.join(', ')} (ttyl takes UPPER_SNAKE names and sets some itself)`)
+    const parts = [tn(added, '{n} variable from {from}', '{n} variables from {from}', { from })]
+    if (replaced) parts.push(tn(replaced, '{n} replaces a saved one', '{n} replace a saved one'))
+    if (skipped.length) parts.push(t('skipped {names} (ttyl takes UPPER_SNAKE names and sets some itself)', { names: skipped.join(', ') }))
     setNote(parts.join('; ') + '.')
   }
 
@@ -601,7 +601,7 @@ export function EnvEditor({
               onBlur={(e) => !e.currentTarget.parentElement?.contains(e.relatedTarget as Node) && setMenu(false)}
             >
               <FileInput size={13} aria-hidden />
-              Import {files.length === 1 ? files[0] : '.env'}
+              {t('Import {file}', { file: files.length === 1 ? files[0]! : '.env' })}
             </button>
             {menu && (
               <span className="env-menu glass" role="menu">
@@ -614,7 +614,7 @@ export function EnvEditor({
             )}
           </span>
         )}
-        <button type="button" className="icon" aria-pressed={show} title={show ? 'Hide values' : 'Show values'} aria-label={show ? 'Hide values' : 'Show values'} onClick={() => setShow((s) => !s)}>
+        <button type="button" className="icon" aria-pressed={show} title={show ? t('Hide values') : t('Show values')} aria-label={show ? t('Hide values') : t('Show values')} onClick={() => setShow((s) => !s)}>
           {show ? <EyeOff size={13} /> : <Eye size={13} />}
         </button>
       </div>
@@ -626,7 +626,7 @@ export function EnvEditor({
             <li key={i} className={problem ? 'bad' : ''}>
               <input
                 className="mono key"
-                aria-label="Variable name"
+                aria-label={t('Variable name')}
                 value={r.key}
                 placeholder="KEY"
                 spellCheck={false}
@@ -638,15 +638,15 @@ export function EnvEditor({
                   const parsed = parseDotenv(text)
                   if (!parsed.length) return
                   e.preventDefault()
-                  take(parsed, 'the clipboard')
+                  take(parsed, t('the clipboard'))
                 }}
               />
               <input
                 className="mono value"
-                aria-label={`Value of ${r.key || 'variable'}`}
+                aria-label={r.key ? t('Value of {key}', { key: r.key }) : t('Value of the variable')}
                 type={show ? 'text' : 'password'}
                 value={r.value}
-                placeholder="value"
+                placeholder={t('value')}
                 spellCheck={false}
                 autoComplete="off"
                 onChange={(e) => set(i, { value: e.target.value })}
@@ -654,7 +654,7 @@ export function EnvEditor({
               <button
                 type="button"
                 className="icon"
-                aria-label={`Remove ${r.key || 'row'}`}
+                aria-label={r.key ? t('Remove {name}', { name: r.key }) : t('Remove this row')}
                 onClick={() => onChange(shown.filter((_, j) => j !== i))}
               >
                 <X size={12} />
@@ -665,9 +665,9 @@ export function EnvEditor({
       </ul>
       <div className="env-foot">
         <button type="button" className="link" onClick={() => onChange([...shown, { key: '', value: '' }])}>
-          <Plus size={12} aria-hidden /> Add variable
+          <Plus size={12} aria-hidden /> {t('Add variable')}
         </button>
-        <span className="dim">{note ?? 'Paste KEY=value lines into a name to add several.'}</span>
+        <span className="dim">{note ?? t('Paste KEY=value lines into a name to add several.')}</span>
       </div>
     </div>
   )

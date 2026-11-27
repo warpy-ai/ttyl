@@ -3,8 +3,10 @@
 // come from the same registry as the input bar's / menu.
 
 import type { SlashCommand } from './commands.ts'
+import { statusLabel } from './status.ts'
 import { label } from './store.ts'
 import type { MateView } from './types.ts'
+import { t } from './i18n/index.ts'
 
 export interface PaletteAction {
   id: string
@@ -41,7 +43,43 @@ export interface PaletteHooks {
 export const SETTINGS_TABS = ['team', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'voice', 'phone'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+/** A settings tab's name, as Manage shows it. */
+function tabLabel(tab: SettingsTab): string {
+  switch (tab) {
+    case 'team':
+      return t('Team')
+    case 'workspaces':
+      return t('Workspaces')
+    case 'skills':
+      return t('Skills')
+    case 'routines':
+      return t('Routines')
+    case 'profiles':
+      return t('Profiles')
+    case 'apps':
+      return t('Apps')
+    case 'voice':
+      return t('Voice')
+    case 'phone':
+      return t('Phone')
+  }
+}
+
+/** A palette group's heading. */
+export function groupLabel(g: PaletteAction['group']): string {
+  switch (g) {
+    case 'Mates':
+      return t('Mates')
+    case 'Workspaces':
+      return t('Workspaces')
+    case 'Windows':
+      return t('Windows')
+    case 'Settings':
+      return t('Settings')
+    case 'Commands':
+      return t('Commands')
+  }
+}
 
 export function paletteActions(
   o: { mates: MateView[]; workspaces: number[]; active: number; commands: SlashCommand[] },
@@ -51,27 +89,27 @@ export function paletteActions(
   const mates = [...o.mates].sort((a, b) => a.number - b.number)
   for (const m of mates) {
     const name = label(m)
-    out.push({ id: `talk:${m.id}`, group: 'Mates', label: `Talk to ${name}`, hint: m.status, keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })
+    out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })
   }
-  out.push({ id: 'inbox', group: 'Mates', label: 'Inbox', hint: 'what needs you, working, later, settled', keys: '⌘0', run: h.inbox })
-  out.push({ id: 'new-mate', group: 'Mates', label: 'New mate', hint: 'ask a new mate anything', run: h.newMate })
-  if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: 'Message every mate', run: h.everyMate })
+  out.push({ id: 'inbox', group: 'Mates', label: t('Inbox'), hint: t('what needs you, working, later, settled'), keys: '⌘0', run: h.inbox })
+  out.push({ id: 'new-mate', group: 'Mates', label: t('New mate'), hint: t('ask a new mate anything'), run: h.newMate })
+  if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: t('Message every mate'), run: h.everyMate })
   for (const m of mates) {
     const name = label(m)
-    out.push({ id: `open:${m.id}`, group: 'Mates', label: `Open ${name}'s box`, run: () => h.openBox(m) })
+    out.push({ id: `open:${m.id}`, group: 'Mates', label: t("Open {name}'s box", { name }), run: () => h.openBox(m) })
     if (m.status === 'running' || m.status === 'stalled')
-      out.push({ id: `stop:${m.id}`, group: 'Mates', label: `Stop ${name}`, hint: 'queued messages still run', run: () => h.stop(m) })
-    out.push({ id: `close:${m.id}`, group: 'Mates', label: `Close ${name}…`, hint: 'ends its session, after you confirm', run: () => h.close(m) })
+      out.push({ id: `stop:${m.id}`, group: 'Mates', label: t('Stop {name}', { name }), hint: t('queued messages still run'), run: () => h.stop(m) })
+    out.push({ id: `close:${m.id}`, group: 'Mates', label: t('Close {name}…', { name }), hint: t('ends its session, after you confirm'), run: () => h.close(m) })
   }
   for (const n of o.workspaces)
-    if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: `Switch to workspace ${n}`, run: () => h.switchWorkspace(n) })
-  if (o.workspaces.length < 9) out.push({ id: 'ws-new', group: 'Workspaces', label: 'New workspace', run: h.newWorkspace })
-  out.push({ id: 'ws-settings', group: 'Workspaces', label: `Workspace ${o.active} settings`, run: () => h.workspaceSettings(o.active) })
-  out.push({ id: 'arrange', group: 'Windows', label: 'Arrange boxes', keys: '⌥⌘A', run: h.arrange })
-  out.push({ id: 'minimize-all', group: 'Windows', label: 'Minimize all boxes', hint: 'press again to bring them back', keys: '⌥⌘M', run: h.minimizeAll })
-  out.push({ id: 'gather', group: 'Windows', label: `Gather workspace ${o.active}'s boxes at the bar`, hint: 'press again to send them back', keys: '⌥⌘G', run: h.gather })
-  out.push({ id: 'cycle', group: 'Windows', label: 'Next box', keys: '⌘`', run: h.cycle })
-  for (const t of SETTINGS_TABS) out.push({ id: `settings:${t}`, group: 'Settings', label: `Settings: ${cap(t)}`, run: () => h.settings(t) })
+    if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), run: () => h.switchWorkspace(n) })
+  if (o.workspaces.length < 9) out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
+  out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
+  out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: '⌥⌘A', run: h.arrange })
+  out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: '⌥⌘M', run: h.minimizeAll })
+  out.push({ id: 'gather', group: 'Windows', label: t("Gather workspace {n}'s boxes at the bar", { n: o.active }), hint: t('press again to send them back'), keys: '⌥⌘G', run: h.gather })
+  out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: '⌘`', run: h.cycle })
+  for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })
   for (const c of o.commands)
     out.push({ id: `cmd:${c.name}`, group: 'Commands', label: `/${c.name}`, hint: c.description, run: () => h.command(c.name) })
   return out

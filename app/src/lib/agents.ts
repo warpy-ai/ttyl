@@ -3,6 +3,8 @@
 // model, `codex/gpt-5.5` is Codex on that model. Mirrors
 // channel/src/agents.ts and crates/ttyld/src/agents.rs.
 
+import { t } from './i18n/index.ts'
+
 export interface AgentInfo {
   id: string
   label: string
@@ -20,20 +22,20 @@ export const AGENTS: AgentInfo[] = [
     maker: 'Anthropic',
     effort: true,
     models: [
-      { id: null, label: 'Default', hint: "the profile's model" },
-      { id: 'opus', label: 'Opus', hint: 'most capable' },
-      { id: 'sonnet', label: 'Sonnet', hint: 'fast and capable' },
+      { id: null, label: t('Default'), hint: t("the profile's model") },
+      { id: 'opus', label: 'Opus', hint: t('most capable') },
+      { id: 'sonnet', label: 'Sonnet', hint: t('fast and capable') },
       { id: 'haiku', label: 'Haiku', hint: 'fastest' },
     ],
   },
-  { id: 'codex', label: 'Codex', maker: 'OpenAI', effort: true, models: [{ id: 'codex', label: 'Codex', hint: 'its default model' }] },
-  { id: 'gemini', label: 'Gemini CLI', maker: 'Google', effort: false, models: [{ id: 'gemini', label: 'Gemini', hint: 'its default model' }] },
-  { id: 'opencode', label: 'OpenCode', maker: 'SST', effort: false, models: [{ id: 'opencode', label: 'OpenCode', hint: 'its configured model' }] },
-  { id: 'cursor', label: 'Cursor', maker: 'Anysphere', effort: false, models: [{ id: 'cursor', label: 'Cursor', hint: 'its default model' }] },
-  { id: 'copilot', label: 'GitHub Copilot', maker: 'GitHub', effort: false, models: [{ id: 'copilot', label: 'Copilot', hint: 'its default model' }] },
-  { id: 'goose', label: 'Goose', maker: 'Block', effort: false, models: [{ id: 'goose', label: 'Goose', hint: 'its configured model' }] },
-  { id: 'qwen', label: 'Qwen Code', maker: 'Alibaba', effort: false, models: [{ id: 'qwen', label: 'Qwen', hint: 'its default model' }] },
-  { id: 'kimi', label: 'Kimi Code', maker: 'Moonshot AI', effort: false, models: [{ id: 'kimi', label: 'Kimi', hint: 'its default model' }] },
+  { id: 'codex', label: 'Codex', maker: 'OpenAI', effort: true, models: [{ id: 'codex', label: 'Codex', hint: t('its default model') }] },
+  { id: 'gemini', label: 'Gemini CLI', maker: 'Google', effort: false, models: [{ id: 'gemini', label: 'Gemini', hint: t('its default model') }] },
+  { id: 'opencode', label: 'OpenCode', maker: 'SST', effort: false, models: [{ id: 'opencode', label: 'OpenCode', hint: t('its configured model') }] },
+  { id: 'cursor', label: 'Cursor', maker: 'Anysphere', effort: false, models: [{ id: 'cursor', label: 'Cursor', hint: t('its default model') }] },
+  { id: 'copilot', label: 'GitHub Copilot', maker: 'GitHub', effort: false, models: [{ id: 'copilot', label: 'Copilot', hint: t('its default model') }] },
+  { id: 'goose', label: 'Goose', maker: 'Block', effort: false, models: [{ id: 'goose', label: 'Goose', hint: t('its configured model') }] },
+  { id: 'qwen', label: 'Qwen Code', maker: 'Alibaba', effort: false, models: [{ id: 'qwen', label: 'Qwen', hint: t('its default model') }] },
+  { id: 'kimi', label: 'Kimi Code', maker: 'Moonshot AI', effort: false, models: [{ id: 'kimi', label: 'Kimi', hint: t('its default model') }] },
 ]
 
 /** What ttyld says about each agent (GET /v1/agents). */

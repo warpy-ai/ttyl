@@ -3,20 +3,21 @@
 // from the view so it can be tested.
 
 import type { IntegrationView } from './types.ts'
+import { t } from './i18n/index.ts'
 
 /** The scope of a connection every profile (or a chosen few) shares. */
 export const SHARED = '*'
 
 export const CATEGORIES: { id: string; label: string }[] = [
-  { id: 'custom', label: 'Added by you' },
-  { id: 'coding', label: 'Coding' },
-  { id: 'docs', label: 'Docs & files' },
-  { id: 'work', label: 'Work & meetings' },
-  { id: 'design', label: 'Design' },
-  { id: 'research', label: 'Research' },
-  { id: 'data', label: 'Data' },
-  { id: 'business', label: 'Business' },
-  { id: 'automation', label: 'Automation' },
+  { id: 'custom', label: t('Added by you') },
+  { id: 'coding', label: t('Coding') },
+  { id: 'docs', label: t('Docs & files') },
+  { id: 'work', label: t('Work & meetings') },
+  { id: 'design', label: t('Design') },
+  { id: 'research', label: t('Research') },
+  { id: 'data', label: t('Data') },
+  { id: 'business', label: t('Business') },
+  { id: 'automation', label: t('Automation') },
 ]
 
 /** Rows shown in a group before "See all". */
@@ -44,7 +45,7 @@ export function groupApps(list: IntegrationView[]): AppGroup[] {
   const known = new Set(CATEGORIES.map((c) => c.id))
   const groups: AppGroup[] = CATEGORIES.map((c) => ({ ...c, apps: list.filter((a) => a.category === c.id) }))
   const other = list.filter((a) => !a.category || !known.has(a.category))
-  if (other.length) groups.push({ id: 'other', label: 'Other', apps: other })
+  if (other.length) groups.push({ id: 'other', label: t('Other'), apps: other })
   return groups.filter((g) => g.apps.length > 0)
 }
 
@@ -58,9 +59,9 @@ export function connectedApps(list: IntegrationView[]): IntegrationView[] {
 
 /** "Every profile", "code and eng", "code, eng and pm". */
 export function whoText(profiles: string[] | undefined): string {
-  if (!profiles) return 'Every profile'
-  if (profiles.length === 1) return `Only ${profiles[0]}`
-  return `${profiles.slice(0, -1).join(', ')} and ${profiles[profiles.length - 1]}`
+  if (!profiles) return t('Every profile')
+  if (profiles.length === 1) return t('Only {name}', { name: profiles[0]! })
+  return t('{some} and {last}', { some: profiles.slice(0, -1).join(', '), last: profiles[profiles.length - 1]! })
 }
 
 /** What the sheet says about signing in. */
@@ -68,18 +69,20 @@ export function signInText(a: IntegrationView): string {
   switch (a.sign_in) {
     case 'none':
       return a.custom
-        ? 'Needs no sign-in. Mates reach it on their next start.'
-        : 'Needs no sign-in. Mates reach it as soon as you add it.'
+        ? t('Needs no sign-in. Mates reach it on their next start.')
+        : t('Needs no sign-in. Mates reach it as soon as you add it.')
     case 'github_app':
-      return 'Uses the ttyl GitHub App: sign in once with a code, then pick the accounts, organizations and repositories it can use. Nothing to register, no secret.'
+      return t(
+        'Uses the ttyl GitHub App: sign in once with a code, then pick the accounts, organizations and repositories it can use. Nothing to register, no secret.',
+      )
     case 'key':
-      return 'Uses the key you pasted. It stays in your macOS Keychain and never reaches a file.'
+      return t('Uses the key you pasted. It stays in your macOS Keychain and never reaches a file.')
     case 'app':
       return a.needs_app
-        ? `${a.name} needs an app of your own first (a one-time setup), then you sign in in your browser.`
-        : `You sign in with ${a.name} in your browser. Tokens stay in your macOS Keychain.`
+        ? t('{app} needs an app of your own first (a one-time setup), then you sign in in your browser.', { app: a.name })
+        : t('You sign in with {app} in your browser. Tokens stay in your macOS Keychain.', { app: a.name })
     default:
-      return `You sign in with ${a.name} in your browser. Tokens stay in your macOS Keychain.`
+      return t('You sign in with {app} in your browser. Tokens stay in your macOS Keychain.', { app: a.name })
   }
 }
 

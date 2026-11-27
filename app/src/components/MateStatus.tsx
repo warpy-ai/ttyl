@@ -6,9 +6,10 @@ import { useEffect, useState } from 'react'
 import { AiStatus } from './rare/ai-status.tsx'
 import { activity } from '../lib/activity.ts'
 import type { MateView } from '../lib/types.ts'
+import { t } from '../lib/i18n/index.ts'
 
 const STATES = {
-  stalled: { label: (t: string | undefined) => (t ? `Stalled for ${t}` : 'Stalled'), active: false },
+  stalled: { label: (time: string | undefined) => (time ? t('Stalled for {time}', { time }) : t('Stalled')), active: false },
 }
 
 export function MateStatus({ mate, className }: { mate: MateView; className?: string }) {

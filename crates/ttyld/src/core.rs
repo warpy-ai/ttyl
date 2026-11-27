@@ -259,6 +259,7 @@ impl Core {
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
+        core.load_locale();
         core.ensure_default_profile()?;
         Ok(core)
     }
@@ -722,8 +723,11 @@ impl Core {
         write_private(
             &env_file,
             &format!(
-                "TTYL_ID={}\nTTYL_SECRET={}\nTTYL_HUB_URL={}\n",
-                rec.id, rec.secret, hub
+                "TTYL_ID={}\nTTYL_SECRET={}\nTTYL_HUB_URL={}\nTTYL_LOCALE={}\n",
+                rec.id,
+                rec.secret,
+                hub,
+                ttyl_api::i18n::locale().tag()
             ),
         )?;
         let (command, args) = self
@@ -3211,6 +3215,7 @@ mod cleanup;
 mod factory;
 mod gh_routines;
 mod helpers;
+mod locale;
 mod plugins;
 mod pr_sets;
 mod profiles;

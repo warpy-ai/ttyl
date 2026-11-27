@@ -19,10 +19,11 @@ import {
 } from '../lib/pulls.ts'
 import { Reply } from './Reply.tsx'
 import { IssueTab } from './IssueTab.tsx'
+import { t, tn } from '../lib/i18n/index.ts'
 
 type View = 'summary' | 'files' | 'conversation'
 
-const STATE_WORD = { open: 'Open', draft: 'Draft', merged: 'Merged', closed: 'Closed' } as const
+const STATE_WORD = { open: t('Open'), draft: t('Draft'), merged: t('Merged'), closed: t('Closed') } as const
 
 /** Reads the pull request, again every minute while it is open. */
 function usePull(bridge: Bridge, repo: string, n: number) {
@@ -48,8 +49,8 @@ function usePull(bridge: Bridge, repo: string, n: number) {
   const live = pr?.state === 'open' || pr?.state === 'draft'
   useEffect(() => {
     if (!live) return
-    const t = setInterval(() => void load(), 60_000)
-    return () => clearInterval(t)
+    const timer = setInterval(() => void load(), 60_000)
+    return () => clearInterval(timer)
   }, [live, repo, n])
   return { pr, setPr, error, loading, reload: load }
 }
@@ -113,19 +114,19 @@ export function PullTab({
     return (
       <div className="sub-body pr-empty">
         {loading && !error ? (
-          <div className="sub-live">Reading {repo}#{n} from GitHub…</div>
+          <div className="sub-live">{t('Reading {ref} from GitHub…', { ref: `${repo}#${n}` })}</div>
         ) : (
           <>
             <div className="sub-error">
-              {error?.missing ? `${repo}#${n} isn't a pull request ttyl can see. It may be an issue, or a private repository the ttyl app isn't installed on.` : error?.text}
+              {error?.missing ? t("{ref} isn't a pull request ttyl can see. It may be an issue, or a private repository the ttyl app isn't installed on.", { ref: `${repo}#${n}` }) : error?.text}
             </div>
             <div className="pr-row">
               <button className="pr-btn" onClick={() => void bridge.openUrl(`https://github.com/${repo}/issues/${n}`).catch(() => {})}>
-                Open on GitHub ↗
+                {t('Open on GitHub ↗')}
               </button>
               {!error?.missing && (
                 <button className="pr-btn" onClick={() => void reload()}>
-                  Try again
+                  {t('Try again')}
                 </button>
               )}
             </div>
@@ -142,15 +143,15 @@ export function PullTab({
     <>
       <div className="sub-meta pr-meta">
         <span className={`pr-state ${pr.state}`}>{STATE_WORD[pr.state]}</span>
-        <span className="mono" title={`${pr.head} into ${pr.base}`}>
+        <span className="mono" title={t('{head} into {base}', { head: pr.head, base: pr.base })}>
           {pr.head} → {pr.base}
         </span>
         <span className="mono pr-delta">
           <span className="add">+{pr.additions}</span> <span className="del">−{pr.deletions}</span>
         </span>
         <span style={{ flex: 1 }} />
-        <button className="link" title="Read it again from GitHub" onClick={() => void reload()} disabled={loading}>
-          {loading ? 'refreshing' : 'refresh'}
+        <button className="link" title={t('Read it again from GitHub')} onClick={() => void reload()} disabled={loading}>
+          {loading ? t('refreshing') : t('refresh')}
         </button>
         <button className="link" title={ghUrl} onClick={openGh}>
           GitHub ↗
@@ -159,9 +160,9 @@ export function PullTab({
       <div className="pr-views" role="tablist">
         {(
           [
-            ['summary', 'Summary'],
-            ['files', `Files ${pr.changed_files || pr.files.length}`],
-            ['conversation', `Conversation${talk ? ` ${talk}` : ''}`],
+            ['summary', t('Summary')],
+            ['files', t('Files {n}', { n: pr.changed_files || pr.files.length })],
+            ['conversation', talk ? t('Conversation {n}', { n: talk }) : t('Conversation')],
           ] as const
         ).map(([v, word]) => (
           <button key={v} role="tab" aria-selected={view === v} className={`pr-view${view === v ? ' on' : ''}`} onClick={() => setView(v)}>
@@ -178,34 +179,38 @@ export function PullTab({
             </div>
             <div className="pr-by dim">
               {pr.author ? `${pr.author} · ` : ''}
-              {pr.commits} commit{pr.commits === 1 ? '' : 's'} · {pr.changed_files} file{pr.changed_files === 1 ? '' : 's'}
-              {pr.updated_at ? ` · updated ${ago(pr.updated_at)} ago` : ''}
+              {tn(pr.commits, '{n} commit', '{n} commits')} · {tn(pr.changed_files, '{n} file', '{n} files')}
+              {pr.updated_at ? ` · ${t('updated {time} ago', { time: ago(pr.updated_at) })}` : ''}
             </div>
             <div className={`pr-ready ${ready.tone}`}>
               <span className="pr-light" />
               {ready.text}
             </div>
             <div className="sub-card">
-              <div className="sub-label">Checks · {checksLine(pr.checks)}</div>
+              <div className="sub-label">{t('Checks')} · {checksLine(pr.checks)}</div>
               {pr.checks.map((c, i) => (
                 <button key={`${c.name}-${i}`} className="pr-check" disabled={!c.url} title={c.url ?? undefined} onClick={() => c.url && void bridge.openUrl(c.url).catch(() => {})}>
                   <span className={`pr-light ${checkTone(c)}`} />
                   <span className="pr-check-name">{c.name}</span>
-                  <span className="dim">{c.status === 'completed' ? c.conclusion ?? 'done' : c.status.replace('_', ' ')}</span>
+                  <span className="dim">{c.status === 'completed' ? c.conclusion ?? t('done') : c.status.replace('_', ' ')}</span>
                 </button>
               ))}
               {failing.length > 0 && (pr.state === 'open' || pr.state === 'draft') && (
                 <button
                   className="pr-btn"
-                  title={`Send ${mateName} the failing checks and ask it to fix them`}
+                  title={t('Send {name} the failing checks and ask it to fix them', { name: mateName })}
                   onClick={() =>
                     void tell(
-                      `The checks on ${pr.repo}#${pr.number} are failing: ${failing.map((c) => `\`${c.name}\``).join(', ')}. Read their logs, fix the cause on \`${pr.head}\`, push, and tell me what it was.`,
+                      t('The checks on {ref} are failing: {checks}. Read their logs, fix the cause on `{branch}`, push, and tell me what it was.', {
+                        ref: `${pr.repo}#${pr.number}`,
+                        checks: failing.map((c) => `\`${c.name}\``).join(', '),
+                        branch: pr.head,
+                      }),
                       'checks',
                     )
                   }
                 >
-                  {sent === 'checks' ? `Sent to ${mateName}` : `Ask ${mateName} to fix the checks`}
+                  {sent === 'checks' ? t('Sent to {name}', { name: mateName }) : t('Ask {name} to fix the checks', { name: mateName })}
                 </button>
               )}
             </div>
@@ -214,7 +219,7 @@ export function PullTab({
                 <Reply text={pr.body} html={pr.body_html} github fresh={false} refs={refs} />
               </div>
             ) : (
-              <div className="dim">No description.</div>
+              <div className="dim">{t('No description.')}</div>
             )}
             {pr.state === 'open' && <MergeBox pr={pr} busy={busy} onMerge={(method) => act('merge', pullPath(pr.repo, pr.number, 'merge'), { method })} />}
           </>
@@ -231,11 +236,11 @@ export function PullTab({
               />
             ))
           ) : (
-            <div className="dim">No files.</div>
+            <div className="dim">{t('No files.')}</div>
           ))}
         {view === 'conversation' && (
           <>
-            {pr.timeline.length === 0 && <div className="dim">No comments or reviews yet.</div>}
+            {pr.timeline.length === 0 && <div className="dim">{t('No comments or reviews yet.')}</div>}
             {pr.timeline.map((e, i) => (
               <TimelineCard key={i} e={e} refs={refs} onOpen={(url) => void bridge.openUrl(url).catch(() => {})} />
             ))}
@@ -250,14 +255,14 @@ export function PullTab({
               if (await tell(notesMessage(pr.repo, pr.number, notes), 'notes')) setNotes([])
             }}
           >
-            Send {notes.length} note{notes.length === 1 ? '' : 's'} to {mateName}
+            {tn(notes.length, 'Send {n} note to {name}', 'Send {n} notes to {name}', { name: mateName })}
           </button>
           <button className="link" onClick={() => setNotes([])}>
-            discard
+            {t('discard')}
           </button>
         </div>
       )}
-      {sent === 'notes' && <div className="sub-foot dim">Notes sent to {mateName}.</div>}
+      {sent === 'notes' && <div className="sub-foot dim">{t('Notes sent to {name}.', { name: mateName })}</div>}
       {actError && <div className="sub-foot sub-error">{actError}</div>}
       {view === 'conversation' &&
         (pr.can_act ? (
@@ -278,9 +283,9 @@ export function PullTab({
 function SignInHint({ bridge }: { bridge: Bridge }) {
   return (
     <div className="sub-foot dim pr-hint">
-      Sign in to GitHub to comment, review or merge here.{' '}
+      {t('Sign in to GitHub to comment, review or merge here.')}{' '}
       <button className="link" onClick={() => void bridge.showManage('workspaces').catch(() => {})}>
-        Sign in
+        {t('Sign in')}
       </button>
     </div>
   )
@@ -293,23 +298,23 @@ function MergeBox({ pr, busy, onMerge }: { pr: PullDetail; busy: string | null; 
   const blocked = pr.mergeable === false || pr.mergeable_state === 'dirty' || pr.mergeable_state === 'blocked'
   return (
     <div className="pr-merge">
-      <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label="Merge method">
-        <option value="squash">Squash and merge</option>
-        <option value="merge">Merge commit</option>
-        <option value="rebase">Rebase and merge</option>
+      <select value={method} onChange={(e) => setMethod(e.target.value)} aria-label={t('Merge method')}>
+        <option value="squash">{t('Squash and merge')}</option>
+        <option value="merge">{t('Merge commit')}</option>
+        <option value="rebase">{t('Rebase and merge')}</option>
       </select>
       {sure ? (
         <>
           <button className="pr-btn primary" disabled={busy != null} onClick={async () => (await onMerge(method), setSure(false))}>
-            {busy === 'merge' ? 'Merging…' : `Merge into ${pr.base}`}
+            {busy === 'merge' ? t('Merging…') : t('Merge into {base}', { base: pr.base })}
           </button>
           <button className="link" onClick={() => setSure(false)}>
-            cancel
+            {t('cancel')}
           </button>
         </>
       ) : (
-        <button className="pr-btn" disabled={blocked} title={blocked ? 'GitHub says it can’t merge yet' : undefined} onClick={() => setSure(true)}>
-          Merge…
+        <button className="pr-btn" disabled={blocked} title={blocked ? t('GitHub says it can’t merge yet') : undefined} onClick={() => setSure(true)}>
+          {t('Merge…')}
         </button>
       )}
     </div>
@@ -337,7 +342,7 @@ function ReviewBox({
         <textarea
           rows={2}
           value={text}
-          placeholder="Comment on GitHub as you…"
+          placeholder={t('Comment on GitHub as you…')}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && text.trim()) (e.preventDefault(), void run(() => onComment(text)))
@@ -346,16 +351,16 @@ function ReviewBox({
       </div>
       <div className="pr-row">
         <button className="pr-btn" disabled={!text.trim() || busy != null} onClick={() => void run(() => onComment(text))} title="⌘⏎">
-          {busy === 'comment' ? 'Sending…' : 'Comment'}
+          {busy === 'comment' ? t('Sending…') : t('Comment')}
         </button>
         {open && (
           <>
             <span style={{ flex: 1 }} />
             <button className="pr-btn" disabled={!text.trim() || busy != null} onClick={() => void run(() => onReview('request_changes', text))}>
-              Request changes
+              {t('Request changes')}
             </button>
             <button className="pr-btn ok" disabled={busy != null} onClick={() => void run(() => onReview('approve', text))}>
-              {busy === 'approve' ? 'Approving…' : 'Approve'}
+              {busy === 'approve' ? t('Approving…') : t('Approve')}
             </button>
           </>
         )}
@@ -365,18 +370,18 @@ function ReviewBox({
 }
 
 const VERDICT: Record<string, string> = {
-  approved: 'approved',
-  changes_requested: 'asked for changes',
-  commented: 'reviewed',
-  dismissed: 'review dismissed',
+  approved: t('approved'),
+  changes_requested: t('asked for changes'),
+  commented: t('reviewed'),
+  dismissed: t('review dismissed'),
 }
 
 function TimelineCard({ e, refs, onOpen }: { e: PullEvent; refs?: Refs; onOpen(url: string): void }) {
-  const what = e.kind === 'review' ? VERDICT[e.state ?? ''] ?? 'reviewed' : e.kind === 'line' ? 'on' : 'commented'
+  const what = e.kind === 'review' ? VERDICT[e.state ?? ''] ?? t('reviewed') : e.kind === 'line' ? t('on') : t('commented')
   return (
     <div className={`sub-card pr-event pr-ev-${e.kind} pr-ev-${e.state ?? "none"}`}>
       <div className="pr-event-head">
-        <span className="pr-author">{e.author ?? 'someone'}</span>
+        <span className="pr-author">{e.author ?? t('someone')}</span>
         <span className="dim">{what}</span>
         {e.kind === 'line' && e.path && (
           <span className="mono pr-where">
@@ -386,7 +391,7 @@ function TimelineCard({ e, refs, onOpen }: { e: PullEvent; refs?: Refs; onOpen(u
         )}
         <span style={{ flex: 1 }} />
         {e.url ? (
-          <button className="link dim" title="Open on GitHub" onClick={() => onOpen(e.url!)}>
+          <button className="link dim" title={t('Open on GitHub')} onClick={() => onOpen(e.url!)}>
             {ago(e.created_at)}
           </button>
         ) : (
@@ -448,7 +453,7 @@ function FileDiff({
                 <div key={i}>
                   <button
                     className={`pr-line ${r.t}${at === i ? ' picked' : ''}`}
-                    title="Leave a note on this line"
+                    title={t('Leave a note on this line')}
                     onClick={() => (setAt(at === i ? null : i), setDraft(''))}
                   >
                     <span className="pr-ln">{r.old ?? ''}</span>
@@ -459,7 +464,7 @@ function FileDiff({
                   {here.map((x, k) => (
                     <div key={k} className="pr-note">
                       <span>{x.text}</span>
-                      <button className="sub-tab-x" aria-label="Remove note" onClick={() => onDrop(x)}>
+                      <button className="sub-tab-x" aria-label={t('Remove note')} onClick={() => onDrop(x)}>
                         ×
                       </button>
                     </div>
@@ -470,7 +475,7 @@ function FileDiff({
                         autoFocus
                         rows={2}
                         value={draft}
-                        placeholder={`Note on line ${line} for the mate. Enter adds it.`}
+                        placeholder={t('Note on line {line} for the mate. Enter adds it.', { line })}
                         onChange={(e) => setDraft(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Escape') setAt(null)
@@ -490,7 +495,7 @@ function FileDiff({
             })}
           </div>
         ) : (
-          <div className="dim pr-nodiff">{file.status === 'removed' ? 'Deleted.' : 'No diff to show (binary or too large).'}</div>
+          <div className="dim pr-nodiff">{file.status === 'removed' ? t('Deleted.') : t('No diff to show (binary or too large).')}</div>
         ))}
     </div>
   )

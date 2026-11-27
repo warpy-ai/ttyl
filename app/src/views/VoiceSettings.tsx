@@ -19,14 +19,15 @@ import {
   type VoiceOption,
 } from '../lib/speech.ts'
 import { useDaemon } from '../lib/store.ts'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 
 const ALERT_ROWS: { key: keyof AlertPrefs; label: string; detail: string }[] = [
-  { key: 'replies', label: 'Replies', detail: 'One per reply, one per group message.' },
-  { key: 'asks', label: 'Questions and approvals', detail: 'Plus one reminder if it waits five minutes.' },
-  { key: 'errors', label: 'Problems', detail: 'A session ended or hit a limit.' },
-  { key: 'routines', label: 'Routines', detail: 'A routine finished, or could not run.' },
-  { key: 'notes', label: 'Heads-ups from mates', detail: 'Time-sensitive notes while they keep working.' },
-  { key: 'sound', label: 'Sound', detail: 'A soft pop, a chime when something needs you.' },
+  { key: 'replies', label: t('Replies'), detail: t('One per reply, one per group message.') },
+  { key: 'asks', label: t('Questions and approvals'), detail: t('Plus one reminder if it waits five minutes.') },
+  { key: 'errors', label: t('Problems'), detail: t('A session ended or hit a limit.') },
+  { key: 'routines', label: t('Routines'), detail: t('A routine finished, or could not run.') },
+  { key: 'notes', label: t('Heads-ups from mates'), detail: t('Time-sensitive notes while they keep working.') },
+  { key: 'sound', label: t('Sound'), detail: t('A soft pop, a chime when something needs you.') },
 ]
 
 /** "Supabase, Tauri\nLIN-42" → one entry per word or phrase. */
@@ -96,8 +97,8 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
   return (
     <div className="manage-body voice-settings">
       <section>
-        <h3>Speak replies</h3>
-        <div className="seg wide" role="radiogroup" aria-label="When mates speak">
+        <h3>{t('Speak replies')}</h3>
+        <div className="seg wide" role="radiogroup" aria-label={t('When mates speak')}>
           {SPEAK_MODES.map((m) => (
             <button
               key={m.mode}
@@ -114,9 +115,9 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
       </section>
 
       <section>
-        <h3>Voices</h3>
+        <h3>{t('Voices')}</h3>
         <div className="voice-row">
-          <div className="seg" role="radiogroup" aria-label="Voice provider">
+          <div className="seg" role="radiogroup" aria-label={t('Voice provider')}>
             {PROVIDERS.map((p) => (
               <button
                 key={p.id}
@@ -131,7 +132,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
           </div>
           {speech.provider === 'system' && (
             <label className="rate">
-              <span className="dim">Speed</span>
+              <span className="dim">{t('Speed')}</span>
               <input
                 type="range"
                 min={120}
@@ -141,22 +142,21 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
                 onChange={(e) => setSpeech({ ...speech, rate: Number(e.target.value) })}
                 onPointerUp={() => saveSpeech(speech)}
                 onKeyUp={() => saveSpeech(speech)}
-                aria-label="Speaking speed, words per minute"
+                aria-label={t('Speaking speed, words per minute')}
               />
             </label>
           )}
         </div>
         {speech.provider === 'system' ? (
           <small className="dim">
-            Spoken on this Mac; nothing leaves it. For better voices, download a Premium or Enhanced voice in System
-            Settings › Accessibility › Spoken Content, and ttyl picks it up.
+            {t('Spoken on this Mac; nothing leaves it. For better voices, download a Premium or Enhanced voice in System Settings › Accessibility › Spoken Content, and ttyl picks it up.')}
           </small>
         ) : (
           <>
             <small className="key-hint">
-              {cloud && 'Replies that are read aloud are sent to '}
-              {PROVIDERS.find((p) => p.id === speech.provider)?.label} to make the audio. If it fails, a Mac voice
-              reads it instead.
+              {tx('Replies that are read aloud are sent to {provider} to make the audio. If it fails, a Mac voice reads it instead.', {
+                provider: PROVIDERS.find((p) => p.id === speech.provider)?.label,
+              })}
             </small>
             <form
               className="key-row"
@@ -168,7 +168,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
                   .then(() => {
                     setKeyDraft('')
                     setKeys({ ...keys, [p]: keyDraft.trim().length > 0 })
-                    setNote(keyDraft.trim() ? 'Key saved in your Keychain.' : 'Key removed.')
+                    setNote(keyDraft.trim() ? t('Key saved in your Keychain.') : t('Key removed.'))
                   })
                   .catch(fail)
               }}
@@ -177,19 +177,19 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
                 type="password"
                 value={keyDraft}
                 onChange={(e) => setKeyDraft(e.target.value)}
-                placeholder={keys[speech.provider] ? 'Key saved in Keychain. Paste to replace' : 'Paste an API key'}
-                aria-label="API key"
+                placeholder={keys[speech.provider] ? t('Key saved in Keychain. Paste to replace') : t('Paste an API key')}
+                aria-label={t('API key')}
                 autoComplete="off"
               />
               <button className="btn" type="submit">
-                {keyDraft.trim() || !keys[speech.provider] ? 'Save key' : 'Remove key'}
+                {keyDraft.trim() || !keys[speech.provider] ? t('Save key') : t('Remove key')}
               </button>
             </form>
           </>
         )}
         {needsKey ? null : (
           <ul className="voice-list">
-            {state.mates.length === 0 && <li className="dim">Open a mate to pick its voice.</li>}
+            {state.mates.length === 0 && <li className="dim">{t('Open a mate to pick its voice.')}</li>}
             {state.mates.map((c) => {
               const key = voiceKey(c.name, c.slot)
               const chosen = chosenVoice(speech, key)
@@ -201,9 +201,9 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
                   <select
                     value={chosen ?? ''}
                     onChange={(e) => saveSpeech(withVoice(speech, key, e.target.value || null))}
-                    aria-label={`Voice for ${c.name ?? `#${c.number}`}`}
+                    aria-label={t('Voice for {name}', { name: c.name ?? `#${c.number}` })}
                   >
-                    <option value="">{current ? `Default (${nameOf(current)})` : 'Default'}</option>
+                    <option value="">{current ? t('Default ({voice})', { voice: nameOf(current) }) : t('Default')}</option>
                     {voices.map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.name}
@@ -212,7 +212,7 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
                   </select>
                   <button
                     className="btn"
-                    title="Hear it"
+                    title={t('Hear it')}
                     onClick={() => bridge.speechPreview(current, sampleLine(c.name, c.number)).catch(fail)}
                   >
                     ▶
@@ -223,47 +223,45 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
           </ul>
         )}
         <small className="dim">
-          Push-to-talk, or Stop speaking in the menu bar, cuts a mate off. Open mic ignores the speakers while one
-          talks.
+          {t('Push-to-talk, or Stop speaking in the menu bar, cuts a mate off. Open mic ignores the speakers while one talks.')}
         </small>
       </section>
 
       <section>
-        <h3>Words to listen for</h3>
+        <h3>{t('Words to listen for')}</h3>
         <textarea
           className="voice-words"
           rows={3}
           value={words}
           placeholder="Supabase, Tauri, LIN-42"
-          aria-label="Words to listen for, separated by commas"
+          aria-label={t('Words to listen for, separated by commas')}
           onChange={(e) => setWords(e.target.value)}
           onBlur={() =>
             bridge
               .voiceSetWords(splitWords(words))
-              .then((w) => (setWords(w.join(', ')), setNote(w.length ? `Listening for ${w.length} word${w.length > 1 ? 's' : ''}.` : null)))
+              .then((w) => (setWords(w.join(', ')), setNote(w.length ? tn(w.length, 'Listening for {n} word.', 'Listening for {n} words.') : null)))
               .catch(fail)
           }
         />
         <small className="dim">
-          Names and terms speech recognition should spell your way, separated by commas. Your mates' names are always
-          included, so saying "pam, …" reaches pam. Everything stays on this Mac.
+          {t("Names and terms speech recognition should spell your way, separated by commas. Your mates' names are always included, so saying \"pam, …\" reaches pam. Everything stays on this Mac.")}
         </small>
       </section>
 
       <section>
         <div className="alerts-head">
-          <h3>Notifications</h3>
-          <label className="switch" title={alerts.enabled ? 'On' : 'Off'}>
+          <h3>{t('Notifications')}</h3>
+          <label className="switch" title={alerts.enabled ? t('On') : t('Off')}>
             <input
               type="checkbox"
               checked={alerts.enabled}
               onChange={(e) => saveAlerts({ ...alerts, enabled: e.target.checked })}
-              aria-label="Notifications"
+              aria-label={t('Notifications')}
             />
             <span />
           </label>
         </div>
-        <small className="dim">Never while that mate's box is on screen. Click one to open the box.</small>
+        <small className="dim">{t("Never while that mate's box is on screen. Click one to open the box.")}</small>
         <ul className="alert-list">
           {ALERT_ROWS.map((r) => (
             <li key={r.key} className={alerts.enabled ? '' : 'off'}>
@@ -292,11 +290,11 @@ export function VoiceSettings({ bridge }: { bridge: Bridge }) {
             onClick={() =>
               bridge
                 .alertTest()
-                .then(() => setNote('Sent. If nothing showed up, allow ttyl in System Settings › Notifications.'))
+                .then(() => setNote(t('Sent. If nothing showed up, allow ttyl in System Settings › Notifications.')))
                 .catch(fail)
             }
           >
-            Send a test
+            {t('Send a test')}
           </button>
         </footer>
       </section>
