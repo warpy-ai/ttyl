@@ -1865,6 +1865,19 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
         f.core.team(2).unwrap().roles[1].mate.as_deref(),
         Some(eng.id.as_str())
     );
+    // Linear by default; the owner can pick another tracker.
+    assert_eq!(view.issues, "linear");
+    assert!(view.roles[0].missing.contains(&"linear".to_string()));
+    assert!(f.core.set_team_issues(2, "trello").is_err());
+    let jira = f.core.set_team_issues(2, "jira").unwrap();
+    assert_eq!(jira.issues, "jira");
+    assert!(jira.roles[0].missing.contains(&"jira".to_string()));
+    assert!(!jira.roles[0].missing.contains(&"linear".to_string()));
+    let triage = &f.core.routines().unwrap()[0];
+    assert!(triage.prompt.contains("look in Jira"), "{}", triage.prompt);
+    let gh = f.core.set_team_issues(2, "github").unwrap();
+    assert_eq!(gh.roles[0].missing, ["github"]);
+
     // Workspace 1 has no team, and its view finds none of workspace 2's.
     let one = f.core.team(1).unwrap();
     assert!(!one.on && one.roles.iter().all(|r| r.mate.is_none()));

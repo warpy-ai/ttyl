@@ -11,8 +11,8 @@ use std::process::Command;
 
 use super::*;
 use ttyl_api::api::{
-    ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, MergeState, MergeView,
-    PutWorkspace, RepoActivity, RoleView, RunView,
+    ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, IssueSource, MergeState,
+    MergeView, PutWorkspace, RepoActivity, RoleView, RunView,
 };
 
 /// Handoffs allowed in one run before mates must go back to the owner.
@@ -85,9 +85,44 @@ pub const ROLES: &[TeamRole] = &[
 
 /// The pm's weekday triage, created paused by setup.
 pub const TRIAGE_SCHEDULE: &str = "0 9 * * 1-5";
-pub const TRIAGE_PROMPT: &str = "Triage: look in Linear for the highest-priority issue \
-assigned to me that nobody has started. If there is one, write its spec and hand it to eng. \
-If there is nothing ready, say so in one line.";
+
+/// Where a workspace's team can take its issues from: the integration's
+/// id, and its name for people. The pm needs that integration connected.
+pub const ISSUE_SOURCES: &[(&str, &str)] = &[
+    ("linear", "Linear"),
+    ("jira", "Jira"),
+    ("github", "GitHub Issues"),
+    ("gitlab", "GitLab"),
+    ("clickup", "ClickUp"),
+];
+pub const DEFAULT_ISSUES: &str = "linear";
+
+fn issues_name(id: &str) -> &'static str {
+    ISSUE_SOURCES
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, n)| *n)
+        .unwrap_or("Linear")
+}
+
+/// The triage routine's prompt for an issue tracker.
+pub fn triage_prompt(issues: &str) -> String {
+    format!(
+        "Triage: look in {} for the highest-priority issue assigned to me that nobody has \
+         started. If there is one, write its spec and hand it to eng. If there is nothing \
+         ready, say so in one line.",
+        issues_name(issues)
+    )
+}
+
+/// What the workspace context tells its mates about the team's tracker.
+pub(super) fn issues_line(issues: &str) -> String {
+    let name = issues_name(issues);
+    format!(
+        "This workspace's coding team (pm, eng, review) takes its issues from {name}: read, \
+         comment on and move issues with the {name} tools, not another tracker's."
+    )
+}
 
 /// Reads a profile's `ttyl.json` as an object (empty when missing).
 fn read_profile_config(dir: &Path) -> serde_json::Value {
@@ -1080,7 +1115,7 @@ impl Core {
                 profile: Some("pm".into()),
                 workspace: Some(n),
                 schedule: TRIAGE_SCHEDULE.into(),
-                prompt: TRIAGE_PROMPT.into(),
+                prompt: triage_prompt(&self.team_issues(n)),
                 enabled: Some(false),
             })?;
         }
@@ -1134,6 +1169,82 @@ impl Core {
         self.team(n)
     }
 
+    /// Where workspace `n`'s team takes its issues from.
+    fn team_issues(&self, n: u32) -> String {
+        self.lock()
+            .db
+            .query_row(
+                "SELECT team_issues FROM workspaces WHERE n = ?1",
+                [n],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .flatten()
+            .unwrap_or_else(|| DEFAULT_ISSUES.into())
+    }
+
+    /// Picks the issue tracker workspace `n`'s team works from. The triage
+    /// routine follows unless the owner rewrote its prompt, and the mates
+    /// there hear about it with the workspace context.
+    pub fn set_team_issues(&self, n: u32, issues: &str) -> Result<FactoryView> {
+        workspaces::check_n(n)?;
+        if !ISSUE_SOURCES.iter().any(|(id, _)| *id == issues) {
+            return Err(CoreError::BadRequest(format!(
+                "the team can take issues from {}",
+                ISSUE_SOURCES
+                    .iter()
+                    .map(|(id, _)| *id)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
+        let old = self.team_issues(n);
+        {
+            let inner = self.lock();
+            inner.db.execute(
+                "INSERT INTO workspaces (n, context, updated_at, team_issues) VALUES (?1, '', ?2, ?3)
+                 ON CONFLICT(n) DO UPDATE SET team_issues = ?3",
+                params![n, now_ms(), issues],
+            )?;
+            Self::audit(
+                &inner,
+                "team_issues",
+                None,
+                &format!("workspace {n}: {issues}"),
+            );
+        }
+        let triage = self.routines()?.into_iter().find(|r| {
+            r.mate == "pm"
+                && r.profile == "pm"
+                && r.workspace == Some(n)
+                && r.prompt == triage_prompt(&old)
+        });
+        if let Some(r) = triage {
+            self.patch_routine(
+                &r.id,
+                ttyl_api::api::PatchRoutine {
+                    prompt: Some(triage_prompt(issues)),
+                    ..Default::default()
+                },
+            )?;
+        }
+        {
+            let mut inner = self.lock();
+            let ids: Vec<String> = inner
+                .live
+                .values()
+                .filter(|l| !l.closing && l.rec.workspace == n)
+                .map(|l| l.rec.id.clone())
+                .collect();
+            for id in ids {
+                workspaces::push_context(&mut inner, &id);
+            }
+        }
+        self.team(n)
+    }
+
     /// The coding team in workspace `n`.
     pub fn team(&self, n: u32) -> Result<FactoryView> {
         workspaces::check_n(n)?;
@@ -1142,6 +1253,7 @@ impl Core {
             let ws = workspaces::load(&inner.db, n);
             (workspaces::team_on(&inner.db, n), ws.all_repos())
         };
+        let issues = self.team_issues(n);
         let integrations = self.integrations().ok();
         let roles = ROLES
             .iter()
@@ -1172,11 +1284,9 @@ impl Core {
                     blurb: role.blurb.into(),
                     installed,
                     mate,
-                    missing: role
-                        .needs
-                        .iter()
-                        .filter(|n| !connected.iter().any(|c| c == *n))
-                        .map(|n| n.to_string())
+                    missing: role_needs(role, &issues)
+                        .into_iter()
+                        .filter(|n| !connected.iter().any(|c| c == n))
                         .collect(),
                 }
             })
@@ -1189,11 +1299,32 @@ impl Core {
         Ok(FactoryView {
             workspace: n,
             on,
+            issues,
+            issue_sources: ISSUE_SOURCES
+                .iter()
+                .map(|(id, name)| IssueSource {
+                    id: (*id).into(),
+                    name: (*name).into(),
+                })
+                .collect(),
             repos: repos.iter().map(|r| r.display().to_string()).collect(),
             roles,
             routine_id,
         })
     }
+}
+
+/// The integrations a role works through in a team taking issues from
+/// `issues`: pm needs that tracker and GitHub, the others GitHub.
+fn role_needs(role: &TeamRole, issues: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for n in role.needs {
+        let n = if *n == "linear" { issues } else { n };
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    out
 }
 
 fn first_line(s: &str) -> String {

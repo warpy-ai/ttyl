@@ -979,6 +979,12 @@ pub struct FactoryView {
     pub workspace: u32,
     /// Whether the team is set up in this workspace.
     pub on: bool,
+    /// The issue tracker the team works from: an id in `issue_sources`.
+    #[serde(default)]
+    pub issues: String,
+    /// The trackers it can work from.
+    #[serde(default)]
+    pub issue_sources: Vec<IssueSource>,
     /// The workspace's repositories: every team mate gets a worktree of
     /// each one.
     #[serde(default)]
@@ -988,6 +994,20 @@ pub struct FactoryView {
     /// owner turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueSource {
+    /// The integration's id: `linear`, `jira`, `github`…
+    pub id: String,
+    pub name: String,
+}
+
+/// `PATCH /v1/workspaces/{n}/team`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchTeam {
+    #[serde(default)]
+    pub issues: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

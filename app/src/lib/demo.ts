@@ -192,6 +192,14 @@ export function createDemoBridge(): Bridge {
   }
   // Workspaces with a coding team set up (`?team` starts with one in 1).
   const teamWs = new Set<number>()
+  const teamIssues = new Map<number, string>()
+  const ISSUE_SOURCES = [
+    { id: 'linear', name: 'Linear' },
+    { id: 'jira', name: 'Jira' },
+    { id: 'github', name: 'GitHub Issues' },
+    { id: 'gitlab', name: 'GitLab' },
+    { id: 'clickup', name: 'ClickUp' },
+  ]
   const wsSettings = new Map<number, { name: string | null; dir: string | null; repos: string[]; sources?: WorkspaceSource[]; context: string; env: Record<string, string> }>([
     [1, { name: 'ttyl', dir: '~/code/ttyl', repos: ['~/code/ttyl'], context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
   ])
@@ -589,12 +597,15 @@ export function createDemoBridge(): Bridge {
     return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }] }
   }
   const factoryView = (n: number): FactoryView => {
-    const needs: Record<string, string[]> = { pm: ['linear', 'github'], eng: ['github'], review: ['github'] }
+    const issues = teamIssues.get(n) ?? 'linear'
+    const needs: Record<string, string[]> = { pm: [...new Set([issues, 'github'])], eng: ['github'], review: ['github'] }
     const ws = wsView(n)
     const inWs = (role: string) => [...mates.values()].find((c) => c.name === role && (c.workspace ?? 1) === n)
     return {
       workspace: n,
       on: teamWs.has(n),
+      issues,
+      issue_sources: ISSUE_SOURCES,
       repos: (ws.resolved ?? []).map((r) => r.path),
       roles: Object.entries(needs).map(([role, need]) => ({
         role,
@@ -613,9 +624,17 @@ export function createDemoBridge(): Bridge {
       })(),
     }
   }
-  const teamApi = (method: string, n: number): FactoryView => {
+  const teamApi = (method: string, n: number, body?: unknown): FactoryView => {
     if (!(n >= 1 && n <= 9)) throw new Error('workspaces are numbered 1 to 9')
     if (method === 'GET') return factoryView(n)
+    if (method === 'PATCH') {
+      const issues = (body as { issues?: string }).issues
+      if (issues) {
+        if (!ISSUE_SOURCES.some((x) => x.id === issues)) throw new Error(`the team can't take issues from ${issues}`)
+        teamIssues.set(n, issues)
+      }
+      return factoryView(n)
+    }
     if (method === 'DELETE') {
       teamWs.delete(n)
       for (const [rid, r] of routines) if (r.mate === 'pm' && (r.workspace ?? 1) === n) routines.delete(rid)
@@ -1011,7 +1030,7 @@ export function createDemoBridge(): Bridge {
     const fail = (m: string) => {
       throw new Error(m)
     }
-    if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid)) as T
+    if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid), body) as T
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
     if (res === 'github' && rid === 'issues') {
       const [, , , owner, name, num, action] = parts

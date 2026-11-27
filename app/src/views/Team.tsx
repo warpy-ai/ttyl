@@ -13,7 +13,7 @@ import { t, tx } from '../lib/i18n/index.ts'
 
 const err = (e: unknown) => String((e as Error).message ?? e)
 
-const NAMES: Record<string, string> = { linear: 'Linear', github: 'GitHub' }
+const NAMES: Record<string, string> = { linear: 'Linear', github: 'GitHub', jira: 'Jira', gitlab: 'GitLab', clickup: 'ClickUp' }
 
 /** How a run goes, step by step, so the section explains itself. */
 const FLOW: { who: string; what: string }[] = [
@@ -86,6 +86,16 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
     }
   }
 
+  const pickIssues = async (issues: string) => {
+    setError(null)
+    try {
+      setTeam(await bridge.api<FactoryView>('PATCH', `/v1/workspaces/${workspace}/team`, { issues }))
+      void reload()
+    } catch (e) {
+      setError(err(e))
+    }
+  }
+
   const turnOff = async () => {
     if (!confirmOff) return setConfirmOff(true)
     setConfirmOff(false)
@@ -103,6 +113,7 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
   }
 
   if (!team) return null
+  const tracker = team.issue_sources.find((x) => x.id === team.issues)?.name ?? team.issues
   const ready = team.on && team.roles.every((r) => r.installed && r.missing.length === 0)
   return (
     <div className="field team">
@@ -122,6 +133,20 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
             </li>
           ))}
         </ol>
+
+        {saved && (
+          <label className="team-issues">
+            <span className="dim">{t('Issues from')}</span>
+            <select value={team.issues} onChange={(e) => void pickIssues(e.target.value)} aria-label={t('Where pm takes issues from')}>
+              {team.issue_sources.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+            <small className="dim">{t('pm reads, comments on and moves issues there.')}</small>
+          </label>
+        )}
 
         {!team.on ? (
           <div className="team-setup-foot">
@@ -187,7 +212,7 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
                 <div style={{ flex: 1 }}>
                   <div>{t('Weekday triage at 9:00')}</div>
                   <div className="dim" style={{ fontSize: 12 }}>
-                    {t("This workspace's pm picks the top unstarted Linear issue assigned to you and starts a run.")}
+                    {t("This workspace's pm picks the top unstarted {tracker} issue assigned to you and starts a run.", { tracker })}
                   </div>
                 </div>
                 <label className="switch" title={routine.enabled ? t('Pause') : t('Turn on')}>

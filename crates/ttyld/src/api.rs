@@ -42,7 +42,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/detect", post(detect_source))
         .route(
             "/v1/workspaces/{n}/team",
-            get(team).post(setup_team).delete(remove_team),
+            get(team)
+                .post(setup_team)
+                .patch(patch_team)
+                .delete(remove_team),
         )
         .route(
             "/v1/workspaces/{n}",
@@ -566,6 +569,18 @@ async fn setup_team(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(view))
+}
+
+/// Changes a workspace's team: where it takes its issues from.
+async fn patch_team(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::PatchTeam>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(match req.issues {
+        Some(i) => core.set_team_issues(n, &i)?,
+        None => core.team(n)?,
+    }))
 }
 
 async fn remove_team(

@@ -1384,6 +1384,8 @@ html[data-view='demo'] body {
 /* The Team section of a workspace's settings. */
 .field.team .team-body { display: flex; flex-direction: column; gap: 8px; }
 .field.team .team-body > .profiles { margin: 0; }
+.team-issues { display: flex; align-items: center; gap: 8px; font-size: 13px; flex-wrap: wrap; }
+.team-issues select { font: inherit; padding: 3px 8px; border-radius: 8px; }
 .team-setup-foot { display: flex; align-items: center; gap: 8px; }
 .team-setup-foot small { flex: 1; min-width: 0; }
 .team-start { font-size: 13px; line-height: 19px; padding: 10px 12px; border-radius: 12px; background: var(--fill-soft); }

@@ -32,6 +32,9 @@ pub(crate) struct Settings {
     /// submodules (core/sources.rs).
     pub sources: Vec<WorkspaceSource>,
     pub context: String,
+    /// With a coding team here, the issue tracker it works from
+    /// (core/factory.rs `ISSUE_SOURCES`); `None` without a team.
+    pub team_issues: Option<String>,
 }
 
 impl Settings {
@@ -79,7 +82,7 @@ pub(crate) fn team_on(db: &Connection, n: u32) -> bool {
 
 pub(crate) fn load(db: &Connection, n: u32) -> Settings {
     db.query_row(
-        "SELECT name, dir, repos, context, sources FROM workspaces WHERE n = ?1",
+        "SELECT name, dir, repos, context, sources, team, team_issues FROM workspaces WHERE n = ?1",
         [n],
         |r| {
             let repos: Option<String> = r.get(2)?;
@@ -97,6 +100,12 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
                     .get::<_, Option<String>>(4)?
                     .and_then(|j| serde_json::from_str(&j).ok())
                     .unwrap_or_default(),
+                team_issues: (r.get::<_, i64>(5)? != 0).then(|| {
+                    r.get::<_, Option<String>>(6)
+                        .ok()
+                        .flatten()
+                        .unwrap_or_else(|| factory::DEFAULT_ISSUES.into())
+                }),
             })
         },
     )
@@ -181,18 +190,21 @@ pub(crate) fn valid_key(k: &str) -> bool {
 
 /// The context message a mate gets when it joins a workspace with one.
 pub(crate) fn context_text(n: u32, s: &Settings) -> Option<String> {
-    let note = s.context.trim();
-    if note.is_empty() {
-        return None;
-    }
     let title = match &s.name {
         Some(name) => format!("workspace {n} ({name})"),
         None => format!("workspace {n}"),
     };
-    Some(format!(
-        "You are in {title}. The owner wrote this context for every mate in it; \
-         read it before you start and follow it:\n\n{note}"
-    ))
+    let note = s.context.trim();
+    let team = s.team_issues.as_deref().map(factory::issues_line);
+    match (note.is_empty(), team) {
+        (true, None) => None,
+        (true, Some(team)) => Some(format!("You are in {title}. {team}")),
+        (false, team) => Some(format!(
+            "You are in {title}.{} The owner wrote this context for every mate in it; \
+             read it before you start and follow it:\n\n{note}",
+            team.map(|t| format!(" {t}")).unwrap_or_default()
+        )),
+    }
 }
 
 impl Core {
@@ -589,5 +601,12 @@ mod tests {
         let t = context_text(2, &s).unwrap();
         assert!(t.contains("workspace 2 (api)"));
         assert!(t.ends_with("Use pnpm."));
+        // A coding team says where its issues live, context or not.
+        let team = Settings {
+            team_issues: Some("jira".into()),
+            ..Default::default()
+        };
+        let t = context_text(3, &team).unwrap();
+        assert!(t.contains("Jira"), "{t}");
     }
 }

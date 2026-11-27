@@ -125,6 +125,9 @@ enum TeamCmd {
     Setup { workspace: u32 },
     /// Take the team out of a workspace.
     Off { workspace: u32 },
+    /// Where a workspace's team takes its issues from: linear, jira,
+    /// github, gitlab or clickup.
+    Issues { workspace: u32, source: String },
     /// Recent runs: who handed what to whom.
     Runs,
     /// Merge requests waiting for you.
@@ -165,7 +168,17 @@ fn print_team(f: &FactoryView) {
         );
         return;
     }
-    println!("Workspace {}: {}", f.workspace, f.repos.join(", "));
+    let issues = f
+        .issue_sources
+        .iter()
+        .find(|s| s.id == f.issues)
+        .map(|s| s.name.as_str())
+        .unwrap_or(f.issues.as_str());
+    println!(
+        "Workspace {}: {} (issues from {issues})",
+        f.workspace,
+        f.repos.join(", ")
+    );
     for r in &f.roles {
         let state = if !r.installed {
             "not installed".to_string()
@@ -761,6 +774,18 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             print_team(&f);
             println!("The pm triage routine is paused; turn it on with `ttyl routines on <id>`.");
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Issues { workspace, source }),
+        } => {
+            let f: FactoryView = client
+                .request(
+                    Method::PATCH,
+                    &format!("/v1/workspaces/{workspace}/team"),
+                    Some(&serde_json::json!({ "issues": source })),
+                )
+                .await?;
+            print_team(&f);
         }
         Cmd::Team {
             cmd: Some(TeamCmd::Off { workspace }),

@@ -351,6 +351,10 @@ export interface FactoryView {
   workspace: number
   /** Whether the team is set up in this workspace. */
   on: boolean
+  /** The issue tracker the team works from: an id in `issue_sources`. */
+  issues: string
+  /** The trackers it can work from (`linear`, `jira`, `github`…). */
+  issue_sources: { id: string; name: string }[]
   /** The workspace's repositories: each team mate gets a worktree of every one. */
   repos: string[]
   roles: RoleView[]

@@ -27,11 +27,13 @@ ttyl team setup 2              # workspace 2
 ttyl team                      # each workspace's team and what its roles still need
 ```
 
-This installs the `pm`, `eng` and `review` [profiles](/docs/profiles/), starts the three mates in that workspace, and adds a **paused** weekday 09:00 triage routine for its pm. Each workspace can have its own team: names only need to be unique inside a workspace, so `@pm` means the pm in the workspace you are in, and `@pm:3` the one in workspace 3. `ttyl team off 2` takes the team out of workspace 2. Then connect what each role needs in [integrations](/docs/integrations/):
+This installs the `pm`, `eng` and `review` [profiles](/docs/profiles/), starts the three mates in that workspace, and adds a **paused** weekday 09:00 triage routine for its pm. Each workspace can have its own team: names only need to be unique inside a workspace, so `@pm` means the pm in the workspace you are in, and `@pm:3` the one in workspace 3. `ttyl team off 2` takes the team out of workspace 2.
+
+pm takes issues from Linear unless you pick another tracker under **Issues from** in the same section: Jira, GitHub Issues, GitLab or ClickUp (`ttyl team issues 2 jira`). The triage routine and the table below follow the choice. Then connect what each role needs in [integrations](/docs/integrations/):
 
 | Role | Needs |
 | --- | --- |
-| pm | Linear and GitHub |
+| pm | The workspace's tracker (Linear by default) and GitHub |
 | eng | GitHub |
 | review | GitHub |
 

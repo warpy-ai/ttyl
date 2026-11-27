@@ -220,6 +220,9 @@ const MIGRATIONS: &[&str] = &[
     // it's set up there, and which workspace a routine's mate lives in.
     "ALTER TABLE workspaces ADD COLUMN team INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE routines ADD COLUMN workspace INTEGER",
+    // Where a workspace's coding team takes its issues from (`linear`,
+    // `jira`, `github`…); Linear when unset.
+    "ALTER TABLE workspaces ADD COLUMN team_issues TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

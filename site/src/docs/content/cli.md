@@ -80,6 +80,7 @@ ttyl plugin rm my-plugin
 ```sh
 ttyl team                                 # each workspace's team and its roles
 ttyl team setup 2                         # set the team up in workspace 2
+ttyl team issues 2 jira                   # its issues come from Jira
 ttyl team off 2
 ttyl team runs
 ttyl team merges

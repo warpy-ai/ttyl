@@ -1189,7 +1189,10 @@ const ptBR: Record<string, string> = {
   'Remove the team? Its mates stay open': 'Tirar o time? Os parças continuam abertos',
   'remove team': 'tirar o time',
   "Sign-ins belong to the pm, eng and review profiles, so every workspace's team shares them.": 'Os logins são dos perfis pm, eng e review, então o time de cada workspace usa os mesmos.',
-  "This workspace's pm picks the top unstarted Linear issue assigned to you and starts a run.": 'O pm deste workspace pega a primeira issue não iniciada do Linear atribuída a você e começa uma rodada.',
+  "This workspace's pm picks the top unstarted {tracker} issue assigned to you and starts a run.": 'O pm deste workspace pega a primeira issue não iniciada do {tracker} atribuída a você e começa uma rodada.',
+  'Issues from': 'Issues do',
+  'Where pm takes issues from': 'De onde o pm pega as issues',
+  'pm reads, comments on and moves issues there.': 'O pm lê, comenta e move as issues lá.',
   'pm, eng and review start in this workspace': 'pm, eng e review começam neste workspace',
 }
 
