@@ -575,6 +575,7 @@ When review asks to merge, a merge card appears in its box and in the huddle, an
 - **Not yet** opens a one-line field ("What should change?"); the note goes back to review.
 - If GitHub refuses, the card stays with the reason in red ("Couldn't merge: Required status check is failing") and can be tried again.
 - While a card waits, review's icon shows `ask` with the note "waiting for your merge", and one notification says "review asks you to merge warpy-ai/ttyl#57".
+- **A set.** When the mate opened pull requests in several repositories from one branch, the card lists them all under the summary, one row each: a green dot, a red dot, `○` before ttyl has looked at its checks, `◌` for a draft, `✓` once merged. All green: the button reads "Squash and merge all 2" and merges them in order. Only some green: "Only some of these are green." and three buttons, **Merge the green ones now**, **Merge all anyway** and **Wait until all are green** (the primary one, ⌘⏎). Waiting shows "Waiting until every one is green. ttyl merges them all then." What merged and what is left shows under the rows, red only when GitHub refused one.
 
 ### Team stand-up
 

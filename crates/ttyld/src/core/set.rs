@@ -430,7 +430,11 @@ pub(crate) fn write_files(
          This folder is yours. Each folder in it is your own git worktree of one \
          repository; commit in the folder you changed. Work only here, never in the \
          original checkouts. To start work, cut one branch across all of them \
-         with the `start_branch` tool rather than switching each by hand.\n\n\
+         with the `start_branch` tool rather than switching each by hand. \
+         Open a pull request from that branch in each repository you changed, \
+         list the others in each one's description, and call `request_merge` \
+         once: the owner's merge card shows them all and merges them together, \
+         in the order you opened them.\n\n\
          | Folder | Worktree of | Default branch |\n| --- | --- | --- |\n"
     );
     for (r, n) in repos.iter().zip(&names) {

@@ -42,6 +42,24 @@ pub(crate) struct Watch {
     /// Comment-only wakes in a row.
     #[serde(default)]
     quiet: u32,
+    /// The branch it merges from, which ties a set of pull requests
+    /// across repositories together (core/pr_sets.rs).
+    #[serde(default)]
+    head: String,
+    /// Some check on `sha` hasn't finished.
+    #[serde(default)]
+    pending: bool,
+}
+
+impl Watch {
+    pub(super) fn head(&self) -> &str {
+        &self.head
+    }
+
+    /// No failing or running checks and no conflicts.
+    pub(super) fn green(&self) -> bool {
+        self.failing.is_empty() && !self.pending && !self.dirty
+    }
 }
 
 fn quote(text: &str) -> String {
@@ -81,6 +99,8 @@ pub(crate) fn watch_news(prev: Option<&Watch>, pr: &PullDetail) -> (Watch, Vec<S
         reviews: reviews.len(),
         comments: comments.len(),
         quiet: prev.map_or(0, |p| p.quiet),
+        head: pr.head.clone(),
+        pending: pr.checks.iter().any(|c| c.status != "completed"),
     };
     let Some(prev) = prev else {
         return (next, Vec::new());
@@ -243,6 +263,7 @@ impl Core {
                     self.record_watch(&mate_id, &pr, prev.as_ref());
                 }
             }
+            self.merge_waiting().await;
         }
     }
 

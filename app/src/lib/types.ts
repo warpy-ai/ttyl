@@ -293,7 +293,26 @@ export interface MergeView {
   note?: string
   created_at: number
   resolved_at?: number
+  /** Every pull request the mate opened from the same branch across its
+   *  repositories, this one included, in merge order. Empty when alone. */
+  set?: SetPr[]
+  /** The owner chose to wait until every one is green. */
+  waiting?: boolean
 }
+
+export interface SetPr {
+  repo: string
+  number: number
+  url: string
+  title?: string
+  state: 'open' | 'draft' | 'merged' | 'closed'
+  /** No failing or running checks and no conflicts; unknown until looked at. */
+  green?: boolean
+}
+
+/** Which of a set to merge when only some are green. */
+export type MergeScope = 'all' | 'green' | 'wait'
+
 
 /** One chain of handoffs, oldest step first. */
 export interface RunView {

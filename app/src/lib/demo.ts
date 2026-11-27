@@ -907,7 +907,13 @@ export function createDemoBridge(): Bridge {
     messages.get(eng.id)!.push(msg(eng.id, 'mate', 'PR #57 is up: CSV export on reports. 212 passed, 1 skipped.', 600_000))
     handoff(eng, review, `Review https://github.com/${REPO}/pull/57`, 'Adds an Export CSV button that reuses the report query. Risk: large reports stream in memory. 212 passed.', run, 590_000)
     messages.get(review.id)!.push(msg(review.id, 'mate', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
-    askMerge(review, 57, 'CSV export on the reports page, respecting filters. CI green; I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
+    askMerge(review, 57, 'CSV export on the reports page, respecting filters, with the API endpoint it calls in acme/api#31. I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
+    // The run touched two repositories from one branch, so the card is a set.
+    const open = [...merges.values()].find((m) => m.number === 57)!
+    open.set = [
+      { repo: 'acme/api', number: 31, url: 'https://github.com/acme/api/pull/31', title: 'CSV endpoint for reports', state: 'open', green: false },
+      { repo: REPO, number: 57, url: `https://github.com/${REPO}/pull/57`, title: 'Export CSV on reports', state: 'open', green: true },
+    ]
     // An everyday handoff outside the team, which the Team tab leaves out.
     const home = newMate(5, 'home', 'waiting')
     mates.set(home.id, home)
@@ -1181,7 +1187,7 @@ export function createDemoBridge(): Bridge {
     if (res === 'merges' && rid) {
       const m = merges.get(rid) ?? fail('no such merge request')!
       if (m.state !== 'open') fail(`${m.repo}#${m.number} is already ${m.state}`)
-      const { action, note: why } = body as { action: 'merge' | 'decline'; note?: string | null }
+      const { action, note: why, scope } = body as { action: 'merge' | 'decline'; note?: string | null; scope?: 'all' | 'green' | 'wait' }
       const review = mates.get(m.mate_id)
       if (action === 'decline') {
         Object.assign(m, { state: 'declined', note: why ?? undefined, resolved_at: now() })
@@ -1192,9 +1198,36 @@ export function createDemoBridge(): Bridge {
         }
         return { ...m } as T
       }
+      const open = (m.set ?? []).filter((p) => p.state === 'open' || p.state === 'draft')
+      if (open.length && !open.every((p) => p.green) && !scope) fail('only some pull requests in this set are green')
+      if (open.length && scope === 'wait' && !open.every((p) => p.green)) {
+        m.waiting = true
+        events.emit({ type: 'merge', merge: { ...m } })
+        // The red one goes green a little later, and the set merges itself.
+        setTimeout(() => {
+          for (const p of m.set ?? []) p.green = true
+          events.emit({ type: 'merge', merge: { ...m } })
+          setTimeout(() => {
+            m.waiting = false
+            for (const p of m.set ?? []) p.state = 'merged'
+            Object.assign(m, { state: 'merged', resolved_at: now() })
+            events.emit({ type: 'merge', merge: { ...m } })
+            if (review) setStatus(review, 'waiting', null)
+          }, 900)
+        }, 4000)
+        return { ...m } as T
+      }
       m.state = 'merging'
       events.emit({ type: 'merge', merge: { ...m } })
       await new Promise((r) => setTimeout(r, 900))
+      if (open.length && scope === 'green') {
+        for (const p of open) if (p.green) p.state = 'merged'
+        const left = open.filter((p) => p.state !== 'merged').map((p) => `${p.repo}#${p.number}`)
+        Object.assign(m, { state: 'open', note: `Merged ${open.filter((p) => p.state === 'merged').map((p) => `${p.repo}#${p.number}`).join(', ')}. Still open: ${left.join(', ')}.` })
+        events.emit({ type: 'merge', merge: { ...m } })
+        return { ...m } as T
+      }
+      for (const p of m.set ?? []) p.state = 'merged'
       Object.assign(m, { state: 'merged', note: 'a41c09e7', resolved_at: now() })
       events.emit({ type: 'merge', merge: { ...m } })
       if (review) setStatus(review, 'waiting', null)

@@ -3523,3 +3523,110 @@ async fn skills_go_to_the_profiles_picked() {
         .join("writer/.claude/skills/beta/SKILL.md")
         .is_file());
 }
+
+// ---- pull request sets (core/pr_sets.rs) ----------------------------------
+
+#[tokio::test]
+async fn a_set_merge_card_asks_when_only_some_are_green() {
+    use ttyl_api::api::{MergeScope, PullCheckRun, PullDetail};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "ship it everywhere")).unwrap();
+    reply(
+        &f.core,
+        &a.id,
+        conn,
+        "Opened https://github.com/o/api/pull/1 and https://github.com/o/web/pull/2",
+    );
+    let pr = |repo: &str, number: u64, failing: bool| PullDetail {
+        repo: repo.into(),
+        number,
+        url: format!("https://github.com/{repo}/pull/{number}"),
+        title: "Ship it".into(),
+        body: String::new(),
+        body_html: None,
+        state: PrState::Open,
+        author: None,
+        head: "ttyl/ship".into(),
+        base: "main".into(),
+        head_sha: "a".into(),
+        created_at: None,
+        updated_at: None,
+        additions: 1,
+        deletions: 0,
+        changed_files: 1,
+        commits: 1,
+        mergeable: Some(true),
+        mergeable_state: Some("clean".into()),
+        checks: vec![PullCheckRun {
+            name: "ci".into(),
+            status: "completed".into(),
+            conclusion: Some(if failing { "failure" } else { "success" }.into()),
+            url: None,
+        }],
+        files: vec![],
+        timeline: vec![],
+        can_act: true,
+    };
+    f.core.record_watch(&a.id, &pr("o/api", 1, false), None);
+    f.core.record_watch(&a.id, &pr("o/web", 2, true), None);
+    request_merge(&f.core, &a.id, conn, "o/api#1");
+    let m = f.core.merges().unwrap().remove(0);
+    let set: Vec<(&str, u64, Option<bool>)> = m
+        .set
+        .iter()
+        .map(|p| (p.repo.as_str(), p.number, p.green))
+        .collect();
+    assert_eq!(
+        set,
+        vec![("o/api", 1, Some(true)), ("o/web", 2, Some(false))]
+    );
+
+    // Mixed: a plain yes is refused, so the owner chooses.
+    let err = f.core.merge_card(&m.id, None).await.unwrap_err();
+    assert!(err.to_string().contains("only some"), "{err}");
+    let v = f
+        .core
+        .merge_card(&m.id, Some(MergeScope::Wait))
+        .await
+        .unwrap();
+    assert!(v.waiting);
+    assert_eq!(v.state, MergeState::Open);
+
+    // Green only: o/api#1 is tried, and the refusal is on the card.
+    let v = f
+        .core
+        .merge_card(&m.id, Some(MergeScope::Green))
+        .await
+        .unwrap();
+    assert_eq!(v.state, MergeState::Open);
+    assert!(!v.waiting);
+    assert!(
+        v.note
+            .as_deref()
+            .unwrap()
+            .starts_with("GitHub refused o/api#1"),
+        "{:?}",
+        v.note
+    );
+
+    // Both merge: the card closes, o/web#2 gets a merged card of its own,
+    // and the mate hears about both.
+    events(&mut rx);
+    f.core.member_merged(&m.id, "o/api", 1, "s1");
+    f.core.member_merged(&m.id, "o/web", 2, "s2");
+    let v = f
+        .core
+        .finish_set_merge(&m.id, &["o/api#1".into(), "o/web#2".into()], None)
+        .unwrap();
+    assert_eq!(v.state, MergeState::Merged);
+    let all = f.core.merges().unwrap();
+    assert!(all
+        .iter()
+        .any(|x| x.repo == "o/web" && x.number == 2 && x.state == MergeState::Merged));
+    let got = events(&mut rx);
+    assert!(got
+        .iter()
+        .any(|(t, _)| t.contains("merged o/api#1, o/web#2")));
+}

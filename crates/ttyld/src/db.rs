@@ -213,6 +213,9 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE mate_prs ADD COLUMN watched_at INTEGER",
     // Where a workspace's repositories come from (core/sources.rs), as JSON.
     "ALTER TABLE workspaces ADD COLUMN sources TEXT",
+    // A merge card waiting for every pull request in its set to go green
+    // (core/pr_sets.rs).
+    "ALTER TABLE merges ADD COLUMN wait_green INTEGER NOT NULL DEFAULT 0",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
