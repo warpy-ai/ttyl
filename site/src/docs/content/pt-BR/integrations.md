@@ -47,9 +47,13 @@ Escolha quem pode usar, como em qualquer app, e clique em **Adicionar**. Os seus
 
 As chaves que você cola vão pras Chaves do macOS, nunca pra um arquivo. Um servidor remoto recebe os headers do ttyl a cada início, e um comando com chaves é iniciado pelo ttyl, que entrega o ambiente pra ele. Só adicione servidores em que você confia: um parça pode chamar qualquer ferramenta que eles oferecem, depois que você aprova.
 
-## Configuração única do app {#one-time-app-setup}
+## Slack, Gmail e Drive {#slack-gmail-and-drive}
 
-Slack, Gmail e Drive não têm registro dinâmico de cliente, então mostram **Precisa configurar o app uma vez** até você salvar um app OAuth. **Configurar…** te guia: um link pro console do provedor, a URL de redirecionamento, e campos pro client ID e o secret.
+Slack, Gmail e Drive não têm registro dinâmico de cliente, então o ttyl traz os próprios apps OAuth pra eles: um cliente do Google pro Gmail e o Drive, e um app do Slack. Eles conectam com um clique, como os outros.
+
+### Usando o seu próprio app {#using-your-own-app}
+
+Você ainda pode usar um app OAuth seu, por exemplo quando o seu Google Workspace só libera apps aprovados, ou numa build sem os apps do ttyl (onde essas linhas mostram **Precisa configurar o app uma vez**). Um app que você salva vale mais que o do ttyl. **Configurar…** te guia: um link pro console do provedor, a URL de redirecionamento, e campos pro client ID e o secret.
 
 Registre o app com esta URL de redirecionamento:
 
@@ -58,6 +62,16 @@ http://localhost:47615/callback
 ```
 
 No Google, crie um cliente OAuth do tipo **Desktop app** e ligue as APIs do Gmail e do Drive. Um cliente do Google serve os dois.
+
+No Slack, adicione estes **user token scopes** em OAuth & Permissions:
+
+```text
+canvases:read canvases:write channels:history channels:read chat:write emoji:read
+files:read files:write groups:history groups:read im:history im:read mpim:history
+mpim:read reactions:read reactions:write search:read.files search:read.im
+search:read.mpim search:read.private search:read.public search:read.users
+users:read users:read.email
+```
 
 ```sh
 TTYL_CLIENT_SECRET=... ttyl integrations app slack --client-id 123.456

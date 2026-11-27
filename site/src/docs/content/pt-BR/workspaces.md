@@ -72,6 +72,10 @@ Clique com o botão direito no número de um workspace, ou em **Workspaces…** 
 
 ![O painel de ajustes do workspace acima da barra de entrada](/shots/guide/workspace-settings.webp)
 
+## Um time de código por workspace {#a-coding-team-per-workspace}
+
+A seção **Time de código** nos ajustes de um workspace monta o [pm, o eng e o review](/docs/coding-team/) ali. Eles trabalham nos repositórios do workspace, aparecem ao lado da barra com os outros parças dele, e mantêm as execuções e a triagem dos dias úteis nesse workspace. Outro workspace pode ter um time só dele.
+
 ## O que salvar faz {#what-saving-does}
 
 Uma pasta, um repositório ou uma variável nova precisa de uma sessão nova, então o ttyl reinicia os parças onde dá pra fazer isso com segurança:
