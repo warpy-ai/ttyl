@@ -8,6 +8,7 @@ import { Glyph } from '../lib/glyphs.tsx'
 import { label } from '../lib/store.ts'
 import { ago, GROUPS, rowLine, type Grouped, type LaterChoice } from '../lib/inbox.ts'
 import type { Attention, ClosedMate, MateView } from '../lib/types.ts'
+import { t } from '../lib/i18n/index.ts'
 
 /** One selectable line: an open mate, or a closed one to reopen. */
 export type InboxRow = { kind: 'mate'; mate: MateView; group: Attention } | { kind: 'closed'; closed: ClosedMate }
@@ -69,9 +70,9 @@ function MateRow({ m, group, now, sel, onSelect, onOpen }: { m: MateView; group:
       </span>
       <span className="ib-text">
         <span className="ib-who">
-          <span className="mono">#{m.number}</span> <b>{m.name ?? 'unnamed'}</b>
-          <span className="ib-ws mono">ws {m.workspace ?? 1}</span>
-          {m.back && <span className="ib-back">back</span>}
+          <span className="mono">#{m.number}</span> <b>{m.name ?? t('unnamed')}</b>
+          <span className="ib-ws mono">{t('ws {n}', { n: m.workspace ?? 1 })}</span>
+          {m.back && <span className="ib-back">{t('back')}</span>}
         </span>
         <span className="ib-line">{rowLine(m, now)}</span>
       </span>
@@ -87,7 +88,7 @@ export function Inbox({ groups, closed, expanded, selected, now, later, onSelect
   }, [selected])
   const count = (g: Attention) => groups[g].length + (g === 'settled' ? closed.length : 0)
   return (
-    <div className="inbox glass" role="dialog" aria-label="Inbox">
+    <div className="inbox glass" role="dialog" aria-label={t('Inbox')}>
       <div className="ib-list" role="listbox" ref={list}>
         {GROUPS.map((g) => {
           const open = expanded.has(g.id)
@@ -127,15 +128,15 @@ export function Inbox({ groups, closed, expanded, selected, now, later, onSelect
                           <span className="ib-icon closed" />
                           <span className="ib-text">
                             <span className="ib-who">
-                              <b>{c.name ?? 'unnamed'}</b> <span className="ib-ws">closed</span>
+                              <b>{c.name ?? t('unnamed')}</b> <span className="ib-ws">{t('closed')}</span>
                             </span>
-                            <span className="ib-line">{c.last_message ?? 'No messages'}</span>
+                            <span className="ib-line">{c.last_message ?? t('No messages')}</span>
                           </span>
                           <span className="ib-age mono">{sel ? '⏎ reopen' : ago(c.closed_at, now)}</span>
                         </div>
                       )
                     })}
-                  {!count(g.id) && <div className="ib-empty dim">{g.id === 'needs_you' ? 'Nothing needs you.' : 'None.'}</div>}
+                  {!count(g.id) && <div className="ib-empty dim">{g.id === 'needs_you' ? t('Nothing needs you.') : t('None.')}</div>}
                 </>
               )}
             </div>
@@ -143,8 +144,8 @@ export function Inbox({ groups, closed, expanded, selected, now, later, onSelect
         })}
       </div>
       {later && (
-        <div className="ib-later" role="menu" aria-label="Talk later">
-          <span className="dim mono">Later:</span>
+        <div className="ib-later" role="menu" aria-label={t('Talk later')}>
+          <span className="dim mono">{t('Later:')}</span>
           {later.choices.map((c, i) => (
             <button key={c.label} className={`ib-later-btn${i === later.active ? ' active' : ''}`} onMouseDown={(e) => (e.preventDefault(), onLater(i))}>
               <span className="mono dim">{i + 1}</span> {c.label}
@@ -153,17 +154,17 @@ export function Inbox({ groups, closed, expanded, selected, now, later, onSelect
         </div>
       )}
       <div className="ib-foot mono">
-        <span><b>↑↓</b> move</span>
-        <span><b>type</b> reply</span>
-        <span><b>⌘O</b> open box</span>
-        <span><b>⌘L</b> later</span>
-        <span><b>⌘E</b> settle</span>
-        <span><b>⇥</b> next group</span>
-        <span><b>esc</b> close</span>
+        <span><b>↑↓</b> {t('move')}</span>
+        <span><b>{t('type')}</b> {t('reply')}</span>
+        <span><b>⌘O</b> {t('open box')}</span>
+        <span><b>⌘L</b> {t('later')}</span>
+        <span><b>⌘E</b> {t('settle')}</span>
+        <span><b>⇥</b> {t('next group')}</span>
+        <span><b>esc</b> {t('close')}</span>
       </div>
     </div>
   )
 }
 
 /** The label used when the selected row is named elsewhere. */
-export const rowLabel = (r: InboxRow) => (r.kind === 'mate' ? label(r.mate) : (r.closed.name ?? 'closed mate'))
+export const rowLabel = (r: InboxRow) => (r.kind === 'mate' ? label(r.mate) : (r.closed.name ?? t('closed mate')))

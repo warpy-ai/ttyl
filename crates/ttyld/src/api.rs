@@ -13,8 +13,9 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, CloneRepo, ConnectIntegration, CreateMate, CreateProfile,
-    CreateRoutine, ErrorBody, IntegrationApp, IssueState, MergeAction, PatchMate, PatchProfile,
-    PatchRoutine, PullComment, PullMerge, PullReview, PutRemote, RemoteView, SendMessage,
+    CreateRoutine, ErrorBody, IntegrationApp, IssueState, LocaleView, MergeAction, PatchMate,
+    PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale, PutRemote,
+    RemoteView, SendMessage,
 };
 
 use crate::core::{Core, CoreError};
@@ -140,6 +141,7 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/previews", post(preview))
         .route("/v1/stream", get(stream))
+        .route("/v1/locale", get(locale).put(put_locale))
         .route("/v1/remote", get(remote).put(put_remote))
         .route("/v1/remote/pair", post(remote_pair).delete(remote_unpair))
         .route("/v1/remote/devices/{id}", delete(remote_device))
@@ -874,6 +876,17 @@ struct StreamQuery {
 
 async fn remote(State(core): State<Arc<Core>>) -> Result<Json<RemoteView>, CoreError> {
     Ok(Json(core.remote()?.view()))
+}
+
+async fn locale(State(core): State<Arc<Core>>) -> Json<LocaleView> {
+    Json(core.locale())
+}
+
+async fn put_locale(
+    State(core): State<Arc<Core>>,
+    Json(body): Json<PutLocale>,
+) -> Result<Json<LocaleView>, CoreError> {
+    core.set_locale(&body.locale).map(Json)
 }
 
 async fn put_remote(

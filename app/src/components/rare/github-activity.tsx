@@ -13,6 +13,7 @@ import {
   type Transition,
 } from "motion/react";
 import { cn } from './utils.ts';
+import { t, tn, locale } from '../../lib/i18n/index.ts'
 
 export type ContributionLevel = 0 | 1 | 2 | 3 | 4;
 
@@ -31,7 +32,7 @@ export type RepoContribution = {
 
 const DEFAULT_ACCENT = "#39d353";
 const DEFAULT_CELL_SIZE = 11;
-const DEFAULT_LABEL = "Top contributions in:";
+const DEFAULT_LABEL = t('Top contributions in:');
 const DEFAULT_MONTHS = 12;
 const WEEKS_PER_MONTH = 365.25 / 12 / 7;
 const STACK_LIMIT = 3;
@@ -62,20 +63,10 @@ const LABEL_REVEAL = { duration: 0.45, ease: EASE_OUT } as const;
 
 const LEVELS = [0, 1, 2, 3, 4] as const;
 
-const MONTH_NAMES = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
+// Changed for ttyl: month names and dates in the app's language.
+const MONTH_NAMES = Array.from({ length: 12 }, (_, i) =>
+  new Date(2000, i, 1).toLocaleString(locale, { month: "short" }).replace(".", ""),
+);
 
 function toMonthLabels(weeks: Contribution[][]) {
   const labels: (string | null)[] = weeks.map(() => null);
@@ -106,15 +97,16 @@ type LevelStyle = { backgroundColor: string; opacity: number };
 
 type HoveredDay = { day: Contribution; x: number; y: number };
 
-const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
+const DATE_FORMAT = new Intl.DateTimeFormat(locale, {
   month: "short",
   day: "numeric",
   year: "numeric",
 });
 
 function describeDay({ count, date }: Contribution) {
-  const noun = count === 1 ? "contribution" : "contributions";
-  return `${count} ${noun} on ${DATE_FORMAT.format(new Date(`${date}T00:00:00`))}`;
+  return tn(count, '{n} contribution on {date}', '{n} contributions on {date}', {
+    date: DATE_FORMAT.format(new Date(`${date}T00:00:00`)),
+  });
 }
 
 const CALENDAR_API = "https://github-contributions-api.jogruber.de/v4";
@@ -646,7 +638,7 @@ const GitHubActivity = ({
                 aria-expanded={open}
                 aria-controls={`${uid}-panel`}
                 aria-label={
-                  open ? "Hide top repositories" : "Show top repositories"
+                  open ? t('Hide top repositories') : t('Show top repositories')
                 }
                 className="grid size-7 shrink-0 place-items-center rounded-full bg-card"
               >

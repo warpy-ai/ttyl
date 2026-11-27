@@ -5,6 +5,7 @@
 import type { Pending } from './attach.ts'
 import type { Target } from './routing.ts'
 import type { MateView } from './types.ts'
+import { t, tn } from './i18n/index.ts'
 
 export interface Draft {
   text: string
@@ -92,8 +93,8 @@ export function stash(list: Stashed[], d: Draft, now = Date.now()): Stashed[] {
 /** One line for the stash list. */
 export function stashLabel(s: Stashed): string {
   const line = s.text.trim().split('\n')[0]!.replace(/\s+/g, ' ')
-  const files = s.attached.length ? `${s.attached.length} file${s.attached.length > 1 ? 's' : ''}` : ''
-  if (!line) return files || 'Empty draft'
+  const files = s.attached.length ? tn(s.attached.length, '{n} file', '{n} files') : ''
+  if (!line) return files || t('Empty draft')
   const short = line.length > 60 ? `${line.slice(0, 57)}…` : line
   return files ? `${short} · ${files}` : short
 }
@@ -125,8 +126,8 @@ export function compose(text: string, notes: Note[], context: MateView[], self: 
   const parts: string[] = []
   if (notes.length) {
     const lines = notes.map((n, i) => {
-      const head = notes.length > 1 ? `${i + 1}. On this part of your reply:` : 'On this part of your reply:'
-      return `${head}\n${quoted(n.quote)}\n${n.note || '(quoted for context)'}`
+      const head = notes.length > 1 ? `${i + 1}. ${t('On this part of your reply:')}` : t('On this part of your reply:')
+      return `${head}\n${quoted(n.quote)}\n${n.note || t('(quoted for context)')}`
     })
     parts.push(lines.join('\n\n'))
   }
@@ -135,9 +136,10 @@ export function compose(text: string, notes: Note[], context: MateView[], self: 
   if (refs.length) {
     const names = refs.map((m) => `#${m.number}${m.name ? ` ${m.name}` : ''}`)
     parts.push(
-      `Context: ${names.join(', ')}. Read ${refs.length > 1 ? 'their boxes' : 'that box'} with read_box (${refs
-        .map((m) => `"${m.number}"`)
-        .join(', ')}) before you answer.`,
+      tn(refs.length, 'Context: {names}. Read that box with read_box ({ids}) before you answer.', 'Context: {names}. Read their boxes with read_box ({ids}) before you answer.', {
+        names: names.join(', '),
+        ids: refs.map((m) => `"${m.number}"`).join(', '),
+      }),
     )
   }
   return parts.join('\n\n')

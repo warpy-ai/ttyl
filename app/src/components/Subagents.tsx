@@ -15,12 +15,13 @@ import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
 import { parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
+import { t, tn } from '../lib/i18n/index.ts'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
-  running: 'running',
-  completed: 'done',
-  failed: 'failed',
-  stopped: 'stopped',
+  running: t('running'),
+  completed: t('done'),
+  failed: t('failed'),
+  stopped: t('stopped'),
 }
 
 /** The subagent's short name: what the mate called it, else its description. */
@@ -38,8 +39,8 @@ export function duration(ms: number): string {
 /** What the panel header says after the name: status, time, tool calls. */
 export function subagentLine(a: SubagentDetail, now: number): string {
   const took = a.ended_at ? a.ended_at - a.started_at : now - a.started_at
-  const parts = [a.status === 'completed' ? `done in ${duration(took)}` : `${STATUS_WORD[a.status]} ${duration(took)}`]
-  if (a.tool_uses) parts.push(`${a.tool_uses} tool call${a.tool_uses === 1 ? '' : 's'}`)
+  const parts = [a.status === 'completed' ? t('done in {time}', { time: duration(took) }) : `${STATUS_WORD[a.status]} ${duration(took)}`]
+  if (a.tool_uses) parts.push(tn(a.tool_uses, '{n} tool call', '{n} tool calls'))
   return parts.join(' · ')
 }
 
@@ -65,7 +66,7 @@ export function helperDot(s: Status): SubagentStatus | 'ask' {
   return 'completed'
 }
 
-const HELPER_WORD: Record<Status, string> = { running: 'working', stalled: 'stalled', ask: 'needs you', error: 'problem', waiting: 'idle' }
+const HELPER_WORD: Record<Status, string> = { running: t('working'), stalled: t('stalled'), ask: t('needs you'), error: t('problem'), waiting: t('idle') }
 
 export function SubagentStrip({
   agents,
@@ -84,13 +85,13 @@ export function SubagentStrip({
   const { shown, more } = visibleSubagents(agents, now)
   if (!shown.length && !helpers.length) return null
   return (
-    <div className="sub-strip" role="list" aria-label="Helpers and subagents">
+    <div className="sub-strip" role="list" aria-label={t('Helpers and subagents')}>
       {helpers.map((h) => (
         <button
           key={h.id}
           role="listitem"
           className={`sub-chip helper${open === h.id ? ' open' : ''}${h.status === 'ask' ? ' asking' : ''}`}
-          title={`Helper ${label(h)}: ${HELPER_WORD[h.status]}. Click to ${open === h.id ? 'close' : 'open'} its panel.`}
+          title={open === h.id ? t('Helper {name}: {status}. Click to close its panel.', { name: label(h), status: HELPER_WORD[h.status] }) : t('Helper {name}: {status}. Click to open its panel.', { name: label(h), status: HELPER_WORD[h.status] })}
           onClick={() => onOpen(h.id)}
         >
           <AgentIcon agent={agentOf(h.model).agent.id} size={12} />
@@ -104,7 +105,7 @@ export function SubagentStrip({
           key={a.id}
           role="listitem"
           className={`sub-chip${open === a.id ? ' open' : ''}`}
-          title={`${a.description}: ${STATUS_WORD[a.status]}. Click to ${open === a.id ? 'close' : 'open'} its panel.`}
+          title={open === a.id ? t('{name}: {status}. Click to close its panel.', { name: a.description, status: STATUS_WORD[a.status] }) : t('{name}: {status}. Click to open its panel.', { name: a.description, status: STATUS_WORD[a.status] })}
           onClick={() => onOpen(a.id)}
         >
           <AgentIcon agent="claude" size={12} />
@@ -114,7 +115,7 @@ export function SubagentStrip({
         </button>
       ))}
       {more > 0 && (
-        <button className="sub-chip more" onClick={() => onOpen(agents[0]!.id)} title="Open the panel to see them all">
+        <button className="sub-chip more" onClick={() => onOpen(agents[0]!.id)} title={t('Open the panel to see them all')}>
           +{more}
         </button>
       )}
@@ -150,9 +151,9 @@ function tabOf(id: string, agents: SubagentDetail[], helpers: MateView[]): { nam
   const pr = parsePullTab(id)
   if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: 'pr', dot: null }
   const h = helpers.find((x) => x.id === id)
-  if (h) return { name: label(h), title: `Helper ${label(h)}`, icon: agentOf(h.model).agent.id, dot: helperDot(h.status) }
-  const t = agents.find((x) => x.id === id)
-  if (t) return { name: subagentName(t), title: t.description, icon: 'claude', dot: t.status }
+  if (h) return { name: label(h), title: t('Helper {name}', { name: label(h) }), icon: agentOf(h.model).agent.id, dot: helperDot(h.status) }
+  const sub = agents.find((x) => x.id === id)
+  if (sub) return { name: subagentName(sub), title: sub.description, icon: 'claude', dot: sub.status }
   return null
 }
 
@@ -203,21 +204,21 @@ export function SubagentPanel({
     <aside
       className="sub-panel"
       style={{ width }}
-      aria-label={pull ? `Pull request ${pull.repo}#${pull.n}` : helper ? `Helper ${label(helper)}` : `Subagent ${subagentName(a!)}`}
+      aria-label={pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className="sub-tabs">
         {tabs.map((id) => {
-          const t = tabOf(id, agents, helpers)
-          if (!t) return null
+          const tab = tabOf(id, agents, helpers)
+          if (!tab) return null
           return (
             <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
-              <button className="sub-tab-pick" onClick={() => onPick(id)} title={t.title}>
-                {t.icon === 'pr' ? <PrGlyph /> : <AgentIcon agent={t.icon} size={12} />}
-                <span className="sub-name">{t.name}</span>
-                {t.dot && <Dot status={t.dot} />}
+              <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
+                {tab.icon === 'pr' ? <PrGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
+                <span className="sub-name">{tab.name}</span>
+                {tab.dot && <Dot status={tab.dot} />}
               </button>
               {tabs.length > 1 && (
-                <button className="sub-tab-x" aria-label={`Close ${t.name}`} onClick={() => onCloseTab(id)}>
+                <button className="sub-tab-x" aria-label={t('Close {name}', { name: tab.name })} onClick={() => onCloseTab(id)}>
                   ×
                 </button>
               )}
@@ -226,13 +227,13 @@ export function SubagentPanel({
         })}
         <span style={{ flex: 1 }} />
         {running && (
-          <button className="icon-btn" title={helper ? 'Stop what this helper is doing' : 'Stop this subagent'} aria-label="Stop" onClick={stop}>
+          <button className="icon-btn" title={helper ? t('Stop what this helper is doing') : t('Stop this subagent')} aria-label={t('Stop')} onClick={stop}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
               <rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" />
             </svg>
           </button>
         )}
-        <button className="icon-btn" title="Close the panel (⌘[)" aria-label="Close panel" onClick={onClose}>
+        <button className="icon-btn" title={t('Close the panel (⌘[)')} aria-label={t('Close panel')} onClick={onClose}>
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden>
             <path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
           </svg>
@@ -350,12 +351,12 @@ function SubagentBody({ bridge, mateId, mateName, a, refs }: { bridge: Bridge; m
         )}
         {a.status === 'running' && (
           <div className="sub-live">
-            <Dot status="running" /> {a.summary ?? (a.last_tool ? `using ${a.last_tool}` : 'working')}
+            <Dot status="running" /> {a.summary ?? (a.last_tool ? t('using {tool}', { tool: a.last_tool }) : t('working'))}
           </div>
         )}
         {a.status !== 'running' && a.result && (
           <div className={`sub-card${a.status === 'completed' ? '' : ' bad'}`}>
-            <div className="sub-label">{a.status === 'completed' ? `handed back to ${mateName}` : STATUS_WORD[a.status]}</div>
+            <div className="sub-label">{a.status === 'completed' ? t('handed back to {name}', { name: mateName }) : STATUS_WORD[a.status]}</div>
             <div className="sub-reply">
               <Reply text={a.result} fresh={false} refs={refs} />
             </div>
@@ -364,9 +365,9 @@ function SubagentBody({ bridge, mateId, mateName, a, refs }: { bridge: Bridge; m
       </div>
       <NoteInput
         id={`sub-note-${a.id}`}
-        placeholder={a.status === 'running' ? `Note for ${subagentName(a)}, passed on by ${mateName}…` : `Tell ${mateName} about it…`}
-        via={`via ${mateName}`}
-        viaTitle={`Claude Code's own subagents take messages only from ${mateName}, which passes yours on.`}
+        placeholder={a.status === 'running' ? t('Note for {sub}, passed on by {name}…', { sub: subagentName(a), name: mateName }) : t('Tell {name} about it…', { name: mateName })}
+        via={t('via {name}', { name: mateName })}
+        viaTitle={t("Claude Code's own subagents take messages only from {name}, which passes yours on.", { name: mateName })}
         send={async (text) => void (await bridge.api('POST', `/v1/mates/${mateId}/subagents/${a.id}/note`, { text }))}
       />
     </>
@@ -408,10 +409,10 @@ function HelperBody({
         <span style={{ flex: 1 }} />
         <button
           className="link"
-          title={`Close ${name}. ${mateName} hears nothing more from it.`}
+          title={t('Close {name}. {parent} hears nothing more from it.', { name, parent: mateName })}
           onClick={() => void bridge.api('DELETE', `/v1/mates/${helper.id}`).catch(() => {})}
         >
-          close helper
+          {t('close helper')}
         </button>
       </div>
       <div className="sub-body" ref={list} tabIndex={-1} onScroll={onScroll}>
@@ -422,7 +423,7 @@ function HelperBody({
             </div>
           ) : m.role === 'user' && m.from ? (
             <div key={m.id} className="sub-card">
-              <div className="sub-label">{i === 0 ? `asked by ${m.from}` : `from ${m.from}`}</div>
+              <div className="sub-label">{i === 0 ? t('asked by {name}', { name: m.from }) : t('from {name}', { name: m.from })}</div>
               <div className="sub-reply">
                 <Reply text={m.text} fresh={false} refs={refs} />
               </div>
@@ -439,17 +440,17 @@ function HelperBody({
         )}
         {working && (
           <div className="sub-live">
-            <Dot status="running" /> {helper.status_note ?? 'working'}
+            <Dot status="running" /> {helper.status_note ?? t('working')}
           </div>
         )}
-        {helper.status === 'error' && <div className="sub-error">{helper.status_note ?? 'Something went wrong.'}</div>}
+        {helper.status === 'error' && <div className="sub-error">{helper.status_note ?? t('Something went wrong.')}</div>}
         {approval && renderApproval(approval, name)}
       </div>
       <NoteInput
         id={`helper-note-${helper.id}`}
-        placeholder={working ? `Steer ${name}…` : `Message ${name}…`}
-        via="direct"
-        viaTitle={`${name} is a mate of its own: it gets your message as is. ${mateName} sees its replies.`}
+        placeholder={working ? t('Steer {name}…', { name }) : t('Message {name}…', { name })}
+        via={t('direct')}
+        viaTitle={t('{name} is a mate of its own: it gets your message as is. {parent} sees its replies.', { name, parent: mateName })}
         send={async (text) => void (await bridge.api('POST', '/v1/messages', { targets: { ids: [helper.id] }, text, steer: working }))}
       />
     </>

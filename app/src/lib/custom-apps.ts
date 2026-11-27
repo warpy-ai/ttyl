@@ -3,6 +3,8 @@
 // config, or a `claude mcp add` line) into the form, and the form into the
 // request ttyld takes. Kept apart from the view so it can be tested.
 
+import { t } from './i18n/index.ts'
+
 /** The form's way in: a remote server, a command, or something pasted. */
 export type CustomMode = 'url' | 'command' | 'paste'
 
@@ -123,7 +125,7 @@ export function displayName(id: string): string {
 function readClaudeLine(line: string): CustomServer[] | string {
   const words = splitArgs(line.replace(/\\\n/g, ' '))
   const at = words.findIndex((w, i) => w === 'add' && words[i - 1] === 'mcp')
-  if (at < 0) return 'Only `claude mcp add` lines can be read.'
+  if (at < 0) return t('Only `claude mcp add` lines can be read.')
   const rest = words.slice(at + 1)
   const env: { name: string; value: string }[] = []
   const headers: { name: string; value: string }[] = []
@@ -154,7 +156,7 @@ function readClaudeLine(line: string): CustomServer[] | string {
     else plain.push(w)
   }
   const [id, ...target] = plain
-  if (!id || target.length === 0) return 'The line needs a name and then the address or command.'
+  if (!id || target.length === 0) return t('The line needs a name and then the address or command.')
   if (transport === 'http' || transport === 'sse' || /^https?:\/\//.test(target[0]!)) {
     return [{ name: displayName(id), url: target[0], signIn: headers.length ? 'key' : 'auto', keys: headers }]
   }
@@ -167,47 +169,47 @@ function readClaudeLine(line: string): CustomServer[] | string {
  * single server, or a `claude mcp add` line.
  */
 export function parseServers(text: string): CustomServer[] | string {
-  const t = text.trim()
-  if (!t) return 'Paste a server’s JSON or a `claude mcp add` line first.'
-  if (/^claude\s/.test(t) || /\bclaude\s+mcp\s+add\b/.test(t)) return readClaudeLine(t)
+  const raw = text.trim()
+  if (!raw) return t('Paste a server’s JSON or a `claude mcp add` line first.')
+  if (/^claude\s/.test(raw) || /\bclaude\s+mcp\s+add\b/.test(raw)) return readClaudeLine(raw)
   let v: unknown
   try {
-    v = JSON.parse(t)
+    v = JSON.parse(raw)
   } catch {
     // Docs often show the inner part only: `"name": { … }`.
     try {
-      v = JSON.parse(`{${t.replace(/,\s*$/, '')}}`)
+      v = JSON.parse(`{${raw.replace(/,\s*$/, '')}}`)
     } catch {
-      return 'That isn’t JSON this can read. Paste the whole block from the docs, braces included.'
+      return t('That isn’t JSON this can read. Paste the whole block from the docs, braces included.')
     }
   }
-  if (!v || typeof v !== 'object' || Array.isArray(v)) return 'That JSON has no server in it.'
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return t('That JSON has no server in it.')
   const o = v as Record<string, unknown>
   const one = readServer('', o)
   if (one) return [one]
   const inner = (o.mcp as Record<string, unknown> | undefined)?.servers ?? o.mcpServers ?? o.servers ?? o.context_servers ?? o
-  if (!inner || typeof inner !== 'object') return 'That JSON has no server in it.'
+  if (!inner || typeof inner !== 'object') return t('That JSON has no server in it.')
   const found = Object.entries(inner as Record<string, unknown>)
     .map(([id, raw]) => readServer(displayName(id), raw))
     .filter((s): s is CustomServer => s !== null)
-  return found.length ? found : 'That JSON has no server in it.'
+  return found.length ? found : t('That JSON has no server in it.')
 }
 
 /** What's still missing before the form can be sent, or null. */
 export function formProblem(s: CustomServer, mode: 'url' | 'command'): string | null {
-  if (!s.name.trim()) return 'Give it a name.'
+  if (!s.name.trim()) return t('Give it a name.')
   if (mode === 'url') {
     const u = s.url?.trim() ?? ''
-    if (!u) return 'Add the server’s address.'
+    if (!u) return t('Add the server’s address.')
     if (!/^https:\/\//.test(u) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(u)) {
-      return 'The address starts with https:// (http works only on this Mac).'
+      return t('The address starts with https:// (http works only on this Mac).')
     }
-  } else if (!splitArgs(s.command ?? '').length) return 'Add the command that starts the server.'
+  } else if (!splitArgs(s.command ?? '').length) return t('Add the command that starts the server.')
   if (s.signIn === 'key') {
     const rows = s.keys.filter((k) => k.name.trim() || k.value.trim())
-    if (!rows.length) return mode === 'url' ? 'Add the header with your key.' : 'Add the variable with your key.'
+    if (!rows.length) return mode === 'url' ? t('Add the header with your key.') : t('Add the variable with your key.')
     const empty = rows.find((k) => !k.name.trim() || !k.value.trim() || bareScheme(k.value))
-    if (empty) return empty.name.trim() ? `Fill in ${empty.name.trim()}.` : 'Every key needs a name.'
+    if (empty) return empty.name.trim() ? t('Fill in {name}.', { name: empty.name.trim() }) : t('Every key needs a name.')
   }
   return null
 }

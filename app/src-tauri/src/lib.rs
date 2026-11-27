@@ -6,6 +6,7 @@
 mod alerts;
 mod daemon;
 mod folders;
+mod language;
 mod setup;
 mod snapshot;
 mod speech;
@@ -19,6 +20,7 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
+use ttyl_api::i18n::tr;
 use ttyl_desk::speech::SpeakMode;
 
 pub use daemon::Daemon;
@@ -112,6 +114,7 @@ pub fn run() {
             alerts::alert_prefs,
             alerts::alert_set_prefs,
             alerts::alert_test,
+            language::set_language,
             setup::setup_status,
             setup::setup_run,
             setup::setup_finish,
@@ -127,6 +130,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Regular);
 
+            language::load();
             let daemon = Arc::new(Daemon::new(daemon::socket_path()));
             app.manage(Arc::clone(&daemon));
             app.manage(windows::Layout::load());
@@ -189,28 +193,28 @@ pub fn tray_menu(
     menu.append(&MenuItem::with_id(
         app,
         "new",
-        "New mate",
+        tr("New mate"),
         true,
         Some("CmdOrCtrl+N"),
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "bar",
-        "Show input bar",
+        tr("Show input bar"),
         true,
         Some("Alt+Space"),
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "snapshot",
-        "Take a snapshot (both ⇧)",
+        tr("Take a snapshot (both ⇧)"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "arrange",
-        "Arrange boxes",
+        tr("Arrange boxes"),
         true,
         Some("Alt+CmdOrCtrl+A"),
     )?)?;
@@ -220,7 +224,7 @@ pub fn tray_menu(
     menu.append(&CheckMenuItem::with_id(
         app,
         "ontop",
-        "Keep mates on top",
+        tr("Keep mates on top"),
         true,
         on_top,
         None::<&str>,
@@ -228,55 +232,55 @@ pub fn tray_menu(
     menu.append(&MenuItem::with_id(
         app,
         "workspaces",
-        "Workspaces…",
+        tr("Workspaces…"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "huddle",
-        "Team stand-up",
+        tr("Team stand-up"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "skills",
-        "Skills…",
+        tr("Skills…"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "routines",
-        "Routines…",
+        tr("Routines…"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "profiles",
-        "Profiles…",
+        tr("Profiles…"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "apps",
-        "Apps…",
+        tr("Apps…"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "phone",
-        "Phone…",
+        tr("Phone…"),
         true,
         None::<&str>,
     )?)?;
-    let recent = Submenu::with_id(app, "recent", "Reopen", !closed.is_empty())?;
+    let recent = Submenu::with_id(app, "recent", tr("Reopen"), !closed.is_empty())?;
     for c in closed.iter().take(10) {
-        let name = c.name.clone().unwrap_or_else(|| "unnamed".into());
+        let name = c.name.clone().unwrap_or_else(|| tr("unnamed").into());
         let snippet: String = c
             .last_message
             .as_deref()
@@ -304,22 +308,22 @@ pub fn tray_menu(
         .map(|v| v.mode())
         .unwrap_or(voice::Mode::Off);
     let label = match mode {
-        voice::Mode::Off => "Voice: Off",
-        voice::Mode::PushToTalk => "Voice: Push to talk",
-        voice::Mode::OpenMic => "Voice: Open mic",
+        voice::Mode::Off => tr("Voice: Off"),
+        voice::Mode::PushToTalk => tr("Voice: Push to talk"),
+        voice::Mode::OpenMic => tr("Voice: Open mic"),
     };
     let voice_menu = Submenu::with_id(app, "voice", label, true)?;
     for (id, text, m, accel) in [
-        ("voice:off", "Off", voice::Mode::Off, None),
+        ("voice:off", tr("Off"), voice::Mode::Off, None),
         (
             "voice:ptt",
-            "Push to talk (hold ⌃⌥Space)",
+            tr("Push to talk (hold ⌃⌥Space)"),
             voice::Mode::PushToTalk,
             None,
         ),
         (
             "voice:open",
-            "Open mic",
+            tr("Open mic"),
             voice::Mode::OpenMic,
             Some("Alt+CmdOrCtrl+V"),
         ),
@@ -338,16 +342,20 @@ pub fn tray_menu(
         .try_state::<speech::Speech>()
         .map(|s| s.prefs().mode)
         .unwrap_or_default();
-    let speak_menu = Submenu::with_id(app, "speak", "Speak replies", true)?;
+    let speak_menu = Submenu::with_id(app, "speak", tr("Speak replies"), true)?;
     for (id, text, m) in [
-        ("speak:off", "Off", SpeakMode::Off),
-        ("speak:conversation", "When I talk", SpeakMode::Conversation),
+        ("speak:off", tr("Off"), SpeakMode::Off),
+        (
+            "speak:conversation",
+            tr("When I talk"),
+            SpeakMode::Conversation,
+        ),
         (
             "speak:short",
-            "Short version of every reply",
+            tr("Short version of every reply"),
             SpeakMode::Short,
         ),
-        ("speak:always", "Every reply in full", SpeakMode::Always),
+        ("speak:always", tr("Every reply in full"), SpeakMode::Always),
     ] {
         speak_menu.append(&CheckMenuItem::with_id(
             app,
@@ -362,14 +370,14 @@ pub fn tray_menu(
     speak_menu.append(&MenuItem::with_id(
         app,
         "speak:stop",
-        "Stop speaking",
+        tr("Stop speaking"),
         true,
         None::<&str>,
     )?)?;
     speak_menu.append(&MenuItem::with_id(
         app,
         "speak:settings",
-        "Voices and notifications…",
+        tr("Voices and notifications…"),
         true,
         None::<&str>,
     )?)?;
@@ -378,21 +386,21 @@ pub fn tray_menu(
     menu.append(&MenuItem::with_id(
         app,
         "setup",
-        "Setup…",
+        tr("Setup…"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "about",
-        "About ttyl",
+        tr("About ttyl"),
         true,
         None::<&str>,
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
         "quit",
-        "Quit ttyl",
+        tr("Quit ttyl"),
         true,
         Some("CmdOrCtrl+Q"),
     )?)?;

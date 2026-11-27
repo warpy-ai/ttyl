@@ -16,6 +16,8 @@ use ttyl_api::api::{
 };
 use ttyl_api::Status;
 
+use ttyl_api::i18n::{tr, trf};
+
 use crate::util::now_ms;
 
 #[derive(Debug, Clone, Copy)]
@@ -61,7 +63,7 @@ impl State {
         self.mates
             .get(id)
             .map(|c| c.name.clone().unwrap_or_else(|| format!("#{}", c.number)))
-            .unwrap_or_else(|| "A mate".into())
+            .unwrap_or_else(|| tr("A mate").into())
     }
 
     fn has_approval(&self, mate_id: &str) -> bool {
@@ -168,21 +170,24 @@ impl Alerter {
                 // Back from Later with nothing new to say for itself: one
                 // tap. An ask or error that woke it announces itself below.
                 if mate.back && !was_back && !matches!(mate.status, Status::Ask | Status::Error) {
-                    let title = format!("{} is back from later", st.name_of(&mate.id));
+                    let title = trf(
+                        "{name} is back from later",
+                        &[("name", &st.name_of(&mate.id))],
+                    );
                     let body = mate
                         .last_reply
                         .as_deref()
                         .or(mate.status_note.as_deref())
-                        .unwrap_or("You put this off until now.")
+                        .unwrap_or(tr("You put this off until now."))
                         .to_owned();
                     self.emit(&mut st, AlertKind::Note, Some(&mate.id), title, &body, None);
                 }
                 if mate.status == Status::Error && was != Some(Status::Error) {
-                    let title = format!("{} hit a problem", st.name_of(&mate.id));
+                    let title = trf("{name} hit a problem", &[("name", &st.name_of(&mate.id))]);
                     let body = mate
                         .status_note
                         .as_deref()
-                        .unwrap_or("Open its box to see what failed.");
+                        .unwrap_or(tr("Open its box to see what failed."));
                     self.emit(&mut st, AlertKind::Error, Some(&mate.id), title, body, None);
                 }
                 if mate.status == Status::Ask && was != Some(Status::Ask) {
@@ -190,11 +195,12 @@ impl Alerter {
                     // question is the mate's own `set_status blocked`.
                     let merge = mate.status_note.as_deref() == Some("waiting for your merge");
                     if !st.has_approval(&mate.id) && !merge {
-                        let title = format!("{} has a question", st.name_of(&mate.id));
+                        let title =
+                            trf("{name} has a question", &[("name", &st.name_of(&mate.id))]);
                         let body = mate
                             .status_note
                             .as_deref()
-                            .unwrap_or("Open its box to answer.");
+                            .unwrap_or(tr("Open its box to answer."));
                         self.emit(
                             &mut st,
                             AlertKind::Question,
@@ -213,7 +219,10 @@ impl Alerter {
             StreamEvent::Approval { approval } => {
                 st.approvals
                     .insert(approval.id.clone(), approval.mate_id.clone());
-                let title = format!("{} needs a yes", st.name_of(&approval.mate_id));
+                let title = trf(
+                    "{name} needs a yes",
+                    &[("name", &st.name_of(&approval.mate_id))],
+                );
                 let body = format!(
                     "{}: {}",
                     approval.tool_name,
@@ -241,11 +250,12 @@ impl Alerter {
                 let fresh =
                     merge.state == MergeState::Open && st.merges_seen.insert(merge.id.clone());
                 if fresh {
-                    let title = format!(
-                        "{} asks you to merge {}#{}",
-                        st.name_of(&merge.mate_id),
-                        merge.repo,
-                        merge.number
+                    let title = trf(
+                        "{name} asks you to merge {pr}",
+                        &[
+                            ("name", &st.name_of(&merge.mate_id)),
+                            ("pr", &format!("{}#{}", merge.repo, merge.number)),
+                        ],
                     );
                     self.emit(
                         &mut st,
@@ -263,7 +273,8 @@ impl Alerter {
                 let fresh = routine.last_run_at.is_some_and(|t| now_ms() - t < 15_000);
                 if let (true, Some(result)) = (fresh, routine.last_result.as_deref()) {
                     if result != "sent" {
-                        let title = format!("Routine for {} didn't run", routine.mate);
+                        let title =
+                            trf("Routine for {name} didn't run", &[("name", &routine.mate)]);
                         self.emit(
                             &mut st,
                             AlertKind::Routine,
@@ -289,16 +300,18 @@ impl Alerter {
             }
             StreamEvent::Integration { integration: i } => {
                 let alert = match i.state {
-                    IntegrationState::Connected => {
-                        Some((format!("{} is connected", i.name), AlertKind::Note))
-                    }
+                    IntegrationState::Connected => Some((
+                        trf("{name} is connected", &[("name", &i.name)]),
+                        AlertKind::Note,
+                    )),
                     IntegrationState::Expired => Some((
-                        format!("{} needs you to sign in again", i.name),
+                        trf("{name} needs you to sign in again", &[("name", &i.name)]),
                         AlertKind::Error,
                     )),
-                    IntegrationState::Error => {
-                        Some((format!("{} didn't connect", i.name), AlertKind::Error))
-                    }
+                    IntegrationState::Error => Some((
+                        trf("{name} didn't connect", &[("name", &i.name)]),
+                        AlertKind::Error,
+                    )),
                     _ => None,
                 };
                 if let Some((title, kind)) = alert {
@@ -306,7 +319,10 @@ impl Alerter {
                         (Some(note), IntegrationState::Expired | IntegrationState::Error) => {
                             first_line(note).to_owned()
                         }
-                        _ => format!("Mates in {} can use it from now on.", i.profile),
+                        _ => trf(
+                            "Mates in {profile} can use it from now on.",
+                            &[("profile", &i.profile)],
+                        ),
                     };
                     self.emit(&mut st, kind, None, title, &body, None);
                 }
@@ -350,7 +366,7 @@ impl Alerter {
                         st,
                         AlertKind::Routine,
                         Some(&m.mate_id),
-                        format!("{name} is ready"),
+                        trf("{name} is ready", &[("name", &name)]),
                         first_line(&m.text),
                         Some(&m.id),
                     ),
@@ -393,9 +409,22 @@ impl Alerter {
                 return;
             };
             let body = if g.passed > 0 {
-                format!("{} replied, {} passed", g.replied, g.passed)
+                trf(
+                    "{replied} replied, {passed} passed",
+                    &[
+                        ("replied", &g.replied.to_string()),
+                        ("passed", &g.passed.to_string()),
+                    ],
+                )
             } else {
-                format!("{} mates replied", g.replied)
+                if g.replied == 1 {
+                    tr("1 mate replied").to_owned()
+                } else {
+                    trf(
+                        "{replied} mates replied",
+                        &[("replied", &g.replied.to_string())],
+                    )
+                }
             };
             me.emit(
                 &mut st,
@@ -423,13 +452,13 @@ impl Alerter {
                 return;
             }
             let body = if st.has_approval(&id) {
-                "An approval is still waiting in its box.".to_owned()
+                tr("An approval is still waiting in its box.").to_owned()
             } else {
                 c.status_note
                     .clone()
-                    .unwrap_or_else(|| "Still waiting on your answer.".into())
+                    .unwrap_or_else(|| tr("Still waiting on your answer.").into())
             };
-            let title = format!("{} is still waiting", st.name_of(&id));
+            let title = trf("{name} is still waiting", &[("name", &st.name_of(&id))]);
             me.emit(&mut st, AlertKind::Reminder, Some(&id), title, &body, None);
         });
     }

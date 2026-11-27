@@ -11,6 +11,7 @@ import type { ComponentType } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { SetupStatus } from '../lib/setup.ts'
 import { ConnectTools } from '../views/Integrations.tsx'
+import { t } from '../lib/i18n/index.ts'
 
 export interface PageProps {
   bridge: Bridge
@@ -32,13 +33,13 @@ export interface PageSpec {
 }
 
 export const PAGES: PageSpec[] = [
-  { id: 'welcome', title: 'Welcome' },
-  { id: 'agents', title: 'Agents' },
-  { id: 'tools', title: 'This Mac' },
-  { id: 'permissions', title: 'Permissions' },
-  { id: 'phone', title: 'Phone', optional: true },
-  { id: 'integrations', title: 'Your apps', optional: true, Component: ConnectTools },
-  { id: 'first', title: 'First mate' },
+  { id: 'welcome', title: t('Welcome') },
+  { id: 'agents', title: t('Agents') },
+  { id: 'tools', title: t('This Mac') },
+  { id: 'permissions', title: t('Permissions') },
+  { id: 'phone', title: t('Phone'), optional: true },
+  { id: 'integrations', title: t('Your apps'), optional: true, Component: ConnectTools },
+  { id: 'first', title: t('First mate') },
 ]
 
 export interface PermissionSpec {
@@ -55,31 +56,31 @@ export interface PermissionSpec {
 export const PERMISSIONS: PermissionSpec[] = [
   {
     id: 'notifications',
-    title: 'Notifications',
-    why: 'So a mate can tell you it replied, needs a yes, or hit a problem while its box is hidden.',
+    title: t('Notifications'),
+    why: t('So a mate can tell you it replied, needs a yes, or hit a problem while its box is hidden.'),
     test: true,
   },
   {
     id: 'terminal',
-    title: 'Terminal',
-    why: 'ttyl opens Terminal for installs and agent sign-ins, so you see every step.',
+    title: t('Terminal'),
+    why: t('ttyl opens Terminal for installs and agent sign-ins, so you see every step.'),
   },
   {
     id: 'microphone',
-    title: 'Microphone',
-    why: 'For push-to-talk and open mic. Speech is transcribed on this Mac and never recorded.',
+    title: t('Microphone'),
+    why: t('For push-to-talk and open mic. Speech is transcribed on this Mac and never recorded.'),
     optional: true,
   },
   {
     id: 'input-monitoring',
-    title: 'Input Monitoring',
-    why: 'Only for holding Fn to talk. ⌃⌥Space works without it.',
+    title: t('Input Monitoring'),
+    why: t('Only for holding Fn to talk. ⌃⌥Space works without it.'),
     optional: true,
   },
   {
     id: 'screen-recording',
-    title: 'Screen Recording',
-    why: 'For snapshots: press both ⇧ keys in any app, drag over what a mate should see, and it lands in the bar.',
+    title: t('Screen Recording'),
+    why: t('For snapshots: press both ⇧ keys in any app, drag over what a mate should see, and it lands in the bar.'),
     optional: true,
   },
 ]

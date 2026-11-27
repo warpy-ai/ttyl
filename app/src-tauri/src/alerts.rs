@@ -127,12 +127,14 @@ pub fn alert_set_prefs(app: AppHandle, prefs: AlertPrefs) -> Result<(), String> 
 #[tauri::command]
 pub fn alert_test(app: AppHandle) -> Result<(), String> {
     if !app.state::<Alerts>().prefs().enabled {
-        return Err("notifications are off in ttyl".into());
+        return Err(ttyl_api::i18n::tr("notifications are off in ttyl").into());
     }
     app.notification()
         .builder()
         .title("ttyl")
-        .body("This is how a mate taps you on the shoulder.")
+        .body(ttyl_api::i18n::tr(
+            "This is how a mate taps you on the shoulder.",
+        ))
         .show()
         .map_err(|e| e.to_string())
 }

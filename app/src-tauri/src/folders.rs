@@ -79,7 +79,7 @@ pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("Choose a folder")
+        .set_title(ttyl_api::i18n::tr("Choose a folder"))
         .set_can_create_directories(true);
     if let Some(dir) = start.map(|s| expand(s.trim())).filter(|p| p.is_dir()) {
         dialog = dialog.set_directory(dir);
@@ -104,7 +104,7 @@ pub async fn pick_file(
     let mut dialog = app
         .dialog()
         .file()
-        .set_title("Choose a file")
+        .set_title(ttyl_api::i18n::tr("Choose a file"))
         .add_filter("Workspace", &exts);
     if let Some(dir) = start.map(|s| expand(s.trim())).filter(|p| p.is_dir()) {
         dialog = dialog.set_directory(dir);

@@ -30,6 +30,7 @@ import {
   type Variants,
 } from "motion/react";
 import { cn } from './utils.ts';
+import { t, tn } from '../../lib/i18n/index.ts'
 
 export type WebSearchStatus = "searching" | "done";
 
@@ -168,9 +169,9 @@ function WebSearch({
     label ??
     (searching
       ? query
-        ? `Searching “${query}”`
-        : "Searching the web"
-      : `Searched ${count} ${count === 1 ? "site" : "sites"}`);
+        ? t('Searching “{query}”', { query })
+        : t('Searching the web')
+      : tn(count, 'Searched {n} site', 'Searched {n} sites'));
 
   // the last slot belongs to the more card from the fourth result on, so no card ever has to turn into it
   const overflow = !expanded && count >= COLUMNS;
@@ -328,7 +329,7 @@ function WebSearch({
                       )}
                     >
                       <Chevron className="-ml-0.5 rotate-180 transition-transform duration-200 group-hover:-translate-y-px" />
-                      Show less
+                      {t('Show less')}
                     </button>,
                   )}
               </AnimatePresence>
@@ -439,7 +440,7 @@ function MoreCard({
     <button
       type="button"
       onClick={onClick}
-      aria-label={`Show ${sources.length} more sources`}
+      aria-label={t('Show {n} more sources', { n: sources.length })}
       className={cn(CARD_SHELL, "group justify-between")}
     >
       <FaviconStack sources={sources} reduced={reduced} />
@@ -457,7 +458,7 @@ function MoreCard({
             </motion.span>
           </AnimatePresence>
         </span>
-        more {sources.length === 1 ? "source" : "sources"}
+        {sources.length === 1 ? t('more source') : t('more sources')}
       </span>
     </button>
   );

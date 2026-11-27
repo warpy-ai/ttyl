@@ -14,6 +14,7 @@ import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from 
 import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
+import { t, tn } from '../lib/i18n/index.ts'
 
 interface Draft {
   name: string
@@ -91,7 +92,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
     const env = { ...draft.env, ...added.env }
     if (Object.keys(env).length) body.env = env
     const reposChanged = !sameChoices(draft.repos, toDraft(base).repos)
-    if (!reposChanged && !Object.keys(body).length && !fresh) return setNote('Nothing changed.')
+    if (!reposChanged && !Object.keys(body).length && !fresh) return setNote(t('Nothing changed.'))
     setBusy(true)
     setError(null)
     try {
@@ -107,9 +108,14 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         const c = mates.find((m) => m.id === id)
         return c ? label(c) : id
       }
-      const parts = [fresh ? `Workspace ${workspace} created.` : 'Saved.']
-      if (out.restarted.length) parts.push(`Restarted ${out.restarted.map(name).join(', ')} so the change applies.`)
-      if (out.pending.length) parts.push(`${out.pending.map(name).join(', ')} pick${out.pending.length > 1 ? '' : 's'} it up on the next restart.`)
+      const parts = [fresh ? t('Workspace {n} created.', { n: workspace }) : t('Saved.')]
+      if (out.restarted.length) parts.push(t('Restarted {names} so the change applies.', { names: out.restarted.map(name).join(', ') }))
+      if (out.pending.length)
+        parts.push(
+          out.pending.length > 1
+            ? t('{names} pick it up on the next restart.', { names: out.pending.map(name).join(', ') })
+            : t('{names} picks it up on the next restart.', { names: out.pending.map(name).join(', ') }),
+        )
       setNote(parts.join(' '))
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -137,7 +143,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch })
   return (
     <div className="manage-body workspace-settings">
-      <div className="ws-tabs" role="tablist" aria-label="Workspaces">
+      <div className="ws-tabs" role="tablist" aria-label={t('Workspaces')}>
         {tabs.map((n) => {
           const w = list.find((x) => x.n === n)
           return (
@@ -148,7 +154,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
           )
         })}
         {next && (
-          <button className="add" title="Settings for a new workspace; move mates into it from their icon" onClick={() => setWorkspace(next)}>
+          <button className="add" title={t('Settings for a new workspace; move mates into it from their icon')} onClick={() => setWorkspace(next)}>
             +
           </button>
         )}
@@ -163,34 +169,34 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
             </span>
           ))
         ) : (
-          <span className="dim">No mates yet. Right-click a mate's icon to move it here.</span>
+          <span className="dim">{t("No mates yet. Right-click a mate's icon to move it here.")}</span>
         )}
       </div>
 
       <label className="field">
-        <span>Name</span>
-        <input value={draft.name} maxLength={24} placeholder={`Workspace ${workspace}`} onChange={(e) => set({ name: e.target.value })} />
+        <span>{t('Name')}</span>
+        <input value={draft.name} maxLength={24} placeholder={t('Workspace {n}', { n: workspace })} onChange={(e) => set({ name: e.target.value })} />
       </label>
       <div className="field">
-        <span>Folder</span>
+        <span>{t('Folder')}</span>
         <FolderField bridge={bridge} value={draft.dir} onChange={(dir) => set({ dir })} info={info} />
-        <small className="dim">Mates run here. Empty: each mate works in its own folder. With several repositories, each mate works in its own folder of worktrees and this one stays yours.</small>
+        <small className="dim">{t('Mates run here. Empty: each mate works in its own folder. With several repositories, each mate works in its own folder of worktrees and this one stays yours.')}</small>
       </div>
       <div className="field">
-        <span>Git repositories</span>
+        <span>{t('Git repositories')}</span>
         <RepoPicker bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} folderInfo={info} />
         <small className="dim">
-          Each mate gets its own worktree of every one, so they never step on each other or on your checkout. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.
+          {t('Each mate gets its own worktree of every one, so they never step on each other or on your checkout. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.')}
         </small>
       </div>
       <label className="field">
-        <span>Context</span>
-        <textarea rows={6} value={draft.context} placeholder="What this workspace is about, conventions, where things live…" onChange={(e) => set({ context: e.target.value })} />
-        <small className="dim">Every mate here reads this first, and again when it changes.</small>
+        <span>{t('Context')}</span>
+        <textarea rows={6} value={draft.context} placeholder={t('What this workspace is about, conventions, where things live…')} onChange={(e) => set({ context: e.target.value })} />
+        <small className="dim">{t('Every mate here reads this first, and again when it changes.')}</small>
       </label>
 
       <div className="field">
-        <span>Environment</span>
+        <span>{t('Environment')}</span>
         <EnvEditor
           bridge={bridge}
           rows={rows}
@@ -202,23 +208,23 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
             <li key={`saved:${k}`} className="saved">
               <span className="mono key">{k}</span>
               {draft.env[k] !== undefined ? (
-                <span className="dim value">changed</span>
+                <span className="dim value">{t('changed')}</span>
               ) : (
                 <input
                   className="mono value"
                   type="password"
-                  aria-label={`New value for ${k}`}
-                  placeholder="••••••  (type to replace)"
+                  aria-label={t('New value for {key}', { key: k })}
+                  placeholder={t('••••••  (type to replace)')}
                   onChange={(e) => set({ env: { ...draft.env, [k]: e.target.value } })}
                 />
               )}
-              <button type="button" className="icon" aria-label={`Remove ${k}`} title="Remove" onClick={() => set({ env: { ...draft.env, [k]: null } })}>
+              <button type="button" className="icon" aria-label={t('Remove {key}', { key: k })} title={t('Remove')} onClick={() => set({ env: { ...draft.env, [k]: null } })}>
                 ×
               </button>
             </li>
           )}
         />
-        <small className="dim">Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed.</small>
+        <small className="dim">{t("Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed.")}</small>
       </div>
 
       <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || current.repos.length > 0 || !!current.dir)} />
@@ -230,11 +236,15 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
       <footer>
         {workspace > 1 && current && (
           <button className="btn danger" disabled={busy} onClick={remove} onBlur={() => setConfirmRemove(false)}>
-            {confirmRemove ? `Remove it${members.length ? `, moving ${members.length} mate${members.length > 1 ? 's' : ''} to 1` : ''}?` : 'Remove workspace'}
+            {confirmRemove
+              ? members.length
+                ? tn(members.length, 'Remove it, moving {n} mate to 1?', 'Remove it, moving {n} mates to 1?')
+                : t('Remove it?')
+              : t('Remove workspace')}
           </button>
         )}
         <button className="btn primary" disabled={busy} onClick={save}>
-          {busy ? 'Saving…' : current ? 'Save' : 'Create workspace'}
+          {busy ? t('Saving…') : current ? t('Save') : t('Create workspace')}
         </button>
       </footer>
     </div>
@@ -265,15 +275,15 @@ function Cleanup({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
   }
   return (
     <div className="field cleanup">
-      <span>Cleanup</span>
+      <span>{t('Cleanup')}</span>
       <div className="cleanup-line">
         <span className="dim">{cleanupLine(view, Date.now())}</span>
         <button type="button" className="btn" disabled={busy} onClick={run}>
-          {busy ? 'Cleaning…' : 'Clean up now'}
+          {busy ? t('Cleaning…') : t('Clean up now')}
         </button>
       </div>
       {kept.length > 0 && (
-        <ul className="kept-list" aria-label="Kept for you">
+        <ul className="kept-list" aria-label={t('Kept for you')}>
           {kept.map((k) => (
             <li key={`${k.path}:${k.branch ?? ''}`}>
               <span className="mono" title={k.path}>
@@ -286,7 +296,7 @@ function Cleanup({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
       )}
       {error && <div className="manage-error">{error}</div>}
       <small className="dim">
-        Once a day ttyl removes worktrees closed mates left behind and deletes their branches once every commit is pushed. Anything with unsaved or unpushed work is kept and listed here.
+        {t('Once a day ttyl removes worktrees closed mates left behind and deletes their branches once every commit is pushed. Anything with unsaved or unpushed work is kept and listed here.')}
       </small>
     </div>
   )

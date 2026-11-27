@@ -3849,3 +3849,24 @@ async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
     assert_eq!(f.core.cleanup(), v);
     assert!(!f.core.sweep_due());
 }
+
+#[test]
+fn the_locale_is_validated_and_stored() {
+    // Only English here: the language is process-wide and other tests
+    // read English notifications.
+    let f = fixture();
+    assert!(matches!(
+        f.core.set_locale("fr"),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert_eq!(f.core.set_locale("en-GB").unwrap().locale, "en");
+    let stored: String = f
+        .core
+        .lock()
+        .db
+        .query_row("SELECT value FROM meta WHERE key = 'locale'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(stored, "en");
+}

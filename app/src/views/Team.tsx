@@ -9,6 +9,7 @@ import { phaseText, runChain, runTitle } from '../lib/team.ts'
 import type { FactoryView, RoutineView, RunView } from '../lib/types.ts'
 import { IntegrationsList } from './Integrations.tsx'
 import { TeamActivity } from '../components/TeamActivity.tsx'
+import { t, tx } from '../lib/i18n/index.ts'
 
 const err = (e: unknown) => String((e as Error).message ?? e)
 
@@ -16,10 +17,10 @@ const NAMES: Record<string, string> = { linear: 'Linear', github: 'GitHub' }
 
 /** How a run goes, step by step, so the section explains itself. */
 const FLOW: { who: string; what: string }[] = [
-  { who: 'You', what: 'Give pm an issue or an idea' },
-  { who: 'pm', what: 'Writes a short spec and hands it to eng' },
-  { who: 'eng', what: 'Builds it in its own worktree and opens a PR' },
-  { who: 'review', what: 'Checks the PR and asks you to merge' },
+  { who: t('You'), what: t('Give pm an issue or an idea') },
+  { who: 'pm', what: t('Writes a short spec and hands it to eng') },
+  { who: 'eng', what: t('Builds it in its own worktree and opens a PR') },
+  { who: 'review', what: t('Checks the PR and asks you to merge') },
 ]
 
 const base = (p: string) => p.split('/').filter(Boolean).pop() ?? p
@@ -73,7 +74,7 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
 
   const setup = async () => {
     if (busy) return
-    setBusy('Setting up…')
+    setBusy(t('Setting up…'))
     setError(null)
     try {
       setTeam(await bridge.api<FactoryView>('POST', `/v1/workspaces/${workspace}/team`))
@@ -88,7 +89,7 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
   const turnOff = async () => {
     if (!confirmOff) return setConfirmOff(true)
     setConfirmOff(false)
-    setBusy('Removing…')
+    setBusy(t('Removing…'))
     setError(null)
     try {
       setTeam(await bridge.api<FactoryView>('DELETE', `/v1/workspaces/${workspace}/team`))
@@ -105,17 +106,18 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
   const ready = team.on && team.roles.every((r) => r.installed && r.missing.length === 0)
   return (
     <div className="field team">
-      <span>Coding team</span>
+      <span>{t('Coding team')}</span>
       <div className="team-body">
         <p className="dim intro">
-          Three mates that ship code in this workspace's {team.repos.length > 1 ? 'repositories' : 'repository'}. You hand pm the work; the only step
-          that needs you again is the merge.
+          {team.repos.length > 1
+            ? t("Three mates that ship code in this workspace's repositories. You hand pm the work; the only step that needs you again is the merge.")
+            : t("Three mates that ship code in this workspace's repository. You hand pm the work; the only step that needs you again is the merge.")}
         </p>
-        <ol className="team-flow" aria-label="How a run goes">
+        <ol className="team-flow" aria-label={t('How a run goes')}>
           {FLOW.map((s, i) => (
             <li key={s.who}>
               <span className="n">{i + 1}</span>
-              <b className={s.who === 'You' ? '' : 'mono'}>{s.who}</b>
+              <b className={i === 0 ? '' : 'mono'}>{s.who}</b>
               <span className="dim">{s.what}</span>
             </li>
           ))}
@@ -125,24 +127,26 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
           <div className="team-setup-foot">
             <small className="dim">
               {!saved
-                ? 'Create the workspace first.'
+                ? t('Create the workspace first.')
                 : hasRepo
-                  ? `pm, eng and review start here and work in ${team.repos.length ? team.repos.map(base).join(', ') : "this workspace's folder"}.`
-                  : 'Add a git repository above and save first: the team works in it.'}
+                  ? team.repos.length
+                    ? t('pm, eng and review start here and work in {repos}.', { repos: team.repos.map(base).join(', ') })
+                    : t("pm, eng and review start here and work in this workspace's folder.")
+                  : t('Add a git repository above and save first: the team works in it.')}
             </small>
             <button type="button" className="btn primary" disabled={!!busy || !saved || !hasRepo} onClick={() => void setup()}>
-              {busy ?? 'Set up a team here'}
+              {busy ?? t('Set up a team here')}
             </button>
           </div>
         ) : (
           <>
             <div className="team-repo">
-              <span className="dim">Working on</span>{' '}
+              <span className="dim">{t('Working on')}</span>{' '}
               <span className="mono" title={team.repos.join('\n')}>
                 {team.repos.length ? team.repos.map(base).join(', ') : '—'}
               </span>
               <button type="button" className="link" disabled={!!busy} onClick={() => void turnOff()} onBlur={() => setConfirmOff(false)}>
-                {confirmOff ? 'Remove the team? Its mates stay open' : 'remove team'}
+                {confirmOff ? t('Remove the team? Its mates stay open') : t('remove team')}
               </button>
             </div>
             <ul className="profiles roles">
@@ -152,18 +156,18 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
                     <div className="main">
                       <div className="line1">
                         <span className="who mono">{r.role}</span>
-                        {r.mate && <span className="chip">open</span>}
+                        {r.mate && <span className="chip">{t('open')}</span>}
                       </div>
                       <div className="dim role-blurb">{r.blurb}</div>
                     </div>
                     <div className="row-actions">
                       {!r.installed ? (
-                        <span className="pill warn">not installed</span>
+                        <span className="pill warn">{t('not installed')}</span>
                       ) : r.missing.length === 0 ? (
-                        <span className="pill ok">ready</span>
+                        <span className="pill ok">{t('ready')}</span>
                       ) : (
                         <button type="button" className="btn" onClick={() => setConnect(connect === r.role ? null : r.role)}>
-                          Connect {r.missing.map((m) => NAMES[m] ?? appName(m)).join(' and ')}
+                          {t('Connect {apps}', { apps: r.missing.map((m) => NAMES[m] ?? appName(m)).join(t(' and ')) })}
                         </button>
                       )}
                     </div>
@@ -176,21 +180,21 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
                 </li>
               ))}
             </ul>
-            <small className="dim">Sign-ins belong to the pm, eng and review profiles, so every workspace's team shares them.</small>
+            <small className="dim">{t("Sign-ins belong to the pm, eng and review profiles, so every workspace's team shares them.")}</small>
 
             {routine && (
               <div className="team-routine">
                 <div style={{ flex: 1 }}>
-                  <div>Weekday triage at 9:00</div>
+                  <div>{t('Weekday triage at 9:00')}</div>
                   <div className="dim" style={{ fontSize: 12 }}>
-                    This workspace's pm picks the top unstarted Linear issue assigned to you and starts a run.
+                    {t("This workspace's pm picks the top unstarted Linear issue assigned to you and starts a run.")}
                   </div>
                 </div>
-                <label className="switch" title={routine.enabled ? 'Pause' : 'Turn on'}>
+                <label className="switch" title={routine.enabled ? t('Pause') : t('Turn on')}>
                   <input
                     type="checkbox"
                     checked={routine.enabled}
-                    aria-label="Weekday triage"
+                    aria-label={t('Weekday triage')}
                     onChange={async (e) => {
                       try {
                         setRoutine(await bridge.api<RoutineView>('PATCH', `/v1/routines/${routine.id}`, { enabled: e.target.checked }))
@@ -206,9 +210,9 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
 
             {runs.length > 0 ? (
               <>
-                <div className="team-heading dim">Activity</div>
+                <div className="team-heading dim">{t('Activity')}</div>
                 <TeamActivity bridge={bridge} version={version} workspace={workspace} />
-                <div className="team-heading dim">Recent runs</div>
+                <div className="team-heading dim">{t('Recent runs')}</div>
                 <ul className="team-runs">
                   {runs.map((r) => (
                     <li key={r.id}>
@@ -222,11 +226,17 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
               </>
             ) : (
               <div className="team-start">
-                <b>{ready ? 'Ready for a first run.' : 'Almost ready.'}</b>{' '}
+                <b>{ready ? t('Ready for a first run.') : t('Almost ready.')}</b>{' '}
                 <span className="dim">
-                  {ready ? 'Message pm with an issue or an idea, like ' : 'Connect what each mate needs above, then message pm, like '}
-                  <span className="mono">@pm take LIN-42</span> or <span className="mono">@pm add a CSV export to reports</span>.
-                  Runs show up here.
+                  {(() => {
+                    const like = {
+                      a: <span className="mono">@pm take LIN-42</span>,
+                      b: <span className="mono">@pm add a CSV export to reports</span>,
+                    }
+                    return ready
+                      ? tx('Message pm with an issue or an idea, like {a} or {b}. Runs show up here.', like)
+                      : tx('Connect what each mate needs above, then message pm, like {a} or {b}. Runs show up here.', like)
+                  })()}
                 </span>
               </div>
             )}

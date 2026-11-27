@@ -292,7 +292,7 @@ pub async fn request_permission(app: AppHandle, id: String) -> Result<String, St
             app.notification()
                 .builder()
                 .title("ttyl")
-                .body("This is how your mates will reach you.")
+                .body(ttyl_api::i18n::tr("This is how your mates will reach you."))
                 .show()
                 .map_err(|e| e.to_string())?;
         }

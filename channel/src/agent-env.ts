@@ -4,6 +4,7 @@
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { searchDirs } from './agents.ts'
+import { languageRule } from './tools.ts'
 
 export const VERSION = '0.1.0'
 
@@ -40,7 +41,7 @@ export function agentEnv(base: Record<string, string | undefined>): Record<strin
 }
 
 /** The profile's persona and memory index, with how ttyl shows replies. */
-export function agentInstructions(profileDir: string): string {
+export function agentInstructions(profileDir: string, locale?: string): string {
   const path = join(profileDir, 'CLAUDE.md')
   const persona = existsSync(path) ? readFileSync(path, 'utf8').trim() : ''
   return [
@@ -48,6 +49,7 @@ export function agentInstructions(profileDir: string): string {
     'Your last message in each turn is shown to the person as your reply, in a small box, so keep it short and plain.',
     'Messages that come from ttyl itself, a routine or another mate arrive wrapped in <channel source="ttyl" ...> tags.',
     `Your profile folder is ${profileDir}: memory files the persona below mentions are there.`,
+    languageRule(locale),
     ...(persona ? ['', persona] : []),
   ].join('\n')
 }

@@ -9,6 +9,7 @@ import { useHitRegions } from '../lib/hit.ts'
 import type { DaemonState } from '../lib/store.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { ago, attentionOf, groupMates, rowLine } from '../lib/inbox.ts'
+import { t, tn } from '../lib/i18n/index.ts'
 
 /** Rows the island shows before "+N more". */
 const ISLAND_ROWS = 5
@@ -35,14 +36,14 @@ export function Pill({ bridge, state }: { bridge: Bridge; state: DaemonState }) 
     leave.current = setTimeout(() => setHover(false), 250)
   }
   const summary = [
-    g.working.length && `${g.working.length} working`,
-    g.later.length && `${g.later.length} later`,
-    g.settled.length && `${g.settled.length} settled`,
+    g.working.length && t('{n} working', { n: g.working.length }),
+    g.later.length && t('{n} later', { n: g.later.length }),
+    g.settled.length && t('{n} settled', { n: g.settled.length }),
   ].filter(Boolean)
   return (
     <div className="pill-wrap" ref={root}>
       {hover && needs > 0 && (
-        <div className="island glass" role="list" aria-label="What needs you" onMouseEnter={enter} onMouseMove={enter} onMouseLeave={away}>
+        <div className="island glass" role="list" aria-label={t('What needs you')} onMouseEnter={enter} onMouseMove={enter} onMouseLeave={away}>
           {g.needs_you.slice(0, ISLAND_ROWS).map((m) => (
             <div
               key={m.id}
@@ -71,15 +72,19 @@ export function Pill({ bridge, state }: { bridge: Bridge; state: DaemonState }) 
             </div>
           ))}
           <div className="island-foot mono">
-            <span>{needs > ISLAND_ROWS ? `+${needs - ISLAND_ROWS} more · ` : ''}{summary.join(' · ') || 'nothing else'}</span>
-            <span>⌘0 inbox · ⌥space bar</span>
+            <span>{needs > ISLAND_ROWS ? `${t('+{n} more', { n: needs - ISLAND_ROWS })} · ` : ''}{summary.join(' · ') || t('nothing else')}</span>
+            <span>{t('⌘0 inbox · ⌥space bar')}</span>
           </div>
         </div>
       )}
       <button
         className="pill glass"
-        title="Open the input bar (⌥Space)"
-        aria-label={`Open the input bar, ⌥Space${needs ? `. ${needs} mate${needs > 1 ? 's' : ''} need${needs > 1 ? '' : 's'} you` : ''}`}
+        title={t('Open the input bar (⌥Space)')}
+        aria-label={
+          needs
+            ? tn(needs, 'Open the input bar, ⌥Space. {n} mate needs you', 'Open the input bar, ⌥Space. {n} mates need you')
+            : t('Open the input bar, ⌥Space')
+        }
         onClick={() => bridge.showBar()}
         onMouseEnter={enter}
         onMouseLeave={away}

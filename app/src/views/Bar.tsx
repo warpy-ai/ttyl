@@ -11,6 +11,7 @@ import { matesIn, route, switchTo, targetIds, toRequest, workspaceSlug, WORKSPAC
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { Attention, ClosedMate, MateView, PermissionMode, QueuedMessage, SendResult, UsageView } from '../lib/types.ts'
+import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
@@ -54,6 +55,7 @@ import {
   type ReviewItem,
   type VoiceMode,
 } from '../lib/voice.ts'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 
 interface Props {
   bridge: Bridge
@@ -76,23 +78,28 @@ interface Option {
   kind?: 'mention' | 'command' | 'arg'
 }
 
-function Chip({ t, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
-  if (t.kind === 'all') return <span className="chip new">all</span>
-  if (t.kind === 'workspace') return <span className="chip new">workspace {t.n} · {t.ids.length} mate{t.ids.length === 1 ? '' : 's'}</span>
-  if (t.kind === 'new') return <span className="chip new">{!t.name && t.workspace ? `new in workspace ${t.workspace}` : `new: ${t.name}`}</span>
-  const c = open.find((x) => x.id === t.id)
-  if (!c) return <span className="chip closed">closed</span>
+function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
+  if (to.kind === 'all') return <span className="chip new">all</span>
+  if (to.kind === 'workspace')
+    return (
+      <span className="chip new">
+        {tn(to.ids.length, 'workspace {ws} · {n} mate', 'workspace {ws} · {n} mates', { ws: to.n })}
+      </span>
+    )
+  if (to.kind === 'new') return <span className="chip new">{!to.name && to.workspace ? t('new in workspace {n}', { n: to.workspace }) : t('new: {name}', { name: to.name })}</span>
+  const c = open.find((x) => x.id === to.id)
+  if (!c) return <span className="chip closed">{t('closed')}</span>
   return (
     <span className="chip">
       <Glyph slot={c.slot} size={16} />
       <span className="mono">#{c.number}</span>
       {c.name}
       {followUp?.mateId === c.id && followUp.until > Date.now() && (
-        <svg key={followUp.until} className="follow" width="12" height="12" viewBox="0 0 12 12" aria-label="Still listening for follow-ups">
+        <svg key={followUp.until} className="follow" width="12" height="12" viewBox="0 0 12 12" aria-label={t('Still listening for follow-ups')}>
           <circle cx="6" cy="6" r="4.5" style={{ animationDuration: `${followUp.until - Date.now()}ms` }} />
         </svg>
       )}
-      {c.status === 'ask' && <span className="askdot" title="Waiting on an approval; your message queues behind it" />}
+      {c.status === 'ask' && <span className="askdot" title={t('Waiting on an approval; your message queues behind it')} />}
     </span>
   )
 }
@@ -274,11 +281,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       setText('')
       setAttached([])
       setRecall(null)
-      setCmdNote('Stashed. ⌘S on an empty field brings it back, anywhere.')
+      setCmdNote(t('Stashed. ⌘S on an empty field brings it back, anywhere.'))
       return
     }
     const [top, ...rest] = stashList
-    if (!top) return setCmdNote('Nothing stashed. ⌘S with a draft in the field stashes it.')
+    if (!top) return setCmdNote(t('Nothing stashed. ⌘S with a draft in the field stashes it.'))
     restoreStash(top, rest)
   }
 
@@ -418,7 +425,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   function startLater() {
     if (selRow?.kind !== 'mate') return
     const choices = laterChoices(Date.now())
-    if (selRow.mate.later_until != null) choices.unshift({ label: 'Back now', req: 'off' })
+    if (selRow.mate.later_until != null) choices.unshift({ label: t('Back now'), req: 'off' })
     setLaterMenu({ choices, active: 0 })
   }
 
@@ -509,7 +516,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         case 'partial':
           return setPartial(ev.text)
         case 'model':
-          return setModelNote(ev.progress >= 1 ? null : `Downloading the speech model… ${Math.round(ev.progress * 100)}%`)
+          return setModelNote(ev.progress >= 1 ? null : t('Downloading the speech model… {pct}%', { pct: Math.round(ev.progress * 100) }))
         case 'error':
           setModelNote(null)
           setTranscribing(false)
@@ -698,12 +705,12 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         render: (
           <>
             <Glyph slot={c.slot} size={16} />
-            <span className="mono">#{c.number}</span> {c.name ?? <span className="dim">unnamed</span>}
+            <span className="mono">#{c.number}</span> {c.name ?? <span className="dim">{t('unnamed')}</span>}
           </>
         ),
-        hint: c.status,
+        hint: statusLabel(c.status),
       }))
-    if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: `${open.length} mates` })
+    if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: tn(open.length, '{n} mate', '{n} mates') })
     // `@workspace:2` reaches every mate in workspace 2. Typing `@w`, a
     // workspace's number after `workspace:`, or its name offers them.
     if (q) {
@@ -723,7 +730,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
               <span className="mono">workspace:{n}</span> {name && <span className="dim">{name}</span>}
             </>
           ),
-          hint: count ? `${count} mate${count === 1 ? '' : 's'}` : 'empty · starts a mate',
+          hint: count ? tn(count, '{n} mate', '{n} mates') : t('empty · starts a mate'),
         })
       }
     }
@@ -731,8 +738,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       out.push({
         key: 'new',
         insert: q,
-        render: <>new mate named <b>{q}</b></>,
-        hint: workspaceNumbers.length > 1 ? `in ${workspace} · @${q}:2 for another workspace` : undefined,
+        render: tx('new mate named {name}', { name: <b>{q}</b> }),
+        hint: workspaceNumbers.length > 1 ? t('in {ws} · @{name}:2 for another workspace', { ws: workspace, name: q }) : undefined,
       })
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -806,7 +813,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     const cmd = allCommands().find((c) => c.name === parsed.name)
     setError(null)
     if (!cmd) {
-      setError(`There's no /${parsed.name} command. Type / to see them, or start with \\ to send the line as text.`)
+      setError(t("There's no /{name} command. Type / to see them, or start with \\ to send the line as text.", { name: parsed.name }))
       return true
     }
     setBusy(true)
@@ -839,7 +846,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         newMate: () => (setTarget([]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
         inbox: () => openInbox(),
-        switchWorkspace: (n) => (setWorkspace(n), setCmdNote(`In workspace ${n}: new mates start here.`), focus()),
+        switchWorkspace: (n) => (setWorkspace(n), setCmdNote(t('In workspace {n}: new mates start here.', { n })), focus()),
         newWorkspace: () => void runCommand('/workspace create'),
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
         arrange: () => void bridge.arrangeBoxes(),
@@ -915,7 +922,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       if (spoken) void bridge.speechExpect(res.deliveries.map((d) => d.msg_id)).catch(() => {})
       const names = res.deliveries.map((d) => {
         const c = open.find((x) => x.id === d.mate_id)
-        return c ? label(c) : req.new_name ? `new: ${req.new_name}` : 'new mate'
+        return c ? label(c) : req.new_name ? t('new: {name}', { name: req.new_name }) : t('new mate')
       })
       if (background) {
         const created = res.created.length
@@ -923,7 +930,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           : null
         setSent(backgroundNote(created ? [label(created)] : names, created?.workspace, created?.number))
       } else {
-        setSent(`→ ${names.join(', ')}${hold ? ` at ${resetLabel(limitedUntil + 60_000)}` : ''}`)
+        setSent(hold ? t('→ {names} at {time}', { names: names.join(', '), time: resetLabel(limitedUntil + 60_000) }) : `→ ${names.join(', ')}`)
       }
       setTimeout(() => setSent(null), background ? 3000 : 1500)
       setText('')
@@ -1101,13 +1108,13 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
   const placeholder = one
     ? one.status === 'running'
-      ? `Message ${label(one)}…  (⏎ queues, ⌥⏎ steers the current turn)`
-      : `Message ${label(one)}…`
-      : r.targets.some((t) => t.kind === 'all')
-        ? 'Message every mate…'
+      ? t('Message {name}…  (⏎ queues, ⌥⏎ steers the current turn)', { name: label(one) })
+      : t('Message {name}…', { name: label(one) })
+      : r.targets.some((x) => x.kind === 'all')
+        ? t('Message every mate…')
         : wsOnly
-          ? `Message every mate in workspace ${wsOnly.n}…`
-          : 'Ask a new mate anything…  (@ to pick one, / for commands, ⌘⏎ runs it in the background)'
+          ? t('Message every mate in workspace {n}…', { n: wsOnly.n })
+          : t('Ask a new mate anything…  (@ to pick one, / for commands, ⌘⏎ runs it in the background)')
   const listening = live && !text
 
   return (
@@ -1127,12 +1134,12 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         </div>
       )}
       {review.length > 0 && (
-        <div className="review" aria-label="Heard, not sent">
+        <div className="review" aria-label={t('Heard, not sent')}>
           {review.map((i) => (
             <button
               key={i.id}
               className="chip heard"
-              title="Nobody was named. Click to send it."
+              title={t('Nobody was named. Click to send it.')}
               onClick={() => {
                 setReview((items) => items.filter((x) => x.id !== i.id))
                 void send(route(i.text, open, target, { voice: true, active: workspace }), true)
@@ -1195,7 +1202,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             setForm(null)
             if (n) {
               setWorkspace(n)
-              setCmdNote(`Workspace ${n} created. New mates start there; @name:${n} starts one from anywhere.`)
+              setCmdNote(t('Workspace {n} created. New mates start there; @name:{n} starts one from anywhere.', { n }))
             }
             input.current?.focus()
           }}
@@ -1214,14 +1221,14 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       )}
       {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
       {stashOpen && stashList.length > 0 && !options.length && (
-        <div className="popover stash-list glass" role="listbox" aria-label="Stashed drafts" onMouseLeave={() => setStashOpen(false)}>
+        <div className="popover stash-list glass" role="listbox" aria-label={t('Stashed drafts')} onMouseLeave={() => setStashOpen(false)}>
           {stashList.map((s) => (
             <div key={s.id} className="row" role="option" aria-selected={false} onMouseDown={(e) => (e.preventDefault(), restoreStash(s))}>
               <span>{stashLabel(s)}</span>
               <span className="dim">{ago(s.at, Date.now())}</span>
               <button
                 className="icon-btn"
-                aria-label="Delete this stashed draft"
+                aria-label={t('Delete this stashed draft')}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
@@ -1250,8 +1257,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       <div
         className="bar-grip"
         role="separator"
-        aria-label="Move the bar"
-        title="Drag to move the bar to any screen. Double-click to send it back to the Dock's screen."
+        aria-label={t('Move the bar')}
+        title={t("Drag to move the bar to any screen. Double-click to send it back to the Dock's screen.")}
         onMouseDown={(e) => {
           if (e.button !== 0) return
           e.preventDefault()
@@ -1275,41 +1282,41 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         }}
       >
         {needsYou > 0 && !inbox && (
-          <button className="ib-count mono" title="What needs you (⌘0)" onMouseDown={(e) => (e.preventDefault(), openInbox())}>
-            {needsYou} need{needsYou > 1 ? '' : 's'} you <kbd>⌘0</kbd>
+          <button className="ib-count mono" title={t('What needs you (⌘0)')} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
+            {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>⌘0</kbd>
           </button>
         )}
         {stashList.length > 0 && !inbox && (
           <button
             className="stash-count mono"
-            title="Stashed drafts. ⌘S on an empty field brings the newest back."
+            title={t('Stashed drafts. ⌘S on an empty field brings the newest back.')}
             aria-expanded={stashOpen}
             onMouseDown={(e) => (e.preventDefault(), setStashOpen((o) => !o))}
           >
-            {stashList.length} stashed
+            {t('{n} stashed', { n: stashList.length })}
           </button>
         )}
         <div className="chips">
-          {chips.map((t, i) =>
-            t.kind === 'new' && !t.name ? (
-              <span key="new" className="chip new">new</span>
+          {chips.map((c, i) =>
+            c.kind === 'new' && !c.name ? (
+              <span key="new" className="chip new">{t('new')}</span>
             ) : (
-              <Chip key={i} t={t} open={open} followUp={followUp} />
+              <Chip key={i} t={c} open={open} followUp={followUp} />
             ),
           )}
-          {closedSticky && <span className="chip closed">closed</span>}
+          {closedSticky && <span className="chip closed">{t('closed')}</span>}
         </div>
         {sent ? (
           <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
         ) : listening ? (
           <div className="listening" aria-live="polite">
             <VoiceOrb state="listening" level={levels.length ? meter(levels, 1)[0] : 0} />
-            <span className="partial">{partial || 'Listening…'}</span>
+            <span className="partial">{partial || t('Listening…')}</span>
           </div>
         ) : transcribing && !text ? (
           <div className="listening" aria-live="polite">
             <VoiceOrb state="thinking" />
-            <span className="partial">Transcribing on this Mac…</span>
+            <span className="partial">{t('Transcribing on this Mac…')}</span>
           </div>
         ) : (
           <textarea
@@ -1336,11 +1343,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
               }
             }}
             spellCheck
-            aria-label="Message"
+            aria-label={t('Message')}
           />
         )}
         {runningOf(addressed(), open).length > 0 && (
-          <button className="stop-btn" title="Stop (⌘.). Messages queued behind it still run." aria-label="Stop" onClick={() => void stopAddressed()}>
+          <button className="stop-btn" title={t('Stop (⌘.). Messages queued behind it still run.')} aria-label={t('Stop')} onClick={() => void stopAddressed()}>
             <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
               <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
             </svg>
@@ -1376,10 +1383,10 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
           className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
           title={
             vmode === 'open_mic'
-              ? 'Open mic is on. Click to turn it off.'
-              : 'Hold to talk (or hold ⌃⌥Space). ⌥-click for open mic.'
+              ? t('Open mic is on. Click to turn it off.')
+              : t('Hold to talk (or hold ⌃⌥Space). ⌥-click for open mic.')
           }
-          aria-label={vmode === 'open_mic' ? 'Open mic on' : 'Hold to talk'}
+          aria-label={vmode === 'open_mic' ? t('Open mic on') : t('Hold to talk')}
           aria-pressed={live}
           onPointerDown={micDown}
           onPointerUp={micUp}
@@ -1395,7 +1402,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       {aside}
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
-      {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>Can't reach ttyld. Is it running?</div>}
+      {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>{t("Can't reach ttyld. Is it running?")}</div>}
     </div>
   )
 }
@@ -1431,7 +1438,7 @@ function ModelPick({
     <div className="model-pick">
       <button
         className="model-btn mono"
-        title={forNew ? 'Model for the next new mate (/model)' : 'Model for this mate (/model). An idle mate restarts on it.'}
+        title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
@@ -1441,7 +1448,7 @@ function ModelPick({
       </button>
       {open && (
         <div className="model-menu menu glass" role="menu" onMouseLeave={() => setOpen(false)}>
-          <div className="menu-head">{forNew ? 'Next new mate' : 'Model'}</div>
+          <div className="menu-head">{forNew ? t('Next new mate') : t('Model')}</div>
           {AGENTS.filter((a) => installed(a.id)).map((a) => (
             <div key={a.id} role="group" aria-label={a.label}>
               <div className="menu-head agent">
@@ -1454,21 +1461,21 @@ function ModelPick({
               ))}
               {a.id === on.id && a.id !== 'claude' && current && current.includes('/') && (
                 <button role="menuitemradio" aria-checked className="on">
-                  {modelLabel(current)} <span className="dim">set with /model</span>
+                  {modelLabel(current)} <span className="dim">{t('set with /model')}</span>
                 </button>
               )}
             </div>
           ))}
           {missing.length > 0 && (
             <div className="missing dim">
-              Not on this Mac: {missing.map((a) => a.label).join(', ')}. Install one and sign in to it, and it shows here.
+              {t('Not on this Mac: {names}. Install one and sign in to it, and it shows here.', { names: missing.map((a) => a.label).join(', ') })}
             </div>
           )}
           {mate && (
             <>
-              {on.effort && <div className="menu-head">Effort</div>}
+              {on.effort && <div className="menu-head">{t('Effort')}</div>}
               {on.effort && (
-              <div className="menu-row" role="group" aria-label="Effort">
+              <div className="menu-row" role="group" aria-label={t('Effort')}>
                 {EFFORTS.map((e) => (
                   <button
                     key={e.label}
@@ -1478,12 +1485,12 @@ function ModelPick({
                     title={e.hint || e.label}
                     onClick={() => onSettings({ effort: e.id ?? '' })}
                   >
-                    {e.id === null ? 'Default' : e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? 'Med' : e.label}
+                    {e.id === null ? t('Default') : e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
                   </button>
                 ))}
               </div>
               )}
-              <div className="menu-head">Permissions</div>
+              <div className="menu-head">{t('Permissions')}</div>
               {MODES.map((m) => (
                 <button key={m.id} role="menuitemradio" aria-checked={m.id === mode} className={m.id === mode ? 'on' : ''} onClick={() => onSettings({ permission_mode: m.id })}>
                   {m.label} <span className="dim">{m.hint}</span>
@@ -1514,26 +1521,26 @@ function NotesStrip({
 }) {
   const who = (id: string) => {
     const m = open.find((c) => c.id === id)
-    return m ? label(m) : 'a mate'
+    return m ? label(m) : t('a mate')
   }
   return (
-    <div className="notes-strip glass" aria-label="Goes with your next message">
+    <div className="notes-strip glass" aria-label={t('Goes with your next message')}>
       {notes.map((n) => (
         <span key={n.id} className="note-chip" title={n.quote}>
-          <span className="dim">On {who(n.mateId)}:</span>
+          <span className="dim">{t('On {name}:', { name: who(n.mateId) })}</span>
           <span className="q">“{n.quote.length > 40 ? `${n.quote.slice(0, 38)}…` : n.quote}”</span>
           {n.note && <span className="n">{n.note}</span>}
-          <button className="icon-btn" aria-label="Remove this note" onClick={() => onRemoveNote(n)}>
+          <button className="icon-btn" aria-label={t('Remove this note')} onClick={() => onRemoveNote(n)}>
             ×
           </button>
         </span>
       ))}
       {context.map((m) => (
-        <span key={m.id} className="note-chip ctx" title={`The mate you message reads ${label(m)}'s box first`}>
+        <span key={m.id} className="note-chip ctx" title={t("The mate you message reads {name}'s box first", { name: label(m) })}>
           <Glyph slot={m.slot} size={14} />
-          <span className="dim">Context:</span>
-          <span className="mono">#{m.number}</span> {m.name ?? 'unnamed'}
-          <button className="icon-btn" aria-label={`Remove ${label(m)} as context`} onClick={() => onRemoveContext(m.id)}>
+          <span className="dim">{t('Context:')}</span>
+          <span className="mono">#{m.number}</span> {m.name ?? t('unnamed')}
+          <button className="icon-btn" aria-label={t('Remove {name} as context', { name: label(m) })} onClick={() => onRemoveContext(m.id)}>
             ×
           </button>
         </span>
@@ -1554,18 +1561,18 @@ function AttachStrip({
   onRemove(a: Pending): void
 }) {
   return (
-    <div className="attach-strip glass" aria-label="Attached">
+    <div className="attach-strip glass" aria-label={t('Attached')}>
       {items.map((a) => (
         <span key={a.path} className={a.kind === 'image' ? 'attachment image' : 'attachment'} title={a.path}>
           <Thumb bridge={bridge} a={a} {...(a.thumb ? { src: a.thumb } : {})} />
           {a.kind !== 'image' && <span className="name">{a.name}</span>}
           {a.kind !== 'image' && sizeLabel(a) && <span className="dim size">{sizeLabel(a)}</span>}
-          <button className="icon-btn" aria-label={`Remove ${a.name}`} onClick={() => onRemove(a)}>
+          <button className="icon-btn" aria-label={t('Remove {name}', { name: a.name })} onClick={() => onRemove(a)}>
             ×
           </button>
         </span>
       ))}
-      {saving > 0 && <span className="dim saving">Saving {saving > 1 ? `${saving} pastes` : 'the paste'}…</span>}
+      {saving > 0 && <span className="dim saving">{saving > 1 ? t('Saving {n} pastes…', { n: saving }) : t('Saving the paste…')}</span>}
     </div>
   )
 }
@@ -1587,18 +1594,18 @@ function UsageMeter({ usage, atReset, onToggle }: { usage: UsageView | null; atR
     return (
       <button
         className={`usage-meter limited${atReset ? ' holding' : ''}`}
-        title={`${tip}\n\n${atReset ? 'Messages wait and go when it resets. Click to send now instead.' : 'Messages go now. Click to hold them until it resets.'}`}
+        title={`${tip}\n\n${atReset ? t('Messages wait and go when it resets. Click to send now instead.') : t('Messages go now. Click to hold them until it resets.')}`}
         aria-pressed={atReset}
         onMouseDown={(e) => (e.preventDefault(), onToggle())}
       >
         <span className="dot" />
-        {atReset ? `Sends at ${at}` : `Limit until ${at}`}
+        {atReset ? t('Sends at {time}', { time: at }) : t('Limit until {time}', { time: at })}
       </button>
     )
   }
   const used = m.used ?? 0
   return (
-    <span className={`usage-meter ${m.level}`} title={tip} aria-label={`${windowLabel(m.window.kind)} usage ${used}%`}>
+    <span className={`usage-meter ${m.level}`} title={tip} aria-label={t('{window} usage {pct}%', { window: windowLabel(m.window.kind), pct: used })}>
       <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden>
         <circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" strokeOpacity="0.2" strokeWidth="2" />
         <circle
@@ -1637,34 +1644,34 @@ function QueueStrip({
   const shown = all ? items : items.slice(0, QUEUE_SHOWN)
   const newest = items[items.length - 1]
   return (
-    <div className="queue-strip glass" aria-label={`Queued for ${label(mate)}`}>
+    <div className="queue-strip glass" aria-label={t('Queued for {name}', { name: label(mate) })}>
       {shown.map((q) => (
         <div key={q.id} className="queued">
-          <span className="label dim" title={q.hold_until ? 'Held until your plan limit resets' : undefined}>
-            {q.hold_until ? `at ${resetLabel(q.hold_until)}` : 'queued'}
+          <span className="label dim" title={q.hold_until ? t('Held until your plan limit resets') : undefined}>
+            {q.hold_until ? t('at {time}', { time: resetLabel(q.hold_until) }) : t('queued')}
           </span>
           {/* Your own words, as plain text. */}
           <span className="text" title={q.text}>{q.text}</span>
-          <button className="chip answer" onClick={() => onNow(q)} title="Stop the current turn and send this next">
-            Send now
+          <button className="chip answer" onClick={() => onNow(q)} title={t('Stop the current turn and send this next')}>
+            {t('Send now')}
           </button>
           {!q.hold_until && (
-            <button className="chip answer" onClick={() => onSteer(q)} title="Give it to the current turn without stopping it">
-              Steer
+            <button className="chip answer" onClick={() => onSteer(q)} title={t('Give it to the current turn without stopping it')}>
+              {t('Steer')}
             </button>
           )}
-          <button className="chip answer" onClick={() => onEdit(q)} title={q === newest ? 'Edit (⌥↑)' : 'Edit'}>
+          <button className="chip answer" onClick={() => onEdit(q)} title={q === newest ? t('Edit (⌥↑)') : t('Edit')}>
             {q === newest && <kbd className="key">⌥↑</kbd>}
-            Edit
+            {t('Edit')}
           </button>
-          <button className="icon-btn" aria-label="Remove from the queue" title="Remove" onClick={() => onRemove(q)}>
+          <button className="icon-btn" aria-label={t('Remove from the queue')} title={t('Remove')} onClick={() => onRemove(q)}>
             ×
           </button>
         </div>
       ))}
       {items.length > QUEUE_SHOWN && (
         <button className="more dim" onClick={() => setAll(!all)}>
-          {all ? 'Show fewer' : `+${items.length - QUEUE_SHOWN} more`}
+          {all ? t('Show fewer') : t('+{n} more', { n: items.length - QUEUE_SHOWN })}
         </button>
       )}
     </div>
@@ -1680,7 +1687,7 @@ function AskStrip({ ask, mate, onAnswer }: { ask: Ask; mate: MateView; onAnswer(
   )
   if (ask.kind === 'options') {
     return (
-      <div className="ask-strip glass" aria-label={`${label(mate)} asks`}>
+      <div className="ask-strip glass" aria-label={t('{name} asks', { name: label(mate) })}>
         {who}
         {ask.options.map((o, i) => (
           <button key={o} className="chip answer" onClick={() => onAnswer(i)} title={i < MAX_KEYED ? `⌥${i + 1}` : undefined}>
@@ -1693,27 +1700,27 @@ function AskStrip({ ask, mate, onAnswer }: { ask: Ask; mate: MateView; onAnswer(
   }
   const approval = ask.kind === 'approval'
   return (
-    <div className="ask-strip glass" role="alertdialog" aria-label={`${label(mate)} is waiting on you`}>
+    <div className="ask-strip glass" role="alertdialog" aria-label={t('{name} is waiting on you', { name: label(mate) })}>
       {who}
       {/* Plain text only: these fields come from the session. */}
       <span className="what">
         {approval ? (
           <>
-            wants to use <span className="mono">{ask.approval.tool_name}</span>
+            {tx('wants to use {tool}', { tool: <span className="mono">{ask.approval.tool_name}</span> })}
           </>
         ) : (
           <>
-            asks you to merge <span className="mono">{`${ask.merge.repo}#${ask.merge.number}`}</span>
+            {tx('asks you to merge {pr}', { pr: <span className="mono">{`${ask.merge.repo}#${ask.merge.number}`}</span> })}
           </>
         )}
       </span>
       <button className="chip answer" onClick={() => onAnswer('no')}>
         <kbd className="key">⌘⌫</kbd>
-        {approval ? 'Deny' : 'Not yet'}
+        {approval ? t('Deny') : t('Not yet')}
       </button>
       <button className="chip answer primary" onClick={() => onAnswer('yes')}>
         <kbd className="key">⌘⏎</kbd>
-        {approval ? 'Allow' : 'Merge'}
+        {approval ? t('Allow') : t('Merge')}
       </button>
     </div>
   )
@@ -1730,7 +1737,7 @@ function VoiceOrb({ state, level }: { state: 'listening' | 'thinking'; level?: n
       dots={7}
       color={color}
       showLabel={false}
-      labels={{ listening: 'Listening', thinking: 'Transcribing' }}
+      labels={{ listening: t('Listening'), thinking: t('Transcribing') }}
       className="voice-orb"
     />
   )
@@ -1749,13 +1756,13 @@ function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: Ma
         <button
           key={c.id}
           className="chip answer"
-          title="Close this mate (it saves its memory first)"
+          title={t('Close this mate (it saves its memory first)')}
           onClick={async () => {
             await bridge.api('DELETE', `/v1/mates/${c.id}`).catch(() => {})
             onClosed()
           }}
         >
-          <Glyph slot={c.slot} size={16} /> close {label(c)}
+          <Glyph slot={c.slot} size={16} /> {t('close {name}', { name: label(c) })}
         </button>
       ))}
     </div>

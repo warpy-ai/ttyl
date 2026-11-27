@@ -2,6 +2,7 @@
 // Plugins tab, the /plugin command and the demo daemon have in common.
 
 import type { PluginCommand, PluginView } from './types.ts'
+import { t, tn } from './i18n/index.ts'
 
 /** Every plugin command and skill, sorted by name, for the slash menu. */
 export function pluginCommands(plugins: PluginView[]): (PluginCommand & { plugin: string })[] {
@@ -23,32 +24,31 @@ export function parsePluginArgs(args: string): PluginAction {
   if (!verb || verb === 'list' || verb === 'ls') return { action: 'list' }
   if (verb === 'add' || verb === 'install') {
     const [source, plugin] = rest
-    if (!source) return { action: 'error', error: 'Say where it is: /plugin add <folder, .zip, git URL or owner/repo>' }
+    if (!source) return { action: 'error', error: t('Say where it is: /plugin add <folder, .zip, git URL or owner/repo>') }
     return plugin ? { action: 'add', source, plugin } : { action: 'add', source }
   }
   if (verb === 'remove' || verb === 'rm' || verb === 'uninstall') {
     const [name] = rest
-    if (!name) return { action: 'error', error: 'Say which one: /plugin remove <name>' }
+    if (!name) return { action: 'error', error: t('Say which one: /plugin remove <name>') }
     return { action: 'remove', name }
   }
-  return { action: 'error', error: `/plugin ${verb}: use add, remove or list` }
+  return { action: 'error', error: t('/plugin {verb}: use add, remove or list', { verb }) }
 }
 
 /** "3 commands, 2 skills, 1 agent" for a plugin's row. */
 export function pluginSummary(p: PluginView): string {
-  const n = (count: number, word: string) => (count ? `${count} ${word}${count === 1 ? '' : 's'}` : null)
   const commands = p.commands.filter((c) => c.kind === 'command').length
   const skills = p.commands.length - commands
   return (
     [
-      n(commands, 'command'),
-      n(skills, 'skill'),
-      n(p.agents.length, 'agent'),
-      n(p.mcp_servers.length, 'MCP server'),
-      p.hooks ? 'hooks' : null,
+      commands ? tn(commands, '{n} command', '{n} commands') : null,
+      skills ? tn(skills, '{n} skill', '{n} skills') : null,
+      p.agents.length ? tn(p.agents.length, '{n} agent', '{n} agents') : null,
+      p.mcp_servers.length ? tn(p.mcp_servers.length, '{n} MCP server', '{n} MCP servers') : null,
+      p.hooks ? t('hooks') : null,
     ]
       .filter(Boolean)
-      .join(', ') || 'nothing to call yet'
+      .join(', ') || t('nothing to call yet')
   )
 }
 
