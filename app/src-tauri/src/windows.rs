@@ -5,7 +5,7 @@
 //! docs/DESIGN.md.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -89,6 +89,19 @@ pub struct Layout {
     save_gen: Mutex<HashMap<String, u64>>,
     /// Boxes with their side panel open: their column is that much wider.
     panels: Mutex<std::collections::HashSet<String>>,
+    /// The screen you dragged the input bar to. Unset (or unplugged), the
+    /// bar follows the macOS Dock.
+    bar_screen: Mutex<Option<String>>,
+    /// The bar is being dragged: nothing else moves it meanwhile.
+    bar_dragging: AtomicBool,
+    /// The workspace the input bar shows (the bar tells the shell).
+    workspace: AtomicU32,
+    /// ⌥⌘G pulled these boxes to the bar's screen from these screens;
+    /// pressed again, they go back.
+    gathered: Mutex<Vec<(String, String)>>,
+    /// ⌥⌘M hid these boxes; pressed again with none showing, they open
+    /// again.
+    minimized: Mutex<Vec<String>>,
 }
 
 /// Window settings kept between runs.
@@ -98,6 +111,8 @@ struct WindowPrefs {
     mates_on_top: bool,
     #[serde(default)]
     insets: HashMap<String, Insets>,
+    #[serde(default)]
+    bar_screen: Option<String>,
 }
 
 /// Points taken off a screen's tiling area: left, top, right, bottom.
@@ -109,6 +124,7 @@ fn save_prefs(app: &AppHandle) {
     let prefs = WindowPrefs {
         mates_on_top: layout.mates_on_top(),
         insets: layout.insets.lock().unwrap().clone(),
+        bar_screen: layout.bar_screen.lock().unwrap().clone(),
     };
     if let Ok(json) = serde_json::to_vec_pretty(&prefs) {
         let _ = std::fs::create_dir_all(crate::daemon::data_dir());
@@ -129,6 +145,8 @@ impl Layout {
         let layout = Self::default();
         layout.on_top.store(prefs.mates_on_top, Ordering::SeqCst);
         *layout.insets.lock().unwrap() = prefs.insets;
+        *layout.bar_screen.lock().unwrap() = prefs.bar_screen;
+        layout.workspace.store(1, Ordering::SeqCst);
         layout
     }
 
@@ -137,13 +155,14 @@ impl Layout {
     }
 }
 
-/// "Keep mates on top": boxes float over every app, or (the default) are
-/// ordinary windows that go behind whatever app you bring forward.
+/// "Keep mates on top": the boxes, the input bar and its pill float over
+/// every app, or (the default) are ordinary windows that go behind
+/// whatever app you bring forward until ⌥Space brings them back.
 pub fn set_mates_on_top(app: &AppHandle, on: bool) {
     app.state::<Layout>().on_top.store(on, Ordering::SeqCst);
     save_prefs(app);
     for (label, w) in app.webview_windows() {
-        if label.starts_with("box-") {
+        if label.starts_with("box-") || label == "bar" || label == "pill" {
             let _ = w.set_always_on_top(on);
         }
     }
@@ -207,11 +226,19 @@ fn screen_of(m: &tauri::Monitor) -> Screen {
     }
 }
 
-/// Where the input bar lives: the screen showing the macOS Dock, so the bar
-/// follows the Dock from screen to screen and sits above it. With the Dock
-/// hidden, the screen under the pointer; otherwise the primary screen.
+/// Where the input bar lives: the screen you dragged it to, while that
+/// screen is plugged in. Otherwise the screen showing the macOS Dock, so
+/// the bar follows the Dock from screen to screen and sits above it. With
+/// the Dock hidden, the screen under the pointer; otherwise the primary
+/// screen.
 fn bar_monitor(app: &AppHandle) -> Option<tauri::Monitor> {
     let all = app.available_monitors().unwrap_or_default();
+    let chosen = app.state::<Layout>().bar_screen.lock().unwrap().clone();
+    if let Some(key) = chosen {
+        if let Some(m) = all.iter().find(|m| display_of(m).key == key) {
+            return Some(m.clone());
+        }
+    }
     if let Some(m) = all.iter().find(|m| screen_of(m).has_dock) {
         return Some(m.clone());
     }
@@ -416,9 +443,12 @@ fn put_frame(w: &WebviewWindow, (x, y, width, height): Frame) {
     }
 }
 
-/// Moves the bar, the pill, the huddle and the panels next to the Dock if
-/// they are not there.
+/// Moves the bar, the pill, the huddle and the panels to the bottom of the
+/// bar's screen if they are not there.
 fn place_bar(app: &AppHandle) {
+    if app.state::<Layout>().bar_dragging.load(Ordering::SeqCst) {
+        return;
+    }
     let Some(screen) = bar_screen(app) else {
         return;
     };
@@ -587,27 +617,33 @@ fn reconcile_screens(app: &AppHandle, boxes: Vec<(String, WebviewWindow)>) -> bo
     changed
 }
 
+/// A click-through window for the bar, its pill or the huddle. The bar and
+/// the pill are ordinary windows (other apps go in front of them, ⌥Space
+/// brings them back) unless "Keep mates on top" is on; the huddle floats,
+/// and closes as soon as you click away.
 fn overlay<'a>(
     app: &'a AppHandle,
     label: &str,
     view: &str,
+    on_top: bool,
 ) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
         .initialization_script(boot_script(view, None, false))
         .transparent(true)
         .decorations(false)
         .shadow(false)
-        .always_on_top(true)
+        .always_on_top(on_top)
         .skip_taskbar(true)
         .resizable(false)
         .visible_on_all_workspaces(true)
 }
 
-/// The closed bar: a small ⌥Space pill above the macOS Dock. It never
-/// takes focus; clicking it opens the bar.
+/// The closed bar: a small ⌥Space pill where the bar was. It never takes
+/// focus; clicking it opens the bar.
 pub fn create_pill(app: &AppHandle) -> tauri::Result<()> {
     let (x, y, w, h) = work_area(app);
-    let win = overlay(app, "pill", "pill")
+    let on_top = app.state::<Layout>().mates_on_top();
+    let win = overlay(app, "pill", "pill", on_top)
         .inner_size(PILL_WINDOW.0, PILL_WINDOW.1)
         .position(
             x + (w - PILL_WINDOW.0) / 2.0,
@@ -622,7 +658,8 @@ pub fn create_pill(app: &AppHandle) -> tauri::Result<()> {
 
 pub fn create_bar(app: &AppHandle) -> tauri::Result<()> {
     let (x, y, w, h) = work_area(app);
-    let win = overlay(app, "bar", "bar")
+    let on_top = app.state::<Layout>().mates_on_top();
+    let win = overlay(app, "bar", "bar", on_top)
         .inner_size(w, BAR_WINDOW_H)
         .position(x, y + h - BAR_WINDOW_H - BAR_BOTTOM + 8.0)
         .build()?;
@@ -635,7 +672,7 @@ pub fn create_bar(app: &AppHandle) -> tauri::Result<()> {
 
 pub fn create_huddle(app: &AppHandle) -> tauri::Result<()> {
     let (x, y, w, h) = work_area(app);
-    overlay(app, "huddle", "huddle")
+    overlay(app, "huddle", "huddle", true)
         .inner_size(HUDDLE_WINDOW.0, HUDDLE_WINDOW.1)
         .position(
             x + (w - HUDDLE_WINDOW.0) / 2.0,
@@ -730,7 +767,8 @@ pub fn show_bar_now(app: &AppHandle) {
 
 /// Brings every box on this Space in front of other apps' windows, without
 /// taking the keyboard from whichever window has it. An expanded box goes
-/// last, so it stays over the others.
+/// last, so it stays over the others, and the input bar (or its pill) after
+/// that, so its menus are never under a box.
 pub fn raise_boxes(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     {
@@ -750,6 +788,14 @@ pub fn raise_boxes(app: &AppHandle) {
             if let Some(i) = labels.iter().position(|l| *l == z) {
                 let z = labels.remove(i);
                 labels.push(z);
+            }
+        }
+        for l in ["bar", "pill"] {
+            if app
+                .get_webview_window(l)
+                .is_some_and(|w| w.is_visible().unwrap_or(false))
+            {
+                labels.push(l.to_owned());
             }
         }
         let app2 = app.clone();
@@ -812,6 +858,9 @@ fn above_boxes(app: &AppHandle, label: &'static str) {
                 unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
             // NSFloatingWindowLevel (3), where the boxes are, plus one.
             win.setLevel(4);
+            // Still never over another app: it hides while ttyl is in the
+            // background and comes back with it.
+            win.setHidesOnDeactivate(true);
         });
     }
     #[cfg(not(target_os = "macos"))]
@@ -1462,26 +1511,47 @@ pub fn arrange_boxes(app: AppHandle) {
     apply_tiling(&app, true);
 }
 
-/// ⌥⌘M: minimizes every box to the dock.
+/// ⌥⌘M: hides every box, and remembers which. Pressed again while no box
+/// shows, those boxes open again, each on the screen it was on.
 #[tauri::command]
 pub fn minimize_boxes(app: AppHandle) {
-    for (label, win) in visible_boxes(&app) {
+    let shown = visible_boxes(&app);
+    if shown.is_empty() {
+        restore_minimized(&app);
+        return;
+    }
+    let layout = app.state::<Layout>();
+    let mut hid: Vec<String> = Vec::new();
+    for (label, win) in shown {
         let _ = win.hide();
         if let Some(id) = label.strip_prefix("box-") {
             save_window(&app, id, &win);
+            hid.push(id.to_owned());
         }
     }
-    let layout = app.state::<Layout>();
     for id in std::mem::take(&mut *layout.focus_hidden.lock().unwrap()) {
         if let Some(w) = app.get_webview_window(&box_label(&id)) {
             save_window(&app, &id, &w);
         }
+        hid.push(id);
     }
     for id in std::mem::take(&mut *layout.with_bar.lock().unwrap()) {
         if let Some(w) = app.get_webview_window(&box_label(&id)) {
             save_window(&app, &id, &w);
         }
+        hid.push(id);
     }
+    {
+        // Added to what an earlier ⌥⌘M hid, so opening one box in between
+        // and pressing ⌥⌘M again still brings them all back.
+        let mut remembered = layout.minimized.lock().unwrap();
+        for id in hid {
+            if !remembered.contains(&id) {
+                remembered.push(id);
+            }
+        }
+    }
+    layout.gathered.lock().unwrap().clear();
     *layout.focus.lock().unwrap() = None;
     {
         let mut tiling = layout.tiling.lock().unwrap();
@@ -1498,6 +1568,197 @@ pub fn minimize_boxes(app: AppHandle) {
     layout.parked.lock().unwrap().clear();
     *layout.zoomed.lock().unwrap() = None;
 }
+
+/// The second ⌥⌘M: the boxes it hid open again, in the order they sat,
+/// unless their mate has closed since.
+fn restore_minimized(app: &AppHandle) {
+    let ids = std::mem::take(&mut *app.state::<Layout>().minimized.lock().unwrap());
+    let ids: Vec<String> = ids
+        .into_iter()
+        .filter(|id| app.get_webview_window(&box_label(id)).is_some())
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        for id in ids {
+            let _ = open_box(app.clone(), id, false, false).await;
+        }
+    });
+}
+
+/// The bar says which workspace it shows, for ⌥⌘G.
+#[tauri::command]
+pub fn set_workspace(app: AppHandle, workspace: u32) {
+    app.state::<Layout>()
+        .workspace
+        .store(workspace.clamp(1, 9), Ordering::SeqCst);
+}
+
+/// ⌥⌘G: the open boxes of the bar's workspace move to the bar's screen and
+/// tile there with the boxes already on it. Pressed again, each goes back
+/// to the screen it came from.
+#[tauri::command]
+pub fn gather_boxes(app: AppHandle) {
+    let layout = app.state::<Layout>();
+    let back = std::mem::take(&mut *layout.gathered.lock().unwrap());
+    let all = displays(&app);
+    if !back.is_empty() {
+        {
+            let mut tiling = layout.tiling.lock().unwrap();
+            for (id, screen) in back {
+                if !all.iter().any(|d| d.key == screen) || !tiling.contains(&id) {
+                    continue;
+                }
+                tiling.move_to(&id, &screen, tile_area(&app, &screen));
+            }
+        }
+        apply_tiling(&app, true);
+        raise_boxes(&app);
+        return;
+    }
+    let Some(home) = bar_display(&app).map(|d| d.key) else {
+        return;
+    };
+    let ws = layout.workspace.load(Ordering::SeqCst);
+    let views = app.state::<Arc<Daemon>>().views();
+    let in_ws = |id: &str| views.iter().any(|v| v.id == id && v.workspace == ws);
+    end_focus(&app);
+    let mut moved: Vec<(String, String)> = Vec::new();
+    {
+        let parked = layout.parked.lock().unwrap().clone();
+        let mut tiling = layout.tiling.lock().unwrap();
+        let area = tile_area(&app, &home);
+        for (label, _) in visible_boxes(&app) {
+            let Some(id) = label.strip_prefix("box-") else {
+                continue;
+            };
+            if parked.contains_key(id) || !in_ws(id) {
+                continue;
+            }
+            let Some(from) = tiling.screen_of(id).map(str::to_owned) else {
+                continue;
+            };
+            if from == home {
+                continue;
+            }
+            if tiling.move_to(id, &home, area) {
+                moved.push((id.to_owned(), from));
+            }
+        }
+        *layout.zoomed.lock().unwrap() = None;
+    }
+    *layout.gathered.lock().unwrap() = moved;
+    apply_tiling(&app, true);
+    raise_boxes(&app);
+}
+
+/// The bar's grip was pressed: the bar follows the pointer, and where you
+/// let go, that screen becomes its home (docs/DESIGN.md, "Input bar").
+#[tauri::command]
+pub fn bar_drag(app: AppHandle) {
+    let layout = app.state::<Layout>();
+    if layout.bar_dragging.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    layout.released.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || run_bar_drag(app));
+}
+
+fn run_bar_drag(app: AppHandle) {
+    let layout = app.state::<Layout>();
+    let done = || layout.bar_dragging.store(false, Ordering::SeqCst);
+    let (Some(w), Some(start)) = (app.get_webview_window("bar"), cursor_logical(&app)) else {
+        return done();
+    };
+    let Some(origin) = rect_of(&w) else {
+        return done();
+    };
+    let began = Instant::now();
+    let mut last = start;
+    loop {
+        std::thread::sleep(Duration::from_millis(12));
+        let held = mouse_down().unwrap_or(!layout.released.load(Ordering::SeqCst));
+        // A lost mouse-up never leaves the bar stuck to the pointer.
+        if !held || began.elapsed() > Duration::from_secs(60) {
+            break;
+        }
+        let Some(c) = cursor_logical(&app) else {
+            continue;
+        };
+        if c == last {
+            continue;
+        }
+        last = c;
+        let _ = w.set_position(LogicalPosition::new(
+            origin.x + c.0 - start.0,
+            origin.y + c.1 - start.1,
+        ));
+    }
+    let moved = (last.0 - start.0).abs() + (last.1 - start.1).abs() > 4.0;
+    if moved {
+        if let Some(d) = display_at(&displays(&app), last.0, last.1) {
+            *layout.bar_screen.lock().unwrap() = Some(d.key.clone());
+            save_prefs(&app);
+        }
+    }
+    done();
+    place_bar(&app);
+    // The bar's screen keeps its band clear of boxes; the others no longer
+    // need to.
+    apply_tiling(&app, true);
+}
+
+/// Double-clicking the grip: the bar follows the macOS Dock again.
+#[tauri::command]
+pub fn bar_home(app: AppHandle) {
+    *app.state::<Layout>().bar_screen.lock().unwrap() = None;
+    save_prefs(&app);
+    place_bar(&app);
+    apply_tiling(&app, true);
+}
+
+/// ttyl came to the front (⌘Tab, its Dock icon, a click on one of its
+/// windows): the closed bar opens, or the open one comes forward with
+/// every box.
+pub fn on_activated(app: &AppHandle) {
+    let open = app
+        .get_webview_window("bar")
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    if open {
+        raise_boxes(app);
+    } else {
+        show_bar_now(app);
+    }
+}
+
+/// Calls `on_activated` whenever macOS makes ttyl the active app.
+#[cfg(target_os = "macos")]
+pub fn watch_activation(app: &AppHandle) {
+    use objc2_foundation::{NSNotification, NSNotificationCenter};
+    let app = app.clone();
+    let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
+        // Off the main thread, like the other window work here.
+        let app = app.clone();
+        std::thread::spawn(move || on_activated(&app));
+    });
+    // SAFETY: the name is AppKit's own constant, there is no object filter,
+    // and with no queue the block runs on the posting (main) thread.
+    let token = unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(objc2_app_kit::NSApplicationDidBecomeActiveNotification),
+            None,
+            None,
+            &block,
+        )
+    };
+    // Observes for as long as the app runs.
+    std::mem::forget(token);
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn watch_activation(_app: &AppHandle) {}
 
 /// ⌘`: focuses the next open box.
 #[tauri::command]

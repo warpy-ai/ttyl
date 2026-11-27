@@ -46,7 +46,8 @@ Opening a box gives it a share of the screen; the others slide over to make room
 | Drag the gap between boxes | Move the split. No box narrower than 320 pt or shorter than 200 pt. |
 | Drag a box's outer edge | Pull that side of the tiling area in or out, e.g. to keep a column free for your editor. Each screen remembers its own edges. |
 | [[⌥⌘A]] | Even out every share, give each screen its full area back, put an expanded box back. |
-| [[⌥⌘M]] | Hide every box. |
+| [[⌥⌘M]] | Hide every box. Press it again, with none showing, and the same boxes come back where they were. |
+| [[⌥⌘G]] | Gather the current workspace's open boxes on the bar's screen. Press it again to send each back to its screen. |
 
 ![A mate box being dragged by its header over another box to swap them](/shots/guide/tiles-drag-swap.webp)
 
@@ -73,5 +74,5 @@ Boxes are ordinary windows. Each screen tiles its own boxes, and each box lives 
 - Drag a header to another screen and the box joins that screen's tiling.
 - Move a box to another desktop with Mission Control; it gives its space back where it was.
 - [[⌥Space]] (or clicking any box) brings every box on this desktop forward.
-- **Keep mates on top** in the menu bar menu makes boxes float over every app. Off by default.
+- **Keep mates on top** in the menu bar menu makes boxes, the bar and its pill float over every app. Off by default.
 - Boxes reopen on the screen they were last on. An unplugged screen's boxes move to the bar's screen.

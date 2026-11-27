@@ -119,8 +119,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useHitRegions(
     bridge,
     root,
-    '.bar, .inbox, .ib-count, .stash-count, .usage-meter, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
+    '.bar, .bar-grip, .inbox, .ib-count, .stash-count, .usage-meter, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
+
+  // ⌥⌘G gathers the boxes of the workspace showing here.
+  useEffect(() => bridge.setWorkspace(workspace), [bridge, workspace])
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld ----
   const [attached, setAttached] = useState<Pending[]>(() => firstDraft.current?.attached ?? [])
@@ -807,6 +810,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
         arrange: () => void bridge.arrangeBoxes(),
         minimizeAll: () => void bridge.minimizeAll(),
+        gather: () => void bridge.gatherBoxes(),
         cycle: () => void bridge.cycleBoxes(),
         settings: (t) => void bridge.showManage(t, t === 'workspaces' ? workspace : undefined),
         command: (name) => {
@@ -1197,6 +1201,19 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
       )}
       <div className="bar-line">
+      <div
+        className="bar-grip"
+        role="separator"
+        aria-label="Move the bar"
+        title="Drag to move the bar to any screen. Double-click to send it back to the Dock's screen."
+        onMouseDown={(e) => {
+          if (e.button !== 0) return
+          e.preventDefault()
+          bridge.barDrag()
+        }}
+        onMouseUp={() => bridge.tileRelease()}
+        onDoubleClick={(e) => (e.preventDefault(), bridge.barHome())}
+      />
       <div
         className={`bar glass${dropOver ? ' drop-over' : ''}`}
         // In a browser (the demo), files arrive as HTML drops instead.

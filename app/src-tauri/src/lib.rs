@@ -80,6 +80,10 @@ pub fn run() {
             windows::set_hit_regions,
             windows::arrange_boxes,
             windows::minimize_boxes,
+            windows::gather_boxes,
+            windows::set_workspace,
+            windows::bar_drag,
+            windows::bar_home,
             windows::cycle_boxes,
             windows::tile_info,
             windows::tile_drag,
@@ -116,8 +120,10 @@ pub fn run() {
             windows::hide_onboarding,
         ])
         .setup(move |app| {
+            // A regular app, so ⌘Tab and the Dock reach it; coming to the
+            // front opens the bar (windows::on_activated).
             #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            app.set_activation_policy(tauri::ActivationPolicy::Regular);
 
             let daemon = Arc::new(Daemon::new(daemon::socket_path()));
             app.manage(Arc::clone(&daemon));
@@ -148,6 +154,7 @@ pub fn run() {
             }
             windows::spawn_hit_test(app.handle().clone());
             windows::spawn_bar_follow(app.handle().clone());
+            windows::watch_activation(app.handle());
             windows::spawn_screen_watch(app.handle().clone());
             snapshot::spawn_watch(app.handle().clone());
             Ok(())

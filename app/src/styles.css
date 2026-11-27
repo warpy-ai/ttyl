@@ -321,6 +321,33 @@ button { font: inherit; color: inherit; }
    the huddle are as wide. Mirrors BAR_W in app/src-tauri/src/windows.rs. */
 :root { --bar-w: 720px; }
 .bar-line { position: relative; }
+/* The grip left of the bar: drag it to another screen (bar_drag in
+   windows.rs), double-click to follow the Dock again. */
+.bar-grip {
+  position: absolute;
+  left: -18px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+.bar-grip::before {
+  content: '';
+  width: 4px;
+  height: 24px;
+  border-radius: 2px;
+  background: var(--text-dim);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.bar-line:hover .bar-grip::before { opacity: 0.45; }
+.bar-grip:hover::before { opacity: 0.9; }
+.bar-grip:active { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) { .bar-grip::before { transition: none; } }
 
 .bar-wrap {
   height: 100%;

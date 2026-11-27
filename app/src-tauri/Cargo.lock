@@ -5017,6 +5017,7 @@ name = "ttyl-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "block2",
  "core-foundation",
  "cpal",
  "futures-util",
@@ -5061,6 +5062,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "ttyl-api",
 ]
 
 [[package]]
