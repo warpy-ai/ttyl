@@ -111,6 +111,8 @@ The app puts the dock in the top-left corner, the input bar at the bottom (⌥Sp
 
 On first launch a setup window walks through the tools (installs run visibly in Terminal), the ttyld launch agent, macOS permissions, Claude Code sign-in or an API key, and a first mate. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?view=onboarding`.
 
+To start over as a new user, `scripts/reset-local.sh` lists everything ttyl (and Clippy before it) left on this Mac: the data folder, `~/ttyl`, the launch agent, web view storage, Keychain items, privacy permissions and a mounted installer. Add `--yes` to remove it all; `--builds` also drops the build caches and `--claude` Claude Code's history of mates. The repo and your Claude Code sign-in stay.
+
 Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) downloads the first time you use it. Hold ⌃⌥Space or the mic button to talk, and release to send after a short pause (Esc cancels). ⌥⌘V, or ⌥-click on the mic, toggles open mic: say a mate's name ("research, check my PRs") and it goes there, follow-ups within 20 seconds go to the same mate, and anything unaddressed waits in a tray above the bar. In the browser demo the mic is simulated.
 
 ## Releases
