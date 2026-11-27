@@ -1389,6 +1389,11 @@ export function createDemoBridge(): Bridge {
     },
     setHitRegions: () => {},
     arrangeBoxes: async () => {},
+    // One screen in the demo: nothing to gather, nowhere to drag the bar.
+    gatherBoxes: async () => {},
+    setWorkspace: () => {},
+    barDrag: () => {},
+    barHome: () => {},
     minimizeAll: async () => {
       windows.focus = null
       windows.open.clear()

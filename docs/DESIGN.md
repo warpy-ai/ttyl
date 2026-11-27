@@ -155,11 +155,11 @@ Saving restarts the workspace's idle mates when the folder, repositories or vari
 
 ### Pill
 
-While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, a sand ring when in Later, faint grey waiting). Hovering it, when something needs you, grows the [island](#inbox) above it. Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, and it follows the Dock from screen to screen with the bar.
+While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, a sand ring when in Later, faint grey waiting). Hovering it, when something needs you, grows the [island](#inbox) above it. Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, it goes behind other apps like the bar, and it stays on the bar's screen.
 
 ### Panel
 
-Settings, setup and focus mode all use one place: a large panel directly above the input bar, exactly as wide as the bar (720 px), 10 px above it, reaching up to 12 px under the menu bar. Opening it opens the bar too, so the two read as one tall surface. It follows the Dock's screen with the bar.
+Settings, setup and focus mode all use one place: a large panel directly above the input bar, exactly as wide as the bar (720 px), 10 px above it, reaching up to 12 px under the menu bar. Opening it opens the bar too, so the two read as one tall surface. It moves with the bar to the bar's screen. It floats above the boxes but hides while another app is in front, and comes back with ttyl.
 
 **Focus mode** (⌘⇧F, or the focus button in a box's header) attaches one mate's box in the panel's place and tucks every other box away. Opening another mate while focused moves the focus to it. ⌘⇧F again, expanding a box (⌘⇧E), or arranging (⌥⌘A) ends it and the other boxes come back to their places.
 
@@ -199,7 +199,7 @@ Settings, setup and focus mode all use one place: a large panel directly above t
 
 **Tiling.** Boxes never overlap. Each screen tiles on its own: its boxes share its free area, 12 pt in from each side and under the menu bar, and on the input bar's screen 96 pt above the bottom so the bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked. A new box opens on the input bar's screen, or on the screen it was last on.
 
-**Layering.** Boxes are ordinary windows: bring another app forward and it covers them. ⌥Space (or clicking any box) brings every box on that desktop forward together. "Keep mates on top" in the menu bar menu makes them float over every app instead; it is off by default and remembered. The input bar, pill and settings panel still float.
+**Layering.** Boxes are ordinary windows: bring another app forward and it covers them. ⌥Space (or clicking any box) brings every box on that desktop forward together. "Keep mates on top" in the menu bar menu makes them float over every app instead; it is off by default and remembered. The input bar and pill are ordinary windows too (the toggle makes them float with the boxes); the settings panel floats over the boxes but hides while another app is in front. ttyl is a regular app with a Dock icon, so ⌘Tab reaches it: coming to the front opens the bar, or brings the open bar and every box forward.
 
 **Screens and desktops.** Drag a box's header onto another screen and it joins that screen's tiling when you let go (dropping onto another box on its own screen still swaps them). Each box lives on one macOS desktop (Space); move it to another with Mission Control. A box that leaves a desktop gives its space back there and takes a share on the desktop it lands on. Boxes come back on their screen after a restart; an unplugged screen's boxes move to the input bar's screen.
 
@@ -211,7 +211,7 @@ Settings, setup and focus mode all use one place: a large panel directly above t
 
 The behaviour follows the spaceman tiling window manager (github.com/anomalyco/spaceman); no code is shared. Rules live in `app/src-tauri/src/tiling.rs` (shell) and `app/src/lib/tiling.ts` (browser demo).
 
-**Arrange.** ⌥⌘A evens out every share, gives each screen's tiling its full area back and puts an expanded box back; ⌥⌘M minimizes them all.
+**Arrange.** ⌥⌘A evens out every share, gives each screen's tiling its full area back and puts an expanded box back; ⌥⌘M minimizes them all and remembers which; pressed again while none shows, those boxes come back on their screens. ⌥⌘G gathers the current workspace's open boxes on the bar's screen; pressed again, each goes back to the screen it came from.
 
 ### Helpers and side panels
 
@@ -246,7 +246,7 @@ A pull request opens as a tab in the same side panel, next to helpers. Design no
 
 ### Input bar
 
-The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
+The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. By default it stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. A grip left of the bar drags it to any screen; it lives there (saved in windows.json) while that screen is plugged in, and a double-click on the grip hands it back to the Dock. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
 
 From left to right it holds:
 

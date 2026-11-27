@@ -45,6 +45,9 @@ export function useWindowShortcuts(bridge: Bridge) {
       } else if (e.altKey && e.code === 'KeyM') {
         e.preventDefault()
         bridge.minimizeAll()
+      } else if (e.altKey && !e.shiftKey && e.code === 'KeyG') {
+        e.preventDefault()
+        bridge.gatherBoxes()
       } else if (e.altKey && e.code === 'KeyV' && bridge.demo) {
         // In the app ⌥⌘V is a global shortcut owned by the shell.
         e.preventDefault()

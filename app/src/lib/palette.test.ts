@@ -33,6 +33,17 @@ describe('command palette', () => {
     expect(labels.at(-1)).toBe('/compact')
   })
 
+  test('gathers the active workspace and shows both window toggles with their keys', () => {
+    const calls: string[] = []
+    const all = build(calls)
+    const gather = all.find((a) => a.id === 'gather')
+    expect(gather?.label).toBe("Gather workspace 1's boxes at the bar")
+    expect(gather?.keys).toBe('⌥⌘G')
+    expect(all.find((a) => a.id === 'minimize-all')?.keys).toBe('⌥⌘M')
+    gather?.run()
+    expect(calls).toEqual(['gather'])
+  })
+
   test('every word must match; label starts rank first', () => {
     const all = build()
     expect(matchPalette(all, 'stop code').map((a) => a.label)).toEqual(['Stop #2 code'])
