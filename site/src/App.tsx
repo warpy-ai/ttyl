@@ -9,6 +9,7 @@ import { Footer, GitHubIcon, Nav, REPO } from '@/components/chrome.tsx'
 import { CREW, DockIcon, Kbd } from '@/components/desk.tsx'
 import { Addressing, Approval, Architecture, Routines, Section, Spice, StatusKit, Voice } from '@/components/sections.tsx'
 import { Glyph, tintVar } from '@/lib/glyphs.tsx'
+import { AgentGrid, AgentRow } from '@/components/agents.tsx'
 
 const EASE = [0.2, 0.8, 0.2, 1] as const
 
@@ -48,7 +49,8 @@ function Hero() {
             </h1>
             <p className="mt-7 max-w-[34rem] text-[18px] leading-7 text-pretty text-dim">
               ttyl parks a crew of <span className="text-ink">mates</span> beside one input bar on your Mac. Each one is a real
-              Claude Code session. Give it a job, minimise it, get on with your day. It pings you when it needs you.
+              coding agent: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Give it a
+              job, minimise it, get on with your day. It pings you when it needs you.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a href="#start" className="rounded-full bg-cta px-6 py-3 text-[15px] font-medium text-cta-text transition-transform hover:-translate-y-px">
@@ -57,6 +59,10 @@ function Hero() {
               <a href="#demo" className="glass rounded-full px-5 py-3 text-[15px] text-ink transition-transform hover:-translate-y-px">
                 Watch it work ↓
               </a>
+            </div>
+            <div className="mt-8">
+              <div className="mb-3 font-mono text-[11.5px] tracking-wide text-dim uppercase">runs the agents you already pay for</div>
+              <AgentRow size="sm" />
             </div>
           </motion.div>
 
@@ -158,7 +164,7 @@ function Manifesto() {
       <div className="mb-8 font-mono text-[12px] tracking-wide text-dim uppercase">(what’s a mate)</div>
       <p className="font-display text-[32px] leading-[1.1] font-semibold tracking-[-0.035em] text-faint sm:text-[52px] md:text-[64px]">
         Every conversation is a <span className="text-ink">mate</span>
-        <Icon i={1} />. A real Claude Code session, on <span className="text-ink">your</span> machine, with a name, a number
+        <Icon i={1} />. A real coding agent, Claude Code or Codex or Gemini, on <span className="text-ink">your</span> machine, with a name, a number
         and a status you can read from across the room. Talk to <span className="text-ink">one</span>
         <Icon i={5} />, <span className="text-ink">some</span> or <span className="text-ink">all</span> of them
         <Icon i={2} />. They{' '}
@@ -183,9 +189,9 @@ function Demo() {
 }
 
 const BADGES: [string, string][] = [
-  ['9', 'mates at once'],
+  ['9', 'coding agents supported'],
   ['1', 'input bar for all of them'],
-  ['0', 'Claude credentials touched'],
+  ['0', 'credentials touched'],
   ['100%', 'local speech-to-text'],
 ]
 
@@ -211,7 +217,7 @@ const SHOTS = [
   { src: '/shots/m4-open-mic.webp', title: 'Open mic', note: 'Unaddressed speech waits in a tray instead of becoming work.' },
   { src: '/shots/m4-push-to-talk.webp', title: 'Push-to-talk', note: 'Hold ⌃⌥Space, talk, let go. It sends 600 ms later.' },
   { src: '/shots/m5-routines.webp', title: 'Routines', note: 'Scheduled prompts, sent to a mate by name.' },
-  { src: '/shots/m6-profile-modes.webp', title: 'Profiles', note: 'Your Claude plan or an API key, per profile.' },
+  { src: '/shots/m6-profile-modes.webp', title: 'Profiles', note: 'Your own plan or an API key, per profile.' },
   { src: '/shots/integrations-dark.webp', title: 'Integrations', note: 'Linear, Slack, Gmail, Drive and Jira.' },
   { src: '/shots/onboarding-tools.webp', title: 'First run', note: 'Setup checks your tools and installs them in plain sight.' },
   { src: '/shots/m2-desktop-light.webp', title: 'Light, too', note: 'Smoked glass follows the system appearance.' },
@@ -278,8 +284,9 @@ function Gallery() {
 }
 
 
-const INSTALL = `# You need Rust, Bun, tmux and Claude Code signed in with /login
-git clone https://github.com/warpy-ai/clippy && cd clippy
+const INSTALL = `# You need Rust, Bun and at least one coding agent signed in:
+# Claude Code (/login), Codex (codex login), Gemini CLI, Cursor, OpenCode…
+git clone https://github.com/warpy-ai/ttyl && cd ttyl
 cargo run --bin ttyl -- doctor     # checks everything, including the daemon
 
 cargo build
@@ -291,19 +298,19 @@ const FAQ: FaqItem[] = [
     id: 'what',
     question: 'What is a mate, exactly?',
     answer:
-      'One conversation, running as one Claude Code session on your Mac. It has a name, a number, an original glyph and a tint, and its icon sits beside the input bar until you close it.',
+      'One conversation, running as one coding agent session on your Mac: Claude Code by default, or Codex, Gemini CLI, Cursor, OpenCode and others. It has a name, a number, an original glyph and a tint, and its icon sits beside the input bar until you close it.',
   },
   {
     id: 'claude',
-    question: 'Do I need a Claude account?',
+    question: 'Which agents can a mate run on?',
     answer:
-      'Yes. Sign in to Claude Code yourself with /login and mates run on your plan. Or give a profile a Console API key and it runs on the Agent SDK instead. ttyl never sees or stores your credentials.',
+      'Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code. Mix them freely: one mate on Claude, the next on Codex. Each agent runs on your own subscription, signed in once with its own CLI, and ttyl never sees or stores your credentials. Claude mates can also run on a Console API key.',
   },
   {
     id: 'local',
     question: 'What leaves my Mac?',
     answer:
-      'What Claude Code sends to Anthropic to do the work, and anything you connect, like Slack. Speech is transcribed locally by Whisper, and replies are spoken by macOS voices unless you opt into a cloud voice.',
+      'What each coding agent sends to its own provider to do the work, and anything you connect, like Slack. Speech is transcribed locally by Whisper, and replies are spoken by macOS voices unless you opt into a cloud voice.',
   },
   {
     id: 'ask',
@@ -319,7 +326,7 @@ const FAQ: FaqItem[] = [
   {
     id: 'cost',
     question: 'Is it free?',
-    answer: 'ttyl is free and open source under Apache 2.0. Claude usage is billed to your own plan or API key.',
+    answer: 'ttyl is free and open source under Apache 2.0. Agent usage is billed to your own Claude, ChatGPT, Gemini or other plan, or your API key.',
   },
 ]
 
@@ -337,7 +344,7 @@ function GetIt() {
           </h2>
           <p className="mt-6 max-w-xl text-[17px] leading-7 text-dim">
             The first launch opens a setup window that checks your tools, asks for macOS permissions and walks you through
-            signing in to Claude Code yourself.
+            signing in to the coding agents you use.
           </p>
           <div className="mt-10 grid gap-4 md:grid-cols-[1.4fr_1fr]">
             <CodeBlock code={INSTALL} language="bash" filename="Terminal" accent="#6CB4FF" mode="dark" showLineNumbers={false} />
@@ -364,6 +371,7 @@ function GetIt() {
 const PAGE_SECTIONS = [
   { id: 'demo', label: 'Live demo' },
   { id: 'glance', label: 'Your mates' },
+  { id: 'agents', label: 'Your agents' },
   { id: 'talk', label: 'The input bar' },
   { id: 'voice', label: 'Voice' },
   { id: 'asks', label: 'Ask or act' },
@@ -432,8 +440,22 @@ export function App() {
         </Section>
 
         <Section
-          id="talk"
+          id="agents"
           index="02"
+          eyebrow="Your agents"
+          title={
+            <>
+              Not just Claude. <span className="text-faint">Bring every agent you pay for.</span>
+            </>
+          }
+          lede="A mate can run Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code or Kimi Code. Mix them in one crew and @all of them at once. Each runs on your own subscription, signed in with its own CLI."
+        >
+          <AgentGrid />
+        </Section>
+
+        <Section
+          id="talk"
+          index="03"
           eyebrow="The input bar"
           title={
             <>
@@ -447,7 +469,7 @@ export function App() {
 
         <Section
           id="voice"
-          index="03"
+          index="04"
           eyebrow="Voice"
           title={
             <>
@@ -461,7 +483,7 @@ export function App() {
 
         <Section
           id="asks"
-          index="04"
+          index="05"
           eyebrow="Ask or act"
           title={
             <>
@@ -475,7 +497,7 @@ export function App() {
 
         <Section
           id="personality"
-          index="05"
+          index="06"
           eyebrow="Personality"
           title={
             <>
@@ -489,7 +511,7 @@ export function App() {
 
         <Section
           id="routines"
-          index="06"
+          index="07"
           eyebrow="Routines, profiles, integrations"
           title={
             <>
@@ -503,21 +525,21 @@ export function App() {
 
         <Section
           id="how"
-          index="07"
+          index="08"
           eyebrow="Under the hood"
           title={
             <>
-              Runs on your Mac. <span className="text-faint">With your Claude.</span>
+              Runs on your Mac. <span className="text-faint">With your agents.</span>
             </>
           }
-          lede="The app talks only to a local daemon, and only Claude Code talks to Anthropic. Close the app and your mates keep working; there is a CLI for everything, too."
+          lede="The app talks only to a local daemon, and only the coding agents talk to their providers. Close the app and your mates keep working; there is a CLI for everything, too."
         >
           <Architecture />
         </Section>
 
         <Section
           id="gallery"
-          index="08"
+          index="09"
           eyebrow="Gallery"
           title={
             <>
@@ -530,7 +552,7 @@ export function App() {
 
         <GetIt />
 
-        <Section id="faq" index="09" eyebrow="Questions" title="Asked and answered.">
+        <Section id="faq" index="10" eyebrow="Questions" title="Asked and answered.">
           <Faq items={FAQ} defaultValue="what" accent="#2f7fd8" avatar={<Mark size={18} />} className="max-w-2xl" />
         </Section>
       </main>

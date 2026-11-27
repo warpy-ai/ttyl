@@ -1,18 +1,19 @@
 ---
 title: Privacy and safety
-description: ttyl never touches your Claude credentials, nothing is reachable from the network by default, and anything that changes the outside world waits for your yes.
+description: ttyl never touches your Claude, Codex or other agent credentials, nothing is reachable from the network by default, and anything that changes the outside world waits for your yes.
 ---
 
-## Your Claude sign-in
+## Your agent sign-ins
 
 - Claude only ever runs as the **unmodified** Claude Code binary, through the official Agent SDK.
 - You sign in yourself, with `claude auth login`, in Anthropic's own flow. ttyl has no "Sign in with Claude" and never reads, copies or stores Claude credentials or session tokens.
 - In API-key mode, the worker gets only the Console key from the profile's `0600` `.env` and an empty config folder. ttyld checks that the file exists; it never reads the key.
 - ttyl's own code never calls the Claude API with a subscription token and never imitates Claude Code.
 - One person per subscription, at ordinary individual levels. Everything a mate does falls under Anthropic's [Usage Policy](https://www.anthropic.com/legal/aup).
+- Codex, Gemini CLI, Cursor, OpenCode and the other agents run as their own unmodified CLIs, signed in by you with their own commands (`codex login`, `cursor-agent login`…). ttyl never passes them your Claude login, an API key, or any `TTYL_`, `ANTHROPIC_` or `CLAUDE_` variable, and each agent's use falls under its maker's own terms.
 
 > [!NOTE]
-> ttyl, powered by Claude. ttyl is not affiliated with or endorsed by Anthropic.
+> ttyl is not affiliated with or endorsed by Anthropic, OpenAI, Google or any other agent maker.
 
 ## Nothing listens by default
 

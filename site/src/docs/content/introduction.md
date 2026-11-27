@@ -1,9 +1,25 @@
 ---
 title: Introduction
-description: ttyl puts a crew of Claude Code sessions on your Mac, each one a "mate" you can talk to from a single input bar, by typing or by voice.
+description: ttyl puts a crew of coding agents on your Mac (Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more), each one a "mate" you can talk to from a single input bar, by typing or by voice.
 ---
 
-ttyl (*talk to you later*) is a desktop app for macOS. Every conversation is a **mate**: a real Claude Code session running on your own machine, with its own box on screen, its own status and its own number. You talk to one mate, several, or all of them from one input bar at the bottom of the screen, and they keep working while you do something else.
+ttyl (*talk to you later*) is a desktop app for macOS. Every conversation is a **mate**: a real coding agent session running on your own machine, with its own box on screen, its own status and its own number. You talk to one mate, several, or all of them from one input bar at the bottom of the screen, and they keep working while you do something else.
+
+A mate can run on any of the coding agents you already pay for, and one crew can mix them:
+
+| Agent | Maker | Pick it with |
+| --- | --- | --- |
+| Claude Code (default) | Anthropic | `/model opus`, `sonnet`, `haiku` |
+| Codex | OpenAI | `/model codex` |
+| Gemini CLI | Google | `/model gemini` |
+| Cursor | Anysphere | `/model cursor` |
+| OpenCode | SST | `/model opencode` |
+| GitHub Copilot | GitHub | `/model copilot` |
+| Goose | Block | `/model goose` |
+| Qwen Code | Alibaba | `/model qwen` |
+| Kimi Code | Moonshot AI | `/model kimi` |
+
+Each agent runs on your own subscription, signed in once with its own CLI. See [models and agents](/docs/models-and-agents/#other-agents).
 
 ```text
 ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
@@ -17,7 +33,7 @@ ttyl (*talk to you later*) is a desktop app for macOS. Every conversation is a *
 
 ## What a mate is
 
-A mate is one Claude Code session plus a little identity: a number from `1` to `9`, a name it suggests for itself (`invoices`, `tray-repro`), a tint, and a status you can read at a glance.
+A mate is one coding agent session plus a little identity: a number from `1` to `9`, a name it suggests for itself (`invoices`, `tray-repro`), a tint, and a status you can read at a glance.
 
 | Status | What it means |
 | --- | --- |
@@ -27,7 +43,7 @@ A mate is one Claude Code session plus a little identity: a number from `1` to `
 | `stalled` | No progress for a while. A hollow ring. |
 | `error` | Something failed. A red badge. |
 
-Mates run through the official Claude Agent SDK, driving the `claude` binary you already have installed and signed in with `claude auth login`. There is no terminal window to babysit, and ttyl never reads, copies or stores your Claude credentials.
+Claude mates run through the official Claude Agent SDK, driving the `claude` binary you already have installed and signed in with `claude auth login`. Codex mates run through `codex app-server`, and the others through the Agent Client Protocol, each on its own CLI and its own sign-in. There is no terminal window to babysit, and ttyl never reads, copies or stores any agent's credentials.
 
 ## The pieces
 
@@ -46,4 +62,4 @@ Mates run through the official Claude Agent SDK, driving the `claude` binary you
 3. Keep the [keyboard shortcuts](/docs/keyboard-shortcuts/) open in a tab. Press [[⌘K]] here any time to search the docs.
 
 > [!NOTE]
-> ttyl, powered by Claude. ttyl is not affiliated with Anthropic. Claude Code runs unmodified and signed in by you; see [privacy and safety](/docs/privacy-and-safety/).
+> ttyl is not affiliated with Anthropic, OpenAI, Google or any other agent maker. Every agent runs unmodified and signed in by you; see [privacy and safety](/docs/privacy-and-safety/).

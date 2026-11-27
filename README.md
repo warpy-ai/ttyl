@@ -2,9 +2,25 @@
 
 *ttyl: talk to you later.* [ttyl.sh](https://ttyl.sh)
 
-A personal agent that lives on your Mac. Every conversation is a small "mate" parked in the top-left corner of the screen, and each mate is a real Claude Code session running on your own machine. Talk to one, several or all of them from a single input bar, by typing or by voice.
+A crew of coding agents that lives on your Mac. Every conversation is a small "mate" parked beside one input bar, and each mate is a real coding agent session running on your own machine: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Talk to one, several or all of them from a single input bar, by typing or by voice.
 
-ttyl, powered by Claude. Claude only ever runs as the unmodified Claude Code binary, signed in by you; ttyl never touches Claude credentials. See the [compliance rules](docs/SPEC.md#compliance-rules).
+## Supported agents
+
+| | Agent | Maker | Sign in once with | Pick it with |
+| --- | --- | --- | --- | --- |
+| <img src="docs/agents/claude.svg" width="20" alt=""> | Claude Code (default) | Anthropic | `claude auth login` | `/model opus`, `sonnet`, `haiku` |
+| <img src="docs/agents/codex.svg" width="20" alt=""> | Codex | OpenAI | `codex login` | `/model codex` |
+| <img src="docs/agents/gemini.svg" width="20" alt=""> | Gemini CLI | Google | `gemini` | `/model gemini` |
+| <img src="docs/agents/cursor.svg" width="20" alt=""> | Cursor | Anysphere | `cursor-agent login` | `/model cursor` |
+| <img src="docs/agents/opencode.svg" width="20" alt=""> | OpenCode | SST | `opencode auth login` | `/model opencode` |
+| <img src="docs/agents/copilot.svg" width="20" alt=""> | GitHub Copilot | GitHub | `copilot`, then `/login` | `/model copilot` |
+| <img src="docs/agents/goose.svg" width="20" alt=""> | Goose | Block | `goose configure` | `/model goose` |
+| <img src="docs/agents/qwen.svg" width="20" alt=""> | Qwen Code | Alibaba | `qwen` | `/model qwen` |
+| <img src="docs/agents/kimi.svg" width="20" alt=""> | Kimi Code | Moonshot AI | `kimi`, then `/login` | `/model kimi` |
+
+One crew can mix them, and `@all` reaches every mate whatever it runs on. Claude Code runs through the Claude Agent SDK, Codex through `codex app-server`, and the rest through the [Agent Client Protocol](https://agentclientprotocol.com). Each agent is the unmodified CLI, signed in by you; ttyl never reads, copies or passes along any agent's credentials. See the [compliance rules](docs/SPEC.md#compliance-rules) and [models and agents](https://ttyl.sh/docs/models-and-agents/).
+
+ttyl is not affiliated with Anthropic, OpenAI, Google or any other agent maker. Their marks belong to them and are shown only to say which agents ttyl runs (icons from [LobeHub Icons](https://github.com/lobehub/lobe-icons), MIT).
 
 - [docs/SPEC.md](docs/SPEC.md): architecture and milestones
 - [docs/DESIGN.md](docs/DESIGN.md): how the desktop app looks and feels
@@ -20,13 +36,13 @@ ttyl, powered by Claude. Claude only ever runs as the unmodified Claude Code bin
 | `crates/ttyl-setup` | First-run checks shared by the app's setup window and `ttyl doctor` |
 | `crates/ttyld` | The daemon (`ttyld`) and a terminal client (`ttyl`) |
 | `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
-| `channel` | `ttyl-channel`, the MCP channel each Claude Code session loads (Bun) |
+| `channel` | `ttyl-channel`: the worker that drives each mate's agent (Agent SDK, Codex app-server or ACP) and the MCP channel Claude Code sessions load (Bun) |
 | `profiles/default` | The default profile's persona |
 | `site` | The website (Vite, React, Tailwind), deployed to Vercel by `.github/workflows/deploy-site.yml` |
 
 ## Running it
 
-You need Rust, [Bun](https://bun.sh) and Claude Code signed in with `claude auth login`. `cargo run --bin ttyl -- doctor` checks all of that, plus the background service.
+You need Rust, [Bun](https://bun.sh) and at least one coding agent signed in. Claude Code (`claude auth login`) is the default; add any of the [others](#supported-agents) and pick them per mate. `cargo run --bin ttyl -- doctor` checks Bun, Claude Code and the background service.
 
 ```sh
 cargo build
@@ -37,7 +53,7 @@ cargo run -p ttyld --bin ttyl -- ls
 cargo run -p ttyld --bin ttyl -- send @1 "and tomorrow?"
 ```
 
-Each mate runs Claude Code in the background through the Agent SDK, on your own `claude` sign-in, so there is no terminal to watch. `ttyld --engine tmux` runs mates as interactive `claude` sessions in tmux instead; each new one then asks once, in its terminal, to load ttyl's development channel.
+Each mate runs its agent in the background (Claude Code through the Agent SDK on your own `claude` sign-in, the others through their own CLIs), so there is no terminal to watch. `ttyld --engine tmux` runs mates as interactive `claude` sessions in tmux instead; each new one then asks once, in its terminal, to load ttyl's development channel.
 
 To try the plumbing without Claude, run the daemon with `--engine manual` and start the channel yourself with `TTYL_ENV_FILE=<data dir>/mates/<id>/env bun channel/src/index.ts`.
 
@@ -69,7 +85,7 @@ For Slack and Google, register an app once with the redirect URL `http://localho
 
 ### API-key mode
 
-A profile can run its mates on a Console API key instead of your plan. They are then billed per token on your Console organization.
+A profile can run its Claude mates on a Console API key instead of your plan. They are then billed per token on your Console organization.
 
 ```sh
 ttyl profiles mode work api-key                  # or: subscription
@@ -101,7 +117,7 @@ Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) down
 
 Push a tag like `v0.1.0` and the Release workflow (`.github/workflows/release.yml`) builds ttyl on Apple Silicon and Intel runners and attaches `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg`, zipped `.app`s, the `ttyl`/`ttyld` CLI tarballs and `SHA256SUMS.txt` to that tag's GitHub release. The version comes from the tag. `sh scripts/release-build.sh` makes the same files locally in `dist/release/`.
 
-The app bundle carries ttyld (`Contents/MacOS`) and the bundled channel (`Contents/Resources/channel`); Bun and Claude Code come from the owner's Mac. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
+The app bundle carries ttyld (`Contents/MacOS`) and the bundled channel (`Contents/Resources/channel`); Bun and the coding agents come from the owner's Mac. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
 
 ## Tests
 

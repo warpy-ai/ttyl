@@ -503,7 +503,7 @@ export function Routines() {
           <div className="text-[15px] font-semibold">Profiles</div>
           <p className="mt-1.5 text-[14px] leading-6 text-dim">
             Each profile is a folder with its own persona, skills, connectors and memory. Keep work and home apart, and run a
-            profile on your Claude plan or on an API key.
+            profile on your own plans or on an API key.
           </p>
         </Panel>
         <Panel>
@@ -527,10 +527,10 @@ export function Routines() {
 
 export function Architecture() {
   const steps = [
-    { name: 'ttyl app', what: 'Menu bar, input bar, workspaces, boxes, voice. Holds no Claude credentials.' },
+    { name: 'ttyl app', what: 'Menu bar, input bar, workspaces, boxes, voice. Holds no agent credentials.' },
     { name: 'ttyl daemon', what: 'A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.' },
     { name: 'mate channel', what: 'One MCP channel per mate: messages in, replies and approvals out.' },
-    { name: 'Claude Code', what: 'The unmodified binary, one session per mate, signed in by you with /login.' },
+    { name: 'Your coding agents', what: 'Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more: the unmodified CLIs, one session per mate, each signed in by you.' },
   ]
   return (
     <div className="grid gap-4 md:grid-cols-[1fr_1fr]">
