@@ -113,6 +113,10 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # ttyl's own Google and Slack OAuth apps (integrations.rs). The
+          # client ids are in the source; the secrets stay out of it.
+          TTYL_GOOGLE_CLIENT_SECRET: ${{ secrets.TTYL_GOOGLE_CLIENT_SECRET }}
+          TTYL_SLACK_CLIENT_SECRET: ${{ secrets.TTYL_SLACK_CLIENT_SECRET }}
           # Tauri skips the Finder styling of the .dmg (background, window
           # size, icon positions) when CI=true unless this is set.
           TAURI_BUNDLER_DMG_IGNORE_CI: 'true'

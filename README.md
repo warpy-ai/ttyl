@@ -77,11 +77,11 @@ Linear, Slack, Gmail, Google Drive and Jira connect per profile, from **Integrat
 ```sh
 ttyl integrations                                 # status in the default profile
 ttyl integrations connect linear --profile work   # opens the browser to sign in
-ttyl integrations app slack --client-id 123.456   # Slack and Google need your own OAuth app once
+ttyl integrations app slack --client-id 123.456   # optional: use your own Slack or Google OAuth app
 ttyl integrations disconnect linear --profile work
 ```
 
-For Slack and Google, register an app once with the redirect URL `http://localhost:47615/callback` (Google: an OAuth client of type Desktop app, with the Gmail and Drive APIs turned on). See docs/SPEC.md, "Integrations".
+Release builds ship ttyl's own Slack and Google OAuth apps, so those connect in one click. To use your own instead (or in a local build without them), register an app with the redirect URL `http://localhost:47615/callback` (Google: an OAuth client of type Desktop app, with the Gmail and Drive APIs turned on). A local build picks up ttyl's apps from `TTYL_GOOGLE_CLIENT_SECRET` and `TTYL_SLACK_CLIENT_SECRET`. See docs/SPEC.md, "Integrations".
 
 ### API-key mode
 

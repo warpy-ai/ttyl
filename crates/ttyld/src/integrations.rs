@@ -55,6 +55,78 @@ pub const SHARED: &str = "*";
 /// served at exactly its own client id.
 pub const CLIENT_METADATA_URL: &str = "https://www.ttyl.sh/oauth/client.json";
 
+/// ttyl's own OAuth apps, registered once by warpy-ai, so owners don't
+/// make their own: a Google "Desktop app" client (Gmail and Drive) and a
+/// Slack app. Client ids are public. The secrets are not in the source:
+/// release builds take them from `TTYL_GOOGLE_CLIENT_SECRET` and
+/// `TTYL_SLACK_CLIENT_SECRET` (CI secrets). Google says a desktop client's
+/// secret isn't confidential; Slack's token endpoint wants one even with
+/// PKCE. Every sign-in still uses PKCE (S256). The same variables at run
+/// time win, and an app the owner saved in Apps wins over both.
+const GOOGLE_CLIENT_ID: Option<&str> = option_env!("TTYL_GOOGLE_CLIENT_ID");
+const GOOGLE_CLIENT_SECRET: Option<&str> = option_env!("TTYL_GOOGLE_CLIENT_SECRET");
+const SLACK_CLIENT_ID: Option<&str> = option_env!("TTYL_SLACK_CLIENT_ID");
+const SLACK_CLIENT_SECRET: Option<&str> = option_env!("TTYL_SLACK_CLIENT_SECRET");
+/// The client ids of ttyl's registered apps, used when a build sets none:
+/// the Google Cloud project `ttyl-516018` ("ttyl desktop" client) and the
+/// Slack app `A0CMKKY5F8A` in the Warpy workspace.
+const DEFAULT_GOOGLE_CLIENT_ID: &str =
+    "512488915024-4rclrp5h47lrlpv3g395ik989ekrcrao.apps.googleusercontent.com";
+const DEFAULT_SLACK_CLIENT_ID: &str = "12728442161973.12733678185282";
+
+/// The user-token scopes ttyl's Slack app declares.
+const SLACK_SCOPES: &str = "canvases:read canvases:write channels:history channels:read \
+    chat:write emoji:read files:read files:write groups:history groups:read im:history \
+    im:read mpim:history mpim:read reactions:read reactions:write search:read.files \
+    search:read.im search:read.mpim search:read.private search:read.public search:read.users \
+    users:read users:read.email";
+
+/// The OAuth apps this build ships with, by app name (`google`, `slack`).
+/// An app needs its id and secret: without the secret (a local build that
+/// wasn't given one) the owner sets up their own, as before.
+pub fn builtin_apps() -> HashMap<String, IntegrationApp> {
+    let pick = |var: &str, built: Option<&str>, default: &str| {
+        std::env::var(var)
+            .ok()
+            .or(built.map(str::to_owned))
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+            .or_else(|| (!default.is_empty()).then(|| default.to_owned()))
+    };
+    let mut out = HashMap::new();
+    for (app, id, secret) in [
+        (
+            "google",
+            pick(
+                "TTYL_GOOGLE_CLIENT_ID",
+                GOOGLE_CLIENT_ID,
+                DEFAULT_GOOGLE_CLIENT_ID,
+            ),
+            pick("TTYL_GOOGLE_CLIENT_SECRET", GOOGLE_CLIENT_SECRET, ""),
+        ),
+        (
+            "slack",
+            pick(
+                "TTYL_SLACK_CLIENT_ID",
+                SLACK_CLIENT_ID,
+                DEFAULT_SLACK_CLIENT_ID,
+            ),
+            pick("TTYL_SLACK_CLIENT_SECRET", SLACK_CLIENT_SECRET, ""),
+        ),
+    ] {
+        if let (Some(client_id), Some(secret)) = (id, secret) {
+            out.insert(
+                app.to_owned(),
+                IntegrationApp {
+                    client_id,
+                    client_secret: Some(secret),
+                },
+            );
+        }
+    }
+    out
+}
+
 /// Whether `redirect` is one of the callbacks the metadata document lists.
 fn redirect_listed(redirect: &str) -> bool {
     [
@@ -256,7 +328,11 @@ fn builtin() -> Vec<Provider> {
             auth_metadata: Some(
                 "https://mcp.slack.com/.well-known/oauth-authorization-server".into(),
             ),
-            scopes: None,
+            // The user scopes ttyl's Slack app declares: reading, searching,
+            // posting, files, canvases and reactions. Slack refuses scopes
+            // an app doesn't list, so this can't be "whatever the server
+            // offers".
+            scopes: Some(SLACK_SCOPES.into()),
             extra_auth_params: vec![],
             send_resource: false,
             endpoints: None,
@@ -312,6 +388,9 @@ pub struct IntegrationsConfig {
     /// `0` picks a free port (tests).
     pub callback_port: u16,
     pub providers: Vec<Provider>,
+    /// OAuth apps ttyl ships with (`builtin_apps`), by app name. An app the
+    /// owner saved wins.
+    pub apps: HashMap<String, IntegrationApp>,
 }
 
 /// What ttyld remembers about connections (no secrets).
@@ -708,9 +787,11 @@ impl Integrations {
             Registration::None => (false, None, "none"),
             Registration::Key => (false, None, "key"),
             Registration::GithubApp => (false, None, "github_app"),
-            Registration::App { app, console } => {
-                (!state.apps.contains(app), Some(console.clone()), "app")
-            }
+            Registration::App { app, console } => (
+                !state.apps.contains(app) && !self.cfg.apps.contains_key(app),
+                Some(console.clone()),
+                "app",
+            ),
         };
         let port = if self.cfg.callback_port == 0 {
             CALLBACK_PORT
@@ -909,16 +990,16 @@ impl Integrations {
             | Registration::None
             | Registration::Key
             | Registration::GithubApp => None,
-            Registration::App { app, console } => {
-                let raw = self.store.get(&app_account(app))?.ok_or_else(|| {
+            Registration::App { app, console } => match self.store.get(&app_account(app))? {
+                Some(raw) => Some(serde_json::from_str(&raw).map_err(anyhow::Error::from)?),
+                None => Some(self.cfg.apps.get(app).cloned().ok_or_else(|| {
                     CoreError::BadRequest(format!(
                         "{} needs an OAuth app first: create one at {console}, then save its \
                          client id and secret in Apps",
                         p.name
                     ))
-                })?;
-                Some(serde_json::from_str(&raw).map_err(anyhow::Error::from)?)
-            }
+                })?),
+            },
         };
 
         // Free the port from an earlier sign-in that was never finished.

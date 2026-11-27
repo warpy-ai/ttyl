@@ -249,6 +249,7 @@ async fn main() -> anyhow::Result<()> {
             ],
             callback_port: integrations::CALLBACK_PORT,
             providers: integrations::catalog(),
+            apps: integrations::builtin_apps(),
         },
         Arc::clone(&store),
         core.event_sender(),
