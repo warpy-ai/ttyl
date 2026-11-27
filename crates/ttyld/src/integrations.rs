@@ -48,6 +48,28 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const REFRESH_MARGIN_MS: i64 = 120_000;
 /// The scope of a connection made once for several profiles.
 pub const SHARED: &str = "*";
+/// ttyl's OAuth client metadata (Client ID Metadata Documents), served
+/// from the website (`site/public/oauth/client.json`). Servers that
+/// support it take this URL as the client id instead of a registration.
+/// `www`, because the bare domain redirects there and the document must be
+/// served at exactly its own client id.
+pub const CLIENT_METADATA_URL: &str = "https://www.ttyl.sh/oauth/client.json";
+
+/// Whether `redirect` is one of the callbacks the metadata document lists.
+fn redirect_listed(redirect: &str) -> bool {
+    [
+        format!("http://localhost:{CALLBACK_PORT}/callback"),
+        format!("http://127.0.0.1:{CALLBACK_PORT}/callback"),
+    ]
+    .iter()
+    .any(|r| r == redirect)
+}
+
+/// The protected resource names the same server as our address, give or
+/// take a trailing slash. Anything else is ignored.
+fn same_resource(advertised: &str, mcp_url: &str) -> bool {
+    advertised.trim_end_matches('/') == mcp_url.trim_end_matches('/')
+}
 
 /// How ttyl gets an OAuth client from a provider.
 #[derive(Debug, Clone, PartialEq)]
@@ -332,6 +354,14 @@ struct AuthServer {
     token_endpoint: String,
     registration_endpoint: Option<String>,
     scopes_supported: Vec<String>,
+    /// The server takes an HTTPS URL as the client id and reads ttyl's
+    /// metadata from it (OAuth Client ID Metadata Documents), so no
+    /// registration is needed.
+    metadata_client_ids: bool,
+    /// The resource as the MCP server names it in its protected resource
+    /// metadata. Servers compare RFC 8707 `resource` exactly, so
+    /// `https://mcp.vercel.com/` must not go out as `https://mcp.vercel.com`.
+    resource: Option<String>,
 }
 
 pub struct Integrations {
@@ -1068,6 +1098,10 @@ impl Integrations {
             .map_err(|e| CoreError::Conflict(format!("couldn't reach {}: {e:#}", p.name)))?;
         let (client_id, client_secret) = match app {
             Some(a) => (a.client_id, a.client_secret),
+            // The metadata document lists the fixed callback only.
+            None if server.metadata_client_ids && redirect_listed(redirect) => {
+                (CLIENT_METADATA_URL.to_owned(), None)
+            }
             None => self.register(p, &server, redirect).await.map_err(|e| {
                 CoreError::Conflict(format!("{} refused to register ttyl: {e:#}", p.name))
             })?,
@@ -1092,7 +1126,9 @@ impl Integrations {
         if let Some(scope) = scope {
             params.push(("scope".into(), scope));
         }
-        let resource = p.send_resource.then(|| p.mcp_url.clone());
+        let resource = p
+            .send_resource
+            .then(|| server.resource.clone().unwrap_or_else(|| p.mcp_url.clone()));
         if let Some(r) = &resource {
             params.push(("resource".into(), r.clone()));
         }
@@ -1132,8 +1168,11 @@ impl Integrations {
                 token_endpoint: token.clone(),
                 registration_endpoint: None,
                 scopes_supported: vec![],
+                metadata_client_ids: false,
+                resource: None,
             });
         }
+        let mut resource = None;
         let meta = match &p.auth_metadata {
             Some(url) => self
                 .get_json(url)
@@ -1157,6 +1196,11 @@ impl Integrations {
                         break;
                     }
                 }
+                resource = prm
+                    .as_ref()
+                    .and_then(|v| v["resource"].as_str())
+                    .filter(|r| same_resource(r, &p.mcp_url))
+                    .map(str::to_owned);
                 let issuer = prm
                     .as_ref()
                     .and_then(|v| v["authorization_servers"][0].as_str())
@@ -1202,6 +1246,8 @@ impl Integrations {
                         .collect()
                 })
                 .unwrap_or_default(),
+            metadata_client_ids: meta["client_id_metadata_document_supported"] == json!(true),
+            resource,
         })
     }
 
