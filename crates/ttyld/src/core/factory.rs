@@ -114,14 +114,7 @@ pub fn is_role_profile(profiles_dir: &Path, name: &str) -> bool {
             .is_some()
 }
 
-/// Where a mate's worktree of `repo` lives: `<workspace>/<repo folder>`.
-pub fn worktree_path(workspace: &Path, repo: &Path) -> PathBuf {
-    let name = repo
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "repo".into());
-    workspace.join(name)
-}
+pub use super::set::worktree_path;
 
 pub(super) fn git_in(dir: &Path, args: &[&str]) -> std::io::Result<std::process::Output> {
     Command::new("git").arg("-C").arg(dir).args(args).output()
@@ -131,7 +124,7 @@ pub(super) fn git_in(dir: &Path, args: &[&str]) -> std::io::Result<std::process:
 /// once. The mate fetches and branches itself (see the eng persona).
 pub fn ensure_worktrees(spec: &LaunchSpec) {
     for repo in &spec.repos {
-        let dest = worktree_path(&spec.workspace, repo);
+        let dest = worktree_path(&spec.workspace, &spec.repos, repo);
         if dest.exists() {
             continue;
         }
@@ -139,7 +132,7 @@ pub fn ensure_worktrees(spec: &LaunchSpec) {
             repo,
             &["worktree", "add", "--detach", &dest.display().to_string()],
         ) {
-            Ok(out) if out.status.success() => {}
+            Ok(out) if out.status.success() => super::set::init_submodules(&dest),
             Ok(out) => tracing::warn!(
                 "git worktree add for {} failed: {}",
                 spec.mate_id,
@@ -154,7 +147,7 @@ pub fn ensure_worktrees(spec: &LaunchSpec) {
 /// uncommitted changes, and HEAD is on a branch or already in one.
 pub fn remove_worktrees(workspace: &Path, repos: &[PathBuf]) {
     for repo in repos {
-        let dest = worktree_path(workspace, repo);
+        let dest = worktree_path(workspace, repos, repo);
         if !dest.exists() {
             continue;
         }

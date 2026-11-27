@@ -35,6 +35,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/subagents/{task}/note", post(note_subagent))
         .route("/v1/mates/{id}/helpers", post(start_helper))
         .route("/v1/mates/{id}/reopen", post(reopen))
+        .route("/v1/mates/{id}/set", get(mate_set))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
         .route("/v1/workspaces/detect", post(detect_source))
@@ -282,6 +283,18 @@ async fn reopen(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.reopen(&id)?))
+}
+
+/// A mate's folder and worktrees (core/set.rs).
+async fn mate_set(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    // Runs git in each worktree: off the async threads.
+    let out = tokio::task::spawn_blocking(move || core.mate_set(&id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
 }
 
 async fn workspaces(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

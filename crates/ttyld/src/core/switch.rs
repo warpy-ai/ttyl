@@ -54,7 +54,7 @@ pub(super) fn brief(
     }
     let mut dirs = vec![spec.cwd.clone()];
     for repo in &spec.repos {
-        let w = factory::worktree_path(&spec.workspace, repo);
+        let w = factory::worktree_path(&spec.workspace, &spec.repos, repo);
         if !dirs.contains(&w) {
             dirs.push(w);
         }
@@ -176,6 +176,8 @@ mod tests {
             mode: Default::default(),
             sdk_home: sdk,
             repos: vec![],
+            shared: vec![],
+            owner_dir: None,
             add_dirs: vec![],
             plugins: vec![],
             plugins_file: tmp.path().join("plugins.json"),

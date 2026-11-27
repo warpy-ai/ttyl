@@ -62,6 +62,7 @@ pub fn run() {
             daemon::api,
             daemon::open_file,
             daemon::open_terminal,
+            daemon::open_mate_folder,
             daemon::open_url,
             folders::pick_folder,
             folders::pick_file,

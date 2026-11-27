@@ -105,6 +105,8 @@ export interface Bridge {
   cycleBoxes(): Promise<void>
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
   openTerminal(mateId: string): Promise<void>
+  /** The mate's folder of worktrees in Finder, or (`editor`) the whole set in the editor. */
+  openMateFolder(mateId: string, editor: boolean): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
   /**
    * Files dragged from Finder over this window: `over` while hovering,

@@ -172,7 +172,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
       <div className="field">
         <span>Folder</span>
         <FolderField bridge={bridge} value={draft.dir} onChange={(dir) => set({ dir })} info={info} />
-        <small className="dim">Mates run here. Empty: each mate works in its own folder.</small>
+        <small className="dim">Mates run here. Empty: each mate works in its own folder. With several repositories, each mate works in its own folder of worktrees and this one stays yours.</small>
       </div>
       <div className="field">
         <span>Git repositories</span>
