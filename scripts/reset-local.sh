@@ -100,7 +100,7 @@ for s in ai.warpy.ttyl ai.warpy.clippy \
 done
 
 echo "== Privacy permissions (microphone, screen, input monitoring, automation)"
-for id in $ids; do run tccutil reset All "$id"; done
+for id in $ids; do run tccutil reset All "$id" 2>/dev/null; done
 
 echo "== Installer disk image and installed app"
 for v in /Volumes/ttyl /Volumes/ttyl\ * /Volumes/Clippy; do
