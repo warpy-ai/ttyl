@@ -210,6 +210,18 @@ export const TOOLS = [
     },
   },
   {
+    name: 'start_branch',
+    description:
+      'Cut one branch in every repository you have a worktree of (the folders in your working directory), from each one\'s default branch, so work across them goes together. All or nothing: it refuses if any worktree has uncommitted changes or the name is taken. Run it again with the same name to come back to it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'The branch name, like ttyl/receipts-export.' },
+      },
+      required: ['name'],
+    },
+  },
+  {
     name: 'request_merge',
     description:
       'Ask the person to merge a pull request that is reviewed and green. ttyl shows them a merge card and merges it itself when they say yes; never merge with any other tool.',
@@ -249,6 +261,7 @@ export const ArgsSchemas = {
   read_box: z.object({ mate: z.string().min(1), limit: z.number().int().min(1).max(50).optional() }),
   handoff: z.object({ to: z.string().min(1), task: z.string().min(1), context: z.string().optional() }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
+  start_branch: z.object({ name: z.string().min(1) }),
   start_helper: z.object({
     task: z.string().min(1),
     name: z.string().optional(),
@@ -354,6 +367,10 @@ args: unknown,
       const a = ArgsSchemas.request_merge.parse(args)
       await hub.request({ type: 'request_merge', pr: a.pr, summary: a.summary })
       return 'the person has a merge card; ttyl merges it if they say yes and tells you'
+    }
+    case 'start_branch': {
+      const a = ArgsSchemas.start_branch.parse(args)
+      return (await hub.request({ type: 'start_branch', name: a.name.trim() })) || 'done'
     }
     case 'start_helper': {
       const a = ArgsSchemas.start_helper.parse(args)

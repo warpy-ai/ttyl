@@ -407,6 +407,7 @@ impl Core {
             helper_ask: Self::helper_ask_of(inner, &l.rec.id),
             asleep: l.asleep.is_some(),
             prs: Self::prs_of(inner, &l.rec.id),
+            branch: set::branch_of(inner, &l.rec.id),
         }
     }
 
@@ -1711,6 +1712,11 @@ impl Core {
         conn: u64,
         frame: ChannelFrame,
     ) -> Option<DaemonFrame> {
+        // The hub runs this one off the async threads (it fetches); tests
+        // come through here.
+        if let ChannelFrame::StartBranch { req, name } = frame {
+            return Some(self.on_start_branch(mate_id, conn, req, &name));
+        }
         // Helpers (core/helpers.rs) start and close mates, so they run
         // without the lock held.
         if matches!(
@@ -1852,6 +1858,7 @@ impl Core {
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::StartHelper { .. }
+                | ChannelFrame::StartBranch { .. }
                 | ChannelFrame::MessageHelper { .. }
                 | ChannelFrame::CloseHelper { .. } => return None,
                 ChannelFrame::ShowBox { req, mate } => {

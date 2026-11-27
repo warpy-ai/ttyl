@@ -178,6 +178,33 @@ const helper: SlashCommand = {
   },
 }
 
+/** What `/branch` reports: `On ttyl/x in api, web (created).` */
+export function branchNote(r: { branch: string; repos: { folder: string; outcome: string; stale?: boolean }[] }): string {
+  const by = new Map<string, string[]>()
+  for (const b of r.repos) by.set(b.outcome, [...(by.get(b.outcome) ?? []), b.folder])
+  const parts = [...by].map(([outcome, folders]) => `${folders.join(', ')} (${outcome})`)
+  const stale = r.repos.filter((b) => b.stale).map((b) => b.folder)
+  return `On ${r.branch} in ${parts.join('; ')}.${stale.length ? ` Couldn't fetch ${stale.join(', ')}: started from what was there.` : ''}`
+}
+
+const branch: SlashCommand = {
+  name: 'branch',
+  description: "Cut one branch across every repository the addressed mate has a worktree of",
+  usage: '<name>',
+  source: 'builtin',
+  async run(args, ctx) {
+    const name = args.trim()
+    const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
+    if (ids.length !== 1) return { error: 'Address one mate first (@name or ⌘number), then /branch <name>.' }
+    if (!name) {
+      const current = ctx.state.mates.find((m) => m.id === ids[0])?.branch
+      return current ? { note: `It's on ${current}. /branch <name> to cut another.` } : { error: 'Name the branch: /branch ttyl/receipts-export' }
+    }
+    const r = await ctx.bridge.api<{ branch: string; repos: { folder: string; outcome: string; stale?: boolean }[] }>('POST', `/v1/mates/${ids[0]}/branch`, { name })
+    return { note: branchNote(r) }
+  },
+}
+
 /** Of these mates, the ones with a turn to stop. */
 export function runningOf(ids: string[], mates: { id: string; status: string }[]): string[] {
   return ids.filter((id) => {
@@ -186,4 +213,4 @@ export function runningOf(ids: string[], mates: { id: string; status: string }[]
   })
 }
 
-registerSource('builtin', () => [workspace, model, helper, stop, settings])
+registerSource('builtin', () => [workspace, model, helper, branch, stop, settings])

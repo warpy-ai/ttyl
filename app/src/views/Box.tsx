@@ -678,6 +678,17 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           </span>
         )}
         <span className="state">{stateText}</span>
+        {mate.branch && (
+          <span className="branch-chip mono" title={`On ${mate.branch} in every repository it has. /branch <name> cuts another.`}>
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+              <circle cx="3" cy="2.5" r="1.3" />
+              <circle cx="3" cy="9.5" r="1.3" />
+              <circle cx="9" cy="4" r="1.3" />
+              <path d="M3 3.8v4.4M9 5.3c0 2-2.5 2-6 3" />
+            </svg>
+            {mate.branch}
+          </span>
+        )}
         {(mate.prs ?? []).slice(-3).map((pr) => (
           <button
             key={`${pr.repo}#${pr.number}`}

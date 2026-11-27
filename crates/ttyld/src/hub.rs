@@ -83,6 +83,13 @@ async fn handle(socket: WebSocket, core: Arc<Core>) {
             _ => continue,
         };
         match serde_json::from_str::<ChannelFrame>(&text) {
+            // Branching fetches every repository: off the async threads.
+            Ok(ChannelFrame::StartBranch { req, name }) => {
+                let (core, tx, mate_id) = (core.clone(), tx.clone(), mate_id.clone());
+                tokio::task::spawn_blocking(move || {
+                    let _ = tx.send(core.on_start_branch(&mate_id, conn, req, &name));
+                });
+            }
             Ok(frame) => {
                 if let Some(ack) = core.channel_frame(&mate_id, conn, frame) {
                     let _ = tx.send(ack);

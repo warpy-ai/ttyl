@@ -36,6 +36,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/helpers", post(start_helper))
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/mates/{id}/set", get(mate_set))
+        .route("/v1/mates/{id}/branch", post(start_branch))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
         .route("/v1/workspaces/detect", post(detect_source))
@@ -292,6 +293,19 @@ async fn mate_set(
 ) -> ApiResult<impl IntoResponse> {
     // Runs git in each worktree: off the async threads.
     let out = tokio::task::spawn_blocking(move || core.mate_set(&id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+/// One branch across a mate's worktrees (`/branch` in the bar).
+async fn start_branch(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::StartBranch>,
+) -> ApiResult<impl IntoResponse> {
+    // Fetches every repository: off the async threads.
+    let out = tokio::task::spawn_blocking(move || core.start_branch(&id, &req.name))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(out))

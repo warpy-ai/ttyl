@@ -484,6 +484,7 @@ describe('compliance', () => {
       'mcp__ttyl__start_helper',
       'mcp__ttyl__message_helper',
       'mcp__ttyl__close_helper',
+      'mcp__ttyl__start_branch',
       'mcp__ttyl__request_merge',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')

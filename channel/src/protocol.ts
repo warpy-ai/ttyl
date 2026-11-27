@@ -19,6 +19,7 @@ export type ChannelFrame =
   | { type: 'read_box'; req: number; mate: string; limit?: number }
   | { type: 'handoff'; req: number; to: string; task: string; context?: string }
   | { type: 'request_merge'; req: number; pr: string; summary: string }
+  | { type: 'start_branch'; req: number; name: string }
   | {
       type: 'search'
       req: number
@@ -95,6 +96,8 @@ export type Request =
   | { type: 'read_box'; mate: string; limit?: number }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
+  /** One branch across every worktree the mate has. */
+  | { type: 'start_branch'; name: string }
   /** Helpers: mates of their own that take part of this mate's work. */
   | { type: 'start_helper'; task: string; name?: string; model?: string; agent_type?: string }
   | { type: 'message_helper'; helper: string; text: string }

@@ -81,3 +81,19 @@ describe('slash commands', () => {
     expect(await helper.run('x', ctx({ bridge, state, targets: [] }))).toEqual({ error: expect.stringContaining('Address one mate') })
   })
 })
+
+describe('/branch', () => {
+  test('groups folders by what happened and names the stale ones', async () => {
+    const { branchNote } = await import('./commands-builtin.ts')
+    expect(
+      branchNote({
+        branch: 'ttyl/x',
+        repos: [
+          { folder: 'api', outcome: 'created' },
+          { folder: 'web', outcome: 'created', stale: true },
+          { folder: 'infra', outcome: 'kept' },
+        ],
+      }),
+    ).toBe("On ttyl/x in api, web (created); infra (kept). Couldn't fetch web: started from what was there.")
+  })
+})

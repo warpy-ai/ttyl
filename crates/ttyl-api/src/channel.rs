@@ -167,6 +167,11 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_type: Option<String>,
     },
+    /// Cut one branch in every worktree the mate has (core/set.rs).
+    StartBranch {
+        req: u64,
+        name: String,
+    },
     /// Tell one of this mate's helpers something.
     MessageHelper {
         req: u64,

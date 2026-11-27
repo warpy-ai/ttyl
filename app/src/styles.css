@@ -1563,6 +1563,11 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .new-ws .ws-input-row input, .manage .ws-input-row input { flex: 1; min-width: 0; background: none; box-shadow: none; padding-left: 0; }
 .ws-folder { display: flex; flex-direction: column; gap: 2px; }
 
+.branch-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 6px; border-radius: 5px;
+  background: var(--fill); color: var(--text-dim); font-size: 11px; max-width: 160px; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto;
+}
 .repo-picker { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .repo-box {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px;

@@ -299,6 +299,7 @@ Type to filter: every word has to match, and labels that start with what you typ
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
 | `/settings [tab]` | Opens the settings panel. |
 | `/stop` | Stops the addressed mate, like ⌘. or the ■ button. |
+| `/branch <name>` | Cuts one branch across every repository the addressed mate has a worktree of, all or nothing (`POST /v1/mates/:id/branch`). The box header then shows it as a chip. Without a name it says which branch the mate is on. |
 | `/helper [model] <task>` | Starts a helper for the addressed mate, on its model unless one is named (`/helper codex fix the build`). It shows in the side panel on the mate's box. See [Helpers and side panels](#helpers-and-side-panels). |
 | `/goal <criteria>` · `/compact` · `/clear` · `/context` · `/btw` … | Claude Code's own commands, as each open mate's session reports them (until one does: `/goal`, `/compact`, `/clear`, `/context`). The line goes to the addressed mates as typed and Claude Code runs it. `/goal` keeps the mate working across turns until the criteria are met. Terminal-only ones (`/login`, `/config`…) and ones ttyl has its own of (`/model`) are left out. |
 | `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Skills tab in settings. |

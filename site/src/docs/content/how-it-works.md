@@ -52,6 +52,7 @@ Beside Claude Code's own tools, each mate gets ttyl's:
 | `suggest_name` | The one-time "call me …?" chip. |
 | `start_helper`, `message_helper`, `close_helper` | [Helpers](/docs/helpers/). |
 | `handoff`, `request_merge` | The [coding team](/docs/coding-team/). |
+| `start_branch` | One branch across every repository the mate has a worktree of. |
 | `show_box`, `read_box` | Open a box on your screen; read another mate's box. |
 
 ## Engines
