@@ -866,6 +866,14 @@ async fn main() -> anyhow::Result<()> {
                         w.name.map(|n| format!(" ({n})")).unwrap_or_default(),
                         w.mates.len()
                     ),
+                    StreamEvent::Skills { skills } => println!(
+                        "skills: {}",
+                        skills
+                            .iter()
+                            .map(|s| s.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
                     StreamEvent::Plugins { plugins } => println!(
                         "plugins: {}",
                         plugins

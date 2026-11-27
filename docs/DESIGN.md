@@ -301,7 +301,7 @@ Type to filter: every word has to match, and labels that start with what you typ
 | `/stop` | Stops the addressed mate, like ⌘. or the ■ button. |
 | `/helper [model] <task>` | Starts a helper for the addressed mate, on its model unless one is named (`/helper codex fix the build`). It shows in the side panel on the mate's box. See [Helpers and side panels](#helpers-and-side-panels). |
 | `/goal <criteria>` · `/compact` · `/clear` · `/context` · `/btw` … | Claude Code's own commands, as each open mate's session reports them (until one does: `/goal`, `/compact`, `/clear`, `/context`). The line goes to the addressed mates as typed and Claude Code runs it. `/goal` keeps the mate working across turns until the criteria are met. Terminal-only ones (`/login`, `/config`…) and ones ttyl has its own of (`/model`) are left out. |
-| `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Plugins tab in settings. |
+| `/plugin add <source> [plugin]` · `/plugin remove <name>` · `/plugin` | Adds a Claude Code plugin for every mate in every workspace (a folder, `.zip`, git URL or `owner/repo`; a marketplace needs the plugin's name) · removes it · lists them. Also the Skills tab in settings. |
 | `/<plugin>:<name> [args]` | A plugin's command or skill, listed under the built-ins. The line goes to the addressed mates as typed and Claude Code runs it. |
 
 Plugins add their own commands to the same menu; those go to the addressed mate as typed (`/plugin:command args`), and Claude Code runs them. To send a line that starts with `/` as text, start it with `\`.

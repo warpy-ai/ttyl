@@ -44,6 +44,14 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/agents", get(agents))
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route("/v1/plugins/{name}", delete(remove_plugin))
+        .route("/v1/skills", get(skills).post(add_skills))
+        .route("/v1/skills/catalog", get(skill_catalog))
+        .route("/v1/skills/preview", post(preview_skills))
+        .route("/v1/skills/{name}", delete(remove_skill))
+        .route(
+            "/v1/skills/{name}/profiles",
+            axum::routing::put(set_skill_profiles),
+        )
         .route("/v1/mates/{id}/attach", get(attach))
         .route("/v1/mates/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
@@ -319,6 +327,51 @@ async fn remove_plugin(
     Path(name): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     core.remove_plugin(&name)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn skills(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.skills()))
+}
+
+async fn skill_catalog(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.skill_catalog()))
+}
+
+async fn preview_skills(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::PreviewSkills>,
+) -> ApiResult<impl IntoResponse> {
+    // git clone and unzip: off the async threads.
+    let out = tokio::task::spawn_blocking(move || core.preview_skills(&req.source))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
+}
+
+async fn add_skills(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::AddSkills>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.add_skills(req))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn set_skill_profiles(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+    Json(req): Json<ttyl_api::api::SkillProfiles>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.set_skill_profiles(&name, req.profiles)?))
+}
+
+async fn remove_skill(
+    State(core): State<Arc<Core>>,
+    Path(name): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.remove_skill(&name)?;
     Ok(StatusCode::NO_CONTENT)
 }
 

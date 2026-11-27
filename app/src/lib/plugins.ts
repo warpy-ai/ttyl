@@ -70,6 +70,27 @@ const PSTACK: PluginView = {
   hooks: false,
 }
 
+/** The plugin the demo daemon finds at a source. */
+export function demoPluginView(s: string, plugin?: string): PluginView {
+  if (/pstack/i.test(s)) return { ...PSTACK, source: s, installed_at: Date.now() }
+  const base = (plugin ?? s.split('/').filter(Boolean).pop() ?? 'plugin')
+    .replace(/\.(zip|git)$/, '')
+    .replace(/-claude.*$/, '')
+    .toLowerCase()
+  return {
+    name: base,
+    version: '1.0.0',
+    description: null,
+    source: s,
+    path: `~/Library/Application Support/ttyl/plugins/${base}`,
+    installed_at: Date.now(),
+    commands: [{ name: `${base}:hello`, description: 'Says hello', kind: 'command' }],
+    agents: [],
+    mcp_servers: [],
+    hooks: false,
+  }
+}
+
 /** The demo daemon's `/v1/plugins`. */
 export function createDemoPlugins(emit: (plugins: PluginView[]) => void) {
   const list: PluginView[] = [PSTACK]
@@ -86,22 +107,8 @@ export function createDemoPlugins(emit: (plugins: PluginView[]) => void) {
       const { source, plugin } = (body ?? {}) as { source?: string; plugin?: string }
       const s = (source ?? '').trim()
       if (!s) throw new Error('say where the plugin is')
-      const base = (plugin ?? s.split('/').filter(Boolean).pop() ?? 'plugin')
-        .replace(/\.(zip|git)$/, '')
-        .replace(/-claude.*$/, '')
-        .toLowerCase()
-      const view: PluginView = {
-        name: base,
-        version: '1.0.0',
-        description: null,
-        source: s,
-        path: `~/Library/Application Support/ttyl/plugins/${base}`,
-        installed_at: Date.now(),
-        commands: [{ name: `${base}:hello`, description: 'Says hello', kind: 'command' }],
-        agents: [],
-        mcp_servers: [],
-        hooks: false,
-      }
+      const view = demoPluginView(s, plugin)
+      const base = view.name
       const i = list.findIndex((p) => p.name === base)
       if (i >= 0) list.splice(i, 1, view)
       else list.push(view)

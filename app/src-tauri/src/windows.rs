@@ -875,8 +875,10 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let tab: String = match tab.as_deref() {
         // The Integrations tab is now Apps.
         Some("integrations") => "apps".to_owned(),
+        // The Plugins tab is now part of Skills.
+        Some("plugins") => "skills".to_owned(),
         Some(
-            t @ ("profiles" | "voice" | "apps" | "team" | "about" | "workspaces" | "plugins"
+            t @ ("profiles" | "voice" | "apps" | "team" | "about" | "workspaces" | "skills"
             | "phone"),
         ) => t.to_owned(),
         Some(t)

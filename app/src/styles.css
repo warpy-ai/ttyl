@@ -1627,13 +1627,36 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .model-menu .menu-row button.on { background: var(--fill); }
 
 /* Plugins tab */
-.plugins .who.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
-.plugins .desc { font-size: 12px; margin-top: 2px; }
-.plugins .empty { justify-content: center; padding: 14px; }
 .plugin-commands { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
 .plugin-commands li { display: block; padding: 0; background: none; border-radius: 0; }
-.new-plugin input + input { flex: 0 0 140px; }
-.plugins-tab .fine { font-size: 11px; margin-top: 8px; }
+/* Skills tab */
+.skills .fine { font-size: 11px; margin-top: 8px; }
+.skills .app-open.static { cursor: default; }
+.skills .added-mark { font-size: 12px; padding: 0 10px; }
+.skill-tile { font-size: 11px; }
+.skill-tile.plugin { border-radius: 10px; }
+.skills-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.skills-list .empty { padding: 10px 0; font-size: 13px; }
+.skill-row { display: flex; flex-direction: column; gap: 8px; padding: 6px 0; }
+.skill-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.skill-main .tx { display: flex; flex-direction: column; min-width: 0; flex: 1; text-align: left; }
+.skill-main .tx.link-ish { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.skill-main .nm { font-size: 13px; font-weight: 600; }
+.skill-main .ds { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.skill-main .row-actions { display: flex; gap: 6px; flex: none; }
+.skill-edit { margin-left: 40px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.skill-edit p { margin: 0; }
+.skill-edit footer, .skill-finder footer { display: flex; align-items: center; gap: 8px; }
+.skill-finder {
+  border: 1px solid var(--edge); border-radius: 10px; padding: 10px 12px;
+  display: flex; flex-direction: column; gap: 10px; font-size: 13px;
+}
+.skill-finder p { margin: 0; }
+.finder-head { display: flex; align-items: center; gap: 10px; }
+.finder-head input { flex: 1; }
+.found-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; }
+.found-list label { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
+.found-list label .dim { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Queued messages and the stop button (docs/DESIGN.md, "Queued messages") */
 .queue-strip {

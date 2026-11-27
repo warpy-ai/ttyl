@@ -344,6 +344,7 @@ export type StreamEvent =
   | { type: 'github'; github: GithubView }
   | { type: 'usage'; usage: UsageView }
   | { type: 'plugins'; plugins: PluginView[] }
+  | { type: 'skills'; skills: SkillView[] }
   | { type: 'subagent'; mate_id: string; subagent: SubagentView; entries?: SubagentEntry[] }
   /** First frame on the stream: protocol, and where event numbering stands. */
   | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }
@@ -371,6 +372,39 @@ export interface AlertView {
   /** The message, approval or merge it's about. */
   about?: string
   at: number
+}
+
+/** A single skill ttyl copies into the profiles picked (docs/SPEC.md, "Skills"). */
+export interface SkillView {
+  /** Its folder name, also its slash command. */
+  name: string
+  description: string
+  /** `ttyl:<id>` for a starter skill, else a folder, a .zip or a git URL. */
+  source: string
+  /** The profiles that have it; null is every profile. */
+  profiles: string[] | null
+  installed_at: number
+}
+
+/** A skill ttyl ships, ready to add. */
+export interface SkillListing {
+  id: string
+  name: string
+  description: string
+  category: string
+  added: boolean
+}
+
+export interface SkillFound {
+  name: string
+  description: string
+}
+
+/** What a source holds, before anything is saved. */
+export interface SkillPreview {
+  kind: 'plugin' | 'skills'
+  plugin?: PluginView
+  skills: SkillFound[]
 }
 
 /** A Claude Code plugin every mate in every workspace loads. */

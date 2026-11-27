@@ -3202,3 +3202,116 @@ async fn switching_agent_hands_over_a_brief_but_a_model_change_does_not() {
         .expect("a brief");
     assert!(brief.contains("- o/r#3 (open)"));
 }
+
+#[tokio::test]
+async fn skills_go_to_the_profiles_picked() {
+    let f = fixture();
+    let profiles = f.core.profiles().unwrap();
+    assert!(profiles.contains(&"default".to_string()) && profiles.contains(&"code".to_string()));
+    let skill = |p: &str| {
+        f.core
+            .cfg
+            .profiles_dir
+            .join(p)
+            .join(".claude/skills/change-review")
+    };
+
+    // A starter skill, for every profile.
+    let preview = f.core.preview_skills("ttyl:change-review").unwrap();
+    assert_eq!(preview.kind, "skills");
+    assert_eq!(preview.skills[0].name, "change-review");
+    let added = f
+        .core
+        .add_skills(ttyl_api::api::AddSkills {
+            source: "ttyl:change-review".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(added.len(), 1);
+    assert!(added[0].profiles.is_none());
+    for p in &profiles {
+        assert!(skill(p).join("SKILL.md").is_file(), "{p}");
+    }
+    assert!(f
+        .core
+        .skill_catalog()
+        .iter()
+        .any(|l| l.id == "change-review" && l.added));
+
+    // Only `code`: the others lose ttyld's copy.
+    f.core
+        .set_skill_profiles("change-review", Some(vec!["code".into()]))
+        .unwrap();
+    assert!(skill("code").join("SKILL.md").is_file());
+    assert!(!skill("default").exists());
+
+    // A skill the owner wrote by hand is never touched.
+    let own = f
+        .core
+        .cfg
+        .profiles_dir
+        .join("default/.claude/skills/change-review");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("SKILL.md"), "mine").unwrap();
+    f.core.set_skill_profiles("change-review", None).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(own.join("SKILL.md")).unwrap(),
+        "mine"
+    );
+
+    // Removing takes ttyld's copies out, and only those.
+    f.core.remove_skill("change-review").unwrap();
+    assert!(!skill("code").exists());
+    assert!(own.join("SKILL.md").is_file());
+    assert!(f.core.skills().is_empty());
+
+    // A folder of skills from disk; pick one.
+    let src = f._dir.path().join("src/pack");
+    std::fs::create_dir_all(src.join("a")).unwrap();
+    std::fs::write(
+        src.join("a/SKILL.md"),
+        "---\nname: alpha\ndescription: A\n---\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(src.join("b")).unwrap();
+    std::fs::write(src.join("b/SKILL.md"), "---\nname: beta\n---\n").unwrap();
+    let preview = f.core.preview_skills(&src.display().to_string()).unwrap();
+    let names: Vec<&str> = preview.skills.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["alpha", "beta"]);
+    f.core
+        .add_skills(ttyl_api::api::AddSkills {
+            source: src.display().to_string(),
+            skills: vec!["beta".into()],
+            profiles: Some(vec!["default".into()]),
+        })
+        .unwrap();
+    let all = f.core.skills();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].name, "beta");
+    assert!(f
+        .core
+        .cfg
+        .profiles_dir
+        .join("default/.claude/skills/beta/SKILL.md")
+        .is_file());
+    assert!(!f
+        .core
+        .cfg
+        .profiles_dir
+        .join("code/.claude/skills/beta")
+        .exists());
+    // A profile made later gets the skills meant for it.
+    f.core.set_skill_profiles("beta", None).unwrap();
+    f.core
+        .create_profile(ttyl_api::api::CreateProfile {
+            name: "writer".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(f
+        .core
+        .cfg
+        .profiles_dir
+        .join("writer/.claude/skills/beta/SKILL.md")
+        .is_file());
+}

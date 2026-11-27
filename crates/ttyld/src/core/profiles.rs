@@ -164,6 +164,8 @@ impl Core {
         let persona = std::fs::read_to_string(from.join("CLAUDE.md"))?;
         std::fs::create_dir_all(dir.join("memory"))?;
         std::fs::write(dir.join("CLAUDE.md"), fresh_persona(&persona))?;
+        // The copy took the source profile's skills; fix which it should have.
+        self.sync_skills()?;
         Self::audit(&self.lock(), "profile_create", None, &name);
         self.profile_views()?
             .into_iter()
