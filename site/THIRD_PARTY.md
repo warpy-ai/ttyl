@@ -41,3 +41,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## LobeHub Icons
+
+`src/lib/agent-icons.ts` holds agent and maker marks from [LobeHub Icons](https://github.com/lobehub/lobe-icons), the same set the app uses (`app/src/lib/agent-icons.ts`). They are MIT licensed; the license text is in `app/src/lib/LICENSE-lobe-icons`. The marks belong to their owners and are shown only to say which coding agents a mate can run on.

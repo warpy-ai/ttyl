@@ -1561,7 +1561,7 @@ async fn handoff_reaches_the_named_mate_with_its_sender() {
     let eng_log = f.core.messages(&eng.id, None, 50).unwrap();
     assert_eq!(eng_log[0].from.as_deref(), Some("#1 pm"));
 
-    let runs = f.core.runs(10).unwrap();
+    let runs = f.core.runs(10, false).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].id, run);
     assert_eq!(runs[0].steps[0].to_label, "#2 eng");
@@ -1605,14 +1605,50 @@ async fn handoff_starts_a_mate_in_the_role_profile_and_keeps_the_run() {
     let got = events(&mut rrx);
     assert_eq!(got[0].1.run.as_deref(), Some(run.as_str()));
     assert_eq!(got[0].1.from.as_deref(), Some("#2 eng"));
-    assert_eq!(f.core.runs(10).unwrap()[0].steps.len(), 2);
+    assert_eq!(f.core.runs(10, false).unwrap()[0].steps.len(), 2);
 
     // A new owner message starts a new run.
     f.core.send(to(&[&pm.id], "take LIN-43")).unwrap();
     handoff(&f.core, &pm.id, pc, "eng", "LIN-43").unwrap();
-    let runs = f.core.runs(10).unwrap();
+    let runs = f.core.runs(10, false).unwrap();
     assert_eq!(runs.len(), 2);
     assert_ne!(runs[0].id, run);
+}
+
+#[tokio::test]
+async fn team_runs_leave_out_handoffs_between_other_mates() {
+    let f = fixture();
+    let home = named(&f.core, "home", None);
+    let heater = named(&f.core, "heater", None);
+    let (hc, _hrx) = connect(&f.core, &home.id);
+    let (_tc, mut trx) = connect(&f.core, &heater.id);
+    f.core
+        .send(to(&[&home.id], "how's the heater today?"))
+        .unwrap();
+    handoff(
+        &f.core,
+        &home.id,
+        hc,
+        "heater",
+        "Lucas asks: how's the heater today?",
+    )
+    .unwrap();
+    events(&mut trx);
+
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-42: CSV export").unwrap();
+    events(&mut erx);
+
+    assert_eq!(f.core.runs(10, false).unwrap().len(), 2);
+    let team = f.core.runs(10, true).unwrap();
+    assert_eq!(team.len(), 1);
+    assert_eq!(team[0].steps[0].task, "LIN-42: CSV export");
+    let act = f.core.activity(30).unwrap();
+    assert_eq!(act.days.iter().map(|d| d.count).sum::<u32>(), 1);
 }
 
 #[tokio::test]
@@ -1701,7 +1737,7 @@ async fn merge_cards_wait_for_the_owner_and_report_back() {
         .iter()
         .any(|(t, m)| m.kind == EventKind::System && t.contains("Close out the issue")));
     assert_eq!(
-        f.core.runs(10).unwrap()[0].merges[0].state,
+        f.core.runs(10, false).unwrap()[0].merges[0].state,
         MergeState::Merged
     );
     // The Team tab's graph counts the handoffs and the merge.

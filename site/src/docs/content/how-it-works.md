@@ -1,11 +1,11 @@
 ---
 title: How it works
-description: The app, the ttyld daemon, one worker per mate, and the Claude Agent SDK driving your own claude binary.
+description: The app, the ttyld daemon, one worker per mate, and your own coding agents (Claude Code, Codex, Gemini CLI and more) doing the work.
 ---
 
 ## Architecture
 
-The desktop app only ever talks to `ttyld`, and only Claude Code, through the Agent SDK, talks to Anthropic. Everything runs on your Mac.
+The desktop app only ever talks to `ttyld`, and only the coding agents talk to their providers: Claude Code through the Agent SDK, Codex through `codex app-server`, and Gemini CLI, Cursor, OpenCode and the rest through the Agent Client Protocol. Everything runs on your Mac.
 
 ```text
 ┌────────────────────────── your Mac ───────────────────────────┐
@@ -26,7 +26,7 @@ The desktop app only ever talks to `ttyld`, and only Claude Code, through the Ag
 
 | Piece | Where in the repo | Does |
 | --- | --- | --- |
-| App | `app/` (Tauri shell in `src-tauri`, React UI in `src`) | Menu bar, input bar, boxes, tiling, voice, notifications. Holds no Claude credentials. |
+| App | `app/` (Tauri shell in `src-tauri`, React UI in `src`) | Menu bar, input bar, boxes, tiling, voice, notifications. Holds no agent credentials. |
 | `ttyld` | `crates/ttyld` | The daemon: mate registry, message store, routing, approvals, scheduler, plugins, integrations, phone access, `ttyl mcp`. |
 | Worker | `channel/` | One per mate. Runs the Agent SDK `query()` with the mate tools, relays approvals, reports status. |
 | `ttyl` | `crates/ttyld/src/bin/ttyl.rs` | The [CLI](/docs/cli/). |
@@ -35,7 +35,7 @@ The desktop app only ever talks to `ttyld`, and only Claude Code, through the Ag
 
 1. You press [[⏎]]. The app sends `POST /v1/messages` with the text and targets.
 2. ttyld resolves the targets, stores the message, and queues it if the mate is busy.
-3. The mate's worker hands it to its Claude Code session as a turn.
+3. The mate's worker hands it to its agent session (Claude Code, Codex, Gemini CLI…) as a turn.
 4. Tool calls that need permission come back as approvals; the app shows a card.
 5. The mate answers with its `reply` tool (or the turn's final text), sets its status as it goes, and ttyld streams it all to the app.
 

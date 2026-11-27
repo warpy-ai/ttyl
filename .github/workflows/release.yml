@@ -27,6 +27,7 @@ on:
       - 'scripts/release-build.sh'
       - 'app/src-tauri/tauri.release.conf.json'
       - 'app/src-tauri/Entitlements.plist'
+      - 'app/src-tauri/dmg/**'
   workflow_dispatch:
     inputs:
       tag:
@@ -112,12 +113,38 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Tauri skips the Finder styling of the .dmg (background, window
+          # size, icon positions) when CI=true unless this is set.
+          TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
         run: sh scripts/release-build.sh "${{ matrix.target }}" "${{ steps.version.outputs.version }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ttyl-${{ matrix.arch }}
           path: dist/release/*
           if-no-files-found: error
+      # A screenshot of the mounted .dmg's Finder window, to check the
+      # installer art without downloading the build.
+      - name: DMG preview
+        continue-on-error: true
+        run: |
+          mkdir -p dist/preview
+          dmg=$(ls dist/release/*.dmg | head -n 1)
+          mnt=$(hdiutil attach "$dmg" -noautoopen | awk -F'\t' '/\/Volumes\// {print $NF}')
+          open "$mnt"
+          sleep 5
+          osascript -e 'tell application "Finder" to activate'
+          sleep 2
+          b=$(osascript -e 'tell application "Finder" to get bounds of front window')
+          echo "Finder window bounds: $b"
+          set -- $(echo "$b" | tr -d ',')
+          screencapture -x -R "$(($1 - 30)),$(($2 - 60)),$(($3 - $1 + 60)),$(($4 - $2 + 90))" "dist/preview/dmg-window-${{ matrix.arch }}.png"
+          screencapture -x "dist/preview/dmg-screen-${{ matrix.arch }}.png"
+          hdiutil detach "$mnt" || true
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: dmg-preview-${{ matrix.arch }}
+          path: dist/preview/*
 
   publish:
     name: attach to the release

@@ -155,11 +155,11 @@ Saving restarts the workspace's idle mates when the folder, repositories or vari
 
 ### Pill
 
-While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, a sand ring when in Later, faint grey waiting). Hovering it, when something needs you, grows the [island](#inbox) above it. Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, and it follows the Dock from screen to screen with the bar.
+While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, a sand ring when in Later, faint grey waiting). Hovering it, when something needs you, grows the [island](#inbox) above it. Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, it goes behind other apps like the bar, and it stays on the bar's screen.
 
 ### Panel
 
-Settings, setup and focus mode all use one place: a large panel directly above the input bar, exactly as wide as the bar (720 px), 10 px above it, reaching up to 12 px under the menu bar. Opening it opens the bar too, so the two read as one tall surface. It follows the Dock's screen with the bar.
+Settings, setup and focus mode all use one place: a large panel directly above the input bar, exactly as wide as the bar (720 px), 10 px above it, reaching up to 12 px under the menu bar. Opening it opens the bar too, so the two read as one tall surface. It moves with the bar to the bar's screen. It floats above the boxes but hides while another app is in front, and comes back with ttyl.
 
 **Focus mode** (⌘⇧F, or the focus button in a box's header) attaches one mate's box in the panel's place and tucks every other box away. Opening another mate while focused moves the focus to it. ⌘⇧F again, expanding a box (⌘⇧E), or arranging (⌥⌘A) ends it and the other boxes come back to their places.
 
@@ -199,7 +199,7 @@ Settings, setup and focus mode all use one place: a large panel directly above t
 
 **Tiling.** Boxes never overlap. Each screen tiles on its own: its boxes share its free area, 12 pt in from each side and under the menu bar, and on the input bar's screen 96 pt above the bottom so the bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked. A new box opens on the input bar's screen, or on the screen it was last on.
 
-**Layering.** Boxes are ordinary windows: bring another app forward and it covers them. ⌥Space (or clicking any box) brings every box on that desktop forward together. "Keep mates on top" in the menu bar menu makes them float over every app instead; it is off by default and remembered. The input bar, pill and settings panel still float.
+**Layering.** Boxes are ordinary windows: bring another app forward and it covers them. ⌥Space (or clicking any box) brings every box on that desktop forward together. "Keep mates on top" in the menu bar menu makes them float over every app instead; it is off by default and remembered. The input bar and pill are ordinary windows too (the toggle makes them float with the boxes); the settings panel floats over the boxes but hides while another app is in front. ttyl is a regular app with a Dock icon, so ⌘Tab reaches it: coming to the front opens the bar, or brings the open bar and every box forward.
 
 **Screens and desktops.** Drag a box's header onto another screen and it joins that screen's tiling when you let go (dropping onto another box on its own screen still swaps them). Each box lives on one macOS desktop (Space); move it to another with Mission Control. A box that leaves a desktop gives its space back there and takes a share on the desktop it lands on. Boxes come back on their screen after a restart; an unplugged screen's boxes move to the input bar's screen.
 
@@ -211,7 +211,7 @@ Settings, setup and focus mode all use one place: a large panel directly above t
 
 The behaviour follows the spaceman tiling window manager (github.com/anomalyco/spaceman); no code is shared. Rules live in `app/src-tauri/src/tiling.rs` (shell) and `app/src/lib/tiling.ts` (browser demo).
 
-**Arrange.** ⌥⌘A evens out every share, gives each screen's tiling its full area back and puts an expanded box back; ⌥⌘M minimizes them all.
+**Arrange.** ⌥⌘A evens out every share, gives each screen's tiling its full area back and puts an expanded box back; ⌥⌘M minimizes them all and remembers which; pressed again while none shows, those boxes come back on their screens. ⌥⌘G gathers the current workspace's open boxes on the bar's screen; pressed again, each goes back to the screen it came from.
 
 ### Helpers and side panels
 
@@ -246,7 +246,7 @@ A pull request opens as a tab in the same side panel, next to helpers. Design no
 
 ### Input bar
 
-The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. It stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
+The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. By default it stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. A grip left of the bar drags it to any screen; it lives there (saved in windows.json) while that screen is plugged in, and a double-click on the grip hands it back to the Dock. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
 
 From left to right it holds:
 
@@ -350,7 +350,7 @@ Clicking a row highlights it, double-clicking opens it, and clicking a group's l
 | Nothing (`new`) or `@name:N` | Starts the mate unseen in the current workspace (or N). Its icon joins the row with the running arc |
 | A mate | Sends, and tucks its box away if it was showing |
 | A busy mate | Queues behind its turn, the same way. ⌥⏎ still steers |
-| `@all` | Sends without opening the huddle |
+| `@all` or `@workspace:N` | Sends without opening the huddle |
 
 The bar then empties and goes back to `new`, and the note in the field says who took it: "↗ #8 scout is on it in workspace 2 · ⌘8 opens". When the mate replies it moves to Needs you and notifies like any reply. The placeholder for a new mate mentions ⌘⏎.
 
@@ -368,7 +368,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 | Case | Rule |
 | --- | --- |
-| A mention and a sticky target together | The mention wins, and the sticky target switches to the mentioned mates, so you keep talking to them. `@all` and new mates leave the sticky target as it was. |
+| A mention and a sticky target together | The mention wins, and the sticky target switches to the mentioned mates, so you keep talking to them. `@all`, `@workspace:N` and new mates leave the sticky target as it was. |
 | A mention mid-sentence, like `hi @pam how's the heater?` | Routes to `pam` if pam is open, and the mate reads "hi pam how's the heater?". An `@word` that names no open mate stays plain text; only a leading mention starts a new mate. |
 | A mention of a name nobody has, like `@invoices` | Creates a new mate named `invoices`, after the chip shows "new: invoices" so you can see it first. `@invoices:2` creates it in workspace 2. |
 | `@pam:2` when pam is already open in another workspace | Names are unique, so it reaches that pam where it is. Move it from its icon's menu. |
@@ -378,6 +378,8 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | A number whose mate just closed | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
 | `@all` with some mates in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
 | `@all` with no mates open | Treated as no target: starts a new mate. |
+| `@all` versus `@workspace:N` | `@all` reaches every open mate in every workspace. `@workspace:2` (or `@workspace:my-app`, the name matched ignoring case with spaces as dashes) reaches only the mates in workspace 2, never their helpers, and opens the huddle like `@all` when more than one hears it. The @ picker offers workspaces when you type `@w`, `@workspace:`, or a workspace's name. |
+| `@workspace:N` with nobody in it | Starts a new mate in workspace N. A name that matches no workspace stays plain text. |
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
 | More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
 
@@ -396,12 +398,15 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 ### Setup window
 
-The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel in the [panel](#panel) place above the input bar, with a step row across the top: Welcome · Tools · Permissions · Claude · First mate. Every step can be revisited, and nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway".
+The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel in the [panel](#panel) place above the input bar. Each page is one centered column: a row of dots across the top (the current page is a wide pill; every dot can be clicked to revisit), a large title and one line of why, the page's list, then centered pill buttons (Back · Continue) with "Skip for now" under them on optional pages. Nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway". The pages are Welcome · Agents · This Mac · Permissions · Phone · Your apps · First mate.
 
-- **Tools.** One row each for Claude Code, Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
-- **Permissions.** Notifications, Terminal (Automation), Microphone (optional) and Input Monitoring (optional, only for an Fn push-to-talk key). Each row says why ttyl wants it. **Allow** shows the macOS prompt; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. The page re-checks when the window regains focus.
-- **Claude.** Two cards for the default profile: your Claude plan (recommended) or a Console API key. The plan path opens `claude auth login` in Terminal so the owner signs in through Anthropic's own flow, then reads `claude auth status` until it reports a Claude account ([rule 2](SPEC.md#compliance-rules)). The key path opens the profile's `0600` `.env` in TextEdit; ttyl never reads the key.
-- **First mate.** An optional name and a first message start a mate and open its box. It answers in the box; nothing opens a terminal.
+- **Welcome.** "Build your crew.", a floating row of mate glyphs, and a strip of agent marks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more).
+- **Agents.** "Connect your agents": one joined card with a row per coding agent a mate can run on (crates/ttyl-setup `CODING_AGENTS`, kept in step with crates/ttyld/src/agents.rs and channel/src/agents.ts). Installed agents show first and the rest fold under "More agents (n)". A row has a radio (the agent the first mate runs on), the agent's mark, its name and one line, then its state: a green **Connected** badge, **Sign in** (opens the agent's own login in Terminal, such as `claude auth login` or `codex login`), **Installed** plus Sign in when ttyl can't tell, or **Install** (Homebrew when present, else the maker's script or npm, run visibly in Terminal). Sign-in state comes from the agent's own status command (`claude auth status`, `codex login status`, `cursor-agent status`) or whether its sign-in file exists; ttyl never opens those files ([rule 2](SPEC.md#compliance-rules)). Rows being installed or signed in re-check every 2.5 s. "Claude with a Console API key instead of your plan…" opens the default profile's key mode (its `0600` `.env` in TextEdit; ttyl never reads the key). At least one installed agent is required.
+- **This Mac.** Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
+- **Permissions.** One joined card: Notifications, Terminal (Automation), Microphone, Input Monitoring and Screen Recording (the last three optional), each with an icon, why ttyl wants it and **Grant**. A granted one shows an **Allowed** badge; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. **Check again** sits above the card, and the page also re-checks when the window regains focus.
+- **Phone** (optional). "Take your mates with you": three steps for [remote access](SPEC.md#remote-access). **Install Tailscale** runs `brew install --cask tailscale-app` in Terminal (the row says so before you press it, and macOS asks for the password); without Homebrew it opens Tailscale in the Mac App Store. **Sign in to Tailscale** opens the Tailscale app and turns into "Signed in as …" with this Mac's tailnet name once `tailscale status` reports Running. **Let your phone in** is the same switch as Settings › Phone; pairing stays there.
+- **Your apps** (optional). The apps list from Integrations.
+- **First mate.** Agent chips (installed agents, preselected from the Agents page), an optional name and a first message start a mate on that agent and open its box. It answers in the box; nothing opens a terminal.
 
 Finishing writes `onboarding.json` in the data folder, closes the window and shows the input bar. `ttyl doctor` runs the same checks in a terminal.
 

@@ -7,7 +7,7 @@ import { useHitRegions } from '../lib/hit.ts'
 import { boxShortcut } from '../lib/shortcuts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
-import { route, switchTo, toRequest, type Route, type Target } from '../lib/routing.ts'
+import { matesIn, route, switchTo, targetIds, toRequest, workspaceSlug, WORKSPACE_WORD, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { Attention, ClosedMate, MateView, PermissionMode, QueuedMessage, SendResult, UsageView } from '../lib/types.ts'
@@ -78,7 +78,8 @@ interface Option {
 
 function Chip({ t, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
   if (t.kind === 'all') return <span className="chip new">all</span>
-  if (t.kind === 'new') return <span className="chip new">new: {t.name}</span>
+  if (t.kind === 'workspace') return <span className="chip new">workspace {t.n} · {t.ids.length} mate{t.ids.length === 1 ? '' : 's'}</span>
+  if (t.kind === 'new') return <span className="chip new">{!t.name && t.workspace ? `new in workspace ${t.workspace}` : `new: ${t.name}`}</span>
   const c = open.find((x) => x.id === t.id)
   if (!c) return <span className="chip closed">closed</span>
   return (
@@ -119,8 +120,11 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useHitRegions(
     bridge,
     root,
-    '.bar, .inbox, .ib-count, .stash-count, .usage-meter, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
+    '.bar, .bar-grip, .inbox, .ib-count, .stash-count, .usage-meter, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
   )
+
+  // ⌥⌘G gathers the boxes of the workspace showing here.
+  useEffect(() => bridge.setWorkspace(workspace), [bridge, workspace])
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld ----
   const [attached, setAttached] = useState<Pending[]>(() => firstDraft.current?.attached ?? [])
@@ -580,7 +584,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const mateNames = open.flatMap((c) => (c.name ? [c.name] : [])).join(',')
   useEffect(() => void bridge.voiceSetMates(mateNames ? mateNames.split(',') : []).catch(() => {}), [bridge, mateNames])
 
-  const typed = useMemo(() => route(text, open, target), [text, open, target])
+  const wsRefs = useMemo(() => workspaceNumbers.map((n) => ({ n, name: wsList.get(n)?.name ?? null })), [workspaceNumbers.join(','), wsList])
+  const typed = useMemo(() => route(text, open, target, { workspaces: wsRefs }), [text, open, target, wsRefs])
   const r = pending?.route ?? typed
   // What the targeted mate is waiting on you for (an approval, a merge or a
   // question with options), so it can be answered without leaving the bar.
@@ -648,9 +653,9 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const closedSticky = target.some((t) => t.kind === 'mate' && !open.some((c) => c.id === t.id))
 
   // Mention autocomplete: an @word being typed, at the start or mid-sentence.
-  const mention = /(?:^|\s)@([\w-]*)$/.exec(text)
+  const mention = /(?:^|\s)@([\w-]*(?::[\w-]*)?)$/.exec(text)
   // Only the leading run of mentions can start a new mate.
-  const leadingRun = /^(?:\s*@[\w-]+\s+)*\s*@[\w-]*$/.test(text)
+  const leadingRun = /^(?:\s*@[\w:-]+\s+)*\s*@[\w-]*$/.test(text)
   const slashName = /^\/(\S*)$/.exec(text)
   const slashArgs = /^\/(\S+)\s+([\s\S]*)$/.exec(text)
   const options: Option[] = useMemo(() => {
@@ -699,7 +704,30 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         hint: c.status,
       }))
     if ('all'.startsWith(q) && open.length) out.push({ key: 'all', insert: 'all', render: <>all</>, hint: `${open.length} mates` })
-    if (leadingRun && q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && q !== 'all')
+    // `@workspace:2` reaches every mate in workspace 2. Typing `@w`, a
+    // workspace's number after `workspace:`, or its name offers them.
+    if (q) {
+      const ref = q.startsWith(`${WORKSPACE_WORD}:`) ? q.slice(WORKSPACE_WORD.length + 1) : null
+      const word = ref === null && `${WORKSPACE_WORD}:`.startsWith(q)
+      for (const n of workspaceNumbers) {
+        const name = wsList.get(n)?.name ?? null
+        const slug = name ? workspaceSlug(name) : ''
+        const hit = word || (ref !== null ? !ref || String(n).startsWith(ref) || (!!slug && slug.startsWith(ref)) : !!slug && slug.startsWith(q))
+        if (!hit) continue
+        const count = matesIn(open, n).length
+        out.push({
+          key: `ws:${n}`,
+          insert: `${WORKSPACE_WORD}:${n}`,
+          render: (
+            <>
+              <span className="mono">workspace:{n}</span> {name && <span className="dim">{name}</span>}
+            </>
+          ),
+          hint: count ? `${count} mate${count === 1 ? '' : 's'}` : 'empty · starts a mate',
+        })
+      }
+    }
+    if (leadingRun && q && /^[a-z][a-z0-9-]*$/.test(q) && !open.some((c) => c.name === q) && q !== 'all' && q !== WORKSPACE_WORD)
       out.push({
         key: 'new',
         insert: q,
@@ -726,7 +754,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   function pick(o: Option) {
     if (o.kind === 'command') setText(`/${o.insert} `)
     else if (o.kind === 'arg') setText(o.insert.endsWith(' ') ? o.insert : `${o.insert}`)
-    else setText(text.replace(/@[\w-]*$/, `@${o.insert} `))
+    else setText(text.replace(/@[\w-]*(?::[\w-]*)?$/, `@${o.insert} `))
     input.current?.focus()
   }
 
@@ -734,7 +762,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   function addressed(): string[] {
     const ts = text.startsWith('/') ? target : r.targets
     if (ts.some((t) => t.kind === 'all')) return open.map((c) => c.id)
-    return ts.flatMap((t) => (t.kind === 'mate' && open.some((c) => c.id === t.id) ? [t.id] : []))
+    return targetIds(ts).filter((id) => open.some((c) => c.id === id))
   }
 
   async function chooseModel(model: string | null) {
@@ -807,6 +835,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
         arrange: () => void bridge.arrangeBoxes(),
         minimizeAll: () => void bridge.minimizeAll(),
+        gather: () => void bridge.gatherBoxes(),
         cycle: () => void bridge.cycleBoxes(),
         settings: (t) => void bridge.showManage(t, t === 'workspaces' ? workspace : undefined),
         command: (name) => {
@@ -846,7 +875,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
     if (!spoken && via === typed && text.startsWith('/') && !busy) {
       if (await runCommand(text)) return
     }
-    const toIds = via.targets.flatMap((t) => (t.kind === 'mate' ? [t.id] : []))
+    const toIds = targetIds(via.targets)
     const toAll = via.targets.some((t) => t.kind === 'all')
     const withNotes = forTargets(notes, toIds, toAll)
     const extras = withNotes.length > 0 || contextIds.length > 0
@@ -1059,13 +1088,17 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const shown = heard ?? (listeningTo.length ? listeningTo : r.targets)
   const chips = shown.length ? shown : [{ kind: 'new', name: '' } as const]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
+  const first = r.targets[0]
+  const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
   const placeholder = one
     ? one.status === 'running'
       ? `Message ${label(one)}…  (⏎ queues, ⌥⏎ steers the current turn)`
       : `Message ${label(one)}…`
       : r.targets.some((t) => t.kind === 'all')
         ? 'Message every mate…'
-        : 'Ask a new mate anything…  (@ to pick one, / for commands, ⌘⏎ runs it in the background)'
+        : wsOnly
+          ? `Message every mate in workspace ${wsOnly.n}…`
+          : 'Ask a new mate anything…  (@ to pick one, / for commands, ⌘⏎ runs it in the background)'
   const listening = live && !text
 
   return (
@@ -1197,6 +1230,19 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
       )}
       <div className="bar-line">
+      <div
+        className="bar-grip"
+        role="separator"
+        aria-label="Move the bar"
+        title="Drag to move the bar to any screen. Double-click to send it back to the Dock's screen."
+        onMouseDown={(e) => {
+          if (e.button !== 0) return
+          e.preventDefault()
+          bridge.barDrag()
+        }}
+        onMouseUp={() => bridge.tileRelease()}
+        onDoubleClick={(e) => (e.preventDefault(), bridge.barHome())}
+      />
       <div
         className={`bar glass${dropOver ? ' drop-over' : ''}`}
         // In a browser (the demo), files arrive as HTML drops instead.

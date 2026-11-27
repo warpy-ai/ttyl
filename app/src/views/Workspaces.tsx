@@ -190,7 +190,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     }
   }, [menu, more])
 
-  const targeted = (id: string) => target.some((t) => t.kind === 'all' || (t.kind === 'mate' && t.id === id))
+  const targeted = (id: string) =>
+    target.some((t) => t.kind === 'all' || (t.kind === 'mate' && t.id === id) || (t.kind === 'workspace' && t.ids.includes(id)))
 
   function click(c: MateView, e: React.MouseEvent) {
     setMenu(null)

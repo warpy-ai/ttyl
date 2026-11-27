@@ -9,7 +9,8 @@ The short version: [[⌥Space]] to type, `@name` or [[⌘1]]–[[⌘9]] to pick 
 
 | Keys | Do |
 | --- | --- |
-| [[⌥Space]] | Show the bar, from any app. Again to hide it; boxes hide with it. |
+| [[⌥Space]] | Show the bar, from any app, or bring it forward from behind another app. Again to hide it; boxes hide with it. |
+| [[⌘Tab]] / the Dock icon | Bring ttyl forward: the bar opens, with its boxes. |
 | [[⌘L]] | Back to the bar from a box, the settings panel or the huddle. |
 | [[⌘K]] | The command palette, from any ttyl window. |
 | [[⌘J]] | Move the keyboard into the addressed mate's box to scroll it. Again to come back. |
@@ -21,7 +22,8 @@ The short version: [[⌥Space]] to type, `@name` or [[⌘1]]–[[⌘9]] to pick 
 | --- | --- |
 | `@name` anywhere / `name,` at the start | Talk to that mate; the bar stays on it. |
 | [[⌘1]]–[[⌘9]] | Switch to mate 1–9 and open its box. |
-| `@all` | Every open mate, in a huddle. |
+| `@all` | Every open mate in every workspace, in a huddle. |
+| `@workspace:N` | Every mate in workspace N only (or `@workspace:name`), in a huddle. |
 | [[⌘0]] | The inbox. |
 | [[⌘N]] | Clear the target: the next message starts a new mate. |
 | [[@]] | The picker. [[↑]] [[↓]] move, [[⇥]] or [[⏎]] pick. |
@@ -69,7 +71,8 @@ The short version: [[⌥Space]] to type, `@name` or [[⌘1]]–[[⌘9]] to pick 
 | [[⌘⇧E]] | Expand over the tiling area, or put it back. |
 | [[⌘⇧F]] | Focus mode on, or off. |
 | [[⌥⌘A]] | Even out every box and put an expanded one back. |
-| [[⌥⌘M]] | Hide every box. |
+| [[⌥⌘M]] | Hide every box. Again, with none showing, bring the same boxes back. |
+| [[⌥⌘G]] | Gather the current workspace's boxes on the bar's screen. Again to send them back. |
 | [[⌘]]] / [[⌘[]] | Open (or next tab of) / close the helpers side panel. |
 | [[⌘⇧W]] | Close the mate (confirm in the card). |
 
@@ -92,6 +95,7 @@ The short version: [[⌥Space]] to type, `@name` or [[⌘1]]–[[⌘9]] to pick 
 | Drag a header onto a box | Swap them. Onto another screen: move it there. |
 | Drag the gap / an outer edge | Move a split / pull the tiling area in. |
 | Drag an icon onto the bar | Attach that mate's box as context. |
+| Drag the grip left of the bar | Move the bar to another screen. Double-click it to follow the Dock again. |
 
 ## These docs
 

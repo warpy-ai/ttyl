@@ -97,7 +97,7 @@ The desktop app is a Tauri 2 app (Rust shell, TypeScript and React UI) that only
 | --- | --- | --- |
 | Menu bar icon | A chat icon in the macOS menu bar | Visible whenever the menu bar is. Click toggles the input bar and the active chat box. Right-click opens a menu: new mate, voice mode, profiles, routines, settings, quit. Shows a badge when any mate is in `ask` or `error`. |
 | Workspaces | Mate icons gathered into numbered workspace boxes, beside the input bar on its right | Each icon shows the mate's number, name on hover, and a status indicator. Click opens or focuses its box; a workspace's number shows just its mates' boxes. Right-click: rename, minimize, move to workspace, close. Part of the bar's window, click-through except what it draws. |
-| Pill | A small `⌥ space` pill just above the macOS Dock while the bar is closed | One dot per mate for its status. Click opens the bar. |
+| Pill | A small `⌥ space` pill where the bar sits (above the macOS Dock by default) while the bar is closed | One dot per mate for its status. Click opens the bar. |
 | Panel | One large surface directly above the input bar, as wide as it | Settings, setup and focus mode (one mate's box attached above the bar, the others tucked away). |
 | Chat box | A semi-transparent, borderless, rounded window showing one mate's conversation | Opens attached above the input bar. Detaches from the bar as soon as a conversation starts and can then be dragged anywhere and resized. Minimize sends it back into the dock with a short animation toward its icon. Several boxes can be open at once. |
 | Input bar | A single text field anchored at the bottom center of the screen | Shows the current target as chips (`#2 research`, `all`). Holds the mic button and voice mode. One input bar, shared by every mate. |
@@ -109,13 +109,13 @@ Box positions, sizes and open or minimized state are saved per mate, so the desk
 
 The input bar decides who a message goes to, in this order:
 
-1. **Mentions** at the start of the message: `@2`, `@research`, `@2 @research` (several), or `@all`.
+1. **Mentions** at the start of the message: `@2`, `@research`, `@2 @research` (several), `@all` (every open mate in every workspace), or `@workspace:N` / `@workspace:name` (every mate in that workspace only; an empty one starts a mate there).
 2. **A leading name**, for voice and quick typing: `research, find the latest Tauri release` or `research: …`. Only matches names of open mates, so ordinary sentences are left alone.
-3. **A mention mid-sentence** of an open mate: `hi @pam, how's the heater?`. Only open mates and `@all` count here, so an unknown `@word` stays plain text.
+3. **A mention mid-sentence** of an open mate: `hi @pam, how's the heater?`. Only open mates, `@all` and `@workspace:N` count here, so an unknown `@word` stays plain text.
 4. **The sticky target** set with `⌘1` to `⌘9`, by clicking a dock icon, by focusing a box, or by naming mates in a message (1 to 3). It stays until changed.
 5. **No target**: the message starts a new conversation and creates a new mate in the default profile.
 
-Leading mentions and leading names are stripped from the text the mate receives; a mid-sentence mention keeps the name without the `@`. Naming one or more open mates also switches the input to them, so the next message goes to the same mates without naming them again (`@all` and new mates leave the target alone). A message to several mates is sent to each one separately and each reply lands in its own box. `⌘N` clears the target so the next message starts a new mate; `Esc` clears it too.
+Leading mentions and leading names are stripped from the text the mate receives; a mid-sentence mention keeps the name without the `@`. Naming one or more open mates also switches the input to them, so the next message goes to the same mates without naming them again (`@all`, `@workspace:N` and new mates leave the target alone). A message to several mates is sent to each one separately and each reply lands in its own box. `⌘N` clears the target so the next message starts a new mate; `Esc` clears it too.
 
 **Keyboard shortcuts**
 
@@ -481,7 +481,7 @@ flowchart LR
   merge --> standup["pm closes the issue<br/>and posts the stand-up"]
 ```
 
-**Setup.** `POST /v1/factory` with a local checkout (Team tab, or `ttyl team setup <path>`) installs the `pm`, `eng` and `review` profiles from `profiles/<role>/`, writes `{"role": …, "repos": [<path>]}` into each `ttyl.json`, and adds a paused weekday triage routine for pm. Running it again only updates the repository. The Team tab shows what each role still needs: Linear and GitHub in pm, GitHub in eng and review. `@pm …` with no pm open starts pm in its own profile.
+**Setup.** `POST /v1/factory` with a local checkout (Team tab, the New workspace form's "Set up a coding team here" box, or `ttyl team setup <path>`; the app's repo picker clones a GitHub repository first) installs the `pm`, `eng` and `review` profiles from `profiles/<role>/`, writes `{"role": …, "repos": [<path>]}` into each `ttyl.json`, and adds a paused weekday triage routine for pm. Running it again only updates the repository. The Team tab shows what each role still needs: Linear and GitHub in pm, GitHub in eng and review. `@pm …` with no pm open starts pm in its own profile.
 
 **Handoffs.** A mate calls `handoff` with `to` (a name or number), a one-line `task` and optional `context`. ttyld delivers it to the named mate as an event with `kind="handoff"`, `sender="mate"`, `from` (the sender's label) and `run`, and starts a mate of that name in the profile of the same name if none is open. Every handoff is stored in `handoffs`, shows in the receiving box with the sender's name, leaves a "Handed to …" note in the sender's box, answers the sender's current message, and appears in the huddle. A run is one chain of handoffs: a handoff continues the run of the message its sender is working on, and an owner message or routine starts a new one. Limits: 12 handoffs per run and 30 per mate per hour, after which the tool tells the mate to report to the owner instead.
 
@@ -489,7 +489,7 @@ flowchart LR
 
 **Merging.** Only ttyl merges. review calls `request_merge` with the PR and a two-line summary; ttyld stores a merge card (`merges`, one open card per PR), sets the mate to `ask` ("waiting for your merge") and shows the card in the mate's box and the huddle. On **Squash and merge** (`POST /v1/merges/{id}` with `{"action": "merge"}`) ttyld merges through the GitHub REST API with the requesting profile's GitHub sign-in, then tells review and the mate that started the run, which closes the issue and replies with a one-line stand-up. If GitHub refuses (checks failing, conflicts), the card stays open with the reason. **Not yet** (`{"action": "decline", "note": …}`) sends the note back to the mate. Every role's settings deny `mcp__github__merge_pull_request` and force pushes, and pm and review cannot commit or push.
 
-**API.** `GET, POST /v1/factory`, `GET /v1/runs?limit=`, `GET /v1/merges`, `POST /v1/merges/{id}`; stream events `handoff` and `merge`. The CLI mirrors them: `ttyl team [setup|runs|merges|merge|decline]`.
+**API.** `GET, POST /v1/factory`, `GET /v1/runs?limit=&team=` (`team=true`: only runs that went through pm, eng or review or ended in a merge card; the Team tab and `ttyl team runs` use it, and the activity graph counts only those), `GET /v1/merges`, `POST /v1/merges/{id}`; stream events `handoff` and `merge`. The CLI mirrors them: `ttyl team [setup|runs|merges|merge|decline]`.
 
 ## Security and privacy
 

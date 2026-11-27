@@ -121,6 +121,7 @@ export function RepoPicker({
   onChange,
   folder,
   folderInfo,
+  max = MAX_REPOS,
 }: {
   bridge: Bridge
   value: RepoChoice[]
@@ -128,6 +129,8 @@ export function RepoPicker({
   /** The workspace folder: offered as a repository when it is a git checkout. */
   folder: string
   folderInfo: FolderInfo | null
+  /** How many can be chosen; with 1 the chip is the whole answer. */
+  max?: number
 }) {
   const [gh, setGh] = useGithub(bridge)
   const [repos, setRepos] = useState<GithubRepo[] | null>(null)
@@ -148,7 +151,7 @@ export function RepoPicker({
   }, [bridge, signedIn])
 
   const chosen = new Set(value.map(repoKey))
-  const full = value.length >= MAX_REPOS
+  const full = value.length >= max
   const q = query.trim()
   const options = useMemo<Option[]>(() => {
     const out: Option[] = []
@@ -261,7 +264,7 @@ export function RepoPicker({
             </button>
           </span>
         ))}
-        <span className="repo-search">
+        <span className="repo-search" style={full && max === 1 ? { display: 'none' } : undefined}>
           {!value.length && <Search size={13} className="dim" aria-hidden />}
           <input
             ref={input}
@@ -272,7 +275,7 @@ export function RepoPicker({
             className="mono"
             value={query}
             disabled={full}
-            placeholder={full ? `${MAX_REPOS} at most` : value.length ? 'Add another…' : signedIn ? 'Search your GitHub repositories, or type a path' : 'Pick a repository or type a path'}
+            placeholder={full ? (max === 1 ? '' : `${max} at most`) : value.length ? 'Add another…' : signedIn ? 'Search your GitHub repositories, or type a path' : 'Pick a repository or type a path'}
             spellCheck={false}
             onFocus={() => setOpen(true)}
             onChange={(e) => {

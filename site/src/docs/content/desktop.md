@@ -9,7 +9,9 @@ ttyl has no main window. Everything lives on the screen your Dock is on, in thre
 
 ## The input bar
 
-720 px wide, centred, just above the Dock. It follows the Dock from screen to screen; with the Dock hidden it opens on the screen under the pointer. From left to right:
+720 px wide, centred, just above the Dock. It follows the Dock from screen to screen; with the Dock hidden it opens on the screen under the pointer. Drag the grip on its left to put it on any other screen; it stays there while that screen is plugged in, and a double-click on the grip sends it back to the Dock's screen.
+
+The bar is an ordinary window: bring another app forward and it goes behind, like the boxes. [[⌥Space]], [[⌘Tab]] or ttyl's Dock icon bring it back to the front. From left to right:
 
 1. **Target chips**: who the next message goes to (`#3 research`, `all`, or `new`).
 2. **The field**: up to six lines, then it scrolls.

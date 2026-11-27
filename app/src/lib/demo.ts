@@ -5,7 +5,7 @@ import type { Bridge, ManageTab } from './bridge.ts'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
-import type { PermissionState, SetupStatus } from './setup.ts'
+import type { AgentCheck, CheckState, PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins } from './plugins.ts'
 import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
@@ -239,7 +239,7 @@ export function createDemoBridge(): Bridge {
     error: null,
   }
   const ghRepos: GithubRepo[] = [
-    ['warpy-ai/ttyl', true, 'ttyl: a desk of Claude mates for macOS', '2026-11-26T08:00:00Z'],
+    ['warpy-ai/ttyl', true, 'ttyl: a desk of coding-agent mates for macOS', '2026-11-26T08:00:00Z'],
     ['warpy-ai/site', false, 'ttyl.sh', '2026-11-25T18:00:00Z'],
     ['warpy-ai/rare-ui', false, 'Rare UI components', '2026-11-20T10:00:00Z'],
     ['lucas/dotfiles', false, null, '2026-11-02T10:00:00Z'],
@@ -828,6 +828,13 @@ export function createDemoBridge(): Bridge {
     handoff(eng, review, `Review https://github.com/${REPO}/pull/57`, 'Adds an Export CSV button that reuses the report query. Risk: large reports stream in memory. 212 passed.', run, 590_000)
     messages.get(review.id)!.push(msg(review.id, 'mate', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
     askMerge(review, 57, 'CSV export on the reports page, respecting filters. CI green; I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
+    // An everyday handoff outside the team, which the Team tab leaves out.
+    const home = newMate(5, 'home', 'waiting')
+    mates.set(home.id, home)
+    messages.set(home.id, [])
+    handoff(home, research, "Lucas asks: how's the heater today?", 'context', 'r_home', 300_000)
+    // `?team=setup`: the tab before a repository is chosen.
+    if (new URLSearchParams(location.search).get('team') === 'setup') factoryRepo = null
   }
 
   // Phone access (docs/SPEC.md, "Remote access"): a pretend tailnet.
@@ -1073,7 +1080,15 @@ export function createDemoBridge(): Bridge {
       const ext = path.split('.').pop()!.toLowerCase()
       return { mime: `image/${ext === 'jpg' ? 'jpeg' : ext}`, data_b64: data } as T
     }
-    if (res === 'runs') return runsView() as T
+    if (res === 'runs') {
+      const teamOnly = new URLSearchParams(path.split('?')[1] ?? '').get('team') === 'true'
+      const isTeam = (mid: string) => {
+        const c = mates.get(mid)
+        return !!c && ['pm', 'eng', 'review'].some((r) => c.name === r || c.profile === r)
+      }
+      const all = runsView()
+      return (teamOnly ? all.filter((r) => r.merges.length || r.steps.some((h) => isTeam(h.from_id) || isTeam(h.to_id))) : all) as T
+    }
     if (res === 'merges' && !rid) return [...merges.values()] as T
     if (res === 'merges' && rid) {
       const m = merges.get(rid) ?? fail('no such merge request')!
@@ -1374,6 +1389,11 @@ export function createDemoBridge(): Bridge {
     },
     setHitRegions: () => {},
     arrangeBoxes: async () => {},
+    // One screen in the demo: nothing to gather, nowhere to drag the bar.
+    gatherBoxes: async () => {},
+    setWorkspace: () => {},
+    barDrag: () => {},
+    barHome: () => {},
     minimizeAll: async () => {
       windows.focus = null
       windows.open.clear()
@@ -1485,6 +1505,21 @@ export function createDemoBridge(): Bridge {
   }
 }
 
+function demoAgent(id: string, installed: CheckState, signed_in: CheckState, method?: string): AgentCheck {
+  const info = AGENTS.find((a) => a.id === id)!
+  return {
+    id,
+    label: id === 'claude' ? 'Claude Code' : info.label,
+    maker: info.maker,
+    installed,
+    signed_in,
+    method,
+    detail: signed_in === 'unknown' && installed === 'ok' ? 'No provider signed in yet. OpenCode can also use keys from your shell.' : undefined,
+    install: id === 'claude' ? 'curl -fsSL https://claude.ai/install.sh | bash' : `brew install ${id}`,
+    login: `${id} login`,
+  }
+}
+
 /**
  * A first run in the browser: the service, the speech model and
  * sign-in start missing, and each fix lands a moment later.
@@ -1508,7 +1543,19 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
     agent: { id: 'ttyld', state: 'missing', detail: 'Not set to start at login yet.' },
     daemon: false,
     model: { id: 'model', state: 'missing', detail: 'About 140 MB, downloaded once. Voice works without the internet after that.' },
-    auth: { state: 'missing', detail: 'Claude Code isn’t signed in yet.' },
+    auth: { state: 'ok', method: 'claude.ai' },
+    agents: [
+      demoAgent('claude', 'ok', 'ok', 'claude.ai'),
+      demoAgent('codex', 'ok', 'missing'),
+      demoAgent('opencode', 'ok', 'unknown'),
+      demoAgent('gemini', 'missing', 'missing'),
+      demoAgent('cursor', 'missing', 'missing'),
+      demoAgent('copilot', 'missing', 'missing'),
+      demoAgent('goose', 'missing', 'missing'),
+      demoAgent('qwen', 'missing', 'missing'),
+      demoAgent('kimi', 'missing', 'missing'),
+    ],
+    tailscale: { state: 'missing', installed: false, detail: 'Not installed yet.', install: 'brew install --cask tailscale-app' },
   }
   const perms = new Map<string, PermissionState>([
     ['notifications', 'unknown'],
@@ -1537,6 +1584,21 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
         status.model = { id: 'model', state: 'ok', path: '~/Library/Application Support/ttyl/models/ggml-base.en.bin' }
       } else if (action === 'sign-in') {
         setTimeout(() => (status.auth = { state: 'ok', method: 'claude.ai' }), 3000)
+      } else if (action.startsWith('install-agent:') || action.startsWith('login:')) {
+        const [kind, id] = action.split(':')
+        setTimeout(() => {
+          const a = status.agents.find((x) => x.id === id)
+          if (!a) return
+          if (kind === 'login') a.signed_in = 'ok'
+          else Object.assign(a, { installed: 'ok', signed_in: id === 'goose' || id === 'kimi' ? 'unknown' : 'missing' })
+        }, 2500)
+      } else if (action === 'tailscale:install') {
+        setTimeout(() => (status.tailscale = { state: 'problem', installed: true, backend: 'NeedsLogin', detail: 'Sign in to Tailscale to put this Mac on your tailnet.' }), 2500)
+      } else if (action === 'tailscale:open') {
+        setTimeout(
+          () => (status.tailscale = { state: 'ok', installed: true, backend: 'Running', dns_name: 'studio.tail4e2a.ts.net', login: 'you@example.com' }),
+          2000,
+        )
       }
     },
     permissionStatus: async (id) => perms.get(id) ?? 'unknown',

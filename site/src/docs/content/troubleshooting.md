@@ -30,7 +30,7 @@ launchctl list | grep ai.warpy.ttyl
 
 ### A mate never answers
 
-- Is Claude Code signed in? `claude auth status` should report your account. If not, run `claude auth login`.
+- Is the mate's agent signed in? For Claude Code, `claude auth status` should report your account; if not, run `claude auth login`. Other agents sign in with their own CLI (`codex login`, `cursor-agent login`…, see [installation](/docs/installation/#supported-agents)).
 - Did you hit a usage limit? The meter beside the model picker turns into `Sends at 20:30`; see [send when the limit resets](/docs/models-and-agents/#send-when-the-limit-resets).
 - Is it waiting on you? Press [[⌘0]] and look in *Needs you*.
 - In an API-key profile, check that `~/ttyl/profiles/<name>/.env` has `ANTHROPIC_API_KEY`.

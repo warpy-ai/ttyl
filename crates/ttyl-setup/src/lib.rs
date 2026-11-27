@@ -17,6 +17,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
+mod coding;
+pub use coding::*;
+
 /// The launchd label for ttyld.
 pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
 /// The label the agent had before the rename to ttyl; removed on install.
@@ -202,7 +205,7 @@ impl Check {
 /// terminal engine (`ttyld --engine tmux`), so setup doesn't ask for it.
 pub const TOOLS: &[(&str, &str)] = &[("claude", "--version"), ("bun", "--version")];
 
-const HOMEBREW: &str = "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" && eval \"$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)\"";
+pub(crate) const HOMEBREW: &str = "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" && eval \"$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)\"";
 
 /// The official way to install each tool. Homebrew is used when it's there;
 /// tmux has no other official macOS installer, so it brings Homebrew first.

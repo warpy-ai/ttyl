@@ -91,8 +91,16 @@ export interface Bridge {
   setHitRegions(rects: HitRect[]): void
   /** ⌥⌘A: tile every open box. */
   arrangeBoxes(): Promise<void>
-  /** ⌥⌘M: minimize every box to the dock. */
+  /** ⌥⌘M: hide every box; again, with none showing, bring them back. */
   minimizeAll(): Promise<void>
+  /** ⌥⌘G: pull this workspace's boxes to the bar's screen; again, send them back. */
+  gatherBoxes(): Promise<void>
+  /** The workspace the bar shows, for ⌥⌘G. */
+  setWorkspace(n: number): void
+  /** The bar's grip was pressed: the bar follows the pointer to any screen. */
+  barDrag(): void
+  /** Double-click on the grip: the bar follows the macOS Dock again. */
+  barHome(): void
   /** ⌘`: focus the next open box. */
   cycleBoxes(): Promise<void>
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
