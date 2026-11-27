@@ -599,17 +599,7 @@ async fn answer_merge(
 ) -> ApiResult<impl IntoResponse> {
     let view = match req.action {
         MergeAction::Decline => core.decline_merge(&id, req.note)?,
-        MergeAction::Merge => {
-            let (profile, repo, number) = core.begin_merge(&id)?;
-            let result = match core.integrations() {
-                Ok(i) => i
-                    .github_merge(&profile, &repo, number)
-                    .await
-                    .map_err(|e| e.to_string()),
-                Err(e) => Err(e.to_string()),
-            };
-            core.finish_merge(&id, result)?
-        }
+        MergeAction::Merge => core.merge_card(&id, req.scope).await?,
     };
     Ok(Json(view))
 }

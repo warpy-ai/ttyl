@@ -777,6 +777,7 @@ async fn main() -> anyhow::Result<()> {
                     &AnswerMerge {
                         action: MergeAction::Merge,
                         note: None,
+                        scope: None,
                     },
                 )
                 .await?;
@@ -792,6 +793,7 @@ async fn main() -> anyhow::Result<()> {
                     &AnswerMerge {
                         action: MergeAction::Decline,
                         note: Some(note).filter(|n| !n.trim().is_empty()),
+                        scope: None,
                     },
                 )
                 .await?;

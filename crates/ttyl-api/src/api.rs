@@ -866,6 +866,43 @@ pub struct MergeView {
     pub created_at: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_at: Option<i64>,
+    /// When the pull request is one of several the mate opened from the
+    /// same branch across its repositories: every one of them, this one
+    /// included, in the order they merge. Empty for a lone pull request.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set: Vec<SetPr>,
+    /// The owner chose to wait until every pull request in the set is
+    /// green; ttyld merges them all then.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting: bool,
+}
+
+/// One pull request of a merge card's set.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetPr {
+    /// `owner/name`.
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub state: PrState,
+    /// No failing or running checks and no conflicts. `None` until ttyld
+    /// has looked at its checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub green: Option<bool>,
+}
+
+/// Which of a set's pull requests to merge, when not all are green.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MergeScope {
+    /// Every open one, green or not.
+    All,
+    /// Only the green ones, now; the card stays open for the rest.
+    Green,
+    /// None yet: merge them all once every one is green.
+    Wait,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -881,6 +918,10 @@ pub struct AnswerMerge {
     /// Passed on to the mate when declining.
     #[serde(default)]
     pub note: Option<String>,
+    /// For a card with a set. Left out, every open one merges when all
+    /// are green, and the answer is refused when only some are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<MergeScope>,
 }
 
 /// One chain of handoffs, oldest step first, with its merge requests.

@@ -72,6 +72,8 @@ A question is an ordinary message with up to three suggested answers as chips. C
 
 **Squash and merge** turns into `Merging…`, then `✓ Merged warpy-ai/ttyl#57 a41c09e`. **Not yet** asks "What should change?" and the note goes back to the mate. If GitHub refuses (a failing required check, say), the card stays with the reason and can be tried again.
 
+When a mate in a [multi-repo workspace](/docs/workspaces/) opened pull requests in several repositories from one branch, the card lists all of them with a green or red dot each and merges them together. If only some are green, you choose: **Merge the green ones now**, **Wait until all are green** (ttyl merges them all the moment the last one goes green) or **Merge all anyway**.
+
 ## From elsewhere
 
 - The CLI: `ttyl approvals`, `ttyl allow <id>`, `ttyl deny <id>`, `ttyl team merge <id>`. See [CLI](/docs/cli/).

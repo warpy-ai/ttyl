@@ -192,7 +192,7 @@ pub fn parse_pr(raw: &str) -> Option<(String, u64)> {
     Some((format!("{owner}/{name}"), number))
 }
 
-fn merge_state_str(s: MergeState) -> &'static str {
+pub(super) fn merge_state_str(s: MergeState) -> &'static str {
     match s {
         MergeState::Open => "open",
         MergeState::Merging => "merging",
@@ -201,10 +201,10 @@ fn merge_state_str(s: MergeState) -> &'static str {
     }
 }
 
-const MERGE_COLUMNS: &str =
+pub(super) const MERGE_COLUMNS: &str =
     "id, mate_id, run, repo, number, summary, state, note, created_at, resolved_at";
 
-fn row_to_merge(r: &rusqlite::Row<'_>) -> rusqlite::Result<MergeView> {
+pub(super) fn row_to_merge(r: &rusqlite::Row<'_>) -> rusqlite::Result<MergeView> {
     let repo: String = r.get(3)?;
     let number = r.get::<_, i64>(4)? as u64;
     let state: String = r.get(6)?;
@@ -225,6 +225,8 @@ fn row_to_merge(r: &rusqlite::Row<'_>) -> rusqlite::Result<MergeView> {
         note: r.get(7)?,
         created_at: r.get(8)?,
         resolved_at: r.get(9)?,
+        set: Vec::new(),
+        waiting: false,
     })
 }
 
@@ -247,7 +249,7 @@ fn row_to_handoff(r: &rusqlite::Row<'_>) -> rusqlite::Result<HandoffView> {
 
 /// The run a mate is working in: the run of the newest message it was
 /// given, when that was a handoff. Owner messages and routines start runs.
-fn current_run(inner: &Inner, mate_id: &str) -> Option<String> {
+pub(super) fn current_run(inner: &Inner, mate_id: &str) -> Option<String> {
     inner
         .db
         .query_row(
@@ -585,8 +587,8 @@ impl Core {
         Ok(())
     }
 
-    fn merge_row(inner: &Inner, id: &str) -> Option<MergeView> {
-        inner
+    pub(super) fn merge_row(inner: &Inner, id: &str) -> Option<MergeView> {
+        let mut m = inner
             .db
             .query_row(
                 &format!("SELECT {MERGE_COLUMNS} FROM merges WHERE id = ?1"),
@@ -595,7 +597,9 @@ impl Core {
             )
             .optional()
             .ok()
-            .flatten()
+            .flatten()?;
+        Self::fill_set(inner, &mut m);
+        Some(m)
     }
 
     /// Open merge cards, plus those answered in the last day.
@@ -607,7 +611,11 @@ impl Core {
              ORDER BY created_at"
         ))?;
         let rows = stmt.query_map([now_ms() - 86_400_000], row_to_merge)?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let mut out: Vec<MergeView> = rows.collect::<rusqlite::Result<_>>()?;
+        for m in &mut out {
+            Self::fill_set(&inner, m);
+        }
+        Ok(out)
     }
 
     /// Handoffs and merged pull requests per local day over the last
@@ -678,14 +686,15 @@ impl Core {
                 ))?
                 .query_map([&id], row_to_handoff)?
                 .collect::<rusqlite::Result<_>>()?;
-            let merges: Vec<MergeView> = inner
+            let mut merges: Vec<MergeView> = inner
                 .db
                 .prepare(&format!(
                     "SELECT {MERGE_COLUMNS} FROM merges WHERE run = ?1 ORDER BY created_at"
                 ))?
                 .query_map([&id], row_to_merge)?
                 .collect::<rusqlite::Result<_>>()?;
-            for m in &merges {
+            for m in &mut merges {
+                Self::fill_set(&inner, m);
                 updated_at = updated_at.max(m.resolved_at.unwrap_or(m.created_at));
             }
             out.push(RunView {
@@ -807,7 +816,8 @@ impl Core {
             .map(|n| truncate(n.trim(), 600))
             .filter(|n| !n.is_empty());
         inner.db.execute(
-            "UPDATE merges SET state = 'declined', note = ?2, resolved_at = ?3 WHERE id = ?1",
+            "UPDATE merges SET state = 'declined', note = ?2, resolved_at = ?3, wait_green = 0
+             WHERE id = ?1",
             params![id, note, now_ms()],
         )?;
         let pr = format!("{}#{}", m.repo, m.number);
@@ -824,7 +834,7 @@ impl Core {
     }
 
     /// The mate that started a run.
-    fn run_origin(inner: &Inner, run: &str) -> Option<String> {
+    pub(super) fn run_origin(inner: &Inner, run: &str) -> Option<String> {
         inner
             .db
             .query_row(
@@ -838,7 +848,7 @@ impl Core {
     }
 
     /// A message from ttyl itself to an open mate (not shown in its box).
-    fn tell(&self, inner: &mut Inner, mate_id: &str, text: &str, run: Option<&str>) {
+    pub(super) fn tell(&self, inner: &mut Inner, mate_id: &str, text: &str, run: Option<&str>) {
         if !inner.live.get(mate_id).is_some_and(|l| !l.closing) {
             return;
         }
