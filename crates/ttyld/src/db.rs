@@ -45,6 +45,17 @@ CREATE TABLE IF NOT EXISTS gh_watch (
     PRIMARY KEY (repo, list)
 );
 
+-- Branches a mate cut across its worktrees (core/set.rs): a branch with
+-- a row here is the mate's to switch back to.
+CREATE TABLE IF NOT EXISTS mate_branches (
+    mate_id     TEXT NOT NULL,
+    repo        TEXT NOT NULL,
+    branch      TEXT NOT NULL,
+    base        TEXT,
+    created_at  INTEGER NOT NULL,
+    PRIMARY KEY (mate_id, repo, branch)
+);
+
 -- Workspace settings (docs/SPEC.md, "Workspaces"). Variables live in
 -- 0600 files beside the database, never here.
 CREATE TABLE IF NOT EXISTS workspaces (

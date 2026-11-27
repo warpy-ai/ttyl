@@ -10,6 +10,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use ttyl_api::api::{BranchResult, BranchedRepo};
+use ttyl_api::channel::DaemonFrame;
+
 /// First line of every file ttyl writes here; a file without it is the
 /// owner's and is left alone.
 const MARK: &str = "<!-- written by ttyl at each launch: edits are replaced -->";
@@ -58,14 +61,15 @@ pub fn worktree_path(workspace: &Path, repos: &[PathBuf], repo: &Path) -> PathBu
 }
 
 impl super::Core {
-    /// A mate's folder and its worktrees, for the box's Open folder and
-    /// Open in editor.
-    pub fn mate_set(&self, id: &str) -> super::Result<ttyl_api::api::MateSet> {
+    /// A mate's folder, its repositories and the shared folders, resolved
+    /// now. Reads folders, so it takes the lock only to look the mate up.
+    fn set_of(&self, id: &str) -> super::Result<(PathBuf, Vec<PathBuf>, Vec<PathBuf>)> {
         let (workspace, profile_dir, ws) = {
             let inner = self.lock();
             let rec = inner
                 .live
                 .get(id)
+                .filter(|l| !l.closing)
                 .map(|l| l.rec.clone())
                 .ok_or_else(|| super::CoreError::NotFound(format!("no open mate {id}")))?;
             let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
@@ -76,7 +80,6 @@ impl super::Core {
                 ws,
             )
         };
-        // Resolving reads folders: not under the lock.
         let mut repos = super::factory::profile_repos(&profile_dir);
         let (found, shared) = ws.resolved();
         for r in found.into_iter().map(|r| PathBuf::from(r.path)) {
@@ -84,6 +87,13 @@ impl super::Core {
                 repos.push(r);
             }
         }
+        Ok((workspace, repos, shared))
+    }
+
+    /// A mate's folder and its worktrees, for the box's Open folder and
+    /// Open in editor.
+    pub fn mate_set(&self, id: &str) -> super::Result<ttyl_api::api::MateSet> {
+        let (workspace, repos, shared) = self.set_of(id)?;
         let names = folder_names(&repos);
         let editor = workspace.join(EDITOR_FILE);
         Ok(ttyl_api::api::MateSet {
@@ -110,6 +120,241 @@ impl super::Core {
             shared: shared.iter().map(|f| f.display().to_string()).collect(),
         })
     }
+
+    /// Cuts `name` in every worktree the mate has, all or nothing
+    /// (`start_branch`, `/branch`, `POST /v1/mates/:id/branch`). Never call
+    /// with the core locked: it fetches.
+    pub fn start_branch(&self, id: &str, name: &str) -> super::Result<BranchResult> {
+        let name = name.trim();
+        let (workspace, repos, _) = self.set_of(id)?;
+        let names = folder_names(&repos);
+        let trees: Vec<(PathBuf, String, PathBuf)> = repos
+            .iter()
+            .zip(names)
+            .map(|(r, n)| (r.clone(), n.clone(), workspace.join(&n)))
+            .filter(|(_, _, dest)| dest.join(".git").exists())
+            .collect();
+        if trees.is_empty() {
+            return Err(super::CoreError::BadRequest(
+                "this mate has no worktrees to branch".into(),
+            ));
+        }
+        let mine: Vec<bool> = {
+            let inner = self.lock();
+            trees
+                .iter()
+                .map(|(r, _, _)| {
+                    inner
+                        .db
+                        .query_row(
+                            "SELECT 1 FROM mate_branches WHERE mate_id = ?1 AND repo = ?2 AND branch = ?3",
+                            rusqlite::params![id, r.display().to_string(), name],
+                            |_| Ok(()),
+                        )
+                        .is_ok()
+                })
+                .collect()
+        };
+        let out = branch_all(&trees, &mine, name).map_err(super::CoreError::Conflict)?;
+        {
+            let mut inner = self.lock();
+            let now = super::now_ms();
+            for ((repo, _, _), b) in trees.iter().zip(&out.repos) {
+                let _ = inner.db.execute(
+                    "INSERT OR IGNORE INTO mate_branches (mate_id, repo, branch, base, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    rusqlite::params![id, repo.display().to_string(), name, b.base, now],
+                );
+            }
+            Self::audit(&inner, "mate_branch", Some(id), name);
+            self.refresh(&mut inner, id, true);
+        }
+        Ok(out)
+    }
+}
+
+impl super::Core {
+    /// The `start_branch` tool, from the mate's channel.
+    pub fn on_start_branch(&self, id: &str, conn: u64, req: u64, name: &str) -> DaemonFrame {
+        let current = self
+            .lock()
+            .live
+            .get(id)
+            .and_then(|l| l.channel.as_ref())
+            .map(|c| c.0);
+        if current != Some(conn) {
+            return DaemonFrame::Ack {
+                req,
+                ok: false,
+                error: Some("this session was replaced".into()),
+            };
+        }
+        match self.start_branch(id, name) {
+            Ok(r) => DaemonFrame::Answer {
+                req,
+                text: branch_summary(&r),
+            },
+            Err(e) => DaemonFrame::Ack {
+                req,
+                ok: false,
+                error: Some(e.to_string()),
+            },
+        }
+    }
+}
+
+/// The branch a mate cut last, for its box.
+pub(crate) fn branch_of(inner: &super::Inner, id: &str) -> Option<String> {
+    inner
+        .db
+        .query_row(
+            "SELECT branch FROM mate_branches WHERE mate_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            [id],
+            |r| r.get(0),
+        )
+        .ok()
+}
+
+/// What a worktree was on before, to put it back.
+struct Before {
+    sha: String,
+    branch: Option<String>,
+}
+
+/// Puts `name` on every worktree, or on none: a refusal anywhere undoes
+/// the ones already done. `mine[i]`: an existing `name` in that repository
+/// is this mate's and may be switched to.
+fn branch_all(
+    trees: &[(PathBuf, String, PathBuf)],
+    mine: &[bool],
+    name: &str,
+) -> Result<BranchResult, String> {
+    let (_, _, first) = &trees[0];
+    if name.is_empty() || git(first, &["check-ref-format", "--branch", name]).is_none() {
+        return Err(format!("`{name}` can't be a branch name"));
+    }
+    // Uncommitted work anywhere stops it before anything moves.
+    let dirty: Vec<&str> = trees
+        .iter()
+        .filter(|(_, _, d)| {
+            git(d, &["status", "--porcelain", "--ignore-submodules=dirty"])
+                .is_none_or(|o| !o.is_empty())
+        })
+        .map(|(_, n, _)| n.as_str())
+        .collect();
+    if !dirty.is_empty() {
+        return Err(format!(
+            "uncommitted changes in {}: commit or stash them first",
+            dirty.join(", ")
+        ));
+    }
+    // Fetch every repository at once; one that can't is marked stale.
+    let fetched: Vec<bool> = std::thread::scope(|s| {
+        let hs: Vec<_> = trees
+            .iter()
+            .map(|(_, _, d)| s.spawn(move || git(d, &["fetch", "--quiet", "origin"]).is_some()))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap_or(false)).collect()
+    });
+    let mut done: Vec<(usize, Before, bool)> = Vec::new();
+    let mut repos = Vec::new();
+    let mut fail = None;
+    for (i, (_, folder, d)) in trees.iter().enumerate() {
+        let before = Before {
+            sha: git(d, &["rev-parse", "HEAD"]).unwrap_or_default(),
+            branch: git(d, &["branch", "--show-current"]).filter(|b| !b.is_empty()),
+        };
+        if before.branch.as_deref() == Some(name) {
+            repos.push(BranchedRepo {
+                folder: folder.clone(),
+                outcome: "kept".into(),
+                base: None,
+                stale: !fetched[i],
+            });
+            continue;
+        }
+        let exists = git(
+            d,
+            &[
+                "show-ref",
+                "--verify",
+                "--quiet",
+                &format!("refs/heads/{name}"),
+            ],
+        )
+        .is_some();
+        let (ok, created, base) = if exists {
+            if !mine[i] {
+                fail = Some(format!(
+                    "`{name}` already exists in {folder} and isn't this mate's"
+                ));
+                break;
+            }
+            (git(d, &["switch", "--quiet", name]).is_some(), false, None)
+        } else {
+            let base = default_branch(&trees[i].0)
+                .map(|b| format!("origin/{b}"))
+                .filter(|b| git(d, &["rev-parse", "--verify", "--quiet", b]).is_some())
+                .unwrap_or_else(|| "HEAD".into());
+            (
+                git(d, &["switch", "--quiet", "--no-track", "-c", name, &base]).is_some(),
+                true,
+                Some(base),
+            )
+        };
+        if !ok {
+            fail = Some(format!(
+                "git couldn't switch {folder} to `{name}` (is it checked out in another worktree?)"
+            ));
+            break;
+        }
+        done.push((i, before, created));
+        repos.push(BranchedRepo {
+            folder: folder.clone(),
+            outcome: if created { "created" } else { "switched" }.into(),
+            base,
+            stale: !fetched[i],
+        });
+    }
+    if let Some(why) = fail {
+        for (i, before, created) in done.into_iter().rev() {
+            let d = &trees[i].2;
+            match &before.branch {
+                Some(b) => git(d, &["switch", "--quiet", b]),
+                None => git(d, &["switch", "--quiet", "--detach", &before.sha]),
+            };
+            if created {
+                git(d, &["branch", "--quiet", "-D", name]);
+            }
+        }
+        return Err(format!("{why}. Nothing was changed."));
+    }
+    Ok(BranchResult {
+        branch: name.to_owned(),
+        repos,
+    })
+}
+
+/// One line per repository for the mate's tool result.
+pub(crate) fn branch_summary(r: &BranchResult) -> String {
+    let mut out = format!("on `{}` in {} repositories:\n", r.branch, r.repos.len());
+    for b in &r.repos {
+        out.push_str(&format!(
+            "- {}/: {}{}{}\n",
+            b.folder,
+            b.outcome,
+            b.base
+                .as_deref()
+                .map(|x| format!(" from {x}"))
+                .unwrap_or_default(),
+            if b.stale {
+                " (fetch failed: base may be old)"
+            } else {
+                ""
+            }
+        ));
+    }
+    out
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
@@ -184,8 +429,8 @@ pub(crate) fn write_files(
         "{MARK}\n\n# Your repositories\n\n\
          This folder is yours. Each folder in it is your own git worktree of one \
          repository; commit in the folder you changed. Work only here, never in the \
-         original checkouts, and use the same branch name in every repository \
-         you change, so their pull requests go together.\n\n\
+         original checkouts. To start work, cut one branch across all of them \
+         with the `start_branch` tool rather than switching each by hand.\n\n\
          | Folder | Worktree of | Default branch |\n| --- | --- | --- |\n"
     );
     for (r, n) in repos.iter().zip(&names) {

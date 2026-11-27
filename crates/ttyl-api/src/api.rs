@@ -93,6 +93,10 @@ pub struct MateView {
     /// When the last one merges, the mate settles.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prs: Vec<PrLink>,
+    /// The branch it last cut across its repositories with `start_branch`
+    /// or `/branch` (core/set.rs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
 }
 
 /// A pull request a mate opened or linked (docs/SPEC.md, "Pull requests").
@@ -1771,6 +1775,32 @@ pub struct SetRepo {
     /// What the worktree has checked out; `None` while detached or missing.
     pub branch: Option<String>,
     pub default_branch: Option<String>,
+}
+
+/// `POST /v1/mates/:id/branch`: one branch across every worktree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartBranch {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchResult {
+    pub branch: String,
+    pub repos: Vec<BranchedRepo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BranchedRepo {
+    pub folder: String,
+    /// `created`, `switched` (it was this mate's already) or `kept` (it was
+    /// on it).
+    pub outcome: String,
+    /// What a new branch started from, like `origin/main`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// The fetch failed, so it started from what was there.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 /// Where some of a workspace's repositories come from

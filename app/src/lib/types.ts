@@ -62,6 +62,8 @@ export interface MateView {
   /** Pull requests it linked, with their state on GitHub. When the last
    * one merges and it's idle, ttyld settles it. */
   prs?: PrLink[]
+  /** The branch it last cut across its repositories (`start_branch`, `/branch`). */
+  branch?: string
 }
 
 export interface PrLink {

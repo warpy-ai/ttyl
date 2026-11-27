@@ -2081,6 +2081,104 @@ async fn a_folder_of_repos_gives_every_mate_a_worktree_of_each() {
     ));
 }
 
+#[tokio::test]
+async fn one_branch_goes_across_every_worktree_or_none() {
+    let f = fixture();
+    let a = new(&f.core);
+    let root = tempfile::tempdir().unwrap();
+    let git = |p: &Path, args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(p)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).trim().to_owned()
+    };
+    for n in ["api", "web"] {
+        let p = root.path().join(n);
+        std::fs::create_dir_all(&p).unwrap();
+        git(&p, &["init", "-q", "-b", "main"]);
+        git(&p, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    }
+    f.core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                sources: Some(vec![ttyl_api::api::WorkspaceSource {
+                    kind: ttyl_api::api::SourceKind::Folder,
+                    path: root.path().display().to_string(),
+                    excluded: vec![],
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let set = f.core.mate_set(&a.id).unwrap();
+    let (api, web) = (
+        PathBuf::from(&set.repos[0].path),
+        PathBuf::from(&set.repos[1].path),
+    );
+
+    // Uncommitted work anywhere: nothing moves.
+    std::fs::write(web.join("wip.txt"), "x").unwrap();
+    let err = f.core.start_branch(&a.id, "ttyl/receipts").unwrap_err();
+    assert!(err.to_string().contains("web"), "{err}");
+    std::fs::remove_file(web.join("wip.txt")).unwrap();
+    assert!(git(&api, &["branch", "--show-current"]).is_empty());
+
+    // Both get it; no remote, so the base is HEAD and marked stale.
+    let r = f.core.start_branch(&a.id, "ttyl/receipts").unwrap();
+    assert_eq!(
+        r.repos
+            .iter()
+            .map(|b| b.outcome.as_str())
+            .collect::<Vec<_>>(),
+        vec!["created", "created"]
+    );
+    assert!(r.repos[0].stale);
+    assert_eq!(git(&web, &["branch", "--show-current"]), "ttyl/receipts");
+    assert_eq!(
+        f.core.get(&a.id).unwrap().branch.as_deref(),
+        Some("ttyl/receipts")
+    );
+    // Again: kept.
+    let r = f.core.start_branch(&a.id, "ttyl/receipts").unwrap();
+    assert!(r.repos.iter().all(|b| b.outcome == "kept"));
+
+    // A name someone else made in one repository: refused, and the other
+    // repository is put back as it was.
+    git(&web, &["branch", "theirs"]);
+    let err = f.core.start_branch(&a.id, "theirs").unwrap_err();
+    assert!(err.to_string().contains("isn't this mate's"), "{err}");
+    assert_eq!(git(&api, &["branch", "--show-current"]), "ttyl/receipts");
+    assert!(git(&api, &["branch", "--list", "theirs"]).is_empty());
+    assert!(f.core.start_branch(&a.id, "bad..name").is_err());
+
+    // The mate's own tool says what happened, per folder.
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let ack = f.core.channel_frame(
+        &a.id,
+        conn,
+        ttyl_api::channel::ChannelFrame::StartBranch {
+            req: 9,
+            name: "ttyl/second".into(),
+        },
+    );
+    match ack {
+        Some(ttyl_api::channel::DaemonFrame::Answer { req: 9, text }) => {
+            assert!(text.contains("api/: created"), "{text}")
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
 fn write(p: &Path, body: &str) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, body).unwrap();
