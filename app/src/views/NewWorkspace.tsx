@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
-import { rowsToEnv, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
+import { rowsToEnv, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 
 /**
@@ -15,6 +15,8 @@ import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFi
 export async function resolveRepos(bridge: Bridge, repos: RepoChoice[], progress: (msg: string) => void): Promise<string[]> {
   const out: string[] = []
   for (const r of repos) {
+    // Sources go to ttyld as they are (sourcesOf).
+    if (r.kind === 'source') continue
     if (r.kind === 'local') {
       out.push(r.path)
       continue
@@ -41,8 +43,12 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   useEffect(() => {
     bridge.api<FactoryView>('GET', '/v1/factory').then((f) => setTeamRepo(f.repo), () => setTeamRepo(null))
   }, [bridge])
-  const first = repos[0]
-  const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.path) : info?.git ? dir.trim() : null
+  const first = repos.find((r) => r.kind !== 'source')
+  // With only sources, the team works on the first ticked repository in them.
+  const fromSource = repos
+    .flatMap((r) => (r.kind === 'source' ? (r.found?.repos ?? []).filter((x) => !r.excluded.includes(x.path)) : []))
+    .at(0)?.path
+  const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.kind === 'local' ? first.path : null) : (fromSource ?? (info?.git ? dir.trim() : null))
 
   async function create() {
     if (busy) return
@@ -57,11 +63,12 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         name: name.trim(),
         dir: dir.trim(),
         repos: paths,
+        sources: sourcesOf(repos),
         context,
         ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
       }
       await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
-      const repo = paths[0] ?? (info?.git ? dir.trim() : null)
+      const repo = paths[0] ?? fromSource ?? (info?.git ? dir.trim() : null)
       if (withTeam && repo) {
         setBusy('Setting up the team…')
         await bridge.api<FactoryView>('POST', '/v1/factory', { repo })

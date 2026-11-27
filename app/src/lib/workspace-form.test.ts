@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { envKeyProblem, mergeEnv, parseDotenv, rowsToEnv, searchRepos } from './workspace-form.ts'
+import { choiceOf, envKeyProblem, mergeEnv, parseDotenv, repoKey, rowsToEnv, sameChoices, searchRepos, sourceCount, sourcesOf, type RepoChoice } from './workspace-form.ts'
 
 describe('.env files', () => {
   test('assignments, export, quotes and comments', () => {
@@ -67,5 +67,34 @@ describe('repository search', () => {
     expect(names('warpy cli')).toEqual(['warpy-ai/clippy'])
     expect(names('')).toHaveLength(4)
     expect(names('zzz')).toEqual([])
+  })
+})
+
+describe('sources', () => {
+  const folder = {
+    kind: 'folder' as const,
+    path: '~/code/acme',
+    repos: ['api', 'web', 'infra'].map((n) => ({ path: `~/code/acme/${n}`, label: n, submodules: [] })),
+    folders: [],
+  }
+
+  test('a lone checkout is a plain repository, a folder is a source', () => {
+    expect(choiceOf({ ...folder, kind: 'repo', path: '~/code/app' })).toEqual({ kind: 'local', path: '~/code/app' })
+    const c = choiceOf(folder)
+    expect(c.kind).toBe('source')
+    expect(repoKey(c)).toBe('source:~/code/acme')
+  })
+
+  test('counts ticked repos and sends only sources, with their unticks', () => {
+    const c = { ...(choiceOf(folder) as Extract<RepoChoice, { kind: 'source' }>), excluded: ['~/code/acme/web'] }
+    expect(sourceCount(c)).toEqual({ on: 2, all: 3 })
+    expect(sourcesOf([{ kind: 'local', path: '~/x' }, c])).toEqual([{ kind: 'folder', path: '~/code/acme', excluded: ['~/code/acme/web'] }])
+  })
+
+  test('what a source held does not count as a change, unticking does', () => {
+    const bare: RepoChoice = { kind: 'source', source: 'folder', path: '~/code/acme', excluded: [] }
+    const looked = choiceOf(folder)
+    expect(sameChoices([bare], [looked])).toBe(true)
+    expect(sameChoices([bare], [{ ...bare, excluded: ['~/code/acme/api'] }])).toBe(false)
   })
 })

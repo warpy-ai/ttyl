@@ -10,12 +10,16 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use ttyl_api::api::{PatchMate, PutWorkspace, WorkspaceUpdate, WorkspaceView};
+use ttyl_api::api::{
+    DetectedSource, FoundRepo, PatchMate, PutWorkspace, WorkspaceSource, WorkspaceUpdate,
+    WorkspaceView,
+};
 
 /// The longest context note, in characters.
 const MAX_CONTEXT: usize = 20_000;
 const MAX_NAME: usize = 24;
 const MAX_REPOS: usize = 8;
+const MAX_SOURCES: usize = 8;
 const MAX_ENV: usize = 32;
 
 /// A workspace's stored settings.
@@ -24,13 +28,31 @@ pub(crate) struct Settings {
     pub name: Option<String>,
     pub dir: Option<PathBuf>,
     pub repos: Vec<PathBuf>,
+    /// Folders of repositories, `.code-workspace` files, checkouts with
+    /// submodules (core/sources.rs).
+    pub sources: Vec<WorkspaceSource>,
     pub context: String,
 }
 
 impl Settings {
     /// Whether a change to these needs the session restarted to apply.
-    fn launch_part(&self) -> (Option<PathBuf>, Vec<PathBuf>) {
-        (self.dir.clone(), self.repos.clone())
+    fn launch_part(&self) -> (Option<PathBuf>, Vec<PathBuf>, Vec<WorkspaceSource>) {
+        (self.dir.clone(), self.repos.clone(), self.sources.clone())
+    }
+
+    /// Every repository the mates get a worktree of, as of now, and the
+    /// plain folders they get as they are.
+    pub(crate) fn resolved(&self) -> (Vec<FoundRepo>, Vec<PathBuf>) {
+        sources::resolve(&self.repos, &self.sources)
+    }
+
+    /// Just the repositories' paths.
+    pub(crate) fn all_repos(&self) -> Vec<PathBuf> {
+        self.resolved()
+            .0
+            .into_iter()
+            .map(|r| PathBuf::from(r.path))
+            .collect()
     }
 }
 
@@ -46,7 +68,7 @@ fn created(db: &Connection, n: u32) -> bool {
 
 pub(crate) fn load(db: &Connection, n: u32) -> Settings {
     db.query_row(
-        "SELECT name, dir, repos, context FROM workspaces WHERE n = ?1",
+        "SELECT name, dir, repos, context, sources FROM workspaces WHERE n = ?1",
         [n],
         |r| {
             let repos: Option<String> = r.get(2)?;
@@ -60,6 +82,10 @@ pub(crate) fn load(db: &Connection, n: u32) -> Settings {
                     .map(PathBuf::from)
                     .collect(),
                 context: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                sources: r
+                    .get::<_, Option<String>>(4)?
+                    .and_then(|j| serde_json::from_str(&j).ok())
+                    .unwrap_or_default(),
             })
         },
     )
@@ -161,6 +187,7 @@ pub(crate) fn context_text(n: u32, s: &Settings) -> Option<String> {
 impl Core {
     fn workspace_view(&self, inner: &Inner, n: u32) -> WorkspaceView {
         let s = load(&inner.db, n);
+        let (resolved, folders) = s.resolved();
         let mut mates: Vec<&Live> = inner
             .live
             .values()
@@ -172,6 +199,9 @@ impl Core {
             name: s.name,
             dir: s.dir.map(|d| d.display().to_string()),
             repos: s.repos.iter().map(|r| r.display().to_string()).collect(),
+            sources: s.sources,
+            resolved,
+            folders: folders.iter().map(|f| f.display().to_string()).collect(),
             context: s.context,
             env_keys: load_env(&self.cfg.data_dir, n).into_keys().collect(),
             mates: mates.iter().map(|l| l.rec.id.clone()).collect(),
@@ -189,6 +219,7 @@ impl Core {
                     || w.name.is_some()
                     || w.dir.is_some()
                     || !w.repos.is_empty()
+                    || !w.sources.is_empty()
                     || !w.context.is_empty()
                     || !w.env_keys.is_empty()
             })
@@ -273,6 +304,33 @@ impl Core {
                 }
                 s.repos = out;
             }
+            if let Some(list) = &req.sources {
+                if list.len() > MAX_SOURCES {
+                    return Err(CoreError::BadRequest(format!(
+                        "a workspace holds up to {MAX_SOURCES} sources"
+                    )));
+                }
+                let mut out: Vec<WorkspaceSource> = Vec::new();
+                for src in list {
+                    // Check it's still what it was picked as, and store the
+                    // canonical path.
+                    let found = sources::detect(&src.path).map_err(CoreError::BadRequest)?;
+                    if found.kind != src.kind {
+                        return Err(CoreError::BadRequest(format!(
+                            "{} is no longer a {:?} source",
+                            found.path, src.kind
+                        )));
+                    }
+                    if !out.iter().any(|o| o.path == found.path) {
+                        out.push(WorkspaceSource {
+                            kind: src.kind,
+                            path: found.path,
+                            excluded: src.excluded.clone(),
+                        });
+                    }
+                }
+                s.sources = out;
+            }
             if let Some(ctx) = &req.context {
                 if ctx.chars().count() > MAX_CONTEXT {
                     return Err(CoreError::BadRequest(format!(
@@ -288,17 +346,19 @@ impl Core {
                     .collect::<Vec<_>>(),
             )
             .unwrap();
+            let srcs = serde_json::to_string(&s.sources).unwrap();
             inner.db.execute(
-                "INSERT INTO workspaces (n, name, dir, repos, context, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                "INSERT INTO workspaces (n, name, dir, repos, context, sources, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
                  ON CONFLICT(n) DO UPDATE SET name = ?2, dir = ?3, repos = ?4,
-                     context = ?5, updated_at = ?6",
+                     context = ?5, sources = ?6, updated_at = ?7",
                 params![
                     n,
                     s.name,
                     s.dir.as_ref().map(|d| d.display().to_string()),
                     repos,
                     s.context,
+                    srcs,
                     now_ms()
                 ],
             )?;
@@ -386,6 +446,12 @@ impl Core {
 
     /// Sends a mate its workspace's context, unless this session already
     /// has this version of it.
+    /// What a picked folder or file is, for the workspace form
+    /// (`POST /v1/workspaces/detect`).
+    pub fn detect_source(&self, path: &str) -> Result<DetectedSource> {
+        sources::detect(path).map_err(CoreError::BadRequest)
+    }
+
     pub(crate) fn send_context(&self, id: &str) {
         let mut inner = self.lock();
         push_context(&mut inner, id);

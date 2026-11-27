@@ -761,14 +761,18 @@ impl Core {
         let mcp = serde_json::json!({ "mcpServers": servers });
         let mcp_config = dir.join("mcp.json");
         write_private(&mcp_config, &serde_json::to_string_pretty(&mcp).unwrap())?;
-        // The profile's repositories, then the workspace's.
+        // The profile's repositories, then the workspace's: its own and
+        // what its sources hold now (core/sources.rs).
         let mut repos = factory::profile_repos(&profile_dir);
-        for r in &ws.repos {
-            if r.join(".git").exists() && !repos.contains(r) {
-                repos.push(r.clone());
+        let (ws_repos, ws_folders) = ws.resolved();
+        for r in ws_repos.into_iter().map(|r| PathBuf::from(r.path)) {
+            if r.join(".git").exists() && !repos.contains(&r) {
+                repos.push(r);
             }
         }
         let mut add_dirs: Vec<PathBuf> = repos.iter().map(|r| r.join(".git")).collect();
+        // Folders of a `.code-workspace` that aren't in git: shared as they are.
+        add_dirs.extend(ws_folders);
         // A workspace folder is where the session runs; the mate's own
         // folder (memory, worktrees) stays reachable beside it.
         let cwd = match ws.dir.as_ref().filter(|d| d.is_dir()) {
@@ -883,7 +887,7 @@ impl Core {
                     workspaces::load(&inner.db, from),
                     workspaces::load(&inner.db, ws),
                 );
-                let relaunch = (a.dir, a.repos) != (b.dir, b.repos)
+                let relaunch = (a.dir, a.repos, a.sources) != (b.dir, b.repos, b.sources)
                     || workspaces::load_env(&self.cfg.data_dir, from)
                         != workspaces::load_env(&self.cfg.data_dir, ws);
                 if relaunch {
@@ -1066,12 +1070,13 @@ impl Core {
             match inner.live.get(id) {
                 Some(l) if l.closing => inner.live.remove(id).map(|l| {
                     let ws = workspaces::load(&inner.db, l.rec.workspace);
-                    (l.rec.profile, ws.repos)
+                    (l.rec.profile, ws)
                 }),
                 _ => None,
             }
         };
-        if let Some((profile, ws_repos)) = removed {
+        if let Some((profile, ws)) = removed {
+            let ws_repos = ws.all_repos();
             self.engine.stop(id);
             let profile_dir = self.cfg.profiles_dir.join(profile);
             let mut repos = factory::profile_repos(&profile_dir);
@@ -3183,6 +3188,7 @@ mod prs;
 mod routines;
 mod skills;
 mod sleep;
+mod sources;
 mod subagents;
 mod switch;
 #[cfg(test)]

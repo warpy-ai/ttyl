@@ -113,6 +113,7 @@ export function createTauriBridge(): Bridge {
     copyText: (text) => invoke('copy_text', { text }),
     pasteText: () => invoke<string>('paste_text'),
     pickFolder: (start) => invoke('pick_folder', { start: start ?? null }),
+    pickFile: (start, extensions) => invoke('pick_file', { start: start ?? null, extensions }),
     inspectFolder: (dir) => invoke('inspect_folder', { dir }),
     readEnvFile: (dir, name) => invoke('read_env_file', { dir, name }),
     voiceSetMode: (mode) => invoke('voice_set_mode', { mode }),
