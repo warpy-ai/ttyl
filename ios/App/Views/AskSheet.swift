@@ -14,7 +14,7 @@ struct AskSheet: View {
             HStack(spacing: 10) {
                 Text("?").font(.system(size: 15, weight: .bold)).foregroundStyle(Theme.bg)
                     .frame(width: 26, height: 26).background(Theme.ask, in: Circle())
-                Text("\(mate?.label ?? "A mate") wants to use \(approval.toolName)")
+                Text(t("{name} wants to use {tool}", ["name": mate?.label ?? t("A mate"), "tool": approval.toolName]))
                     .font(.system(size: 18, weight: .semibold))
             }
             if !approval.inputPreview.isEmpty {

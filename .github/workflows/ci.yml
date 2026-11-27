@@ -110,6 +110,9 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_16.4.app || sudo xcode-select -s /Applications/Xcode_16.app || true
           xcodebuild -version
+      - name: Check translations
+        working-directory: ios
+        run: python3 scripts/check-i18n.py
       - name: Test the core
         working-directory: ios/TtylKit
         run: swift test
