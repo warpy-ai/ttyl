@@ -79,7 +79,9 @@ function ManageView({ bridge }: { bridge: Bridge }) {
       ? 'workspaces'
       : asked === 'integrations' || asked === 'apps'
         ? 'apps'
-        : asked === 'team' || asked === 'plugins' || asked === 'profiles' || asked === 'voice' || asked === 'phone' || asked === 'about'
+        : asked === 'plugins' || asked === 'skills'
+          ? 'skills'
+          : asked === 'team' || asked === 'profiles' || asked === 'voice' || asked === 'phone' || asked === 'about'
           ? asked
           : 'routines',
   )

@@ -13,7 +13,7 @@ import type { Edge, TileInfo } from './tiling.ts'
 export type ManageTab =
   | 'team'
   | 'workspaces'
-  | 'plugins'
+  | 'skills'
   | 'routines'
   | 'profiles'
   | 'apps'

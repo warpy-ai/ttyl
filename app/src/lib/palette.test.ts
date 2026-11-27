@@ -29,7 +29,7 @@ describe('command palette', () => {
     expect(labels).not.toContain('Stop #1 research')
     expect(labels).toContain('Switch to workspace 2')
     expect(labels).not.toContain('Switch to workspace 1')
-    expect(labels).toContain('Settings: Plugins')
+    expect(labels).toContain('Settings: Skills')
     expect(labels.at(-1)).toBe('/compact')
   })
 

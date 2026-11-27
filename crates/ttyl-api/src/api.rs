@@ -973,6 +973,10 @@ pub enum StreamEvent {
     Plugins {
         plugins: Vec<PluginView>,
     },
+    /// The added skills changed: the whole list, as `GET /v1/skills`.
+    Skills {
+        skills: Vec<SkillView>,
+    },
     /// A workspace was removed; its mates moved out first.
     WorkspaceRemoved {
         n: u32,
@@ -1559,6 +1563,81 @@ pub struct AddPlugin {
     /// For a marketplace (a repository listing several plugins): which one.
     #[serde(default)]
     pub plugin: Option<String>,
+}
+
+/// A single skill added to ttyl (docs/SPEC.md, "Skills"): a `SKILL.md`
+/// folder ttyld copies into the `.claude/skills/` of the profiles picked.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillView {
+    /// Its folder name, also its slash command (`/change-review`).
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// Where it came from: `ttyl:<id>` for a starter skill, else a folder,
+    /// a `.zip` or a git URL.
+    pub source: String,
+    /// The profiles that have it; `None` is every profile, now and later.
+    #[serde(default)]
+    pub profiles: Option<Vec<String>>,
+    pub installed_at: i64,
+}
+
+/// A skill ttyl ships, ready to add (`GET /v1/skills/catalog`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillListing {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    /// Already added.
+    #[serde(default)]
+    pub added: bool,
+}
+
+/// One `SKILL.md` found at a source, before anything is saved.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillFound {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+/// `POST /v1/skills/preview`: what a source holds. A source is either a
+/// plugin (added as one, for every profile) or one or more skills.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillPreview {
+    /// `plugin` or `skills`.
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<PluginView>,
+    #[serde(default)]
+    pub skills: Vec<SkillFound>,
+}
+
+/// `POST /v1/skills/preview` body.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PreviewSkills {
+    pub source: String,
+}
+
+/// `POST /v1/skills`: add skills from a source.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AddSkills {
+    /// As for plugins, or `ttyl:<id>` for a starter skill.
+    pub source: String,
+    /// Which of the skills found to add, by name; empty adds them all.
+    #[serde(default)]
+    pub skills: Vec<String>,
+    /// `None` gives them to every profile.
+    #[serde(default)]
+    pub profiles: Option<Vec<String>>,
+}
+
+/// `PUT /v1/skills/{name}/profiles`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkillProfiles {
+    #[serde(default)]
+    pub profiles: Option<Vec<String>>,
 }
 
 /// A workspace: a numbered group of mates and where they work

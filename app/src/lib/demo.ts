@@ -7,7 +7,8 @@ import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AgentCheck, CheckState, PermissionState, SetupStatus } from './setup.ts'
-import { createDemoPlugins } from './plugins.ts'
+import { createDemoPlugins, demoPluginView } from './plugins.ts'
+import { createDemoSkills } from './skills.ts'
 import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
@@ -138,6 +139,7 @@ const SEARCH_SOURCES = [
 export function createDemoBridge(): Bridge {
   const events = new Bus<StreamEvent>()
   const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
+  const skillsApi = createDemoSkills((skills) => events.emit({ type: 'skills', skills }), (s) => demoPluginView(s))
   const targets = new Bus<Target[]>()
   const closeAsks = new Bus<string>()
   let voiceWords: string[] = ['Tauri', 'Supabase']
@@ -932,6 +934,10 @@ export function createDemoBridge(): Bridge {
       return githubApi(method, rid, body) as T
     }
     if (res === 'plugins') return pluginsApi(method, rid, body) as T
+    if (res === 'skills') {
+      if (rid === 'preview') await new Promise((r) => setTimeout(r, 500))
+      return skillsApi(method, rid, sub, body) as T
+    }
     // Plan usage (docs/SPEC.md, "Usage"): `?usage=limited` starts with the 5-hour limit hit.
     if (res === 'usage' && method === 'GET') {
       const limited = new URLSearchParams(location.search).get('usage') === 'limited'

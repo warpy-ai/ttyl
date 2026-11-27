@@ -336,6 +336,9 @@ impl Core {
         if fresh {
             self.install_profile("code", CODE_PERSONA, Some(CODE_SETTINGS))?;
         }
+        if let Err(e) = self.sync_skills() {
+            tracing::warn!("couldn't sync skills into profiles: {e}");
+        }
         Ok(())
     }
 
@@ -3178,6 +3181,7 @@ mod plugins;
 mod profiles;
 mod prs;
 mod routines;
+mod skills;
 mod sleep;
 mod subagents;
 mod switch;

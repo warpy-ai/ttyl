@@ -1,6 +1,6 @@
 ---
-title: Plugins
-description: Add a Claude Code plugin once and every mate in every workspace and profile loads it: commands, skills, agents, hooks and MCP servers.
+title: Skills and plugins
+description: Add skills and Claude Code plugins once, for every profile or only some: commands, skills, agents, hooks and MCP servers.
 ---
 
 A plugin is a standard Claude Code plugin, so one made for Claude Code works in ttyl as it is:
@@ -17,7 +17,7 @@ my-plugin/
 
 ## Add a plugin
 
-From the input bar, **Settings › Plugins**, or the CLI. A source can be a folder, a `.zip`, a git URL, a GitHub `…/tree/<ref>/<path>` link, or `owner/repo`:
+From the input bar, **Settings › Skills**, or the CLI. In the Skills tab, paste the source in the search box and press **Look**: ttyl shows what it found before anything is saved. A source can be a folder, a `.zip`, a git URL, a GitHub `…/tree/<ref>/<path>` link, or `owner/repo`:
 
 ```text
 /plugin add owner/repo
@@ -38,6 +38,12 @@ ttyl plugin rm my-plugin
 Adding a name that already exists replaces it, which is how you update a plugin.
 
 ![The slash menu listing pstack plugin commands beside /goal and /compact](/shots/guide/commands-slash.webp "Plugin commands join the slash menu as /plugin:name.")
+
+## Single skills
+
+The Skills tab also adds single skills: a `SKILL.md` folder rather than a whole plugin. Paste a link to a folder of skills (for example `anthropics/skills`), pick the ones you want and who gets them (every profile, or only some), and ttyl copies each into those profiles' `.claude/skills/`. A mate calls it as `/<name>`.
+
+ttyl also ships a few starter skills (`/change-review`, `/release-notes`, `/standup`, `/plain-edit`) you can add with one click. **Who…** on an added skill changes which profiles have it. Skills you wrote yourself in a profile's `.claude/skills/` stay as they are.
 
 ## How mates load them
 

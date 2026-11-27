@@ -121,7 +121,7 @@ const settings: SlashCommand = {
   usage: '[tab]',
   source: 'builtin',
   complete(args) {
-    return ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'apps', 'voice', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
+    return ['team', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'voice', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
   },
   async run(args, ctx) {
     const asked = args.trim() === 'integrations' ? 'apps' : args.trim()

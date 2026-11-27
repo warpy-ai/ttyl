@@ -15,12 +15,11 @@ import {
   SHARED,
   signInText,
   tileHue,
-  toggleProfile,
-  whoText,
 } from '../lib/apps.ts'
 import { applyIntegration, look } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
 import { AppForm } from './Integrations.tsx'
+import { WhoPicker } from '../components/WhoPicker.tsx'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -272,45 +271,7 @@ function AppSheet({
       </div>
       <p className="dim">{signInText(a)}</p>
       {a.note && a.state !== 'connected' && <div className="key-hint">{a.note}</div>}
-      <fieldset className="app-who">
-        <legend>Who can use it</legend>
-        <label className={`app-opt${who === undefined ? ' on' : ''}`}>
-          <input type="radio" name={`who-${a.id}`} checked={who === undefined} onChange={() => setWho(undefined)} />
-          <span>
-            <span>Every profile</span>
-            <small className="dim">
-              {profiles.length ? `${profiles.join(', ')}, and any you add later` : 'Including profiles you add later'}
-            </small>
-          </span>
-        </label>
-        <label className={`app-opt${who !== undefined ? ' on' : ''}`}>
-          <input
-            type="radio"
-            name={`who-${a.id}`}
-            checked={who !== undefined}
-            onChange={() => setWho(who ?? (profiles.includes('default') ? ['default'] : profiles.slice(0, 1)))}
-          />
-          <span>
-            <span>Only some profiles</span>
-            <small className="dim">{who ? whoText(who) : 'Pick the profiles whose mates get it'}</small>
-          </span>
-        </label>
-        {who !== undefined && (
-          <div className="app-profiles">
-            {profiles.map((p) => (
-              <button
-                key={p}
-                className={`chip${who.includes(p) ? ' on' : ''}`}
-                aria-pressed={who.includes(p)}
-                disabled={busy || (who.length === 1 && who.includes(p))}
-                onClick={() => setWho(toggleProfile(who, p, profiles))}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-        )}
-      </fieldset>
+      <WhoPicker id={a.id} profiles={profiles} who={who} setWho={setWho} busy={busy} />
       {a.needs_app && <AppForm bridge={bridge} integration={a} onSaved={() => void connect()} />}
       {error && <div className="manage-error">{error}</div>}
       <footer>

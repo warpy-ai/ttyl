@@ -120,7 +120,7 @@ pub(crate) fn frontmatter(text: &str) -> HashMap<String, String> {
     out
 }
 
-fn manifest(dir: &Path) -> Option<serde_json::Value> {
+pub(crate) fn manifest(dir: &Path) -> Option<serde_json::Value> {
     [".claude-plugin/plugin.json", "plugin.json"]
         .iter()
         .find_map(|f| std::fs::read_to_string(dir.join(f)).ok())
@@ -346,7 +346,7 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
 }
 
 /// Copies a folder, leaving out `.git` and symbolic links.
-fn copy_tree(from: &Path, to: &Path, budget: &mut u64) -> Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path, budget: &mut u64) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -458,6 +458,61 @@ pub(crate) fn find_root(dir: &Path, plugin: Option<&str>) -> Result<PathBuf> {
     ))
 }
 
+/// Puts a source on disk: a folder as it is, a zip or a git repository
+/// unpacked into `tmp`. Runs git or unzip: never call with the core locked.
+pub(crate) fn fetch(source: &Source, tmp: &Path) -> Result<PathBuf> {
+    let fetched = match source {
+        Source::Dir(p) => p.clone(),
+        Source::Zip(z) => {
+            std::fs::create_dir_all(tmp)?;
+            run(
+                Command::new("unzip")
+                    .arg("-qq")
+                    .arg("-o")
+                    .arg(z)
+                    .arg("-d")
+                    .arg(tmp),
+                "unzip",
+            )?;
+            tmp.to_path_buf()
+        }
+        Source::Git { url, rev, sub } => {
+            let mut cmd = Command::new("git");
+            cmd.args(["clone", "--depth", "1", "--quiet"])
+                .env("GIT_TERMINAL_PROMPT", "0");
+            if let Some(r) = rev {
+                cmd.args(["--branch", r]);
+            }
+            cmd.arg(url).arg(tmp);
+            run(&mut cmd, "git clone")?;
+            match sub {
+                Some(s) if !s.split('/').any(|c| c == "..") => tmp.join(s),
+                Some(_) => return Err(CoreError::BadRequest("unsafe path in the URL".into())),
+                None => tmp.to_path_buf(),
+            }
+        }
+    };
+    if !fetched.is_dir() {
+        return Err(CoreError::BadRequest(match source {
+            Source::Git { sub: Some(sub), .. } => {
+                format!("that repository has no folder `{sub}`")
+            }
+            _ => "nothing to add there".into(),
+        }));
+    }
+    Ok(fetched)
+}
+
+/// The name a plugin goes by: its manifest's, the marketplace pick, or its folder's.
+pub(crate) fn plugin_name(root: &Path, plugin: Option<&str>) -> Result<String> {
+    manifest(root)
+        .and_then(|m| m.get("name").and_then(|n| n.as_str()).map(str::to_owned))
+        .or_else(|| plugin.map(str::to_owned))
+        .or_else(|| root.file_name().map(|n| n.to_string_lossy().to_string()))
+        .and_then(|n| clean_name(&n))
+        .ok_or_else(|| CoreError::BadRequest("the plugin has no usable name".into()))
+}
+
 impl Core {
     pub fn plugins(&self) -> Vec<PluginView> {
         load(&self.cfg.data_dir).iter().map(describe).collect()
@@ -489,52 +544,9 @@ impl Core {
         plugin: Option<&str>,
         raw: &str,
     ) -> Result<PluginView> {
-        let fetched = match source {
-            Source::Dir(p) => p.clone(),
-            Source::Zip(z) => {
-                std::fs::create_dir_all(tmp)?;
-                run(
-                    Command::new("unzip")
-                        .arg("-qq")
-                        .arg("-o")
-                        .arg(z)
-                        .arg("-d")
-                        .arg(tmp),
-                    "unzip",
-                )?;
-                tmp.to_path_buf()
-            }
-            Source::Git { url, rev, sub } => {
-                let mut cmd = Command::new("git");
-                cmd.args(["clone", "--depth", "1", "--quiet"])
-                    .env("GIT_TERMINAL_PROMPT", "0");
-                if let Some(r) = rev {
-                    cmd.args(["--branch", r]);
-                }
-                cmd.arg(url).arg(tmp);
-                run(&mut cmd, "git clone")?;
-                match sub {
-                    Some(s) if !s.split('/').any(|c| c == "..") => tmp.join(s),
-                    Some(_) => return Err(CoreError::BadRequest("unsafe path in the URL".into())),
-                    None => tmp.to_path_buf(),
-                }
-            }
-        };
-        if !fetched.is_dir() {
-            return Err(CoreError::BadRequest(match source {
-                Source::Git { sub: Some(sub), .. } => {
-                    format!("that repository has no folder `{sub}`")
-                }
-                _ => "nothing to add there".into(),
-            }));
-        }
+        let fetched = fetch(source, tmp)?;
         let root = find_root(&fetched, plugin)?;
-        let name = manifest(&root)
-            .and_then(|m| m.get("name").and_then(|n| n.as_str()).map(str::to_owned))
-            .or_else(|| plugin.map(str::to_owned))
-            .or_else(|| root.file_name().map(|n| n.to_string_lossy().to_string()))
-            .and_then(|n| clean_name(&n))
-            .ok_or_else(|| CoreError::BadRequest("the plugin has no usable name".into()))?;
+        let name = plugin_name(&root, plugin)?;
         let mut list = load(&self.cfg.data_dir);
         let replacing = list.iter().any(|e| e.name == name);
         if !replacing && list.len() >= MAX_PLUGINS {

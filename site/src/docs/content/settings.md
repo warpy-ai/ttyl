@@ -8,7 +8,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | Tab | What's there |
 | --- | --- |
 | **Workspaces** | Each [workspace](/docs/workspaces/#workspace-settings)'s name, folder, repositories, context and environment. |
-| **Plugins** | [Plugins](/docs/plugins/) every mate loads. |
+| **Skills** | [Skills and plugins](/docs/plugins/) your mates load. |
 | **Team** | The [coding team](/docs/coding-team/): repository, roles, triage routine, recent runs and an activity graph. |
 | **Routines** | [Routines](/docs/routines/): schedule, prompt, pause, **Run now**. |
 | **Profiles** | [Profiles](/docs/profiles/): mates and routines using each, mode, **Remove…**. |
