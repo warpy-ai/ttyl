@@ -772,21 +772,34 @@ impl Core {
         }
         let mut add_dirs: Vec<PathBuf> = repos.iter().map(|r| r.join(".git")).collect();
         // Folders of a `.code-workspace` that aren't in git: shared as they are.
-        add_dirs.extend(ws_folders);
-        // A workspace folder is where the session runs; the mate's own
-        // folder (memory, worktrees) stays reachable beside it.
-        let cwd = match ws.dir.as_ref().filter(|d| d.is_dir()) {
-            Some(d) => {
-                add_dirs.push(workspace.clone());
-                d.clone()
+        add_dirs.extend(ws_folders.iter().cloned());
+        let owner_dir = ws.dir.as_ref().filter(|d| d.is_dir());
+        let cwd = if repos.len() > 1 {
+            // Several repositories: the session runs in the mate's own
+            // folder, among its worktrees (core/set.rs); the workspace
+            // folder stays the owner's, reachable to read.
+            if let Some(d) = owner_dir {
+                add_dirs.push(d.clone());
             }
-            None => workspace.clone(),
+            workspace.clone()
+        } else {
+            // A workspace folder is where the session runs; the mate's own
+            // folder (memory, worktrees) stays reachable beside it.
+            match owner_dir {
+                Some(d) => {
+                    add_dirs.push(workspace.clone());
+                    d.clone()
+                }
+                None => workspace.clone(),
+            }
         };
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
             add_dirs,
             repos,
+            shared: ws_folders,
+            owner_dir: owner_dir.cloned(),
             cwd,
             env: ws_env
                 .into_iter()
@@ -815,6 +828,14 @@ impl Core {
     /// with the core locked: git can take a moment.
     fn start_session(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
         factory::ensure_worktrees(spec);
+        if spec.repos.len() > 1 {
+            set::write_files(
+                &spec.workspace,
+                &spec.repos,
+                &spec.shared,
+                spec.owner_dir.as_deref(),
+            );
+        }
         self.engine.start(spec)
     }
 
@@ -3186,6 +3207,7 @@ mod plugins;
 mod profiles;
 mod prs;
 mod routines;
+mod set;
 mod skills;
 mod sleep;
 mod sources;

@@ -77,6 +77,7 @@ export function createTauriBridge(): Bridge {
     cycleBoxes: () => invoke('cycle_boxes'),
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
     openTerminal: (mateId) => invoke('open_terminal', { id: mateId }),
+    openMateFolder: (mateId, editor) => invoke('open_mate_folder', { id: mateId, editor }),
     onFileDrop: (cb) => {
       let off: (() => void) | null = null
       let dead = false

@@ -1513,6 +1513,7 @@ export function createDemoBridge(): Bridge {
     },
     openFile: async () => {},
     openTerminal: async () => {},
+    openMateFolder: async () => {},
     onFocusChange: () => () => {},
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},

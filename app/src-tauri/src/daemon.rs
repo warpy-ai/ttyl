@@ -213,6 +213,43 @@ pub async fn open_terminal(
     Ok(())
 }
 
+/// Opens a mate's folder (its worktrees) in Finder, or with `editor` its
+/// `ttyl.code-workspace` in the app that opens those (Cursor, VS Code),
+/// falling back to the folder when there is none.
+#[tauri::command]
+pub async fn open_mate_folder(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    id: String,
+    editor: bool,
+) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Set {
+        root: String,
+        editor_file: Option<String>,
+    }
+    let set: Set = daemon
+        .client
+        .get(&format!("/v1/mates/{id}/set"))
+        .await
+        .map_err(|e| e.to_string())?;
+    let file = set.editor_file.filter(|_| editor);
+    if let Some(f) = &file {
+        let ok = std::process::Command::new("open")
+            .arg(f)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            return Ok(());
+        }
+    }
+    std::process::Command::new("open")
+        .arg(&set.root)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Starts ttyld if nothing answers on the socket.
 async fn ensure_running(client: &Client) {
     if client

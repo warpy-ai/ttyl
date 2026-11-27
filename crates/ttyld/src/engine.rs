@@ -22,8 +22,9 @@ pub struct LaunchSpec {
     pub profile_dir: PathBuf,
     /// The mate's own folder: its worktrees live here.
     pub workspace: PathBuf,
-    /// Where the session runs: its workspace's folder when it has one,
-    /// otherwise `workspace`.
+    /// Where the session runs: `workspace` when the mate has several
+    /// repositories (core/set.rs), else its workspace's folder when it has
+    /// one, otherwise `workspace`.
     pub cwd: PathBuf,
     /// Extra environment from the mate's workspace.
     pub env: Vec<(String, String)>,
@@ -38,6 +39,10 @@ pub struct LaunchSpec {
     pub sdk_home: PathBuf,
     /// Local checkouts the mate gets a worktree of, in its workspace.
     pub repos: Vec<PathBuf>,
+    /// Folders of a `.code-workspace` that aren't in git, shared as they are.
+    pub shared: Vec<PathBuf>,
+    /// The workspace's own folder, when it has one.
+    pub owner_dir: Option<PathBuf>,
     /// Folders outside the workspace the session may also use: the git
     /// folders behind those worktrees, where commits are written.
     pub add_dirs: Vec<PathBuf>,
@@ -350,6 +355,8 @@ mod tests {
             mode: ProfileMode::Subscription,
             sdk_home: "/d/c_abc/sdk".into(),
             repos: vec![],
+            shared: vec![],
+            owner_dir: None,
             plugins: vec![],
             plugins_file: "/d/plugins.json".into(),
             add_dirs: vec!["/r/app/.git".into()],
@@ -417,6 +424,8 @@ mod tests {
             mode: ProfileMode::ApiKey,
             sdk_home: "/d/sdk".into(),
             repos: vec![],
+            shared: vec![],
+            owner_dir: None,
             plugins: vec![],
             plugins_file: "/d/plugins.json".into(),
             add_dirs: vec![],

@@ -1746,6 +1746,33 @@ pub struct PutWorkspace {
     pub env: Option<std::collections::BTreeMap<String, Option<String>>>,
 }
 
+/// A mate's set: its own folder and the worktree it has of each
+/// repository (`GET /v1/mates/:id/set`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MateSet {
+    /// The mate's own folder, where its worktrees are.
+    pub root: String,
+    /// `ttyl.code-workspace` in it, when the mate has several repositories.
+    pub editor_file: Option<String>,
+    pub repos: Vec<SetRepo>,
+    /// Plain folders every mate shares.
+    #[serde(default)]
+    pub shared: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetRepo {
+    /// The worktree's folder name in `root`.
+    pub folder: String,
+    /// The worktree, once it exists.
+    pub path: String,
+    /// The checkout it is a worktree of.
+    pub source: String,
+    /// What the worktree has checked out; `None` while detached or missing.
+    pub branch: Option<String>,
+    pub default_branch: Option<String>,
+}
+
 /// Where some of a workspace's repositories come from
 /// (docs/SPEC.md, "Workspaces").
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

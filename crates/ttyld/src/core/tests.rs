@@ -2030,6 +2030,22 @@ async fn a_folder_of_repos_gives_every_mate_a_worktree_of_each() {
     let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
     assert!(spec.repos.contains(&api) && spec.repos.contains(&web));
     assert!(spec.add_dirs.contains(&web.join(".git")));
+    // Several repositories: the session runs in the mate's own folder,
+    // where the restart put a worktree of each and the set files.
+    assert_eq!(spec.cwd, spec.workspace);
+    assert!(spec.workspace.join("api/.git").exists());
+    assert!(spec.workspace.join("web/.git").exists());
+    assert!(spec.workspace.join("AGENTS.md").exists());
+    assert!(spec.workspace.join("ttyl.code-workspace").exists());
+    let set = f.core.mate_set(&a.id).unwrap();
+    assert_eq!(
+        set.repos
+            .iter()
+            .map(|r| r.folder.as_str())
+            .collect::<Vec<_>>(),
+        vec!["api", "web"]
+    );
+    assert!(set.editor_file.is_some());
 
     // Unticking one leaves it out of the next launch.
     f.core

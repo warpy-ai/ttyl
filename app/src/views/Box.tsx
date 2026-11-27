@@ -706,6 +706,16 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             </button>
           </span>
         )}
+        <button
+          className="icon-btn"
+          title="Open this mate's worktrees in your editor. ⌥-click: show its folder in Finder."
+          aria-label="Open in editor"
+          onClick={(e) => void bridge.openMateFolder(mateId, !e.altKey).catch(() => {})}
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden>
+            <path d="M1.5 3.2c0-.5.4-.9.9-.9h2.2l1 1.1h4c.5 0 .9.4.9.9v4.6c0 .5-.4.9-.9.9H2.4a.9.9 0 0 1-.9-.9z" />
+          </svg>
+        </button>
         {working && (
           <button
             className="icon-btn"
