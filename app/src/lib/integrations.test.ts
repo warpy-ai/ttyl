@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { appName, applyIntegration, look, setupSteps } from './integrations.ts'
+import { afterConnect, appName, applyIntegration, look, setupSteps } from './integrations.ts'
 import type { IntegrationView } from './types.ts'
 
 const view = (over: Partial<IntegrationView> = {}): IntegrationView => ({
@@ -48,10 +48,19 @@ describe('setup', () => {
     )
   })
 
-  test('GitHub has its own OAuth app steps', () => {
+  test('GitHub uses the ttyl GitHub App: nothing to register', () => {
     expect(appName('github')).toBe('GitHub')
-    const steps = setupSteps(view({ id: 'github', redirect_uri: 'http://localhost:47615/callback' })).join(' ')
-    expect(steps).toContain('OAuth Apps')
-    expect(steps).toContain('http://localhost:47615/callback')
+    const g = view({ id: 'github', sign_in: 'github_app' })
+    expect(look(g)).toMatchObject({ action: 'connect', label: 'Not connected' })
+  })
+})
+
+describe('afterConnect', () => {
+  test('opens a browser sign-in, waits on a device code', () => {
+    const opened: string[] = []
+    afterConnect({ auth_url: 'https://a/auth' }, (u) => opened.push(u))
+    afterConnect({ auth_url: 'https://github.com/login/device', user_code: 'ABCD-1234' }, (u) => opened.push(u))
+    afterConnect({ auth_url: '', done: true }, (u) => opened.push(u))
+    expect(opened).toEqual(['https://a/auth'])
   })
 })

@@ -70,6 +70,8 @@ export function signInText(a: IntegrationView): string {
       return a.custom
         ? 'Needs no sign-in. Mates reach it on their next start.'
         : 'Needs no sign-in. Mates reach it as soon as you add it.'
+    case 'github_app':
+      return 'Uses the ttyl GitHub App: sign in once with a code, then pick the accounts, organizations and repositories it can use. Nothing to register, no secret.'
     case 'key':
       return 'Uses the key you pasted. It stays in your macOS Keychain and never reaches a file.'
     case 'app':

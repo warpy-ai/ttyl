@@ -11,7 +11,7 @@ These six have their own setup:
 | --- | --- | --- |
 | Linear | `https://mcp.linear.app/mcp` | None |
 | Jira (Atlassian) | `https://mcp.atlassian.com/v1/mcp` | None |
-| GitHub | `https://api.githubcopilot.com/mcp/` | Your GitHub OAuth app |
+| GitHub | `https://api.githubcopilot.com/mcp/` | None: the ttyl GitHub App |
 | Slack | `https://mcp.slack.com/mcp` | Your Slack app, once |
 | Gmail | `https://gmailmcp.googleapis.com/mcp/v1` | Your Google OAuth client, once |
 | Google Drive | `https://drivemcp.googleapis.com/mcp/v1` | The same Google client |
@@ -28,6 +28,12 @@ ttyl integrations                                   # status in the default prof
 ttyl integrations connect linear --profile work     # opens the browser
 ttyl integrations disconnect linear --profile work
 ```
+
+## GitHub
+
+GitHub works like the Claude GitHub App: there is nothing to register. Click **Connect** on GitHub and ttyl shows a short code. Click **Copy code and open GitHub**, paste it on GitHub's "Authorize your device" page and say yes. The first time, ttyl then opens the page where you install the ttyl GitHub App on your account or organizations and pick the repositories mates can work in. Change that any time with **Choose accounts and repositories** under GitHub.
+
+One GitHub sign-in serves every profile and the New workspace form's repository list. No client secret is ever stored or shipped.
 
 ## Add an app of your own
 

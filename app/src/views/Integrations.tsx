@@ -4,9 +4,10 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { appName, applyIntegration, look, setupSteps } from '../lib/integrations.ts'
+import { afterConnect, appName, applyIntegration, look, setupSteps } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
 import type { PageProps } from '../onboarding/steps.ts'
+import { GithubAppExtras } from './GithubApp.tsx'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -41,7 +42,7 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
         case 'connect':
         case 'reconnect': {
           const r = await bridge.api<ConnectStarted>('POST', `/v1/integrations/${i.id}/connect`, { profile })
-          await bridge.openUrl(r.auth_url)
+          afterConnect(r, (u) => bridge.openUrl(u))
           return
         }
         case 'cancel':
@@ -91,6 +92,15 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
                   )}
                 </div>
               </div>
+              {i.sign_in === 'github_app' && !i.shared && (
+                <GithubAppExtras
+                  bridge={bridge}
+                  integration={i}
+                  onCancel={() =>
+                    void bridge.api('DELETE', `/v1/integrations/${i.id}?profile=${encodeURIComponent(profile)}`).catch((e) => setError(errText(e)))
+                  }
+                />
+              )}
               {setup === i.id && (
                 <AppForm
                   bridge={bridge}
@@ -207,8 +217,8 @@ export function ConnectTools({ bridge }: PageProps) {
     <>
       <h2>Connect your apps</h2>
       <p className="dim intro">
-        Give your mates Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays in
-        your Keychain. Skip this and connect more later from Apps… in the menu bar.
+        Give your mates GitHub, Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays
+        in your Keychain. Skip this and connect more later from Apps… in the menu bar.
       </p>
       <IntegrationsList bridge={bridge} profile="default" />
     </>

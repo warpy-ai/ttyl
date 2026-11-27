@@ -186,6 +186,30 @@ impl Github {
         ))
     }
 
+    /// Whether the owner is signed in (the token may still turn out stale).
+    pub fn signed_in(&self) -> bool {
+        self.saved().is_some()
+    }
+
+    /// Where the owner installs the app on an account or organization.
+    pub fn install_link(&self) -> Option<String> {
+        self.install_url()
+    }
+
+    /// A working token for the owner's sign-in: what the GitHub
+    /// integration hands mates' sessions (integrations.rs).
+    pub async fn access_token(&self) -> Result<String> {
+        self.token().await
+    }
+
+    /// Stops a device sign-in in progress and leaves a finished one alone.
+    pub fn cancel_login(&self) {
+        let had = self.pending.lock().unwrap().take().is_some();
+        if had {
+            self.emit();
+        }
+    }
+
     pub fn view(&self) -> GithubView {
         let saved = self.saved();
         GithubView {

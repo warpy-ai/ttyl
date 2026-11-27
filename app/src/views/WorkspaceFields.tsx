@@ -93,6 +93,62 @@ export function FolderField({
   )
 }
 
+/**
+ * A GitHub device sign-in waiting for its code: the code, big, with copy
+ * and a button that copies it and opens GitHub's "Authorize your device"
+ * page. The code is on screen before the browser is.
+ */
+export function GithubDeviceCode({
+  bridge,
+  device,
+  help,
+  onCancel,
+}: {
+  bridge: Bridge
+  device: NonNullable<GithubView['pending']>
+  help: string
+  onCancel(): void
+}) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => setCopied(false), [device.user_code])
+  return (
+    <div className="gh-device" role="status">
+      <span className="gh-step dim">Your GitHub sign-in code</span>
+      <span className="gh-code mono" aria-label={`Code ${device.user_code}`}>
+        {device.user_code}
+        <button
+          type="button"
+          className="icon"
+          title="Copy the code"
+          aria-label="Copy the code"
+          onClick={async () => {
+            await bridge.copyText(device.user_code).then(() => setCopied(true), () => setCopied(false))
+          }}
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
+        </button>
+      </span>
+      <span className="gh-help dim">{help}</span>
+      <span className="gh-actions">
+        <button
+          type="button"
+          className="btn small primary"
+          onClick={async () => {
+            await bridge.copyText(device.user_code).then(() => setCopied(true), () => {})
+            await bridge.openUrl(device.verification_uri)
+          }}
+        >
+          <GithubMark size={12} />
+          Copy code and open GitHub
+        </button>
+        <button type="button" className="link dim" onClick={onCancel}>
+          Cancel
+        </button>
+      </span>
+    </div>
+  )
+}
+
 /** The GitHub sign-in, live. */
 export function useGithub(bridge: Bridge): [GithubView | null, (v: GithubView) => void] {
   const [gh, setGh] = useState<GithubView | null>(null)
@@ -146,7 +202,6 @@ export function RepoPicker({
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
-  const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -224,10 +279,9 @@ export function RepoPicker({
     setBusy(true)
     try {
       const v = await bridge.api<GithubView>('POST', '/v1/github/login')
-      setGh(v)
       // Show the code first; GitHub opens from the card's button, so the
       // code is on screen (and on the clipboard) before the browser is.
-      setCopied(false)
+      setGh(v)
     } catch (e) {
       setReposError(String((e as Error).message ?? e))
     } finally {
@@ -366,40 +420,12 @@ export function RepoPicker({
       </div>
 
       {gh?.pending && (
-        <div className="gh-device" role="status">
-          <span className="gh-step dim">Your GitHub sign-in code</span>
-          <span className="gh-code mono" aria-label={`Code ${gh.pending.user_code}`}>
-            {gh.pending.user_code}
-            <button
-              type="button"
-              className="icon"
-              title="Copy the code"
-              aria-label="Copy the code"
-              onClick={async () => {
-                await bridge.copyText(gh.pending!.user_code).then(() => setCopied(true), () => setCopied(false))
-              }}
-            >
-              {copied ? <Check size={14} /> : <Copy size={14} />}
-            </button>
-          </span>
-          <span className="gh-help dim">Paste it (⌘V) into the boxes on GitHub's "Authorize your device" page. This form fills in once GitHub says yes.</span>
-          <span className="gh-actions">
-            <button
-              type="button"
-              className="btn small primary"
-              onClick={async () => {
-                await bridge.copyText(gh.pending!.user_code).then(() => setCopied(true), () => {})
-                await bridge.openUrl(gh.pending!.verification_uri)
-              }}
-            >
-              <GithubMark size={12} />
-              Copy code and open GitHub
-            </button>
-            <button type="button" className="link dim" onClick={() => bridge.api<GithubView>('DELETE', '/v1/github').then(setGh)}>
-              Cancel
-            </button>
-          </span>
-        </div>
+        <GithubDeviceCode
+          bridge={bridge}
+          device={gh.pending}
+          help={'Paste it (⌘V) into the boxes on GitHub\'s "Authorize your device" page. This form fills in once GitHub says yes.'}
+          onCancel={() => void bridge.api<GithubView>('DELETE', '/v1/github').then(setGh)}
+        />
       )}
 
       {open && !full && (

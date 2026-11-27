@@ -59,6 +59,11 @@ pub enum Registration {
     /// client id and secret into ttyl. `app` names the app, so several
     /// integrations can share one (Gmail and Drive share `google`).
     App { app: String, console: String },
+    /// The ttyl GitHub App (github.rs): the owner installs it on their
+    /// account or organizations and signs in once with a device code.
+    /// Nothing to register and no client secret; every profile that
+    /// connects GitHub uses that one sign-in.
+    GithubApp,
     /// The server needs no sign-in at all.
     None,
     /// The owner pasted a key: fixed headers (a remote server) or
@@ -186,18 +191,12 @@ fn builtin() -> Vec<Provider> {
             name: "GitHub".into(),
             blurb: "Read code and issues, push branches, open and review pull requests".into(),
             mcp_url: "https://api.githubcopilot.com/mcp/".into(),
-            registration: Registration::App {
-                app: "github".into(),
-                console: "https://github.com/settings/applications/new".into(),
-            },
+            registration: Registration::GithubApp,
             auth_metadata: None,
-            scopes: Some("repo read:org".into()),
+            scopes: None,
             extra_auth_params: vec![],
             send_resource: false,
-            endpoints: Some((
-                "https://github.com/login/oauth/authorize".into(),
-                "https://github.com/login/oauth/access_token".into(),
-            )),
+            endpoints: None,
             rest_api: Some("https://api.github.com".into()),
             command: None,
             custom: false,
@@ -348,6 +347,10 @@ pub struct Integrations {
     /// Last failed sign-in per (profile, id).
     errors: Mutex<HashMap<(String, String), String>>,
     refresh: tokio::sync::Mutex<()>,
+    /// The owner's GitHub App sign-in, for `Registration::GithubApp`.
+    github: std::sync::OnceLock<Arc<crate::github::Github>>,
+    /// Scopes waiting on a GitHub device sign-in: (scope, only).
+    github_waiting: Mutex<Vec<(String, Option<Vec<String>>)>>,
 }
 
 fn token_account(profile: &str, id: &str) -> String {
@@ -418,7 +421,29 @@ impl Integrations {
             pending: Mutex::new(None),
             errors: Mutex::new(HashMap::new()),
             refresh: tokio::sync::Mutex::new(()),
+            github: std::sync::OnceLock::new(),
+            github_waiting: Mutex::new(Vec::new()),
         })
+    }
+
+    /// Hands over the owner's GitHub sign-in, which the GitHub
+    /// integration uses instead of an OAuth app of its own.
+    pub fn set_github(&self, github: Arc<crate::github::Github>) {
+        let _ = self.github.set(github);
+    }
+
+    fn github(&self) -> Result<&Arc<crate::github::Github>> {
+        self.github
+            .get()
+            .ok_or_else(|| CoreError::NotFound("GitHub sign-in isn't set up in ttyld".into()))
+    }
+
+    fn github_waits(&self, scope: &str) -> bool {
+        self.github_waiting
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(s, _)| s == scope)
     }
 
     fn dir(&self) -> PathBuf {
@@ -570,12 +595,15 @@ impl Integrations {
 
     fn view(&self, p: &Provider, profile: &str) -> IntegrationView {
         let state = self.state.lock().unwrap();
+        let github_app = p.registration == Registration::GithubApp;
         let busy = |scope: &str| {
-            self.pending
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|x| x.provider == p.id && x.profile == scope)
+            (github_app && self.github_waits(scope))
+                || self
+                    .pending
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|x| x.provider == p.id && x.profile == scope)
                 || self
                     .errors
                     .lock()
@@ -589,12 +617,17 @@ impl Integrations {
             None => profile.to_owned(),
         };
         let entry = state.profiles.get(&scope).and_then(|m| m.get(&p.id));
-        let connecting = self
-            .pending
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|x| x.provider == p.id && x.profile == scope);
+        let connecting = (github_app && self.github_waits(&scope))
+            || self
+                .pending
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|x| x.provider == p.id && x.profile == scope);
+        // A GitHub connection lives on the owner's GitHub sign-in: signed
+        // out (or an OAuth-app connection from before) means sign in again.
+        let github = if github_app { self.github.get() } else { None };
+        let github_gone = github_app && github.is_none_or(|g| !g.signed_in());
         let error = self
             .errors
             .lock()
@@ -606,6 +639,10 @@ impl Integrations {
             (_, Some(e), _) if e.expired.is_some() => {
                 (IntegrationState::Expired, e.expired.clone())
             }
+            (_, Some(_), _) if github_gone => (
+                IntegrationState::Expired,
+                Some("Sign in to GitHub again to give mates the ttyl GitHub App.".into()),
+            ),
             (_, Some(_), _) => (IntegrationState::Connected, None),
             (_, None, Some(err)) => (IntegrationState::Error, Some(err)),
             (_, None, None) => (IntegrationState::Disconnected, None),
@@ -614,6 +651,7 @@ impl Integrations {
             Registration::Dynamic => (false, None, "browser"),
             Registration::None => (false, None, "none"),
             Registration::Key => (false, None, "key"),
+            Registration::GithubApp => (false, None, "github_app"),
             Registration::App { app, console } => {
                 (!state.apps.contains(app), Some(console.clone()), "app")
             }
@@ -640,6 +678,7 @@ impl Integrations {
             profiles: entry.and_then(|e| e.only.clone()),
             custom: p.custom,
             address: p.custom.then(|| custom::address(p)),
+            install_url: github.and_then(|g| g.install_link()),
         }
     }
 
@@ -797,16 +836,23 @@ impl Integrations {
                 p.name
             )));
         }
+        if p.registration == Registration::GithubApp {
+            return self.connect_github(&p, profile, only).await;
+        }
         if matches!(p.registration, Registration::None | Registration::Key) {
             self.save_entry(profile, id, only)?;
             self.emit(id, profile);
             return Ok(ConnectStarted {
                 auth_url: String::new(),
                 done: true,
+                user_code: None,
             });
         }
         let app: Option<IntegrationApp> = match &p.registration {
-            Registration::Dynamic | Registration::None | Registration::Key => None,
+            Registration::Dynamic
+            | Registration::None
+            | Registration::Key
+            | Registration::GithubApp => None,
             Registration::App { app, console } => {
                 let raw = self.store.get(&app_account(app))?.ok_or_else(|| {
                     CoreError::BadRequest(format!(
@@ -909,7 +955,103 @@ impl Integrations {
         Ok(ConnectStarted {
             auth_url,
             done: false,
+            user_code: None,
         })
+    }
+
+    /// GitHub through the ttyl GitHub App: connected at once when the
+    /// owner is signed in, otherwise a device sign-in whose code comes back
+    /// here; the connection is made when GitHub says yes.
+    async fn connect_github(
+        self: &Arc<Self>,
+        p: &Provider,
+        profile: &str,
+        only: Option<Vec<String>>,
+    ) -> Result<ConnectStarted> {
+        let gh = Arc::clone(self.github()?);
+        if gh.signed_in() {
+            self.save_entry(profile, &p.id, only)?;
+            self.emit(&p.id, profile);
+            return Ok(ConnectStarted {
+                auth_url: String::new(),
+                done: true,
+                user_code: None,
+            });
+        }
+        // Listen before starting, so the answer can't slip past.
+        let rx = self.events.subscribe();
+        let device = match gh.view().pending {
+            Some(d) => d,
+            None => match gh.login().await {
+                Ok(v) => v
+                    .pending
+                    .ok_or_else(|| CoreError::Conflict("GitHub sent no sign-in code".into()))?,
+                Err(e) => {
+                    self.fail(&p.id, profile, &e.to_string());
+                    return Err(e);
+                }
+            },
+        };
+        let first = {
+            let mut w = self.github_waiting.lock().unwrap();
+            let first = w.is_empty();
+            w.retain(|(s, _)| s != profile);
+            w.push((profile.to_owned(), only));
+            first
+        };
+        self.errors
+            .lock()
+            .unwrap()
+            .remove(&(profile.to_owned(), p.id.clone()));
+        self.emit(&p.id, profile);
+        if first {
+            let me = Arc::clone(self);
+            let id = p.id.clone();
+            tokio::spawn(async move { me.await_github(id, rx).await });
+        }
+        Ok(ConnectStarted {
+            auth_url: device.verification_uri,
+            done: false,
+            user_code: Some(device.user_code),
+        })
+    }
+
+    /// Waits for the owner's GitHub device sign-in to finish, then
+    /// connects (or fails) every scope that asked for it.
+    async fn await_github(&self, id: String, mut rx: broadcast::Receiver<StreamEvent>) {
+        let outcome = tokio::time::timeout(SIGN_IN_TIMEOUT + Duration::from_secs(300), async {
+            loop {
+                if self.github_waiting.lock().unwrap().is_empty() {
+                    return None;
+                }
+                match rx.recv().await {
+                    Ok(StreamEvent::Github { github }) if github.signed_in => return Some(Ok(())),
+                    Ok(StreamEvent::Github { github }) if github.pending.is_none() => {
+                        return Some(Err(github
+                            .error
+                            .unwrap_or_else(|| "the GitHub sign-in was cancelled".into())))
+                    }
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(broadcast::error::RecvError::Closed) => return None,
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| Some(Err("the GitHub sign-in wasn't finished in time".into())));
+        let waiting = std::mem::take(&mut *self.github_waiting.lock().unwrap());
+        for (scope, only) in waiting {
+            match &outcome {
+                Some(Ok(())) => {
+                    if let Err(e) = self.save_entry(&scope, &id, only) {
+                        self.fail(&id, &scope, &e.to_string());
+                        continue;
+                    }
+                    self.emit(&id, &scope);
+                }
+                Some(Err(why)) => self.fail(&id, &scope, why),
+                None => self.emit(&id, &scope),
+            }
+        }
     }
 
     /// Discovery, client registration and the authorization URL.
@@ -1291,6 +1433,19 @@ impl Integrations {
                 }
             }
         }
+        if p.registration == Registration::GithubApp {
+            let none_left = {
+                let mut w = self.github_waiting.lock().unwrap();
+                let before = w.len();
+                w.retain(|(s, _)| s != profile);
+                before > 0 && w.is_empty()
+            };
+            if none_left {
+                if let Some(gh) = self.github.get() {
+                    gh.cancel_login();
+                }
+            }
+        }
         self.errors
             .lock()
             .unwrap()
@@ -1338,6 +1493,24 @@ impl Integrations {
                 .into_iter()
                 .map(|(k, v)| (k, Value::String(v)))
                 .collect());
+        }
+        if p.registration == Registration::GithubApp {
+            let connected = {
+                let state = self.state.lock().unwrap();
+                Self::scope_for(&state, id, profile).is_some()
+            };
+            if !connected {
+                return Err(CoreError::NotFound(format!(
+                    "{id} isn't connected in the {profile} profile"
+                )));
+            }
+            let token = self.github()?.access_token().await?;
+            let mut map = serde_json::Map::new();
+            map.insert(
+                "Authorization".into(),
+                Value::String(format!("Bearer {token}")),
+            );
+            return Ok(map);
         }
         // A profile without its own sign-in uses the shared one.
         let requested = profile;

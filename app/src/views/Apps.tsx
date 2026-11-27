@@ -16,9 +16,10 @@ import {
   signInText,
   tileHue,
 } from '../lib/apps.ts'
-import { applyIntegration, look } from '../lib/integrations.ts'
+import { afterConnect, applyIntegration, look } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
 import { AppForm } from './Integrations.tsx'
+import { GithubAppExtras } from './GithubApp.tsx'
 import { WhoPicker } from '../components/WhoPicker.tsx'
 import { AddCustomSheet } from './AddCustomApp.tsx'
 
@@ -100,7 +101,9 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
           profile: SHARED,
           ...(a.profiles ? { profiles: a.profiles } : {}),
         })
-        if (!r.done) await bridge.openUrl(r.auth_url)
+        afterConnect(r, (u) => bridge.openUrl(u))
+        // A device code shows in the app's sheet.
+        if (r.user_code) setSelected(a.id)
       } else {
         setSelected(a.id)
       }
@@ -283,7 +286,7 @@ function AppSheet({
         profile: SHARED,
         ...(only ? { profiles: only } : {}),
       })
-      if (!r.done) await bridge.openUrl(r.auth_url)
+      afterConnect(r, (u) => bridge.openUrl(u))
     })
   const remove = () =>
     run(async () => {
@@ -323,6 +326,7 @@ function AppSheet({
       )}
       <p className="dim">{signInText(a)}</p>
       {a.note && a.state !== 'connected' && <div className="key-hint">{a.note}</div>}
+      {a.sign_in === 'github_app' && <GithubAppExtras bridge={bridge} integration={a} onCancel={() => void disconnect()} />}
       <WhoPicker id={a.id} profiles={profiles} who={who} setWho={setWho} busy={busy} />
       {a.needs_app && <AppForm bridge={bridge} integration={a} onSaved={() => void connect()} />}
       {error && <div className="manage-error">{error}</div>}

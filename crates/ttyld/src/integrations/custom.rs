@@ -88,7 +88,7 @@ fn to_saved(p: &Provider) -> Saved {
         url: (!p.mcp_url.is_empty()).then(|| p.mcp_url.clone()),
         command: p.command.clone(),
         sign_in: match p.registration {
-            Registration::Dynamic | Registration::App { .. } => "browser",
+            Registration::Dynamic | Registration::App { .. } | Registration::GithubApp => "browser",
             Registration::Key => "key",
             Registration::None => "none",
         }
