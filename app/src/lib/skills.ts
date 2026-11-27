@@ -3,11 +3,12 @@
 // picked; a plugin brings several skills and commands for every mate.
 
 import type { PluginView, SkillListing, SkillPreview, SkillView } from './types.ts'
+import { t, tn } from './i18n/index.ts'
 
 export const SKILL_CATEGORIES: { id: string; label: string }[] = [
-  { id: 'coding', label: 'Coding' },
-  { id: 'work', label: 'Work' },
-  { id: 'writing', label: 'Writing' },
+  { id: 'coding', label: t('Coding') },
+  { id: 'work', label: t('Work') },
+  { id: 'writing', label: t('Writing') },
 ]
 
 /** Whether what was typed is somewhere to fetch from rather than a search. */
@@ -50,17 +51,20 @@ export function searchAdded(skills: SkillView[], plugins: PluginView[], query: s
 export function pluginLine(p: PluginView): string {
   const skills = p.commands.filter((c) => c.kind === 'skill').length
   const commands = p.commands.length - skills
-  const parts = [skills && `${skills} skill${skills === 1 ? '' : 's'}`, commands && `${commands} command${commands === 1 ? '' : 's'}`].filter(Boolean)
-  return parts.length ? `Plugin · ${parts.join(', ')}` : 'Plugin'
+  const parts = [
+    skills && tn(skills, '{n} skill', '{n} skills'),
+    commands && tn(commands, '{n} command', '{n} commands'),
+  ].filter(Boolean)
+  return parts.length ? `${t('Plugin')} · ${parts.join(', ')}` : t('Plugin')
 }
 
 /** Where a skill came from, in words. */
 export function sourceText(source: string): string {
-  if (source.startsWith('ttyl:')) return 'From ttyl'
+  if (source.startsWith('ttyl:')) return t('From ttyl')
   const gh = source.match(/^(?:https:\/\/)?github\.com\/([^/]+\/[^/]+)/)
-  if (gh) return `From ${gh[1]!.replace(/\.git$/, '')}`
-  if (/^[\w.-]+\/[\w.-]+$/.test(source)) return `From ${source}`
-  return `From ${source.split('/').filter(Boolean).pop() ?? source}`
+  if (gh) return t('From {source}', { source: gh[1]!.replace(/\.git$/, '') })
+  if (/^[\w.-]+\/[\w.-]+$/.test(source)) return t('From {source}', { source })
+  return t('From {source}', { source: source.split('/').filter(Boolean).pop() ?? source })
 }
 
 // ---- demo daemon -----------------------------------------------------------

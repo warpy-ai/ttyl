@@ -72,6 +72,10 @@ Right-click a workspace's number, or **Workspaces…** in the menu bar menu. Its
 
 ![The workspace settings panel above the input bar](/shots/guide/workspace-settings.webp)
 
+## A coding team per workspace
+
+The **Coding team** section of a workspace's settings sets up [pm, eng and review](/docs/coding-team/) there. They work in the workspace's repositories, show up beside the bar with its other mates, and keep their runs and weekday triage to this workspace. Another workspace can have a team of its own.
+
 ## What saving does
 
 A new folder, repository or variable needs a fresh session, so ttyl restarts mates where it safely can:
@@ -93,4 +97,6 @@ GET    /v1/workspaces/2
 PUT    /v1/workspaces/2        {"name","dir","repos","env","context"}
 DELETE /v1/workspaces/2        moves its mates to 1
 PATCH  /v1/mates/:id           {"workspace": 2}
+POST   /v1/workspaces/2/team   set up a coding team here
+DELETE /v1/workspaces/2/team   take it out; its mates stay open
 ```

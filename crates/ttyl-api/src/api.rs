@@ -594,6 +594,10 @@ pub struct RoutineView {
     /// The mate it runs in, started in `profile` when it isn't open.
     pub mate: String,
     pub profile: String,
+    /// The workspace that mate is in (the coding team's triage); any
+    /// workspace when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<u32>,
     /// Five-field cron in local time, or `@daily` and friends.
     pub schedule: String,
     pub prompt: String,
@@ -610,6 +614,8 @@ pub struct CreateRoutine {
     pub mate: String,
     #[serde(default)]
     pub profile: Option<String>,
+    #[serde(default)]
+    pub workspace: Option<u32>,
     pub schedule: String,
     pub prompt: String,
     #[serde(default)]
@@ -964,16 +970,44 @@ pub struct RepoActivity {
     pub merged: u32,
 }
 
-/// The coding team: role profiles, the repository they work on, and what
-/// each role still needs before a run can go end to end.
+/// A workspace's coding team: whether it is set up there, the
+/// repositories it works in (the workspace's own), and what each role
+/// still needs before a run can go end to end.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FactoryView {
-    /// The local checkout every mate gets a worktree of.
-    pub repo: Option<String>,
+    /// The workspace, 1 to 9.
+    pub workspace: u32,
+    /// Whether the team is set up in this workspace.
+    pub on: bool,
+    /// The issue tracker the team works from: an id in `issue_sources`.
+    #[serde(default)]
+    pub issues: String,
+    /// The trackers it can work from.
+    #[serde(default)]
+    pub issue_sources: Vec<IssueSource>,
+    /// The workspace's repositories: every team mate gets a worktree of
+    /// each one.
+    #[serde(default)]
+    pub repos: Vec<String>,
     pub roles: Vec<RoleView>,
-    /// The pm's daily triage routine, paused until the owner turns it on.
+    /// The pm's weekday triage routine in this workspace, paused until the
+    /// owner turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routine_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IssueSource {
+    /// The integration's id: `linear`, `jira`, `github`…
+    pub id: String,
+    pub name: String,
+}
+
+/// `PATCH /v1/workspaces/{n}/team`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchTeam {
+    #[serde(default)]
+    pub issues: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -982,17 +1016,11 @@ pub struct RoleView {
     pub role: String,
     pub blurb: String,
     pub installed: bool,
-    /// The open mate with this name, if any.
+    /// The open mate with this name in the workspace, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mate: Option<String>,
     /// Integrations this role uses that aren't connected in its profile.
     pub missing: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct SetupFactory {
-    /// Path to a local git checkout.
-    pub repo: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1226,6 +1254,18 @@ pub enum AlertKind {
     Group,
     /// A mate called the `notify` tool, or an integration changed state.
     Note,
+}
+
+/// The language ttyld writes notifications in and gives new mates
+/// (`GET`/`PUT /v1/locale`): a tag such as `en` or `pt-BR`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocaleView {
+    pub locale: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PutLocale {
+    pub locale: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1776,6 +1816,9 @@ pub struct WorkspaceView {
     /// Open mates in it, by id, in number order.
     #[serde(default)]
     pub mates: Vec<String>,
+    /// Whether the coding team (pm, eng, review) is set up here.
+    #[serde(default)]
+    pub team: bool,
 }
 
 /// Changes a workspace's settings. Fields left out stay as they are.

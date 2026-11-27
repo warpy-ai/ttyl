@@ -8,6 +8,7 @@ import type { Refs } from '../lib/refs.ts'
 import type { IssueDetail } from '../lib/types.ts'
 import { ago, issuePath, issueTask } from '../lib/pulls.ts'
 import { Reply } from './Reply.tsx'
+import { t } from '../lib/i18n/index.ts'
 
 export function IssueTab({
   bridge,
@@ -61,15 +62,15 @@ export function IssueTab({
       <div className="sub-body pr-empty">
         {error ? (
           <>
-            <div className="sub-error">{/isn't an issue|not found|404/i.test(error) ? `ttyl can't see ${repo}#${n}. It may be in a private repository the ttyl app isn't installed on.` : error}</div>
+            <div className="sub-error">{/isn't an issue|not found|404/i.test(error) ? t("ttyl can't see {ref}. It may be in a private repository the ttyl app isn't installed on.", { ref: `${repo}#${n}` }) : error}</div>
             <div className="pr-row">
               <button className="pr-btn" onClick={() => void bridge.openUrl(ghUrl).catch(() => {})}>
-                Open on GitHub ↗
+                {t('Open on GitHub ↗')}
               </button>
             </div>
           </>
         ) : (
-          <div className="sub-live">Reading {repo}#{n} from GitHub…</div>
+          <div className="sub-live">{t('Reading {ref} from GitHub…', { ref: `${repo}#${n}` })}</div>
         )}
       </div>
     )
@@ -80,7 +81,7 @@ export function IssueTab({
     <>
       <div className="sub-meta pr-meta">
         <span className={`pr-state ${open ? 'open' : issue.state_reason === 'not_planned' ? 'draft' : 'merged'}`}>
-          {open ? 'Open issue' : issue.state_reason === 'not_planned' ? 'Not planned' : 'Closed'}
+          {open ? t('Open issue') : issue.state_reason === 'not_planned' ? t('Not planned') : t('Closed')}
         </span>
         {issue.labels.map((l) => (
           <span key={l} className="pr-label">
@@ -89,7 +90,7 @@ export function IssueTab({
         ))}
         <span style={{ flex: 1 }} />
         <button className="link" onClick={() => void load()}>
-          refresh
+          {t('refresh')}
         </button>
         <button className="link" title={ghUrl} onClick={() => void bridge.openUrl(ghUrl).catch(() => {})}>
           GitHub ↗
@@ -100,14 +101,15 @@ export function IssueTab({
           {issue.title} <span className="dim mono">#{issue.number}</span>
         </div>
         <div className="pr-by dim">
-          {issue.author ? `${issue.author} · ` : ''}opened {ago(issue.created_at)} ago
-          {issue.assignees.length ? ` · assigned to ${issue.assignees.join(', ')}` : ''}
+          {issue.author ? `${issue.author} · ` : ''}
+          {t('opened {time} ago', { time: ago(issue.created_at) })}
+          {issue.assignees.length ? ` · ${t('assigned to {names}', { names: issue.assignees.join(', ') })}` : ''}
         </div>
         {open && (
           <div className="pr-row">
             <button
               className="pr-btn primary"
-              title={`Send ${mateName} this issue as its next task`}
+              title={t('Send {name} this issue as its next task', { name: mateName })}
               onClick={async () => {
                 setError(null)
                 try {
@@ -118,7 +120,7 @@ export function IssueTab({
                 }
               }}
             >
-              {given ? `Given to ${mateName}` : `Give to ${mateName}`}
+              {given ? t('Given to {name}', { name: mateName }) : t('Give to {name}', { name: mateName })}
             </button>
           </div>
         )}
@@ -127,13 +129,13 @@ export function IssueTab({
             <Reply text={issue.body} html={issue.body_html} github fresh={false} refs={refs} />
           </div>
         ) : (
-          <div className="dim">No description.</div>
+          <div className="dim">{t('No description.')}</div>
         )}
         {issue.comments.map((c, i) => (
           <div key={i} className="sub-card pr-event">
             <div className="pr-event-head">
-              <span className="pr-author">{c.author ?? 'someone'}</span>
-              <span className="dim">commented</span>
+              <span className="pr-author">{c.author ?? t('someone')}</span>
+              <span className="dim">{t('commented')}</span>
               <span style={{ flex: 1 }} />
               <span className="dim">{ago(c.created_at)}</span>
             </div>
@@ -149,7 +151,7 @@ export function IssueTab({
       {issue.can_act ? (
         <div className="sub-foot">
           <div className="sub-input">
-            <textarea rows={2} value={text} placeholder="Comment on GitHub as you…" onChange={(e) => setText(e.target.value)} />
+            <textarea rows={2} value={text} placeholder={t('Comment on GitHub as you…')} onChange={(e) => setText(e.target.value)} />
           </div>
           <div className="pr-row">
             <button
@@ -159,30 +161,30 @@ export function IssueTab({
                 if (await act('comment', issuePath(repo, n, 'comment'), { body: text })) setText('')
               }}
             >
-              {busy === 'comment' ? 'Sending…' : 'Comment'}
+              {busy === 'comment' ? t('Sending…') : t('Comment')}
             </button>
             <span style={{ flex: 1 }} />
             {open ? (
               <>
                 <button className="pr-btn" disabled={busy != null} onClick={() => void act('state', issuePath(repo, n, 'state'), { state: 'closed', reason: 'not_planned' })}>
-                  Close as not planned
+                  {t('Close as not planned')}
                 </button>
                 <button className="pr-btn" disabled={busy != null} onClick={() => void act('state', issuePath(repo, n, 'state'), { state: 'closed' })}>
-                  Close
+                  {t('Close')}
                 </button>
               </>
             ) : (
               <button className="pr-btn" disabled={busy != null} onClick={() => void act('state', issuePath(repo, n, 'state'), { state: 'open' })}>
-                Reopen
+                {t('Reopen')}
               </button>
             )}
           </div>
         </div>
       ) : (
         <div className="sub-foot dim pr-hint">
-          Sign in to GitHub to comment or close it here.{' '}
+          {t('Sign in to GitHub to comment or close it here.')}{' '}
           <button className="link" onClick={() => void bridge.showManage('workspaces').catch(() => {})}>
-            Sign in
+            {t('Sign in')}
           </button>
         </div>
       )}

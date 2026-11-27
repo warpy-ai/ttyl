@@ -35,11 +35,11 @@ struct NewMateSheet: View {
                 .background(Theme.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.1)))
                 .focused($focused)
-            section("WORKSPACE") {
+            section(t("WORKSPACE")) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(groups) { g in
-                            choice("\(g.workspace.n) · \(g.workspace.name ?? "workspace")", on: picked == g.workspace.n) {
+                            choice("\(g.workspace.n) · \(g.workspace.name ?? t("workspace"))", on: picked == g.workspace.n) {
                                 workspace = g.workspace.n
                             }
                         }
@@ -50,7 +50,7 @@ struct NewMateSheet: View {
                     }
                 }
             }
-            section("AGENT") {
+            section(t("AGENT")) {
                 HStack(spacing: 8) {
                     ForEach(Agent.allCases) { a in
                         choice(a.rawValue, on: agent == a) { agent = a }

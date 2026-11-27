@@ -172,7 +172,10 @@ fn boot_script(view: &str, id: Option<&str>, expanded: bool) -> String {
     let id = id
         .map(|i| format!("'{}'", i.replace(['\'', '\\'], "")))
         .unwrap_or("undefined".into());
-    format!("window.__TTYL__ = {{ view: '{view}', id: {id}, expanded: {expanded} }};")
+    format!(
+        "{} window.__TTYL__ = {{ view: '{view}', id: {id}, expanded: {expanded} }};",
+        crate::language::boot_script()
+    )
 }
 
 /// The primary screen's work area (excluding the menu bar and Dock), in
@@ -882,10 +885,11 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         Some("integrations") => "apps".to_owned(),
         // The Plugins tab is now part of Skills.
         Some("plugins") => "skills".to_owned(),
-        Some(
-            t @ ("profiles" | "voice" | "apps" | "team" | "about" | "workspaces" | "skills"
-            | "phone"),
-        ) => t.to_owned(),
+        // The coding team lives in each workspace's settings now.
+        Some("team") => "workspaces".to_owned(),
+        Some(t @ ("profiles" | "voice" | "apps" | "about" | "workspaces" | "skills" | "phone")) => {
+            t.to_owned()
+        }
         Some(t)
             if t.strip_prefix("workspace:")
                 .is_some_and(|n| n.len() == 1 && n.chars().all(|c| ('1'..='9').contains(&c))) =>
@@ -905,9 +909,10 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     let r = padded(panel_logical(work_area(&app)));
     let win = WebviewWindowBuilder::new(&app, "manage", WebviewUrl::App("index.html".into()))
         .initialization_script(format!(
-            "window.__TTYL__ = {{ view: 'manage', tab: '{tab}' }};"
+            "{} window.__TTYL__ = {{ view: 'manage', tab: '{tab}' }};",
+            crate::language::boot_script()
         ))
-        .title("ttyl settings")
+        .title(ttyl_api::i18n::tr("ttyl settings"))
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -924,6 +929,16 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     show_bar_now(&app);
     let _ = win.set_focus();
     Ok(())
+}
+
+/// Window titles in the current language, after it changes.
+pub fn retitle(app: &AppHandle) {
+    use ttyl_api::i18n::tr;
+    for (label, title) in [("manage", "ttyl settings"), ("onboarding", "Set up ttyl")] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_title(tr(title));
+        }
+    }
 }
 
 #[tauri::command]
@@ -944,8 +959,11 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
     }
     let r = padded(panel_logical(work_area(&app)));
     let win = WebviewWindowBuilder::new(&app, "onboarding", WebviewUrl::App("index.html".into()))
-        .initialization_script("window.__TTYL__ = { view: 'onboarding' };")
-        .title("Set up ttyl")
+        .initialization_script(format!(
+            "{} window.__TTYL__ = {{ view: 'onboarding' }};",
+            crate::language::boot_script()
+        ))
+        .title(ttyl_api::i18n::tr("Set up ttyl"))
         .transparent(true)
         .decorations(false)
         .shadow(false)
@@ -1756,7 +1774,7 @@ fn float_bar(app: &AppHandle, active: bool) {
 /// visible (behind that app's windows, never over them) instead of
 /// vanishing.
 #[cfg(target_os = "macos")]
-fn sink_panels(app: &AppHandle, sink: bool) {
+pub(crate) fn sink_panels(app: &AppHandle, sink: bool) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         for label in ["manage", "onboarding"] {
@@ -1836,6 +1854,9 @@ pub fn watch_activation(app: &AppHandle) {
 
 #[cfg(not(target_os = "macos"))]
 pub fn watch_activation(_app: &AppHandle) {}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn sink_panels(_app: &AppHandle, _sink: bool) {}
 
 /// ⌘`: focuses the next open box.
 #[tauri::command]

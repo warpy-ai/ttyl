@@ -14,6 +14,7 @@ import React, { useEffect, useState } from 'react'
 import useMeasure from 'react-use-measure'
 
 import { cn } from '@/lib/utils'
+import { t } from '@/i18n.ts'
 
 export type AiStatusState = 'thinking' | 'researching' | 'analyzing' | 'writing' | 'done' | 'error'
 
@@ -24,12 +25,12 @@ export type AiStatusStateConfig = {
 }
 
 const DEFAULT_STATES: Record<AiStatusState, AiStatusStateConfig> = {
-    thinking: { label: 'Thinking', active: true },
-    researching: { label: 'Researching', active: true },
-    analyzing: { label: 'Analyzing', active: true },
-    writing: { label: 'Writing', active: true },
-    done: { label: (elapsed) => (elapsed ? `Worked for ${elapsed}` : 'Done'), active: false },
-    error: { label: (elapsed) => (elapsed ? `Failed after ${elapsed}` : 'Failed'), active: false },
+    thinking: { label: t('Thinking'), active: true },
+    researching: { label: t('Researching'), active: true },
+    analyzing: { label: t('Analyzing'), active: true },
+    writing: { label: t('Writing'), active: true },
+    done: { label: (elapsed) => (elapsed ? t('Worked for {time}', { time: elapsed }) : t('Done')), active: false },
+    error: { label: (elapsed) => (elapsed ? t('Failed after {time}', { time: elapsed }) : t('Failed')), active: false },
 }
 
 const PEN_PATH = 'M3.78181 16.3092L3 21L7.69086 20.2182C8.50544 20.0825 9.25725 19.6956 9.84119 19.1116L20.4198 8.53288C21.1934 7.75922 21.1934 6.5049 20.4197 5.73126L18.2687 3.58024C17.495 2.80658 16.2406 2.80659 15.4669 3.58027L4.88841 14.159C4.30447 14.7429 3.91757 15.4947 3.78181 16.3092Z'

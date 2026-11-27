@@ -2,6 +2,8 @@
 // in (src-tauri/src/setup.rs, crates/ttyl-setup) and the pure decisions the
 // onboarding window makes from them. Pure, so they are tested.
 
+import { t } from './i18n/index.ts'
+
 export type CheckState = 'ok' | 'missing' | 'problem' | 'unknown'
 
 export interface Check {
@@ -50,6 +52,10 @@ export interface TailscaleCheck {
   detail?: string
   /** What Install runs in Terminal; none means the App Store page opens. */
   install?: string
+  /** `app` (Tailscale.app) or `cli` (the command line and daemon, no app). */
+  kind?: 'app' | 'cli'
+  /** For `cli`: what Start / Sign in runs in Terminal. */
+  start?: string
 }
 
 export interface SetupStatus {
@@ -133,18 +139,18 @@ export function signInLine(auth: Auth): string {
   if (auth.state === 'ok') {
     switch (auth.method) {
       case 'claude.ai':
-        return 'Signed in to Claude Code with your Claude account.'
+        return t('Signed in to Claude Code with your Claude account.')
       case 'api_key':
       case 'api_key_helper':
-        return 'Claude Code is set up with an API key, not your plan. Sign in again to use your plan.'
+        return t('Claude Code is set up with an API key, not your plan. Sign in again to use your plan.')
       case undefined:
-        return 'Claude Code is signed in.'
+        return t('Claude Code is signed in.')
       default:
-        return `Claude Code is signed in (${auth.method}).`
+        return t('Claude Code is signed in ({method}).', { method: auth.method })
     }
   }
-  if (auth.state === 'missing') return auth.detail ?? 'Claude Code isn’t signed in yet.'
-  return auth.detail ?? 'Couldn’t tell whether Claude Code is signed in.'
+  if (auth.state === 'missing') return auth.detail ?? t('Claude Code isn’t signed in yet.')
+  return auth.detail ?? t('Couldn’t tell whether Claude Code is signed in.')
 }
 
 /** A plan sign-in is one Claude Code made with a Claude account. */
@@ -156,15 +162,15 @@ export function planSignedIn(auth: Auth): boolean {
 export function permissionLabel(p: PermissionState): { text: string; tone: 'ok' | 'todo' | 'warn' | 'dim' } {
   switch (p) {
     case 'granted':
-      return { text: 'Allowed', tone: 'ok' }
+      return { text: t('Allowed'), tone: 'ok' }
     case 'not_determined':
-      return { text: 'Not asked yet', tone: 'todo' }
+      return { text: t('Not asked yet'), tone: 'todo' }
     case 'denied':
-      return { text: 'Turned off', tone: 'warn' }
+      return { text: t('Turned off'), tone: 'warn' }
     case 'restricted':
-      return { text: 'Blocked by your Mac’s settings', tone: 'warn' }
+      return { text: t('Blocked by your Mac’s settings'), tone: 'warn' }
     default:
-      return { text: 'Check it works', tone: 'dim' }
+      return { text: t('Check it works'), tone: 'dim' }
   }
 }
 

@@ -6,6 +6,8 @@ export interface ChannelEnv {
   mateId: string
   secret: string
   hubUrl: string
+  /** The owner's language (docs/I18N.md), such as `en` or `pt-BR`. */
+  locale?: string
 }
 
 export function parseEnv(text: string): Record<string, string> {
@@ -36,5 +38,5 @@ export function readEnvFile(path: string): ChannelEnv {
   if (url.protocol !== 'ws:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
     throw new Error('the hub must be a ws:// URL on the loopback interface')
   }
-  return { mateId, secret, hubUrl }
+  return { mateId, secret, hubUrl, ...(vars.TTYL_LOCALE ? { locale: vars.TTYL_LOCALE } : {}) }
 }

@@ -11,7 +11,6 @@ import type { PermissionState, SetupStatus } from './setup.ts'
 import type { Edge, TileInfo } from './tiling.ts'
 
 export type ManageTab =
-  | 'team'
   | 'workspaces'
   | 'skills'
   | 'routines'
@@ -190,6 +189,11 @@ export interface Bridge {
   /** Remembers that setup is done, closes the window and shows the bar. */
   setupFinish(): Promise<void>
   showOnboarding(): Promise<void>
+  /**
+   * Saves the owner's language choice (`system`, `en`, `pt-BR`), rebuilds
+   * the menu bar menu, tells ttyld and reloads the other windows.
+   */
+  setLanguage(choice: string): Promise<void>
   hideOnboarding(): Promise<void>
 }
 

@@ -758,3 +758,13 @@ describe('rateLimitFrame', () => {
     expect(rateLimitFrame(null)).toBeNull()
   })
 })
+
+describe('language rule', () => {
+  test('follows the person, with the owner language as the default', async () => {
+    const { languageRule, instructionsFor } = await import('../src/tools.ts')
+    expect(languageRule('pt-BR')).toContain('Brazilian Portuguese')
+    expect(languageRule('en')).toContain('reply in English')
+    expect(languageRule()).toContain('Reply in the language the person writes to you in.')
+    expect(instructionsFor('pt-BR')).toContain('Brazilian Portuguese')
+  })
+})

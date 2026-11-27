@@ -2,11 +2,12 @@
 // setting in one go (docs/DESIGN.md, "New workspace"). The full settings
 // panel edits them later.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
 import { rowsToEnv, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
+import { t } from '../lib/i18n/index.ts'
 
 /**
  * Local paths for the chosen repositories, cloning the GitHub ones first
@@ -21,7 +22,7 @@ export async function resolveRepos(bridge: Bridge, repos: RepoChoice[], progress
       out.push(r.path)
       continue
     }
-    progress(`Cloning ${r.full_name}…`)
+    progress(t('Cloning {repo}…', { repo: r.full_name }))
     const c = await bridge.api<ClonedRepo>('POST', '/v1/github/clone', { full_name: r.full_name })
     out.push(c.path)
   }
@@ -37,28 +38,21 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const info = useFolderInfo(bridge, dir)
-  // Set up the coding team (pm, eng, review) on this workspace's repository.
+  // Set up the coding team (pm, eng, review) in this workspace: it works in
+  // the workspace's repositories, or its folder when that is a checkout.
   const [withTeam, setWithTeam] = useState(false)
-  const [teamRepo, setTeamRepo] = useState<string | null>(null)
-  useEffect(() => {
-    bridge.api<FactoryView>('GET', '/v1/factory').then((f) => setTeamRepo(f.repo), () => setTeamRepo(null))
-  }, [bridge])
-  const first = repos.find((r) => r.kind !== 'source')
-  // With only sources, the team works on the first ticked repository in them.
-  const fromSource = repos
-    .flatMap((r) => (r.kind === 'source' ? (r.found?.repos ?? []).filter((x) => !r.excluded.includes(x.path)) : []))
-    .at(0)?.path
-  const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.kind === 'local' ? first.path : null) : (fromSource ?? (info?.git ? dir.trim() : null))
+  const fromSource = repos.some((r) => r.kind === 'source' && (r.found?.repos ?? []).some((x) => !r.excluded.includes(x.path)))
+  const teamReady = repos.some((r) => r.kind !== 'source') || fromSource || !!info?.git
 
   async function create() {
     if (busy) return
     const vars = rowsToEnv(env)
     if (vars.error) return setError(vars.error)
-    setBusy('Creating…')
+    setBusy(t('Creating…'))
     setError(null)
     try {
       const paths = await resolveRepos(bridge, repos, setBusy)
-      setBusy('Creating…')
+      setBusy(t('Creating…'))
       const body: PutWorkspace = {
         name: name.trim(),
         dir: dir.trim(),
@@ -68,10 +62,9 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
       }
       await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
-      const repo = paths[0] ?? fromSource ?? (info?.git ? dir.trim() : null)
-      if (withTeam && repo) {
-        setBusy('Setting up the team…')
-        await bridge.api<FactoryView>('POST', '/v1/factory', { repo })
+      if (withTeam && teamReady) {
+        setBusy(t('Setting up the team…'))
+        await bridge.api<FactoryView>('POST', `/v1/workspaces/${n}/team`)
       }
       onDone(n)
     } catch (e) {
@@ -84,7 +77,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   return (
     <form
       className="new-ws glass"
-      aria-label={`New workspace ${n}`}
+      aria-label={t('New workspace {n}', { n })}
       onSubmit={(e) => {
         e.preventDefault()
         void create()
@@ -102,51 +95,45 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
     >
       <header>
         <span className="mono num">{n}</span>
-        <b>New workspace</b>
-        <span className="dim">⌘⏎ to create · Esc to cancel</span>
+        <b>{t('New workspace')}</b>
+        <span className="dim">{t('⌘⏎ to create · Esc to cancel')}</span>
       </header>
       <div className="grid">
         <label>
-          <span>Name</span>
-          <input autoFocus value={name} maxLength={24} placeholder={`Workspace ${n}`} onChange={(e) => setName(e.target.value)} />
+          <span>{t('Name')}</span>
+          <input autoFocus value={name} maxLength={24} placeholder={t('Workspace {n}', { n })} onChange={(e) => setName(e.target.value)} />
         </label>
         <div className="field">
-          <span>Folder</span>
+          <span>{t('Folder')}</span>
           <FolderField bridge={bridge} value={dir} onChange={setDir} info={info} />
         </div>
         <div className="field wide">
-          <span>Git repositories</span>
+          <span>{t('Git repositories')}</span>
           <RepoPicker bridge={bridge} value={repos} onChange={setRepos} folder={dir} folderInfo={info} />
         </div>
         <div className="field wide">
-          <span>Environment</span>
+          <span>{t('Environment')}</span>
           <EnvEditor bridge={bridge} rows={env} onChange={setEnv} folder={dir} folderInfo={info} />
         </div>
         <label className="wide">
-          <span>Context</span>
-          <textarea rows={2} value={context} placeholder="What this workspace is about, conventions, where things live…" onChange={(e) => setContext(e.target.value)} />
+          <span>{t('Context')}</span>
+          <textarea rows={2} value={context} placeholder={t('What this workspace is about, conventions, where things live…')} onChange={(e) => setContext(e.target.value)} />
         </label>
       </div>
       {error && <div className="manage-error">{error}</div>}
       <footer>
-        <label className="team-check" title={teamTarget ? undefined : 'Add a git repository first'}>
-          <input type="checkbox" checked={withTeam && !!teamTarget} disabled={!teamTarget} onChange={(e) => setWithTeam(e.target.checked)} />
+        <label className="team-check" title={teamReady ? undefined : t('Add a git repository first')}>
+          <input type="checkbox" checked={withTeam && teamReady} disabled={!teamReady} onChange={(e) => setWithTeam(e.target.checked)} />
           <span>
-            Set up a coding team here
-            <small className="dim">
-              {!teamTarget
-                ? 'pm, eng and review, once there is a repository'
-                : teamRepo && teamRepo !== teamTarget
-                  ? `pm, eng and review move here from ${teamRepo.split('/').pop()}`
-                  : 'pm, eng and review work in this repository'}
-            </small>
+            {t('Set up a coding team here')}
+            <small className="dim">{teamReady ? t('pm, eng and review start in this workspace') : t('pm, eng and review, once there is a repository')}</small>
           </span>
         </label>
         <button type="button" className="btn" onClick={() => onDone(null)}>
-          Cancel
+          {t('Cancel')}
         </button>
         <button type="submit" className="btn primary" disabled={!!busy}>
-          {busy ?? 'Create workspace'}
+          {busy ?? t('Create workspace')}
         </button>
       </footer>
     </form>

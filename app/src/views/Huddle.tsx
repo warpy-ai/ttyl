@@ -11,6 +11,7 @@ import { ago, label, type DaemonState } from '../lib/store.ts'
 import { applyHandoff, applyMerge, phaseText, roleOf, runPhase, runTitle } from '../lib/team.ts'
 import type { RunView } from '../lib/types.ts'
 import { MergeCard } from '../components/MergeCard.tsx'
+import { t } from '../lib/i18n/index.ts'
 
 interface Row {
   mateId: string
@@ -95,7 +96,7 @@ export function Huddle({ bridge, state, view }: { bridge: Bridge; state: DaemonS
   const replied = group.rows.filter((r) => r.reply).length
   const passed = group.rows.filter((r) => r.passed).length
   return (
-    <div className="huddle glass" role="dialog" aria-label="Group replies" ref={root}>
+    <div className="huddle glass" role="dialog" aria-label={t('Group replies')} ref={root}>
       <div className="original">
         <span className="dim">You to {group.rows.length} mates:</span> {group.text}
       </div>
@@ -117,16 +118,18 @@ export function Huddle({ bridge, state, view }: { bridge: Bridge; state: DaemonS
               {r.reply ? (
                 <div className="text">{r.reply}</div>
               ) : r.passed ? (
-                <div className="text dim">passed</div>
+                <div className="text dim">{t('passed')}</div>
               ) : (
-                <div className="text dim">{c.status === 'ask' ? 'waiting on an approval…' : 'working…'}</div>
+                <div className="text dim">{c.status === 'ask' ? t('waiting on an approval…') : t('working…')}</div>
               )}
             </div>
           </button>
         )
       })}
       <div className="dim" style={{ fontSize: 12, padding: '0 4px' }}>
-        {replied} replied{passed ? `, ${passed} passed` : ''}
+        {passed
+          ? t('{replied} replied, {passed} passed', { replied, passed })
+          : t('{replied} replied', { replied })}
       </div>
     </div>
   )
@@ -157,9 +160,9 @@ function Standup({
   // huddle's own fetch missed.
   const merges = run.merges.map((m) => state.merges.find((x) => x.id === m.id) ?? m)
   return (
-    <div className="huddle glass standup" role="dialog" aria-label="Team stand-up" ref={root}>
+    <div className="huddle glass standup" role="dialog" aria-label={t('Team stand-up')} ref={root}>
       <div className="original">
-        <span className="dim">Team ·</span> {runTitle(run)}
+        <span className="dim">{t('Team ·')}</span> {runTitle(run)}
       </div>
       {run.steps.map((s) => (
         <button key={s.id} className="row step" onClick={() => open(s.to_id)} title={`Open ${s.to_label}`}>
@@ -172,7 +175,7 @@ function Standup({
           </span>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div className="who">
-              {roleOf(s.from_label)} <span className="dim">to</span> {roleOf(s.to_label)}
+              {roleOf(s.from_label)} <span className="dim">{t('to')}</span> {roleOf(s.to_label)}
               <span className="dim when"> · {ago(s.created_at)}</span>
             </div>
             <div className="text">{s.task}</div>

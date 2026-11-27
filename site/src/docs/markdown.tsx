@@ -5,6 +5,7 @@
 import { Marked, type Token, type Tokens, type TokenizerAndRendererExtension } from 'marked'
 import type { ReactNode } from 'react'
 import { CodeBlock } from '@/components/rare/code-block.tsx'
+import { href as localHref, t as tr } from '@/i18n.ts'
 
 /** `[[⌘K]]` or `[[⌘ ⇧ E]]`: one or more key caps. */
 const kbd: TokenizerAndRendererExtension = {
@@ -22,7 +23,26 @@ const kbd: TokenizerAndRendererExtension = {
 const md = new Marked({ gfm: true, extensions: [kbd] })
 
 export function lex(src: string): Token[] {
-  return md.lexer(src)
+  const tokens = md.lexer(src)
+  for (const t of tokens) if (t.type === 'heading') pinId(t as Tokens.Heading)
+  return tokens
+}
+
+/**
+ * `## Primeiros passos {#first-steps}`: a heading with its id written out,
+ * so a translated page keeps the English page's anchors.
+ */
+function pinId(h: Tokens.Heading & { pinned?: string }) {
+  const m = /\s*\{#([a-z0-9-]+)\}\s*$/.exec(h.text)
+  if (!m) return
+  h.pinned = m[1]
+  h.text = h.text.slice(0, m.index)
+  const last = h.tokens[h.tokens.length - 1]
+  if (last && 'text' in last) {
+    const cut = (s: string) => s.replace(/\s*\{#[a-z0-9-]+\}\s*$/, '')
+    last.text = cut(last.text)
+    last.raw = cut(last.raw)
+  }
 }
 
 export function slugify(text: string) {
@@ -127,7 +147,7 @@ function InlineToken({ t }: { t: Token }): ReactNode {
       const external = /^https?:/.test(x.href)
       return (
         <a
-          href={x.href}
+          href={x.href.startsWith('/docs') ? localHref(x.href) : x.href}
           title={x.title ?? undefined}
           {...(external ? { target: '_blank', rel: 'noreferrer' } : {})}
           className="text-ink underline decoration-[color-mix(in_srgb,var(--tint-1)_55%,transparent)] decoration-1 underline-offset-[3px] transition-colors hover:decoration-[var(--tint-1)]"
@@ -148,11 +168,11 @@ function InlineToken({ t }: { t: Token }): ReactNode {
 /* ---------- Blocks ---------- */
 
 const CALLOUT: Record<string, { label: string; color: string }> = {
-  NOTE: { label: 'Note', color: 'var(--tint-1)' },
-  TIP: { label: 'Tip', color: 'var(--tint-2)' },
-  IMPORTANT: { label: 'Important', color: 'var(--tint-5)' },
-  WARNING: { label: 'Warning', color: 'var(--ask)' },
-  CAUTION: { label: 'Caution', color: 'var(--error)' },
+  NOTE: { label: tr('Note'), color: 'var(--tint-1)' },
+  TIP: { label: tr('Tip'), color: 'var(--tint-2)' },
+  IMPORTANT: { label: tr('Important'), color: 'var(--tint-5)' },
+  WARNING: { label: tr('Warning'), color: 'var(--ask)' },
+  CAUTION: { label: tr('Caution'), color: 'var(--error)' },
 }
 
 export type Heading = { id: string; text: string; depth: number }
@@ -165,7 +185,8 @@ export function headings(tokens: Token[]): Heading[] {
     if (t.type !== 'heading') continue
     const h = t as Tokens.Heading
     const text = plain(h.tokens)
-    out.push({ id: uniqueId(slugify(text), seen), text, depth: h.depth })
+    const pinned = (h as { pinned?: string }).pinned
+    out.push({ id: uniqueId(pinned ?? slugify(text), seen), text, depth: h.depth })
   }
   return out
 }
@@ -199,7 +220,7 @@ function Block({ t, id }: { t: Token; id?: string }): ReactNode {
       const x = t as Tokens.Heading
       const body = <Inline tokens={x.tokens} />
       const anchor = (
-        <a href={`#${id}`} className="ml-2 text-faint opacity-0 transition-opacity group-hover:opacity-100" aria-label="Link to this section">
+        <a href={`#${id}`} className="ml-2 text-faint opacity-0 transition-opacity group-hover:opacity-100" aria-label={tr('Link to this section')}>
           #
         </a>
       )

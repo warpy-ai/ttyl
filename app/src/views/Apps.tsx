@@ -22,6 +22,7 @@ import { AppForm } from './Integrations.tsx'
 import { GithubAppExtras } from './GithubApp.tsx'
 import { WhoPicker } from '../components/WhoPicker.tsx'
 import { AddCustomSheet } from './AddCustomApp.tsx'
+import { t } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -55,7 +56,7 @@ function StatePill({ app, row }: { app: IntegrationView; row?: boolean }) {
   // In the list, Manage already says it is connected.
   if (app.state === 'disconnected' || (row && app.state === 'connected')) return null
   const l = look(app)
-  return <span className={`pill ${l.tone}`}>{app.state === 'connecting' ? 'Signing in…' : l.label}</span>
+  return <span className={`pill ${l.tone}`}>{app.state === 'connecting' ? t('Signing in…') : l.label}</span>
 }
 
 export function AppsTab({ bridge }: { bridge: Bridge }) {
@@ -149,8 +150,7 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
   return (
     <div className="manage-body apps">
       <p className="dim intro">
-        Connect the tools your mates work with. Connect an app once and every mate can use it, or only the profiles
-        you pick. Mates ask you before each use.
+        {t('Connect the tools your mates work with. Connect an app once and every mate can use it, or only the profiles you pick. Mates ask you before each use.')}
       </p>
       <div className="apps-top">
         <input
@@ -158,17 +158,17 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={apps ? `Search ${apps.length} apps` : 'Search apps'}
-          aria-label="Search apps"
+          placeholder={apps ? t('Search {n} apps', { n: apps.length }) : t('Search apps')}
+          aria-label={t('Search apps')}
           spellCheck={false}
         />
         <button className="btn" onClick={() => setAdding(true)}>
-          + Add custom app
+          {t('+ Add custom app')}
         </button>
       </div>
       {error && <div className="manage-error">{error}</div>}
       {!query && connected.length > 0 && (
-        <div className="apps-connected" aria-label="Connected apps">
+        <div className="apps-connected" aria-label={t('Connected apps')}>
           {connected.map((a) => (
             <button key={a.id} className="app-chip" onClick={() => setSelected(a.id)} title={a.note ?? look(a).label}>
               <Tile app={a} />
@@ -180,11 +180,11 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
       )}
       {apps && found.length === 0 && (
         <div className="empty dim">
-          <p>No app matches “{query.trim()}”.</p>
+          <p>{t('No app matches “{query}”.', { query: query.trim() })}</p>
           <p>
-            Not in the list?{' '}
+            {t('Not in the list?')}{' '}
             <button className="btn link" onClick={() => setAdding(true)}>
-              Add it by its address or command
+              {t('Add it by its address or command')}
             </button>
           </p>
         </div>
@@ -210,7 +210,7 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
                     })
                   }
                 >
-                  {all ? 'Show fewer' : 'See all ›'}
+                  {all ? t('Show fewer') : t('See all ›')}
                 </button>
               )}
             </div>
@@ -219,9 +219,9 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
                 const l = look(a)
                 const label =
                   l.action === 'connect' || l.action === 'setup'
-                    ? '+ Connect'
+                    ? t('+ Connect')
                     : l.action === 'disconnect'
-                      ? 'Manage'
+                      ? t('Manage')
                       : l.actionLabel
                 return (
                   <li key={a.id} className="app-row">
@@ -308,7 +308,7 @@ function AppSheet({
   return (
     <div className="app-sheet">
       <button className="btn link back" onClick={onBack}>
-        ‹ All apps
+        {t('‹ All apps')}
       </button>
       <div className="app-sheet-head">
         <Tile app={a} big />
@@ -332,38 +332,38 @@ function AppSheet({
       {error && <div className="manage-error">{error}</div>}
       <footer>
         <small className="dim">
-          Every tool call shows an approval card until you allow it. Open mates get changes on their next restart.
+          {t('Every tool call shows an approval card until you allow it. Open mates get changes on their next restart.')}
         </small>
         <span style={{ flex: 1 }} />
         {a.state === 'connecting' ? (
           <button className="btn" disabled={busy} onClick={() => void disconnect()}>
-            Cancel sign-in
+            {t('Cancel sign-in')}
           </button>
         ) : a.custom ? (
           <>
             <button className="btn" disabled={busy} onClick={() => void remove()}>
-              Remove
+              {t('Remove')}
             </button>
             {(a.state === 'expired' || (!live && a.sign_in === 'browser')) && (
               <button className="btn primary" disabled={busy} onClick={() => void connect()}>
-                {a.state === 'expired' ? 'Sign in again' : 'Sign in'}
+                {a.state === 'expired' ? t('Sign in again') : t('Sign in')}
               </button>
             )}
           </>
         ) : live ? (
           <>
             <button className="btn" disabled={busy} onClick={() => void disconnect()}>
-              Disconnect
+              {t('Disconnect')}
             </button>
             {a.state === 'expired' && (
               <button className="btn primary" disabled={busy} onClick={() => void connect()}>
-                Sign in again
+                {t('Sign in again')}
               </button>
             )}
           </>
         ) : a.needs_app ? null : (
           <button className="btn primary" disabled={busy} onClick={() => void connect()}>
-            {a.sign_in === 'none' ? 'Add' : l.action === 'connect' && a.state === 'error' ? 'Try again' : 'Connect'}
+            {a.sign_in === 'none' ? t('Add') : l.action === 'connect' && a.state === 'error' ? t('Try again') : t('Connect')}
           </button>
         )}
       </footer>

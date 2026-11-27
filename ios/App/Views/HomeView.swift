@@ -39,7 +39,7 @@ struct HomeView: View {
                 }
                 InputBar(
                     text: $draft,
-                    placeholder: focused.map { "Message \($0.label)…" } ?? "Ask a new mate anything…",
+                    placeholder: focused.map { t("Message {name}…", ["name": $0.label]) } ?? t("Ask a new mate anything…"),
                     onSend: {
                         if let m = focused { model.send(draft, to: m.id) } else { showNewMate = true }
                         draft = ""
@@ -84,7 +84,7 @@ struct TopBar: View {
                 .overlay(Capsule().stroke(Color.white.opacity(0.1)))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Settings, \(status)")
+            .accessibilityLabel(t("Settings, {status}", ["status": status]))
             Spacer()
             UsageRing(usage: model.board.usage)
         }
@@ -112,9 +112,9 @@ struct TopBar: View {
 
     private var status: String {
         switch model.connection {
-        case .live: return "connected"
-        case .connecting: return "connecting"
-        case .offline: return "offline"
+        case .live: return t("connected")
+        case .connecting: return t("connecting")
+        case .offline: return t("offline")
         }
     }
 }
@@ -133,10 +133,10 @@ struct UsageRing: View {
                         .rotationEffect(.degrees(-90))
                 }
                 .frame(width: 18, height: 18)
-                Text("\(Int(used))%").font(Theme.mono(13, .medium)).foregroundStyle(color)
+                Text(verbatim: "\(Int(used))%").font(Theme.mono(13, .medium)).foregroundStyle(color)
             }
             .frame(minHeight: 44)
-            .accessibilityLabel("Usage \(Int(used)) percent" + (w.resetsAt.map { ", resets \(Theme.clock($0))" } ?? ""))
+            .accessibilityLabel(t("Usage {n} percent", ["n": Int(used)]) + (w.resetsAt.map { t(", resets {time}", ["time": Theme.clock($0)]) } ?? ""))
         }
     }
 }

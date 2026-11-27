@@ -14,6 +14,7 @@ import {
 } from "motion/react"
 
 import { cn } from "@/lib/utils"
+import { t } from '@/i18n.ts'
 
 export type RailTocItem = { id: string; label: string; depth?: number }
 
@@ -74,7 +75,7 @@ const RailToc = ({
   containerRef,
   offset = 96,
   indent = 14,
-  title = "On this page",
+  title = t('On this page'),
   ...props
 }: RailTocProps) => {
   const reduceMotion = useReducedMotion()

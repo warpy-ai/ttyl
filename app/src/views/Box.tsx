@@ -19,8 +19,10 @@ import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { noEdges, type Edge, type TileInfo } from '../lib/tiling.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { agentOf } from '../lib/agents.ts'
+import { statusLabel } from '../lib/status.ts'
 import { githubUrl, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
+import { t, tx } from '../lib/i18n/index.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -37,15 +39,15 @@ interface Props {
 /** The first line of the card is written by ttyl from the tool category,
  * never from model text. */
 export function askLine(tool: string): string {
-  const t = tool.toLowerCase()
-  if (t === 'bash') return 'wants to run a command'
-  if (['write', 'edit', 'multiedit', 'notebookedit'].includes(t)) return 'wants to edit a file outside its workspace'
-  if (t === 'webfetch' || t === 'websearch') return 'wants to send data to the internet'
-  if (t.startsWith('mcp__')) {
-    const server = t.split('__')[1] ?? 'a connector'
-    return `wants to use ${server.charAt(0).toUpperCase()}${server.slice(1)}`
+  const x = tool.toLowerCase()
+  if (x === 'bash') return t('wants to run a command')
+  if (['write', 'edit', 'multiedit', 'notebookedit'].includes(x)) return t('wants to edit a file outside its workspace')
+  if (x === 'webfetch' || x === 'websearch') return t('wants to send data to the internet')
+  if (x.startsWith('mcp__')) {
+    const server = x.split('__')[1] ?? t('a connector')
+    return t('wants to use {tool}', { tool: `${server.charAt(0).toUpperCase()}${server.slice(1)}` })
   }
-  return `wants to use ${tool}`
+  return t('wants to use {tool}', { tool })
 }
 
 export function ApprovalCard({
@@ -100,17 +102,17 @@ export function ApprovalCard({
       <div className="call">
         <span className="mono">{approval.tool_name}</span> <span className="mono">{approval.input_preview}</span>
       </div>
-      {approval.description && <div className="why">The mate says: {approval.description}</div>}
+      {approval.description && <div className="why">{t('The mate says: {text}', { text: approval.description })}</div>}
       {details && <div className="details mono">{approval.input_preview}</div>}
       <div className="actions">
         <button className="btn" disabled={busy} onClick={() => answer('deny')}>
-          Deny<kbd>⌘⌫</kbd>
+          {t('Deny')}<kbd>⌘⌫</kbd>
         </button>
         <button className="link" onClick={() => setDetails(!details)}>
-          {details ? 'hide details' : 'details'}
+          {details ? t('hide details') : t('details')}
         </button>
         <button className="btn primary" disabled={busy} onClick={() => answer('allow')}>
-          Allow<kbd>⌘⏎</kbd>
+          {t('Allow')}<kbd>⌘⏎</kbd>
         </button>
       </div>
     </div>
@@ -173,12 +175,12 @@ function Message({
           {m.text}
         </div>
       ) : (
-      <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}${queued ? ' queued' : ''}`} title={queued ? `${time} · queued` : time}>
-        {m.role === 'user' && m.from && <div className="to">from {m.from}</div>}
-        {m.role === 'user' && m.recipients && <div className="to">to {m.recipients}</div>}
-        {m.role === 'user' && m.routine && <div className="to">routine</div>}
+      <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}${queued ? ' queued' : ''}`} title={queued ? t('{time} · queued', { time }) : time}>
+        {m.role === 'user' && m.from && <div className="to">{t('from {name}', { name: m.from })}</div>}
+        {m.role === 'user' && m.recipients && <div className="to">{t('to {names}', { names: m.recipients })}</div>}
+        {m.role === 'user' && m.routine && <div className="to">{t('routine')}</div>}
         {m.file ? (
-          <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title="Click to open, ⌥-click to show in Finder">
+          <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title={t('Click to open, ⌥-click to show in Finder')}>
             <span>📄</span>
             {m.file.name}
             <span className="dim">{(m.file.size / 1024).toFixed(m.file.size < 10240 ? 1 : 0)} KB</span>
@@ -188,8 +190,8 @@ function Message({
             <Reply text={m.text} accent={accent} fresh={fresh} refs={refs} />
             <button
               className={`speak-btn ${speaking ? 'on' : ''}`}
-              aria-label={speaking ? 'Stop reading' : 'Read aloud'}
-              title={speaking ? 'Stop reading' : 'Read aloud'}
+              aria-label={speaking ? t('Stop reading') : t('Read aloud')}
+              title={speaking ? t('Stop reading') : t('Read aloud')}
               onClick={() => onSpeak(m)}
             >
               {speaking ? '■' : '▶'}
@@ -559,7 +561,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   if (!mate) {
     return (
       <div className="box glass">
-        <div className="empty">This mate has closed.</div>
+        <div className="empty">{t('This mate has closed.')}</div>
       </div>
     )
   }
@@ -572,10 +574,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const byId = new Map(messages.map((m) => [m.id, m]))
   const rail = railSections(messages)
   const stateText = mate.asleep
-    ? `${mate.status} · asleep`
+    ? t('{status} · asleep', { status: statusLabel(mate.status) })
     : mate.status_note && !live
-      ? `${mate.status} · ${mate.status_note}`
-      : mate.status
+      ? `${statusLabel(mate.status)} · ${mate.status_note}`
+      : statusLabel(mate.status)
   const queuedIds = new Set((mate.queued ?? []).map((q) => q.id))
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.
@@ -592,24 +594,24 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
     hash(n, inRepo) {
       if (!inRepo) {
         const h = helpers.find((x) => x.number === n)
-        if (h) return { title: `Open helper ${label(h)} in the side panel`, open: () => showSub(h.id) }
+        if (h) return { title: t('Open helper {name} in the side panel', { name: label(h) }), open: () => showSub(h.id) }
       }
       const pr = [mate, ...helpers].flatMap((m) => m.prs ?? []).find((p) => p.number === n && (!inRepo || p.repo === inRepo))
-      if (pr) return { title: `${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state}). ⌘-click for GitHub.`, open: (how) => openPull(pr.repo, pr.number, pr.url, how) }
+      if (pr) return { title: `${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state}). ${t('⌘-click for GitHub.')}`, open: (how) => openPull(pr.repo, pr.number, pr.url, how) }
       if (!inRepo) {
         if (n === mate.number) return null
         const other = allMates.find((x) => x.number === n)
-        if (other) return { title: `Open ${label(other)}`, open: () => void bridge.openBox(other.id, { focus: true }).catch(() => {}) }
+        if (other) return { title: t('Open {name}', { name: label(other) }), open: () => void bridge.openBox(other.id, { focus: true }).catch(() => {}) }
       }
       const r = inRepo ?? repo
       if (!r) return null
       const url = githubUrl(r, n)
-      return { title: `Open ${r}#${n} in the side panel. ⌘-click for GitHub.`, open: (how) => openPull(r, n, url, how) }
+      return { title: t('Open {ref} in the side panel. ⌘-click for GitHub.', { ref: `${r}#${n}` }), open: (how) => openPull(r, n, url, how) }
     },
     url(url) {
       if (!/^https:\/\/[^\s]+$/.test(url)) return null
       const gh = githubRef(url)
-      if (gh) return { title: `${url}\nOpens in the side panel. ⌘-click for GitHub.`, open: (how) => openPull(gh.repo, gh.n, url, how) }
+      if (gh) return { title: `${url}\n${t('Opens in the side panel. ⌘-click for GitHub.')}`, open: (how) => openPull(gh.repo, gh.n, url, how) }
       return { title: url, open: () => void bridge.openUrl(url).catch(() => {}) }
     },
   }
@@ -633,7 +635,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           <div
             key={edge}
             className={`tile-edge ${edge}`}
-            title="Drag to resize"
+            title={t('Drag to resize')}
             onMouseDown={(e) => {
               e.preventDefault()
               gesture.current = true
@@ -672,14 +674,14 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             onBlur={() => setEditing(false)}
           />
         ) : (
-          <span className="title" onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))} title="Double-click to rename">
+          <span className="title" onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))} title={t('Double-click to rename')}>
             <AgentIcon agent={agentOf(mate.model).agent.id} size={12} />
             <span className="mono">#{mate.number}</span> {mate.name}
           </span>
         )}
         <span className="state">{stateText}</span>
         {mate.branch && (
-          <span className="branch-chip mono" title={`On ${mate.branch} in every repository it has. /branch <name> cuts another.`}>
+          <span className="branch-chip mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
               <circle cx="3" cy="2.5" r="1.3" />
               <circle cx="3" cy="9.5" r="1.3" />
@@ -693,7 +695,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           <button
             key={`${pr.repo}#${pr.number}`}
             className={`pr-chip ${pr.state}`}
-            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? '. It settles when this merges.' : ''} Click to open it in the side panel, ⌘-click for GitHub.`}
+            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? `. ${t('It settles when this merges.')}` : ''} ${t('Click to open it in the side panel, ⌘-click for GitHub.')}`}
             onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: e.metaKey })}
           >
             <span className="dot" />#{pr.number}
@@ -704,13 +706,13 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             <button
               className="suggest"
               onClick={() => bridge.api('PATCH', `/v1/mates/${mateId}`, { name: mate.suggested_name })}
-              title="Accept this name"
+              title={t('Accept this name')}
             >
-              call me <span className="mono">{mate.suggested_name}</span>?
+              {tx('call me {name}?', { name: <span className="mono">{mate.suggested_name}</span> })}
             </button>
             <button
               className="icon-btn"
-              aria-label="Dismiss name"
+              aria-label={t('Dismiss name')}
               onClick={() => bridge.api('PATCH', `/v1/mates/${mateId}`, { dismiss_suggestion: true })}
             >
               ×
@@ -719,8 +721,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         )}
         <button
           className="icon-btn"
-          title="Open this mate's worktrees in your editor. ⌥-click: show its folder in Finder."
-          aria-label="Open in editor"
+          title={t("Open this mate's worktrees in your editor. ⌥-click: show its folder in Finder.")}
+          aria-label={t('Open in editor')}
           onClick={(e) => void bridge.openMateFolder(mateId, !e.altKey).catch(() => {})}
         >
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden>
@@ -730,19 +732,19 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         {working && (
           <button
             className="icon-btn"
-            title="Stop (⌘. in the input bar). Messages queued behind it still run."
-            aria-label="Stop"
+            title={t('Stop (⌘. in the input bar). Messages queued behind it still run.')}
+            aria-label={t('Stop')}
             onClick={() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {})}
           >
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" /></svg>
           </button>
         )}
-        <button className="icon-btn" title="Minimize (⌘M)" onClick={() => bridge.hideBox(mateId)}>
+        <button className="icon-btn" title={t('Minimize (⌘M)')} onClick={() => bridge.hideBox(mateId)}>
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
         <button
           className={`icon-btn${attached ? ' on' : ''}`}
-          title={attached ? 'Leave focus mode (⌘⇧F)' : 'Focus: attach to the input bar and hide the others (⌘⇧F)'}
+          title={attached ? t('Leave focus mode (⌘⇧F)') : t('Focus: attach to the input bar and hide the others (⌘⇧F)')}
           aria-pressed={attached}
           onClick={() => bridge.toggleFocus(mateId)}
         >
@@ -752,7 +754,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           </svg>
         </button>
         {!attached && (
-          <button className="icon-btn" title={zoomed ? 'Back to its place (⌘⇧E)' : 'Expand over the others (⌘⇧E)'} onClick={() => bridge.toggleExpand(mateId)}>
+          <button className="icon-btn" title={zoomed ? t('Back to its place (⌘⇧E)') : t('Expand over the others (⌘⇧E)')} onClick={() => bridge.toggleExpand(mateId)}>
             <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
               {zoomed ? <path d="M5 2v3H2M7 10V7h3" /> : <path d="M7 2h3v3M5 10H2V7" />}
             </svg>
@@ -760,7 +762,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         )}
         <button
           className="icon-btn"
-          title="Hide box (⌘W). ⌥-click to close the mate (⌘⇧W)."
+          title={t('Hide box (⌘W). ⌥-click to close the mate (⌘⇧W).')}
           onClick={(e) => (e.altKey ? close() : bridge.hideBox(mateId))}
         >
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
@@ -779,15 +781,15 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
               setQuote(null)
             }}
           >
-            Quote
+            {t('Quote')}
           </button>
           <button
             className="quote-btn"
-            title="Add a note on this part. Notes go together with your next message."
+            title={t('Add a note on this part. Notes go together with your next message.')}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setNoting({ ...quote, note: '' })}
           >
-            Note
+            {t('Note')}
           </button>
         </div>
       )}
@@ -806,8 +808,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           <input
             autoFocus
             value={noting.note}
-            placeholder="Your note, then ⏎"
-            aria-label="Note on the selected text"
+            placeholder={t('Your note, then ⏎')}
+            aria-label={t('Note on the selected text')}
             onChange={(e) => setNoting({ ...noting, note: e.target.value })}
             onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setNoting(null))}
             onBlur={() => setNoting(null)}
@@ -849,7 +851,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
                 <button
                   key={o}
                   className="chip answer"
-                  title={i < MAX_KEYED ? `Press ${i + 1} here, or ⌥${i + 1} in the input bar` : undefined}
+                  title={i < MAX_KEYED ? t('Press {n} here, or ⌥{n} in the input bar', { n: i + 1 }) : undefined}
                   onClick={() => void answerOption(o)}
                 >
                   {i < MAX_KEYED && <kbd className="key">{i + 1}</kbd>}
@@ -869,14 +871,14 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
 
       {closing && (
         <div className="card">
-          <div className="head">Close {label(mate)}?</div>
-          <div className="why">It saves its memory, then its session ends.</div>
+          <div className="head">{t('Close {name}?', { name: label(mate) })}</div>
+          <div className="why">{t('It saves its memory, then its session ends.')}</div>
           <div className="actions" style={{ justifyContent: 'flex-end' }}>
             <button className="btn" onClick={() => setClosing(false)}>
-              Cancel
+              {t('Cancel')}
             </button>
             <button className="btn primary" autoFocus onClick={() => void closeNow()}>
-              Close mate
+              {t('Close mate')}
             </button>
           </div>
         </div>
@@ -886,12 +888,12 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         <div className="card">
           <div className="head">
             <span className="q">?</span>
-            {name} needs you to accept the channel
+            {t('{name} needs you to accept the channel', { name })}
           </div>
-          <div className="why">Claude Code asks once whether to load ttyl's channel. Accept it in the terminal.</div>
+          <div className="why">{t("Claude Code asks once whether to load ttyl's channel. Accept it in the terminal.")}</div>
           <div className="actions" style={{ justifyContent: 'flex-end' }}>
             <button className="btn primary" onClick={() => bridge.openTerminal(mateId)}>
-              Open terminal
+              {t('Open terminal')}
             </button>
           </div>
         </div>
@@ -907,10 +909,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           className="sub-split"
           role="separator"
           aria-orientation="vertical"
-          aria-label="Resize the side panel"
+          aria-label={t('Resize the side panel')}
           aria-valuenow={panelWidth}
           tabIndex={0}
-          title="Drag to resize. Double-click to reset."
+          title={t('Drag to resize. Double-click to reset.')}
           onPointerDown={startSplit}
           onDoubleClick={() => savePanel(PANEL_DEFAULT)}
           onKeyDown={splitKey}
@@ -950,7 +952,7 @@ function ErrorCard({ bridge, mate }: { bridge: Bridge; mate: MateView }) {
   return (
     <div className="card error-card">
       <span className="bang">!</span>
-      <span style={{ flex: 1, fontSize: 13 }}>{mate.status_note ?? 'Something went wrong.'}</span>
+      <span style={{ flex: 1, fontSize: 13 }}>{mate.status_note ?? t('Something went wrong.')}</span>
       <button
         className="btn"
         disabled={busy}
@@ -960,7 +962,7 @@ function ErrorCard({ bridge, mate }: { bridge: Bridge; mate: MateView }) {
           setBusy(false)
         }}
       >
-        Restart
+        {t('Restart')}
       </button>
     </div>
   )

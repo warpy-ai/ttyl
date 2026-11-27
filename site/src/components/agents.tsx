@@ -1,5 +1,6 @@
 import { AGENT_ICONS } from '@/lib/agent-icons.ts'
 import { cn } from '@/lib/utils.ts'
+import { t, tx } from '@/i18n.ts'
 
 // The coding agents a mate can run on, in the order the site lists them.
 // Mirrors app/src/lib/agents.ts.
@@ -23,7 +24,7 @@ export function AgentIcon({ id, className }: { id: string; className?: string })
 export function AgentRow({ className, size = 'md' }: { className?: string; size?: 'sm' | 'md' }) {
   const tile = size === 'sm' ? 'size-[30px] rounded-lg p-1.5 sm:size-9 sm:rounded-xl sm:p-2' : 'size-11 rounded-2xl p-2.5'
   return (
-    <ul className={cn('flex flex-wrap items-center gap-1.5 sm:gap-2', className)} aria-label="Coding agents ttyl runs">
+    <ul className={cn('flex flex-wrap items-center gap-1.5 sm:gap-2', className)} aria-label={t('Coding agents ttyl runs')}>
       {AGENTS.map((a) => (
         <li key={a.id} className="group relative">
           <span className={cn('glass glass-shadow grid place-items-center text-ink transition-transform group-hover:-translate-y-0.5', tile)} title={`${a.name} · ${a.maker}`}>
@@ -59,8 +60,9 @@ export function AgentGrid() {
         ))}
       </div>
       <p className="mt-4 text-[14px] leading-6 text-dim">
-        Pick one per mate with <span className="font-mono text-ink">/model codex</span> or from the model menu. Every agent
-        uses its own sign-in and your own plan; ttyl never passes one agent's login to another.
+        {tx("Pick one per mate with {cmd} or from the model menu. Every agent uses its own sign-in and your own plan; ttyl never passes one agent's login to another.", {
+          cmd: <span className="font-mono text-ink">/model codex</span>,
+        })}
       </p>
     </div>
   )

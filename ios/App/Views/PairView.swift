@@ -21,8 +21,8 @@ struct PairView: View {
                     .font(.system(size: 15)).foregroundStyle(Theme.dim)
                     .padding(.top, -8)
                 VStack(alignment: .leading, spacing: 14) {
-                    step(1, "Turn on Tailscale on this phone", "Signed in to the same account as the Mac")
-                    step(2, "On your Mac, open Settings › Phone", "Turn it on, then choose Pair a phone")
+                    step(1, t("Turn on Tailscale on this phone"), t("Signed in to the same account as the Mac"))
+                    step(2, t("On your Mac, open Settings › Phone"), t("Turn it on, then choose Pair a phone"))
                 }
                 if typing {
                     typeIn
@@ -45,7 +45,7 @@ struct PairView: View {
                 if let error {
                     Text(error).font(.system(size: 14)).foregroundStyle(Theme.errorText)
                 }
-                Button(typing ? "Scan the QR code instead" : "Type the code instead") {
+                Button(typing ? t("Scan the QR code instead") : t("Type the code instead")) {
                     withAnimation { typing.toggle() }
                 }
                 .buttonStyle(PillButtonStyle(height: 50))
@@ -91,7 +91,7 @@ struct PairView: View {
 
     private func step(_ n: Int, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
-            Text("\(n)").font(.system(size: 12, weight: .semibold))
+            Text(verbatim: "\(n)").font(.system(size: 12, weight: .semibold))
                 .frame(width: 24, height: 24)
                 .overlay(Circle().stroke(Theme.text, lineWidth: 1.5))
             VStack(alignment: .leading, spacing: 2) {
@@ -144,7 +144,7 @@ struct QRScanner: UIViewRepresentable {
 
         override init(frame: CGRect) {
             super.init(frame: frame)
-            hint.text = "Point at the QR code"
+            hint.text = t("Point at the QR code")
             hint.textColor = UIColor(Theme.dim)
             hint.font = .systemFont(ofSize: 14)
             hint.textAlignment = .center

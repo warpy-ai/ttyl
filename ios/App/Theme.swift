@@ -34,7 +34,7 @@ enum Theme {
     /// `2m`, `3h`, `now`.
     static func ago(_ ms: Int64) -> String {
         let s = max(0, Date().timeIntervalSince1970 - Double(ms) / 1000)
-        if s < 60 { return "now" }
+        if s < 60 { return t("now") }
         if s < 3600 { return "\(Int(s / 60))m" }
         if s < 86400 { return "\(Int(s / 3600))h" }
         return "\(Int(s / 86400))d"

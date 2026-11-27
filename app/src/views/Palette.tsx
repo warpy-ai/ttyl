@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { matchPalette, type PaletteAction } from '../lib/palette.ts'
+import { groupLabel, matchPalette, type PaletteAction } from '../lib/palette.ts'
+import { t } from '../lib/i18n/index.ts'
 
 /** The command palette over the input bar (⌘K). */
 export function Palette({ actions, onClose }: { actions: PaletteAction[]; onClose(ran: boolean): void }) {
@@ -21,11 +22,11 @@ export function Palette({ actions, onClose }: { actions: PaletteAction[]; onClos
   }
 
   return (
-    <div className="palette glass" role="dialog" aria-label="Command palette">
+    <div className="palette glass" role="dialog" aria-label={t('Command palette')}>
       <input
         ref={field}
         className="palette-field"
-        placeholder="Type an action, a mate or a /command…"
+        placeholder={t('Type an action, a mate or a /command…')}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onBlur={() => onClose(false)}
@@ -58,13 +59,13 @@ export function Palette({ actions, onClose }: { actions: PaletteAction[]; onClos
               run(a)
             }}
           >
-            <span className="palette-group dim">{a.group}</span>
+            <span className="palette-group dim">{groupLabel(a.group)}</span>
             <span className="palette-label">{a.label}</span>
             {a.hint && <span className="dim palette-hint">{a.hint}</span>}
             {a.keys && <kbd className="key">{a.keys}</kbd>}
           </div>
         ))}
-        {!shown.length && <div className="row dim">Nothing matches.</div>}
+        {!shown.length && <div className="row dim">{t('Nothing matches.')}</div>}
       </div>
     </div>
   )

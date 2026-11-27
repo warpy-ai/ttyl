@@ -190,6 +190,16 @@ export function createDemoBridge(): Bridge {
     if (/\/(ttyl|app|clippy|api|web|infra)$/.test(path)) return { kind: 'repo', path, repos: [{ path, label: path.split('/').pop()!, submodules: [] }], folders: [] }
     throw new Error(`no git checkouts in ${path}`)
   }
+  // Workspaces with a coding team set up (`?team` starts with one in 1).
+  const teamWs = new Set<number>()
+  const teamIssues = new Map<number, string>()
+  const ISSUE_SOURCES = [
+    { id: 'linear', name: 'Linear' },
+    { id: 'jira', name: 'Jira' },
+    { id: 'github', name: 'GitHub Issues' },
+    { id: 'gitlab', name: 'GitLab' },
+    { id: 'clickup', name: 'ClickUp' },
+  ]
   const wsSettings = new Map<number, { name: string | null; dir: string | null; repos: string[]; sources?: WorkspaceSource[]; context: string; env: Record<string, string> }>([
     [1, { name: 'ttyl', dir: '~/code/ttyl', repos: ['~/code/ttyl'], context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
   ])
@@ -209,6 +219,7 @@ export function createDemoBridge(): Bridge {
       context: st?.context ?? '',
       env_keys: Object.keys(st?.env ?? {}).sort(),
       mates: [...mates.values()].filter((c) => (c.workspace ?? 1) === n).sort((a, b) => a.number - b.number).map((c) => c.id),
+      team: teamWs.has(n),
     }
   }
   const workspaceApi = (method: string, rid: string | undefined, body: unknown): unknown => {
@@ -463,7 +474,6 @@ export function createDemoBridge(): Bridge {
   const team = typeof location !== 'undefined' && new URLSearchParams(location.search).has('team')
   const handoffs: HandoffView[] = []
   const merges = new Map<string, MergeView>()
-  let factoryRepo: string | null = null
   const REPO = 'acme/web'
   const labelOf = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
   const note = (c: MateView, text: string, run: string, ago = 0) => {
@@ -586,10 +596,17 @@ export function createDemoBridge(): Bridge {
     }
     return { days, repos: [{ repo: REPO, merged: 41 }, { repo: 'acme/api', merged: 17 }, { repo: 'acme/docs', merged: 6 }] }
   }
-  const factoryView = (): FactoryView => {
-    const needs: Record<string, string[]> = { pm: ['linear', 'github'], eng: ['github'], review: ['github'] }
+  const factoryView = (n: number): FactoryView => {
+    const issues = teamIssues.get(n) ?? 'linear'
+    const needs: Record<string, string[]> = { pm: [...new Set([issues, 'github'])], eng: ['github'], review: ['github'] }
+    const ws = wsView(n)
+    const inWs = (role: string) => [...mates.values()].find((c) => c.name === role && (c.workspace ?? 1) === n)
     return {
-      repo: factoryRepo,
+      workspace: n,
+      on: teamWs.has(n),
+      issues,
+      issue_sources: ISSUE_SOURCES,
+      repos: (ws.resolved ?? []).map((r) => r.path),
       roles: Object.entries(needs).map(([role, need]) => ({
         role,
         blurb: {
@@ -598,14 +615,56 @@ export function createDemoBridge(): Bridge {
           review: 'Reviews the PR, sends it back or asks you to merge',
         }[role]!,
         installed: profiles.includes(role),
-        ...(mate(role) ? { mate: mate(role)!.id } : {}),
+        ...(inWs(role) ? { mate: inWs(role)!.id } : {}),
         missing: need.filter((n) => conns.get(`${role}/${n}`) !== 'connected'),
       })),
       ...(() => {
-        const r = [...routines.values()].find((x) => x.mate === 'pm' && x.profile === 'pm')
+        const r = [...routines.values()].find((x) => x.mate === 'pm' && x.profile === 'pm' && (x.workspace ?? 1) === n)
         return r ? { routine_id: r.id } : {}
       })(),
     }
+  }
+  const teamApi = (method: string, n: number, body?: unknown): FactoryView => {
+    if (!(n >= 1 && n <= 9)) throw new Error('workspaces are numbered 1 to 9')
+    if (method === 'GET') return factoryView(n)
+    if (method === 'PATCH') {
+      const issues = (body as { issues?: string }).issues
+      if (issues) {
+        if (!ISSUE_SOURCES.some((x) => x.id === issues)) throw new Error(`the team can't take issues from ${issues}`)
+        teamIssues.set(n, issues)
+      }
+      return factoryView(n)
+    }
+    if (method === 'DELETE') {
+      teamWs.delete(n)
+      for (const [rid, r] of routines) if (r.mate === 'pm' && (r.workspace ?? 1) === n) routines.delete(rid)
+      events.emit({ type: 'workspace', workspace: wsView(n) })
+      return factoryView(n)
+    }
+    const ws = wsView(n)
+    if (!(ws.resolved ?? []).length && !ws.dir) throw new Error(`add a git repository to workspace ${n} first: the team works in the workspace's repositories`)
+    teamWs.add(n)
+    for (const r of ['pm', 'eng', 'review']) if (!profiles.includes(r)) profiles.push(r)
+    if (![...routines.values()].some((r) => r.mate === 'pm' && (r.workspace ?? 1) === n)) {
+      const rid2 = id('r')
+      routines.set(rid2, {
+        id: rid2, mate: 'pm', profile: 'pm', workspace: n, schedule: '0 9 * * 1-5',
+        prompt: 'Triage: look in Linear for the highest-priority issue assigned to me that nobody has started.',
+        enabled: false, created_at: now(), next_run_at: null, last_run_at: null, last_result: null,
+      })
+    }
+    for (const role of ['pm', 'eng', 'review']) {
+      if ([...mates.values()].some((c) => c.name === role && (c.workspace ?? 1) === n)) continue
+      const used = new Set([...mates.values()].map((c) => c.number))
+      const num = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((x) => !used.has(x))
+      if (!num) break
+      const c = { ...newMate(num, role, 'waiting'), id: id('c'), profile: role, workspace: n }
+      mates.set(c.id, c)
+      messages.set(c.id, [])
+      emitMate(c)
+    }
+    events.emit({ type: 'workspace', workspace: wsView(n) })
+    return factoryView(n)
   }
   const profileViews = (): ProfileView[] =>
     profiles.map((name) => {
@@ -867,7 +926,8 @@ export function createDemoBridge(): Bridge {
       messages.delete(c)
     }
     approvals.clear()
-    factoryRepo = '~/code/web'
+    teamWs.add(1)
+    wsSettings.set(1, { name: 'web', dir: null, repos: ['~/code/web'], context: '', env: {} })
     apps.add('github')
     for (const k of ['pm/linear', 'pm/github', 'eng/github', 'review/github']) conns.set(k, 'connected')
     const triage = id('r')
@@ -921,8 +981,8 @@ export function createDemoBridge(): Bridge {
     mates.set(home.id, home)
     messages.set(home.id, [])
     handoff(home, research, "Lucas asks: how's the heater today?", 'context', 'r_home', 300_000)
-    // `?team=setup`: the tab before a repository is chosen.
-    if (new URLSearchParams(location.search).get('team') === 'setup') factoryRepo = null
+    // `?team=setup`: the workspace before its team is set up.
+    if (new URLSearchParams(location.search).get('team') === 'setup') teamWs.delete(1)
   }
 
   // Phone access (docs/SPEC.md, "Remote access"): a pretend tailnet.
@@ -970,6 +1030,7 @@ export function createDemoBridge(): Bridge {
     const fail = (m: string) => {
       throw new Error(m)
     }
+    if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid), body) as T
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
     if (res === 'github' && rid === 'issues') {
       const [, , , owner, name, num, action] = parts
@@ -1253,22 +1314,6 @@ export function createDemoBridge(): Bridge {
       return { ...m } as T
     }
     if (res === 'factory' && rid === 'activity') return activityView() as T
-    if (res === 'factory' && method === 'GET') return factoryView() as T
-    if (res === 'factory' && method === 'POST') {
-      const repo = (body as { repo: string }).repo.trim()
-      if (!repo.startsWith('/') && !repo.startsWith('~/')) fail('give the full path to a local git checkout')
-      factoryRepo = repo
-      for (const r of ['pm', 'eng', 'review']) if (!profiles.includes(r)) profiles.push(r)
-      if (![...routines.values()].some((r) => r.mate === 'pm')) {
-        const rid2 = id('r')
-        routines.set(rid2, {
-          id: rid2, mate: 'pm', profile: 'pm', schedule: '0 9 * * 1-5',
-          prompt: 'Triage: look in Linear for the highest-priority issue assigned to me that nobody has started.',
-          enabled: false, created_at: now(), next_run_at: null, last_run_at: null, last_result: null,
-        })
-      }
-      return factoryView() as T
-    }
     if (res === 'approvals' && !rid) return [...approvals.values()] as T
     if (res === 'approvals' && rid) {
       const a = approvals.get(rid) ?? fail('that approval is no longer pending')!
@@ -1669,6 +1714,7 @@ export function createDemoBridge(): Bridge {
       alertPrefs = p
     },
     alertTest: async () => {},
+    setLanguage: async () => {},
     ...demoSetup(voice),
   }
 }

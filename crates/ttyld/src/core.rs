@@ -224,6 +224,7 @@ impl Core {
             r.get(0)
         })?;
         let now = now_ms();
+        factory::migrate_global_team(&db, &cfg.profiles_dir);
         let mut live = HashMap::new();
         {
             let mut stmt = db.prepare(
@@ -259,6 +260,7 @@ impl Core {
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
+        core.load_locale();
         core.ensure_default_profile()?;
         Ok(core)
     }
@@ -605,16 +607,16 @@ impl Core {
                     "{MAX_OPEN_MATES} mates are open and none is settled; close one first"
                 )));
             }
-            let name = match req.name.as_deref().filter(|n| !n.trim().is_empty()) {
-                Some(n) => Some(self.check_name(&inner, n, None)?),
-                None => None,
-            };
             let workspace = match req.workspace {
                 Some(n) => {
                     workspaces::check_n(n)?;
                     n
                 }
                 None => 1,
+            };
+            let name = match req.name.as_deref().filter(|n| !n.trim().is_empty()) {
+                Some(n) => Some(self.check_name_in(&inner, n, None, workspace)?),
+                None => None,
             };
             let model = match req.model.as_deref().map(str::trim) {
                 Some(m) if !m.is_empty() => Some(check_model(m)?),
@@ -696,14 +698,28 @@ impl Core {
         Ok(Self::view(&inner, l))
     }
 
+    /// A valid name no other open mate in `except`'s workspace has.
     fn check_name(&self, inner: &Inner, raw: &str, except: Option<&str>) -> Result<String> {
+        let ws = except
+            .and_then(|id| inner.live.get(id))
+            .map(|l| l.rec.workspace)
+            .unwrap_or(1);
+        self.check_name_in(inner, raw, except, ws)
+    }
+
+    /// Names are unique within a workspace, so each workspace can have its
+    /// own coding team (pm, eng, review).
+    fn check_name_in(
+        &self,
+        inner: &Inner,
+        raw: &str,
+        except: Option<&str>,
+        workspace: u32,
+    ) -> Result<String> {
         let name = validate_name(raw).map_err(|e| CoreError::BadRequest(e.to_string()))?;
-        let taken = inner.live.values().any(|l| {
-            !l.closing && Some(l.rec.id.as_str()) != except && l.rec.name.as_deref() == Some(&name)
-        });
-        if taken {
+        if name_taken(inner, &name, workspace, except) {
             return Err(CoreError::Conflict(format!(
-                "a mate named `{name}` is open"
+                "a mate named `{name}` is open in workspace {workspace}"
             )));
         }
         Ok(name)
@@ -722,8 +738,11 @@ impl Core {
         write_private(
             &env_file,
             &format!(
-                "TTYL_ID={}\nTTYL_SECRET={}\nTTYL_HUB_URL={}\n",
-                rec.id, rec.secret, hub
+                "TTYL_ID={}\nTTYL_SECRET={}\nTTYL_HUB_URL={}\nTTYL_LOCALE={}\n",
+                rec.id,
+                rec.secret,
+                hub,
+                ttyl_api::i18n::locale().tag()
             ),
         )?;
         let (command, args) = self
@@ -896,6 +915,13 @@ impl Core {
             let ws = ws.clamp(1, MAX_WORKSPACES);
             let from = inner.live.get(id).unwrap().rec.workspace;
             if ws != from {
+                if let Some(n) = inner.live.get(id).unwrap().rec.name.clone() {
+                    if name_taken(&inner, &n, ws, Some(id)) {
+                        return Err(CoreError::Conflict(format!(
+                            "workspace {ws} already has a mate named `{n}`; rename one first"
+                        )));
+                    }
+                }
                 inner.db.execute(
                     "UPDATE mates SET workspace = ?2 WHERE id = ?1",
                     params![id, ws],
@@ -1209,7 +1235,10 @@ impl Core {
             }
             // Its old name may have been taken in the meantime.
             if let Some(n) = rec.name.clone() {
-                if self.check_name(&inner, &n, Some(id)).is_err() {
+                if self
+                    .check_name_in(&inner, &n, Some(id), rec.workspace)
+                    .is_err()
+                {
                     rec.name = None;
                 }
             }
@@ -2891,6 +2920,29 @@ fn mark_answered(
     Ok(answered)
 }
 
+/// Whether an open mate other than `except` in `workspace` has `name`.
+fn name_taken(inner: &Inner, name: &str, workspace: u32, except: Option<&str>) -> bool {
+    inner.live.values().any(|l| {
+        !l.closing
+            && Some(l.rec.id.as_str()) != except
+            && l.rec.workspace == workspace
+            && l.rec.name.as_deref() == Some(name)
+    })
+}
+
+/// The open mate called `name`: the one in `workspace` when there is one
+/// (names repeat across workspaces, like each workspace's `pm`), else the
+/// lowest-numbered one anywhere.
+fn by_name<'a>(inner: &'a Inner, name: &str, workspace: Option<u32>) -> Option<&'a Live> {
+    let mut hits: Vec<&Live> = inner
+        .live
+        .values()
+        .filter(|l| !l.closing && l.rec.name.as_deref() == Some(name))
+        .collect();
+    hits.sort_by_key(|l| (Some(l.rec.workspace) != workspace, l.rec.number));
+    hits.into_iter().next()
+}
+
 /// An open mate by name or number, for the tools that point at another
 /// mate (`show_box`, `read_box`). Unlike a handoff, nothing is started.
 fn open_mate(inner: &Inner, from: &str, want: &str) -> Result<String, String> {
@@ -2903,28 +2955,26 @@ fn open_mate(inner: &Inner, from: &str, want: &str) -> Result<String, String> {
     }
     let open = || inner.live.values().filter(|l| !l.closing);
     let by_number = want.parse::<u32>().ok();
-    open()
-        .find(|l| match by_number {
-            Some(n) => l.rec.number == n,
-            None => l.rec.name.as_deref() == Some(want.as_str()),
-        })
-        .map(|l| l.rec.id.clone())
-        .ok_or_else(|| {
-            let mut others: Vec<(u32, String)> = open()
-                .filter(|l| l.rec.id != from)
-                .map(|l| (l.rec.number, l.label()))
-                .collect();
-            others.sort();
-            let names: Vec<String> = others.into_iter().map(|(_, s)| s).collect();
-            format!(
-                "no open mate is `{want}`. Open mates: {}",
-                if names.is_empty() {
-                    "none".into()
-                } else {
-                    names.join(", ")
-                }
-            )
-        })
+    let found = match by_number {
+        Some(n) => open().find(|l| l.rec.number == n),
+        None => by_name(inner, &want, inner.live.get(from).map(|l| l.rec.workspace)),
+    };
+    found.map(|l| l.rec.id.clone()).ok_or_else(|| {
+        let mut others: Vec<(u32, String)> = open()
+            .filter(|l| l.rec.id != from)
+            .map(|l| (l.rec.number, l.label()))
+            .collect();
+        others.sort();
+        let names: Vec<String> = others.into_iter().map(|(_, s)| s).collect();
+        format!(
+            "no open mate is `{want}`. Open mates: {}",
+            if names.is_empty() {
+                "none".into()
+            } else {
+                names.join(", ")
+            }
+        )
+    })
 }
 
 /// Messages `read_box` returns by default, and at most.
@@ -3211,6 +3261,7 @@ mod cleanup;
 mod factory;
 mod gh_routines;
 mod helpers;
+mod locale;
 mod plugins;
 mod pr_sets;
 mod profiles;

@@ -3,7 +3,8 @@ import { useEffect, useState, type ReactNode } from 'react'
 import MatrixOrb from '@/components/rare/matrix-orb.tsx'
 import { Glyph, GLYPH_NAMES } from '@/lib/glyphs.tsx'
 import { cn } from '@/lib/utils.ts'
-import { Chip, CREW, DockIcon, InputBar, Kbd, type Status } from './desk.tsx'
+import { Chip, CREW, DockIcon, InputBar, Kbd, statusWord, type Status } from './desk.tsx'
+import { t, tx } from '@/i18n.ts'
 
 export function Section({
   id,
@@ -55,11 +56,11 @@ export function Panel({ children, className }: { children: ReactNode; className?
 /* ── Status at a glance ─────────────────────────────────────────────── */
 
 const STATUS_COPY: Record<Status, { what: string; shape: string }> = {
-  running: { what: 'Working. A quarter arc orbits the icon.', shape: 'orbiting arc' },
-  waiting: { what: 'Done and idle. A dot in its tint means unread replies.', shape: 'dot' },
-  ask: { what: 'Needs you: an approval or a question. The only thing that pulses.', shape: 'amber ring and “?”' },
-  stalled: { what: 'No output for a while. Worth a look, not an alarm.', shape: 'dashed ring' },
-  error: { what: 'Something failed. One shake when it happens, then quiet.', shape: 'red “!”' },
+  running: { what: t('Working. A quarter arc orbits the icon.'), shape: t('orbiting arc') },
+  waiting: { what: t('Done and idle. A dot in its tint means unread replies.'), shape: t('dot') },
+  ask: { what: t('Needs you: an approval or a question. The only thing that pulses.'), shape: t('amber ring and “?”') },
+  stalled: { what: t('No output for a while. Worth a look, not an alarm.'), shape: t('dashed ring') },
+  error: { what: t('Something failed. One shake when it happens, then quiet.'), shape: t('red “!”') },
 }
 
 export function StatusKit() {
@@ -83,12 +84,12 @@ export function StatusKit() {
             className="glass mt-4 w-max max-w-full rounded-lg px-3 py-2 text-[13px] leading-5"
           >
             <div className="text-ink">
-              <span className="font-mono">#{pick + 1}</span> {c.name} · {c.status} · 2 min
+              <span className="font-mono">#{pick + 1}</span> {c.name} · {statusWord(c.status)} · 2 min
             </div>
             <div className="text-dim">{c.note}</div>
           </motion.div>
         </AnimatePresence>
-        <p className="absolute right-5 bottom-4 left-5 text-[12px] text-white/70">Hover or tap an icon. They sit beside the input bar.</p>
+        <p className="absolute right-5 bottom-4 left-5 text-[12px] text-white/70">{t('Hover or tap an icon. They sit beside the input bar.')}</p>
       </Panel>
       <div className="flex flex-col divide-y divide-line rounded-2xl border border-line">
         {(Object.keys(STATUS_COPY) as Status[]).map((s, i) => (
@@ -98,7 +99,7 @@ export function StatusKit() {
             onClick={() => setPick(i)}
             className={cn('flex cursor-pointer items-start gap-3 px-4 py-3.5 text-left transition-colors', i === pick ? 'bg-fill' : 'hover:bg-fill/60')}
           >
-            <span className="mt-0.5 w-16 shrink-0 font-mono text-[12.5px] text-ink">{s}</span>
+            <span className="mt-0.5 w-20 shrink-0 font-mono text-[12.5px] text-ink">{statusWord(s)}</span>
             <span className="text-[14px] leading-5 text-dim">
               {STATUS_COPY[s].what} <span className="text-faint">({STATUS_COPY[s].shape})</span>
             </span>
@@ -116,45 +117,47 @@ const ROUTES: { key: string; label: string; chips: ReactNode; text: ReactNode; r
     key: 'at',
     label: '@name',
     chips: <Chip slot={0} label="#1 research" />,
-    text: 'compare Tauri and Electron for a menu bar app',
-    result: 'Goes to research, and the bar stays on research for what you type next.',
-    note: 'Works mid-sentence too: “hi @research, any news?”. Type @ and pick from the list.',
+    text: t('compare Tauri and Electron for a menu bar app'),
+    result: t('Goes to research, and the bar stays on research for what you type next.'),
+    note: t('Works mid-sentence too: “hi @research, any news?”. Type @ and pick from the list.'),
   },
   {
     key: 'lead',
-    label: 'Leading name',
+    label: t('Leading name'),
     chips: <Chip slot={1} label="#2 code" />,
     text: (
       <>
-        <span className="underline decoration-[var(--tint-2)] decoration-2 underline-offset-4">code</span>, the build is red again
+        {tx('{code}, the build is red again', {
+          code: <span className="underline decoration-[var(--tint-2)] decoration-2 underline-offset-4">code</span>,
+        })}
       </>
     ),
-    result: 'Starts with a mate’s name and a comma, so it goes to code.',
-    note: 'The name gets a tinted underline before you send, so you see the route.',
+    result: t('Starts with a mate’s name and a comma, so it goes to code.'),
+    note: t('The name gets a tinted underline before you send, so you see the route.'),
   },
   {
     key: 'cmd',
     label: '⌘1–9',
     chips: <Chip slot={2} label="#3 inbox" />,
-    text: 'anything from the landlord?',
-    result: '⌘3 switches to inbox from any ttyl window and stays until you change it.',
-    note: '⌘-click mate icons to build a group. ⌘0 targets everyone.',
+    text: t('anything from the landlord?'),
+    result: t('⌘3 switches to inbox from any ttyl window and stays until you change it.'),
+    note: t('⌘-click mate icons to build a group. ⌘0 targets everyone.'),
   },
   {
     key: 'all',
     label: '@all',
     chips: <Chip label="all" />,
-    text: 'stand-up: one line each',
-    result: 'One huddle panel, one notification: “4 mates replied”.',
-    note: 'Replies stack in arrival order. Nobody floods your screen.',
+    text: t('stand-up: one line each'),
+    result: t('One huddle panel, one notification: “4 mates replied”.'),
+    note: t('Replies stack in arrival order. Nobody floods your screen.'),
   },
   {
     key: 'new',
-    label: 'Nothing',
-    chips: <Chip label="new" className="text-dim" />,
-    text: 'find me a cheap flight to Lisbon in March',
-    result: 'Starts a fresh mate, which suggests its own name once.',
-    note: '“I’ll go by travel, unless you have a better one.”',
+    label: t('Nothing'),
+    chips: <Chip label={t('new')} className="text-dim" />,
+    text: t('find me a cheap flight to Lisbon in March'),
+    result: t('Starts a fresh mate, which suggests its own name once.'),
+    note: t('“I’ll go by travel, unless you have a better one.”'),
   },
 ]
 
@@ -163,7 +166,7 @@ export function Addressing() {
   const r = ROUTES[i]!
   return (
     <div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Ways to address a mate">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label={t('Ways to address a mate')}>
         {ROUTES.map((x, n) => (
           <button
             key={x.key}
@@ -213,7 +216,7 @@ function useDark() {
 
 /* ── Voice ──────────────────────────────────────────────────────────── */
 
-const SAID = 'research check my PRs'
+const SAID = t('research check my PRs')
 
 export function Voice() {
   const dark = useDark()
@@ -247,7 +250,7 @@ export function Voice() {
           state={state}
           size={170}
           color={dark ? '#6CB4FF' : '#1F6FD1'}
-          labels={{ idle: routed ? 'Sent' : 'Mic off', listening: 'Listening', thinking: 'Transcribing on this Mac' }}
+          labels={{ idle: routed ? t('Sent') : t('Mic off'), listening: t('Listening'), thinking: t('Transcribing on this Mac') }}
         />
         <button
           type="button"
@@ -261,12 +264,18 @@ export function Voice() {
             state === 'listening' ? 'bg-err text-white' : 'bg-cta text-cta-text',
           )}
         >
-          {state === 'listening' ? 'Release to send' : 'Hold to talk'}
+          {state === 'listening' ? t('Release to send') : t('Hold to talk')}
         </button>
         <div className="flex items-center gap-1.5 text-[12px] text-faint">
-          or hold <Kbd>⌃</Kbd>
-          <Kbd>⌥</Kbd>
-          <Kbd>Space</Kbd> in the app
+          {tx('or hold {keys} in the app', {
+            keys: (
+              <>
+                <Kbd>⌃</Kbd>
+                <Kbd>⌥</Kbd>
+                <Kbd>{t('Space')}</Kbd>
+              </>
+            ),
+          })}
         </div>
       </Panel>
       <div className="flex flex-col gap-4">
@@ -280,25 +289,26 @@ export function Voice() {
                 <span className={state === 'listening' ? 'text-dim' : ''}>{all.slice(words >= 1 ? 1 : 0, words).join(' ')}</span>
               ) : undefined
             }
-            placeholder="Hold the button and listen…"
+            placeholder={t('Hold the button and listen…')}
             live={state === 'listening'}
           />
           <p className="mt-4 text-[14px] leading-6 text-dim">
-            Words appear as Whisper hears them, then the route is applied. A leading name needs no comma out loud, and
-            “everyone” means <span className="font-mono text-ink">@all</span>.
+            {tx('Words appear as Whisper hears them, then the route is applied. A leading name needs no comma out loud, and “everyone” means {all}.', {
+              all: <span className="font-mono text-ink">@all</span>,
+            })}
           </p>
         </Panel>
         <div className="grid gap-4 sm:grid-cols-2">
           <Panel>
-            <div className="text-[15px] font-semibold">Local speech</div>
+            <div className="text-[15px] font-semibold">{t('Local speech')}</div>
             <p className="mt-1.5 text-[14px] leading-6 text-dim">
-              Whisper runs on your Mac. Push-to-talk, or open mic that ignores chatter until you say a mate’s name.
+              {t('Whisper runs on your Mac. Push-to-talk, or open mic that ignores chatter until you say a mate’s name.')}
             </p>
           </Panel>
           <Panel>
-            <div className="text-[15px] font-semibold">They talk back</div>
+            <div className="text-[15px] font-semibold">{t('They talk back')}</div>
             <p className="mt-1.5 text-[14px] leading-6 text-dim">
-              Replies to what you said out loud are read aloud, each mate in its own Mac voice. Talk over one to stop it.
+              {t('Replies to what you said out loud are read aloud, each mate in its own Mac voice. Talk over one to stop it.')}
             </p>
           </Panel>
         </div>
@@ -330,27 +340,27 @@ export function Approval() {
               className="py-8 text-center text-ink"
             >
               {answer === 'allow' ? (
-                <>Pushed. PR link is in the box.</>
+                <>{t('Pushed. PR link is in the box.')}</>
               ) : (
-                <span className="text-dim">Denied. The input bar now says “Tell inbox what to do instead…”</span>
+                <span className="text-dim">{t('Denied. The input bar now says “Tell inbox what to do instead…”')}</span>
               )}
             </motion.div>
           ) : (
             <motion.div key="card" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
               <div className="flex items-center gap-2 font-semibold text-ink">
                 <span className="grid size-5 place-items-center rounded-full bg-ask text-[11px] font-bold text-black">?</span>
-                inbox wants to run a command
+                {t('inbox wants to run a command')}
               </div>
               <div className="mt-2 pl-7 font-mono text-[13px] text-ink">
                 <span className="text-dim">Bash</span> git push origin feat/receipts
               </div>
-              <div className="mt-1 pl-7 text-[13px] text-dim">The mate says: push the branch so you can open a PR.</div>
+              <div className="mt-1 pl-7 text-[13px] text-dim">{t('The mate says: push the branch so you can open a PR.')}</div>
               <div className="mt-4 flex items-center justify-between pl-7">
                 <button type="button" onClick={() => setAnswer('deny')} className="cursor-pointer rounded-lg bg-fill px-3 py-1.5 text-ink hover:bg-fill-strong">
-                  Deny <span className="font-mono text-[11px] text-dim">⌘⌫</span>
+                  {t('Deny')} <span className="font-mono text-[11px] text-dim">⌘⌫</span>
                 </button>
                 <button type="button" onClick={() => setAnswer('allow')} className="cursor-pointer rounded-lg bg-cta px-3 py-1.5 text-cta-text">
-                  Allow <span className="font-mono text-[11px] opacity-60">⌘⏎</span>
+                  {t('Allow')} <span className="font-mono text-[11px] opacity-60">⌘⏎</span>
                 </button>
               </div>
             </motion.div>
@@ -364,21 +374,21 @@ export function Approval() {
 /* ── Personality ────────────────────────────────────────────────────── */
 
 const SPICE: { name: string; tests: string; opinion: string }[] = [
-  { name: 'Plain', tests: 'All 212 tests pass.', opinion: 'Tauri. Smaller binaries and the backend is already Rust.' },
+  { name: t('Plain'), tests: t('All 212 tests pass.'), opinion: t('Tauri. Smaller binaries and the backend is already Rust.') },
   {
-    name: 'Warm',
-    tests: 'All 212 tests pass. Nice, that took a while.',
-    opinion: 'I’d go with Tauri: smaller, and it fits the Rust you already have.',
+    name: t('Warm'),
+    tests: t('All 212 tests pass. Nice, that took a while.'),
+    opinion: t('I’d go with Tauri: smaller, and it fits the Rust you already have.'),
   },
   {
-    name: 'Witty',
-    tests: 'All 212 tests pass. The flaky one behaved itself for once.',
-    opinion: 'Tauri. Smaller, Rust like the rest of the stack, and you won’t miss Electron’s RAM habit.',
+    name: t('Witty'),
+    tests: t('All 212 tests pass. The flaky one behaved itself for once.'),
+    opinion: t('Tauri. Smaller, Rust like the rest of the stack, and you won’t miss Electron’s RAM habit.'),
   },
   {
-    name: 'Unhinged-lite',
-    tests: 'All 212 pass, including test_final_v2_REAL, which I respect as a cry for help.',
-    opinion: 'Tauri, obviously. Shipping a whole browser to draw nine icons is a choice, and not a good one.',
+    name: t('Unhinged-lite'),
+    tests: t('All 212 pass, including test_final_v2_REAL, which I respect as a cry for help.'),
+    opinion: t('Tauri, obviously. Shipping a whole browser to draw nine icons is a choice, and not a good one.'),
   },
 ]
 
@@ -389,7 +399,7 @@ export function Spice() {
     <div className="grid gap-4 md:grid-cols-[1fr_1.3fr]">
       <Panel>
         <label htmlFor="spice" className="flex items-baseline justify-between">
-          <span className="text-[15px] font-semibold">Spice level</span>
+          <span className="text-[15px] font-semibold">{t('Spice level')}</span>
           <span className="font-mono text-[13px] text-dim">
             {level} · {s.name}
           </span>
@@ -411,14 +421,13 @@ export function Spice() {
           <span>3</span>
         </div>
         <p className="mt-5 text-[14px] leading-6 text-dim">
-          Set per profile, or mid-chat: “dial it down”, “spice 3”, “be boring”. Humour never goes into errors, approvals or
-          anything about other people.
+          {t('Set per profile, or mid-chat: “dial it down”, “spice 3”, “be boring”. Humour never goes into errors, approvals or anything about other people.')}
         </p>
       </Panel>
       <Panel className="flex flex-col gap-4">
         {[
-          { q: 'run the tests', a: s.tests },
-          { q: 'Tauri or Electron?', a: s.opinion },
+          { q: t('run the tests'), a: s.tests },
+          { q: t('Tauri or Electron?'), a: s.opinion },
         ].map((m) => (
           <div key={m.q} className="flex flex-col gap-2">
             <div className="max-w-[85%] self-end rounded-xl bg-fill px-3 py-1.5 text-[14px]">{m.q}</div>
@@ -460,9 +469,9 @@ export function GlyphRow() {
 /* ── Routines and integrations ──────────────────────────────────────── */
 
 const ROUTINES = [
-  { slot: 5, name: 'morning-brief', when: 'Weekdays at 08:00', prompt: 'Summarise my inbox and calendar', next: 'next tomorrow 08:00 · sent' },
-  { slot: 6, name: 'pr-sweep', when: 'Every hour at :15', prompt: 'List PRs waiting on my review', next: 'next 11:15 · sent', profile: 'code' },
-  { slot: 7, name: 'sunday-plan', when: 'Sundays at 18:00', prompt: 'Draft my week from Linear and my calendar', next: 'next Sun 18:00' },
+  { slot: 5, name: 'morning-brief', when: t('Weekdays at 08:00'), prompt: t('Summarise my inbox and calendar'), next: t('next tomorrow 08:00 · sent') },
+  { slot: 6, name: 'pr-sweep', when: t('Every hour at :15'), prompt: t('List PRs waiting on my review'), next: t('next 11:15 · sent'), profile: 'code' },
+  { slot: 7, name: 'sunday-plan', when: t('Sundays at 18:00'), prompt: t('Draft my week from Linear and my calendar'), next: t('next Sun 18:00') },
 ]
 
 const SERVICES = ['Linear', 'Slack', 'Gmail', 'Google Drive', 'Jira']
@@ -472,7 +481,7 @@ export function Routines() {
   return (
     <div className="grid gap-4 md:grid-cols-[1.4fr_1fr]">
       <Panel className="p-0 sm:p-0">
-        <div className="border-b border-line px-5 py-3 text-[13px] text-dim">Routines</div>
+        <div className="border-b border-line px-5 py-3 text-[13px] text-dim">{t('Routines')}</div>
         {ROUTINES.map((r, i) => (
           <div key={r.name} className="flex items-center gap-3 border-b border-line px-5 py-4 last:border-0">
             <Glyph slot={r.slot} size={18} className="shrink-0" />
@@ -483,13 +492,13 @@ export function Routines() {
                 {r.profile && <span className="rounded bg-fill px-1.5 font-mono text-[11px] text-dim">{r.profile}</span>}
               </div>
               <div className="truncate text-[13px] text-dim">{r.prompt}</div>
-              <div className="text-[12px] text-faint">{on[i] ? r.next : 'paused'}</div>
+              <div className="text-[12px] text-faint">{on[i] ? r.next : t('paused')}</div>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={on[i]}
-              aria-label={`Run ${r.name}`}
+              aria-label={t('Run {name}', { name: r.name })}
               onClick={() => setOn((v) => v.map((x, n) => (n === i ? !x : x)))}
               className={cn('relative h-6 w-10 shrink-0 cursor-pointer rounded-full transition-colors', on[i] ? 'bg-[var(--tint-2)]' : 'bg-fill-strong')}
             >
@@ -500,14 +509,13 @@ export function Routines() {
       </Panel>
       <div className="flex flex-col gap-4">
         <Panel>
-          <div className="text-[15px] font-semibold">Profiles</div>
+          <div className="text-[15px] font-semibold">{t('Profiles')}</div>
           <p className="mt-1.5 text-[14px] leading-6 text-dim">
-            Each profile is a folder with its own persona, skills, connectors and memory. Keep work and home apart, and run a
-            profile on your own plans or on an API key.
+            {t('Each profile is a folder with its own persona, skills, connectors and memory. Keep work and home apart, and run a profile on your own plans or on an API key.')}
           </p>
         </Panel>
         <Panel>
-          <div className="text-[15px] font-semibold">Integrations</div>
+          <div className="text-[15px] font-semibold">{t('Integrations')}</div>
           <div className="mt-3 flex flex-wrap gap-2">
             {SERVICES.map((s, i) => (
               <span key={s} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[13px]">
@@ -516,7 +524,7 @@ export function Routines() {
               </span>
             ))}
           </div>
-          <p className="mt-3 text-[14px] leading-6 text-dim">Sign in once in your browser. Tokens stay in your macOS Keychain.</p>
+          <p className="mt-3 text-[14px] leading-6 text-dim">{t('Sign in once in your browser. Tokens stay in your macOS Keychain.')}</p>
         </Panel>
       </div>
     </div>
@@ -527,10 +535,10 @@ export function Routines() {
 
 export function Architecture() {
   const steps = [
-    { name: 'ttyl app', what: 'Menu bar, input bar, workspaces, boxes, voice. Holds no agent credentials.' },
-    { name: 'ttyl daemon', what: 'A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.' },
-    { name: 'mate channel', what: 'One MCP channel per mate: messages in, replies and approvals out.' },
-    { name: 'Your coding agents', what: 'Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more: the unmodified CLIs, one session per mate, each signed in by you.' },
+    { name: t('ttyl app'), what: t('Menu bar, input bar, workspaces, boxes, voice. Holds no agent credentials.') },
+    { name: t('ttyl daemon'), what: t('A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.') },
+    { name: t('mate channel'), what: t('One MCP channel per mate: messages in, replies and approvals out.') },
+    { name: t('Your coding agents'), what: t('Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more: the unmodified CLIs, one session per mate, each signed in by you.') },
   ]
   return (
     <div className="grid gap-4 md:grid-cols-[1fr_1fr]">

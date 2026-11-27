@@ -46,6 +46,15 @@ function claudePath(): string | undefined {
 
 const log = (msg: string) => console.error(`ttyl-sdk: ${msg}`)
 
+/** The owner's language, from the env file ttyld wrote for this mate. */
+const locale = (() => {
+  try {
+    return readEnvFile(envFile).locale
+  } catch {
+    return undefined
+  }
+})()
+
 let worker: Worker
 const hub = new HubClient(() => readEnvFile(envFile), {
   onEvent: (content, meta, attachments) => worker.deliver(content, meta, attachments),
@@ -68,6 +77,7 @@ worker = picked.agent.protocol === 'claude' ? createWorker({
   mcpServers: () => loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log),
   plugins: () => readPlugins(process.env.TTYL_PLUGINS),
   ...(process.env.TTYL_AGENT_TYPE ? { agentType: process.env.TTYL_AGENT_TYPE } : {}),
+  ...(locale ? { locale } : {}),
   log,
 }) : otherAgent(picked.agent, picked.model)
 hub.start()
@@ -75,7 +85,7 @@ hub.start()
 /** A mate on Codex or an Agent Client Protocol agent, signed in with its own login. */
 function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   const cwd = process.cwd()
-  const instructions = agentInstructions(profileDir)
+  const instructions = agentInstructions(profileDir, locale)
   return createTurnWorker({
     hub,
     log,

@@ -34,6 +34,9 @@ export interface RouteOptions {
   voice?: boolean
   /** Workspace names, so `@workspace:research` finds workspace 2. */
   workspaces?: { n: number; name: string | null }[]
+  /** The workspace you are in: a name two workspaces share (each team's
+   *  `pm`) means the mate here. */
+  active?: number
 }
 
 /** The word that names a workspace in a mention: `@workspace:2`. */
@@ -76,9 +79,12 @@ export function targetIds(targets: Target[]): string[] {
 const NAME = /^[a-z][a-z0-9-]{0,15}$/i
 const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine']
 
-function byName(open: MateView[], name: string): MateView | undefined {
+/** The open mate with this name, in `prefer` first: names repeat across
+ *  workspaces (every workspace's coding team has a `pm`). */
+function byName(open: MateView[], name: string, prefer?: number): MateView | undefined {
   const lower = name.toLowerCase()
-  return open.find((c) => c.name === lower)
+  const hits = open.filter((c) => c.name === lower)
+  return hits.find((c) => (c.workspace ?? 1) === prefer) ?? hits[0]
 }
 
 function byNumber(open: MateView[], n: number): MateView | undefined {
@@ -99,7 +105,7 @@ function dedupe(targets: Target[]): Target[] {
 }
 
 /** `@2 @research @all @pam:2 @workspace:2` at the start of the message. */
-function mentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces']): Route | null {
+function mentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces'], active?: number): Route | null {
   const re = /^@([A-Za-z0-9-]+)(?::([1-9]))?(?![\w:])\s*/
   const wsRe = /^@workspace:([A-Za-z0-9][A-Za-z0-9-]*)(?![\w:])\s*/i
   let rest = input.replace(/^\s+/, '')
@@ -124,9 +130,10 @@ function mentions(input: string, open: MateView[], workspaces: RouteOptions['wor
       const c = byNumber(open, Number(word))
       if (c) targets.push({ kind: 'mate', id: c.id })
     } else {
-      // Names are unique, so `@pam:2` reaches pam wherever pam is.
-      const c = byName(open, word)
+      // `@pm:2` is workspace 2's pm when two workspaces have one; a name
+      // only one mate has reaches it wherever it is.
       const ws = m[2] ? Number(m[2]) : undefined
+      const c = byName(open, word, ws ?? active)
       if (c) targets.push({ kind: 'mate', id: c.id })
       else if (NAME.test(word)) targets.push(ws ? { kind: 'new', name: word.toLowerCase(), workspace: ws } : { kind: 'new', name: word.toLowerCase() })
     }
@@ -149,7 +156,7 @@ function mentions(input: string, open: MateView[], workspaces: RouteOptions['wor
  * plain text instead of starting a new mate. The `@` is dropped from what
  * the mate reads ("hi pam how's the heater?").
  */
-function inlineMentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces']): Route | null {
+function inlineMentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces'], active?: number): Route | null {
   const re = /(^|\s)@([A-Za-z0-9-]+)(?::([A-Za-z0-9][A-Za-z0-9-]*))?(?![A-Za-z0-9:-])/g
   const targets: Target[] = []
   const text = input.replace(re, (whole, pre: string, word: string, ref?: string) => {
@@ -167,7 +174,7 @@ function inlineMentions(input: string, open: MateView[], workspaces: RouteOption
       targets.push({ kind: 'all' })
       return `${pre}${word}`
     }
-    const c = /^\d+$/.test(word) ? byNumber(open, Number(word)) : byName(open, word)
+    const c = /^\d+$/.test(word) ? byNumber(open, Number(word)) : byName(open, word, active)
     if (!c) return whole
     targets.push({ kind: 'mate', id: c.id })
     return `${pre}${c.name ?? `#${c.number}`}`
@@ -177,7 +184,7 @@ function inlineMentions(input: string, open: MateView[], workspaces: RouteOption
 }
 
 /** `research, find...`, `research: ...`, `research, code: ...`. */
-function leadingNames(input: string, open: MateView[], voice: boolean): Route | null {
+function leadingNames(input: string, open: MateView[], voice: boolean, active?: number): Route | null {
   // A leading space or backslash sends the text literally.
   if (/^[\s\\]/.test(input)) return null
   let rest = input
@@ -196,7 +203,7 @@ function leadingNames(input: string, open: MateView[], voice: boolean): Route | 
     const m = sep.exec(rest)
     if (!m) break
     const word = m[1]!
-    let c = byName(open, word)
+    let c = byName(open, word, active)
     if (!c && voice) {
       const idx = NUMBER_WORDS.indexOf(word.toLowerCase())
       if (idx >= 0) c = byNumber(open, idx + 1)
@@ -227,11 +234,11 @@ export function route(
 ): Route {
   const literal = input.startsWith('\\') ? input.slice(1) : null
   if (literal === null) {
-    const m = mentions(input, open, opts.workspaces)
+    const m = mentions(input, open, opts.workspaces, opts.active)
     if (m) return m
-    const l = leadingNames(input, open, !!opts.voice)
+    const l = leadingNames(input, open, !!opts.voice, opts.active)
     if (l) return l
-    const i = inlineMentions(input, open, opts.workspaces)
+    const i = inlineMentions(input, open, opts.workspaces, opts.active)
     if (i) return i
   }
   const text = (literal ?? input).trim()

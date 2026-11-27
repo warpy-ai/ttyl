@@ -33,6 +33,7 @@ import {
 } from '../lib/setup.ts'
 import type { ProfileMode, ProfileView, RemoteView, SendResult } from '../lib/types.ts'
 import { PAGES, PERMISSIONS, type PageProps } from '../onboarding/steps.ts'
+import { t, tx } from '../lib/i18n/index.ts'
 
 /** How often to re-check while something installs or signs in in Terminal. */
 const POLL_MS = 2500
@@ -113,16 +114,16 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
   const blocked = (spec.id === 'tools' && !toolsReady(status)) || (spec.id === 'agents' && !!status && !agentsReady(status))
 
   return (
-    <div className={`onboarding glass page-${spec.id}`} role="dialog" aria-label="Set up ttyl">
+    <div className={`onboarding glass page-${spec.id}`} role="dialog" aria-label={t('Set up ttyl')}>
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
-        <ol className="dots" aria-label="Setup steps">
+        <ol className="dots" aria-label={t('Setup steps')}>
           {PAGES.map((p, i) => (
             <li key={p.id} className={i === page ? 'on' : i < page ? 'done' : ''}>
               <button onClick={() => setPage(i)} aria-current={i === page ? 'step' : undefined} aria-label={`${i + 1}. ${p.title}`} title={p.title} />
             </li>
           ))}
         </ol>
-        <button className="icon close" aria-label="Close" title="Close (Esc). Setup opens again from the menu bar." onClick={() => bridge.hideOnboarding()}>
+        <button className="icon close" aria-label={t('Close')} title={t('Close (Esc). Setup opens again from the menu bar.')} onClick={() => bridge.hideOnboarding()}>
           ×
         </button>
       </header>
@@ -136,26 +137,26 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
         <div className="buttons">
           {page > 0 && (
             <button className="pill" onClick={() => setPage(page - 1)}>
-              Back
+              {t('Back')}
             </button>
           )}
           {last ? (
             <button className="pill primary" onClick={() => bridge.setupFinish()}>
-              Finish
+              {t('Finish')}
             </button>
           ) : (
             <button
               className={blocked ? 'pill' : 'pill primary'}
               onClick={next}
-              title={blocked ? 'Mates won’t start until this is in place' : undefined}
+              title={blocked ? t('Mates won’t start until this is in place') : undefined}
             >
-              {page === 0 ? 'Get started' : blocked ? 'Continue anyway' : 'Continue'}
+              {page === 0 ? t('Get started') : blocked ? t('Continue anyway') : t('Continue')}
             </button>
           )}
         </div>
         {spec.optional && !last && (
           <button className="skip" onClick={next}>
-            Skip for now
+            {t('Skip for now')}
           </button>
         )}
       </footer>
@@ -168,7 +169,13 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
 function Mark({ state, busy }: { state: CheckState | 'busy'; busy?: boolean }) {
   const s = busy ? 'busy' : state
   const text = { ok: '✓', missing: '', problem: '!', unknown: '?', busy: '' }[s]
-  const label = { ok: 'done', missing: 'not set up', problem: 'needs attention', unknown: 'unknown', busy: 'working' }[s]
+  const label = {
+    ok: t('done'),
+    missing: t('not set up'),
+    problem: t('needs attention'),
+    unknown: t('unknown'),
+    busy: t('working'),
+  }[s]
   return (
     <span className={`mark ${s}`} role="img" aria-label={label}>
       {text}
@@ -261,10 +268,9 @@ function Welcome() {
           </span>
         ))}
       </div>
-      <h1 className="big">Build your crew.</h1>
+      <h1 className="big">{t('Build your crew.')}</h1>
       <p className="sub">
-        ttyl runs your coding agents as mates on this Mac. Talk to them, line them up, answer them from your phone. Bring
-        the plans you already pay for.
+        {t('ttyl runs your coding agents as mates on this Mac. Talk to them, line them up, answer them from your phone. Bring the plans you already pay for.')}
       </p>
       <div className="works-with">
         <span className="icons" aria-hidden="true">
@@ -272,7 +278,7 @@ function Welcome() {
             <AgentIcon key={id} agent={id} size={18} />
           ))}
         </span>
-        <span className="dim">Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more</span>
+        <span className="dim">{t('Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more')}</span>
       </div>
     </div>
   )
@@ -297,7 +303,7 @@ function Agents({ bridge, status, refresh, agent, setAgent }: PageProps) {
     if (done.length) setWaiting((s) => new Set([...s].filter((w) => !done.includes(w))))
   }, [status, waiting])
 
-  if (!status) return <p className="dim center">Looking for agents on this Mac…</p>
+  if (!status) return <p className="dim center">{t('Looking for agents on this Mac…')}</p>
 
   const list = sortAgents(status.agents)
   const installed = list.filter((a) => a.installed === 'ok')
@@ -316,8 +322,8 @@ function Agents({ bridge, status, refresh, agent, setAgent }: PageProps) {
     const signing = waiting.has(`login:${a.id}`)
     const usable = a.installed === 'ok'
     const sub =
-      installing ? 'Installing in Terminal…'
-      : signing ? 'Finish signing in, in Terminal…'
+      installing ? t('Installing in Terminal…')
+      : signing ? t('Finish signing in, in Terminal…')
       : a.id === 'claude' && step === 'connected' ? signInLine({ state: 'ok', method: a.method })
       : step === 'install' ? a.maker
       : a.detail ?? a.maker
@@ -327,7 +333,7 @@ function Agents({ bridge, status, refresh, agent, setAgent }: PageProps) {
           className="radio-hit"
           role="radio"
           aria-checked={agent === a.id}
-          aria-label={`Use ${a.label} for your first mate`}
+          aria-label={t('Use {agent} for your first mate', { agent: a.label })}
           disabled={!usable}
           onClick={() => setAgent(a.id)}
         >
@@ -341,21 +347,21 @@ function Agents({ bridge, status, refresh, agent, setAgent }: PageProps) {
           <span className="dim sub-line">{sub}</span>
         </span>
         <span className="row-actions">
-          {step === 'connected' && <Badge tone="ok">Connected</Badge>}
-          {step === 'installed' && <Badge tone="dim">Installed</Badge>}
+          {step === 'connected' && <Badge tone="ok">{t('Connected')}</Badge>}
+          {step === 'installed' && <Badge tone="dim">{t('Installed')}</Badge>}
           {step === 'sign-in' && (
             <button className="btn primary" disabled={busy(`login:${a.id}`)} onClick={() => run(`login:${a.id}`, `login:${a.id}`)}>
-              {signing ? 'Open again' : 'Sign in'}
+              {signing ? t('Open again') : t('Sign in')}
             </button>
           )}
           {step === 'installed' && (
-            <button className="btn" title={`Runs ${a.login} in Terminal`} onClick={() => run(`login:${a.id}`, `login:${a.id}`)}>
-              Sign in
+            <button className="btn" title={t('Runs {command} in Terminal', { command: a.login ?? '' })} onClick={() => run(`login:${a.id}`, `login:${a.id}`)}>
+              {t('Sign in')}
             </button>
           )}
           {step === 'install' && (
-            <button className="btn" title={`Runs ${a.install} in Terminal`} disabled={busy(`install:${a.id}`)} onClick={() => run(`install:${a.id}`, `install-agent:${a.id}`)}>
-              {installing ? 'Open again' : 'Install'}
+            <button className="btn" title={t('Runs {command} in Terminal', { command: a.install ?? '' })} disabled={busy(`install:${a.id}`)} onClick={() => run(`install:${a.id}`, `install-agent:${a.id}`)}>
+              {installing ? t('Open again') : t('Install')}
             </button>
           )}
         </span>
@@ -365,31 +371,31 @@ function Agents({ bridge, status, refresh, agent, setAgent }: PageProps) {
 
   return (
     <>
-      <Title sub="Sign in once, in each agent’s own app. Your mates use your plans, and ttyl never sees a password or token.">
-        Connect your agents
+      <Title sub={t('Sign in once, in each agent’s own app. Your mates use your plans, and ttyl never sees a password or token.')}>
+        {t('Connect your agents')}
       </Title>
       <div className="list-head">
-        <span>Pick one for your first mate</span>
+        <span>{t('Pick one for your first mate')}</span>
         <button className="btn link" onClick={() => refresh()}>
-          <RefreshCw size={12} aria-hidden="true" /> Check again
+          <RefreshCw size={12} aria-hidden="true" /> {t('Check again')}
         </button>
       </div>
-      <ul className="agent-list" role="radiogroup" aria-label="Agent for your first mate">
+      <ul className="agent-list" role="radiogroup" aria-label={t('Agent for your first mate')}>
         {shown.map(row)}
       </ul>
       <div className="list-foot">
-        <span className="dim">Each mate can run on a different agent. Switch any time with /model.</span>
+        <span className="dim">{t('Each mate can run on a different agent. Switch any time with /model.')}</span>
         {installed.length > 0 && others.length > 0 && (
           <button className="btn link" onClick={() => setMore(!more)} aria-expanded={more}>
-            {more ? 'Fewer agents' : `More agents (${others.length})`}
+            {more ? t('Fewer agents') : t('More agents ({n})', { n: others.length })}
           </button>
         )}
       </div>
-      {!installed.length && <div className="heads-up">Install at least one agent so your mates have something to run on.</div>}
+      {!installed.length && <div className="heads-up">{t('Install at least one agent so your mates have something to run on.')}</div>}
       {status.agents.some((a) => a.id === 'claude' && a.installed === 'ok') && (
         <>
           <button className="btn link key-link" onClick={() => setClaudeKey(!claudeKey)} aria-expanded={claudeKey}>
-            {claudeKey ? 'Hide Console API key' : 'Claude with a Console API key instead of your plan…'}
+            {claudeKey ? t('Hide Console API key') : t('Claude with a Console API key instead of your plan…')}
           </button>
           {claudeKey && <ClaudeKey bridge={bridge} />}
         </>
@@ -424,26 +430,28 @@ function ClaudeKey({ bridge }: { bridge: Bridge }) {
     <ul className="setup-list">
       <Row
         state={mode === 'api_key' ? (profile?.key_set ? 'ok' : 'missing') : 'unknown'}
-        title={mode === 'api_key' ? 'Claude uses your API key' : 'Use a Console API key'}
+        title={mode === 'api_key' ? t('Claude uses your API key') : t('Use a Console API key')}
         why={
           mode === 'api_key'
-            ? 'Billed per token to your Console organization. Paste the key after ANTHROPIC_API_KEY= in the file and save. ttyl never reads it.'
-            : 'Billed per token instead of your Claude plan. You can switch back here or in Profiles….'
+            ? t(
+                'Billed per token to your Console organization. Paste the key after ANTHROPIC_API_KEY= in the file and save. ttyl never reads it.',
+              )
+            : t('Billed per token instead of your Claude plan. You can switch back here or in Profiles….')
         }
-        detail={!profile ? 'Waiting for the background service…' : mode === 'api_key' && profile.key_file ? <code className="mono">{profile.key_file}</code> : undefined}
+        detail={!profile ? t('Waiting for the background service…') : mode === 'api_key' && profile.key_file ? <code className="mono">{profile.key_file}</code> : undefined}
       >
         {mode === 'api_key' ? (
           <span className="row-buttons">
             <button className="btn primary" disabled={busy('key')} onClick={() => act('key', () => bridge.setupRun(`key-file:${PROFILE}`).then(load))}>
-              Open key file
+              {t('Open key file')}
             </button>
             <button className="btn" disabled={busy('mode')} onClick={() => setMode('subscription')}>
-              Use my plan
+              {t('Use my plan')}
             </button>
           </span>
         ) : (
           <button className="btn" disabled={!profile || busy('mode')} onClick={() => setMode('api_key')}>
-            Switch
+            {t('Switch')}
           </button>
         )}
       </Row>
@@ -455,8 +463,8 @@ function ClaudeKey({ bridge }: { bridge: Bridge }) {
 // ---- this Mac -------------------------------------------------------------
 
 const TOOL_TEXT: Record<string, { title: string; why: string }> = {
-  tmux: { title: 'tmux', why: 'Keeps each mate’s session running in the background.' },
-  bun: { title: 'Bun', why: 'Runs the small worker that connects each agent to ttyl.' },
+  tmux: { title: 'tmux', why: t('Keeps each mate’s session running in the background.') },
+  bun: { title: 'Bun', why: t('Runs the small worker that connects each agent to ttyl.') },
 }
 
 function Tools({ bridge, status, refresh }: PageProps) {
@@ -467,7 +475,7 @@ function Tools({ bridge, status, refresh }: PageProps) {
   usePoll(installing.size > 0, refresh)
   useEffect(() => {
     if (!status) return
-    const done = [...installing].filter((id) => status.tools.find((t) => t.id === id)?.state === 'ok')
+    const done = [...installing].filter((id) => status.tools.find((x) => x.id === id)?.state === 'ok')
     if (done.length) setInstalling((s) => new Set([...s].filter((id) => !done.includes(id))))
   }, [status, installing])
   useEffect(
@@ -478,41 +486,41 @@ function Tools({ bridge, status, refresh }: PageProps) {
     [bridge],
   )
 
-  if (!status) return <p className="dim center">Checking this Mac…</p>
+  if (!status) return <p className="dim center">{t('Checking this Mac…')}</p>
 
-  const install = (t: Check) =>
-    act(t.id, async () => {
-      await bridge.setupRun(`install:${t.id}`)
-      setInstalling((s) => new Set(s).add(t.id))
+  const install = (tool: Check) =>
+    act(tool.id, async () => {
+      await bridge.setupRun(`install:${tool.id}`)
+      setInstalling((s) => new Set(s).add(tool.id))
     })
   const service = serviceState(status)
   // Claude Code is one agent among many now; it lives on the agents page.
-  const tools = status.tools.filter((t) => t.id !== 'claude')
+  const tools = status.tools.filter((x) => x.id !== 'claude')
 
   return (
     <>
-      <Title sub="Installs open in Terminal so you can see every step and answer any password prompt. This page checks again on its own.">
-        Get this Mac ready
+      <Title sub={t('Installs open in Terminal so you can see every step and answer any password prompt. This page checks again on its own.')}>
+        {t('Get this Mac ready')}
       </Title>
       <ul className="setup-list">
-        {tools.map((t) => {
-          const text = TOOL_TEXT[t.id] ?? { title: t.id, why: '' }
-          const waiting = installing.has(t.id)
+        {tools.map((tool) => {
+          const text = TOOL_TEXT[tool.id] ?? { title: tool.id, why: '' }
+          const waiting = installing.has(tool.id)
           return (
             <Row
-              key={t.id}
-              state={t.state}
+              key={tool.id}
+              state={tool.state}
               busy={waiting}
               title={text.title}
-              meta={shortVersion(t.version)}
+              meta={shortVersion(tool.version)}
               why={text.why}
               detail={
-                waiting ? 'Installing in Terminal…' : t.state !== 'ok' && t.install ? <code className="mono">{t.install}</code> : t.detail
+                waiting ? t('Installing in Terminal…') : tool.state !== 'ok' && tool.install ? <code className="mono">{tool.install}</code> : tool.detail
               }
             >
-              {t.state !== 'ok' && t.install && (
-                <button className="btn primary" disabled={busy(t.id)} onClick={() => install(t)}>
-                  {waiting ? 'Open again' : t.state === 'problem' ? 'Reinstall' : 'Install'}
+              {tool.state !== 'ok' && tool.install && (
+                <button className="btn primary" disabled={busy(tool.id)} onClick={() => install(tool)}>
+                  {waiting ? t('Open again') : tool.state === 'problem' ? t('Reinstall') : t('Install')}
                 </button>
               )}
             </Row>
@@ -520,23 +528,23 @@ function Tools({ bridge, status, refresh }: PageProps) {
         })}
         <Row
           state={service}
-          title="Background service"
-          meta={service === 'ok' ? 'running' : undefined}
-          why="ttyld keeps mates and routines going after you close the app. Starts at login."
-          detail={service !== 'ok' ? (status.agent.detail ?? (status.daemon ? undefined : 'Not running.')) : undefined}
+          title={t('Background service')}
+          meta={service === 'ok' ? t('running') : undefined}
+          why={t('ttyld keeps mates and routines going after you close the app. Starts at login.')}
+          detail={service !== 'ok' ? (status.agent.detail ?? (status.daemon ? undefined : t('Not running.'))) : undefined}
         >
           {service !== 'ok' && (
             <button className="btn primary" disabled={busy('agent')} onClick={() => act('agent', () => bridge.setupRun('agent').then(refresh))}>
-              {busy('agent') ? 'Setting up…' : status.agent.state === 'missing' ? 'Set up' : 'Fix'}
+              {busy('agent') ? t('Setting up…') : status.agent.state === 'missing' ? t('Set up') : t('Fix')}
             </button>
           )}
         </Row>
         <Row
           state={status.model.state}
           busy={model !== null}
-          title="Speech model"
-          meta={status.model.state === 'ok' ? 'base.en' : 'optional'}
-          why="Local Whisper, for talking to mates. You can also get it later by turning voice on."
+          title={t('Speech model')}
+          meta={status.model.state === 'ok' ? 'base.en' : t('optional')}
+          why={t('Local Whisper, for talking to mates. You can also get it later by turning voice on.')}
           detail={
             model !== null ? (
               <span className="progress" role="progressbar" aria-valuenow={Math.round(model * 100)} aria-valuemin={0} aria-valuemax={100}>
@@ -549,7 +557,7 @@ function Tools({ bridge, status, refresh }: PageProps) {
         >
           {status.model.state !== 'ok' && model === null && (
             <button className="btn" disabled={busy('model')} onClick={() => act('model', () => bridge.setupRun('model').then(refresh))}>
-              {busy('model') ? 'Downloading…' : 'Download'}
+              {busy('model') ? t('Downloading…') : t('Download')}
             </button>
           )}
         </Row>
@@ -584,19 +592,19 @@ function Permissions({ bridge }: { bridge: Bridge }) {
 
   return (
     <>
-      <Title sub="macOS asks you about each of these once. Only the first two matter to get going; change any of them later in System Settings.">
-        ttyl asks your Mac for a few things
+      <Title sub={t('macOS asks you about each of these once. Only the first two matter to get going; change any of them later in System Settings.')}>
+        {t('ttyl asks your Mac for a few things')}
       </Title>
       <div className="list-head">
-        <span>Permissions</span>
+        <span>{t('Permissions')}</span>
         <button className="btn link" onClick={() => void load()}>
-          <RefreshCw size={12} aria-hidden="true" /> Check again
+          <RefreshCw size={12} aria-hidden="true" /> {t('Check again')}
         </button>
       </div>
       <ul className="setup-list grouped">
         {PERMISSIONS.map((p) => {
           const s = states[p.id] ?? 'unknown'
-          const label = p.test && tested.has(p.id) ? { text: 'Test sent: did it show up?', tone: 'dim' as const } : permissionLabel(s)
+          const label = p.test && tested.has(p.id) ? { text: t('Test sent: did it show up?'), tone: 'dim' as const } : permissionLabel(s)
           const mark: CheckState = s === 'granted' ? 'ok' : s === 'denied' || s === 'restricted' ? 'problem' : s === 'unknown' ? 'unknown' : 'missing'
           return (
             <Row
@@ -604,13 +612,13 @@ function Permissions({ bridge }: { bridge: Bridge }) {
               state={mark}
               icon={PERMISSION_ICONS[p.id]}
               title={p.title}
-              meta={p.optional ? 'optional' : undefined}
+              meta={p.optional ? t('optional') : undefined}
               why={p.why}
               detail={s !== 'granted' ? <span className={`tone ${label.tone}`}>{label.text}</span> : undefined}
             >
               {s === 'granted' && (
                 <Badge tone="ok">
-                  <CheckIcon size={12} aria-hidden="true" /> Allowed
+                  <CheckIcon size={12} aria-hidden="true" /> {t('Allowed')}
                 </Badge>
               )}
               {s !== 'granted' && s !== 'denied' && s !== 'restricted' && (
@@ -621,16 +629,16 @@ function Permissions({ bridge }: { bridge: Bridge }) {
                     act(p.id, async () => {
                       const next = await bridge.requestPermission(p.id)
                       setStates((x) => ({ ...x, [p.id]: next }))
-                      if (p.test) setTested((t) => new Set(t).add(p.id))
+                      if (p.test) setTested((x) => new Set(x).add(p.id))
                     })
                   }
                 >
-                  {p.test ? (tested.has(p.id) ? 'Send again' : 'Send a test') : s === 'unknown' ? 'Check' : 'Grant'}
+                  {p.test ? (tested.has(p.id) ? t('Send again') : t('Send a test')) : s === 'unknown' ? t('Check') : t('Grant')}
                 </button>
               )}
               {(s === 'denied' || s === 'restricted' || (p.test && tested.has(p.id))) && (
                 <button className={s === 'denied' ? 'btn primary' : 'btn'} onClick={() => act(p.id, () => bridge.openPermissionSettings(p.id))}>
-                  Open Settings
+                  {t('Open Settings')}
                 </button>
               )}
             </Row>
@@ -648,8 +656,8 @@ function Phone({ bridge, status, refresh }: PageProps) {
   const { busy, error, act } = useAct()
   const [waiting, setWaiting] = useState(false)
   const [remote, setRemote] = useState<RemoteView | null>(null)
-  const t = status?.tailscale
-  const step = tailscaleStep(t)
+  const ts = status?.tailscale
+  const step = tailscaleStep(ts)
   usePoll(waiting && step !== 'ready', refresh)
   useEffect(() => {
     if (step === 'ready') setWaiting(false)
@@ -658,8 +666,8 @@ function Phone({ bridge, status, refresh }: PageProps) {
   // be pressed again. Coming back to the window still checks.
   useEffect(() => {
     if (!waiting) return
-    const t = setTimeout(() => setWaiting(false), WAIT_LIMIT_MS)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setWaiting(false), WAIT_LIMIT_MS)
+    return () => clearTimeout(timer)
   }, [waiting])
   useEffect(() => {
     let live = true
@@ -682,6 +690,8 @@ function Phone({ bridge, status, refresh }: PageProps) {
       setWaiting(true)
     })
   const signedIn = step === 'ready'
+  // The command-line install (Homebrew's formula) has no app to open.
+  const cli = ts?.kind === 'cli'
 
   return (
     <>
@@ -694,60 +704,74 @@ function Phone({ bridge, status, refresh }: PageProps) {
           <Smartphone size={20} strokeWidth={1.6} />
         </span>
       </div>
-      <Title sub="Answer asks and keep an eye on your mates from your iPhone. They keep running on this Mac; the phone reaches it over Tailscale, a private network only your own devices join.">
-        Take your mates with you
+      <Title
+        sub={t(
+          'Answer asks and keep an eye on your mates from your iPhone. They keep running on this Mac; the phone reaches it over Tailscale, a private network only your own devices join.',
+        )}
+      >
+        {t('Take your mates with you')}
       </Title>
       {!status ? (
-        <p className="dim center">Looking for Tailscale…</p>
+        <p className="dim center">{t('Looking for Tailscale…')}</p>
       ) : (
         <ol className="setup-list steps-list">
           <Row
-            state={t?.installed ? 'ok' : 'missing'}
+            state={ts?.installed ? 'ok' : 'missing'}
             busy={waiting && step === 'install'}
-            title="Install Tailscale"
-            meta={t?.installed ? 'installed' : undefined}
+            title={t('Install Tailscale')}
+            meta={ts?.installed ? t('installed') : undefined}
             why={
-              t?.installed ? undefined : t?.install ? (
-                <>
-                  Runs <code className="mono">{t.install}</code> in Terminal. macOS asks for your password once.
-                </>
+              ts?.installed ? undefined : ts?.install ? (
+                tx('Runs {command} in Terminal. macOS asks for your password once.', {
+                  command: <code className="mono">{ts.install}</code>,
+                })
               ) : (
-                'Opens Tailscale in the Mac App Store.'
+                t('Opens Tailscale in the Mac App Store.')
               )
             }
-            detail={waiting && step === 'install' ? 'Installing… this page checks again on its own.' : undefined}
+            detail={waiting && step === 'install' ? t('Installing… this page checks again on its own.') : undefined}
           >
-            {!t?.installed && (
+            {!ts?.installed && (
               <button className="btn primary" disabled={busy('tailscale:install')} onClick={() => run('tailscale:install')}>
-                {waiting ? 'Open again' : 'Install'}
+                {waiting ? t('Open again') : t('Install')}
               </button>
             )}
           </Row>
           <Row
-            state={signedIn ? 'ok' : t?.installed ? 'problem' : 'missing'}
-            busy={waiting && t?.installed && !signedIn}
-            title={signedIn ? `Signed in${t?.login ? ` as ${t.login}` : ''}` : 'Sign in to Tailscale'}
-            meta={signedIn ? t?.dns_name : undefined}
-            why={signedIn ? 'This Mac is on your tailnet.' : 'Use the same account on your iPhone. Google, Apple, GitHub and Microsoft sign-ins all work.'}
-            detail={t?.installed && !signedIn ? t.detail : undefined}
+            state={signedIn ? 'ok' : ts?.installed ? 'problem' : 'missing'}
+            busy={waiting && ts?.installed && !signedIn}
+            title={signedIn ? (ts?.login ? t('Signed in as {login}', { login: ts.login }) : t('Signed in')) : t('Sign in to Tailscale')}
+            meta={signedIn ? ts?.dns_name : undefined}
+            why={
+              signedIn ? (
+                t('This Mac is on your tailnet.')
+              ) : cli && ts?.start ? (
+                tx('Runs {command} in Terminal. It asks for your password, then shows a link to sign in. Use the same account on your iPhone.', {
+                  command: <code className="mono">{ts.start}</code>,
+                })
+              ) : (
+                t('Use the same account on your iPhone. Google, Apple, GitHub and Microsoft sign-ins all work.')
+              )
+            }
+            detail={ts?.installed && !signedIn ? ts.detail : undefined}
           >
-            {t?.installed && !signedIn && (
+            {ts?.installed && !signedIn && (
               <button className="btn primary" disabled={busy('tailscale:open')} onClick={() => run('tailscale:open')}>
-                {step === 'sign-in' ? 'Sign in' : 'Open Tailscale'}
+                {step === 'sign-in' ? t('Sign in') : cli ? t('Start Tailscale') : t('Open Tailscale')}
               </button>
             )}
           </Row>
           <Row
             state={remote?.enabled ? 'ok' : 'missing'}
-            title="Let your phone in"
-            why="ttyl listens on this Mac’s Tailscale address only, and only for phones you pair with a one-time code."
-            detail={remote?.enabled ? 'On. Pair your iPhone from Settings › Phone whenever you like.' : undefined}
+            title={t('Let your phone in')}
+            why={t('ttyl listens on this Mac’s Tailscale address only, and only for phones you pair with a one-time code.')}
+            detail={remote?.enabled ? t('On. Pair your iPhone from Settings › Phone whenever you like.') : undefined}
           >
             {signedIn && (
               <label className="switch">
                 <input
                   type="checkbox"
-                  aria-label="Let your phone reach this Mac"
+                  aria-label={t('Let your phone reach this Mac')}
                   checked={!!remote?.enabled}
                   disabled={!remote || busy('remote')}
                   onChange={(e) =>
@@ -769,7 +793,7 @@ function Phone({ bridge, status, refresh }: PageProps) {
 
 function FirstMate({ bridge, status, agent, setAgent }: PageProps) {
   const [name, setName] = useState('')
-  const [text, setText] = useState('Hi! What can you help me with?')
+  const [text, setText] = useState(t('Hi! What can you help me with?'))
   const [created, setCreated] = useState<string | null>(null)
   const { busy, error, act } = useAct()
   const input = useRef<HTMLInputElement>(null)
@@ -797,8 +821,8 @@ function FirstMate({ bridge, status, agent, setAgent }: PageProps) {
   if (created) {
     return (
       <div className="first-done">
-        <Title sub="Its box is open. Press ⌥Space any time to talk to your mates.">
-          {name ? `${name} is on its way` : 'Your first mate is on its way'}
+        <Title sub={t('Its box is open. Press ⌥Space any time to talk to your mates.')}>
+          {name ? t('{name} is on its way', { name }) : t('Your first mate is on its way')}
         </Title>
       </div>
     )
@@ -806,7 +830,7 @@ function FirstMate({ bridge, status, agent, setAgent }: PageProps) {
 
   return (
     <>
-      <Title sub="Give it a name if you like, or leave it blank and it will suggest one.">Say hello to your first mate</Title>
+      <Title sub={t('Give it a name if you like, or leave it blank and it will suggest one.')}>{t('Say hello to your first mate')}</Title>
       <form
         className="first-form"
         onSubmit={(e) => {
@@ -816,8 +840,8 @@ function FirstMate({ bridge, status, agent, setAgent }: PageProps) {
       >
         {usable.length > 1 && (
           <div className="field">
-            <span>Runs on</span>
-            <div className="agent-chips" role="radiogroup" aria-label="Agent">
+            <span>{t('Runs on')}</span>
+            <div className="agent-chips" role="radiogroup" aria-label={t('Agent')}>
               {usable.map((a) => (
                 <button
                   type="button"
@@ -834,7 +858,7 @@ function FirstMate({ bridge, status, agent, setAgent }: PageProps) {
           </div>
         )}
         <label>
-          <span>Name</span>
+          <span>{t('Name')}</span>
           <input
             ref={input}
             value={name}
@@ -843,17 +867,17 @@ function FirstMate({ bridge, status, agent, setAgent }: PageProps) {
             maxLength={16}
             aria-invalid={!nameOk}
           />
-          {!nameOk && <small className="warn">A letter first, then letters, digits or dashes.</small>}
+          {!nameOk && <small className="warn">{t('A letter first, then letters, digits or dashes.')}</small>}
         </label>
         <label>
-          <span>First message</span>
+          <span>{t('First message')}</span>
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} />
         </label>
         <div className="first-actions">
           <button className="btn primary" type="submit" disabled={!nameOk || !text.trim() || busy('send') || !status?.daemon}>
-            {busy('send') ? 'Starting…' : chosen ? `Start mate on ${chosen.label}` : 'Start mate'}
+            {busy('send') ? t('Starting…') : chosen ? t('Start mate on {agent}', { agent: chosen.label }) : t('Start mate')}
           </button>
-          {!status?.daemon && <small className="dim">Waiting for the background service. Set it up under This Mac.</small>}
+          {!status?.daemon && <small className="dim">{t('Waiting for the background service. Set it up under This Mac.')}</small>}
         </div>
       </form>
       {error && <div className="manage-error">{error}</div>}

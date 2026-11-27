@@ -132,16 +132,29 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
             // Terminal (it asks for the Mac's password). Without Homebrew the
             // Mac App Store page opens instead.
             if env.find("brew").is_some() {
-                run_in_terminal("brew install --cask tailscale-app && open -a Tailscale")
+                run_in_terminal(
+                    "brew install --cask tailscale-app && open /Applications/Tailscale.app",
+                )
             } else {
                 open(ttyl_setup::TAILSCALE_APP_STORE)
             }
         }
-        "tailscale:open" => std::process::Command::new("open")
-            .args(["-a", "Tailscale"])
-            .spawn()
-            .map(|_| ())
-            .map_err(|e| e.to_string()),
+        // Tailscale.app signs in from its own window; the command-line
+        // install (Homebrew's formula) starts its daemon and runs
+        // `tailscale up` visibly in Terminal, which prints a sign-in link.
+        "tailscale:open" => match ttyl_setup::find_tailscale(&env) {
+            Some(ttyl_setup::TailscaleInstall::App { app, .. }) => {
+                std::process::Command::new("open")
+                    .arg(&app)
+                    .spawn()
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            }
+            Some(ttyl_setup::TailscaleInstall::Cli { bin }) => {
+                run_in_terminal(&ttyl_setup::tailscale_cli_start(&env, &bin))
+            }
+            None => Err("Tailscale isn't installed".into()),
+        },
         other => {
             if let Some(id) = other.strip_prefix("install-agent:") {
                 let a = ttyl_setup::coding_agent(id).ok_or("unknown agent")?;
@@ -246,6 +259,10 @@ fn status_of(id: &str) -> String {
 /// Shows the system prompt where macOS has one, and returns the new status.
 #[tauri::command]
 pub async fn request_permission(app: AppHandle, id: String) -> Result<String, String> {
+    // macOS asks in its own alert, at an ordinary window level: setup steps
+    // down until ttyl comes forward again, so the alert isn't hidden
+    // behind it.
+    crate::windows::sink_panels(&app, true);
     match id.as_str() {
         "microphone" => {
             // Opening the microphone is what makes macOS ask.
@@ -275,7 +292,7 @@ pub async fn request_permission(app: AppHandle, id: String) -> Result<String, St
             app.notification()
                 .builder()
                 .title("ttyl")
-                .body("This is how your mates will reach you.")
+                .body(ttyl_api::i18n::tr("This is how your mates will reach you."))
                 .show()
                 .map_err(|e| e.to_string())?;
         }

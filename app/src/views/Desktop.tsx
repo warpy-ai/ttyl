@@ -50,7 +50,8 @@ export function Desktop({ bridge }: { bridge: Bridge }) {
     const ws = Number(q.get('workspace'))
     if (ws) bridge.showManage('workspaces', ws)
     if (m === 'integrations' || m === 'apps') bridge.showManage('apps')
-    if (m === 'team' || m === 'skills' || m === 'routines' || m === 'profiles' || m === 'voice' || m === 'phone' || m === 'about') bridge.showManage(m)
+    if (m === 'team') bridge.showManage('workspaces', ws || 2)
+    if (m === 'skills' || m === 'routines' || m === 'profiles' || m === 'voice' || m === 'phone' || m === 'about') bridge.showManage(m)
     if (q.has('closed')) bridge.hideBar()
     if (q.has('focus')) {
       bridge.openBox('c_demo1', { focus: false })

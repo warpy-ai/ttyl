@@ -1,6 +1,8 @@
 // Voice output and notification settings, as the shell stores them.
 // Mirrors crates/ttyl-desk (speech.rs and alerts.rs).
 
+import { t } from './i18n/index.ts'
+
 /** When replies are read aloud. */
 export type SpeakMode = 'off' | 'conversation' | 'short' | 'always'
 export type SpeechProvider = 'system' | 'openai' | 'elevenlabs'
@@ -47,14 +49,14 @@ export const DEFAULT_ALERTS: AlertPrefs = {
 }
 
 export const SPEAK_MODES: { mode: SpeakMode; label: string; detail: string }[] = [
-  { mode: 'off', label: 'Off', detail: 'Mates stay quiet. "Read aloud" in a box still works.' },
-  { mode: 'conversation', label: 'When I talk', detail: 'Talk to a mate and it talks back. Type, and it stays quiet.' },
-  { mode: 'short', label: 'Short', detail: 'A sentence or two of every reply to you. Routines stay quiet.' },
-  { mode: 'always', label: 'Everything', detail: 'Every reply, routines included, up to about a minute.' },
+  { mode: 'off', label: t('Off'), detail: t('Mates stay quiet. "Read aloud" in a box still works.') },
+  { mode: 'conversation', label: t('When I talk'), detail: t('Talk to a mate and it talks back. Type, and it stays quiet.') },
+  { mode: 'short', label: t('Short'), detail: t('A sentence or two of every reply to you. Routines stay quiet.') },
+  { mode: 'always', label: t('Everything'), detail: t('Every reply, routines included, up to about a minute.') },
 ]
 
 export const PROVIDERS: { id: SpeechProvider; label: string; cloud: boolean }[] = [
-  { id: 'system', label: 'Mac voices', cloud: false },
+  { id: 'system', label: t('Mac voices'), cloud: false },
   { id: 'openai', label: 'OpenAI', cloud: true },
   { id: 'elevenlabs', label: 'ElevenLabs', cloud: true },
 ]
@@ -82,6 +84,6 @@ export function chosenVoice(prefs: SpeechPrefs, key: string): string | null {
 
 /** A line each voice says when previewed. */
 export function sampleLine(name: string | null, number: number): string {
-  const who = name ?? `number ${number}`
-  return `Hi, I'm ${who}. Tell me what you need and I'll get on it.`
+  const who = name ?? t('number {n}', { n: number })
+  return t("Hi, I'm {who}. Tell me what you need and I'll get on it.", { who })
 }

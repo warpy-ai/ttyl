@@ -30,13 +30,13 @@ struct FocusCard: View {
     private func header(_ state: BubbleState) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(mate.label).font(.system(size: 16, weight: .semibold))
-            Text("#\(mate.number) · ws \(mate.workspace) · \(Theme.ago(mate.statusSince))")
+            Text(verbatim: "#\(mate.number) · ws \(mate.workspace) · \(Theme.ago(mate.statusSince))")
                 .font(Theme.mono(12)).foregroundStyle(Theme.faint)
             Spacer()
             let n = model.board.needsYouCount
             if state == .ask || state == .error || state == .reply, n > 1,
                let i = model.board.byPriority.firstIndex(where: { $0.id == mate.id }) {
-                Text("\(i + 1) OF \(n)")
+                Text(t("{i} OF {n}", ["i": i + 1, "n": n]))
                     .font(.system(size: 10.5, weight: .semibold)).tracking(0.8)
                     .foregroundStyle(Theme.ask)
             }
@@ -45,8 +45,8 @@ struct FocusCard: View {
 
     @ViewBuilder
     private func ask(_ a: Approval) -> some View {
-        let who = a.mateId == mate.id ? "" : (model.board.mates[a.mateId].map { "\($0.label) asks: " } ?? "")
-        Text(who + (a.description.isEmpty ? "Can I use \(a.toolName)?" : a.description))
+        let who = a.mateId == mate.id ? "" : (model.board.mates[a.mateId].map { t("{name} asks: ", ["name": $0.label]) } ?? "")
+        Text(who + (a.description.isEmpty ? t("Can I use {tool}?", ["tool": a.toolName]) : a.description))
             .font(.system(size: 20, weight: .bold))
             .lineLimit(3)
         if !a.inputPreview.isEmpty {
@@ -72,14 +72,14 @@ struct FocusCard: View {
     private func content(_ state: BubbleState) -> some View {
         switch state {
         case .error:
-            Text(mate.statusNote ?? "Stopped unexpectedly")
+            Text(mate.statusNote ?? t("Stopped unexpectedly"))
                 .font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.errorText)
             HStack(spacing: 8) {
                 Button("Open", action: onOpen).buttonStyle(PillButtonStyle())
                 Button("Restart") { model.restart(mate.id) }.buttonStyle(PillButtonStyle(primary: true))
             }
         case .ask, .reply:
-            Text(mate.helperAsk ?? mate.lastReply ?? mate.statusNote ?? "Waiting for you")
+            Text(mate.helperAsk ?? mate.lastReply ?? mate.statusNote ?? t("Waiting for you"))
                 .font(.system(size: 17, weight: .semibold))
                 .lineLimit(5)
             HStack(spacing: 8) {
@@ -87,7 +87,7 @@ struct FocusCard: View {
                 Button("Open", action: onOpen).buttonStyle(PillButtonStyle(primary: true))
             }
         case .working:
-            Text(mate.statusNote ?? "Working…")
+            Text(mate.statusNote ?? t("Working…"))
                 .font(.system(size: 17, weight: .semibold))
                 .lineLimit(3)
             HStack(spacing: 8) {
@@ -96,17 +96,17 @@ struct FocusCard: View {
             }
         case .held:
             let q = mate.queued.first { $0.holdUntil != nil }
-            Text(q?.text ?? "Waiting for the usage limit")
+            Text(q?.text ?? t("Waiting for the usage limit"))
                 .font(.system(size: 17, weight: .semibold)).lineLimit(3)
             if let q, let at = q.holdUntil {
                 HStack(spacing: 8) {
-                    Text("Sends at \(Theme.clock(at))").font(Theme.mono(13)).foregroundStyle(Theme.ask)
+                    Text(t("Sends at {time}", ["time": Theme.clock(at)])).font(Theme.mono(13)).foregroundStyle(Theme.ask)
                     Spacer()
                     Button("Send now") { model.sendNow(mate.id, queued: q.id) }.buttonStyle(ChipStyle())
                 }
             }
         case .settled, .later:
-            Text(mate.lastReply ?? mate.statusNote ?? "Nothing needs you")
+            Text(mate.lastReply ?? mate.statusNote ?? t("Nothing needs you"))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.dim)
                 .lineLimit(4)

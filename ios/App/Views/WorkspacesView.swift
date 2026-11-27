@@ -30,7 +30,7 @@ struct WorkspacesView: View {
                     }
                     if next <= 9 {
                         dropZone(n: next) {
-                            Text("Drop here for a new workspace \(next)")
+                            Text(t("Drop here for a new workspace {n}", ["n": next]))
                                 .font(.system(size: 13)).foregroundStyle(Theme.faint)
                                 .frame(maxWidth: .infinity, minHeight: 70)
                         }
@@ -48,10 +48,10 @@ struct WorkspacesView: View {
         return dropZone(n: w.n) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    Text("\(w.n)").font(Theme.mono(11, .semibold))
+                    Text(verbatim: "\(w.n)").font(Theme.mono(11, .semibold))
                     Text((w.name ?? "workspace").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8)
                     if needs > 0 {
-                        Text("\(needs)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.bg)
+                        Text(verbatim: "\(needs)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.bg)
                             .padding(.horizontal, 6).background(Theme.ask, in: Capsule())
                     }
                 }

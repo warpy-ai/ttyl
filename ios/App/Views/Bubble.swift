@@ -74,7 +74,7 @@ struct MateBubble: View {
             if badge && size >= 40 { badgeView }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(mate.label), \(Self.describe(state))"))
+        .accessibilityLabel(Text(verbatim: "\(mate.label), \(Self.describe(state))"))
     }
 
     @ViewBuilder
@@ -137,13 +137,13 @@ struct MateBubble: View {
 
     static func describe(_ s: BubbleState) -> String {
         switch s {
-        case .ask: return "needs your answer"
-        case .error: return "crashed"
-        case .reply: return "replied"
-        case .working: return "working"
-        case .settled: return "settled"
-        case .later: return "later"
-        case .held: return "waiting for the usage limit"
+        case .ask: return t("needs your answer")
+        case .error: return t("crashed")
+        case .reply: return t("replied")
+        case .working: return t("working")
+        case .settled: return t("settled")
+        case .later: return t("later")
+        case .held: return t("waiting for the usage limit")
         }
     }
 }
