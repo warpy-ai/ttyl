@@ -7,6 +7,13 @@ import {
   signInLine,
   toolsReady,
   validName,
+  agentStep,
+  agentsReady,
+  defaultAgent,
+  sortAgents,
+  tailscaleStep,
+  type AgentCheck,
+  type CheckState,
   type SetupStatus,
 } from './setup.ts'
 
@@ -20,6 +27,61 @@ const base = (): SetupStatus => ({
   daemon: true,
   model: { id: 'model', state: 'missing' },
   auth: { state: 'ok', method: 'claude.ai' },
+  agents: [
+    agent('claude', 'ok', 'ok'),
+    agent('codex', 'ok', 'missing'),
+    agent('gemini', 'missing', 'missing'),
+    agent('goose', 'ok', 'unknown'),
+  ],
+  tailscale: { state: 'missing', installed: false },
+})
+
+function agent(id: string, installed: CheckState, signed_in: CheckState): AgentCheck {
+  return { id, label: id, maker: 'x', installed, signed_in, install: `install ${id}`, login: `${id} login` }
+}
+
+describe('agents and Tailscale', () => {
+  test('each agent row offers its next step', () => {
+    const [claude, codex, gemini, goose] = base().agents
+    expect(agentStep(claude!)).toBe('connected')
+    expect(agentStep(codex!)).toBe('sign-in')
+    expect(agentStep(gemini!)).toBe('install')
+    expect(agentStep(goose!)).toBe('installed')
+  })
+
+  test('any installed agent is enough; Claude Code is no longer required', () => {
+    const s = base()
+    s.tools = s.tools.filter((t) => t.id !== 'claude')
+    expect(toolsReady(s)).toBe(true)
+    expect(agentsReady(s)).toBe(true)
+    s.agents = s.agents.map((a) => ({ ...a, installed: 'missing' as const }))
+    expect(agentsReady(s)).toBe(false)
+    expect(agentsReady(null)).toBe(false)
+  })
+
+  test('the first mate runs on a connected agent, Claude first', () => {
+    expect(defaultAgent(base())).toBe('claude')
+    const s = base()
+    s.agents[0]!.signed_in = 'missing'
+    expect(defaultAgent(s)).toBe('claude')
+    s.agents[1]!.signed_in = 'ok'
+    expect(defaultAgent(s)).toBe('codex')
+    s.agents = []
+    expect(defaultAgent(s)).toBe('claude')
+  })
+
+  test('connected agents sort first, missing ones last', () => {
+    expect(sortAgents(base().agents).map((a) => a.id)).toEqual(['claude', 'codex', 'goose', 'gemini'])
+  })
+
+  test('Tailscale steps follow its own state', () => {
+    expect(tailscaleStep(undefined)).toBe('install')
+    expect(tailscaleStep({ state: 'missing', installed: false })).toBe('install')
+    expect(tailscaleStep({ state: 'problem', installed: true, backend: 'NeedsLogin' })).toBe('sign-in')
+    expect(tailscaleStep({ state: 'problem', installed: true, backend: 'Stopped' })).toBe('turn-on')
+    expect(tailscaleStep({ state: 'problem', installed: true })).toBe('open')
+    expect(tailscaleStep({ state: 'ok', installed: true, backend: 'Running' })).toBe('ready')
+  })
 })
 
 describe('setup', () => {

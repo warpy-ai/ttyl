@@ -1,0 +1,470 @@
+//! The coding agents a mate can run on, as setup sees them: is each one
+//! installed, does it look signed in, and how to install it or sign in.
+//!
+//! Keep the ids, commands and sign-in commands in step with
+//! crates/ttyld/src/agents.rs and channel/src/agents.ts.
+//!
+//! Like Claude Code (rule 2), ttyl never handles an agent's credentials.
+//! Sign-in state comes from the agent's own status command where it has one
+//! (`claude auth status`, `codex login status`, `cursor-agent status`), or
+//! from whether the agent's sign-in file exists. Nothing here opens or reads
+//! those files. Agents with neither say "unknown", and a mate that can't
+//! start says how to sign in.
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::{claude_auth, install_command, Env, State, HOMEBREW};
+
+pub struct CodingAgent {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub maker: &'static str,
+    /// The program, found on the search path.
+    pub command: &'static str,
+    /// What the owner runs in Terminal to sign in.
+    pub login: &'static str,
+    /// Homebrew: `formula` or `--cask cask`.
+    pub brew: &'static str,
+    /// The maker's own installer, when it has a one-line one.
+    pub script: Option<&'static str>,
+    /// The npm package, when that's the maker's other way.
+    pub npm: Option<&'static str>,
+}
+
+pub const CODING_AGENTS: &[CodingAgent] = &[
+    CodingAgent {
+        id: "claude",
+        label: "Claude Code",
+        maker: "Anthropic",
+        command: "claude",
+        login: "claude auth login",
+        brew: "--cask claude-code",
+        script: Some("curl -fsSL https://claude.ai/install.sh | bash"),
+        npm: None,
+    },
+    CodingAgent {
+        id: "codex",
+        label: "Codex",
+        maker: "OpenAI",
+        command: "codex",
+        login: "codex login",
+        brew: "--cask codex",
+        script: None,
+        npm: Some("@openai/codex"),
+    },
+    CodingAgent {
+        id: "gemini",
+        label: "Gemini CLI",
+        maker: "Google",
+        command: "gemini",
+        login: "gemini",
+        brew: "gemini-cli",
+        script: None,
+        npm: Some("@google/gemini-cli"),
+    },
+    CodingAgent {
+        id: "opencode",
+        label: "OpenCode",
+        maker: "SST",
+        command: "opencode",
+        login: "opencode auth login",
+        brew: "opencode",
+        script: Some("curl -fsSL https://opencode.ai/install | bash"),
+        npm: None,
+    },
+    CodingAgent {
+        id: "cursor",
+        label: "Cursor",
+        maker: "Anysphere",
+        command: "cursor-agent",
+        login: "cursor-agent login",
+        brew: "--cask cursor-cli",
+        script: Some("curl https://cursor.com/install -fsS | bash"),
+        npm: None,
+    },
+    CodingAgent {
+        id: "copilot",
+        label: "GitHub Copilot",
+        maker: "GitHub",
+        command: "copilot",
+        login: "copilot",
+        brew: "--cask copilot-cli",
+        script: None,
+        npm: Some("@github/copilot"),
+    },
+    CodingAgent {
+        id: "goose",
+        label: "Goose",
+        maker: "Block",
+        command: "goose",
+        login: "goose configure",
+        brew: "block-goose-cli",
+        script: Some(
+            "curl -fsSL https://github.com/block/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash",
+        ),
+        npm: None,
+    },
+    CodingAgent {
+        id: "qwen",
+        label: "Qwen Code",
+        maker: "Alibaba",
+        command: "qwen",
+        login: "qwen",
+        brew: "qwen-code",
+        script: None,
+        npm: Some("@qwen-code/qwen-code"),
+    },
+    CodingAgent {
+        id: "kimi",
+        label: "Kimi Code",
+        maker: "Moonshot AI",
+        command: "kimi",
+        login: "kimi",
+        brew: "kimi-cli",
+        script: None,
+        npm: None,
+    },
+];
+
+pub fn coding_agent(id: &str) -> Option<&'static CodingAgent> {
+    CODING_AGENTS.iter().find(|a| a.id == id)
+}
+
+/// One agent on the "Connect your agents" page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AgentCheck {
+    pub id: String,
+    pub label: String,
+    pub maker: String,
+    /// `ok` when installed, `missing` when not.
+    pub installed: State,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// `ok` signed in, `missing` signed out, `unknown` can't tell.
+    pub signed_in: State,
+    /// How it is signed in (`claude.ai`, `api_key`, …) when the agent says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub method: Option<String>,
+    /// One sentence for the owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// What the Install button runs in Terminal.
+    pub install: String,
+    /// What the Sign in button runs in Terminal.
+    pub login: String,
+}
+
+/// The visible command that installs an agent: Homebrew when it's there,
+/// then the maker's script, then npm, else Homebrew first.
+pub fn agent_install_command(a: &CodingAgent, has_brew: bool, has_npm: bool) -> String {
+    if a.id == "claude" {
+        // Anthropic's native installer, as everywhere else in setup.
+        return install_command("claude", has_brew).unwrap_or_default();
+    }
+    if has_brew {
+        return format!("brew install {}", a.brew);
+    }
+    if let Some(s) = a.script {
+        return s.to_owned();
+    }
+    if let (Some(pkg), true) = (a.npm, has_npm) {
+        return format!("npm install -g {pkg}");
+    }
+    format!("{HOMEBREW} && brew install {}", a.brew)
+}
+
+/// Whether the agent is signed in, from its own status command or whether
+/// its sign-in file exists. Never opens the file.
+fn sign_in(env: &Env, a: &CodingAgent, bin: &Path) -> (State, Option<String>, Option<String>) {
+    let exists = |rel: &str| env.home.join(rel).exists();
+    let limit = Duration::from_secs(8);
+    match a.id {
+        "claude" => {
+            let auth = claude_auth(env);
+            (auth.state, auth.method, auth.detail)
+        }
+        "codex" => match env.run(bin, &["login", "status"], limit) {
+            Some(o) if o.success => (State::Ok, None, None),
+            Some(_) => (State::Missing, None, None),
+            None => (State::Unknown, None, None),
+        },
+        "cursor" => match env.run(bin, &["status"], limit) {
+            Some(o) => parse_cursor_status(&format!("{}\n{}", o.stdout, o.stderr)),
+            None => (State::Unknown, None, None),
+        },
+        "gemini" if exists(".gemini/oauth_creds.json") => (State::Ok, None, None),
+        "gemini" => (State::Missing, None, None),
+        "qwen" if exists(".qwen/oauth_creds.json") => (State::Ok, None, None),
+        "qwen" => (State::Missing, None, None),
+        "opencode" if exists(".local/share/opencode/auth.json") => (State::Ok, None, None),
+        "opencode" => (
+            State::Unknown,
+            None,
+            Some("No provider signed in yet. OpenCode can also use keys from your shell.".into()),
+        ),
+        _ => (
+            State::Unknown,
+            None,
+            Some("ttyl can't see this agent's sign-in. A mate tells you if it needs one.".into()),
+        ),
+    }
+}
+
+fn parse_cursor_status(out: &str) -> (State, Option<String>, Option<String>) {
+    let lower = out.to_lowercase();
+    if lower.contains("not logged in") || lower.contains("not authenticated") {
+        (State::Missing, None, None)
+    } else if lower.contains("logged in") || lower.contains("authenticated") {
+        (State::Ok, None, None)
+    } else {
+        (State::Unknown, None, None)
+    }
+}
+
+pub fn check_coding_agent(env: &Env, a: &CodingAgent, has_brew: bool, has_npm: bool) -> AgentCheck {
+    let path = env.find(a.command);
+    let (signed_in, method, detail) = match &path {
+        Some(bin) => sign_in(env, a, bin),
+        None => (State::Missing, None, None),
+    };
+    AgentCheck {
+        id: a.id.into(),
+        label: a.label.into(),
+        maker: a.maker.into(),
+        installed: if path.is_some() {
+            State::Ok
+        } else {
+            State::Missing
+        },
+        path: path.map(|p| p.display().to_string()),
+        signed_in,
+        method,
+        detail,
+        install: agent_install_command(a, has_brew, has_npm),
+        login: a.login.into(),
+    }
+}
+
+/// Every agent, checked side by side so a slow one doesn't hold the rest.
+pub fn check_coding_agents(env: &Env) -> Vec<AgentCheck> {
+    let has_brew = env.find("brew").is_some();
+    let has_npm = env.find("npm").is_some();
+    std::thread::scope(|s| {
+        let handles: Vec<_> = CODING_AGENTS
+            .iter()
+            .map(|a| s.spawn(move || check_coding_agent(env, a, has_brew, has_npm)))
+            .collect();
+        handles
+            .into_iter()
+            .zip(CODING_AGENTS)
+            .map(|(h, a)| {
+                h.join().unwrap_or_else(|_| AgentCheck {
+                    id: a.id.into(),
+                    label: a.label.into(),
+                    maker: a.maker.into(),
+                    installed: State::Unknown,
+                    path: None,
+                    signed_in: State::Unknown,
+                    method: None,
+                    detail: None,
+                    install: agent_install_command(a, has_brew, has_npm),
+                    login: a.login.into(),
+                })
+            })
+            .collect()
+    })
+}
+
+// ---- Tailscale -------------------------------------------------------------
+
+/// Where Tailscale's command line is: inside the app (Mac App Store and
+/// standalone), then Homebrew's and the system's.
+pub const TAILSCALE_BINS: &[&str] = &[
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    "/opt/homebrew/bin/tailscale",
+    "/usr/local/bin/tailscale",
+];
+
+/// Tailscale's Mac App Store page, for Macs without Homebrew.
+pub const TAILSCALE_APP_STORE: &str = "macappstore://apps.apple.com/app/id1475387142";
+
+/// What setup knows about Tailscale, which phone access runs over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TailscaleCheck {
+    /// `ok` running and signed in, `missing` not installed, `problem`
+    /// installed but signed out, off or not running.
+    pub state: State,
+    pub installed: bool,
+    /// Tailscale's own state: `Running`, `NeedsLogin`, `Stopped`, …
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
+    /// This Mac's name on the tailnet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns_name: Option<String>,
+    /// The Tailscale account it's signed in to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// What Install runs in Terminal; none means the App Store page opens.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub install: Option<String>,
+}
+
+/// Reads `tailscale status --json`.
+pub fn parse_tailscale(v: &serde_json::Value) -> TailscaleCheck {
+    let backend = v["BackendState"].as_str().unwrap_or("").to_owned();
+    let me = &v["Self"];
+    let login = me["UserID"]
+        .as_i64()
+        .and_then(|id| v["User"][id.to_string()]["LoginName"].as_str())
+        .map(str::to_owned);
+    let dns_name = me["DNSName"]
+        .as_str()
+        .map(|s| s.trim_end_matches('.').to_owned())
+        .filter(|s| !s.is_empty());
+    let (state, detail) = match backend.as_str() {
+        "Running" => (State::Ok, None),
+        "NeedsLogin" | "NoState" => (
+            State::Problem,
+            Some("Sign in to Tailscale to put this Mac on your tailnet.".into()),
+        ),
+        "NeedsMachineAuth" => (
+            State::Problem,
+            Some("Your tailnet admin needs to approve this Mac.".into()),
+        ),
+        "Stopped" => (
+            State::Problem,
+            Some("Tailscale is turned off. Turn it on from its menu bar icon.".into()),
+        ),
+        "Starting" => (State::Problem, Some("Tailscale is starting…".into())),
+        _ => (
+            State::Problem,
+            Some("Tailscale isn't running. Open it to start it.".into()),
+        ),
+    };
+    TailscaleCheck {
+        state,
+        installed: true,
+        backend: Some(backend).filter(|b| !b.is_empty()),
+        dns_name,
+        login,
+        detail,
+        install: None,
+    }
+}
+
+pub fn check_tailscale(env: &Env) -> TailscaleCheck {
+    let bin = TAILSCALE_BINS
+        .iter()
+        .map(std::path::PathBuf::from)
+        .find(|p| p.is_file())
+        .or_else(|| env.find("tailscale"));
+    let Some(bin) = bin else {
+        let app = Path::new("/Applications/Tailscale.app").exists();
+        return TailscaleCheck {
+            state: if app { State::Problem } else { State::Missing },
+            installed: app,
+            backend: None,
+            dns_name: None,
+            login: None,
+            detail: Some(if app {
+                "Tailscale is installed but its command line isn't where ttyl looks.".into()
+            } else {
+                "Not installed yet.".into()
+            }),
+            install: (!app && env.find("brew").is_some())
+                .then(|| "brew install --cask tailscale-app".into()),
+        };
+    };
+    match env.run(&bin, &["status", "--json"], Duration::from_secs(6)) {
+        Some(o) => match serde_json::from_str::<serde_json::Value>(o.stdout.trim()) {
+            Ok(v) => parse_tailscale(&v),
+            Err(_) => TailscaleCheck {
+                state: State::Problem,
+                installed: true,
+                backend: None,
+                dns_name: None,
+                login: None,
+                detail: Some("Tailscale isn't running. Open it to start it.".into()),
+                install: None,
+            },
+        },
+        None => TailscaleCheck {
+            state: State::Unknown,
+            installed: true,
+            backend: None,
+            dns_name: None,
+            login: None,
+            detail: Some("Tailscale didn't answer in time.".into()),
+            install: None,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_prefers_brew_then_script_then_npm() {
+        let codex = coding_agent("codex").unwrap();
+        assert_eq!(
+            agent_install_command(codex, true, true),
+            "brew install --cask codex"
+        );
+        assert_eq!(
+            agent_install_command(codex, false, true),
+            "npm install -g @openai/codex"
+        );
+        assert!(agent_install_command(codex, false, false).ends_with("brew install --cask codex"));
+        let oc = coding_agent("opencode").unwrap();
+        assert!(
+            agent_install_command(oc, false, false).starts_with("curl -fsSL https://opencode.ai")
+        );
+        let claude = coding_agent("claude").unwrap();
+        assert!(agent_install_command(claude, true, true).contains("claude.ai/install.sh"));
+    }
+
+    #[test]
+    fn missing_agents_read_as_missing() {
+        let env = Env {
+            home: "/nonexistent".into(),
+            path: Some("/nonexistent/bin".into()),
+        };
+        let list: Vec<_> = CODING_AGENTS
+            .iter()
+            .filter(|a| a.id != "claude")
+            .map(|a| check_coding_agent(&env, a, false, false))
+            .collect();
+        assert!(list
+            .iter()
+            .all(|c| c.installed == State::Missing && c.signed_in == State::Missing));
+    }
+
+    #[test]
+    fn reads_cursor_status() {
+        assert_eq!(parse_cursor_status("✓ Logged in as a@b.c").0, State::Ok);
+        assert_eq!(parse_cursor_status("Not logged in").0, State::Missing);
+        assert_eq!(parse_cursor_status("huh").0, State::Unknown);
+    }
+
+    #[test]
+    fn reads_tailscale_status() {
+        let running = serde_json::json!({
+            "BackendState": "Running",
+            "Self": { "UserID": 7, "DNSName": "lucas-mbp.tail1234.ts.net." },
+            "User": { "7": { "LoginName": "lucas@example.com" } }
+        });
+        let t = parse_tailscale(&running);
+        assert_eq!(t.state, State::Ok);
+        assert_eq!(t.dns_name.as_deref(), Some("lucas-mbp.tail1234.ts.net"));
+        assert_eq!(t.login.as_deref(), Some("lucas@example.com"));
+        let out = parse_tailscale(&serde_json::json!({ "BackendState": "NeedsLogin" }));
+        assert_eq!(out.state, State::Problem);
+        assert!(out.detail.unwrap().contains("Sign in"));
+    }
+}

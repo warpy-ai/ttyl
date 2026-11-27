@@ -5,7 +5,7 @@ import type { Bridge, ManageTab } from './bridge.ts'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
-import type { PermissionState, SetupStatus } from './setup.ts'
+import type { AgentCheck, CheckState, PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins } from './plugins.ts'
 import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
@@ -1485,6 +1485,21 @@ export function createDemoBridge(): Bridge {
   }
 }
 
+function demoAgent(id: string, installed: CheckState, signed_in: CheckState, method?: string): AgentCheck {
+  const info = AGENTS.find((a) => a.id === id)!
+  return {
+    id,
+    label: id === 'claude' ? 'Claude Code' : info.label,
+    maker: info.maker,
+    installed,
+    signed_in,
+    method,
+    detail: signed_in === 'unknown' && installed === 'ok' ? 'No provider signed in yet. OpenCode can also use keys from your shell.' : undefined,
+    install: id === 'claude' ? 'curl -fsSL https://claude.ai/install.sh | bash' : `brew install ${id}`,
+    login: `${id} login`,
+  }
+}
+
 /**
  * A first run in the browser: the service, the speech model and
  * sign-in start missing, and each fix lands a moment later.
@@ -1508,7 +1523,19 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
     agent: { id: 'ttyld', state: 'missing', detail: 'Not set to start at login yet.' },
     daemon: false,
     model: { id: 'model', state: 'missing', detail: 'About 140 MB, downloaded once. Voice works without the internet after that.' },
-    auth: { state: 'missing', detail: 'Claude Code isn’t signed in yet.' },
+    auth: { state: 'ok', method: 'claude.ai' },
+    agents: [
+      demoAgent('claude', 'ok', 'ok', 'claude.ai'),
+      demoAgent('codex', 'ok', 'missing'),
+      demoAgent('opencode', 'ok', 'unknown'),
+      demoAgent('gemini', 'missing', 'missing'),
+      demoAgent('cursor', 'missing', 'missing'),
+      demoAgent('copilot', 'missing', 'missing'),
+      demoAgent('goose', 'missing', 'missing'),
+      demoAgent('qwen', 'missing', 'missing'),
+      demoAgent('kimi', 'missing', 'missing'),
+    ],
+    tailscale: { state: 'missing', installed: false, detail: 'Not installed yet.', install: 'brew install --cask tailscale-app' },
   }
   const perms = new Map<string, PermissionState>([
     ['notifications', 'unknown'],
@@ -1537,6 +1564,21 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
         status.model = { id: 'model', state: 'ok', path: '~/Library/Application Support/ttyl/models/ggml-base.en.bin' }
       } else if (action === 'sign-in') {
         setTimeout(() => (status.auth = { state: 'ok', method: 'claude.ai' }), 3000)
+      } else if (action.startsWith('install-agent:') || action.startsWith('login:')) {
+        const [kind, id] = action.split(':')
+        setTimeout(() => {
+          const a = status.agents.find((x) => x.id === id)
+          if (!a) return
+          if (kind === 'login') a.signed_in = 'ok'
+          else Object.assign(a, { installed: 'ok', signed_in: id === 'goose' || id === 'kimi' ? 'unknown' : 'missing' })
+        }, 2500)
+      } else if (action === 'tailscale:install') {
+        setTimeout(() => (status.tailscale = { state: 'problem', installed: true, backend: 'NeedsLogin', detail: 'Sign in to Tailscale to put this Mac on your tailnet.' }), 2500)
+      } else if (action === 'tailscale:open') {
+        setTimeout(
+          () => (status.tailscale = { state: 'ok', installed: true, backend: 'Running', dns_name: 'studio.tail4e2a.ts.net', login: 'you@example.com' }),
+          2000,
+        )
       }
     },
     permissionStatus: async (id) => perms.get(id) ?? 'unknown',

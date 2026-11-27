@@ -30,6 +30,10 @@ pub struct SetupStatus {
     /// The Whisper model for voice input.
     model: Check,
     auth: Auth,
+    /// Every coding agent a mate can run on.
+    agents: Vec<ttyl_setup::AgentCheck>,
+    /// Tailscale, for phone access.
+    tailscale: ttyl_setup::TailscaleCheck,
 }
 
 fn ttyld_bin() -> Option<PathBuf> {
@@ -72,6 +76,8 @@ pub async fn setup_status(daemon: tauri::State<'_, Arc<Daemon>>) -> Result<Setup
             daemon: up,
             model: model_check(),
             auth: ttyl_setup::claude_auth(&env),
+            agents: ttyl_setup::check_coding_agents(&env),
+            tailscale: ttyl_setup::check_tailscale(&env),
         }
     })
     .await
@@ -95,7 +101,9 @@ pub fn run_in_terminal(command: &str) -> Result<(), String> {
 }
 
 /// One fix from the setup window:
-/// `install:claude|tmux|bun`, `agent`, `model`, `sign-in`, `key-file:<profile>`.
+/// `install:claude|tmux|bun`, `agent`, `model`, `sign-in`, `key-file:<profile>`,
+/// `install-agent:<id>`, `login:<id>` (a coding agent's own sign-in), and
+/// `tailscale:install` / `tailscale:open`.
 #[tauri::command]
 pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
     let env = Env::current();
@@ -119,8 +127,38 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
             let quoted = format!("'{}'", claude.display().to_string().replace('\'', "'\\''"));
             run_in_terminal(&ttyl_setup::SIGN_IN_COMMAND.replacen("claude", &quoted, 1))
         }
+        "tailscale:install" => {
+            // Homebrew's cask runs Tailscale's own signed installer, visibly in
+            // Terminal (it asks for the Mac's password). Without Homebrew the
+            // Mac App Store page opens instead.
+            if env.find("brew").is_some() {
+                run_in_terminal("brew install --cask tailscale-app && open -a Tailscale")
+            } else {
+                open(ttyl_setup::TAILSCALE_APP_STORE)
+            }
+        }
+        "tailscale:open" => std::process::Command::new("open")
+            .args(["-a", "Tailscale"])
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
         other => {
-            if let Some(tool) = other.strip_prefix("install:") {
+            if let Some(id) = other.strip_prefix("install-agent:") {
+                let a = ttyl_setup::coding_agent(id).ok_or("unknown agent")?;
+                let cmd = ttyl_setup::agent_install_command(
+                    a,
+                    env.find("brew").is_some(),
+                    env.find("npm").is_some(),
+                );
+                run_in_terminal(&cmd)
+            } else if let Some(id) = other.strip_prefix("login:") {
+                let a = ttyl_setup::coding_agent(id).ok_or("unknown agent")?;
+                let bin = env
+                    .find(a.command)
+                    .ok_or_else(|| format!("Install {} first", a.label))?;
+                let quoted = format!("'{}'", bin.display().to_string().replace('\'', "'\\''"));
+                run_in_terminal(&a.login.replacen(a.command, &quoted, 1))
+            } else if let Some(tool) = other.strip_prefix("install:") {
                 let brew = env.find("brew").is_some();
                 let cmd = ttyl_setup::install_command(tool, brew).ok_or("unknown tool")?;
                 run_in_terminal(&cmd)
@@ -131,6 +169,14 @@ pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
             }
         }
     }
+}
+
+fn open(url: &str) -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg(url)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// API-key mode: creates the profile's owner-only `.env` with a placeholder

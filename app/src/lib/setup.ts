@@ -21,24 +21,105 @@ export interface Auth {
   detail?: string
 }
 
+/** A coding agent a mate can run on, as setup sees it. */
+export interface AgentCheck {
+  id: string
+  label: string
+  maker: string
+  installed: CheckState
+  path?: string
+  /** `ok` signed in, `missing` signed out, `unknown` the agent can't say. */
+  signed_in: CheckState
+  /** How it's signed in, when the agent says (`claude.ai`, `api_key`). */
+  method?: string
+  detail?: string
+  /** What Install runs, visibly, in Terminal. */
+  install: string
+  /** What Sign in runs, visibly, in Terminal. */
+  login: string
+}
+
+/** Tailscale, which phone access runs over. */
+export interface TailscaleCheck {
+  state: CheckState
+  installed: boolean
+  /** Tailscale's own state: `Running`, `NeedsLogin`, `Stopped`, … */
+  backend?: string
+  dns_name?: string
+  login?: string
+  detail?: string
+  /** What Install runs in Terminal; none means the App Store page opens. */
+  install?: string
+}
+
 export interface SetupStatus {
   tools: Check[]
   agent: Check
   daemon: boolean
   model: Check
   auth: Auth
+  agents: AgentCheck[]
+  tailscale: TailscaleCheck
 }
 
 export type PermissionState = 'granted' | 'denied' | 'not_determined' | 'restricted' | 'unknown'
 
-/** Tools every mate needs; the speech model is optional. */
-export const REQUIRED_TOOLS = ['claude', 'bun'] as const
+/**
+ * Tools every mate needs whichever agent it runs on; the speech model is
+ * optional. The agents themselves are their own page.
+ */
+export const REQUIRED_TOOLS = ['bun'] as const
 
 /** Is everything a mate needs to start in place? */
 export function toolsReady(s: SetupStatus | null): boolean {
   if (!s) return false
   const tools = REQUIRED_TOOLS.every((id) => s.tools.find((t) => t.id === id)?.state === 'ok')
   return tools && s.daemon
+}
+
+/** Is at least one agent installed, so a mate has something to run on? */
+export function agentsReady(s: SetupStatus | null): boolean {
+  return !!s?.agents?.some((a) => a.installed === 'ok')
+}
+
+/** What an agent's row offers next. */
+export type AgentStep = 'install' | 'sign-in' | 'connected' | 'installed'
+
+export function agentStep(a: AgentCheck): AgentStep {
+  if (a.installed !== 'ok') return 'install'
+  if (a.signed_in === 'ok') return 'connected'
+  if (a.signed_in === 'missing') return 'sign-in'
+  return 'installed'
+}
+
+/**
+ * The agent a first mate runs on: one that's installed and signed in,
+ * Claude first, else any installed one, else Claude.
+ */
+export function defaultAgent(s: SetupStatus | null): string {
+  const list = s?.agents ?? []
+  const ready = list.find((a) => agentStep(a) === 'connected') ?? list.find((a) => a.installed === 'ok')
+  return ready?.id ?? 'claude'
+}
+
+/** Installed agents first, ready ones before the rest, else in list order. */
+export function sortAgents(list: AgentCheck[]): AgentCheck[] {
+  const rank = (a: AgentCheck) => ({ connected: 0, installed: 1, 'sign-in': 1, install: 2 })[agentStep(a)]
+  return list
+    .map((a, i) => [a, i] as const)
+    .sort(([a, i], [b, j]) => rank(a) - rank(b) || i - j)
+    .map(([a]) => a)
+}
+
+/** What the Tailscale row offers next. */
+export type TailscaleStep = 'install' | 'sign-in' | 'turn-on' | 'open' | 'ready'
+
+export function tailscaleStep(t: TailscaleCheck | undefined): TailscaleStep {
+  if (!t || !t.installed) return 'install'
+  if (t.state === 'ok') return 'ready'
+  if (t.backend === 'NeedsLogin' || t.backend === 'NoState') return 'sign-in'
+  if (t.backend === 'Stopped') return 'turn-on'
+  return 'open'
 }
 
 /** The background service is fine if launchd runs it, or if it answers. */
