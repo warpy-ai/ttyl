@@ -1,6 +1,7 @@
 // Copied from Rare UI (https://rareui.com, https://github.com/swamimalode07/rare-ui).
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
+// Changed for ttyl: diff additions and removals are green and red.
 
 
 import { Copy } from 'lucide-react'
@@ -160,13 +161,16 @@ function buildTheme(accent: string, mode: 'dark' | 'light' = 'dark') {
             { types: ['punctuation'], style: { color: tint(ramp(62), s * 0.3) } },
             { types: ['operator', 'combinator'], style: { color: tint(ramp(70), s * 0.4) } },
             { types: ['keyword', 'selector', 'atrule', 'important', 'tag'], style: { color: accentTone } },
-            { types: ['string', 'char', 'inserted', 'url'], style: { color: tint(ramp(76)) } },
+            { types: ['string', 'char', 'url'], style: { color: tint(ramp(76)) } },
             { types: ['function'], style: { color: tint(ramp(88), s * 0.5) } },
             { types: ['attr-name'], style: { color: tint(ramp(78), s * 0.7), fontStyle: 'italic' } },
-            { types: ['number', 'boolean', 'constant', 'symbol', 'deleted'], style: { color: tint(ramp(70)) } },
+            { types: ['number', 'boolean', 'constant', 'symbol'], style: { color: tint(ramp(70)) } },
             { types: ['class-name', 'maybe-class-name', 'builtin'], style: { color: tint(ramp(93), s * 0.35) } },
             { types: ['property', 'variable', 'parameter'], style: { color: tint(ramp(97), s * 0.15) } },
             { types: ['regex'], style: { color: tint(ramp(72), s * 0.6) } },
+            // ttyl: diffs read green and red, as on GitHub, whatever the accent
+            { types: ['inserted'], style: { color: dark ? '#3fb950' : '#1a7f37' } },
+            { types: ['deleted'], style: { color: dark ? '#f85149' : '#cf222e' } },
         ],
     }
 

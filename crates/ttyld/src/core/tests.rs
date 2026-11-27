@@ -2907,6 +2907,7 @@ async fn a_watched_pull_request_wakes_its_mate_with_news() {
         url: "https://github.com/o/r/pull/7".into(),
         title: "Ship it".into(),
         body: String::new(),
+        body_html: None,
         state: PrState::Open,
         author: None,
         head: "feat".into(),

@@ -124,7 +124,7 @@ export function IssueTab({
         )}
         {issue.body.trim() ? (
           <div className="sub-reply pr-desc">
-            <Reply text={issue.body} fresh={false} refs={refs} />
+            <Reply text={issue.body} html={issue.body_html} github fresh={false} refs={refs} />
           </div>
         ) : (
           <div className="dim">No description.</div>
@@ -139,7 +139,7 @@ export function IssueTab({
             </div>
             {c.body.trim() && (
               <div className="sub-reply">
-                <Reply text={c.body} fresh={false} refs={refs} />
+                <Reply text={c.body} html={c.body_html} github fresh={false} refs={refs} />
               </div>
             )}
           </div>

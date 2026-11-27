@@ -421,6 +421,8 @@ export interface PullDetail {
   url: string
   title: string
   body: string
+  /** GitHub's own rendering of `body`; the app renders `body` when it's missing. */
+  body_html?: string | null
   state: PrLink['state']
   author?: string | null
   head: string
@@ -465,6 +467,8 @@ export interface PullEvent {
   kind: 'comment' | 'review' | 'line'
   author?: string | null
   body: string
+  /** GitHub's own rendering of `body`; the app renders `body` when it's missing. */
+  body_html?: string | null
   /** A review's verdict. */
   state?: string | null
   path?: string | null
@@ -480,6 +484,8 @@ export interface IssueDetail {
   url: string
   title: string
   body: string
+  /** GitHub's own rendering of `body`; the app renders `body` when it's missing. */
+  body_html?: string | null
   state: 'open' | 'closed'
   /** `completed`, `not_planned`, `duplicate`. */
   state_reason?: string | null

@@ -1,20 +1,42 @@
-// A mate's reply: Rare UI's streaming response. A reply that arrives while
-// the box is open develops in word by word; history shows at once. Fenced
-// code hands off to Rare UI's code block once it has landed, so it keeps
-// highlighting and the copy button (components/Markdown.tsx did the same).
+// A mate's reply, a pull request's description or a comment: Rare UI's
+// streaming response over GitHub-flavoured markdown (lib/markdown.ts). A
+// reply that arrives while the box is open develops in word by word; history
+// shows at once. Fenced code hands off to Rare UI's code block once it has
+// landed, so it keeps highlighting and the copy button.
 
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
 import { StreamingResponse } from './rare/streaming-response.tsx'
 import type { Refs } from '../lib/refs.ts'
+import { prismLanguage } from '../lib/markdown.ts'
 
-const CodeBlock = lazy(() => import('./rare/code-block.tsx'))
+// Highlighting is the heaviest part of the UI, and most replies have no code,
+// so it and the extra grammars load the first time one does.
+const CodeBlock = lazy(() => import('../lib/prism-langs.ts').then((m) => m.ready).then(() => import('./rare/code-block.tsx')))
 
 // Smoked glass instead of the component's solid card (docs/DESIGN.md).
 const GLASS = { '--cb-bg': 'var(--code-glass)' } as CSSProperties
 
 /** `fresh` replies animate in; `accent` is the mate's tint; `refs` makes
- * links and #N references clickable (lib/refs.ts). */
-export function Reply({ text, accent, fresh, refs, className }: { text: string; accent?: string; fresh: boolean; refs?: Refs; className?: string }) {
+ * links and #N references clickable (lib/refs.ts). `github` is text written
+ * on GitHub: it renders as GitHub does, from GitHub's own `html` when ttyld
+ * has it, and without the mate-only touches (paths turned into code). */
+export function Reply({
+  text,
+  html,
+  github,
+  accent,
+  fresh,
+  refs,
+  className,
+}: {
+  text: string
+  html?: string | null
+  github?: boolean
+  accent?: string
+  fresh: boolean
+  refs?: Refs
+  className?: string
+}) {
   // Mounting as "streaming" and settling a frame later plays the whole
   // reply in, since it reaches the app in one piece.
   const [status, setStatus] = useState<'streaming' | 'done'>(fresh ? 'streaming' : 'done')
@@ -23,10 +45,13 @@ export function Reply({ text, accent, fresh, refs, className }: { text: string; 
     const f = requestAnimationFrame(() => setStatus('done'))
     return () => cancelAnimationFrame(f)
   }, [status])
+  const classes = ['reply', 'md', className].filter(Boolean).join(' ')
   return (
     <StreamingResponse
-      className={className ? `reply ${className}` : 'reply'}
+      className={classes}
       text={text}
+      html={html ?? undefined}
+      autoCode={!github}
       refs={refs}
       status={status}
       ink={accent}
@@ -37,7 +62,7 @@ export function Reply({ text, accent, fresh, refs, className }: { text: string; 
           <CodeBlock
             className="reply-code"
             code={code}
-            language={lang.toLowerCase() || 'text'}
+            language={prismLanguage(lang)}
             filename={lang.toLowerCase() || 'code'}
             accent={accent}
             showLineNumbers={code.split('\n').length > 4}

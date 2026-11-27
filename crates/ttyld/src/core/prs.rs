@@ -471,6 +471,7 @@ mod tests {
             url: String::new(),
             title: "t".into(),
             body: String::new(),
+            body_html: None,
             state: PrState::Open,
             author: None,
             head: "feat".into(),

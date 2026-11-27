@@ -1290,6 +1290,11 @@ pub struct PullDetail {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// GitHub's own rendering of `body`, so the panel shows exactly what
+    /// github.com does (links, mentions, emoji, signed image URLs). The app
+    /// renders `body` itself when it's missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_html: Option<String>,
     pub state: PrState,
     #[serde(default)]
     pub author: Option<String>,
@@ -1362,6 +1367,11 @@ pub struct PullEvent {
     pub author: Option<String>,
     #[serde(default)]
     pub body: String,
+    /// GitHub's own rendering of `body`, so the panel shows exactly what
+    /// github.com does (links, mentions, emoji, signed image URLs). The app
+    /// renders `body` itself when it's missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_html: Option<String>,
     /// A review's verdict: `approved`, `changes_requested`, `commented`,
     /// `dismissed`.
     #[serde(default)]
@@ -1388,6 +1398,11 @@ pub struct IssueDetail {
     pub title: String,
     #[serde(default)]
     pub body: String,
+    /// GitHub's own rendering of `body`, so the panel shows exactly what
+    /// github.com does (links, mentions, emoji, signed image URLs). The app
+    /// renders `body` itself when it's missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_html: Option<String>,
     /// `open` or `closed`.
     pub state: String,
     /// Why it closed: `completed`, `not_planned`, `duplicate`.
