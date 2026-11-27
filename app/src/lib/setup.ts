@@ -50,6 +50,10 @@ export interface TailscaleCheck {
   detail?: string
   /** What Install runs in Terminal; none means the App Store page opens. */
   install?: string
+  /** `app` (Tailscale.app) or `cli` (the command line and daemon, no app). */
+  kind?: 'app' | 'cli'
+  /** For `cli`: what Start / Sign in runs in Terminal. */
+  start?: string
 }
 
 export interface SetupStatus {

@@ -11,7 +11,7 @@
 //! those files. Agents with neither say "unknown", and a mate that can't
 //! start says how to sign in.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -312,6 +312,70 @@ pub struct TailscaleCheck {
     /// What Install runs in Terminal; none means the App Store page opens.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install: Option<String>,
+    /// `app` (Tailscale.app, standalone or App Store) or `cli` (the
+    /// open-source `tailscale` and `tailscaled`, e.g. Homebrew's formula).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// For `cli`: what Start / Sign in runs in Terminal (start the daemon,
+    /// then `tailscale up`). The app is opened instead.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<String>,
+}
+
+/// Which Tailscale this Mac has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TailscaleInstall {
+    /// Tailscale.app; its binary doubles as the command line.
+    App { app: PathBuf, bin: PathBuf },
+    /// The open-source command line and daemon, with no app.
+    Cli { bin: PathBuf },
+}
+
+/// Where Tailscale.app can be.
+fn tailscale_apps(env: &Env) -> [PathBuf; 2] {
+    [
+        PathBuf::from("/Applications/Tailscale.app"),
+        env.home.join("Applications/Tailscale.app"),
+    ]
+}
+
+pub fn find_tailscale(env: &Env) -> Option<TailscaleInstall> {
+    for app in tailscale_apps(env) {
+        let bin = app.join("Contents/MacOS/Tailscale");
+        if bin.is_file() {
+            return Some(TailscaleInstall::App { app, bin });
+        }
+    }
+    TAILSCALE_BINS[1..]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+        .or_else(|| env.find("tailscale"))
+        .map(|bin| TailscaleInstall::Cli { bin })
+}
+
+fn sh_quote(p: &Path) -> String {
+    format!("'{}'", p.display().to_string().replace('\'', "'\\''"))
+}
+
+/// For a command-line install: start `tailscaled` as a system daemon
+/// (Homebrew's service, or `tailscaled install-system-daemon`), then
+/// `tailscale up`, which prints a sign-in link. `--operator` lets this user
+/// (and ttyl) run `tailscale` afterwards without sudo.
+pub fn tailscale_cli_start(env: &Env, bin: &Path) -> String {
+    let daemon = bin.with_file_name("tailscaled");
+    let start = match env.find("brew") {
+        Some(brew) if bin.starts_with("/opt/homebrew") || bin.starts_with("/usr/local") => {
+            Some(format!("sudo {} services start tailscale", sh_quote(&brew)))
+        }
+        _ if daemon.is_file() => Some(format!("sudo {} install-system-daemon", sh_quote(&daemon))),
+        _ => None,
+    };
+    let up = format!("sudo {} up --operator=\"$USER\"", sh_quote(bin));
+    match start {
+        Some(s) => format!("{s}; {up}"),
+        None => up,
+    }
 }
 
 /// Reads `tailscale status --json`.
@@ -354,36 +418,47 @@ pub fn parse_tailscale(v: &serde_json::Value) -> TailscaleCheck {
         login,
         detail,
         install: None,
+        kind: None,
+        start: None,
     }
 }
 
 pub fn check_tailscale(env: &Env) -> TailscaleCheck {
-    let bin = TAILSCALE_BINS
-        .iter()
-        .map(std::path::PathBuf::from)
-        .find(|p| p.is_file())
-        .or_else(|| env.find("tailscale"));
-    let Some(bin) = bin else {
-        let app = Path::new("/Applications/Tailscale.app").exists();
+    let Some(found) = find_tailscale(env) else {
         return TailscaleCheck {
-            state: if app { State::Problem } else { State::Missing },
-            installed: app,
+            state: State::Missing,
+            installed: false,
             backend: None,
             dns_name: None,
             login: None,
-            detail: Some(if app {
-                "Tailscale is installed but its command line isn't where ttyl looks.".into()
-            } else {
-                "Not installed yet.".into()
-            }),
-            install: (!app && env.find("brew").is_some())
+            detail: Some("Not installed yet.".into()),
+            install: env
+                .find("brew")
+                .is_some()
                 .then(|| "brew install --cask tailscale-app".into()),
+            kind: None,
+            start: None,
         };
     };
+    let (bin, kind, start) = match &found {
+        TailscaleInstall::App { bin, .. } => (bin.clone(), "app", None),
+        TailscaleInstall::Cli { bin } => (bin.clone(), "cli", Some(tailscale_cli_start(env, bin))),
+    };
+    let mut check = tailscale_status(env, &bin);
+    check.kind = Some(kind.into());
+    check.start = start;
+    if kind == "cli" && check.backend.is_none() {
+        check.detail =
+            Some("Tailscale's background service isn't running. Start it to sign in.".into());
+    }
+    check
+}
+
+fn tailscale_status(env: &Env, bin: &Path) -> TailscaleCheck {
     // The app's binary starts Tailscale's GUI instead of answering when it
     // isn't run from a terminal, unless told to act as the command line.
     let out = env.run_with(
-        &bin,
+        bin,
         &["status", "--json"],
         &[TAILSCALE_CLI_ENV],
         Duration::from_secs(6),
@@ -403,6 +478,8 @@ pub fn check_tailscale(env: &Env) -> TailscaleCheck {
                         .unwrap_or_else(|| "Tailscale isn't running. Open it to start it.".into()),
                 ),
                 install: None,
+                kind: None,
+                start: None,
             },
         },
         None => TailscaleCheck {
@@ -413,6 +490,8 @@ pub fn check_tailscale(env: &Env) -> TailscaleCheck {
             login: None,
             detail: Some("Tailscale didn't answer in time.".into()),
             install: None,
+            kind: None,
+            start: None,
         },
     }
 }
@@ -480,6 +559,22 @@ mod tests {
         assert_eq!(parse_cursor_status("✓ Logged in as a@b.c").0, State::Ok);
         assert_eq!(parse_cursor_status("Not logged in").0, State::Missing);
         assert_eq!(parse_cursor_status("huh").0, State::Unknown);
+    }
+
+    #[test]
+    fn cli_installs_start_the_daemon_then_sign_in() {
+        let env = Env {
+            home: "/nonexistent".into(),
+            path: Some("/nonexistent/bin".into()),
+        };
+        let cmd = tailscale_cli_start(&env, Path::new("/somewhere/bin/tailscale"));
+        assert_eq!(
+            cmd,
+            "sudo '/somewhere/bin/tailscale' up --operator=\"$USER\""
+        );
+        assert!(
+            find_tailscale(&env).is_none() || Path::new("/Applications/Tailscale.app").exists()
+        );
     }
 
     #[test]

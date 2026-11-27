@@ -682,6 +682,8 @@ function Phone({ bridge, status, refresh }: PageProps) {
       setWaiting(true)
     })
   const signedIn = step === 'ready'
+  // The command-line install (Homebrew's formula) has no app to open.
+  const cli = t?.kind === 'cli'
 
   return (
     <>
@@ -728,12 +730,23 @@ function Phone({ bridge, status, refresh }: PageProps) {
             busy={waiting && t?.installed && !signedIn}
             title={signedIn ? `Signed in${t?.login ? ` as ${t.login}` : ''}` : 'Sign in to Tailscale'}
             meta={signedIn ? t?.dns_name : undefined}
-            why={signedIn ? 'This Mac is on your tailnet.' : 'Use the same account on your iPhone. Google, Apple, GitHub and Microsoft sign-ins all work.'}
+            why={
+              signedIn ? (
+                'This Mac is on your tailnet.'
+              ) : cli && t?.start ? (
+                <>
+                  Runs <code className="mono">{t.start}</code> in Terminal. It asks for your password, then shows a link to
+                  sign in. Use the same account on your iPhone.
+                </>
+              ) : (
+                'Use the same account on your iPhone. Google, Apple, GitHub and Microsoft sign-ins all work.'
+              )
+            }
             detail={t?.installed && !signedIn ? t.detail : undefined}
           >
             {t?.installed && !signedIn && (
               <button className="btn primary" disabled={busy('tailscale:open')} onClick={() => run('tailscale:open')}>
-                {step === 'sign-in' ? 'Sign in' : 'Open Tailscale'}
+                {step === 'sign-in' ? 'Sign in' : cli ? 'Start Tailscale' : 'Open Tailscale'}
               </button>
             )}
           </Row>
