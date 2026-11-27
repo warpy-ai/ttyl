@@ -17,6 +17,8 @@ import type {
   GithubRepo,
   GithubView,
   PutWorkspace,
+  DetectedSource,
+  WorkspaceSource,
   WorkspaceView,
   ActivityView,
   FactoryView,
@@ -177,7 +179,18 @@ export function createDemoBridge(): Bridge {
   seed[1].model = 'codex'
   seed[2].model = 'gemini'
   // Workspace settings; variable values stay here, like ttyld's 0600 files.
-  const wsSettings = new Map<number, { name: string | null; dir: string | null; repos: string[]; context: string; env: Record<string, string> }>([
+  // What a picked folder or file holds: `~/code/acme` is a folder of three
+  // checkouts, any `.code-workspace` file lists two of them and a docs folder.
+  const demoDetect = (raw: string): DetectedSource => {
+    const path = raw.trim().replace(/\/+$/, '')
+    const repo = (name: string, label = name, submodules: string[] = []) => ({ path: `~/code/acme/${name}`, label, submodules })
+    if (path.endsWith('.code-workspace'))
+      return { kind: 'code_workspace', path, repos: [repo('api', 'Backend'), repo('web', 'Frontend', ['vendor/ui-kit'])], folders: ['~/code/acme/docs'] }
+    if (/\/acme$/.test(path)) return { kind: 'folder', path, repos: [repo('api'), repo('web', 'web', ['vendor/ui-kit']), repo('infra')], folders: [] }
+    if (/\/(ttyl|app|clippy|api|web|infra)$/.test(path)) return { kind: 'repo', path, repos: [{ path, label: path.split('/').pop()!, submodules: [] }], folders: [] }
+    throw new Error(`no git checkouts in ${path}`)
+  }
+  const wsSettings = new Map<number, { name: string | null; dir: string | null; repos: string[]; sources?: WorkspaceSource[]; context: string; env: Record<string, string> }>([
     [1, { name: 'ttyl', dir: '~/code/ttyl', repos: ['~/code/ttyl'], context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
   ])
   const wsView = (n: number): WorkspaceView => {
@@ -187,6 +200,12 @@ export function createDemoBridge(): Bridge {
       name: st?.name ?? null,
       dir: st?.dir ?? null,
       repos: st?.repos ?? [],
+      sources: st?.sources ?? [],
+      resolved: [
+        ...(st?.repos ?? []).map((path) => ({ path, label: path.split('/').pop() ?? path, submodules: [] })),
+        ...(st?.sources ?? []).flatMap((src) => demoDetect(src.path).repos.filter((r) => !src.excluded.includes(r.path))),
+      ],
+      folders: (st?.sources ?? []).flatMap((src) => demoDetect(src.path).folders),
       context: st?.context ?? '',
       env_keys: Object.keys(st?.env ?? {}).sort(),
       mates: [...mates.values()].filter((c) => (c.workspace ?? 1) === n).sort((a, b) => a.number - b.number).map((c) => c.id),
@@ -197,6 +216,7 @@ export function createDemoBridge(): Bridge {
       const ns = new Set([...mates.values()].map((c) => c.workspace ?? 1).concat([...wsSettings.keys()]))
       return [...ns].sort((a, b) => a - b).map(wsView)
     }
+    if (rid === 'detect') return demoDetect((body as { path: string }).path)
     const n = Number(rid)
     if (!(n >= 1 && n <= 9)) throw new Error('workspaces are numbered 1 to 9')
     if (method === 'GET') return wsView(n)
@@ -219,6 +239,7 @@ export function createDemoBridge(): Bridge {
       st.dir = p.dir?.trim() || null
     }
     if (p.repos !== undefined) st.repos = (p.repos ?? []).map((r) => r.trim()).filter(Boolean)
+    if (p.sources !== undefined) st.sources = p.sources
     if (p.context !== undefined) st.context = p.context ?? ''
     for (const [k, v] of Object.entries(p.env ?? {})) {
       if (!/^[A-Z_][A-Z0-9_]*$/.test(k) || /^(TTYL_|ANTHROPIC_|CLAUDE_)/.test(k)) throw new Error(`\`${k}\` can't be a workspace variable`)
@@ -1516,6 +1537,7 @@ export function createDemoBridge(): Bridge {
     pasteText: async () => (await navigator.clipboard?.readText().catch(() => '')) ?? '',
     // The demo has no Finder: a picked folder is always the same project.
     pickFolder: async () => '~/code/ttyl',
+    pickFile: async () => '~/code/acme/acme.code-workspace',
     inspectFolder: async (dir) => {
       const known = /\/(ttyl|app|clippy)$/.test(dir.replace(/\/+$/, ''))
       return { exists: dir.startsWith('~/') || dir.startsWith('/'), git: known, env_files: known ? ['.env', '.env.local', '.env.example'] : [] }

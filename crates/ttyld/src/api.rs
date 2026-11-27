@@ -37,6 +37,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
+        .route("/v1/workspaces/detect", post(detect_source))
         .route(
             "/v1/workspaces/{n}",
             get(workspace).put(put_workspace).delete(remove_workspace),
@@ -285,6 +286,18 @@ async fn reopen(
 
 async fn workspaces(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.workspaces()))
+}
+
+/// What a folder or file picked in the workspace form holds.
+async fn detect_source(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::DetectSource>,
+) -> ApiResult<impl IntoResponse> {
+    // Reads folders and may run git: off the async threads.
+    let out = tokio::task::spawn_blocking(move || core.detect_source(&req.path))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(out))
 }
 
 async fn workspace(

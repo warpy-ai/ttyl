@@ -5,11 +5,12 @@
 // folder's `.env`.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Copy, Eye, EyeOff, FileInput, Folder, FolderOpen, Lock, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, Eye, EyeOff, FileCode, FileInput, Folder, FolderOpen, FolderTree, Lock, Plus, Search, X } from 'lucide-react'
 import type { Bridge, FolderInfo } from '../lib/bridge.ts'
-import type { GithubRepo, GithubView } from '../lib/types.ts'
+import type { DetectedSource, GithubRepo, GithubView } from '../lib/types.ts'
 import {
   baseName,
+  choiceOf,
   envKeyProblem,
   MAX_REPOS,
   mergeEnv,
@@ -17,6 +18,7 @@ import {
   parseDotenv,
   repoKey,
   searchRepos,
+  sourceCount,
   type EnvRow,
   type RepoChoice,
 } from '../lib/workspace-form.ts'
@@ -107,13 +109,19 @@ type Option =
   | { kind: 'repo'; repo: GithubRepo }
   | { kind: 'path'; path: string }
   | { kind: 'folder' }
+  | { kind: 'workspace-file' }
   | { kind: 'this-folder'; path: string }
   | { kind: 'sign-in' }
+
+/** What a folder or `.code-workspace` file holds, from ttyld. */
+const detect = (bridge: Bridge, path: string) => bridge.api<DetectedSource>('POST', '/v1/workspaces/detect', { path })
 
 /**
  * Repositories as chips plus a search box. The list under it searches the
  * repositories the ttyl GitHub App can see; a local checkout is added with
- * the folder picker or by typing its path.
+ * the folder picker or by typing its path. A folder of checkouts or a
+ * `.code-workspace` file becomes one source chip, with a checklist of the
+ * repositories it holds under the box.
  */
 export function RepoPicker({
   bridge,
@@ -140,6 +148,7 @@ export function RepoPicker({
   const [active, setActive] = useState(0)
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [expanded, setExpanded] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
 
@@ -164,12 +173,45 @@ export function RepoPicker({
     }
     if (gh?.available && !signedIn && !gh.pending) out.push({ kind: 'sign-in' })
     out.push({ kind: 'folder' })
+    out.push({ kind: 'workspace-file' })
     return out
   }, [q, repos, folder, folderInfo?.git, value, gh?.available, signedIn, gh?.pending])
   useEffect(() => setActive(0), [q, open])
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [active])
+
+  // Sources saved earlier come back without what they hold: look it up.
+  useEffect(() => {
+    const missing = value.filter((c) => c.kind === 'source' && !c.found)
+    if (!missing.length) return
+    let live = true
+    Promise.all(missing.map((c) => detect(bridge, (c as { path: string }).path).catch(() => null))).then((found) => {
+      if (!live) return
+      onChange(
+        value.map((c) => {
+          const i = missing.indexOf(c)
+          return i >= 0 && c.kind === 'source' && found[i] ? { ...c, found: found[i]! } : c
+        }),
+      )
+    })
+    return () => {
+      live = false
+    }
+  }, [bridge, value.map(repoKey).join('\n')])
+
+  // A typed or picked path: a checkout, a folder of them, or a `.code-workspace`.
+  async function addPath(path: string) {
+    try {
+      const d = await detect(bridge, path)
+      setReposError(null)
+      const c = choiceOf(d)
+      add(c)
+      if (c.kind === 'source') setExpanded(repoKey(c))
+    } catch (e) {
+      setReposError(String((e as Error).message ?? e))
+    }
+  }
 
   const add = (r: RepoChoice) => {
     if (full || chosen.has(repoKey(r))) return
@@ -195,15 +237,15 @@ export function RepoPicker({
 
   async function pick(o: Option) {
     if (o.kind === 'repo') add({ kind: 'github', full_name: o.repo.full_name, private: o.repo.private })
-    else if (o.kind === 'path' || o.kind === 'this-folder') add({ kind: 'local', path: o.path })
+    else if (o.kind === 'this-folder') add({ kind: 'local', path: o.path })
+    else if (o.kind === 'path') await addPath(o.path)
     else if (o.kind === 'sign-in') await signIn()
-    else {
+    else if (o.kind === 'workspace-file') {
+      const picked = await bridge.pickFile(folder || undefined, ['code-workspace']).catch(() => null)
+      if (picked) await addPath(picked)
+    } else {
       const picked = await bridge.pickFolder(folder || undefined).catch(() => null)
-      if (!picked) return
-      const info = await bridge.inspectFolder(picked).catch(() => null)
-      if (info && !info.git) return setReposError(`${picked} isn't a git checkout`)
-      setReposError(null)
-      add({ kind: 'local', path: picked })
+      if (picked) await addPath(picked)
     }
   }
 
@@ -223,7 +265,7 @@ export function RepoPicker({
           <>
             <Folder size={13} />
             <span className="name mono">{o.path}</span>
-            <span className="dim desc">local checkout</span>
+            <span className="dim desc">{o.path.endsWith('.code-workspace') ? 'workspace file' : 'checkout or folder of checkouts'}</span>
           </>
         )
       case 'this-folder':
@@ -245,7 +287,14 @@ export function RepoPicker({
         return (
           <>
             <FolderOpen size={13} />
-            <span className="name">Add a local repository…</span>
+            <span className="name">Add a repository or a folder of repositories…</span>
+          </>
+        )
+      case 'workspace-file':
+        return (
+          <>
+            <FileCode size={13} />
+            <span className="name">Add a .code-workspace file…</span>
           </>
         )
     }
@@ -254,16 +303,28 @@ export function RepoPicker({
   return (
     <div className="repo-picker" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOpen(false)}>
       <div className="repo-box" onMouseDown={(e) => e.target === e.currentTarget && (e.preventDefault(), input.current?.focus())}>
-        {value.map((r) => (
-          <span key={repoKey(r)} className="repo-chip" title={r.kind === 'local' ? r.path : `github.com/${r.full_name}`}>
-            {r.kind === 'github' ? <GithubMark size={12} /> : <Folder size={12} />}
-            <span>{r.kind === 'github' ? r.full_name : baseName(r.path)}</span>
-            {r.kind === 'github' && r.private && <Lock size={10} className="dim" aria-label="private" />}
-            <button type="button" aria-label={`Remove ${r.kind === 'github' ? r.full_name : r.path}`} onClick={() => onChange(value.filter((x) => repoKey(x) !== repoKey(r)))}>
-              <X size={11} />
-            </button>
-          </span>
-        ))}
+        {value.map((r) => {
+          const key = repoKey(r)
+          const count = r.kind === 'source' ? sourceCount(r) : null
+          return (
+            <span key={key} className={`repo-chip${r.kind === 'source' ? ' source' : ''}`} title={r.kind === 'github' ? `github.com/${r.full_name}` : r.path}>
+              {r.kind === 'github' ? <GithubMark size={12} /> : r.kind === 'local' ? <Folder size={12} /> : r.source === 'code_workspace' ? <FileCode size={12} /> : <FolderTree size={12} />}
+              {r.kind === 'source' ? (
+                <button type="button" className="chip-toggle" aria-expanded={expanded === key} onClick={() => setExpanded(expanded === key ? null : key)}>
+                  <span>{baseName(r.path).replace(/\.code-workspace$/, '')}</span>
+                  <span className="dim">{count ? (count.on === count.all ? `${count.all} repos` : `${count.on} of ${count.all} repos`) : '…'}</span>
+                  {expanded === key ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+                </button>
+              ) : (
+                <span>{r.kind === 'github' ? r.full_name : baseName(r.path)}</span>
+              )}
+              {r.kind === 'github' && r.private && <Lock size={10} className="dim" aria-label="private" />}
+              <button type="button" aria-label={`Remove ${r.kind === 'github' ? r.full_name : r.path}`} onClick={() => onChange(value.filter((x) => repoKey(x) !== key))}>
+                <X size={11} />
+              </button>
+            </span>
+          )
+        })}
         <span className="repo-search" style={full && max === 1 ? { display: 'none' } : undefined}>
           {!value.length && <Search size={13} className="dim" aria-hidden />}
           <input
@@ -389,8 +450,64 @@ export function RepoPicker({
           )}
         </div>
       )}
+      {value.map((c) =>
+        c.kind === 'source' && expanded === repoKey(c) ? (
+          <SourceList
+            key={repoKey(c)}
+            choice={c}
+            onChange={(next) => onChange(value.map((x) => (repoKey(x) === repoKey(c) ? next : x)))}
+          />
+        ) : null,
+      )}
       {(reposError || gh?.error) && <small className="warn">{reposError ?? gh?.error}</small>}
       {busy && <small className="dim">Asking GitHub for a code…</small>}
+    </div>
+  )
+}
+
+/**
+ * The repositories a folder or `.code-workspace` holds, each with a box to
+ * leave it out. Folders that aren't in git are listed as shared: the mates
+ * edit them in place.
+ */
+function SourceList({ choice, onChange }: { choice: Extract<RepoChoice, { kind: 'source' }>; onChange(next: Extract<RepoChoice, { kind: 'source' }>): void }) {
+  const found = choice.found
+  if (!found) return <div className="source-list dim">Looking in {choice.path}…</div>
+  const toggle = (path: string, on: boolean) =>
+    onChange({ ...choice, excluded: on ? choice.excluded.filter((p) => p !== path) : [...choice.excluded, path] })
+  const many = found.repos.length > 15
+  return (
+    <div className="source-list" role="group" aria-label={`Repositories in ${baseName(choice.path)}`}>
+      <small className="dim">
+        {found.kind === 'code_workspace' ? 'From this workspace file.' : 'Checkouts in this folder, two levels deep.'} Each mate gets its own worktree of every ticked one; one branch covers them all.
+        {many && ' That is a lot of worktrees per mate: untick the ones they won\'t need.'}
+      </small>
+      <ul>
+        {found.repos.map((r) => {
+          const on = !choice.excluded.includes(r.path)
+          return (
+            <li key={r.path}>
+              <label>
+                <input type="checkbox" checked={on} onChange={(e) => toggle(r.path, e.target.checked)} />
+                <span className="name">{r.label}</span>
+                <span className="dim mono">{r.path}</span>
+                {!!r.submodules.length && (
+                  <span className="dim" title={r.submodules.join('\n')}>
+                    {r.submodules.length} submodule{r.submodules.length > 1 ? 's' : ''}, pinned
+                  </span>
+                )}
+              </label>
+            </li>
+          )
+        })}
+        {found.folders.map((f) => (
+          <li key={f} className="shared">
+            <Folder size={12} className="dim" aria-hidden />
+            <span className="name">{baseName(f)}</span>
+            <span className="dim">not in git: shared, mates edit it in place</span>
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }

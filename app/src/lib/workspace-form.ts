@@ -2,7 +2,7 @@
 // text, checking variable names the way ttyld does, and searching the
 // GitHub repository list (docs/DESIGN.md, "New workspace").
 
-import type { GithubRepo } from './types.ts'
+import type { DetectedSource, GithubRepo, SourceKind, WorkspaceSource } from './types.ts'
 
 /** ttyld's limits (crates/ttyld/src/core/workspaces.rs). */
 export const MAX_ENV = 32
@@ -126,10 +126,39 @@ export function searchRepos(repos: GithubRepo[], query: string, limit = 50): Git
     .map((x) => x[2])
 }
 
-/** A repository the form will add: a local checkout, or one to clone. */
-export type RepoChoice = { kind: 'local'; path: string } | { kind: 'github'; full_name: string; private?: boolean }
+/**
+ * A repository the form will add: a local checkout, one to clone, or a
+ * source (a folder of checkouts, a `.code-workspace` file) that ttyld
+ * resolves to several. `found` is what the source held when last looked at.
+ */
+export type RepoChoice =
+  | { kind: 'local'; path: string }
+  | { kind: 'github'; full_name: string; private?: boolean }
+  | { kind: 'source'; source: SourceKind; path: string; excluded: string[]; found?: DetectedSource }
 
-export const repoKey = (r: RepoChoice) => (r.kind === 'local' ? `local:${r.path}` : `github:${r.full_name}`)
+export const repoKey = (r: RepoChoice) => (r.kind === 'github' ? `github:${r.full_name}` : `${r.kind}:${r.path}`)
+
+/** The sources among the choices, as the API takes them. */
+export const sourcesOf = (choices: RepoChoice[]): WorkspaceSource[] =>
+  choices.flatMap((c) => (c.kind === 'source' ? [{ kind: c.source, path: c.path, excluded: c.excluded }] : []))
+
+/** A detected folder or file as a choice: a lone checkout is just a repository. */
+export function choiceOf(d: DetectedSource): RepoChoice {
+  if (d.kind === 'repo') return { kind: 'local', path: d.path }
+  return { kind: 'source', source: d.kind, path: d.path, excluded: [], found: d }
+}
+
+/** How many of a source's repositories are ticked, out of how many. */
+export function sourceCount(c: Extract<RepoChoice, { kind: 'source' }>): { on: number; all: number } | null {
+  if (!c.found) return null
+  const all = c.found.repos.length
+  return { on: c.found.repos.filter((r) => !c.excluded.includes(r.path)).length, all }
+}
+
+/** Whether two choice lists say the same (order and unticks included). */
+export const sameChoices = (a: RepoChoice[], b: RepoChoice[]) =>
+  JSON.stringify(a.map((c) => [repoKey(c), c.kind === 'source' ? c.excluded : []])) ===
+  JSON.stringify(b.map((c) => [repoKey(c), c.kind === 'source' ? c.excluded : []]))
 
 /** The folder's last part, for a chip: `~/code/app` is `app`. */
 export const baseName = (path: string) => path.replace(/\/+$/, '').split('/').pop() || path

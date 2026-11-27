@@ -91,6 +91,31 @@ pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option
     Ok(picked.map(|p| tilde(&p)))
 }
 
+/// Opens the macOS file picker for files with these extensions (a
+/// `.code-workspace`). `None` when the owner cancels.
+#[tauri::command]
+pub async fn pick_file(
+    app: AppHandle,
+    start: Option<String>,
+    extensions: Vec<String>,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let exts: Vec<&str> = extensions.iter().map(String::as_str).collect();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_title("Choose a file")
+        .add_filter("Workspace", &exts);
+    if let Some(dir) = start.map(|s| expand(s.trim())).filter(|p| p.is_dir()) {
+        dialog = dialog.set_directory(dir);
+    }
+    dialog.pick_file(move |picked| {
+        let _ = tx.send(picked.and_then(|p| p.into_path().ok()));
+    });
+    let picked = rx.await.map_err(|e| e.to_string())?;
+    Ok(picked.map(|p| tilde(&p)))
+}
+
 #[derive(Debug, Default, Serialize, PartialEq)]
 pub struct FolderInfo {
     pub exists: bool,

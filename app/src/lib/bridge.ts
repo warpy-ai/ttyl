@@ -129,6 +129,8 @@ export interface Bridge {
 
   /** The macOS folder picker; `null` when cancelled. Paths come back as `~/…`. */
   pickFolder(start?: string): Promise<string | null>
+  /** The macOS file picker for one of these extensions; `null` when cancelled. */
+  pickFile(start: string | undefined, extensions: string[]): Promise<string | null>
   /** Whether a folder exists, is a git checkout, and which `.env` files it has. */
   inspectFolder(dir: string): Promise<FolderInfo>
   /** One of those `.env` files, as text. */

@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
-import { rowsToEnv, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
+import { rowsToEnv, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 
 /**
@@ -15,6 +15,8 @@ import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFi
 export async function resolveRepos(bridge: Bridge, repos: RepoChoice[], progress: (msg: string) => void): Promise<string[]> {
   const out: string[] = []
   for (const r of repos) {
+    // Sources go to ttyld as they are (sourcesOf).
+    if (r.kind === 'source') continue
     if (r.kind === 'local') {
       out.push(r.path)
       continue
@@ -41,7 +43,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   useEffect(() => {
     bridge.api<FactoryView>('GET', '/v1/factory').then((f) => setTeamRepo(f.repo), () => setTeamRepo(null))
   }, [bridge])
-  const first = repos[0]
+  const first = repos.find((r) => r.kind !== 'source')
   const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.path) : info?.git ? dir.trim() : null
 
   async function create() {
@@ -57,6 +59,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         name: name.trim(),
         dir: dir.trim(),
         repos: paths,
+        sources: sourcesOf(repos),
         context,
         ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
       }

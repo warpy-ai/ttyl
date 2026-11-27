@@ -1971,6 +1971,100 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
     assert_eq!(listed[0].mates, vec![a.id.clone()]);
 }
 
+#[tokio::test]
+async fn a_folder_of_repos_gives_every_mate_a_worktree_of_each() {
+    let f = fixture();
+    let a = new(&f.core);
+    let root = tempfile::tempdir().unwrap();
+    let init = |p: &Path| {
+        std::fs::create_dir_all(p).unwrap();
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ][..],
+        ] {
+            assert!(std::process::Command::new("git")
+                .arg("-C")
+                .arg(p)
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        }
+        p.canonicalize().unwrap()
+    };
+    let api = init(&root.path().join("api"));
+    let web = init(&root.path().join("web"));
+    let out = f
+        .core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                sources: Some(vec![ttyl_api::api::WorkspaceSource {
+                    kind: ttyl_api::api::SourceKind::Folder,
+                    path: root.path().display().to_string(),
+                    excluded: vec![],
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(out.workspace.sources.len(), 1);
+    let found: Vec<PathBuf> = out
+        .workspace
+        .resolved
+        .iter()
+        .map(|r| PathBuf::from(&r.path))
+        .collect();
+    assert_eq!(found, vec![api.clone(), web.clone()]);
+    let rec = f.core.lock().live.get(&a.id).unwrap().rec.clone();
+    let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+    assert!(spec.repos.contains(&api) && spec.repos.contains(&web));
+    assert!(spec.add_dirs.contains(&web.join(".git")));
+
+    // Unticking one leaves it out of the next launch.
+    f.core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                sources: Some(vec![ttyl_api::api::WorkspaceSource {
+                    kind: ttyl_api::api::SourceKind::Folder,
+                    path: root.path().display().to_string(),
+                    excluded: vec![web.display().to_string()],
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+    assert!(spec.repos.contains(&api) && !spec.repos.contains(&web));
+
+    // A source that is no longer what it was picked as is refused.
+    assert!(matches!(
+        f.core.put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                sources: Some(vec![ttyl_api::api::WorkspaceSource {
+                    kind: ttyl_api::api::SourceKind::Repo,
+                    path: root.path().display().to_string(),
+                    excluded: vec![],
+                }]),
+                ..Default::default()
+            },
+        ),
+        Err(CoreError::BadRequest(_))
+    ));
+}
+
 fn write(p: &Path, body: &str) {
     std::fs::create_dir_all(p.parent().unwrap()).unwrap();
     std::fs::write(p, body).unwrap();

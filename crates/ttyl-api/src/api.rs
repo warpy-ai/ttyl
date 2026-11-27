@@ -1702,6 +1702,18 @@ pub struct WorkspaceView {
     /// Local git checkouts; each mate gets its own worktree of every one.
     #[serde(default)]
     pub repos: Vec<String>,
+    /// Folders of repositories, `.code-workspace` files and checkouts with
+    /// submodules that the workspace's repositories also come from.
+    #[serde(default)]
+    pub sources: Vec<WorkspaceSource>,
+    /// Every repository the mates get a worktree of: `repos` plus what the
+    /// sources hold today, minus the ones unticked.
+    #[serde(default)]
+    pub resolved: Vec<FoundRepo>,
+    /// Folders that aren't in git (from a `.code-workspace`): the mates
+    /// get them as they are, shared, with no worktree.
+    #[serde(default)]
+    pub folders: Vec<String>,
     /// Markdown every mate in the workspace reads first.
     #[serde(default)]
     pub context: String,
@@ -1724,11 +1736,66 @@ pub struct PutWorkspace {
     pub dir: Option<String>,
     #[serde(default)]
     pub repos: Option<Vec<String>>,
+    /// Replaces the sources.
+    #[serde(default)]
+    pub sources: Option<Vec<WorkspaceSource>>,
     #[serde(default)]
     pub context: Option<String>,
     /// Sets (`"KEY": "value"`) or removes (`"KEY": null`) variables.
     #[serde(default)]
     pub env: Option<std::collections::BTreeMap<String, Option<String>>>,
+}
+
+/// Where some of a workspace's repositories come from
+/// (docs/SPEC.md, "Workspaces").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSource {
+    pub kind: SourceKind,
+    /// The folder, checkout or `.code-workspace` file.
+    pub path: String,
+    /// Repositories found in it that the owner unticked, by path.
+    #[serde(default)]
+    pub excluded: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    /// One checkout; its submodules stay pinned inside it.
+    Repo,
+    /// A folder whose children (two levels deep) are checkouts.
+    Folder,
+    /// A VS Code `.code-workspace` file: its folders.
+    CodeWorkspace,
+}
+
+/// A repository a source holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundRepo {
+    pub path: String,
+    /// The name it shows under: the `.code-workspace` folder name, or the
+    /// folder's own.
+    pub label: String,
+    /// Submodule paths inside it, from `.gitmodules`.
+    #[serde(default)]
+    pub submodules: Vec<String>,
+}
+
+/// `POST /v1/workspaces/detect {path}`: what a picked folder or file is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DetectSource {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DetectedSource {
+    pub kind: SourceKind,
+    /// Canonical path, `~` expanded.
+    pub path: String,
+    pub repos: Vec<FoundRepo>,
+    /// Folders in a `.code-workspace` that aren't in git.
+    #[serde(default)]
+    pub folders: Vec<String>,
 }
 
 /// What a settings change did.

@@ -200,6 +200,8 @@ const MIGRATIONS: &[&str] = &[
     // JSON, and when.
     "ALTER TABLE mate_prs ADD COLUMN watch TEXT",
     "ALTER TABLE mate_prs ADD COLUMN watched_at INTEGER",
+    // Where a workspace's repositories come from (core/sources.rs), as JSON.
+    "ALTER TABLE workspaces ADD COLUMN sources TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

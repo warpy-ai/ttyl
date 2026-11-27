@@ -9,7 +9,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { label } from '../lib/store.ts'
 import type { MateView, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
-import { rowsToEnv, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
+import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 
@@ -25,7 +25,10 @@ interface Draft {
 const toDraft = (w: WorkspaceView): Draft => ({
   name: w.name ?? '',
   dir: w.dir ?? '',
-  repos: w.repos.map((path) => ({ kind: 'local', path })),
+  repos: [
+    ...w.repos.map((path): RepoChoice => ({ kind: 'local', path })),
+    ...(w.sources ?? []).map((src): RepoChoice => ({ kind: 'source', source: src.kind, path: src.path, excluded: src.excluded })),
+  ],
   context: w.context,
   env: {},
 })
@@ -85,12 +88,15 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
     if (added.error) return setError(added.error)
     const env = { ...draft.env, ...added.env }
     if (Object.keys(env).length) body.env = env
-    const reposChanged = draft.repos.map((r) => (r.kind === 'local' ? r.path : r.full_name)).join('\n') !== base.repos.join('\n')
+    const reposChanged = !sameChoices(draft.repos, toDraft(base).repos)
     if (!reposChanged && !Object.keys(body).length && !fresh) return setNote('Nothing changed.')
     setBusy(true)
     setError(null)
     try {
-      if (reposChanged) body.repos = await resolveRepos(bridge, draft.repos, setNote)
+      if (reposChanged) {
+        body.repos = await resolveRepos(bridge, draft.repos, setNote)
+        body.sources = sourcesOf(draft.repos)
+      }
       const out = await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace}`, body)
       setList((xs) => [...xs.filter((w) => w.n !== out.workspace.n), out.workspace].sort((a, b) => a.n - b.n))
       setDraft(toDraft(out.workspace))
@@ -172,7 +178,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         <span>Git repositories</span>
         <RepoPicker bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} folderInfo={info} />
         <small className="dim">
-          Each mate gets its own worktree of every one, so they never step on each other or on your checkout. GitHub ones are cloned to ~/ttyl/repos first.
+          Each mate gets its own worktree of every one, so they never step on each other or on your checkout. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.
         </small>
       </div>
       <label className="field">

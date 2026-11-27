@@ -444,6 +444,12 @@ export interface WorkspaceView {
   dir: string | null
   /** Git checkouts; each mate gets its own worktree of every one. */
   repos: string[]
+  /** Folders of repositories, `.code-workspace` files, checkouts with submodules. */
+  sources?: WorkspaceSource[]
+  /** Every repository the mates get: `repos` plus what the sources hold now. */
+  resolved?: FoundRepo[]
+  /** Folders from a `.code-workspace` that aren't in git: shared as they are. */
+  folders?: string[]
   /** Markdown every mate in it reads first. */
   context: string
   /** Variable names only; values never leave ttyld. */
@@ -452,10 +458,39 @@ export interface WorkspaceView {
   mates: string[]
 }
 
+export type SourceKind = 'repo' | 'folder' | 'code_workspace'
+
+/** Where some of a workspace's repositories come from (docs/SPEC.md, "Workspaces"). */
+export interface WorkspaceSource {
+  kind: SourceKind
+  path: string
+  /** Repositories found in it that the owner unticked, by path. */
+  excluded: string[]
+}
+
+export interface FoundRepo {
+  path: string
+  /** The `.code-workspace` folder name, or the folder's own. */
+  label: string
+  /** Submodule paths inside it; they stay pinned. */
+  submodules: string[]
+}
+
+/** `POST /v1/workspaces/detect`: what a picked folder or file holds. */
+export interface DetectedSource {
+  kind: SourceKind
+  path: string
+  repos: FoundRepo[]
+  /** Folders in a `.code-workspace` that aren't in git. */
+  folders: string[]
+}
+
 export interface PutWorkspace {
   name?: string | null
   dir?: string | null
   repos?: string[]
+  /** Replaces the sources. */
+  sources?: WorkspaceSource[]
   context?: string
   /** A value sets the variable; null removes it. */
   env?: Record<string, string | null>
