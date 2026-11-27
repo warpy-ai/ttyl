@@ -67,6 +67,10 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/integrations/{id}/connect", post(connect_integration))
         .route(
+            "/v1/integrations/{id}/profiles",
+            axum::routing::put(set_integration_profiles),
+        )
+        .route(
             "/v1/integrations/{id}/app",
             axum::routing::put(set_integration_app),
         )
@@ -534,11 +538,21 @@ async fn connect_integration(
     Path(id): Path<String>,
     body: Option<Json<ConnectIntegration>>,
 ) -> ApiResult<impl IntoResponse> {
-    let profile = body
-        .and_then(|b| b.0.profile)
-        .unwrap_or_else(|| "default".into());
-    let started = core.integrations()?.connect(&id, &profile).await?;
+    let body = body.map(|b| b.0).unwrap_or_default();
+    let profile = body.profile.unwrap_or_else(|| "default".into());
+    let started = core
+        .integrations()?
+        .connect(&id, &profile, body.profiles)
+        .await?;
     Ok(Json(started))
+}
+
+async fn set_integration_profiles(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::IntegrationProfiles>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.set_profiles(&id, req.profiles)?))
 }
 
 async fn disconnect_integration(

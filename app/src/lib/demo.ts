@@ -2,6 +2,7 @@
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
 import type { Bridge, ManageTab } from './bridge.ts'
+import hostedApps from '../../../crates/ttyld/src/apps.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
@@ -596,29 +597,48 @@ export function createDemoBridge(): Bridge {
       }
     })
 
-  // Integrations: Linear starts connected; the browser sign-in is simulated.
-  const CATALOG: [string, string, string, boolean][] = [
-    ['linear', 'Linear', 'Find, create and update issues, projects and comments', false],
-    ['github', 'GitHub', 'Read code and issues, push branches, open and review pull requests', true],
-    ['slack', 'Slack', 'Search messages and channels, read threads, draft and send messages', true],
-    ['gmail', 'Gmail', 'Search and read mail, and write drafts for you to send', true],
-    ['drive', 'Google Drive', 'Search and read Docs, Sheets and files, and create new ones', true],
-    ['jira', 'Jira', 'Search, create and update Jira issues (and Confluence pages)', false],
+  // Apps (the Marketplace): the six built in, then the hosted catalog ttyld
+  // ships. GitHub is shared by every profile, Linear by two, Sentry needs a
+  // new sign-in; the browser sign-in is simulated.
+  type Row = [id: string, name: string, blurb: string, category: string, signIn: 'browser' | 'app' | 'none']
+  const CATALOG: Row[] = [
+    ['linear', 'Linear', 'Find, create and update issues, projects and comments', 'coding', 'browser'],
+    ['github', 'GitHub', 'Read code and issues, push branches, open and review pull requests', 'coding', 'app'],
+    ['slack', 'Slack', 'Search messages and channels, read threads, draft and send messages', 'work', 'app'],
+    ['gmail', 'Gmail', 'Search and read mail, and write drafts for you to send', 'work', 'app'],
+    ['drive', 'Google Drive', 'Search and read Docs, Sheets and files, and create new ones', 'docs', 'app'],
+    ['jira', 'Jira', 'Search, create and update Jira issues (and Confluence pages)', 'work', 'browser'],
+    ...(hostedApps as { id: string; name: string; blurb: string; category: string; auth: string }[]).map(
+      (a): Row => [a.id, a.name, a.blurb, a.category, a.auth === 'none' ? 'none' : 'browser'],
+    ),
   ]
-  const apps = new Set<string>()
-  const conns = new Map<string, IntegrationView['state']>([['default/linear', 'connected']])
+  const apps = new Set<string>(['github'])
+  const conns = new Map<string, IntegrationView['state']>([
+    ['*/github', 'connected'],
+    ['*/linear', 'connected'],
+    ['*/sentry', 'expired'],
+    ['*/context7', 'connected'],
+  ])
+  const only = new Map<string, string[]>([['linear', ['code', 'default']]])
   const integrationView = (iid: string, profile: string): IntegrationView => {
-    const [, name, blurb, needsApp] = CATALOG.find((c) => c[0] === iid)!
+    const [, name, blurb, category, signIn] = CATALOG.find((c) => c[0] === iid)!
     const app = iid === 'slack' || iid === 'github' ? iid : 'google'
-    const state = conns.get(`${profile}/${iid}`) ?? 'disconnected'
+    const own = conns.get(`${profile}/${iid}`)
+    const covers = profile !== '*' && conns.has(`*/${iid}`) && (!only.has(iid) || only.get(iid)!.includes(profile))
+    const scope = own === undefined && covers ? '*' : profile
+    const state = conns.get(`${scope}/${iid}`) ?? 'disconnected'
     return {
       id: iid,
       name,
       blurb,
       profile,
       state,
-      needs_app: needsApp && !apps.has(app),
-      ...(needsApp
+      category,
+      sign_in: signIn,
+      needs_app: signIn === 'app' && !apps.has(app),
+      ...(scope === '*' && profile !== '*' ? { shared: true } : {}),
+      ...(scope === '*' && only.has(iid) ? { profiles: only.get(iid) } : {}),
+      ...(signIn === 'app'
         ? {
             app_console:
               iid === 'slack'
@@ -629,7 +649,8 @@ export function createDemoBridge(): Bridge {
             redirect_uri: 'http://localhost:47615/callback',
           }
         : {}),
-      ...(state === 'connected' ? { connected_at: now() - 86_400_000 } : {}),
+      ...(state === 'connected' || state === 'expired' ? { connected_at: now() - 86_400_000 } : {}),
+      ...(state === 'expired' ? { note: 'Sentry refused the saved sign-in' } : {}),
     }
   }
   const emitIntegration = (iid: string, profile: string) =>
@@ -1155,13 +1176,22 @@ export function createDemoBridge(): Bridge {
     }
     if (res === 'integrations') {
       const q = new URLSearchParams(path.split('?')[1] ?? '')
-      const b = (body ?? {}) as { profile?: string; client_id?: string }
+      const b = (body ?? {}) as { profile?: string; client_id?: string; profiles?: string[] | null }
       const profile = q.get('profile') ?? b.profile ?? 'default'
       if (!rid && method === 'GET') return CATALOG.map(([iid]) => integrationView(iid, profile)) as T
       if (!CATALOG.some((c) => c[0] === rid)) fail(`no integration named \`${rid}\``)
       if (sub === 'connect') {
         const v = integrationView(rid!, profile)
         if (v.needs_app) fail(`${v.name} needs an OAuth app first`)
+        if (profile === '*') {
+          if (b.profiles) only.set(rid!, b.profiles)
+          else only.delete(rid!)
+        }
+        if (v.sign_in === 'none') {
+          conns.set(`${profile}/${rid}`, 'connected')
+          emitIntegration(rid!, profile)
+          return { auth_url: '', done: true } as T
+        }
         conns.set(`${profile}/${rid}`, 'connecting')
         emitIntegration(rid!, profile)
         setTimeout(() => {
@@ -1171,11 +1201,19 @@ export function createDemoBridge(): Bridge {
         }, 2500)
         return { auth_url: `https://example.com/oauth/${rid}` } as T
       }
+      if (sub === 'profiles' && method === 'PUT') {
+        if (!conns.has(`*/${rid}`)) fail(`${rid} isn't connected for every profile`)
+        if (b.profiles && !b.profiles.length) fail('pick at least one profile, or every profile')
+        if (b.profiles) only.set(rid!, [...b.profiles].sort())
+        else only.delete(rid!)
+        emitIntegration(rid!, '*')
+        return integrationView(rid!, '*') as T
+      }
       if (sub === 'app' && method === 'PUT') {
         if (!b.client_id?.trim()) fail('the client id is empty')
         apps.add(rid === 'slack' || rid === 'github' ? rid! : 'google')
         const shared = rid === 'slack' || rid === 'github' ? [rid!] : ['gmail', 'drive']
-        for (const s of shared) emitIntegration(s, 'default')
+        for (const s of shared) emitIntegration(s, '*')
         return shared.map((s) => integrationView(s, 'default')) as T
       }
       if (method === 'DELETE') {

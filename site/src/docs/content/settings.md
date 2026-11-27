@@ -12,7 +12,7 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 | **Team** | The [coding team](/docs/coding-team/): repository, roles, triage routine, recent runs and an activity graph. |
 | **Routines** | [Routines](/docs/routines/): schedule, prompt, pause, **Run now**. |
 | **Profiles** | [Profiles](/docs/profiles/): mates and routines using each, mode, **Remove…**. |
-| **Integrations** | [Integrations](/docs/integrations/) per profile. |
+| **Apps** | [Apps](/docs/integrations/) mates can use, for every profile or the ones you pick. |
 | **Phone** | [Phone access](/docs/phone/) and paired devices. |
 | **Voice & alerts** | [Voice](/docs/voice/), words to listen for, spoken replies and voices, [notifications](/docs/notifications/). |
 | **About** | Version, credits and licenses. |

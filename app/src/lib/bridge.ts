@@ -16,7 +16,7 @@ export type ManageTab =
   | 'plugins'
   | 'routines'
   | 'profiles'
-  | 'integrations'
+  | 'apps'
   | 'voice'
   | 'phone'
   | 'about'

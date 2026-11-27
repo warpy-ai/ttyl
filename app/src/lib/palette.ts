@@ -38,7 +38,7 @@ export interface PaletteHooks {
   command(name: string): void
 }
 
-export const SETTINGS_TABS = ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'integrations', 'voice', 'phone'] as const
+export const SETTINGS_TABS = ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'apps', 'voice', 'phone'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)

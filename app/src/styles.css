@@ -945,6 +945,66 @@ html[data-view='demo'] body {
 .msg .speak-btn.on { color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .msg .speak-btn { transition: none; } }
 
+/* ---- apps (Marketplace) ---------------------------------------------- */
+
+.apps { gap: 12px; }
+.apps .apps-search { width: 100%; padding: 7px 10px; }
+.apps-connected { display: flex; flex-wrap: wrap; gap: 6px; }
+.app-chip {
+  display: inline-flex; align-items: center; gap: 7px; border: 0; cursor: pointer;
+  background: var(--fill-soft); box-shadow: inset 0 0 0 1px var(--edge);
+  border-radius: 999px; padding: 3px 10px 3px 3px; font: inherit; font-size: 12px; color: var(--text);
+}
+.app-chip:hover { background: var(--fill); }
+.app-chip .app-tile { width: 20px; height: 20px; border-radius: 6px; font-size: 9px; }
+.app-dot { width: 7px; height: 7px; border-radius: 4px; background: var(--text-dim); }
+.app-dot.ok { background: var(--tint-2); }
+.app-dot.warn { background: var(--ask); }
+.app-dot.error { background: var(--error); }
+.apps-group { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--edge); padding-top: 10px; }
+.apps-group-head { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.apps-group-head .btn.link { font-size: 12px; padding-top: 0; padding-bottom: 0; }
+.apps-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 2px 14px; }
+.app-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.app-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left;
+  border: 0; background: none; padding: 6px 4px; border-radius: 10px; font: inherit; color: var(--text); cursor: pointer;
+}
+.app-open:hover { background: var(--fill-soft); }
+.app-open .tx, .app-sheet-head .tx { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.app-open .nm { font-weight: 600; font-size: 13px; display: flex; align-items: center; gap: 6px; }
+.app-open .ds { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.app-row > .btn { flex: none; font-size: 12px; padding-top: 3px; padding-bottom: 3px; }
+.app-tile {
+  width: 30px; height: 30px; border-radius: 8px; flex: none; display: grid; place-items: center;
+  color: white; font-weight: 700; font-size: 12px; letter-spacing: 0.02em;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.app-tile.big { width: 44px; height: 44px; border-radius: 11px; font-size: 16px; }
+.app-tile.has-icon { overflow: hidden; box-sizing: border-box; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.18); }
+.app-tile.has-icon img { aspect-ratio: 1; object-fit: contain; display: block; }
+.app-sheet { display: flex; flex-direction: column; gap: 10px; }
+.app-sheet .back { align-self: flex-start; padding-left: 0; }
+.app-sheet-head { display: flex; align-items: center; gap: 12px; }
+.app-sheet-head h3 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.app-sheet > p { margin: 0; font-size: 13px; }
+.app-sheet .app-form { border-top: 0; padding-top: 0; }
+.app-who { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.app-who legend { font-size: 12px; font-weight: 600; color: var(--text-dim); padding: 0 0 6px; }
+.app-opt {
+  display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border-radius: 10px; cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.app-opt.on { box-shadow: inset 0 0 0 1.5px var(--ring); background: var(--fill-soft); }
+.app-opt input { margin: 3px 0 0; accent-color: var(--text); box-shadow: none; padding: 0; }
+.app-opt > span { display: flex; flex-direction: column; gap: 1px; font-size: 13px; }
+.app-opt small { font-size: 12px; }
+.app-profiles { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 30px; }
+.app-profiles .chip { cursor: pointer; border: 0; font: inherit; font-size: 12px; }
+.app-profiles .chip.on { box-shadow: inset 0 0 0 1.5px var(--ring); color: var(--text); }
+.app-sheet footer { display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+.app-sheet footer small { font-size: 12px; max-width: 60%; }
+
 /* ---- integrations ------------------------------------------------- */
 
 .integrations-head { display: flex; align-items: flex-start; gap: 8px; }

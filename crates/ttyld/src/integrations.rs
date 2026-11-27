@@ -9,6 +9,11 @@
 //! HTTP MCP server whose `headersHelper` asks ttyld for a fresh
 //! `Authorization` header, so tokens are refreshed in one place and Claude
 //! Code's own credential storage is never touched.
+//!
+//! The list is the Marketplace's Apps tab: six services with their own
+//! setup written here, and every other hosted server from `apps.json`.
+//! A connection belongs to one profile, or to the `*` scope, which every
+//! profile (or a chosen few) shares with one sign-in.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -41,6 +46,8 @@ pub const CALLBACK_PORT: u16 = 47615;
 pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Tokens this close to expiry are refreshed before use.
 const REFRESH_MARGIN_MS: i64 = 120_000;
+/// The scope of a connection made once for several profiles.
+pub const SHARED: &str = "*";
 
 /// How ttyl gets an OAuth client from a provider.
 #[derive(Debug, Clone, PartialEq)]
@@ -52,6 +59,8 @@ pub enum Registration {
     /// client id and secret into ttyl. `app` names the app, so several
     /// integrations can share one (Gmail and Drive share `google`).
     App { app: String, console: String },
+    /// The server needs no sign-in at all.
+    None,
 }
 
 #[derive(Debug, Clone)]
@@ -59,6 +68,8 @@ pub struct Provider {
     pub id: String,
     pub name: String,
     pub blurb: String,
+    /// The Marketplace group (`coding`, `docs`, `work`, ...).
+    pub category: String,
     /// The provider's remote MCP server (streamable HTTP).
     pub mcp_url: String,
     pub registration: Registration,
@@ -80,12 +91,51 @@ pub struct Provider {
     pub rest_api: Option<String>,
 }
 
-/// The integrations ttyl ships with.
+/// One hosted app from `apps.json`.
+#[derive(Deserialize)]
+struct Listing {
+    id: String,
+    name: String,
+    blurb: String,
+    category: String,
+    url: String,
+    /// `oauth` (registered on the fly) or `none`.
+    auth: String,
+}
+
+/// The apps ttyl ships with: the six with their own setup, then the
+/// hosted servers listed in `apps.json`.
 pub fn catalog() -> Vec<Provider> {
+    let mut all = builtin();
+    let listed: Vec<Listing> =
+        serde_json::from_str(include_str!("apps.json")).expect("apps.json is valid");
+    all.extend(listed.into_iter().map(|l| Provider {
+        id: l.id,
+        name: l.name,
+        blurb: l.blurb,
+        category: l.category,
+        mcp_url: l.url,
+        registration: if l.auth == "none" {
+            Registration::None
+        } else {
+            Registration::Dynamic
+        },
+        auth_metadata: None,
+        scopes: None,
+        extra_auth_params: vec![],
+        send_resource: true,
+        endpoints: None,
+        rest_api: None,
+    }));
+    all
+}
+
+fn builtin() -> Vec<Provider> {
     let google = |id: &str, name: &str, blurb: &str, url: &str, scopes: &str| Provider {
         id: id.into(),
         name: name.into(),
         blurb: blurb.into(),
+        category: if id == "gmail" { "work" } else { "docs" }.into(),
         mcp_url: url.into(),
         registration: Registration::App {
             app: "google".into(),
@@ -104,6 +154,7 @@ pub fn catalog() -> Vec<Provider> {
     vec![
         Provider {
             id: "linear".into(),
+            category: "coding".into(),
             name: "Linear".into(),
             blurb: "Find, create and update issues, projects and comments".into(),
             mcp_url: "https://mcp.linear.app/mcp".into(),
@@ -117,6 +168,7 @@ pub fn catalog() -> Vec<Provider> {
         },
         Provider {
             id: "github".into(),
+            category: "coding".into(),
             name: "GitHub".into(),
             blurb: "Read code and issues, push branches, open and review pull requests".into(),
             mcp_url: "https://api.githubcopilot.com/mcp/".into(),
@@ -136,6 +188,7 @@ pub fn catalog() -> Vec<Provider> {
         },
         Provider {
             id: "slack".into(),
+            category: "work".into(),
             name: "Slack".into(),
             blurb: "Search messages and channels, read threads, draft and send messages".into(),
             mcp_url: "https://mcp.slack.com/mcp".into(),
@@ -170,6 +223,7 @@ pub fn catalog() -> Vec<Provider> {
         ),
         Provider {
             id: "jira".into(),
+            category: "work".into(),
             name: "Jira".into(),
             blurb: "Search, create and update Jira issues (and Confluence pages)".into(),
             mcp_url: "https://mcp.atlassian.com/v1/mcp".into(),
@@ -213,6 +267,9 @@ struct Entry {
     /// Set when the provider refused the saved sign-in.
     #[serde(default)]
     expired: Option<String>,
+    /// In the `*` scope: the profiles that get it (`None`: every profile).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    only: Option<Vec<String>>,
 }
 
 /// The secret half of a connection, kept in the store.
@@ -242,6 +299,8 @@ struct Pending {
     client_secret: Option<String>,
     token_endpoint: String,
     resource: Option<String>,
+    /// For the `*` scope: the profiles that get it.
+    only: Option<Vec<String>>,
     stop: Option<oneshot::Sender<()>>,
 }
 
@@ -355,7 +414,9 @@ impl Integrations {
     }
 
     fn check_profile(&self, profile: &str) -> Result<()> {
-        if valid_profile_name(profile) && self.cfg.profiles_dir.join(profile).is_dir() {
+        if profile == SHARED
+            || valid_profile_name(profile) && self.cfg.profiles_dir.join(profile).is_dir()
+        {
             Ok(())
         } else {
             Err(CoreError::NotFound(format!("no profile named `{profile}`")))
@@ -372,28 +433,82 @@ impl Integrations {
         Ok(())
     }
 
-    /// Rewrites the profile's MCP fragment from the state.
+    /// The profiles that exist now.
+    fn profile_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.cfg.profiles_dir)
+            .map(|rd| {
+                rd.flatten()
+                    .filter(|e| e.path().is_dir())
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .filter(|n| valid_profile_name(n))
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    /// The scope whose connection `profile` uses for `id`: its own, or the
+    /// shared one when it has none and the shared one includes it.
+    fn scope_for(state: &StateFile, id: &str, profile: &str) -> Option<String> {
+        if state
+            .profiles
+            .get(profile)
+            .is_some_and(|m| m.contains_key(id))
+        {
+            return Some(profile.to_owned());
+        }
+        if profile == SHARED {
+            return None;
+        }
+        let e = state.profiles.get(SHARED).and_then(|m| m.get(id))?;
+        match &e.only {
+            Some(list) if !list.iter().any(|p| p == profile) => None,
+            _ => Some(SHARED.to_owned()),
+        }
+    }
+
+    /// Rewrites the profile's MCP fragment from the state: its own
+    /// connections and the shared ones that include it. A change to the
+    /// shared scope rewrites every profile's.
     fn write_fragment(&self, state: &StateFile, profile: &str) -> Result<()> {
-        let mut servers = serde_json::Map::new();
-        if let Some(entries) = state.profiles.get(profile) {
-            for (id, entry) in entries {
-                let Ok(p) = self.provider(id) else { continue };
-                if entry.expired.is_some() {
-                    continue;
-                }
-                let helper = self
-                    .cfg
-                    .helper
-                    .iter()
-                    .map(|w| shell_quote(w))
-                    .chain([shell_quote(id), shell_quote(profile)])
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                servers.insert(
-                    id.clone(),
-                    json!({ "type": "http", "url": p.mcp_url, "headersHelper": helper }),
-                );
+        if profile == SHARED {
+            for name in self.profile_names() {
+                self.write_fragment(state, &name)?;
             }
+            return Ok(());
+        }
+        let mut servers = serde_json::Map::new();
+        let ids: std::collections::BTreeSet<&String> = [profile, SHARED]
+            .iter()
+            .filter_map(|k| state.profiles.get(*k))
+            .flat_map(|m| m.keys())
+            .collect();
+        for id in ids {
+            let Some(scope) = Self::scope_for(state, id, profile) else {
+                continue;
+            };
+            let entry = &state.profiles[&scope][id];
+            let Ok(p) = self.provider(id) else { continue };
+            if entry.expired.is_some() {
+                continue;
+            }
+            if p.registration == Registration::None {
+                servers.insert(id.clone(), json!({ "type": "http", "url": p.mcp_url }));
+                continue;
+            }
+            let helper = self
+                .cfg
+                .helper
+                .iter()
+                .map(|w| shell_quote(w))
+                .chain([shell_quote(id), shell_quote(&scope)])
+                .collect::<Vec<_>>()
+                .join(" ");
+            servers.insert(
+                id.clone(),
+                json!({ "type": "http", "url": p.mcp_url, "headersHelper": helper }),
+            );
         }
         let text = serde_json::to_string_pretty(&json!({ "mcpServers": servers }))
             .map_err(anyhow::Error::from)?;
@@ -403,18 +518,36 @@ impl Integrations {
 
     fn view(&self, p: &Provider, profile: &str) -> IntegrationView {
         let state = self.state.lock().unwrap();
-        let entry = state.profiles.get(profile).and_then(|m| m.get(&p.id));
+        let busy = |scope: &str| {
+            self.pending
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|x| x.provider == p.id && x.profile == scope)
+                || self
+                    .errors
+                    .lock()
+                    .unwrap()
+                    .contains_key(&(scope.to_owned(), p.id.clone()))
+        };
+        // A profile shows the shared connection unless it is busy with its own.
+        let scope = match Self::scope_for(&state, &p.id, profile) {
+            Some(s) if s == SHARED && busy(profile) => profile.to_owned(),
+            Some(s) => s,
+            None => profile.to_owned(),
+        };
+        let entry = state.profiles.get(&scope).and_then(|m| m.get(&p.id));
         let connecting = self
             .pending
             .lock()
             .unwrap()
             .as_ref()
-            .is_some_and(|x| x.provider == p.id && x.profile == profile);
+            .is_some_and(|x| x.provider == p.id && x.profile == scope);
         let error = self
             .errors
             .lock()
             .unwrap()
-            .get(&(profile.to_owned(), p.id.clone()))
+            .get(&(scope.clone(), p.id.clone()))
             .cloned();
         let (state_, note) = match (connecting, entry, error) {
             (true, _, _) => (IntegrationState::Connecting, None),
@@ -425,10 +558,11 @@ impl Integrations {
             (_, None, Some(err)) => (IntegrationState::Error, Some(err)),
             (_, None, None) => (IntegrationState::Disconnected, None),
         };
-        let (needs_app, console) = match &p.registration {
-            Registration::Dynamic => (false, None),
+        let (needs_app, console, sign_in) = match &p.registration {
+            Registration::Dynamic => (false, None, "browser"),
+            Registration::None => (false, None, "none"),
             Registration::App { app, console } => {
-                (!state.apps.contains(app), Some(console.clone()))
+                (!state.apps.contains(app), Some(console.clone()), "app")
             }
         };
         let port = if self.cfg.callback_port == 0 {
@@ -447,14 +581,27 @@ impl Integrations {
             app_console: console,
             connected_at: entry.map(|e| e.connected_at),
             note,
+            category: p.category.clone(),
+            sign_in: sign_in.into(),
+            shared: scope == SHARED && profile != SHARED,
+            profiles: entry.and_then(|e| e.only.clone()),
         }
     }
 
+    /// Sends the view to the app. A change in the shared scope reaches
+    /// every profile's list too.
     fn emit(&self, id: &str, profile: &str) {
         if let Ok(p) = self.provider(id) {
             let _ = self.events.send(StreamEvent::Integration {
                 integration: self.view(p, profile),
             });
+            if profile == SHARED {
+                for name in self.profile_names() {
+                    let _ = self.events.send(StreamEvent::Integration {
+                        integration: self.view(p, &name),
+                    });
+                }
+            }
         }
     }
 
@@ -468,14 +615,60 @@ impl Integrations {
             .collect())
     }
 
-    /// Names of integrations connected in a profile.
+    /// Names of integrations a profile's mates get: its own and the
+    /// shared ones that include it.
     pub fn connected(&self, profile: &str) -> Vec<String> {
         let state = self.state.lock().unwrap();
-        state
-            .profiles
-            .get(profile)
-            .map(|m| m.keys().cloned().collect())
-            .unwrap_or_default()
+        let mut ids: Vec<String> = [profile, SHARED]
+            .iter()
+            .filter_map(|k| state.profiles.get(*k))
+            .flat_map(|m| m.keys().cloned())
+            .filter(|id| Self::scope_for(&state, id, profile).is_some())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    /// Checks a list of profiles for the shared scope.
+    fn check_only(&self, only: &Option<Vec<String>>) -> Result<Option<Vec<String>>> {
+        let Some(list) = only else { return Ok(None) };
+        if list.is_empty() {
+            return Err(CoreError::BadRequest(
+                "pick at least one profile, or every profile".into(),
+            ));
+        }
+        let mut list = list.clone();
+        list.sort();
+        list.dedup();
+        for p in &list {
+            if p == SHARED {
+                return Err(CoreError::BadRequest("`*` isn't a profile".into()));
+            }
+            self.check_profile(p)?;
+        }
+        Ok(Some(list))
+    }
+
+    /// Changes which profiles get a shared connection.
+    pub fn set_profiles(&self, id: &str, only: Option<Vec<String>>) -> Result<IntegrationView> {
+        let p = self.provider(id)?.clone();
+        let only = self.check_only(&only)?;
+        {
+            let mut state = self.state.lock().unwrap();
+            let entry = state
+                .profiles
+                .get_mut(SHARED)
+                .and_then(|m| m.get_mut(id))
+                .ok_or_else(|| {
+                    CoreError::NotFound(format!("{} isn't connected for every profile", p.name))
+                })?;
+            entry.only = only;
+            self.save_state(&state)?;
+            self.write_fragment(&state, SHARED)?;
+        }
+        self.emit(id, SHARED);
+        Ok(self.view(&p, SHARED))
     }
 
     /// Saves the owner's OAuth app for a provider without dynamic
@@ -518,7 +711,7 @@ impl Integrations {
             .map(|q| q.id.clone())
             .collect();
         for q in &sharing {
-            self.emit(q, "default");
+            self.emit(q, SHARED);
         }
         Ok(sharing
             .iter()
@@ -529,16 +722,36 @@ impl Integrations {
 
     /// Starts a browser sign-in. Returns the URL to open; the result comes
     /// back as an `integration` event once the browser hits the callback.
-    pub async fn connect(self: &Arc<Self>, id: &str, profile: &str) -> Result<ConnectStarted> {
+    /// `only` picks the profiles for the `*` scope (`None`: every one).
+    pub async fn connect(
+        self: &Arc<Self>,
+        id: &str,
+        profile: &str,
+        only: Option<Vec<String>>,
+    ) -> Result<ConnectStarted> {
         let p = self.provider(id)?.clone();
         self.check_profile(profile)?;
+        if profile != SHARED && only.is_some() {
+            return Err(CoreError::BadRequest(
+                "profiles go with profile `*` only".into(),
+            ));
+        }
+        let only = self.check_only(&only)?;
+        if p.registration == Registration::None {
+            self.save_entry(profile, id, only)?;
+            self.emit(id, profile);
+            return Ok(ConnectStarted {
+                auth_url: String::new(),
+                done: true,
+            });
+        }
         let app: Option<IntegrationApp> = match &p.registration {
-            Registration::Dynamic => None,
+            Registration::Dynamic | Registration::None => None,
             Registration::App { app, console } => {
                 let raw = self.store.get(&app_account(app))?.ok_or_else(|| {
                     CoreError::BadRequest(format!(
                         "{} needs an OAuth app first: create one at {console}, then save its \
-                         client id and secret in Integrations",
+                         client id and secret in Apps",
                         p.name
                     ))
                 })?;
@@ -568,7 +781,10 @@ impl Integrations {
         let listener6 = tokio::net::TcpListener::bind(("::1", port)).await.ok();
         let redirect = self.redirect_uri(port);
 
-        let result = self.begin(&p, profile, app, &redirect).await;
+        let result = self
+            .begin(&p, profile, app, &redirect)
+            .await
+            .map(|(url, pending)| (url, Pending { only, ..pending }));
         let (auth_url, pending) = match result {
             Ok(v) => v,
             Err(e) => {
@@ -630,7 +846,10 @@ impl Integrations {
                 }
             }
         });
-        Ok(ConnectStarted { auth_url })
+        Ok(ConnectStarted {
+            auth_url,
+            done: false,
+        })
     }
 
     /// Discovery, client registration and the authorization URL.
@@ -690,6 +909,7 @@ impl Integrations {
                 client_secret,
                 token_endpoint: server.token_endpoint,
                 resource,
+                only: None,
                 stop: None,
             },
         ))
@@ -858,16 +1078,25 @@ impl Integrations {
         };
         match result {
             Ok(grant) => {
-                let saved = self.save_grant(&pending.profile, &pending.provider, &grant);
+                let saved = self.save_grant(
+                    &pending.profile,
+                    &pending.provider,
+                    &grant,
+                    pending.only.clone(),
+                );
                 if let Err(e) = saved {
                     self.fail(&pending.provider, &pending.profile, &e.to_string());
                     return Err(format!("Couldn't save the sign-in: {e}"));
                 }
                 self.emit(&pending.provider, &pending.profile);
-                Ok(format!(
-                    "{name} is connected to the {} profile. You can close this tab.",
-                    pending.profile
-                ))
+                Ok(if pending.profile == SHARED {
+                    format!("{name} is connected for your mates. You can close this tab.")
+                } else {
+                    format!(
+                        "{name} is connected to the {} profile. You can close this tab.",
+                        pending.profile
+                    )
+                })
             }
             Err(e) => {
                 let why = format!("{e:#}");
@@ -877,9 +1106,19 @@ impl Integrations {
         }
     }
 
-    fn save_grant(&self, profile: &str, id: &str, grant: &Grant) -> Result<()> {
+    fn save_grant(
+        &self,
+        profile: &str,
+        id: &str,
+        grant: &Grant,
+        only: Option<Vec<String>>,
+    ) -> Result<()> {
         let value = serde_json::to_string(grant).map_err(anyhow::Error::from)?;
         self.store.set(&token_account(profile, id), &value)?;
+        self.save_entry(profile, id, only)
+    }
+
+    fn save_entry(&self, profile: &str, id: &str, only: Option<Vec<String>>) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         state
             .profiles
@@ -890,6 +1129,7 @@ impl Integrations {
                 Entry {
                     connected_at: now_ms(),
                     expired: None,
+                    only,
                 },
             );
         self.save_state(&state)?;
@@ -999,14 +1239,26 @@ impl Integrations {
         Ok(self.view(&p, profile))
     }
 
-    /// Drops every connection of a profile that is being removed.
+    /// Drops every connection of a profile that is being removed, and
+    /// takes it off the shared connections' lists.
     pub fn forget_profile(&self, profile: &str) {
-        let ids: Vec<String> = self.connected(profile);
+        let mut state = self.state.lock().unwrap();
+        let ids: Vec<String> = state
+            .profiles
+            .get(profile)
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
         for id in &ids {
             let _ = self.store.delete(&token_account(profile, id));
         }
-        let mut state = self.state.lock().unwrap();
         state.profiles.remove(profile);
+        if let Some(shared) = state.profiles.get_mut(SHARED) {
+            for e in shared.values_mut() {
+                if let Some(list) = &mut e.only {
+                    list.retain(|p| p != profile);
+                }
+            }
+        }
         let _ = self.save_state(&state);
         let _ = std::fs::remove_file(Self::fragment_path(&self.cfg.data_dir, profile));
     }
@@ -1014,12 +1266,22 @@ impl Integrations {
     /// The headers a session sends to the integration's MCP server,
     /// refreshing the access token when it is about to expire.
     pub async fn headers(&self, id: &str, profile: &str) -> Result<serde_json::Map<String, Value>> {
-        self.provider(id)?;
+        let p = self.provider(id)?;
         self.check_profile(profile)?;
+        if p.registration == Registration::None {
+            return Ok(serde_json::Map::new());
+        }
+        // A profile without its own sign-in uses the shared one.
+        let requested = profile;
+        let scope = {
+            let state = self.state.lock().unwrap();
+            Self::scope_for(&state, id, profile).unwrap_or_else(|| profile.to_owned())
+        };
+        let profile = scope.as_str();
         let _guard = self.refresh.lock().await;
         let account = token_account(profile, id);
         let raw = self.store.get(&account)?.ok_or_else(|| {
-            CoreError::NotFound(format!("{id} isn't connected in the {profile} profile"))
+            CoreError::NotFound(format!("{id} isn't connected in the {requested} profile"))
         })?;
         let mut grant: Grant = serde_json::from_str(&raw).map_err(anyhow::Error::from)?;
         let due = grant
@@ -1073,9 +1335,9 @@ impl Integrations {
             .and_then(|p| p.rest_api.clone())
             .ok_or_else(|| anyhow::anyhow!("GitHub isn't available in this build"))?;
         let headers = self.headers("github", profile).await.map_err(|e| match e {
-            CoreError::NotFound(_) => anyhow::anyhow!(
-                "connect GitHub in the {profile} profile first (Manage, Integrations)"
-            ),
+            CoreError::NotFound(_) => {
+                anyhow::anyhow!("connect GitHub for the {profile} profile first (Manage, Apps)")
+            }
             other => anyhow::anyhow!("{other}"),
         })?;
         let auth = headers

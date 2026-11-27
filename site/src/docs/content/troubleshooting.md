@@ -53,7 +53,7 @@ They only show when the mate's box isn't visible. Check **Settings › Voice & a
 
 ### An integration says "Sign in again"
 
-The provider refused a token refresh. Click **Sign in** in **Settings › Integrations**.
+The provider refused a token refresh. Click **Sign in** in **Settings › Apps**.
 
 ### The app won't open ("unidentified developer")
 

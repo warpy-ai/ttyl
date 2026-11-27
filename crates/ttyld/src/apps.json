@@ -1,0 +1,58 @@
+[
+  { "id": "sentry", "name": "Sentry", "category": "coding", "url": "https://mcp.sentry.dev/mcp", "auth": "oauth", "blurb": "Read errors, stack traces and releases, and triage issues" },
+  { "id": "vercel", "name": "Vercel", "category": "coding", "url": "https://mcp.vercel.com", "auth": "oauth", "blurb": "Deployments, build logs, domains and project settings" },
+  { "id": "netlify", "name": "Netlify", "category": "coding", "url": "https://netlify-mcp.netlify.app/mcp", "auth": "oauth", "blurb": "Sites, deploys, forms and environment variables" },
+  { "id": "cloudflare", "name": "Cloudflare", "category": "coding", "url": "https://mcp.cloudflare.com/mcp", "auth": "oauth", "blurb": "Workers, DNS, storage and the rest of your account" },
+  { "id": "supabase", "name": "Supabase", "category": "coding", "url": "https://mcp.supabase.com/mcp", "auth": "oauth", "blurb": "Postgres tables, migrations, auth and logs" },
+  { "id": "neon", "name": "Neon", "category": "coding", "url": "https://mcp.neon.tech/mcp", "auth": "oauth", "blurb": "Postgres projects, branches and SQL" },
+  { "id": "prisma", "name": "Prisma Postgres", "category": "coding", "url": "https://mcp.prisma.io/mcp", "auth": "oauth", "blurb": "Create databases, run queries and manage backups" },
+  { "id": "planetscale", "name": "PlanetScale", "category": "coding", "url": "https://mcp.pscale.dev/mcp/planetscale", "auth": "oauth", "blurb": "Databases, branches, deploy requests and insights" },
+  { "id": "turso", "name": "Turso", "category": "coding", "url": "https://mcp.turso.ai/mcp", "auth": "oauth", "blurb": "SQLite databases at the edge: create, query, manage" },
+  { "id": "gitlab", "name": "GitLab", "category": "coding", "url": "https://gitlab.com/api/v4/mcp", "auth": "oauth", "blurb": "Issues, merge requests and pipelines on gitlab.com" },
+  { "id": "buildkite", "name": "Buildkite", "category": "coding", "url": "https://mcp.buildkite.com/mcp", "auth": "oauth", "blurb": "Pipelines, builds, job logs and test results" },
+  { "id": "launchdarkly", "name": "LaunchDarkly", "category": "coding", "url": "https://mcp.launchdarkly.com/mcp", "auth": "oauth", "blurb": "Feature flags, targeting and rollouts" },
+  { "id": "grafana", "name": "Grafana Cloud", "category": "coding", "url": "https://mcp.grafana.com/mcp", "auth": "oauth", "blurb": "Dashboards, metrics, logs and alerts" },
+  { "id": "datadog", "name": "Datadog", "category": "coding", "url": "https://mcp.datadoghq.com/v1/mcp", "auth": "oauth", "blurb": "Logs, metrics, traces and monitors (US1)" },
+  { "id": "railway", "name": "Railway", "category": "coding", "url": "https://mcp.railway.com", "auth": "oauth", "blurb": "Services, deployments, variables and logs" },
+  { "id": "deepwiki", "name": "DeepWiki", "category": "coding", "url": "https://mcp.deepwiki.com/mcp", "auth": "none", "blurb": "Ask questions about any public GitHub repository" },
+
+  { "id": "notion", "name": "Notion", "category": "docs", "url": "https://mcp.notion.com/mcp", "auth": "oauth", "blurb": "Search, read and write pages and databases" },
+  { "id": "gitbook", "name": "GitBook", "category": "docs", "url": "https://mcp.gitbook.com/mcp", "auth": "oauth", "blurb": "Read and search your documentation spaces" },
+  { "id": "dropbox", "name": "Dropbox", "category": "docs", "url": "https://mcp.dropbox.com/mcp", "auth": "oauth", "blurb": "Find, read and organise files and folders" },
+  { "id": "coda", "name": "Coda", "category": "docs", "url": "https://coda.io/apis/mcp", "auth": "oauth", "blurb": "Docs, pages and tables" },
+  { "id": "craft", "name": "Craft", "category": "docs", "url": "https://mcp.craft.do/my/mcp", "auth": "oauth", "blurb": "Notes, documents and tasks" },
+  { "id": "evernote", "name": "Evernote", "category": "docs", "url": "https://mcp.evernote.com/mcp", "auth": "oauth", "blurb": "Search notes and notebooks, and write new notes" },
+
+  { "id": "clickup", "name": "ClickUp", "category": "work", "url": "https://mcp.clickup.com/mcp", "auth": "oauth", "blurb": "Tasks, lists, docs and time tracking" },
+  { "id": "monday", "name": "monday.com", "category": "work", "url": "https://mcp.monday.com/mcp", "auth": "oauth", "blurb": "Boards, items and updates" },
+  { "id": "todoist", "name": "Todoist", "category": "work", "url": "https://ai.todoist.net/mcp", "auth": "oauth", "blurb": "Add, sort and finish your to-dos" },
+  { "id": "granola", "name": "Granola", "category": "work", "url": "https://mcp.granola.ai/mcp", "auth": "oauth", "blurb": "Your meeting notes and transcripts" },
+  { "id": "fireflies", "name": "Fireflies", "category": "work", "url": "https://api.fireflies.ai/mcp", "auth": "oauth", "blurb": "Meeting transcripts, summaries and action items" },
+  { "id": "calendly", "name": "Calendly", "category": "work", "url": "https://mcp.calendly.com", "auth": "oauth", "blurb": "Event types, bookings and availability" },
+  { "id": "intercom", "name": "Intercom", "category": "work", "url": "https://mcp.intercom.com/mcp", "auth": "oauth", "blurb": "Customer conversations, contacts and help articles" },
+  { "id": "attio", "name": "Attio", "category": "work", "url": "https://mcp.attio.com/mcp", "auth": "oauth", "blurb": "CRM records, lists and notes" },
+
+  { "id": "canva", "name": "Canva", "category": "design", "url": "https://mcp.canva.com/mcp", "auth": "oauth", "blurb": "Find, create and export designs" },
+  { "id": "miro", "name": "Miro", "category": "design", "url": "https://mcp.miro.com/", "auth": "oauth", "blurb": "Read boards and add stickies, shapes and diagrams" },
+  { "id": "webflow", "name": "Webflow", "category": "design", "url": "https://mcp.webflow.com/mcp", "auth": "oauth", "blurb": "Sites, pages and CMS collections" },
+  { "id": "excalidraw", "name": "Excalidraw", "category": "design", "url": "https://mcp.excalidraw.com/mcp", "auth": "none", "blurb": "Draw hand-sketched diagrams" },
+
+  { "id": "context7", "name": "Context7", "category": "research", "url": "https://mcp.context7.com/mcp", "auth": "none", "blurb": "Up-to-date docs for the libraries you use" },
+  { "id": "exa", "name": "Exa", "category": "research", "url": "https://mcp.exa.ai/mcp", "auth": "none", "blurb": "Web search built for agents, with page contents" },
+  { "id": "huggingface", "name": "Hugging Face", "category": "research", "url": "https://huggingface.co/mcp", "auth": "none", "blurb": "Models, datasets, Spaces and papers" },
+  { "id": "tavily", "name": "Tavily", "category": "research", "url": "https://mcp.tavily.com/mcp", "auth": "oauth", "blurb": "Web search and page extraction" },
+  { "id": "apify", "name": "Apify", "category": "research", "url": "https://mcp.apify.com", "auth": "oauth", "blurb": "Ready-made scrapers for thousands of sites" },
+  { "id": "readwise", "name": "Readwise", "category": "research", "url": "https://mcp2.readwise.io/mcp", "auth": "oauth", "blurb": "Your highlights and saved articles" },
+
+  { "id": "amplitude", "name": "Amplitude", "category": "data", "url": "https://mcp.amplitude.com/mcp", "auth": "oauth", "blurb": "Charts, events, cohorts and experiments" },
+
+  { "id": "stripe", "name": "Stripe", "category": "business", "url": "https://mcp.stripe.com", "auth": "oauth", "blurb": "Customers, payments, subscriptions and invoices" },
+  { "id": "square", "name": "Square", "category": "business", "url": "https://mcp.squareup.com/mcp", "auth": "oauth", "blurb": "Orders, payments, catalog and customers" },
+  { "id": "ramp", "name": "Ramp", "category": "business", "url": "https://mcp.ramp.com/mcp", "auth": "oauth", "blurb": "Spend, cards, bills and receipts" },
+  { "id": "mercury", "name": "Mercury", "category": "business", "url": "https://mcp.mercury.com/mcp", "auth": "oauth", "blurb": "Bank accounts and transactions, read only" },
+  { "id": "klaviyo", "name": "Klaviyo", "category": "business", "url": "https://mcp.klaviyo.com/mcp", "auth": "oauth", "blurb": "Email and SMS campaigns, flows and lists" },
+
+  { "id": "composio", "name": "Composio", "category": "automation", "url": "https://connect.composio.dev/mcp", "auth": "oauth", "blurb": "Gmail, Slack, GitHub and 1,000 more apps behind one sign-in" },
+  { "id": "zapier", "name": "Zapier", "category": "automation", "url": "https://mcp.zapier.com/api/v1/connect", "auth": "oauth", "blurb": "Actions in the apps your Zaps already reach" },
+  { "id": "make", "name": "Make", "category": "automation", "url": "https://mcp.make.com/v2", "auth": "oauth", "blurb": "Run your Make scenarios" }
+]

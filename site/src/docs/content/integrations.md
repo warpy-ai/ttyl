@@ -1,9 +1,11 @@
 ---
-title: Integrations
-description: Connect Linear, GitHub, Slack, Gmail, Google Drive and Jira per profile. Sign-ins run in your browser and tokens stay in your Keychain.
+title: Apps
+description: Connect 55 hosted apps, from Linear and GitHub to Notion, Sentry and Stripe, once for every profile or only the ones you pick. Sign-ins run in your browser and tokens stay in your Keychain.
 ---
 
-Mates reach these services through each provider's own remote MCP server. ttyl adds no tools of its own; it handles the sign-in and hands each session a working server.
+Mates reach apps through each provider's own remote MCP server. ttyl adds no tools of its own; it handles the sign-in and hands each session a working server. **Settings › Apps** lists them by group (Coding, Docs & files, Work & meetings, Design, Research, Data, Business, Automation), with search and the connected ones on top. Most sign in with your browser and nothing else; a few, like Context7 and DeepWiki, need no sign-in at all.
+
+These six have their own setup:
 
 | Integration | MCP server | App setup |
 | --- | --- | --- |
@@ -16,9 +18,12 @@ Mates reach these services through each provider's own remote MCP server. ttyl a
 
 ## Connect
 
-**Integrations…** in the menu bar menu, or **Settings › Integrations**. Pick the profile, then **Connect**: your browser opens, you sign in with the provider, and the row flips to **Connected** by itself.
+**Apps…** in the menu bar menu, or **Settings › Apps**. Click **Connect** on an app, choose who can use it, then **Connect** again: your browser opens, you sign in with the provider, and the app flips to **Connected** by itself.
+
+**Who can use it** is **Every profile** by default, including profiles you add later. Pick **Only some profiles** to keep, say, a work Slack away from a personal profile. You can change it later without signing in again. A profile that signed in on its own keeps its own sign-in.
 
 ```sh
+ttyl integrations --profile '*'                     # apps shared by every profile
 ttyl integrations                                   # status in the default profile
 ttyl integrations connect linear --profile work     # opens the browser
 ttyl integrations disconnect linear --profile work

@@ -240,11 +240,21 @@ export interface IntegrationView {
   connected_at?: number
   /** Why it is expired or failed. */
   note?: string
+  /** Its Marketplace group: coding, docs, work, design, research, data, business, automation. */
+  category?: string
+  /** `browser` (ttyl registers itself), `app` (the owner's OAuth app first) or `none` (no sign-in). */
+  sign_in?: 'browser' | 'app' | 'none'
+  /** In a profile's list: this is the connection shared by several profiles. */
+  shared?: boolean
+  /** For profile `*`: the profiles that get it. Missing means every profile. */
+  profiles?: string[]
 }
 
 export interface ConnectStarted {
-  /** Open this to sign in; the result arrives as an `integration` event. */
+  /** Open this to sign in; the result arrives as an `integration` event. Empty when `done`. */
   auth_url: string
+  /** Nothing to sign in to: it is connected already. */
+  done?: boolean
 }
 
 /** One mate handing work to another. */
