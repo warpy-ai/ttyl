@@ -345,9 +345,12 @@ async fn fake_pulls(writes: Arc<std::sync::Mutex<Vec<String>>>) -> String {
     let app = Router::new()
         .route(
             "/repos/o/r/pulls/7",
-            get(|| async {
+            get(|h: HeaderMap| async move {
+                // GitHub adds its own rendering only when asked for it.
+                let full = h.get("accept").and_then(|v| v.to_str().ok()) == Some("application/vnd.github.full+json");
+                let html = full.then_some("<p>Shows <code>files</code>.</p>");
                 Json(json!({
-                    "number": 7, "title": "Add the PR tab", "body": "Shows `files`.", "state": "open",
+                    "number": 7, "title": "Add the PR tab", "body": "Shows `files`.", "body_html": html, "state": "open",
                     "draft": false, "merged": false, "merged_at": null,
                     "html_url": "https://github.com/o/r/pull/7", "user": { "login": "builder" },
                     "head": { "ref": "feat/pr-tab", "sha": "abc123" }, "base": { "ref": "main" },
@@ -374,9 +377,11 @@ async fn fake_pulls(writes: Arc<std::sync::Mutex<Vec<String>>>) -> String {
         )
         .route(
             "/repos/o/r/pulls/7/reviews",
-            get(|| async {
+            get(|h: HeaderMap| async move {
+                let full = h.get("accept").and_then(|v| v.to_str().ok()) == Some("application/vnd.github-commitcomment.full+json");
+                let html = full.then_some("<p>Fix the test</p>");
                 Json(json!([
-                    { "user": { "login": "reviewer" }, "state": "CHANGES_REQUESTED", "body": "Fix the test", "submitted_at": "2026-11-26T10:20:00Z" },
+                    { "user": { "login": "reviewer" }, "state": "CHANGES_REQUESTED", "body": "Fix the test", "body_html": html, "submitted_at": "2026-11-26T10:20:00Z" },
                     { "user": { "login": "reviewer" }, "state": "COMMENTED", "body": "", "submitted_at": "2026-11-26T10:21:00Z" }
                 ]))
             }),
@@ -463,6 +468,11 @@ async fn reads_a_pull_request_with_its_files_checks_and_conversation() {
     let pr = gh.pull("o/r", 7).await.unwrap();
     assert!(!pr.can_act);
     assert_eq!(pr.title, "Add the PR tab");
+    // Bodies carry GitHub's own HTML, so the panel renders what github.com does.
+    assert_eq!(
+        pr.body_html.as_deref(),
+        Some("<p>Shows <code>files</code>.</p>")
+    );
     assert_eq!(pr.state, PrState::Open);
     assert_eq!(
         (pr.head.as_str(), pr.base.as_str()),
@@ -483,6 +493,10 @@ async fn reads_a_pull_request_with_its_files_checks_and_conversation() {
     let kinds: Vec<_> = pr.timeline.iter().map(|e| e.kind.as_str()).collect();
     assert_eq!(kinds, ["review", "line", "comment"]);
     assert_eq!(pr.timeline[0].state.as_deref(), Some("changes_requested"));
+    assert_eq!(
+        pr.timeline[0].body_html.as_deref(),
+        Some("<p>Fix the test</p>")
+    );
     assert_eq!(pr.timeline[1].path.as_deref(), Some("src/a.ts"));
     assert_eq!(pr.timeline[1].line, Some(4));
 

@@ -1,0 +1,139 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { closeDangling, guessLanguage, languageName, prismLanguage, toHtml } from './markdown.ts'
+import { StreamingResponse } from '../components/rare/streaming-response.tsx'
+import type { Refs } from './refs.ts'
+
+// The walk parses HTML with the browser's DOMParser.
+beforeAll(() => GlobalRegistrator.register())
+afterAll(() => GlobalRegistrator.unregister())
+
+const refs: Refs = {
+  hash: (n) => ({ title: `#${n}`, open: () => {} }),
+  url: (u) => ({ title: u, open: () => {} }),
+}
+
+/** What the reader sees, as HTML, without the word-by-word spans. */
+function render(text: string, opts: { html?: string; refs?: Refs; autoCode?: boolean } = {}): string {
+  const out = renderToStaticMarkup(<StreamingResponse text={text} actions={false} {...opts} />)
+  return out.replace(/<span>([^<]*)<\/span>/g, '$1').replace(/<div[^>]*data-slot="streaming-response"[^>]*><div[^>]*>/, '').replace(/<\/div><\/div>$/, '')
+}
+
+test('a GFM table is a table, and an escaped pipe in code is a pipe', () => {
+  const out = render('| Fix | Files |\n|---|:-:|\n| `a \\| b` | `x.ts` |')
+  expect(out).toContain('<table>')
+  expect(out).toContain('<th>Fix</th>')
+  expect(out).toContain('<td style="text-align:center">')
+  expect(out).toContain('a | b</code>')
+  expect(out).not.toContain('\\|')
+})
+
+test('task lists show checkboxes', () => {
+  const out = render('- [x] done\n- [ ] open')
+  expect(out).toContain('class="md-tasks"')
+  expect(out).toContain('role="checkbox" aria-checked="true"')
+  expect(out).toContain('role="checkbox" aria-checked="false"')
+})
+
+test('strikethrough, nested lists, quotes and headings', () => {
+  const out = render('# One\n###### Six\n\n~~old~~\n\n- a\n  - b\n    1. c\n\n> quoted\n> > deeper')
+  expect(out).toContain('<h1>One</h1>')
+  expect(out).toContain('<h6>Six</h6>')
+  expect(out).toContain('<del>old</del>')
+  expect(out).toMatch(/<ul><li>a<ul><li>b<ol><li>c<\/li><\/ol>/)
+  expect(out).toMatch(/<blockquote><p>quoted<\/p><blockquote>/)
+})
+
+test('a line break in the text is a line break, as in GitHub comments', () => {
+  expect(render('one\ntwo')).toBe('<p>one<br/>two</p>')
+})
+
+test('alerts read like GitHub', () => {
+  const out = render('> [!WARNING]\n> Careful.')
+  expect(out).toContain('md-alert md-alert-warning')
+  expect(out).toContain('Warning</p>')
+  expect(out).toContain('<p>Careful.</p>')
+  expect(out).not.toContain('[!WARNING]')
+})
+
+test('HTML GitHub allows renders; anything else shows as typed', () => {
+  const out = render('<details><summary>More</summary>\n\nHidden **bold**\n\n</details>\n\nPress <kbd>⌘</kbd>, H<sub>2</sub>O, the <Box> view')
+  expect(out).toContain('<details><summary>More</summary><p>Hidden <strong>bold</strong></p></details>')
+  expect(out).toContain('<kbd>⌘</kbd>')
+  expect(out).toContain('<sub>2</sub>')
+  expect(out).toContain('the &lt;Box&gt; view')
+})
+
+test('nothing unsafe gets through', () => {
+  const out = render(
+    '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n[click](javascript:alert(1)) <a href="https://ok.dev" onclick="x()" style="color:red">ok</a>\n\n<iframe src="https://evil"></iframe>',
+    { refs },
+  )
+  expect(out).not.toMatch(/<script|onerror|onclick|<iframe|javascript:|style="color/)
+  // a link the app can't open safely is text
+  expect(out).toContain('click')
+})
+
+test("images load only from GitHub's hosts", () => {
+  const out = render('![shot](https://github.com/user-attachments/assets/a.png) ![x](https://evil.example/t.gif)')
+  expect(out).toContain('<img class="md-img" src="https://github.com/user-attachments/assets/a.png" alt="shot"')
+  expect(out).not.toContain('evil.example/t.gif"')
+  expect(out).toContain('md-img-alt')
+})
+
+test("GitHub's own HTML loses its chrome and keeps the code's language", () => {
+  const html =
+    '<div class="markdown-heading"><h2 class="heading-element">What</h2><a id="x" class="anchor" href="#what"><svg></svg></a></div>' +
+    '<div class="highlight highlight-source-rust notranslate"><pre>fn main() {}</pre><div class="zeroclipboard-container"><clipboard-copy>copy</clipboard-copy></div></div>' +
+    '<p>after <a class="issue-link" href="https://github.com/o/r/pull/81">#81</a> by <a class="user-mention" href="https://github.com/lucas">@lucas</a></p>'
+  const langs: string[] = []
+  const out = renderToStaticMarkup(
+    <StreamingResponse text="" html={html} refs={refs} actions={false} renderCode={(lang, code) => (langs.push(lang), <pre>{code}</pre>)} />,
+  )
+  expect(langs).toEqual(['rust'])
+  expect(out).toContain('fn main() {}')
+  expect(out).not.toMatch(/clipboard|copy<|anchor|<svg/)
+  expect(out).toContain('<h2><span>What</span></h2>')
+  expect(out).toContain('<span>#81</span></a>')
+  expect(out).toContain('<span>@lucas</span></a>')
+})
+
+test('text written on GitHub keeps paths as prose; a mate turns them into code', () => {
+  expect(render('see src/lib/a.ts', { refs, autoCode: false })).not.toContain('<code')
+  expect(render('see src/lib/a.ts', { refs })).toContain('src/lib/a.ts</code>')
+})
+
+test('a bare GitHub link reads short', () => {
+  expect(render('https://github.com/o/r/pull/12', { refs })).toContain('>o/r#12</a>')
+})
+
+test('while streaming, open emphasis and code close at the end', () => {
+  expect(closeDangling('some **bold')).toBe('some **bold**')
+  expect(closeDangling('a `co')).toBe('a `co`')
+  expect(closeDangling('```ts\nconst a = `x')).toBe('```ts\nconst a = `x')
+  expect(closeDangling('done **here**')).toBe('done **here**')
+  expect(toHtml('some **bold', true)).toContain('<strong>bold</strong>')
+})
+
+test('fence languages map to Prism grammars', () => {
+  expect(prismLanguage('sh')).toBe('bash')
+  expect(prismLanguage('TypeScript')).toBe('ts')
+  expect(prismLanguage('rust {.numberLines}')).toBe('rust')
+  expect(prismLanguage('')).toBe('text')
+  expect(prismLanguage('diff')).toBe('diff')
+})
+
+test('an unlabelled fence is guessed only from clear signs', () => {
+  expect(guessLanguage('{"a": 1}')).toBe('json')
+  expect(guessLanguage('$ bun test src')).toBe('bash')
+  expect(guessLanguage('cargo test -p ttyld')).toBe('bash')
+  expect(guessLanguage('fn main() {\n    let mut a = 1;\n}')).toBe('rust')
+  expect(guessLanguage('def add(a, b):\n    return a + b')).toBe('python')
+  expect(guessLanguage('-old\n+new')).toBe('diff')
+  expect(guessLanguage('interface A { b: string }')).toBe('ts')
+  expect(guessLanguage('const a = <Box id={1} />\nreturn a')).toBe('tsx')
+  expect(guessLanguage('[package]\nname = "ttyl"')).toBe('toml')
+  expect(guessLanguage('Just some notes, nothing more.')).toBe('text')
+  expect(languageName('ts')).toBe('TypeScript')
+})

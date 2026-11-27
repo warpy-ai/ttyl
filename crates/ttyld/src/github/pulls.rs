@@ -32,10 +32,15 @@ impl Github {
         body: Option<&Value>,
     ) -> Result<Option<Value>> {
         let url = format!("{}{path}", self.api());
+        let accept = if method == reqwest::Method::GET {
+            accept_for(path)
+        } else {
+            "application/vnd.github+json"
+        };
         let mut req = self
             .http
             .request(method, &url)
-            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .header(reqwest::header::ACCEPT, accept)
             .header("X-GitHub-Api-Version", "2022-11-28");
         if let Some(t) = token {
             req = req.bearer_auth(t);
@@ -357,6 +362,7 @@ pub(super) fn issue_detail(
         url: s(&issue["html_url"]).unwrap_or_default(),
         title: s(&issue["title"]).unwrap_or_default(),
         body: s(&issue["body"]).unwrap_or_default(),
+        body_html: s(&issue["body_html"]),
         state: s(&issue["state"]).unwrap_or_else(|| "open".into()),
         state_reason: s(&issue["state_reason"]),
         author: s(&issue["user"]["login"]),
@@ -370,6 +376,7 @@ pub(super) fn issue_detail(
                 kind: "comment".into(),
                 author: s(&c["user"]["login"]),
                 body: s(&c["body"]).unwrap_or_default(),
+                body_html: s(&c["body_html"]),
                 created_at: s(&c["created_at"]),
                 url: s(&c["html_url"]),
                 ..Default::default()
@@ -388,6 +395,27 @@ pub(super) struct Parts {
     pub lines: Vec<Value>,
     pub runs: Vec<Value>,
     pub statuses: Vec<Value>,
+}
+
+/// The media type for a read. Bodies come back with GitHub's own HTML
+/// beside the markdown (`body_html`), so the panel matches github.com:
+/// `full` for pull requests, issues and their comments, and the
+/// commit-comment flavour for reviews and line comments, which is what
+/// GitHub documents for those two.
+fn accept_for(path: &str) -> &'static str {
+    let path = path.split('?').next().unwrap_or(path);
+    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    // repos/{owner}/{repo}/{kind}/{n}[/{more}]
+    match parts.as_slice() {
+        ["repos", _, _, "pulls" | "issues", n] if n.parse::<u64>().is_ok() => {
+            "application/vnd.github.full+json"
+        }
+        ["repos", _, _, "issues", _, "comments"] => "application/vnd.github.full+json",
+        ["repos", _, _, "pulls", _, "reviews" | "comments"] => {
+            "application/vnd.github-commitcomment.full+json"
+        }
+        _ => "application/vnd.github+json",
+    }
 }
 
 fn s(v: &Value) -> Option<String> {
@@ -467,6 +495,7 @@ pub(super) fn pull_detail(repo: &str, pr: &Value, parts: &Parts, can_act: bool) 
             kind: "comment".into(),
             author: login(c),
             body: s(&c["body"]).unwrap_or_default(),
+            body_html: s(&c["body_html"]),
             created_at: s(&c["created_at"]),
             url: s(&c["html_url"]),
             ..Default::default()
@@ -486,6 +515,7 @@ pub(super) fn pull_detail(repo: &str, pr: &Value, parts: &Parts, can_act: bool) 
             kind: "review".into(),
             author: login(r),
             body,
+            body_html: s(&r["body_html"]),
             state: Some(state),
             created_at: s(&r["submitted_at"]),
             url: s(&r["html_url"]),
@@ -496,6 +526,7 @@ pub(super) fn pull_detail(repo: &str, pr: &Value, parts: &Parts, can_act: bool) 
         kind: "line".into(),
         author: login(c),
         body: s(&c["body"]).unwrap_or_default(),
+        body_html: s(&c["body_html"]),
         path: s(&c["path"]),
         line: c["line"].as_u64().or_else(|| c["original_line"].as_u64()),
         created_at: s(&c["created_at"]),
@@ -511,6 +542,7 @@ pub(super) fn pull_detail(repo: &str, pr: &Value, parts: &Parts, can_act: bool) 
         url: s(&pr["html_url"]).unwrap_or_default(),
         title: s(&pr["title"]).unwrap_or_default(),
         body: s(&pr["body"]).unwrap_or_default(),
+        body_html: s(&pr["body_html"]),
         state,
         author: login(pr),
         head: s(&pr["head"]["ref"]).unwrap_or_default(),

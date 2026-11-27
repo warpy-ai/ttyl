@@ -1158,7 +1158,6 @@ html[data-view='demo'] body {
 .msg .reply { font-size: inherit; line-height: 20px; white-space: normal; }
 .msg .reply > div:first-child { gap: 8px; }
 .msg .reply ul, .msg .reply ol { margin: 0; }
-.msg .reply h3, .msg .reply h4, .msg .reply h5 { margin: 0; font-size: 14px; }
 
 /* A mate's web search (Rare UI's web search), between its messages. */
 .msg.search-note { align-self: stretch; white-space: normal; }
@@ -1823,3 +1822,68 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .sub-reply code, .msg .from-reply code { font: 12px var(--mono); }
 .pr-body .sub-card { grid-template-columns: minmax(0, 1fr); }
 .pr-body .sub-reply { min-width: 0; overflow-wrap: anywhere; }
+
+/* Markdown as GitHub renders it (components/Reply.tsx, lib/markdown.ts).
+   Top-level blocks are spaced by the reply's own gap; blocks inside lists,
+   quotes, alerts, details and cells space themselves. */
+.md { --md-rule: color-mix(in srgb, var(--text) 16%, transparent); }
+.md p, .md ul, .md ol, .md blockquote, .md table, .md details, .md figure, .md dl, .md pre { margin: 0; }
+.md :where(li, blockquote, details, .md-alert, td, th, dd) > * + * { margin-top: 0.5em; }
+.md :where(li, blockquote, details, .md-alert) > :is(ul, ol) { margin-top: 0.25em; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { margin: 0.4em 0 0; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+.md > div > :first-child :is(h1, h2, h3, h4, h5, h6), .md > div > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.md h1 { font-size: 1.5em; padding-bottom: 0.25em; border-bottom: 1px solid var(--md-rule); }
+.md h2 { font-size: 1.3em; padding-bottom: 0.25em; border-bottom: 1px solid var(--md-rule); }
+.md h3 { font-size: 1.15em; }
+.md h4 { font-size: 1em; }
+.md h5 { font-size: 0.9em; }
+.md h6 { font-size: 0.85em; color: var(--text-dim); }
+.md ul, .md ol { padding-left: 1.6em; }
+.md ul { list-style: disc; }
+.md ul ul { list-style: circle; }
+.md ul ul ul { list-style: square; }
+.md ol { list-style: decimal; }
+.md ol ol, .md ul ol { list-style: lower-roman; }
+.md ol ol ol, .md ul ul ol, .md ul ol ol, .md ol ul ol { list-style: lower-alpha; }
+.md li + li { margin-top: 0.2em; }
+.md li::marker { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.md ul.md-tasks { list-style: none; padding-left: 1.6em; }
+.md li.md-task { list-style: none; }
+.md .md-task-box {
+  display: inline-grid; place-items: center; width: 0.95em; height: 0.95em; margin: 0 0.4em 0 -1.45em; vertical-align: -0.12em;
+  border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent); border-radius: 4px; color: var(--solid);
+}
+.md .md-task-box[aria-checked='true'] { background: var(--link, #4493f8); border-color: transparent; }
+.md blockquote { padding: 0 0 0 0.9em; border-left: 3px solid var(--md-rule); color: var(--text-dim); }
+.md hr { height: 3px; border: 0; margin: 0.4em 0; background: var(--md-rule); border-radius: 2px; }
+.md del, .md s, .md strike { opacity: 0.75; }
+.md kbd {
+  display: inline-block; padding: 0 0.4em; font: 0.8em/1.6 var(--mono); vertical-align: 0.08em;
+  border: 1px solid var(--md-rule); border-bottom-width: 2px; border-radius: 5px; background: var(--fill-soft);
+}
+.md sub, .md sup { font-size: 0.75em; line-height: 0; }
+.md mark { background: color-mix(in srgb, var(--ask) 35%, transparent); color: inherit; border-radius: 2px; }
+.md details > summary { cursor: pointer; display: list-item; font-weight: 500; }
+.md details > summary::marker { color: var(--text-dim); }
+.md .md-link { text-decoration: underline; text-underline-offset: 3px; opacity: 0.85; }
+.md .md-img { display: inline-block; max-width: 100%; height: auto; border-radius: 6px; vertical-align: middle; }
+.md .md-img-alt {
+  display: inline-flex; align-items: center; gap: 0.3em; padding: 0 0.45em; border-radius: 5px;
+  background: var(--fill-soft); color: var(--text-dim); font-size: 0.9em;
+}
+.md .md-table { max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+.md .md-table table { border-collapse: collapse; border-spacing: 0; width: max-content; max-width: 100%; }
+.md .md-table th, .md .md-table td { padding: 4px 10px; border: 1px solid var(--md-rule); overflow-wrap: normal; word-break: normal; }
+.md .md-table th { font-weight: 600; background: var(--fill-soft); }
+.md .md-table tbody tr:nth-child(2n) { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.md .md-alert { padding: 0.1em 0 0.1em 0.9em; border-left: 3px solid var(--alert); }
+.md .md-alert-title { display: flex; align-items: center; gap: 0.4em; color: var(--alert); font-weight: 500; }
+.md .md-alert-note { --alert: #4493f8; }
+.md .md-alert-tip { --alert: #3fb950; }
+.md .md-alert-important { --alert: #ab7df8; }
+.md .md-alert-warning { --alert: #d29922; }
+.md .md-alert-caution { --alert: #f85149; }
+/* A chat box is narrower than a page: headings step down less. */
+.msg .md h1, .sub-reply .md h1 { font-size: 1.35em; }
+.msg .md h2, .sub-reply .md h2 { font-size: 1.2em; }
+.msg .md h3, .sub-reply .md h3 { font-size: 1.08em; }

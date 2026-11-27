@@ -211,7 +211,7 @@ export function PullTab({
             </div>
             {pr.body.trim() ? (
               <div className="sub-reply pr-desc">
-                <Reply text={pr.body} fresh={false} refs={refs} />
+                <Reply text={pr.body} html={pr.body_html} github fresh={false} refs={refs} />
               </div>
             ) : (
               <div className="dim">No description.</div>
@@ -395,7 +395,7 @@ function TimelineCard({ e, refs, onOpen }: { e: PullEvent; refs?: Refs; onOpen(u
       </div>
       {e.body.trim() && (
         <div className="sub-reply">
-          <Reply text={e.body} fresh={false} refs={refs} />
+          <Reply text={e.body} html={e.body_html} github fresh={false} refs={refs} />
         </div>
       )}
     </div>

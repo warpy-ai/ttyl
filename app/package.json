@@ -17,14 +17,17 @@
     "@tauri-apps/api": "^2.12.5",
     "clsx": "^2.1.1",
     "lucide-react": "^1.80.0",
+    "marked": "^18.3.0",
     "motion": "^14.14.0",
     "prism-react-renderer": "^2.4.1",
+    "prismjs": "^1.30.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-use-measure": "^2.1.7",
     "tailwind-merge": "^3.7.1"
   },
   "devDependencies": {
+    "@happy-dom/global-registrator": "^21.0.4",
     "@tailwindcss/vite": "^4.3.5",
     "@tauri-apps/cli": "^2.12.6",
     "@types/bun": "^1.4.5",

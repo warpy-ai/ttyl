@@ -3,15 +3,30 @@
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
 // Changed for ttyl: finished code blocks can render through renderCode; "•" bullets are list items; and with
 // `refs`, https links, #N references, and paths or identifiers left without backticks become links and code
-// (lib/refs.ts). Without `refs`, links stay plain text.
+// (lib/refs.ts). Without `refs`, links stay plain text. The text is GitHub-flavoured markdown parsed by
+// lib/markdown.ts (or GitHub's own HTML) and walked into React through an allowlist, in place of the
+// original line parser, so tables, task lists, alerts, nested lists and the HTML GitHub allows all render.
 
 
-import { Check, Copy, RotateCcw, ThumbsDown, ThumbsUp } from 'lucide-react'
+import {
+    Check,
+    Copy,
+    Image as ImageIcon,
+    Info,
+    Lightbulb,
+    MessageSquareWarning,
+    OctagonAlert,
+    RotateCcw,
+    ThumbsDown,
+    ThumbsUp,
+    TriangleAlert,
+} from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from 'motion/react'
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
 import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
+import { alertOf, BLOCKISH, DROP, imageAllowed, KEEP, parseHtml, preLanguage, safeHref, takeAlert, toHtml, type AlertKind } from '../../lib/markdown.ts'
 
 export type StreamingResponseStatus = 'streaming' | 'done' | 'stopped'
 export type StreamingResponseFeedback = 'up' | 'down' | null
@@ -41,170 +56,6 @@ const rowVariants: Variants = {
 const itemVariants: Variants = {
     hidden: { opacity: 0, y: 4, filter: 'blur(4px)' },
     show: { opacity: 1, y: 0, filter: 'blur(0px)', transition: SWAP },
-}
-
-type Inline =
-    | { type: 'text'; text: string }
-    | { type: 'strong'; children: Inline[] }
-    | { type: 'em'; children: Inline[] }
-    | { type: 'code'; text: string }
-    | { type: 'link'; href?: string; children: Inline[] }
-
-type Block =
-    | { type: 'p'; text: string }
-    | { type: 'quote'; text: string }
-    | { type: 'h'; level: number; text: string }
-    | { type: 'ul'; start: number; items: string[] }
-    | { type: 'ol'; start: number; items: string[] }
-    | { type: 'code'; lang: string; text: string }
-
-const FENCE = /^\s*```(.*)$/
-const HEADING = /^(#{1,3})\s+(.*)$/
-const QUOTE = /^>\s?(.*)$/
-const BULLET = /^\s*[-*+•]\s+(.*)$/
-const ORDERED = /^\s*(\d+)[.)]\s+(.*)$/
-const SAFE_HREF = /^(https?:|mailto:|\/|#)/i
-
-const startsBlock = (line: string) =>
-    FENCE.test(line) || HEADING.test(line) || QUOTE.test(line) || BULLET.test(line) || ORDERED.test(line)
-
-function parseBlocks(src: string): Block[] {
-    const lines = src.split('\n')
-    const blocks: Block[] = []
-    let i = 0
-    while (i < lines.length) {
-        const line = lines[i]
-        const fence = line.match(FENCE)
-        if (fence) {
-            const body: string[] = []
-            i += 1
-            while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
-                body.push(lines[i])
-                i += 1
-            }
-            i += 1
-            blocks.push({ type: 'code', lang: fence[1].trim(), text: body.join('\n') })
-            continue
-        }
-        if (!line.trim()) {
-            i += 1
-            continue
-        }
-        const heading = line.match(HEADING)
-        if (heading) {
-            blocks.push({ type: 'h', level: heading[1].length, text: heading[2] })
-            i += 1
-            continue
-        }
-        const list = BULLET.test(line) ? BULLET : ORDERED.test(line) ? ORDERED : QUOTE.test(line) ? QUOTE : null
-        if (list) {
-            const items: string[] = []
-            const start = Number.parseInt(line.match(ORDERED)?.[1] ?? '1', 10)
-            while (i < lines.length && list.test(lines[i])) {
-                const match = lines[i].match(list)!
-                items.push(match[match.length - 1])
-                i += 1
-            }
-            if (list === QUOTE) {
-                blocks.push({ type: 'quote', text: items.join('\n') })
-            } else {
-                blocks.push({ type: list === BULLET ? 'ul' : 'ol', start, items })
-            }
-            continue
-        }
-        const body = [line]
-        i += 1
-        while (i < lines.length && lines[i].trim() && !startsBlock(lines[i])) {
-            body.push(lines[i])
-            i += 1
-        }
-        blocks.push({ type: 'p', text: body.join('\n') })
-    }
-    return blocks
-}
-
-// urls like wikipedia's carry their own parentheses
-function closingParen(src: string, from: number) {
-    let depth = 0
-    for (let i = from; i < src.length; i += 1) {
-        if (src[i] === '(') {
-            depth += 1
-        } else if (src[i] === ')') {
-            if (!depth) {
-                return i
-            }
-            depth -= 1
-        }
-    }
-    return -1
-}
-
-// while streaming, an unclosed marker counts as closed so text never flashes raw asterisks and then reflows
-function parseInline(src: string, final: boolean): Inline[] {
-    const out: Inline[] = []
-    let text = ''
-    let i = 0
-    const flush = () => {
-        if (text) {
-            out.push({ type: 'text', text })
-            text = ''
-        }
-    }
-    const close = (marker: string, from: number) => {
-        const end = src.indexOf(marker, from)
-        return end < 0 && final ? -2 : end
-    }
-    while (i < src.length) {
-        const c = src[i]
-        const next = src[i + 1] ?? ''
-        if (c === '`') {
-            const end = close('`', i + 1)
-            if (end !== -2) {
-                flush()
-                out.push({ type: 'code', text: src.slice(i + 1, end < 0 ? undefined : end) })
-                i = end < 0 ? src.length : end + 1
-                continue
-            }
-        } else if (c === '*' && next === '*' && src[i + 2] && !/\s/.test(src[i + 2])) {
-            const end = close('**', i + 2)
-            if (end !== -2) {
-                flush()
-                out.push({ type: 'strong', children: parseInline(src.slice(i + 2, end < 0 ? undefined : end), final) })
-                i = end < 0 ? src.length : end + 2
-                continue
-            }
-        } else if ((c === '*' || (c === '_' && !/\w/.test(src[i - 1] ?? ''))) && next && !/\s/.test(next)) {
-            const end = close(c, i + 1)
-            if (end !== -2) {
-                flush()
-                out.push({ type: 'em', children: parseInline(src.slice(i + 1, end < 0 ? undefined : end), final) })
-                i = end < 0 ? src.length : end + 1
-                continue
-            }
-        } else if (c === '[') {
-            const bracket = src.indexOf(']', i + 1)
-            const after = src[bracket + 1]
-            const pending = bracket < 0 || after === undefined
-            if ((pending && !final) || after === '(') {
-                const paren = after === '(' ? closingParen(src, bracket + 2) : -1
-                if (!(final && after === '(' && paren < 0)) {
-                    const href = paren >= 0 ? src.slice(bracket + 2, paren) : undefined
-                    flush()
-                    out.push({
-                        type: 'link',
-                        href: href && SAFE_HREF.test(href) ? href : undefined,
-                        children: parseInline(src.slice(i + 1, bracket < 0 ? undefined : bracket), final),
-                    })
-                    i = paren >= 0 ? paren + 1 : after === '(' || bracket < 0 ? src.length : bracket + 1
-                    continue
-                }
-            }
-        }
-        text += c
-        i += 1
-    }
-    flush()
-    return out
 }
 
 // only whole words show while streaming, so a word never appears half-typed
@@ -265,6 +116,10 @@ type Ctx = {
     caret: React.ReactNode
     renderCode?: (lang: string, text: string) => React.ReactNode
     refs?: Refs
+    /** Look for links and #N in plain text (GitHub's HTML has them already). */
+    scan?: boolean
+    /** Show paths and identifiers left without backticks as code. */
+    autoCode?: boolean
 }
 
 const CODE = 'rounded-md bg-black/[0.05] px-1.5 py-0.5 font-mono text-[0.85em] dark:bg-white/[0.08]'
@@ -320,7 +175,7 @@ function refText(text: string, ctx: Ctx, key: number): React.ReactNode[] {
             return words(seg.s, ctx, `${key}-${n}`)
         }
         if (seg.t === 'code') {
-            return [word(ctx, <code className={CODE}>{seg.s}</code>)]
+            return ctx.autoCode === false ? words(seg.s, ctx, `${key}-${n}`) : [word(ctx, <code className={CODE}>{seg.s}</code>)]
         }
         const target = seg.t === 'url' ? refs.url(seg.url) : refs.hash(seg.n, seg.repo)
         const label = seg.t === 'url' ? urlLabel(seg.url) : seg.s
@@ -328,37 +183,286 @@ function refText(text: string, ctx: Ctx, key: number): React.ReactNode[] {
     })
 }
 
-function renderInline(nodes: Inline[], ctx: Ctx): React.ReactNode[] {
-    return nodes.flatMap((node): React.ReactNode[] => {
-        const key = ctx.i
-        if (node.type === 'text') {
-            return ctx.refs ? refText(node.text, ctx, key) : words(node.text, ctx, String(key))
+// ttyl: the reply as GitHub renders markdown. lib/markdown.ts turns the text
+// (or takes GitHub's own HTML) into a parsed tree; this walks it into React
+// through an allowlist, so no HTML is ever set raw, and every word still
+// develops in on its own.
+
+const CARET = 'ttyl-caret'
+const ALERT_TITLE: Record<AlertKind, string> = { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' }
+const ALERT_ICON: Record<AlertKind, React.ComponentType<{ className?: string }>> = {
+    note: Info,
+    tip: Lightbulb,
+    important: MessageSquareWarning,
+    warning: TriangleAlert,
+    caution: OctagonAlert,
+}
+
+/** The tree to render, with a caret marker after its last word while streaming. */
+function buildTree(text: string, html: string | undefined, streaming: boolean, caret: boolean): HTMLElement {
+    const root = parseHtml(html ?? toHtml(text, streaming))
+    if (caret) {
+        const doc = root.ownerDocument
+        const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+        let last: Node | null = null
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (n.textContent?.trim()) {
+                last = n
+            }
         }
-        if (node.type === 'code') {
-            return [word(ctx, <code className={CODE}>{node.text}</code>)]
+        const mark = doc.createElement(CARET)
+        if (!last) {
+            root.appendChild(mark)
+        } else {
+            // inline code renders as one piece, so the caret goes after it
+            let at: Node = last
+            while (at.parentElement && at.parentElement.tagName === 'CODE' && at.parentElement.parentElement?.tagName !== 'PRE') {
+                at = at.parentElement
+            }
+            at.parentNode!.insertBefore(mark, at.nextSibling)
         }
-        const children = renderInline(node.children, ctx)
-        if (node.type === 'strong') {
-            return [
-                <strong key={`s${key}`} className="font-semibold">
-                    {children}
-                </strong>,
-            ]
+    }
+    return root
+}
+
+type Walk = { ctx: Ctx; final: boolean; inLink: boolean }
+
+function renderChildren(el: Node, w: Walk): React.ReactNode[] {
+    const out: React.ReactNode[] = []
+    el.childNodes.forEach((child, n) => {
+        const node = renderNode(child, w, n)
+        if (Array.isArray(node)) {
+            out.push(...node)
+        } else if (node !== null && node !== undefined) {
+            out.push(node)
         }
-        if (node.type === 'em') {
-            return [<em key={`e${key}`}>{children}</em>]
-        }
-        // ttyl: a link opens only through the box, and only to https.
-        const target = node.href && ctx.refs ? ctx.refs.url(node.href) : null
-        if (target) {
-            return [<RefLink key={`a${key}`} target={target}>{children}</RefLink>]
-        }
-        return [
-            <span key={`a${key}`} className="underline decoration-[1.5px] underline-offset-4 opacity-80">
-                {children}
-            </span>,
-        ]
     })
+    return out
+}
+
+function renderNode(node: Node, w: Walk, n: number): React.ReactNode {
+    if (node.nodeType === 3) {
+        const text = node.textContent ?? ''
+        if (!text.trim()) {
+            const parent = node.parentElement?.tagName.toLowerCase() ?? 'body'
+            return BLOCKISH.has(parent) || !text ? null : ' '
+        }
+        // the HTML already broke the lines it means to; a newline in text is a space
+        const flat = text.replace(/\s*\n\s*/g, ' ')
+        return w.ctx.refs && !w.inLink && w.ctx.scan ? refText(flat, w.ctx, n) : words(flat, w.ctx, `${w.ctx.i}-${n}`)
+    }
+    if (node.nodeType !== 1) {
+        return null
+    }
+    return renderElement(node as Element, w, `${(node as Element).tagName}${n}`)
+}
+
+function alignOf(el: Element): React.CSSProperties | undefined {
+    const align = el.getAttribute('align') ?? (el.getAttribute('style') ?? '').match(/text-align:\s*(left|right|center)/)?.[1]
+    return align && /^(left|right|center|justify)$/.test(align) ? { textAlign: align as React.CSSProperties['textAlign'] } : undefined
+}
+
+function num(el: Element, name: string): number | undefined {
+    const v = Number.parseInt(el.getAttribute(name) ?? '', 10)
+    return Number.isFinite(v) && v > 0 ? v : undefined
+}
+
+function isTask(li: Element): boolean {
+    const first = li.firstElementChild
+    const box = first?.tagName === 'P' ? first.firstElementChild : first
+    return box?.tagName === 'INPUT' && box.getAttribute('type') === 'checkbox'
+}
+
+function Alert({ kind, children }: { kind: AlertKind; children: React.ReactNode }) {
+    const Icon = ALERT_ICON[kind]
+    return (
+        <div className={`md-alert md-alert-${kind}`}>
+            <p className="md-alert-title">
+                <Icon className="size-[1em]" />
+                {ALERT_TITLE[kind]}
+            </p>
+            {children}
+        </div>
+    )
+}
+
+// ttyl: GitHub's images, or what they show when they can't load here.
+function MdImage({ src, alt, width, height, refs }: { src: string; alt: string; width?: number; height?: number; refs?: Refs }) {
+    const [failed, setFailed] = useState(false)
+    if (failed || !imageAllowed(src)) {
+        const target = safeHref(src) && refs ? refs.url(src) : null
+        const label = (
+            <span className="md-img-alt">
+                <ImageIcon className="size-[1em]" />
+                {alt || 'image'}
+            </span>
+        )
+        return target ? <RefLink target={target}>{label}</RefLink> : label
+    }
+    return <img className="md-img" src={src} alt={alt} width={width} height={height} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+}
+
+function renderPre(el: Element, w: Walk, key: string): React.ReactNode {
+    const { ctx } = w
+    const text = (el.textContent ?? '').replace(/\n$/, '')
+    const lang = preLanguage(el)
+    const caret = !!el.querySelector(CARET)
+    // a finished block hands off to the app's own code block
+    if (w.final && !caret && ctx.renderCode) {
+        // count its lines as words, so the words after it keep their keys
+        ctx.i += text.split('\n').length
+        return <React.Fragment key={key}>{ctx.renderCode(lang, text)}</React.Fragment>
+    }
+    // each line fades in as a unit, since code reads by line rather than by word
+    const lines = text.split('\n').map((line, n) => {
+        ctx.i += 1
+        return (
+            <React.Fragment key={`l${ctx.i}`}>
+                {n > 0 && '\n'}
+                <Word animate={ctx.i > ctx.from} ink={ctx.ink}>
+                    {line}
+                </Word>
+            </React.Fragment>
+        )
+    })
+    return (
+        <CodeBlock key={key} lang={lang} text={text}>
+            {lines}
+            {caret && ctx.caret}
+        </CodeBlock>
+    )
+}
+
+function renderElement(el: Element, w: Walk, key: string): React.ReactNode {
+    const { ctx } = w
+    const tag = el.tagName.toLowerCase()
+    const cls = el.getAttribute('class') ?? ''
+    if (tag === CARET) {
+        return <React.Fragment key={key}>{ctx.caret}</React.Fragment>
+    }
+    // GitHub's chrome around headings and code blocks
+    if (DROP.has(tag) || (tag === 'a' && /(^|\s)anchor(\s|$)/.test(cls)) || /zeroclipboard-container|markdown-alert-title/.test(cls)) {
+        return null
+    }
+    const kids = () => renderChildren(el, w)
+    if (tag === 'pre') {
+        return renderPre(el, w, key)
+    }
+    const alert = tag === 'div' ? alertOf(el) : tag === 'blockquote' ? takeAlert(el) : null
+    if (alert) {
+        return (
+            <Alert key={key} kind={alert}>
+                {kids()}
+            </Alert>
+        )
+    }
+    // GitHub's wrappers around headings, code and tables add nothing here
+    if (!KEEP.has(tag) || (tag === 'div' && /markdown-heading|highlight|snippet-clipboard-content/.test(cls))) {
+        return <React.Fragment key={key}>{kids()}</React.Fragment>
+    }
+    switch (tag) {
+        case 'code':
+            return <React.Fragment key={key}>{word(ctx, <code className={CODE}>{el.textContent}</code>)}</React.Fragment>
+        case 'a': {
+            const href = el.getAttribute('href') ?? ''
+            const children = renderChildren(el, { ...w, inLink: true })
+            const text = el.textContent ?? ''
+            // a bare URL reads short: github.com/o/r/pull/12 as o/r#12
+            const label = el.children.length === 0 && text === href ? [word(ctx, urlLabel(href))] : children
+            const target = safeHref(href) && ctx.refs ? ctx.refs.url(href) : null
+            if (target) {
+                return (
+                    <RefLink key={key} target={target}>
+                        {label}
+                    </RefLink>
+                )
+            }
+            return (
+                <span key={key} className={safeHref(href) ? 'md-link' : undefined}>
+                    {label}
+                </span>
+            )
+        }
+        case 'img':
+            return (
+                <React.Fragment key={key}>
+                    {word(
+                        ctx,
+                        <MdImage
+                            src={el.getAttribute('src') ?? ''}
+                            alt={el.getAttribute('alt') ?? ''}
+                            width={num(el, 'width')}
+                            height={num(el, 'height')}
+                            refs={ctx.refs}
+                        />,
+                    )}
+                </React.Fragment>
+            )
+        case 'input':
+            // a drawn box rather than a disabled input, which the webview greys out
+            return el.getAttribute('type') === 'checkbox' ? (
+                <span key={key} role="checkbox" aria-checked={el.hasAttribute('checked')} aria-readonly className="md-task-box">
+                    {el.hasAttribute('checked') && <Check className="size-[0.75em]" strokeWidth={3} />}
+                </span>
+            ) : null
+        case 'br':
+            return <br key={key} />
+        case 'hr':
+            return <hr key={key} />
+        case 'table':
+            return (
+                <div key={key} className="md-table">
+                    <table>{kids()}</table>
+                </div>
+            )
+        case 'td':
+        case 'th':
+            return React.createElement(tag, { key, style: alignOf(el), colSpan: num(el, 'colspan'), rowSpan: num(el, 'rowspan') }, kids())
+        case 'ul':
+        case 'ol': {
+            const tasks = Array.from(el.children).some((li) => li.tagName === 'LI' && isTask(li))
+            return React.createElement(tag, { key, start: tag === 'ol' ? num(el, 'start') : undefined, className: tasks ? 'md-tasks' : undefined }, kids())
+        }
+        case 'li':
+            return (
+                <li key={key} className={isTask(el) ? 'md-task' : undefined}>
+                    {kids()}
+                </li>
+            )
+        case 'details':
+            return (
+                <details key={key} open={el.hasAttribute('open')}>
+                    {kids()}
+                </details>
+            )
+        case 'abbr':
+        case 'time':
+            return React.createElement(tag, { key, title: el.getAttribute('title') ?? undefined }, kids())
+        case 'p':
+        case 'div':
+        case 'h1':
+        case 'h2':
+        case 'h3':
+        case 'h4':
+        case 'h5':
+        case 'h6':
+            return React.createElement(tag, { key, style: alignOf(el) }, kids())
+        default:
+            return React.createElement(tag, { key }, kids())
+    }
+}
+
+/** The whole reply as React, top-level blocks in order. */
+function renderTree(root: HTMLElement, ctx: Ctx, final: boolean, run: number): React.ReactNode[] {
+    const w: Walk = { ctx, final, inLink: false }
+    const out: React.ReactNode[] = []
+    root.childNodes.forEach((child, n) => {
+        const node = renderNode(child, w, n)
+        if (node !== null && node !== undefined && node !== ' ') {
+            out.push(<React.Fragment key={`b${run}-${n}`}>{node}</React.Fragment>)
+        }
+    })
+    return out
 }
 
 type CaretTrack = { x: number; y: number; glide?: Animation } | null
@@ -488,6 +592,10 @@ export type StreamingResponseProps = Omit<React.ComponentProps<'div'>, 'children
     renderCode?: (lang: string, text: string) => React.ReactNode
     /** ttyl: resolves links and #N references; without it they stay text. */
     refs?: Refs
+    /** ttyl: GitHub's own rendering of `text` (`body_html`), shown instead of parsing it. */
+    html?: string
+    /** ttyl: paths and identifiers without backticks show as code (on by default; GitHub doesn't). */
+    autoCode?: boolean
 }
 
 function StreamingResponse({
@@ -502,6 +610,8 @@ function StreamingResponse({
     onCopy,
     renderCode,
     refs,
+    html,
+    autoCode = true,
     className,
     ...props
 }: StreamingResponseProps) {
@@ -512,8 +622,8 @@ function StreamingResponse({
     const [initial] = useState(() => (status === 'streaming' ? 0 : text.length))
     const [shown, setShown] = useState(initial)
     const [initialWords] = useState(() => {
-        const ctx: Ctx = { i: 0, from: Infinity, ink, caret: null, refs }
-        parseBlocks(text.slice(0, initial)).forEach((block) => renderBlock(block, ctx, false))
+        const ctx: Ctx = { i: 0, from: Infinity, ink, caret: null, refs, scan: !html, autoCode }
+        renderTree(buildTree(text.slice(0, initial), html, false, false), ctx, true, 0)
         return ctx.i
     })
     const count = useRef(wordEnds(text.slice(0, initial), true).length)
@@ -567,11 +677,9 @@ function StreamingResponse({
     const caretTrack = useRef<CaretTrack>(null)
     const caret = !settled ? <Caret key="caret" ink={ink} reduced={reduced} trackRef={caretTrack} /> : null
 
-    const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : initialWords, ink, caret, renderCode, refs }
-    const blocks = parseBlocks(visible)
-    const content = blocks.map((block, n) => (
-        <React.Fragment key={`b${run}-${n}`}>{renderBlock(block, ctx, n === blocks.length - 1 && !!caret, !streaming)}</React.Fragment>
-    ))
+    const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : initialWords, ink, caret, renderCode, refs, scan: !html, autoCode }
+    // GitHub's HTML is only ever history, so it shows whole
+    const content = renderTree(buildTree(html ? text : visible, html, !settled, !!caret && !html), ctx, !streaming, run)
 
     const [feedback, setFeedback] = useState<StreamingResponseFeedback>(defaultFeedback)
     const [copied, setCopied] = useState(false)
@@ -672,73 +780,6 @@ function StreamingResponse({
             </AnimatePresence>
         </div>
     )
-}
-
-function renderBlock(block: Block, ctx: Ctx, caret: boolean, final = true): React.ReactNode {
-    const inline = (src: string, withCaret: boolean) => {
-        const nodes = renderInline(parseInline(src, final), ctx)
-        return withCaret ? [...nodes, ctx.caret] : nodes
-    }
-    if (block.type === 'code') {
-        // ttyl: a finished block hands off to the app's own code block
-        if (final && !caret && ctx.renderCode) {
-            // count its lines as words, so the words after it keep their keys
-            ctx.i += block.text.split('\n').length
-            return ctx.renderCode(block.lang, block.text)
-        }
-        // each line fades in as a unit, since code reads by line rather than by word
-        const lines = block.text.split('\n').map((line, n) => {
-            ctx.i += 1
-            return (
-                <React.Fragment key={`l${ctx.i}`}>
-                    {n > 0 && '\n'}
-                    <Word animate={ctx.i > ctx.from} ink={ctx.ink}>
-                        {line}
-                    </Word>
-                </React.Fragment>
-            )
-        })
-        return (
-            <CodeBlock lang={block.lang} text={block.text}>
-                {lines}
-                {caret && ctx.caret}
-            </CodeBlock>
-        )
-    }
-    if (block.type === 'h') {
-        const Tag = (['h3', 'h4', 'h5'] as const)[block.level - 1]
-        return (
-            <Tag className={cn('font-semibold tracking-tight', block.level === 1 ? 'text-xl' : block.level === 2 ? 'text-lg' : 'text-base')}>
-                {inline(block.text, caret)}
-            </Tag>
-        )
-    }
-    if (block.type === 'quote') {
-        return (
-            <blockquote className="border-l-2 border-black/15 pl-4 text-black/70 dark:border-white/20 dark:text-white/70">
-                {inline(block.text, caret)}
-            </blockquote>
-        )
-    }
-    if (block.type === 'ul' || block.type === 'ol') {
-        const List = block.type
-        return (
-            <List
-                start={block.type === 'ol' && block.start !== 1 ? block.start : undefined}
-                className={cn(
-                    'flex flex-col gap-1.5 pl-5 marker:text-black/35 dark:marker:text-white/35',
-                    block.type === 'ul' ? 'list-disc' : 'list-decimal marker:tabular-nums',
-                )}
-            >
-                {block.items.map((item, n) => (
-                    <li key={n} className="pl-1">
-                        {inline(item, caret && n === block.items.length - 1)}
-                    </li>
-                ))}
-            </List>
-        )
-    }
-    return <p>{inline(block.text, caret)}</p>
 }
 
 export { StreamingResponse }

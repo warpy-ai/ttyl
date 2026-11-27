@@ -1,0 +1,228 @@
+// Markdown as GitHub renders it in issues, pull requests and comments: GFM
+// tables, task lists, strikethrough, autolinks, nested lists, alerts, the
+// HTML GitHub allows, and line breaks where the writer broke the line.
+// Text goes to HTML here (marked), the browser parses that, and
+// components/rare/streaming-response.tsx walks the tree into React through
+// an allowlist, so nothing reaches the page as raw HTML. GitHub's own HTML
+// (`body_html` from ttyld) takes the same walk.
+
+import { Marked, type Tokens } from 'marked'
+
+/** Tags kept as they are. Anything else is unwrapped to its children, except
+ * DROP, which goes with its children. Mirrors GitHub's sanitizer. */
+export const KEEP = new Set([
+  'a', 'abbr', 'b', 'bdi', 'bdo', 'blockquote', 'br', 'caption', 'cite', 'code', 'dd', 'del', 'details',
+  'dfn', 'div', 'dl', 'dt', 'em', 'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i',
+  'img', 'input', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'picture', 'pre', 'q', 'rp', 'rt', 'ruby', 's',
+  'samp', 'section', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td',
+  'tfoot', 'th', 'thead', 'time', 'tr', 'tt', 'u', 'ul', 'var', 'wbr',
+])
+
+/** Dropped with everything inside: scripts, forms, embeds, and the chrome
+ * GitHub puts around code blocks and headings in its HTML. */
+export const DROP = new Set([
+  'script', 'style', 'template', 'iframe', 'object', 'embed', 'frame', 'frameset', 'noscript', 'textarea',
+  'select', 'button', 'form', 'svg', 'math', 'title', 'meta', 'link', 'base', 'head', 'source', 'track',
+  'clipboard-copy', 'tool-tip', 'video', 'audio', 'canvas', 'dialog',
+])
+
+/** Tags that only hold blocks, so whitespace between their children is layout. */
+export const BLOCKISH = new Set([
+  'body', 'div', 'section', 'ul', 'ol', 'dl', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'blockquote',
+  'details', 'figure', 'picture',
+])
+
+/** Every tag name in a raw HTML snippet. */
+function tagNames(html: string): string[] {
+  return [...html.matchAll(/<\/?([A-Za-z][\w-]*)/g)].map((m) => m[1]!.toLowerCase())
+}
+
+const escape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+const marked = new Marked({
+  gfm: true,
+  // GitHub breaks the line where the writer did in issues and comments.
+  breaks: true,
+  renderer: {
+    // `<Box>` in a sentence is prose, not markup: HTML GitHub allows passes,
+    // anything else shows as the writer typed it (GitHub would drop it).
+    html({ text }: Tokens.HTML | Tokens.Tag) {
+      const names = tagNames(text)
+      return names.every((n) => KEEP.has(n)) ? text : escape(text)
+    },
+  },
+})
+
+/**
+ * While a reply streams in, an emphasis or code span that hasn't closed yet
+ * closes at the end of the text, so the reader never sees raw `**` or a
+ * backtick and then the line reflowing when it closes.
+ */
+export function closeDangling(src: string): string {
+  // Inside an open fence there's nothing to close: it runs to the end.
+  const fences = src.match(/^ {0,3}(```|~~~)/gm)?.length ?? 0
+  if (fences % 2 === 1) return src
+  const para = src.slice(src.lastIndexOf('\n\n') + 1)
+  let tail = ''
+  const ticks = (para.match(/`/g) ?? []).length
+  if (ticks % 2 === 1) return src + '`'
+  const bare = para.replace(/`[^`]*`/g, '')
+  if ((bare.match(/\*\*/g) ?? []).length % 2 === 1) tail += '**'
+  if ((bare.match(/~~/g) ?? []).length % 2 === 1) tail = '~~' + tail
+  // A closer after whitespace wouldn't close anything.
+  return tail && !/\s$/.test(src) ? src + tail : src
+}
+
+/** Markdown to HTML, GitHub flavoured. `streaming` closes what's still open. */
+export function toHtml(src: string, streaming = false): string {
+  const text = streaming ? closeDangling(src) : src
+  return marked.parse(text, { async: false }) as string
+}
+
+/** Hosts images may load from: GitHub's own, which is where pull requests,
+ * issues and comments keep them (the CSP allows the same). */
+const IMAGE_HOSTS =
+  /^https:\/\/(?:[\w-]+\.)*(?:githubusercontent\.com|github\.com|githubassets\.com|shields\.io)(?:[/:?#]|$)/i
+
+export function imageAllowed(src: string): boolean {
+  return src.startsWith('data:image/') ? !/^data:image\/svg/i.test(src) : IMAGE_HOSTS.test(src)
+}
+
+/** A link the reader may follow out of the app. */
+export function safeHref(href: string): boolean {
+  return /^(https?:|mailto:)/i.test(href)
+}
+
+/** GitHub's `highlight-source-ts` class (and friends) as a Prism language. */
+const SCOPES: Record<string, string> = {
+  'source-js': 'js', 'source-ts': 'ts', 'source-tsx': 'tsx', 'source-jsx': 'jsx', 'source-json': 'json',
+  'source-shell': 'bash', 'source-rust': 'rust', 'source-python': 'python', 'source-go': 'go',
+  'source-swift': 'swift', 'source-toml': 'toml', 'source-yaml': 'yaml', 'source-diff': 'diff',
+  'source-css': 'css', 'source-scss': 'scss', 'text-html-basic': 'html', 'text-md': 'markdown',
+  'source-sql': 'sql', 'source-ruby': 'ruby', 'source-java': 'java', 'source-kotlin': 'kotlin',
+  'source-c': 'c', 'source-c++': 'cpp', 'source-cs': 'csharp', 'source-php': 'php', 'source-lua': 'lua',
+  'source-graphql': 'graphql', 'source-dockerfile': 'docker', 'source-makefile': 'makefile',
+  'source-ini': 'ini', 'text-xml': 'xml', 'source-objc': 'objc', 'source-powershell': 'powershell',
+}
+
+/** The language of a `<pre>`, from marked (`language-ts` on the code) or
+ * GitHub (`lang` on the pre, or `highlight-source-ts` on its wrapper). */
+export function preLanguage(pre: Element): string {
+  const code = pre.querySelector('code')
+  const cls = code?.getAttribute('class') ?? ''
+  const fromClass = cls.match(/(?:^|\s)language-([^\s]+)/)?.[1]
+  if (fromClass) return fromClass.toLowerCase()
+  const lang = pre.getAttribute('lang')
+  if (lang) return lang.toLowerCase()
+  const wrap = pre.parentElement?.getAttribute('class') ?? ''
+  const scope = wrap.match(/highlight-((?:source|text)-[\w+-]+)/)?.[1]
+  if (scope) return SCOPES[scope] ?? scope.replace(/^(source|text)-/, '')
+  return ''
+}
+
+/** Prism names for the languages people write after a fence. */
+const ALIASES: Record<string, string> = {
+  sh: 'bash', shell: 'bash', zsh: 'bash', console: 'bash', shellsession: 'bash', 'shell-session': 'bash',
+  terminal: 'bash', yml: 'yaml', rs: 'rust', py: 'python', rb: 'ruby', 'c++': 'cpp', 'c#': 'csharp',
+  cs: 'csharp', dockerfile: 'docker', patch: 'diff', mjs: 'js', cjs: 'js', javascript: 'js',
+  typescript: 'ts', jsonc: 'json', json5: 'json', html: 'markup', xml: 'markup', svg: 'markup',
+  vue: 'markup', md: 'markdown', objc: 'objectivec', kt: 'kotlin', golang: 'go', toml: 'toml', ps1: 'powershell',
+  text: 'text', plaintext: 'text', txt: 'text',
+}
+
+/** The Prism grammar to use for a fence's language. */
+export function prismLanguage(lang: string): string {
+  const l = lang.trim().toLowerCase().split(/[\s{,]/)[0] ?? ''
+  return ALIASES[l] ?? (l || 'text')
+}
+
+export type AlertKind = 'note' | 'tip' | 'important' | 'warning' | 'caution'
+
+const ALERT = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i
+
+/**
+ * GitHub's alerts (`> [!NOTE]`) from marked's blockquote: the marker must be
+ * the first line on its own. Removes the marker and says which kind it was.
+ * GitHub's own HTML arrives as `div.markdown-alert` and is read elsewhere.
+ */
+export function takeAlert(quote: Element): AlertKind | null {
+  const first = quote.firstElementChild
+  if (!first || first.tagName !== 'P') return null
+  // The marker is the paragraph's first text, up to a <br> or the end.
+  let text = ''
+  const nodes: ChildNode[] = []
+  for (const node of Array.from(first.childNodes)) {
+    if (node.nodeName === 'BR') {
+      nodes.push(node)
+      break
+    }
+    if (node.nodeType !== 3) return null
+    text += node.textContent
+    nodes.push(node)
+  }
+  const m = text.match(ALERT)
+  if (!m) return null
+  for (const n of nodes) n.remove()
+  if (!first.textContent?.trim() && !first.querySelector('img')) first.remove()
+  return m[1]!.toLowerCase() as AlertKind
+}
+
+/** GitHub's alert div (`markdown-alert markdown-alert-note`) and its kind. */
+export function alertOf(el: Element): AlertKind | null {
+  const m = (el.getAttribute('class') ?? '').match(/markdown-alert-(note|tip|important|warning|caution)/)
+  return m ? (m[1] as AlertKind) : null
+}
+
+/** Parses HTML into a detached tree; nothing in it runs or loads. */
+export function parseHtml(html: string): HTMLElement {
+  return new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, 'text/html').body
+}
+
+/** What the code block's header calls a Prism grammar. */
+const NAMES: Record<string, string> = {
+  ts: 'TypeScript', tsx: 'TSX', js: 'JavaScript', jsx: 'JSX', json: 'JSON', bash: 'Shell', rust: 'Rust',
+  python: 'Python', go: 'Go', swift: 'Swift', kotlin: 'Kotlin', java: 'Java', csharp: 'C#', cpp: 'C++', c: 'C',
+  objectivec: 'Objective-C', ruby: 'Ruby', php: 'PHP', css: 'CSS', scss: 'SCSS', markup: 'HTML', markdown: 'Markdown',
+  yaml: 'YAML', toml: 'TOML', ini: 'INI', sql: 'SQL', graphql: 'GraphQL', diff: 'Diff', docker: 'Dockerfile',
+  makefile: 'Makefile', lua: 'Lua', powershell: 'PowerShell', hcl: 'HCL', nginx: 'nginx', elixir: 'Elixir',
+  zig: 'Zig', protobuf: 'Protobuf', dart: 'Dart', scala: 'Scala', http: 'HTTP', properties: 'Properties',
+  git: 'Git', csv: 'CSV', text: 'Text',
+}
+
+export function languageName(prism: string): string {
+  return NAMES[prism] ?? prism
+}
+
+/**
+ * A fence left without a language, guessed from what's in it, so a mate's
+ * unlabelled code still highlights. Only clear signs count; anything else
+ * stays plain text, as GitHub shows it.
+ */
+export function guessLanguage(code: string): string {
+  const t = code.trim()
+  if (!t) return 'text'
+  const lines = t.split('\n')
+  if (/^(diff --git|--- a\/|\+\+\+ b\/|@@ -\d)/m.test(t) || (lines.length > 1 && lines.every((l) => /^[-+ @]/.test(l) || !l))) return 'diff'
+  if (/^[[{]/.test(t)) {
+    try {
+      JSON.parse(t)
+      return 'json'
+    } catch {
+      /* not JSON */
+    }
+  }
+  if (/^\s*(\$|❯|%) \S/m.test(t) || /^(cd|git|npm|bun|bunx|npx|cargo|brew|curl|ls|mkdir|export|sudo|pnpm|yarn|docker|make|gh) /m.test(lines[0]!)) return 'bash'
+  if (/^#!.*\b(ba|z)?sh\b/.test(t)) return 'bash'
+  if (/\b(fn \w+\s*[<(]|let mut |impl\b.*\{|pub (fn|struct|enum|mod)\b|use [\w:]+(::\{?[\w, ]+\}?)?;)/.test(t)) return 'rust'
+  if (/^\s*(def \w+\(.*\):|from [\w.]+ import |import \w+$|class \w+(\(.*\))?:$)/m.test(t)) return 'python'
+  if (/^\s*(func \w+|package \w+$)/m.test(t) && /\bfunc\b/.test(t) && !/=>/.test(t)) return /package \w+/.test(t) ? 'go' : 'swift'
+  if (/^\s*(import SwiftUI|import Foundation|struct \w+: View|@State )/m.test(t)) return 'swift'
+  if (/<\/?[A-Z][\w.]*[\s/>]/.test(t) && /(return|=>|const |function )/.test(t)) return 'tsx'
+  if (/\b(interface \w+|type \w+ =|: (string|number|boolean)\b|as const\b|import type )/.test(t)) return 'ts'
+  if (/\b(const|let|function|=>|import .* from ['"]|export (default )?)\b/.test(t)) return 'js'
+  if (/^\s*(SELECT|INSERT INTO|UPDATE \w+ SET|CREATE TABLE|ALTER TABLE|DELETE FROM)\b/im.test(t)) return 'sql'
+  if (/^\s*\[[\w.-]+\]\s*$/m.test(t) && /^\s*[\w.-]+\s*=\s*\S/m.test(t)) return 'toml'
+  if (/^<(!doctype|html|div|svg|\?xml)/i.test(t)) return 'markup'
+  if (lines.length > 1 && lines.filter((l) => l.trim()).every((l) => /^\s*(- |#|[\w.-]+:(\s|$))/.test(l))) return 'yaml'
+  return 'text'
+}
