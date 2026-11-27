@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Download the Mac app, install the two tools it needs, and let first-run setup check the rest.
+description: Download the Mac app, install Bun and the coding agents you use, and let first-run setup check the rest.
 ---
 
 ## Requirements
@@ -8,11 +8,27 @@ description: Download the Mac app, install the two tools it needs, and let first
 | What | Why |
 | --- | --- |
 | macOS on Apple Silicon or Intel | ttyl is a native Mac app (Tauri). |
-| [Claude Code](https://code.claude.com) | Every mate drives your installed `claude` binary. |
+| At least one coding agent | Every mate drives an agent CLI you installed and signed in to. [Claude Code](https://code.claude.com) is the default and the one setup checks; Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code work too. |
 | [Bun](https://bun.sh) | Runs the small worker each mate talks through. |
-| A Claude plan or a Console API key | Mates use your plan's limits, or bill per token on an API key. |
+| Your agents' own plans | Mates use each agent's own subscription limits. Claude mates can also bill per token on a Console API key. |
 
-Optional: [Tailscale](https://tailscale.com) for [phone access](/docs/phone/), and other coding agents (Codex, Gemini CLI…) if you want [mates on them](/docs/models-and-agents/#other-agents).
+Optional: [Tailscale](https://tailscale.com) for [phone access](/docs/phone/).
+
+### Supported agents
+
+| Agent | Install and sign in once |
+| --- | --- |
+| Claude Code | `claude auth login` |
+| Codex | `codex login` |
+| Gemini CLI | `gemini`, then pick a sign-in |
+| Cursor | `cursor-agent login` |
+| OpenCode | `opencode auth login` |
+| GitHub Copilot | `copilot`, then `/login` |
+| Goose | `goose configure` |
+| Qwen Code | `qwen`, then pick a sign-in |
+| Kimi Code | `kimi`, then `/login` |
+
+The model menu lists the ones it finds on your Mac. See [other agents](/docs/models-and-agents/#other-agents).
 
 ## Download
 
@@ -45,6 +61,7 @@ If you don't have them yet:
 curl -fsSL https://bun.sh/install | bash
 npm install -g @anthropic-ai/claude-code
 claude auth login        # sign in with your Claude account, in Anthropic's own flow
+# and any others you use, each with its own CLI: codex login, cursor-agent login…
 ```
 
 First-run setup can run these installers for you in a visible Terminal window, so you can skip this step and let it do the work.
@@ -66,7 +83,7 @@ ttyl doctor
 
 ## Build from source
 
-You need Rust, Bun and Claude Code.
+You need Rust, Bun and at least one coding agent (Claude Code is the default).
 
 ```sh
 git clone https://github.com/warpy-ai/clippy && cd clippy

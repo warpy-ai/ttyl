@@ -20,7 +20,7 @@
     "active": true,
     "targets": ["app", "dmg"],
     "category": "Productivity",
-    "shortDescription": "Mates on your desktop, powered by Claude",
+    "shortDescription": "Mates on your desktop: Claude Code, Codex, Gemini CLI and more",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

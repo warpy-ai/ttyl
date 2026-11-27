@@ -25,6 +25,7 @@ export function Nav({ base = '' }: { base?: string }) {
   }, [])
   const links = [
     ['Mates', '#glance'],
+    ['Agents', '#agents'],
     ['Talk', '#talk'],
     ['Voice', '#voice'],
     ['Safety', '#asks'],
@@ -73,7 +74,7 @@ export function Footer() {
             <Wordmark dots={false} className="text-[18px]" />
           </div>
           <p className="mt-3 leading-5">
-            ttyl, powered by Claude. Not affiliated with Anthropic. Claude Code runs unmodified and signed in by you.
+            ttyl runs Claude Code, Codex, Gemini CLI and other coding agents, unmodified and signed in by you. Not affiliated with Anthropic, OpenAI, Google or any agent maker; their marks belong to them.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-x-10 gap-y-2 font-mono text-[12.5px]">

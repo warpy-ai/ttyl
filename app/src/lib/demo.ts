@@ -239,7 +239,7 @@ export function createDemoBridge(): Bridge {
     error: null,
   }
   const ghRepos: GithubRepo[] = [
-    ['warpy-ai/clippy', true, 'ttyl: a desk of Claude mates for macOS', '2026-11-26T08:00:00Z'],
+    ['warpy-ai/clippy', true, 'ttyl: a desk of coding-agent mates for macOS', '2026-11-26T08:00:00Z'],
     ['warpy-ai/site', false, 'ttyl.sh', '2026-11-25T18:00:00Z'],
     ['warpy-ai/rare-ui', false, 'Rare UI components', '2026-11-20T10:00:00Z'],
     ['lucas/dotfiles', false, null, '2026-11-02T10:00:00Z'],

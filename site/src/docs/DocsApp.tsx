@@ -339,7 +339,7 @@ export function DocsApp() {
                       <a href={`${REPO}/blob/main/${page.source}`} className="hover:text-ink">
                         Edit this page on GitHub
                       </a>
-                      <span>ttyl, powered by Claude. Not affiliated with Anthropic.</span>
+                      <span>Runs Claude Code, Codex, Gemini CLI and more. Not affiliated with any agent maker.</span>
                       <a href="https://rareui.com" className="hover:text-ink sm:ml-auto">
                         Components by Rare UI
                       </a>
