@@ -121,10 +121,11 @@ const settings: SlashCommand = {
   usage: '[tab]',
   source: 'builtin',
   complete(args) {
-    return ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'integrations', 'voice', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
+    return ['team', 'workspaces', 'plugins', 'routines', 'profiles', 'apps', 'voice', 'phone'].filter((t) => t.startsWith(args)).map((t) => ({ value: t, label: t }))
   },
   async run(args, ctx) {
-    const tab = (args.trim() || 'team') as Parameters<typeof ctx.bridge.showManage>[0]
+    const asked = args.trim() === 'integrations' ? 'apps' : args.trim()
+    const tab = (asked || 'team') as Parameters<typeof ctx.bridge.showManage>[0]
     await ctx.bridge.showManage(tab, tab === 'workspaces' ? ctx.active : undefined)
   },
 }

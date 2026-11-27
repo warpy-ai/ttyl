@@ -145,6 +145,7 @@ fn provider(id: &str, fake: &Fake, registration: Registration) -> Provider {
         id: id.into(),
         name: id.to_uppercase(),
         blurb: "test".into(),
+        category: "coding".into(),
         mcp_url: format!("{}/mcp", fake.base),
         registration,
         auth_metadata: None,
@@ -231,7 +232,7 @@ async fn dynamic_sign_in_stores_tokens_and_refreshes_them() {
     assert_eq!(views[0].state, IntegrationState::Disconnected);
     assert!(!views[0].needs_app);
 
-    let started = s.integ.connect("fake", "default").await.unwrap();
+    let started = s.integ.connect("fake", "default", None).await.unwrap();
     let url = &started.auth_url;
     assert!(url.starts_with(&format!("{}/authorize?", fake.base)));
     assert_eq!(query_param(url, "client_id").as_deref(), Some("dyn-client"));
@@ -326,7 +327,12 @@ async fn dynamic_sign_in_stores_tokens_and_refreshes_them() {
 async fn a_refused_refresh_marks_the_integration_expired() {
     let fake = fake_provider(true).await;
     let s = setup(vec![provider("fake", &fake, Registration::Dynamic)]);
-    let url = s.integ.connect("fake", "default").await.unwrap().auth_url;
+    let url = s
+        .integ
+        .connect("fake", "default", None)
+        .await
+        .unwrap()
+        .auth_url;
     let state = query_param(&url, "state").unwrap();
     browser_returns(&url, &format!("code=good&state={state}")).await;
 
@@ -369,7 +375,7 @@ async fn owner_apps_are_needed_first_and_shared() {
         views[0].redirect_uri.as_deref(),
         Some("http://localhost:47615/callback")
     );
-    let err = s.integ.connect("mail", "default").await.unwrap_err();
+    let err = s.integ.connect("mail", "default", None).await.unwrap_err();
     assert!(matches!(err, CoreError::BadRequest(_)), "{err}");
 
     let shared = s
@@ -386,14 +392,24 @@ async fn owner_apps_are_needed_first_and_shared() {
     assert!(s.integ.list("work").unwrap().iter().all(|v| !v.needs_app));
     assert!(s.store.get("app:google").unwrap().unwrap().contains("shh"));
 
-    let url = s.integ.connect("files", "work").await.unwrap().auth_url;
+    let url = s
+        .integ
+        .connect("files", "work", None)
+        .await
+        .unwrap()
+        .auth_url;
     assert_eq!(query_param(&url, "client_id").as_deref(), Some("my-client"));
     // Owner apps ask for every scope the metadata lists.
     assert_eq!(query_param(&url, "scope").as_deref(), Some("read write"));
     assert_eq!(query_param(&url, "resource"), None);
 
     // Starting another sign-in abandons the first.
-    let url2 = s.integ.connect("mail", "work").await.unwrap().auth_url;
+    let url2 = s
+        .integ
+        .connect("mail", "work", None)
+        .await
+        .unwrap()
+        .auth_url;
     let v = s.integ.list("work").unwrap();
     assert_eq!(v[0].state, IntegrationState::Connecting);
     assert_eq!(v[1].state, IntegrationState::Disconnected);
@@ -417,7 +433,7 @@ async fn unknown_names_are_refused() {
         Err(CoreError::NotFound(_))
     ));
     assert!(matches!(
-        s.integ.connect("teams", "default").await,
+        s.integ.connect("teams", "default", None).await,
         Err(CoreError::NotFound(_))
     ));
     assert!(matches!(
@@ -427,12 +443,42 @@ async fn unknown_names_are_refused() {
 }
 
 #[test]
-fn the_catalog_has_the_six_services() {
-    let ids: Vec<String> = catalog().into_iter().map(|p| p.id).collect();
-    assert_eq!(ids, ["linear", "github", "slack", "gmail", "drive", "jira"]);
-    for p in catalog() {
-        assert!(p.mcp_url.starts_with("https://"));
+fn the_catalog_lists_the_builtins_then_the_hosted_apps() {
+    let all = catalog();
+    let ids: Vec<&str> = all.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(
+        &ids[..6],
+        ["linear", "github", "slack", "gmail", "drive", "jira"]
+    );
+    assert!(all.len() > 40, "{}", all.len());
+    let mut seen = std::collections::HashSet::new();
+    let groups = [
+        "coding",
+        "docs",
+        "work",
+        "design",
+        "research",
+        "data",
+        "business",
+        "automation",
+    ];
+    for p in &all {
+        assert!(seen.insert(p.id.clone()), "{} is listed twice", p.id);
+        assert!(p.mcp_url.starts_with("https://"), "{}", p.id);
+        assert!(groups.contains(&p.category.as_str()), "{}", p.id);
+        assert!(!p.blurb.is_empty() && p.blurb.len() < 80, "{}", p.id);
+        assert!(
+            valid_profile_name(&p.id),
+            "{} must be a short lowercase id",
+            p.id
+        );
     }
+    // No chat app is a way in: no Telegram, WhatsApp or Discord.
+    for banned in ["telegram", "whatsapp", "discord"] {
+        assert!(!ids.contains(&banned));
+    }
+    let ctx = all.iter().find(|p| p.id == "context7").unwrap();
+    assert_eq!(ctx.registration, Registration::None);
     let gh = catalog().into_iter().find(|p| p.id == "github").unwrap();
     assert!(matches!(gh.registration, Registration::App { .. }));
     assert_eq!(gh.rest_api.as_deref(), Some("https://api.github.com"));
@@ -460,7 +506,7 @@ async fn github_merge_uses_the_profile_sign_in() {
     let err = s.integ.github_merge("default", "o/r", 7).await.unwrap_err();
     assert!(
         err.to_string()
-            .contains("connect GitHub in the default profile"),
+            .contains("connect GitHub for the default profile"),
         "{err}"
     );
     s.integ
@@ -476,6 +522,7 @@ async fn github_merge_uses_the_profile_sign_in() {
                 client_secret: Some("shh".into()),
                 resource: None,
             },
+            None,
         )
         .unwrap();
     assert_eq!(
@@ -488,4 +535,130 @@ async fn github_merge_uses_the_profile_sign_in() {
     );
     let err = s.integ.github_merge("default", "o/r", 9).await.unwrap_err();
     assert!(err.to_string().contains("status check"), "{err}");
+}
+
+fn fragment(s: &Setup, profile: &str) -> Value {
+    serde_json::from_str(
+        &std::fs::read_to_string(Integrations::fragment_path(&s.data, profile)).unwrap(),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn one_sign_in_reaches_the_profiles_picked() {
+    let fake = fake_provider(false).await;
+    let s = setup(vec![provider("fake", &fake, Registration::Dynamic)]);
+
+    // An empty list or a profile that doesn't exist is refused.
+    assert!(matches!(
+        s.integ.connect("fake", SHARED, Some(vec![])).await,
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(matches!(
+        s.integ
+            .connect("fake", SHARED, Some(vec!["nope".into()]))
+            .await,
+        Err(CoreError::NotFound(_))
+    ));
+    // A list belongs to the shared scope only.
+    assert!(matches!(
+        s.integ
+            .connect("fake", "default", Some(vec!["work".into()]))
+            .await,
+        Err(CoreError::BadRequest(_))
+    ));
+
+    let url = s
+        .integ
+        .connect("fake", SHARED, Some(vec!["work".into()]))
+        .await
+        .unwrap()
+        .auth_url;
+    let state = query_param(&url, "state").unwrap();
+    let page = browser_returns(&url, &format!("code=good&state={state}")).await;
+    assert!(page.contains("connected for your mates"), "{page}");
+    assert!(s.store.get("token:*:fake").unwrap().is_some());
+
+    // Only `work` gets it, through the shared sign-in.
+    let work = fragment(&s, "work");
+    assert!(work["mcpServers"]["fake"]["headersHelper"]
+        .as_str()
+        .unwrap()
+        .ends_with("fake '*'"));
+    assert_eq!(fragment(&s, "default")["mcpServers"], json!({}));
+    let shared = &s.integ.list(SHARED).unwrap()[0];
+    assert_eq!(shared.state, IntegrationState::Connected);
+    assert_eq!(shared.profiles, Some(vec!["work".to_string()]));
+    let w = &s.integ.list("work").unwrap()[0];
+    assert!(w.shared && w.state == IntegrationState::Connected);
+    let d = &s.integ.list("default").unwrap()[0];
+    assert!(!d.shared && d.state == IntegrationState::Disconnected);
+    assert_eq!(s.integ.connected("work"), ["fake"]);
+    assert!(s.integ.connected("default").is_empty());
+    let h = s.integ.headers("fake", "work").await.unwrap();
+    assert_eq!(h["Authorization"], "Bearer at2");
+    assert!(matches!(
+        s.integ.headers("fake", "default").await,
+        Err(CoreError::NotFound(_))
+    ));
+
+    // Every profile, including ones made later.
+    s.integ.set_profiles("fake", None).unwrap();
+    assert!(fragment(&s, "default")["mcpServers"]["fake"].is_object());
+    assert_eq!(s.integ.connected("default"), ["fake"]);
+    assert!(s.integ.list("default").unwrap()[0].shared);
+
+    // A profile's own sign-in wins over the shared one.
+    let url = s
+        .integ
+        .connect("fake", "default", None)
+        .await
+        .unwrap()
+        .auth_url;
+    let state = query_param(&url, "state").unwrap();
+    browser_returns(&url, &format!("code=good&state={state}")).await;
+    assert!(
+        fragment(&s, "default")["mcpServers"]["fake"]["headersHelper"]
+            .as_str()
+            .unwrap()
+            .ends_with("fake default")
+    );
+    assert!(!s.integ.list("default").unwrap()[0].shared);
+
+    // Removing a profile takes it off the shared lists.
+    s.integ
+        .set_profiles("fake", Some(vec!["work".into(), "default".into()]))
+        .unwrap();
+    s.integ.forget_profile("work");
+    assert_eq!(
+        s.integ.list(SHARED).unwrap()[0].profiles,
+        Some(vec!["default".to_string()])
+    );
+
+    // Disconnecting the shared scope leaves the profile's own.
+    s.integ.disconnect("fake", SHARED).unwrap();
+    assert_eq!(s.store.get("token:*:fake").unwrap(), None);
+    assert!(fragment(&s, "default")["mcpServers"]["fake"].is_object());
+    assert!(matches!(
+        s.integ.set_profiles("fake", None),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn apps_without_a_sign_in_connect_at_once() {
+    let fake = fake_provider(false).await;
+    let s = setup(vec![provider("docs", &fake, Registration::None)]);
+    let v = &s.integ.list(SHARED).unwrap()[0];
+    assert_eq!(v.sign_in, "none");
+    let started = s.integ.connect("docs", SHARED, None).await.unwrap();
+    assert!(started.done && started.auth_url.is_empty());
+    let server = &fragment(&s, "default")["mcpServers"]["docs"];
+    assert_eq!(server["url"], format!("{}/mcp", fake.base));
+    assert!(server.get("headersHelper").is_none());
+    assert!(s.integ.headers("docs", "default").await.unwrap().is_empty());
+    assert_eq!(
+        s.integ.list("work").unwrap()[0].state,
+        IntegrationState::Connected
+    );
 }

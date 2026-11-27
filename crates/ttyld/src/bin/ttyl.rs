@@ -205,7 +205,7 @@ fn integration_line(i: &IntegrationView) -> String {
         .as_deref()
         .map(|n| format!("  ({n})"))
         .unwrap_or_default();
-    format!("{:<8} {:<14} {:<15}{}", i.id, i.name, state, note)
+    format!("{:<12} {:<16} {:<15}{}", i.id, i.name, state, note)
 }
 
 #[derive(Debug, Subcommand)]
@@ -646,9 +646,14 @@ async fn main() -> anyhow::Result<()> {
                     &format!("/v1/integrations/{id}/connect"),
                     &ConnectIntegration {
                         profile: Some(profile.clone()),
+                        profiles: None,
                     },
                 )
                 .await?;
+            if started.done {
+                println!("{id} is connected. It needs no sign-in.");
+                return Ok(());
+            }
             println!(
                 "Opening your browser to sign in. If it doesn't open, visit:\n{}",
                 started.auth_url

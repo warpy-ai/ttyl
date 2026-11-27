@@ -71,6 +71,10 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
                   {i.note && i.state !== 'connected' && <div className="key-hint">{i.note}</div>}
                 </div>
                 <div className="row-actions">
+                  {i.shared ? (
+                    <small className="dim">Shared · change it in Apps</small>
+                  ) : (
+                    <>
                   {i.state === 'disconnected' && !i.needs_app && i.app_console && (
                     <button className="btn link" onClick={() => setSetup(setup === i.id ? null : i.id)}>
                       App…
@@ -82,6 +86,8 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
                   >
                     {l.actionLabel}
                   </button>
+                    </>
+                  )}
                 </div>
               </div>
               {setup === i.id && (
@@ -103,7 +109,7 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
 }
 
 /** The one-time OAuth app for Slack or Google. */
-function AppForm({
+export function AppForm({
   bridge,
   integration: i,
   onSaved,
@@ -201,7 +207,7 @@ export function ConnectTools({ bridge }: PageProps) {
       <h2>Connect your apps</h2>
       <p className="dim intro">
         Give your mates Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays in
-        your Keychain. Skip this and connect them later from Integrations… in the menu bar.
+        your Keychain. Skip this and connect more later from Apps… in the menu bar.
       </p>
       <IntegrationsList bridge={bridge} profile="default" />
     </>

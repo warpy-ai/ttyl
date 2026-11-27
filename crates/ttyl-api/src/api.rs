@@ -695,6 +695,26 @@ pub struct IntegrationView {
     /// Why it is `expired` or `error`, in one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The Marketplace group it is listed under: `coding`, `docs`, `work`,
+    /// `design`, `research`, `data`, `business` or `automation`.
+    #[serde(default)]
+    pub category: String,
+    /// How it connects: `browser` (a sign-in ttyl registers itself),
+    /// `app` (the owner's OAuth app first) or `none` (no sign-in).
+    #[serde(default = "default_sign_in")]
+    pub sign_in: String,
+    /// In a profile's list: the connection is the one made for every
+    /// profile (or for a list that includes this one), not this profile's own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shared: bool,
+    /// For a connection made for several profiles (`profile` is `*`):
+    /// the profiles that get it. `None` means every profile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profiles: Option<Vec<String>>,
+}
+
+fn default_sign_in() -> String {
+    "browser".into()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -713,16 +733,32 @@ pub enum IntegrationState {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ConnectIntegration {
-    /// Defaults to `default`.
+    /// Defaults to `default`. `*` connects once for several profiles.
     #[serde(default)]
     pub profile: Option<String>,
+    /// With `profile: "*"`: the profiles that get it. Left out, every
+    /// profile, including ones made later.
+    #[serde(default)]
+    pub profiles: Option<Vec<String>>,
+}
+
+/// Changes which profiles get a connection made with `profile: "*"`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct IntegrationProfiles {
+    /// `None` is every profile.
+    #[serde(default)]
+    pub profiles: Option<Vec<String>>,
 }
 
 /// Open this in the browser to sign in. The result arrives as an
 /// `integration` stream event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConnectStarted {
+    /// Empty when there was nothing to sign in to (`done` is then true).
     pub auth_url: String,
+    /// The app needs no sign-in and is connected already.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
 
 /// The OAuth app the owner registered with a provider that has no dynamic

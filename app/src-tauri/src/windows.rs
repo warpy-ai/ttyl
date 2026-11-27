@@ -790,7 +790,7 @@ pub fn show_huddle(app: AppHandle) {
     }
 }
 
-/// The settings panel (routines, profiles, integrations, voice): a glass
+/// The settings panel (apps, routines, profiles, voice): a glass
 /// window attached above the input bar, as wide as the bar, created on
 /// first use.
 /// Mate boxes are ordinary windows unless "Keep mates on top" makes them
@@ -824,9 +824,11 @@ fn above_boxes(app: &AppHandle, label: &'static str) {
 pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     // `workspace:N` opens one workspace's settings.
     let tab: String = match tab.as_deref() {
+        // The Integrations tab is now Apps.
+        Some("integrations") => "apps".to_owned(),
         Some(
-            t @ ("profiles" | "voice" | "integrations" | "team" | "about" | "workspaces"
-            | "plugins" | "phone"),
+            t @ ("profiles" | "voice" | "apps" | "team" | "about" | "workspaces" | "plugins"
+            | "phone"),
         ) => t.to_owned(),
         Some(t)
             if t.strip_prefix("workspace:")
@@ -849,7 +851,7 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         .initialization_script(format!(
             "window.__TTYL__ = {{ view: 'manage', tab: '{tab}' }};"
         ))
-        .title("ttyl routines, profiles and integrations")
+        .title("ttyl settings")
         .transparent(true)
         .decorations(false)
         .shadow(false)

@@ -17,7 +17,7 @@ import {
   type Preset,
 } from '../lib/schedule.ts'
 import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
-import { IntegrationsTab } from './Integrations.tsx'
+import { AppsTab } from './Apps.tsx'
 import { TeamTab } from './Team.tsx'
 import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
@@ -30,11 +30,11 @@ export type { ManageTab }
 
 const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'workspaces', label: 'Workspaces' },
+  { tab: 'apps', label: 'Apps' },
   { tab: 'plugins', label: 'Plugins' },
   { tab: 'team', label: 'Team' },
   { tab: 'routines', label: 'Routines' },
   { tab: 'profiles', label: 'Profiles' },
-  { tab: 'integrations', label: 'Integrations' },
   { tab: 'voice', label: 'Voice & alerts' },
   { tab: 'phone', label: 'Phone' },
   { tab: 'about', label: 'About' },
@@ -82,7 +82,7 @@ export function Manage({
   const profiles = useList<ProfileView>(bridge, '/v1/profiles', [profilesVersion])
 
   return (
-    <div className="manage glass" role="dialog" aria-label="Team, routines, profiles, integrations and voice">
+    <div className="manage glass" role="dialog" aria-label="Settings">
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
         <span className="manage-title">{TABS.find((t) => t.tab === tab)?.label}</span>
         <button className="icon" aria-label="Close" title="Close (Esc)" onClick={() => bridge.hideManage()}>
@@ -108,8 +108,8 @@ export function Manage({
           <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
         ) : tab === 'profiles' ? (
           <Profiles bridge={bridge} list={profiles} />
-        ) : tab === 'integrations' ? (
-          <IntegrationsTab bridge={bridge} profiles={profiles.items ?? []} />
+        ) : tab === 'apps' ? (
+          <AppsTab bridge={bridge} />
         ) : tab === 'voice' ? (
           <VoiceSettings bridge={bridge} />
         ) : tab === 'phone' ? (
