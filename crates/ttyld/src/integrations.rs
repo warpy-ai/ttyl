@@ -48,6 +48,48 @@ pub const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const REFRESH_MARGIN_MS: i64 = 120_000;
 /// The scope of a connection made once for several profiles.
 pub const SHARED: &str = "*";
+/// ttyl's OAuth client metadata (Client ID Metadata Documents), served
+/// from the website (`site/public/oauth/client.json`). Servers that
+/// support it take this URL as the client id instead of a registration.
+/// `www`, because the bare domain redirects there and the document must be
+/// served at exactly its own client id.
+pub const CLIENT_METADATA_URL: &str = "https://www.ttyl.sh/oauth/client.json";
+
+/// Whether `redirect` is one of the callbacks the metadata document lists.
+fn redirect_listed(redirect: &str) -> bool {
+    [
+        format!("http://localhost:{CALLBACK_PORT}/callback"),
+        format!("http://127.0.0.1:{CALLBACK_PORT}/callback"),
+    ]
+    .iter()
+    .any(|r| r == redirect)
+}
+
+/// The protected resource is on the same origin as our address. Servers
+/// name it their own way (`https://mcp.vercel.com/` with a slash,
+/// `https://mcp.evernote.com` without the `/mcp` path) and compare it
+/// exactly, so their spelling wins; a resource on another origin is ignored.
+fn same_resource(advertised: &str, mcp_url: &str) -> bool {
+    match (Url::parse(advertised), Url::parse(mcp_url)) {
+        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        _ => false,
+    }
+}
+
+/// The scopes to ask for when signing in with a client ttyl registered:
+/// the protected resource's `scopes_supported` (as the MCP spec says), plus
+/// `offline_access` where the authorization server offers it, so the
+/// sign-in comes with a refresh token.
+fn dynamic_scopes(resource_scopes: &[String], server_scopes: &[String]) -> Option<String> {
+    let mut out: Vec<&str> = resource_scopes.iter().map(String::as_str).collect();
+    if !out.is_empty()
+        && !out.contains(&"offline_access")
+        && server_scopes.iter().any(|s| s == "offline_access")
+    {
+        out.push("offline_access");
+    }
+    (!out.is_empty()).then(|| out.join(" "))
+}
 
 /// How ttyl gets an OAuth client from a provider.
 #[derive(Debug, Clone, PartialEq)]
@@ -332,6 +374,16 @@ struct AuthServer {
     token_endpoint: String,
     registration_endpoint: Option<String>,
     scopes_supported: Vec<String>,
+    /// The MCP server's own `scopes_supported` (protected resource metadata).
+    resource_scopes: Vec<String>,
+    /// The server takes an HTTPS URL as the client id and reads ttyl's
+    /// metadata from it (OAuth Client ID Metadata Documents), so no
+    /// registration is needed.
+    metadata_client_ids: bool,
+    /// The resource as the MCP server names it in its protected resource
+    /// metadata. Servers compare RFC 8707 `resource` exactly, so
+    /// `https://mcp.vercel.com/` must not go out as `https://mcp.vercel.com`.
+    resource: Option<String>,
 }
 
 pub struct Integrations {
@@ -347,6 +399,9 @@ pub struct Integrations {
     /// Last failed sign-in per (profile, id).
     errors: Mutex<HashMap<(String, String), String>>,
     refresh: tokio::sync::Mutex<()>,
+    /// Providers that refused ttyl's client metadata URL: they get a
+    /// registered client from then on (until ttyld restarts).
+    no_metadata_client: Mutex<std::collections::HashSet<String>>,
     /// The owner's GitHub App sign-in, for `Registration::GithubApp`.
     github: std::sync::OnceLock<Arc<crate::github::Github>>,
     /// Scopes waiting on a GitHub device sign-in: (scope, only).
@@ -421,6 +476,7 @@ impl Integrations {
             pending: Mutex::new(None),
             errors: Mutex::new(HashMap::new()),
             refresh: tokio::sync::Mutex::new(()),
+            no_metadata_client: Mutex::new(Default::default()),
             github: std::sync::OnceLock::new(),
             github_waiting: Mutex::new(Vec::new()),
         })
@@ -1066,11 +1122,28 @@ impl Integrations {
             .discover(p)
             .await
             .map_err(|e| CoreError::Conflict(format!("couldn't reach {}: {e:#}", p.name)))?;
+        let scope = match (&p.scopes, &p.registration) {
+            (Some(s), _) => Some(s.split_whitespace().collect::<Vec<_>>().join(" ")),
+            (None, Registration::App { .. }) if !server.scopes_supported.is_empty() => {
+                Some(server.scopes_supported.join(" "))
+            }
+            (None, _) => dynamic_scopes(&server.resource_scopes, &server.scopes_supported),
+        };
         let (client_id, client_secret) = match app {
             Some(a) => (a.client_id, a.client_secret),
-            None => self.register(p, &server, redirect).await.map_err(|e| {
-                CoreError::Conflict(format!("{} refused to register ttyl: {e:#}", p.name))
-            })?,
+            // The metadata document lists the fixed callback only.
+            None if server.metadata_client_ids
+                && redirect_listed(redirect)
+                && !self.no_metadata_client.lock().unwrap().contains(&p.id) =>
+            {
+                (CLIENT_METADATA_URL.to_owned(), None)
+            }
+            None => self
+                .register(p, &server, redirect, scope.as_deref())
+                .await
+                .map_err(|e| {
+                    CoreError::Conflict(format!("{} refused to register ttyl: {e:#}", p.name))
+                })?,
         };
         let verifier = random_token(64);
         let state = random_token(32);
@@ -1082,17 +1155,12 @@ impl Integrations {
             ("code_challenge".into(), pkce_challenge(&verifier)),
             ("code_challenge_method".into(), "S256".into()),
         ];
-        let scope = match (&p.scopes, &p.registration) {
-            (Some(s), _) => Some(s.split_whitespace().collect::<Vec<_>>().join(" ")),
-            (None, Registration::App { .. }) if !server.scopes_supported.is_empty() => {
-                Some(server.scopes_supported.join(" "))
-            }
-            _ => None,
-        };
         if let Some(scope) = scope {
             params.push(("scope".into(), scope));
         }
-        let resource = p.send_resource.then(|| p.mcp_url.clone());
+        let resource = p
+            .send_resource
+            .then(|| server.resource.clone().unwrap_or_else(|| p.mcp_url.clone()));
         if let Some(r) = &resource {
             params.push(("resource".into(), r.clone()));
         }
@@ -1132,8 +1200,13 @@ impl Integrations {
                 token_endpoint: token.clone(),
                 registration_endpoint: None,
                 scopes_supported: vec![],
+                resource_scopes: vec![],
+                metadata_client_ids: false,
+                resource: None,
             });
         }
+        let mut resource = None;
+        let mut resource_scopes = vec![];
         let meta = match &p.auth_metadata {
             Some(url) => self
                 .get_json(url)
@@ -1157,6 +1230,20 @@ impl Integrations {
                         break;
                     }
                 }
+                resource = prm
+                    .as_ref()
+                    .and_then(|v| v["resource"].as_str())
+                    .filter(|r| same_resource(r, &p.mcp_url))
+                    .map(str::to_owned);
+                resource_scopes = prm
+                    .as_ref()
+                    .and_then(|v| v["scopes_supported"].as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let issuer = prm
                     .as_ref()
                     .and_then(|v| v["authorization_servers"][0].as_str())
@@ -1202,6 +1289,9 @@ impl Integrations {
                         .collect()
                 })
                 .unwrap_or_default(),
+            resource_scopes,
+            metadata_client_ids: meta["client_id_metadata_document_supported"] == json!(true),
+            resource,
         })
     }
 
@@ -1211,23 +1301,24 @@ impl Integrations {
         p: &Provider,
         server: &AuthServer,
         redirect: &str,
+        scope: Option<&str>,
     ) -> anyhow::Result<(String, Option<String>)> {
         let endpoint = server
             .registration_endpoint
             .as_deref()
             .ok_or_else(|| anyhow::anyhow!("{} doesn't offer client registration", p.name))?;
-        let res = self
-            .http
-            .post(endpoint)
-            .json(&json!({
-                "client_name": "ttyl",
-                "redirect_uris": [redirect],
-                "grant_types": ["authorization_code", "refresh_token"],
-                "response_types": ["code"],
-                "token_endpoint_auth_method": "none",
-            }))
-            .send()
-            .await?;
+        let mut body = json!({
+            "client_name": "ttyl",
+            "client_uri": "https://www.ttyl.sh",
+            "redirect_uris": [redirect],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "response_types": ["code"],
+            "token_endpoint_auth_method": "none",
+        });
+        if let Some(scope) = scope {
+            body["scope"] = json!(scope);
+        }
+        let res = self.http.post(endpoint).json(&body).send().await?;
         let status = res.status();
         let body: Value = res.json().await.unwrap_or(Value::Null);
         anyhow::ensure!(status.is_success(), "HTTP {status} {}", body);
@@ -1270,13 +1361,24 @@ impl Integrations {
             .unwrap_or_default();
         let result = match (q.code, q.error) {
             (Some(code), None) => self.exchange(&pending, &code).await,
-            (_, err) => Err(anyhow::anyhow!(
-                "{} said no: {}",
-                name,
-                q.error_description
+            (_, err) => {
+                let why = q
+                    .error_description
                     .or(err)
-                    .unwrap_or_else(|| "no code".into())
-            )),
+                    .unwrap_or_else(|| "no code".into());
+                if pending.client_id == CLIENT_METADATA_URL {
+                    // Try a registered client next time.
+                    self.no_metadata_client
+                        .lock()
+                        .unwrap()
+                        .insert(pending.provider.clone());
+                    Err(anyhow::anyhow!(
+                        "{name} said no: {why}. Connect again and ttyl will register itself another way."
+                    ))
+                } else {
+                    Err(anyhow::anyhow!("{name} said no: {why}"))
+                }
+            }
         };
         match result {
             Ok(grant) => {

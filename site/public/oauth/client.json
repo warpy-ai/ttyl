@@ -1,0 +1,10 @@
+{
+  "client_id": "https://www.ttyl.sh/oauth/client.json",
+  "client_name": "ttyl",
+  "client_uri": "https://www.ttyl.sh",
+  "logo_uri": "https://www.ttyl.sh/icon-512.png",
+  "redirect_uris": ["http://localhost:47615/callback", "http://127.0.0.1:47615/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

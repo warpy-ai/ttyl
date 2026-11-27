@@ -998,3 +998,155 @@ async fn github_connects_through_the_ttyl_github_app() {
     assert_eq!(after.state, IntegrationState::Expired);
     assert!(s.integ.headers("github", "default").await.is_err());
 }
+
+/// A server like Vercel's: the resource ends in a slash, and the
+/// authorization server takes metadata URLs as client ids.
+async fn metadata_client_provider() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (b, b2) = (base.clone(), base.clone());
+    let app = Router::new()
+        .route(
+            "/.well-known/oauth-protected-resource",
+            get(move || {
+                let b = b.clone();
+                async move {
+                    Json(json!({
+                        "resource": format!("{b}/"),
+                        "authorization_servers": [b],
+                        "scopes_supported": ["openid"],
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/.well-known/oauth-authorization-server",
+            get(move || {
+                let b = b2.clone();
+                async move {
+                    Json(json!({
+                        "issuer": b,
+                        "authorization_endpoint": format!("{b}/authorize"),
+                        "token_endpoint": format!("{b}/token"),
+                        "registration_endpoint": format!("{b}/register"),
+                        "client_id_metadata_document_supported": true,
+                        "scopes_supported": ["openid", "email", "offline_access"],
+                    }))
+                }
+            }),
+        )
+        .route(
+            "/register",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["scope"], "openid offline_access");
+                Json(json!({ "client_id": "dyn-client" }))
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+
+#[tokio::test]
+async fn the_advertised_resource_and_metadata_client_ids_are_used() {
+    let base = metadata_client_provider().await;
+    let p = Provider {
+        id: "vercelish".into(),
+        name: "Vercelish".into(),
+        blurb: String::new(),
+        category: "coding".into(),
+        mcp_url: base.clone(),
+        registration: Registration::Dynamic,
+        auth_metadata: None,
+        scopes: None,
+        extra_auth_params: vec![],
+        send_resource: true,
+        endpoints: None,
+        rest_api: None,
+        command: None,
+        custom: false,
+    };
+    let s = setup(vec![p.clone()]);
+    let server = s.integ.discover(&p).await.unwrap();
+    assert!(server.metadata_client_ids);
+    assert_eq!(server.resource, Some(format!("{base}/")));
+
+    // On the fixed callback, the metadata URL is the client id: no registration.
+    let redirect = format!("http://localhost:{CALLBACK_PORT}/callback");
+    let (url, pending) = s.integ.begin(&p, SHARED, None, &redirect).await.unwrap();
+    assert_eq!(pending.client_id, CLIENT_METADATA_URL);
+    assert_eq!(
+        query_param(&url, "client_id").as_deref(),
+        Some(CLIENT_METADATA_URL)
+    );
+    assert_eq!(query_param(&url, "resource"), Some(format!("{base}/")));
+    assert_eq!(pending.resource, Some(format!("{base}/")));
+    assert_eq!(
+        query_param(&url, "scope").as_deref(),
+        Some("openid offline_access")
+    );
+
+    // A server that refuses the metadata URL gets a registered client next time.
+    let state = pending.state.clone();
+    *s.integ.pending.lock().unwrap() = Some(pending);
+    let err = s
+        .integ
+        .finish(CallbackQuery {
+            code: None,
+            state: Some(state),
+            error: Some("invalid_client".into()),
+            error_description: None,
+        })
+        .await
+        .unwrap_err();
+    assert!(err.contains("Connect again"), "{err}");
+    let (_, again) = s.integ.begin(&p, SHARED, None, &redirect).await.unwrap();
+    assert_eq!(again.client_id, "dyn-client");
+}
+
+#[test]
+fn the_metadata_document_matches_the_callback() {
+    let doc: Value =
+        serde_json::from_str(include_str!("../../../../site/public/oauth/client.json")).unwrap();
+    assert_eq!(doc["client_id"], CLIENT_METADATA_URL);
+    let uris: Vec<&str> = doc["redirect_uris"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert!(uris.iter().all(|u| redirect_listed(u)));
+    assert!(redirect_listed(&format!(
+        "http://localhost:{CALLBACK_PORT}/callback"
+    )));
+    assert!(!redirect_listed("http://localhost:1234/callback"));
+    assert!(same_resource(
+        "https://mcp.vercel.com/",
+        "https://mcp.vercel.com"
+    ));
+    assert!(!same_resource(
+        "https://evil.example/",
+        "https://mcp.vercel.com"
+    ));
+    assert!(same_resource(
+        "https://mcp.evernote.com",
+        "https://mcp.evernote.com/mcp"
+    ));
+    assert!(!same_resource(
+        "http://mcp.vercel.com/",
+        "https://mcp.vercel.com"
+    ));
+    let v = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+    assert_eq!(dynamic_scopes(&v(&[]), &v(&["offline_access"])), None);
+    assert_eq!(
+        dynamic_scopes(&v(&["mcp"]), &v(&["mcp", "offline_access"])).as_deref(),
+        Some("mcp offline_access")
+    );
+    assert_eq!(
+        dynamic_scopes(&v(&["read", "offline_access"]), &v(&["offline_access"])).as_deref(),
+        Some("read offline_access")
+    );
+    assert_eq!(
+        dynamic_scopes(&v(&["read"]), &v(&[])).as_deref(),
+        Some("read")
+    );
+}
