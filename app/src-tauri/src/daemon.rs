@@ -333,6 +333,7 @@ pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
             ensure_running(&daemon.client).await;
             match daemon.client.stream().await {
                 Ok(mut events) => {
+                    crate::language::tell_daemon(&daemon).await;
                     let _ = app.emit("ttyl://connection", true);
                     while let Some(Ok(ev)) = events.next().await {
                         handle(&app, &daemon, &ev);
@@ -460,7 +461,10 @@ pub(crate) fn refresh_menu(app: AppHandle) {
                 .map(|(cid, tool)| {
                     (
                         cid.clone(),
-                        format!("{} needs a yes: {tool}", daemon.name_of(cid)),
+                        ttyl_api::i18n::trf(
+                            "{name} needs a yes: {tool}",
+                            &[("name", &daemon.name_of(cid)), ("tool", tool)],
+                        ),
                     )
                 })
                 .collect();

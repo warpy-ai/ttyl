@@ -8,6 +8,7 @@ import { afterConnect, appName, applyIntegration, look, setupSteps } from '../li
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
 import type { PageProps } from '../onboarding/steps.ts'
 import { GithubAppExtras } from './GithubApp.tsx'
+import { t } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
@@ -74,12 +75,12 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
                 </div>
                 <div className="row-actions">
                   {i.shared ? (
-                    <small className="dim">Shared · change it in Apps</small>
+                    <small className="dim">{t('Shared · change it in Apps')}</small>
                   ) : (
                     <>
                   {i.state === 'disconnected' && !i.needs_app && i.app_console && (
                     <button className="btn link" onClick={() => setSetup(setup === i.id ? null : i.id)}>
-                      App…
+                      {t('App…')}
                     </button>
                   )}
                   <button
@@ -151,14 +152,14 @@ export function AppForm({
       </ol>
       {i.app_console && (
         <button type="button" className="btn link" onClick={() => bridge.openUrl(i.app_console!)}>
-          Open the {app} console ↗
+          {t('Open the {app} console ↗', { app })}
         </button>
       )}
       <input
         value={clientId}
         onChange={(e) => setClientId(e.target.value)}
-        placeholder="Client ID"
-        aria-label={`${app} client ID`}
+        placeholder={t('Client ID')}
+        aria-label={t('{app} client ID', { app })}
         autoComplete="off"
         spellCheck={false}
         required
@@ -166,17 +167,17 @@ export function AppForm({
       <input
         value={secret}
         onChange={(e) => setSecret(e.target.value)}
-        placeholder="Client secret"
-        aria-label={`${app} client secret`}
+        placeholder={t('Client secret')}
+        aria-label={t('{app} client secret', { app })}
         type="password"
         autoComplete="off"
       />
       {error && <div className="manage-error">{error}</div>}
       <div className="row-actions">
-        <small className="dim">Saved in your macOS Keychain, never in a profile folder.</small>
+        <small className="dim">{t('Saved in your macOS Keychain, never in a profile folder.')}</small>
         <span style={{ flex: 1 }} />
         <button className="btn primary" type="submit">
-          Save and connect
+          {t('Save and connect')}
         </button>
       </div>
     </form>
@@ -190,11 +191,10 @@ export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles
     <div className="manage-body">
       <div className="integrations-head">
         <p className="dim intro">
-          Mates in a profile can use the services connected to it. They ask you before each use of a service, so
-          nothing is read, sent or changed without your yes.
+          {t('Mates in a profile can use the services connected to it. They ask you before each use of a service, so nothing is read, sent or changed without your yes.')}
         </p>
         {profiles.length > 1 && (
-          <select value={profile} onChange={(e) => setProfile(e.target.value)} aria-label="Profile">
+          <select value={profile} onChange={(e) => setProfile(e.target.value)} aria-label={t('Profile')}>
             {profiles.map((p) => (
               <option key={p.name} value={p.name}>
                 {p.name}
@@ -205,7 +205,7 @@ export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles
       </div>
       <IntegrationsList bridge={bridge} profile={profile} />
       <small className="dim">
-        Sign-ins are kept in your Keychain for this profile only. Mates started after you connect can use it.
+        {t('Sign-ins are kept in your Keychain for this profile only. Mates started after you connect can use it.')}
       </small>
     </div>
   )
@@ -215,10 +215,9 @@ export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles
 export function ConnectTools({ bridge }: PageProps) {
   return (
     <>
-      <h2>Connect your apps</h2>
+      <h2>{t('Connect your apps')}</h2>
       <p className="dim intro">
-        Give your mates GitHub, Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays
-        in your Keychain. Skip this and connect more later from Apps… in the menu bar.
+        {t('Give your mates GitHub, Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays in your Keychain. Skip this and connect more later from Apps… in the menu bar.')}
       </p>
       <IntegrationsList bridge={bridge} profile="default" />
     </>

@@ -190,6 +190,11 @@ export interface Bridge {
   /** Remembers that setup is done, closes the window and shows the bar. */
   setupFinish(): Promise<void>
   showOnboarding(): Promise<void>
+  /**
+   * Saves the owner's language choice (`system`, `en`, `pt-BR`), rebuilds
+   * the menu bar menu, tells ttyld and reloads the other windows.
+   */
+  setLanguage(choice: string): Promise<void>
   hideOnboarding(): Promise<void>
 }
 

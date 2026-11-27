@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { live as isLive, setChoice, setMark } from '../lib/merge-set.ts'
 import type { MergeScope, MergeView } from '../lib/types.ts'
+import { t } from '../lib/i18n/index.ts'
 
 /** `keys`: this card owns ⌘⏎ (merge) and ⌘⌫ (not yet) in its window. */
 export function MergeCard({
@@ -67,7 +68,7 @@ export function MergeCard({
       <div className={`merge-done ${merge.state}`}>
         <span className="tick">{merge.state === 'merged' ? '✓' : '–'}</span>
         <span>
-          {merge.state === 'merged' ? 'Merged' : 'Not merged'}{' '}
+          {merge.state === 'merged' ? t('Merged') : t('Not merged')}{' '}
           <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)}>
             {pr}
           </button>
@@ -80,7 +81,7 @@ export function MergeCard({
 
   const merging = merge.state === 'merging'
   return (
-    <div className={`card merge-card${compact ? ' compact' : ''}`} role="alertdialog" aria-label={`${name} asks you to merge ${pr}`}>
+    <div className={`card merge-card${compact ? ' compact' : ''}`} role="alertdialog" aria-label={t('{name} asks you to merge {pr}', { name, pr })}>
       <div className="head">
         <span className="q merge-q" aria-hidden>
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
@@ -90,17 +91,17 @@ export function MergeCard({
             <path d="M2.5 3.2v3.6M2.5 4.5c0 2 5 1 5 2.3" />
           </svg>
         </span>
-        {name} asks you to merge
+        {t('{name} asks you to merge', { name })}
       </div>
       <div className="call">
-        <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)} title="Open the pull request">
+        <button className="pr-link mono" onClick={() => bridge.openUrl(merge.url)} title={t('Open the pull request')}>
           {pr} ↗
         </button>
       </div>
       {/* Plain text only: the summary comes from the session. */}
       <div className="why">{merge.summary}</div>
       {set.length > 0 && (
-        <ul className="merge-set" aria-label="Pull requests in this set">
+        <ul className="merge-set" aria-label={t('Pull requests in this set')}>
           {set.map((p) => {
             const mark = setMark(p)
             return (
@@ -121,21 +122,21 @@ export function MergeCard({
         // A set's note says what merged and what is left; red only when
         // GitHub refused one.
         <div className={`why${set.length > 0 && !merge.note.includes('refused') ? ' dim' : ' fail'}`}>
-          {set.length > 0 ? merge.note : `Couldn't merge: ${merge.note}`}
+          {set.length > 0 ? merge.note : t("Couldn't merge: {note}", { note: merge.note })}
         </div>
       )}
       {choice === 'waiting' && merge.state === 'open' && (
-        <div className="why dim">Waiting until every one is green. ttyl merges them all then.</div>
+        <div className="why dim">{t('Waiting until every one is green. ttyl merges them all then.')}</div>
       )}
       {(choice === 'mixed' || choice === 'none') && merge.state === 'open' && !merge.note && (
-        <div className="why dim">{choice === 'mixed' ? 'Only some of these are green.' : 'None of these is green yet.'}</div>
+        <div className="why dim">{choice === 'mixed' ? t('Only some of these are green.') : t('None of these is green yet.')}</div>
       )}
       {error && <div className="why fail">{error}</div>}
       {declining ? (
         <div className="decline">
           <input
             autoFocus
-            placeholder="What should change? (optional)"
+            placeholder={t('What should change? (optional)')}
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
@@ -144,36 +145,36 @@ export function MergeCard({
             }}
           />
           <button className="btn" disabled={busy} onClick={() => answer('decline')}>
-            Send back
+            {t('Send back')}
           </button>
         </div>
       ) : (
         <div className="actions">
           <button className="btn" disabled={busy || merging} onClick={() => setDeclining(true)}>
-            Not yet{live && <kbd>⌘⌫</kbd>}
+            {t('Not yet')}{live && <kbd>⌘⌫</kbd>}
           </button>
           {choice === 'lone' || choice === 'ready' ? (
             <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge', primary)}>
-              {merging ? 'Merging…' : choice === 'ready' ? `Squash and merge all ${open}` : 'Squash and merge'}
+              {merging ? t('Merging…') : choice === 'ready' ? t('Squash and merge all {n}', { n: open }) : t('Squash and merge')}
               {live && !merging && <kbd>⌘⏎</kbd>}
             </button>
           ) : merging ? (
             <button className="btn primary" disabled>
-              Merging…
+              {t('Merging…')}
             </button>
           ) : (
             <div className="merge-choices">
               {choice === 'mixed' && (
                 <button className="btn" disabled={busy} onClick={() => answer('merge', 'green')}>
-                  Merge the green ones now
+                  {t('Merge the green ones now')}
                 </button>
               )}
               <button className="btn" disabled={busy} onClick={() => answer('merge', 'all')}>
-                Merge all anyway
+                {t('Merge all anyway')}
               </button>
               {choice !== 'waiting' && (
                 <button className="btn primary" disabled={busy} onClick={() => answer('merge', 'wait')}>
-                  Wait until all are green
+                  {t('Wait until all are green')}
                   {live && <kbd>⌘⏎</kbd>}
                 </button>
               )}

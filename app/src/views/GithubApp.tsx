@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { GithubRepo, IntegrationView } from '../lib/types.ts'
 import { GithubDeviceCode, GithubMark, useGithub } from './WorkspaceFields.tsx'
+import { t } from '../lib/i18n/index.ts'
 
 export function GithubAppExtras({
   bridge,
@@ -39,7 +40,7 @@ export function GithubAppExtras({
       <GithubDeviceCode
         bridge={bridge}
         device={gh.pending}
-        help={'Paste it (⌘V) on GitHub\'s "Authorize your device" page. GitHub connects here once you say yes.'}
+        help={t('Paste it (⌘V) on GitHub\'s "Authorize your device" page. GitHub connects here once you say yes.')}
         onCancel={onCancel}
       />
     )
@@ -50,9 +51,9 @@ export function GithubAppExtras({
     <div className="gh-install">
       <GithubMark size={12} />
       <small className="dim">
-        {live && gh?.login ? `Signed in as ${gh.login}. ` : ''}
+        {live && gh?.login ? `${t('Signed in as {login}.', { login: gh.login })} ` : ''}
         <button type="button" className="btn link" onClick={() => void bridge.openUrl(i.install_url!)}>
-          {live ? 'Choose accounts and repositories ↗' : 'Install ttyl on your account or orgs ↗'}
+          {live ? t('Choose accounts and repositories ↗') : t('Install ttyl on your account or orgs ↗')}
         </button>
       </small>
     </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { SubagentDetail, ApprovalView, MateView, MergeView, MessageView, StreamEvent } from './types.ts'
+import { t } from './i18n/index.ts'
 
 export interface DaemonState {
   /** Open mates, without helpers. */
@@ -209,7 +210,7 @@ export function label(c: Pick<MateView, 'number' | 'name'>): string {
 
 export function ago(ms: number): string {
   const s = Math.max(0, Math.round((Date.now() - ms) / 1000))
-  if (s < 60) return 'just now'
+  if (s < 60) return t('just now')
   const m = Math.round(s / 60)
   if (m < 60) return `${m} min`
   const h = Math.round(m / 60)

@@ -3,6 +3,7 @@
 // GitHub repository list (docs/DESIGN.md, "New workspace").
 
 import type { DetectedSource, GithubRepo, SourceKind, WorkspaceSource } from './types.ts'
+import { t } from './i18n/index.ts'
 
 /** ttyld's limits (crates/ttyld/src/core/workspaces.rs). */
 export const MAX_ENV = 32
@@ -53,10 +54,10 @@ export function parseDotenv(text: string): EnvRow[] {
 
 /** Why ttyld would refuse this variable name, or null when it's fine. */
 export function envKeyProblem(key: string): string | null {
-  if (!key) return 'needs a name'
-  if (!/^[A-Z_][A-Z0-9_]*$/.test(key) || key.length > 64) return 'use UPPER_SNAKE_CASE'
+  if (!key) return t('needs a name')
+  if (!/^[A-Z_][A-Z0-9_]*$/.test(key) || key.length > 64) return t('use UPPER_SNAKE_CASE')
   if (/^(TTYL_|ANTHROPIC_|CLAUDE_)/.test(key) || ['HOME', 'PATH', 'USER', 'SHELL'].includes(key))
-    return "is reserved: ttyl and Claude Code set it themselves"
+    return t('is reserved: ttyl and Claude Code set it themselves')
   return null
 }
 
@@ -89,11 +90,11 @@ export function rowsToEnv(rows: EnvRow[]): { env: Record<string, string>; error?
   for (const { key, value } of rows) {
     if (!key && !value) continue
     const problem = envKeyProblem(key)
-    if (problem) return { env, error: key ? `${key} ${problem}` : `A variable with the value "${value.slice(0, 12)}…" needs a name` }
-    if (key in env) return { env, error: `${key} is set twice` }
+    if (problem) return { env, error: key ? `${key} ${problem}` : t('A variable with the value "{value}…" needs a name', { value: value.slice(0, 12) }) }
+    if (key in env) return { env, error: t('{key} is set twice', { key }) }
     env[key] = value
   }
-  if (Object.keys(env).length > MAX_ENV) return { env, error: `A workspace takes at most ${MAX_ENV} variables` }
+  if (Object.keys(env).length > MAX_ENV) return { env, error: t('A workspace takes at most {n} variables', { n: MAX_ENV }) }
   return { env }
 }
 

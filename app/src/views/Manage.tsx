@@ -25,19 +25,20 @@ import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import { SkillsTab } from './Skills.tsx'
 import { PhoneTab } from './Phone.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 
 export type { ManageTab }
 
 const TABS: { tab: ManageTab; label: string }[] = [
-  { tab: 'workspaces', label: 'Workspaces' },
-  { tab: 'apps', label: 'Apps' },
-  { tab: 'skills', label: 'Skills' },
-  { tab: 'team', label: 'Team' },
-  { tab: 'routines', label: 'Routines' },
-  { tab: 'profiles', label: 'Profiles' },
-  { tab: 'voice', label: 'Voice & alerts' },
-  { tab: 'phone', label: 'Phone' },
-  { tab: 'about', label: 'About' },
+  { tab: 'workspaces', label: t('Workspaces') },
+  { tab: 'apps', label: t('Apps') },
+  { tab: 'skills', label: t('Skills') },
+  { tab: 'team', label: t('Team') },
+  { tab: 'routines', label: t('Routines') },
+  { tab: 'profiles', label: t('Profiles') },
+  { tab: 'voice', label: t('Voice & alerts') },
+  { tab: 'phone', label: t('Phone') },
+  { tab: 'about', label: t('About') },
 ]
 
 function useList<T extends { id?: string; name?: string }>(bridge: Bridge, path: string, deps: unknown[] = []) {
@@ -82,10 +83,10 @@ export function Manage({
   const profiles = useList<ProfileView>(bridge, '/v1/profiles', [profilesVersion])
 
   return (
-    <div className="manage glass" role="dialog" aria-label="Settings">
+    <div className="manage glass" role="dialog" aria-label={t('Settings')}>
       <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
         <span className="manage-title">{TABS.find((t) => t.tab === tab)?.label}</span>
-        <button className="icon" aria-label="Close" title="Close (Esc)" onClick={() => bridge.hideManage()}>
+        <button className="icon" aria-label={t('Close')} title={t('Close (Esc)')} onClick={() => bridge.hideManage()}>
           ×
         </button>
       </header>
@@ -181,10 +182,11 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
       {rowError && <div className="manage-error">{rowError}</div>}
       {items && items.length === 0 && (
         <div className="empty">
-          <p>No routines yet.</p>
+          <p>{t('No routines yet.')}</p>
           <p className="dim">
-            A routine sends a prompt to a named mate on a schedule, like a morning brief on weekdays at 08:00. It
-            runs while the app is closed, as long as your Mac is awake.
+            {t(
+              'A routine sends a prompt to a named mate on a schedule, like a morning brief on weekdays at 08:00. It runs while the app is closed, as long as your Mac is awake.',
+            )}
           </p>
         </div>
       )}
@@ -193,7 +195,7 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
           const o = outcome(r.last_result)
           return (
             <li key={r.id} className={r.enabled ? '' : 'paused'}>
-              <button className="main" onClick={() => setEditing(r)} title="Edit">
+              <button className="main" onClick={() => setEditing(r)} title={t('Edit')}>
                 <div className="line1">
                   <span className="who">@{r.mate}</span>
                   <span className="when">{describe(r.schedule)}</span>
@@ -202,22 +204,22 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
                 <div className="prompt">{r.prompt}</div>
                 <div className="line3 dim">
                   {!r.enabled
-                    ? 'paused'
+                    ? t('paused')
                     : isGithub(r.schedule)
-                      ? 'on GitHub events'
-                      : `next ${until(r.next_run_at, now)}`}
+                      ? t('on GitHub events')
+                      : t('next {when}', { when: until(r.next_run_at, now) })}
                   {' · '}
                   <span className={`outcome ${o.tone}`} title={r.last_result ?? undefined}>
-                    {o.tone === 'warn' ? `skipped: ${o.text}` : o.text}
+                    {o.tone === 'warn' ? t('skipped: {why}', { why: o.text }) : o.text}
                   </span>
                 </div>
               </button>
               <div className="row-actions">
-                <label className="switch" title={r.enabled ? 'Pause' : 'Resume'}>
+                <label className="switch" title={r.enabled ? t('Pause') : t('Resume')}>
                   <input
                     type="checkbox"
                     checked={r.enabled}
-                    aria-label={`${r.enabled ? 'Pause' : 'Resume'} @${r.mate}`}
+                    aria-label={r.enabled ? t('Pause @{mate}', { mate: r.mate }) : t('Resume @{mate}', { mate: r.mate })}
                     onChange={(e) =>
                       act(() => bridge.api('PATCH', `/v1/routines/${r.id}`, { enabled: e.target.checked }))
                     }
@@ -225,7 +227,7 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
                   <span />
                 </label>
                 <button className="btn" onClick={() => act(() => bridge.api('POST', `/v1/routines/${r.id}/run`))}>
-                  Run now
+                  {t('Run now')}
                 </button>
               </div>
             </li>
@@ -234,7 +236,7 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
       </ul>
       <footer>
         <button className="btn primary" onClick={() => setEditing('new')}>
-          New routine
+          {t('New routine')}
         </button>
       </footer>
     </div>
@@ -242,12 +244,12 @@ function Routines({ bridge, profiles, onChange }: { bridge: Bridge; profiles: Pr
 }
 
 const PRESETS: { kind: Preset['kind']; label: string }[] = [
-  { kind: 'weekdays', label: 'Weekdays' },
-  { kind: 'daily', label: 'Every day' },
-  { kind: 'weekly', label: 'Once a week' },
-  { kind: 'hourly', label: 'Every hour' },
-  { kind: 'github', label: 'On GitHub events' },
-  { kind: 'custom', label: 'Custom (cron)' },
+  { kind: 'weekdays', label: t('Weekdays') },
+  { kind: 'daily', label: t('Every day') },
+  { kind: 'weekly', label: t('Once a week') },
+  { kind: 'hourly', label: t('Every hour') },
+  { kind: 'github', label: t('On GitHub events') },
+  { kind: 'custom', label: t('Custom (cron)') },
 ]
 
 function RoutineForm({
@@ -295,7 +297,7 @@ function RoutineForm({
   async function save() {
     setError(null)
     if (kind === 'github' && events.length === 0) {
-      setError('Pick at least one GitHub event.')
+      setError(t('Pick at least one GitHub event.'))
       return
     }
     const body = { mate: mate.trim(), profile, schedule, prompt: prompt.trim() }
@@ -317,7 +319,7 @@ function RoutineForm({
       }}
     >
       <label>
-        <span>Mate</span>
+        <span>{t('Mate')}</span>
         <div className="at">
           <span className="dim">@</span>
           <input
@@ -329,10 +331,10 @@ function RoutineForm({
             required
           />
         </div>
-        <small className="dim">Runs in the mate with this name, and starts it if it isn't open.</small>
+        <small className="dim">{t("Runs in the mate with this name, and starts it if it isn't open.")}</small>
       </label>
       <label>
-        <span>When</span>
+        <span>{t('When')}</span>
         <div className="when-row">
           <select value={kind} onChange={(e) => setKind(e.target.value as Preset['kind'])}>
             {PRESETS.map((p) => (
@@ -342,7 +344,7 @@ function RoutineForm({
             ))}
           </select>
           {kind === 'weekly' && (
-            <select value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label="Day">
+            <select value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label={t('Day')}>
               {DAYS.map((d, i) => (
                 <option key={d} value={i}>
                   {d}
@@ -351,10 +353,10 @@ function RoutineForm({
             </select>
           )}
           {kind === 'hourly' && (
-            <select value={mm} onChange={(e) => setTime(clock(8, Number(e.target.value)))} aria-label="Minute">
+            <select value={mm} onChange={(e) => setTime(clock(8, Number(e.target.value)))} aria-label={t('Minute')}>
               {[0, 15, 30, 45].map((m) => (
                 <option key={m} value={m}>
-                  at :{String(m).padStart(2, '0')}
+                  {t('at :{mm}', { mm: String(m).padStart(2, '0') })}
                 </option>
               ))}
             </select>
@@ -366,12 +368,12 @@ function RoutineForm({
               onChange={(e) => setRepo(e.target.value.trim())}
               placeholder="owner/repo"
               pattern="[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+"
-              aria-label="Repository"
+              aria-label={t('Repository')}
               required
             />
           )}
           {kind !== 'hourly' && kind !== 'custom' && kind !== 'github' && (
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Time" required />
+            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label={t('Time')} required />
           )}
           {kind === 'custom' && (
             <input className="mono" value={cron} onChange={(e) => setCron(e.target.value)} aria-label="Cron" required />
@@ -399,24 +401,27 @@ function RoutineForm({
         )}
         <small className="dim">
           {kind === 'custom'
-            ? 'minute hour day month weekday, in local time'
+            ? t('minute hour day month weekday, in local time')
             : kind === 'github'
-              ? `${describe(schedule)}. Checked every 2 minutes (5 without GitHub sign-in); the mate gets what happened after the prompt.`
+              ? t(
+                  '{schedule}. Checked every 2 minutes (5 without GitHub sign-in); the mate gets what happened after the prompt.',
+                  { schedule: describe(schedule) },
+                )
               : describe(schedule)}
         </small>
       </label>
       <label>
-        <span>Prompt</span>
+        <span>{t('Prompt')}</span>
         <textarea
           rows={4}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Summarise my inbox and today's calendar. Lead with anything that needs me."
+          placeholder={t("Summarise my inbox and today's calendar. Lead with anything that needs me.")}
           required
         />
       </label>
       <label>
-        <span>Profile</span>
+        <span>{t('Profile')}</span>
         <select value={profile} onChange={(e) => setProfile(e.target.value)}>
           {(profiles.length ? profiles.map((p) => p.name) : ['default']).map((p) => (
             <option key={p}>{p}</option>
@@ -432,19 +437,19 @@ function RoutineForm({
               className="btn danger"
               onClick={() => bridge.api('DELETE', `/v1/routines/${routine.id}`).then(onDone, (e) => setError(String(e.message ?? e)))}
             >
-              Delete @{routine.mate}'s routine
+              {t("Delete @{mate}'s routine", { mate: routine.mate })}
             </button>
           ) : (
             <button type="button" className="btn" onClick={() => setConfirmDelete(true)}>
-              Delete…
+              {t('Delete…')}
             </button>
           ))}
         <span style={{ flex: 1 }} />
         <button type="button" className="btn" onClick={onDone}>
-          Cancel
+          {t('Cancel')}
         </button>
         <button type="submit" className="btn primary">
-          {routine ? 'Save' : 'Add routine'}
+          {routine ? t('Save') : t('Add routine')}
         </button>
       </footer>
     </form>
@@ -454,8 +459,8 @@ function RoutineForm({
 // ---- profiles -----------------------------------------------------------
 
 const MODES: { mode: ProfileMode; label: string; title: string }[] = [
-  { mode: 'subscription', label: 'Plan', title: 'Runs Claude Code on your Pro or Max plan' },
-  { mode: 'api_key', label: 'API key', title: 'Runs the Agent SDK on a Console API key: instant, billed per token' },
+  { mode: 'subscription', label: t('Plan'), title: t('Runs Claude Code on your Pro or Max plan') },
+  { mode: 'api_key', label: t('API key'), title: t('Runs the Agent SDK on a Console API key: instant, billed per token') },
 ]
 
 function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof useList<ProfileView>> }) {
@@ -477,8 +482,9 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
   return (
     <div className="manage-body">
       <p className="dim intro">
-        A profile is a folder with a persona, memory, skills and connectors. Mates in the same profile share its
-        memory.
+        {t(
+          'A profile is a folder with a persona, memory, skills and connectors. Mates in the same profile share its memory.',
+        )}
       </p>
       {list.error && <div className="manage-error">{list.error}</div>}
       <ul className="profiles">
@@ -490,20 +496,22 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
                 <div className="line1">
                   <span className="who">{p.name}</span>
                   <span className="dim">
-                    {p.open} open · {p.routines} routine{p.routines === 1 ? '' : 's'}
+                    {t('{n} open', { n: p.open })} · {tn(p.routines, '{n} routine', '{n} routines')}
                   </span>
                 </div>
                 <div className="mono dim path">{p.path}</div>
                 {p.mode === 'api_key' && !p.key_set && (
                   <div className="key-hint">
-                    Add <span className="mono">ANTHROPIC_API_KEY=…</span> to{' '}
-                    <span className="mono">{p.key_file}</span> and make it private (
-                    <span className="mono">chmod 600</span>). ttyl never reads or stores it.
+                    {tx('Add {key} to {file} and make it private ({chmod}). ttyl never reads or stores it.', {
+                      key: <span className="mono">ANTHROPIC_API_KEY=…</span>,
+                      file: <span className="mono">{p.key_file}</span>,
+                      chmod: <span className="mono">chmod 600</span>,
+                    })}
                   </div>
                 )}
               </div>
               <div className="row-actions">
-                <div className="seg" role="radiogroup" aria-label={`How ${p.name} runs`}>
+                <div className="seg" role="radiogroup" aria-label={t('How {name} runs', { name: p.name })}>
                   {MODES.map((m) => (
                     <button
                       key={m.mode}
@@ -522,16 +530,16 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
                 {p.name !== 'default' &&
                   (confirm === p.name ? (
                     <button className="btn danger" onClick={() => act(() => bridge.api('DELETE', `/v1/profiles/${p.name}`))}>
-                      Move to trash
+                      {t('Move to trash')}
                     </button>
                   ) : (
                     <button
                       className="btn"
                       disabled={busy}
-                      title={busy ? 'Close its mates and move its routines first' : 'Moves the folder to profiles/.trash'}
+                      title={busy ? t('Close its mates and move its routines first') : t('Moves the folder to profiles/.trash')}
                       onClick={() => setConfirm(p.name)}
                     >
-                      Remove…
+                      {t('Remove…')}
                     </button>
                   ))}
               </div>
@@ -550,25 +558,26 @@ function Profiles({ bridge, list }: { bridge: Bridge; list: ReturnType<typeof us
         <input
           value={name}
           onChange={(e) => setName(e.target.value.toLowerCase())}
-          placeholder="new profile name"
-          aria-label="New profile name"
+          placeholder={t('new profile name')}
+          aria-label={t('New profile name')}
           maxLength={32}
           required
         />
-        <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Copy from">
+        <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label={t('Copy from')}>
           {(list.items ?? []).map((p) => (
             <option key={p.name} value={p.name}>
-              copy from {p.name}
+              {t('copy from {name}', { name: p.name })}
             </option>
           ))}
         </select>
         <button className="btn primary" type="submit">
-          Create
+          {t('Create')}
         </button>
       </form>
       <small className="dim">
-        Copies the persona, skills, connectors, settings and mode. Memory and keys stay behind. A mode change applies
-        to mates started after it.
+        {t(
+          'Copies the persona, skills, connectors, settings and mode. Memory and keys stay behind. A mode change applies to mates started after it.',
+        )}
       </small>
     </div>
   )

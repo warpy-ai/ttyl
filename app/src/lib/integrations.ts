@@ -2,6 +2,7 @@
 // its row offers. Kept apart from the view so it can be tested.
 
 import type { ConnectStarted, IntegrationView } from './types.ts'
+import { t } from './i18n/index.ts'
 
 export type IntegrationAction = 'setup' | 'connect' | 'cancel' | 'reconnect' | 'disconnect'
 export type Tone = 'ok' | 'warn' | 'error' | 'idle'
@@ -16,18 +17,18 @@ export interface IntegrationLook {
 export function look(i: IntegrationView): IntegrationLook {
   switch (i.state) {
     case 'connected':
-      return { label: 'Connected', tone: 'ok', action: 'disconnect', actionLabel: 'Disconnect' }
+      return { label: t('Connected'), tone: 'ok', action: 'disconnect', actionLabel: t('Disconnect') }
     case 'connecting':
-      if (i.sign_in === 'github_app') return { label: 'Enter the code on GitHub', tone: 'warn', action: 'cancel', actionLabel: 'Cancel' }
-      return { label: 'Finish signing in in your browser…', tone: 'warn', action: 'cancel', actionLabel: 'Cancel' }
+      if (i.sign_in === 'github_app') return { label: t('Enter the code on GitHub'), tone: 'warn', action: 'cancel', actionLabel: t('Cancel') }
+      return { label: t('Finish signing in in your browser…'), tone: 'warn', action: 'cancel', actionLabel: t('Cancel') }
     case 'expired':
-      return { label: 'Sign in again', tone: 'warn', action: 'reconnect', actionLabel: 'Sign in' }
+      return { label: t('Sign in again'), tone: 'warn', action: 'reconnect', actionLabel: t('Sign in') }
     case 'error':
-      return { label: 'Couldn’t connect', tone: 'error', action: 'connect', actionLabel: 'Try again' }
+      return { label: t('Couldn’t connect'), tone: 'error', action: 'connect', actionLabel: t('Try again') }
     case 'disconnected':
       return i.needs_app
-        ? { label: 'Needs a one-time app setup', tone: 'idle', action: 'setup', actionLabel: 'Set up…' }
-        : { label: 'Not connected', tone: 'idle', action: 'connect', actionLabel: 'Connect' }
+        ? { label: t('Needs a one-time app setup'), tone: 'idle', action: 'setup', actionLabel: t('Set up…') }
+        : { label: t('Not connected'), tone: 'idle', action: 'connect', actionLabel: t('Connect') }
   }
 }
 
@@ -60,15 +61,15 @@ export function setupSteps(i: IntegrationView): string[] {
   const redirect = i.redirect_uri ?? 'http://localhost:47615/callback'
   if (appName(i.id) === 'Google') {
     return [
-      'In Google Cloud, pick or create a project, then enable the Gmail API and the Google Drive API.',
-      'Set up the OAuth consent screen (External, add yourself as a test user).',
-      `Create an OAuth client ID of type Desktop app. ttyl signs in at ${redirect}.`,
-      'Paste the client ID and secret below. One Google app covers Gmail and Drive.',
+      t('In Google Cloud, pick or create a project, then enable the Gmail API and the Google Drive API.'),
+      t('Set up the OAuth consent screen (External, add yourself as a test user).'),
+      t('Create an OAuth client ID of type Desktop app. ttyl signs in at {redirect}.', { redirect }),
+      t('Paste the client ID and secret below. One Google app covers Gmail and Drive.'),
     ]
   }
   return [
-    'Create a Slack app from scratch in your workspace.',
-    `Under OAuth & Permissions, add the redirect URL ${redirect}.`,
-    'Paste the app’s client ID and secret from Basic Information below.',
+    t('Create a Slack app from scratch in your workspace.'),
+    t('Under OAuth & Permissions, add the redirect URL {redirect}.', { redirect }),
+    t('Paste the app’s client ID and secret from Basic Information below.'),
   ]
 }

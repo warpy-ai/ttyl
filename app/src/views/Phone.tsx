@@ -6,15 +6,16 @@
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { RemoteView } from '../lib/types.ts'
+import { t, tx } from '../lib/i18n/index.ts'
 
 function ago(ms: number, now: number): string {
   const s = Math.max(0, Math.round((now - ms) / 1000))
-  if (s < 90) return 'just now'
+  if (s < 90) return t('just now')
   const m = Math.round(s / 60)
-  if (m < 90) return `${m} min ago`
+  if (m < 90) return t('{n} min ago', { n: m })
   const h = Math.round(m / 60)
-  if (h < 36) return `${h} h ago`
-  return `${Math.round(h / 24)} days ago`
+  if (h < 36) return t('{n} h ago', { n: h })
+  return t('{n} days ago', { n: Math.round(h / 24) })
 }
 
 export function PhoneTab({ bridge }: { bridge: Bridge }) {
@@ -59,9 +60,9 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
   return (
     <div className="manage-body phone-tab">
       <p className="dim intro">
-        See your mates and answer their asks from your phone. Your mates keep running here on this Mac; the phone
-        connects over Tailscale, and only devices signed in to your Tailscale account that you've paired below can get
-        in.
+        {t(
+          "See your mates and answer their asks from your phone. Your mates keep running here on this Mac; the phone connects over Tailscale, and only devices signed in to your Tailscale account that you've paired below can get in.",
+        )}
       </p>
 
       <label className="phone-toggle">
@@ -72,7 +73,7 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
           disabled={!r || busy}
           onChange={(e) => void call('PUT', '/v1/remote', { enabled: e.target.checked })}
         />
-        <span>Reach this Mac from your phone</span>
+        <span>{t('Reach this Mac from your phone')}</span>
       </label>
 
       {r?.enabled && (
@@ -82,17 +83,20 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
               {r.error}{' '}
               {r.error.includes('installed') && (
                 <button className="btn link" onClick={() => void bridge.openUrl('https://tailscale.com/download/mac')}>
-                  Get Tailscale
+                  {t('Get Tailscale')}
                 </button>
               )}
             </div>
           ) : r.listening.length > 0 && r.tailnet ? (
             <div className="dim">
-              Listening on <span className="mono">{r.tailnet.dns_name}</span> port{' '}
-              <span className="mono">{r.port}</span>, for <span className="mono">{r.tailnet.login}</span> only.
+              {tx('Listening on {host} port {port}, for {login} only.', {
+                host: <span className="mono">{r.tailnet.dns_name}</span>,
+                port: <span className="mono">{r.port}</span>,
+                login: <span className="mono">{r.tailnet.login}</span>,
+              })}
             </div>
           ) : (
-            <div className="dim">Looking for Tailscale…</div>
+            <div className="dim">{t('Looking for Tailscale…')}</div>
           )}
         </div>
       )}
@@ -101,23 +105,25 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
         <section className="phone-pair">
           {pairing ? (
             <div className="phone-qr-wrap">
-              <div className="phone-qr" aria-label="Pairing QR code" dangerouslySetInnerHTML={{ __html: pairing.qr_svg }} />
+              <div className="phone-qr" aria-label={t('Pairing QR code')} dangerouslySetInnerHTML={{ __html: pairing.qr_svg }} />
               <div className="phone-qr-side">
-                <div>Scan this with ttyl on your phone.</div>
+                <div>{t('Scan this with ttyl on your phone.')}</div>
                 <div className="dim">
-                  Or type the code <span className="mono phone-code">{pairing.code}</span>
+                  {tx('Or type the code {code}', { code: <span className="mono phone-code">{pairing.code}</span> })}
                 </div>
                 <div className="dim">
-                  Works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} more.
+                  {t('Works once, for {time} more.', {
+                    time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`,
+                  })}
                 </div>
                 <button className="btn" disabled={busy} onClick={() => void call('DELETE', '/v1/remote/pair')}>
-                  Cancel
+                  {t('Cancel')}
                 </button>
               </div>
             </div>
           ) : (
             <button className="btn primary" disabled={busy} onClick={() => void call('POST', '/v1/remote/pair')}>
-              Pair a phone…
+              {t('Pair a phone…')}
             </button>
           )}
         </section>
@@ -131,7 +137,9 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
                 <div className="line1">
                   <span className="who">{d.name}</span>
                   <span className="dim">
-                    {d.last_seen_at ? `seen ${ago(d.last_seen_at, now)}` : `paired ${ago(d.created_at, now)}`}
+                    {d.last_seen_at
+                      ? t('seen {when}', { when: ago(d.last_seen_at, now) })
+                      : t('paired {when}', { when: ago(d.created_at, now) })}
                   </span>
                 </div>
                 <div className="dim mono">{d.login}</div>
@@ -145,11 +153,11 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
                       void call('DELETE', `/v1/remote/devices/${encodeURIComponent(d.id)}`)
                     }}
                   >
-                    Remove {d.name}
+                    {t('Remove {name}', { name: d.name })}
                   </button>
                 ) : (
                   <button className="btn" onClick={() => setConfirm(d.id)}>
-                    Remove…
+                    {t('Remove…')}
                   </button>
                 )}
               </div>
@@ -160,9 +168,9 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
 
       {error && <div className="manage-error">{error}</div>}
       <p className="dim fine">
-        A paired phone can read mates and messages, answer questions and approvals, send messages and stop a mate.
-        Workspaces, profiles, plugins and integrations stay on this Mac. This Mac has to be awake: ttyl keeps it from
-        idle-sleeping while a mate works, but closing the lid still sleeps it.
+        {t(
+          'A paired phone can read mates and messages, answer questions and approvals, send messages and stop a mate. Workspaces, profiles, plugins and integrations stay on this Mac. This Mac has to be awake: ttyl keeps it from idle-sleeping while a mate works, but closing the lid still sleeps it.',
+        )}
       </p>
     </div>
   )

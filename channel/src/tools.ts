@@ -32,6 +32,28 @@ export const INSTRUCTIONS = [
   'replies, no filler, no restating what the person said.',
 ].join(' ')
 
+const LANGUAGES: Record<string, string> = { 'pt-BR': 'Brazilian Portuguese' }
+
+/**
+ * The language rule for a mate, given the owner's ttyl language
+ * (docs/I18N.md): match the person, and with nothing to match use the app's
+ * language, in natural phrasing rather than a literal translation.
+ */
+export function languageRule(locale?: string): string {
+  const name = locale ? LANGUAGES[locale] : undefined
+  return [
+    'Reply in the language the person writes to you in.',
+    name
+      ? `The person's ttyl is set to ${name}: when a message gives you nothing to go by (a routine, a handoff, a system message), reply in ${name}, phrased the way a native speaker would say it, not translated word for word. Keep code, commands, paths and identifiers as they are.`
+      : 'When a message gives you nothing to go by (a routine, a handoff, a system message), reply in English.',
+  ].join(' ')
+}
+
+/** INSTRUCTIONS with the language rule for the owner's language. */
+export function instructionsFor(locale?: string): string {
+  return `${INSTRUCTIONS} ${languageRule(locale)}`
+}
+
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
 
 /** The part of the hub client the server needs; a fake in tests. */

@@ -20,6 +20,7 @@ import {
   useTransform,
   type MotionValue,
 } from "motion/react"
+import { t } from '../../lib/i18n/index.ts'
 
 type Side = "left" | "right"
 type SectionKind = "title" | "subtitle" | "section" | "body"
@@ -186,7 +187,7 @@ const Dash = ({
       role={labels ? "tab" : undefined}
       aria-selected={labels ? active : undefined}
       aria-current={!labels && active ? "location" : undefined}
-      aria-label={labels ? undefined : `Go to ${section.label}`}
+      aria-label={labels ? undefined : t('Go to {name}', { name: section.label })}
       title={labels ? undefined : section.label}
       data-active={active || undefined}
       className={`group flex items-center border-0 bg-transparent p-0 outline-none ${
@@ -405,7 +406,7 @@ const ProximitySidebar = ({
   return (
     <nav
       data-slot="proximity-sidebar"
-      aria-label={labels ? "Sections" : "Page sections"}
+      aria-label={labels ? t('Sections') : t('Page sections')}
       className={`flex h-full min-h-0 items-center ${
         side === "left" ? "justify-start" : "justify-end"
       } ${className}`}

@@ -1228,6 +1228,18 @@ pub enum AlertKind {
     Note,
 }
 
+/// The language ttyld writes notifications in and gives new mates
+/// (`GET`/`PUT /v1/locale`): a tag such as `en` or `pt-BR`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocaleView {
+    pub locale: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PutLocale {
+    pub locale: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertView {
     pub id: String,

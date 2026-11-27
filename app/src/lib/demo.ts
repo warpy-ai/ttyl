@@ -1669,6 +1669,7 @@ export function createDemoBridge(): Bridge {
       alertPrefs = p
     },
     alertTest: async () => {},
+    setLanguage: async () => {},
     ...demoSetup(voice),
   }
 }

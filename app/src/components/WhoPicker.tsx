@@ -2,6 +2,7 @@
 // Apps and Skills tabs. `who` undefined means every profile.
 
 import { toggleProfile, whoText } from '../lib/apps.ts'
+import { t } from '../lib/i18n/index.ts'
 
 export function WhoPicker({
   id,
@@ -18,13 +19,13 @@ export function WhoPicker({
 }) {
   return (
     <fieldset className="app-who">
-      <legend>Who can use it</legend>
+      <legend>{t('Who can use it')}</legend>
       <label className={`app-opt${who === undefined ? ' on' : ''}`}>
         <input type="radio" name={`who-${id}`} checked={who === undefined} onChange={() => setWho(undefined)} />
         <span>
-          <span>Every profile</span>
+          <span>{t('Every profile')}</span>
           <small className="dim">
-            {profiles.length ? `${profiles.join(', ')}, and any you add later` : 'Including profiles you add later'}
+            {profiles.length ? t('{names}, and any you add later', { names: profiles.join(', ') }) : t('Including profiles you add later')}
           </small>
         </span>
       </label>
@@ -36,8 +37,8 @@ export function WhoPicker({
           onChange={() => setWho(who ?? (profiles.includes('default') ? ['default'] : profiles.slice(0, 1)))}
         />
         <span>
-          <span>Only some profiles</span>
-          <small className="dim">{who ? whoText(who) : 'Pick the profiles whose mates get it'}</small>
+          <span>{t('Only some profiles')}</span>
+          <small className="dim">{who ? whoText(who) : t('Pick the profiles whose mates get it')}</small>
         </span>
       </label>
       {who !== undefined && (
