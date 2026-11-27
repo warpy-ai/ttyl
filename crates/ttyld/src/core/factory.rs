@@ -40,6 +40,13 @@ pub struct TeamRole {
     pub needs: &'static [&'static str],
 }
 
+/// The runs the coding team worked on: a handoff from or to a mate named
+/// or set up as pm, eng or review, or a merge card. Keep the names in step
+/// with `ROLES`.
+const TEAM_RUNS: &str = "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
+     WHERE m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review')
+     UNION SELECT run FROM merges WHERE run IS NOT NULL";
+
 pub const ROLES: &[TeamRole] = &[
     TeamRole {
         name: "pm",
@@ -610,21 +617,22 @@ impl Core {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The newest runs, each with its steps and merge cards.
     /// Handoffs and merged pull requests per local day over the last
     /// `days` days, and merges per repository, for the Team tab's graph.
+    /// Only the coding team's handoffs count, not mates passing work
+    /// around outside it.
     pub fn activity(&self, days: u32) -> Result<ActivityView> {
         let inner = self.lock();
         let since = now_ms() - i64::from(days.clamp(7, 400)) * 86_400_000;
-        let mut stmt = inner.db.prepare(
+        let mut stmt = inner.db.prepare(&format!(
             "SELECT day, COUNT(*) FROM (
                  SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS day
-                 FROM handoffs WHERE created_at >= ?1
+                 FROM handoffs WHERE created_at >= ?1 AND run IN ({TEAM_RUNS})
                  UNION ALL
                  SELECT date(resolved_at / 1000, 'unixepoch', 'localtime')
                  FROM merges WHERE state = 'merged' AND resolved_at >= ?1
-             ) GROUP BY day ORDER BY day",
-        )?;
+             ) GROUP BY day ORDER BY day"
+        ))?;
         let days = stmt
             .query_map([since], |r| {
                 Ok(ActivityDay {
@@ -649,12 +657,20 @@ impl Core {
         Ok(ActivityView { days, repos })
     }
 
-    pub fn runs(&self, limit: u32) -> Result<Vec<RunView>> {
+    /// The newest runs, each with its steps and merge cards. With
+    /// `team_only`, just the coding team's runs: those that went through
+    /// pm, eng or review, or ended in a merge card.
+    pub fn runs(&self, limit: u32, team_only: bool) -> Result<Vec<RunView>> {
         let inner = self.lock();
-        let mut stmt = inner.db.prepare(
-            "SELECT run, MIN(created_at), MAX(created_at) FROM handoffs
-             GROUP BY run ORDER BY MAX(created_at) DESC LIMIT ?1",
-        )?;
+        let filter = if team_only {
+            format!("WHERE run IN ({TEAM_RUNS})")
+        } else {
+            String::new()
+        };
+        let mut stmt = inner.db.prepare(&format!(
+            "SELECT run, MIN(created_at), MAX(created_at) FROM handoffs {filter}
+             GROUP BY run ORDER BY MAX(created_at) DESC LIMIT ?1"
+        ))?;
         let heads: Vec<(String, i64, i64)> = stmt
             .query_map([limit.clamp(1, 50)], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?))
