@@ -1972,3 +1972,35 @@ mod attention_tests {
         assert_eq!(p.later, Some(Later::Off));
     }
 }
+
+/// What the cleanup sweep did last (docs/SPEC.md, "Cleanup"): worktrees of
+/// closed mates it removed, set branches it deleted, and what it kept
+/// because something would be lost.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CleanupView {
+    /// Unix ms of the last sweep; `None` before the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run: Option<i64>,
+    #[serde(default)]
+    pub removed: Vec<String>,
+    /// `<repo path>: <branch>`.
+    #[serde(default)]
+    pub deleted_branches: Vec<String>,
+    #[serde(default)]
+    pub kept: Vec<KeptWork>,
+}
+
+/// A worktree or branch of a closed mate the sweep left alone.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct KeptWork {
+    pub mate_id: String,
+    /// The workspace the mate was in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<u32>,
+    /// The worktree folder, or the repository for a branch.
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Why: "uncommitted changes", "commits on no branch", "unpushed commits".
+    pub reason: String,
+}

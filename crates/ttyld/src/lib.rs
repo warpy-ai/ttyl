@@ -61,6 +61,20 @@ pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Resul
         }
     });
 
+    // Worktrees and branches closed mates left behind (core/cleanup.rs),
+    // once a day.
+    let sweeper = Arc::clone(&core);
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            every.tick().await;
+            if sweeper.sweep_due() {
+                let core = Arc::clone(&sweeper);
+                let _ = tokio::task::spawn_blocking(move || core.sweep()).await;
+            }
+        }
+    });
+
     axum::serve(listener, api::router(core)).await?;
     Ok(())
 }

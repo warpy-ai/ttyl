@@ -2188,3 +2188,11 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .merge-card .actions { align-items: flex-end; }
 .merge-card .actions > .btn { flex: none; white-space: nowrap; }
 .merge-card .merge-choices { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+
+/* Workspace settings: the cleanup sweep's line and what it kept. */
+.workspace-settings .cleanup-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.workspace-settings .cleanup-line .btn { flex: none; }
+.workspace-settings .kept-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; font-size: 12.5px; }
+.workspace-settings .kept-list li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.workspace-settings .kept-list .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-settings .kept-list .dim { flex: none; }

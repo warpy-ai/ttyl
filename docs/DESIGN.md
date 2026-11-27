@@ -136,6 +136,7 @@ The row is part of the bar's window: it never takes focus and is click-through o
 - **Git repositories**, as chips in a search box: each mate gets its own worktree of every one, so mates never touch each other's or the owner's checkout. See [New workspace](#new-workspace) for the list.
 - **Context**: Markdown every mate in the workspace gets as a system note before anything else, and again whenever it changes.
 - **Environment**: KEY / value rows. Values are write-only: a saved one shows as dots, typing replaces it, × removes it. `TTYL_`, `ANTHROPIC_`, `CLAUDE_`, `HOME`, `PATH`, `USER` and `SHELL` are refused.
+- **Cleanup**: one line on the last sweep ("Cleaned up 5 hours ago: removed 3 worktrees and deleted 1 branch.") with **Clean up now**, then what it kept for this workspace, one row each: the worktree (`c_8/web`) or repository and branch (`acme/api · ttyl/spike`) in mono, and why in dim text ("uncommitted changes", "unpushed commits").
 
 #### New workspace
 
