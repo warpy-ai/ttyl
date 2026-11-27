@@ -242,12 +242,16 @@ export interface IntegrationView {
   note?: string
   /** Its Marketplace group: coding, docs, work, design, research, data, business, automation. */
   category?: string
-  /** `browser` (ttyl registers itself), `app` (the owner's OAuth app first) or `none` (no sign-in). */
-  sign_in?: 'browser' | 'app' | 'none'
+  /** `browser` (ttyl registers itself), `app` (the owner's OAuth app first), `none` (no sign-in) or `key` (a key the owner pasted). */
+  sign_in?: 'browser' | 'app' | 'none' | 'key'
   /** In a profile's list: this is the connection shared by several profiles. */
   shared?: boolean
   /** For profile `*`: the profiles that get it. Missing means every profile. */
   profiles?: string[]
+  /** The owner added it ("Add custom app"); removing it forgets it. */
+  custom?: boolean
+  /** For an app the owner added: its address, or the command that starts it. */
+  address?: string
 }
 
 export interface ConnectStarted {
@@ -337,6 +341,7 @@ export type StreamEvent =
   /** A mate's show_box: the shell opens that box without taking the keyboard. */
   | { type: 'show_box'; mate_id: string; by: string }
   | { type: 'integration'; integration: IntegrationView }
+  | { type: 'integration_removed'; id: string }
   | { type: 'handoff'; handoff: HandoffView }
   | { type: 'merge'; merge: MergeView }
   | { type: 'workspace'; workspace: WorkspaceView }

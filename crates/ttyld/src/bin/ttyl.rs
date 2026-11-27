@@ -855,6 +855,7 @@ async fn main() -> anyhow::Result<()> {
                             integration_line(&integration)
                         )
                     }
+                    StreamEvent::IntegrationRemoved { id } => println!("app {id} removed"),
                     StreamEvent::Handoff { handoff: h } => {
                         println!("{} -> {}: {}", h.from_label, h.to_label, h.task)
                     }

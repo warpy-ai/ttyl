@@ -20,11 +20,13 @@ import { applyIntegration, look } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
 import { AppForm } from './Integrations.tsx'
 import { WhoPicker } from '../components/WhoPicker.tsx'
+import { AddCustomSheet } from './AddCustomApp.tsx'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
 function Tile({ app, big }: { app: IntegrationView; big?: boolean }) {
-  const icon = APP_ICONS[app.id]
+  // An app the owner added may share an id with no catalog icon.
+  const icon = app.custom ? undefined : APP_ICONS[app.id]
   if (icon) {
     return (
       <span
@@ -62,6 +64,7 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
 
   useEffect(() => {
     bridge
@@ -77,6 +80,7 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
       .catch(() => {})
     return bridge.onEvent((ev) => {
       if (ev.type === 'integration') setApps((xs) => (xs ? applyIntegration(xs, ev.integration, SHARED) : xs))
+      if (ev.type === 'integration_removed') setApps((xs) => (xs ? xs.filter((a) => a.id !== ev.id) : xs))
     })
   }, [bridge])
 
@@ -105,10 +109,36 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
     }
   }
 
+  if (adding) {
+    return (
+      <div className="manage-body apps">
+        <AddCustomSheet
+          bridge={bridge}
+          profiles={profiles}
+          onBack={() => setAdding(false)}
+          onAdded={(a) => {
+            setApps((xs) => (xs ? applyIntegration(xs, a, SHARED) : xs))
+            setAdding(false)
+            setSelected(a.id)
+          }}
+        />
+      </div>
+    )
+  }
+
   if (app) {
     return (
       <div className="manage-body apps">
-        <AppSheet bridge={bridge} app={app} profiles={profiles} onBack={() => setSelected(null)} />
+        <AppSheet
+          bridge={bridge}
+          app={app}
+          profiles={profiles}
+          onBack={() => setSelected(null)}
+          onRemoved={() => {
+            setApps((xs) => (xs ? xs.filter((x) => x.id !== app.id) : xs))
+            setSelected(null)
+          }}
+        />
       </div>
     )
   }
@@ -119,15 +149,20 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
         Connect the tools your mates work with. Connect an app once and every mate can use it, or only the profiles
         you pick. Mates ask you before each use.
       </p>
-      <input
-        className="apps-search"
-        type="search"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder={apps ? `Search ${apps.length} apps` : 'Search apps'}
-        aria-label="Search apps"
-        spellCheck={false}
-      />
+      <div className="apps-top">
+        <input
+          className="apps-search"
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={apps ? `Search ${apps.length} apps` : 'Search apps'}
+          aria-label="Search apps"
+          spellCheck={false}
+        />
+        <button className="btn" onClick={() => setAdding(true)}>
+          + Add custom app
+        </button>
+      </div>
       {error && <div className="manage-error">{error}</div>}
       {!query && connected.length > 0 && (
         <div className="apps-connected" aria-label="Connected apps">
@@ -143,7 +178,12 @@ export function AppsTab({ bridge }: { bridge: Bridge }) {
       {apps && found.length === 0 && (
         <div className="empty dim">
           <p>No app matches “{query.trim()}”.</p>
-          <p>Hosted servers you add yourself come with the next update.</p>
+          <p>
+            Not in the list?{' '}
+            <button className="btn link" onClick={() => setAdding(true)}>
+              Add it by its address or command
+            </button>
+          </p>
         </div>
       )}
       {groups.map((g) => {
@@ -210,11 +250,13 @@ function AppSheet({
   app: a,
   profiles,
   onBack,
+  onRemoved,
 }: {
   bridge: Bridge
   app: IntegrationView
   profiles: string[]
   onBack(): void
+  onRemoved(): void
 }) {
   const live = a.state === 'connected' || a.state === 'expired'
   // Before connecting, the choice is local; after, each change is saved.
@@ -243,6 +285,11 @@ function AppSheet({
       })
       if (!r.done) await bridge.openUrl(r.auth_url)
     })
+  const remove = () =>
+    run(async () => {
+      await bridge.api('DELETE', `/v1/custom-apps/${a.id}`)
+      onRemoved()
+    })
   const disconnect = () =>
     run(() => bridge.api('DELETE', `/v1/integrations/${a.id}?profile=${encodeURIComponent(SHARED)}`))
   const setWho = (next: string[] | undefined) => {
@@ -269,6 +316,11 @@ function AppSheet({
           <div className="dim">{a.blurb}</div>
         </div>
       </div>
+      {a.address && (
+        <code className="custom-address" title={a.address}>
+          {a.address}
+        </code>
+      )}
       <p className="dim">{signInText(a)}</p>
       {a.note && a.state !== 'connected' && <div className="key-hint">{a.note}</div>}
       <WhoPicker id={a.id} profiles={profiles} who={who} setWho={setWho} busy={busy} />
@@ -283,6 +335,17 @@ function AppSheet({
           <button className="btn" disabled={busy} onClick={() => void disconnect()}>
             Cancel sign-in
           </button>
+        ) : a.custom ? (
+          <>
+            <button className="btn" disabled={busy} onClick={() => void remove()}>
+              Remove
+            </button>
+            {(a.state === 'expired' || (!live && a.sign_in === 'browser')) && (
+              <button className="btn primary" disabled={busy} onClick={() => void connect()}>
+                {a.state === 'expired' ? 'Sign in again' : 'Sign in'}
+              </button>
+            )}
+          </>
         ) : live ? (
           <>
             <button className="btn" disabled={busy} onClick={() => void disconnect()}>

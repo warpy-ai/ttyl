@@ -27,6 +27,7 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
       .catch((e) => setError(errText(e)))
     return bridge.onEvent((ev) => {
       if (ev.type === 'integration') setItems((xs) => (xs ? applyIntegration(xs, ev.integration, profile) : xs))
+      if (ev.type === 'integration_removed') setItems((xs) => (xs ? xs.filter((i) => i.id !== ev.id) : xs))
     })
   }, [bridge, profile])
 
