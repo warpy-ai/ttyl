@@ -246,6 +246,10 @@ fn status_of(id: &str) -> String {
 /// Shows the system prompt where macOS has one, and returns the new status.
 #[tauri::command]
 pub async fn request_permission(app: AppHandle, id: String) -> Result<String, String> {
+    // macOS asks in its own alert, at an ordinary window level: setup steps
+    // down until ttyl comes forward again, so the alert isn't hidden
+    // behind it.
+    crate::windows::sink_panels(&app, true);
     match id.as_str() {
         "microphone" => {
             // Opening the microphone is what makes macOS ask.
