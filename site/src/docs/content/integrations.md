@@ -63,6 +63,16 @@ http://localhost:47615/callback
 
 For Google, create an OAuth client of type **Desktop app** and turn on the Gmail and Drive APIs. One Google client serves both.
 
+For Slack, add these **user token scopes** under OAuth & Permissions:
+
+```text
+canvases:read canvases:write channels:history channels:read chat:write emoji:read
+files:read files:write groups:history groups:read im:history im:read mpim:history
+mpim:read reactions:read reactions:write search:read.files search:read.im
+search:read.mpim search:read.private search:read.public search:read.users
+users:read users:read.email
+```
+
 ```sh
 TTYL_CLIENT_SECRET=... ttyl integrations app slack --client-id 123.456
 ```

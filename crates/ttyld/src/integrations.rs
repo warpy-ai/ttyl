@@ -67,9 +67,19 @@ const GOOGLE_CLIENT_ID: Option<&str> = option_env!("TTYL_GOOGLE_CLIENT_ID");
 const GOOGLE_CLIENT_SECRET: Option<&str> = option_env!("TTYL_GOOGLE_CLIENT_SECRET");
 const SLACK_CLIENT_ID: Option<&str> = option_env!("TTYL_SLACK_CLIENT_ID");
 const SLACK_CLIENT_SECRET: Option<&str> = option_env!("TTYL_SLACK_CLIENT_SECRET");
-/// The client ids of ttyl's registered apps, used when a build sets none.
-const DEFAULT_GOOGLE_CLIENT_ID: &str = "";
-const DEFAULT_SLACK_CLIENT_ID: &str = "";
+/// The client ids of ttyl's registered apps, used when a build sets none:
+/// the Google Cloud project `ttyl-516018` ("ttyl desktop" client) and the
+/// Slack app `A0CMKKY5F8A` in the Warpy workspace.
+const DEFAULT_GOOGLE_CLIENT_ID: &str =
+    "512488915024-4rclrp5h47lrlpv3g395ik989ekrcrao.apps.googleusercontent.com";
+const DEFAULT_SLACK_CLIENT_ID: &str = "12728442161973.12733678185282";
+
+/// The user-token scopes ttyl's Slack app declares.
+const SLACK_SCOPES: &str = "canvases:read canvases:write channels:history channels:read \
+    chat:write emoji:read files:read files:write groups:history groups:read im:history \
+    im:read mpim:history mpim:read reactions:read reactions:write search:read.files \
+    search:read.im search:read.mpim search:read.private search:read.public search:read.users \
+    users:read users:read.email";
 
 /// The OAuth apps this build ships with, by app name (`google`, `slack`).
 /// An app needs its id and secret: without the secret (a local build that
@@ -318,7 +328,11 @@ fn builtin() -> Vec<Provider> {
             auth_metadata: Some(
                 "https://mcp.slack.com/.well-known/oauth-authorization-server".into(),
             ),
-            scopes: None,
+            // The user scopes ttyl's Slack app declares: reading, searching,
+            // posting, files, canvases and reactions. Slack refuses scopes
+            // an app doesn't list, so this can't be "whatever the server
+            // offers".
+            scopes: Some(SLACK_SCOPES.into()),
             extra_auth_params: vec![],
             send_resource: false,
             endpoints: None,

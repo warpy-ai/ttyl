@@ -68,7 +68,7 @@ export function setupSteps(i: IntegrationView): string[] {
   }
   return [
     'Create a Slack app from scratch in your workspace.',
-    `Under OAuth & Permissions, add the redirect URL ${redirect}.`,
+    `Under OAuth & Permissions, add the redirect URL ${redirect} and the user token scopes ttyl lists in its docs.`,
     'Paste the app’s client ID and secret from Basic Information below.',
   ]
 }
