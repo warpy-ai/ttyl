@@ -654,10 +654,17 @@ async fn main() -> anyhow::Result<()> {
                 println!("{id} is connected. It needs no sign-in.");
                 return Ok(());
             }
-            println!(
-                "Opening your browser to sign in. If it doesn't open, visit:\n{}",
-                started.auth_url
-            );
+            match &started.user_code {
+                Some(code) => println!(
+                    "Your GitHub code is {code}. Opening GitHub to enter it. If it doesn't \
+                     open, visit:\n{}",
+                    started.auth_url
+                ),
+                None => println!(
+                    "Opening your browser to sign in. If it doesn't open, visit:\n{}",
+                    started.auth_url
+                ),
+            }
             if cfg!(target_os = "macos") {
                 let _ = std::process::Command::new("open")
                     .arg(&started.auth_url)

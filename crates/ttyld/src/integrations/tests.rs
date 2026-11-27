@@ -486,7 +486,8 @@ fn the_catalog_lists_the_builtins_then_the_hosted_apps() {
     let ctx = all.iter().find(|p| p.id == "context7").unwrap();
     assert_eq!(ctx.registration, Registration::None);
     let gh = catalog().into_iter().find(|p| p.id == "github").unwrap();
-    assert!(matches!(gh.registration, Registration::App { .. }));
+    // The ttyl GitHub App: nothing for the owner to register.
+    assert_eq!(gh.registration, Registration::GithubApp);
     assert_eq!(gh.rest_api.as_deref(), Some("https://api.github.com"));
 }
 
@@ -886,4 +887,114 @@ async fn custom_addresses_are_asked_whether_they_want_a_sign_in() {
         s.integ.add_custom(custom("No server")).await,
         Err(CoreError::BadRequest(_))
     ));
+}
+
+/// A pretend github.com for the device sign-in: pending once, then yes.
+async fn fake_github_login() -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let polls = Arc::new(AtomicU32::new(0));
+    let app = Router::new()
+        .route(
+            "/login/device/code",
+            post(|Form(f): Form<HashMap<String, String>>| async move {
+                assert_eq!(f.get("client_id").map(String::as_str), Some("Iv1.test"));
+                assert!(!f.contains_key("client_secret"));
+                Json(json!({
+                    "device_code": "dev-1",
+                    "user_code": "ABCD-1234",
+                    "verification_uri": "https://github.com/login/device",
+                    "expires_in": 900,
+                    "interval": 1
+                }))
+            }),
+        )
+        .route(
+            "/login/oauth/access_token",
+            post(move |Form(f): Form<HashMap<String, String>>| {
+                let polls = Arc::clone(&polls);
+                async move {
+                    assert!(!f.contains_key("client_secret"));
+                    if polls.fetch_add(1, Ordering::SeqCst) == 0 {
+                        return Json(json!({ "error": "authorization_pending" }));
+                    }
+                    Json(json!({ "access_token": "ghu-app-token", "token_type": "bearer" }))
+                }
+            }),
+        )
+        .route("/user", get(|| async { Json(json!({ "login": "lucas" })) }));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    base
+}
+
+#[tokio::test]
+async fn github_connects_through_the_ttyl_github_app() {
+    let base = fake_github_login().await;
+    let fake = Fake {
+        base: base.clone(),
+        refreshes: Arc::new(AtomicU32::new(0)),
+    };
+    let mut s = setup(vec![provider("github", &fake, Registration::GithubApp)]);
+    let gh = crate::github::Github::new(
+        crate::github::GithubConfig {
+            client_id: Some("Iv1.test".into()),
+            app_slug: Some("ttyl-codes".into()),
+            web: base.clone(),
+            api: base.clone(),
+            clone_base: base.clone(),
+            clone_root: s.data.join("repos"),
+        },
+        Arc::new(MemoryStore::default()),
+        s.integ.events.clone(),
+    );
+    s.integ.set_github(Arc::clone(&gh));
+
+    let before = &s.integ.list("default").unwrap()[0];
+    assert_eq!(before.sign_in, "github_app");
+    assert!(!before.needs_app && before.app_console.is_none());
+    assert_eq!(
+        before.install_url.as_deref(),
+        Some(format!("{base}/apps/ttyl-codes/installations/new").as_str())
+    );
+
+    // Signed out: a device code to type on GitHub, no secret anywhere.
+    let started = s.integ.connect("github", "default", None).await.unwrap();
+    assert!(!started.done);
+    assert_eq!(started.user_code.as_deref(), Some("ABCD-1234"));
+    assert_eq!(started.auth_url, "https://github.com/login/device");
+    assert_eq!(
+        s.integ.list("default").unwrap()[0].state,
+        IntegrationState::Connecting
+    );
+
+    // GitHub says yes: the profile is connected.
+    loop {
+        let ev = tokio::time::timeout(Duration::from_secs(5), s.events.recv())
+            .await
+            .expect("an event")
+            .unwrap();
+        if let StreamEvent::Integration { integration: i } = ev {
+            if i.profile == "default" && i.state == IntegrationState::Connected {
+                break;
+            }
+        }
+    }
+    let h = s.integ.headers("github", "default").await.unwrap();
+    assert_eq!(h["Authorization"], "Bearer ghu-app-token");
+    assert!(fragment(&s, "default")["mcpServers"]["github"]["headersHelper"].is_string());
+    assert!(s.integ.headers("github", "work").await.is_err());
+
+    // Another profile reuses the sign-in at once.
+    let work = s.integ.connect("github", "work", None).await.unwrap();
+    assert!(work.done && work.user_code.is_none());
+    assert_eq!(
+        s.integ.headers("github", "work").await.unwrap()["Authorization"],
+        "Bearer ghu-app-token"
+    );
+
+    // Signing out of GitHub leaves the connection asking for a sign-in.
+    gh.logout().unwrap();
+    let after = &s.integ.list("default").unwrap()[0];
+    assert_eq!(after.state, IntegrationState::Expired);
+    assert!(s.integ.headers("github", "default").await.is_err());
 }

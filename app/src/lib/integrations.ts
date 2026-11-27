@@ -1,7 +1,7 @@
 // How the app shows an integration: status label, tone and the one action
 // its row offers. Kept apart from the view so it can be tested.
 
-import type { IntegrationView } from './types.ts'
+import type { ConnectStarted, IntegrationView } from './types.ts'
 
 export type IntegrationAction = 'setup' | 'connect' | 'cancel' | 'reconnect' | 'disconnect'
 export type Tone = 'ok' | 'warn' | 'error' | 'idle'
@@ -18,6 +18,7 @@ export function look(i: IntegrationView): IntegrationLook {
     case 'connected':
       return { label: 'Connected', tone: 'ok', action: 'disconnect', actionLabel: 'Disconnect' }
     case 'connecting':
+      if (i.sign_in === 'github_app') return { label: 'Enter the code on GitHub', tone: 'warn', action: 'cancel', actionLabel: 'Cancel' }
       return { label: 'Finish signing in in your browser…', tone: 'warn', action: 'cancel', actionLabel: 'Cancel' }
     case 'expired':
       return { label: 'Sign in again', tone: 'warn', action: 'reconnect', actionLabel: 'Sign in' }
@@ -28,6 +29,16 @@ export function look(i: IntegrationView): IntegrationLook {
         ? { label: 'Needs a one-time app setup', tone: 'idle', action: 'setup', actionLabel: 'Set up…' }
         : { label: 'Not connected', tone: 'idle', action: 'connect', actionLabel: 'Connect' }
   }
+}
+
+/**
+ * After a connect call: a browser sign-in opens its page; a GitHub App
+ * device sign-in shows its code in the row first (GithubDeviceCode), so
+ * nothing opens yet.
+ */
+export function afterConnect(r: ConnectStarted, open: (url: string) => unknown): void {
+  if (r.done || r.user_code) return
+  void open(r.auth_url)
 }
 
 /** Merges a stream event into a list for one profile. */
@@ -53,13 +64,6 @@ export function setupSteps(i: IntegrationView): string[] {
       'Set up the OAuth consent screen (External, add yourself as a test user).',
       `Create an OAuth client ID of type Desktop app. ttyl signs in at ${redirect}.`,
       'Paste the client ID and secret below. One Google app covers Gmail and Drive.',
-    ]
-  }
-  if (i.id === 'github') {
-    return [
-      'On GitHub, open Settings, Developer settings, OAuth Apps, and register a new app named ttyl.',
-      `Use any homepage URL and set the callback URL to ${redirect}.`,
-      'Generate a client secret, then paste the client ID and secret below. One app covers every profile.',
     ]
   }
   return [

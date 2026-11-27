@@ -704,8 +704,9 @@ pub struct IntegrationView {
     #[serde(default)]
     pub category: String,
     /// How it connects: `browser` (a sign-in ttyl registers itself),
-    /// `app` (the owner's OAuth app first), `none` (no sign-in) or `key`
-    /// (a key the owner pasted, for an app they added).
+    /// `app` (the owner's OAuth app first), `github_app` (the ttyl GitHub
+    /// App: a device-code sign-in, nothing to register), `none` (no
+    /// sign-in) or `key` (a key the owner pasted, for an app they added).
     #[serde(default = "default_sign_in")]
     pub sign_in: String,
     /// In a profile's list: the connection is the one made for every
@@ -723,6 +724,10 @@ pub struct IntegrationView {
     /// that starts it. Never a key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    /// For the GitHub App sign-in: where the owner installs ttyl on their
+    /// account or organizations and picks its repositories.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub install_url: Option<String>,
 }
 
 /// Adds an MCP server that isn't in the catalog, for every profile or the
@@ -809,6 +814,9 @@ pub struct ConnectStarted {
     /// The app needs no sign-in and is connected already.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+    /// A device sign-in (GitHub): the code to type at `auth_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_code: Option<String>,
 }
 
 /// The OAuth app the owner registered with a provider that has no dynamic

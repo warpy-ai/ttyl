@@ -253,11 +253,16 @@ async fn main() -> anyhow::Result<()> {
         Arc::clone(&store),
         core.event_sender(),
     ));
-    core.set_github(ttyld::github::Github::new(
+    let github = ttyld::github::Github::new(
         ttyld::github::GithubConfig::standard(&paths::home()),
         store,
         core.event_sender(),
-    ));
+    );
+    // The GitHub integration rides on the owner's GitHub App sign-in.
+    if let Ok(integrations) = core.integrations() {
+        integrations.set_github(Arc::clone(&github));
+    }
+    core.set_github(github);
     // Number events, decide alerts and keep the Mac awake from the start.
     core.journal();
     // Phone access over Tailscale; listens only once the owner turns it on.

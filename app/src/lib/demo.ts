@@ -624,10 +624,10 @@ export function createDemoBridge(): Bridge {
   // Apps (the Marketplace): the six built in, then the hosted catalog ttyld
   // ships. GitHub is shared by every profile, Linear by two, Sentry needs a
   // new sign-in; the browser sign-in is simulated.
-  type Row = [id: string, name: string, blurb: string, category: string, signIn: 'browser' | 'app' | 'none' | 'key']
+  type Row = [id: string, name: string, blurb: string, category: string, signIn: 'browser' | 'app' | 'github_app' | 'none' | 'key']
   const CATALOG: Row[] = [
     ['linear', 'Linear', 'Find, create and update issues, projects and comments', 'coding', 'browser'],
-    ['github', 'GitHub', 'Read code and issues, push branches, open and review pull requests', 'coding', 'app'],
+    ['github', 'GitHub', 'Read code and issues, push branches, open and review pull requests', 'coding', 'github_app'],
     ['slack', 'Slack', 'Search messages and channels, read threads, draft and send messages', 'work', 'app'],
     ['gmail', 'Gmail', 'Search and read mail, and write drafts for you to send', 'work', 'app'],
     ['drive', 'Google Drive', 'Search and read Docs, Sheets and files, and create new ones', 'docs', 'app'],
@@ -642,11 +642,12 @@ export function createDemoBridge(): Bridge {
   const apps = new Set<string>(['github'])
   const conns = new Map<string, IntegrationView['state']>([
     ['*/team-wiki', 'connected'],
-    ['*/github', 'connected'],
     ['*/linear', 'connected'],
     ['*/sentry', 'expired'],
     ['*/context7', 'connected'],
   ])
+  // `?github=off` starts with GitHub not connected (the ttyl GitHub App flow).
+  if (typeof location === 'undefined' || new URLSearchParams(location.search).get('github') !== 'off') conns.set('*/github', 'connected')
   const only = new Map<string, string[]>([['linear', ['code', 'default']]])
   const integrationView = (iid: string, profile: string): IntegrationView => {
     const [, name, blurb, category, signIn] = CATALOG.find((c) => c[0] === iid)!
@@ -680,6 +681,7 @@ export function createDemoBridge(): Bridge {
       ...(state === 'connected' || state === 'expired' ? { connected_at: now() - 86_400_000 } : {}),
       ...(state === 'expired' ? { note: 'Sentry refused the saved sign-in' } : {}),
       ...(customAddress.has(iid) ? { custom: true, address: customAddress.get(iid) } : {}),
+      ...(signIn === 'github_app' ? { install_url: github.install_url ?? undefined } : {}),
     }
   }
   const customApi = (method: string, cid: string | undefined, body: unknown): unknown => {
@@ -1299,7 +1301,21 @@ export function createDemoBridge(): Bridge {
           if (b.profiles) only.set(rid!, b.profiles)
           else only.delete(rid!)
         }
-        if (v.sign_in === 'none') {
+        if (v.sign_in === 'github_app' && !github.signed_in) {
+          // The ttyl GitHub App: a device code, then connected once GitHub says yes.
+          const g = (github.pending ? { ...github } : githubApi('POST', 'login', null)) as GithubView
+          conns.set(`${profile}/${rid}`, 'connecting')
+          emitIntegration(rid!, profile)
+          const wait = setInterval(() => {
+            if (conns.get(`${profile}/${rid}`) !== 'connecting') return clearInterval(wait)
+            if (!github.signed_in) return
+            clearInterval(wait)
+            conns.set(`${profile}/${rid}`, 'connected')
+            emitIntegration(rid!, profile)
+          }, 250)
+          return { auth_url: g.pending!.verification_uri, user_code: g.pending!.user_code } as T
+        }
+        if (v.sign_in === 'none' || v.sign_in === 'github_app') {
           conns.set(`${profile}/${rid}`, 'connected')
           emitIntegration(rid!, profile)
           return { auth_url: '', done: true } as T
