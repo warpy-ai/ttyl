@@ -154,6 +154,8 @@ fn provider(id: &str, fake: &Fake, registration: Registration) -> Provider {
         send_resource: true,
         endpoints: None,
         rest_api: Some(fake.base.clone()),
+        command: None,
+        custom: false,
     }
 }
 
@@ -182,6 +184,10 @@ fn setup(providers: Vec<Provider>) -> Setup {
                 "header".into(),
                 "--socket".into(),
                 "/Users/me/Library/Application Support/ttyl/ttyld.sock".into(),
+            ],
+            launcher: vec![
+                "/Applications/ttyl.app/Contents/MacOS/ttyld".into(),
+                "mcp".into(),
             ],
             callback_port: 0,
             providers,
@@ -661,4 +667,223 @@ async fn apps_without_a_sign_in_connect_at_once() {
         s.integ.list("work").unwrap()[0].state,
         IntegrationState::Connected
     );
+}
+
+/// An MCP server that answers `initialize` with `status`.
+async fn probe_server(status: u16) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route(
+        "/mcp",
+        post(move || async move {
+            (
+                axum::http::StatusCode::from_u16(status).unwrap(),
+                Json(json!({ "jsonrpc": "2.0", "id": 1, "result": {} })),
+            )
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("{base}/mcp")
+}
+
+fn custom(name: &str) -> ttyl_api::api::AddCustomApp {
+    ttyl_api::api::AddCustomApp {
+        name: name.into(),
+        ..Default::default()
+    }
+}
+
+/// Every file ttyld wrote, for checking no key reached one.
+fn all_files(dir: &std::path::Path) -> String {
+    let mut out = String::new();
+    for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out += &all_files(&p);
+        } else {
+            out += &std::fs::read_to_string(&p).unwrap_or_default();
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn custom_apps_with_a_key_keep_it_in_the_store() {
+    let s = setup(vec![]);
+    let mut req = custom("Acme Search");
+    req.url = Some("https://mcp.acme.test/mcp".into());
+    req.headers
+        .insert("Authorization".into(), " Bearer sk-secret ".into());
+    req.profiles = Some(vec!["work".into()]);
+    let v = s.integ.add_custom(req).await.unwrap();
+    assert_eq!(v.id, "acme-search");
+    assert_eq!(v.sign_in, "key");
+    assert_eq!(v.state, IntegrationState::Connected);
+    assert!(v.custom);
+    assert_eq!(v.address.as_deref(), Some("https://mcp.acme.test/mcp"));
+    assert_eq!(v.category, "custom");
+    assert_eq!(v.profiles, Some(vec!["work".to_string()]));
+
+    // Only the profile picked gets it, through the helper.
+    let server = &fragment(&s, "work")["mcpServers"]["acme-search"];
+    assert_eq!(server["url"], "https://mcp.acme.test/mcp");
+    assert!(server["headersHelper"]
+        .as_str()
+        .unwrap()
+        .ends_with("acme-search '*'"));
+    assert!(fragment(&s, "default")["mcpServers"]
+        .get("acme-search")
+        .is_none());
+    let h = s.integ.headers("acme-search", "work").await.unwrap();
+    assert_eq!(h["Authorization"], "Bearer sk-secret");
+    assert!(s.integ.headers("acme-search", "default").await.is_err());
+    assert!(!all_files(&s.data).contains("sk-secret"));
+
+    // The same server twice, or one from the list, is refused.
+    let mut again = custom("Acme again");
+    again.url = Some("https://mcp.acme.test/mcp/".into());
+    again.sign_in = Some("none".into());
+    assert!(matches!(
+        s.integ.add_custom(again).await,
+        Err(CoreError::Conflict(_))
+    ));
+
+    // A restart lists it again.
+    let reloaded = Integrations::new(
+        IntegrationsConfig {
+            data_dir: s.data.clone(),
+            profiles_dir: s._dir.path().join("profiles"),
+            helper: vec!["ttyld".into(), "header".into()],
+            launcher: vec!["ttyld".into(), "mcp".into()],
+            callback_port: 0,
+            providers: vec![],
+        },
+        Arc::clone(&s.store) as Arc<dyn SecretStore>,
+        broadcast::channel(4).0,
+    );
+    let listed = reloaded.list("work").unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].state, IntegrationState::Connected);
+    assert_eq!(
+        reloaded.headers("acme-search", "work").await.unwrap()["Authorization"],
+        "Bearer sk-secret"
+    );
+
+    // Removing it forgets the key, the listing and the server.
+    let mut events = s.integ.events.subscribe();
+    s.integ.remove_custom("acme-search").unwrap();
+    assert!(s
+        .store
+        .get(&token_account(SHARED, "acme-search"))
+        .unwrap()
+        .is_none());
+    assert!(s.integ.list("work").unwrap().is_empty());
+    assert!(fragment(&s, "work")["mcpServers"]
+        .get("acme-search")
+        .is_none());
+    assert!(matches!(
+        events.recv().await.unwrap(),
+        StreamEvent::IntegrationRemoved { id } if id == "acme-search"
+    ));
+    assert!(matches!(
+        s.integ.remove_custom("acme-search"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn custom_commands_run_directly_or_through_ttyld_with_keys() {
+    let s = setup(vec![]);
+    let mut plain = custom("Files");
+    plain.command = Some("npx".into());
+    plain.args = vec![
+        "-y".into(),
+        "@acme/files".into(),
+        "/Users/me/my notes".into(),
+    ];
+    let v = s.integ.add_custom(plain).await.unwrap();
+    assert_eq!(v.sign_in, "none");
+    assert_eq!(
+        v.address.as_deref(),
+        Some("npx -y @acme/files '/Users/me/my notes'")
+    );
+    let server = &fragment(&s, "default")["mcpServers"]["files"];
+    assert_eq!(server["type"], "stdio");
+    assert_eq!(server["command"], "npx");
+    assert_eq!(server["args"][2], "/Users/me/my notes");
+
+    let mut keyed = custom("Files");
+    keyed.command = Some("uvx".into());
+    keyed.args = vec!["acme-mcp".into()];
+    keyed.env.insert("ACME_TOKEN".into(), "tok-123".into());
+    let v = s.integ.add_custom(keyed).await.unwrap();
+    assert_eq!(v.id, "files-2");
+    assert_eq!(v.sign_in, "key");
+    let server = &fragment(&s, "work")["mcpServers"]["files-2"];
+    assert_eq!(
+        server["command"],
+        "/Applications/ttyl.app/Contents/MacOS/ttyld"
+    );
+    assert_eq!(server["args"], json!(["mcp", "files-2", "*"]));
+    let launch = s.integ.launch("files-2", "work").unwrap();
+    assert_eq!(launch.command, "uvx");
+    assert_eq!(launch.args, vec!["acme-mcp"]);
+    assert_eq!(launch.env["ACME_TOKEN"], "tok-123");
+    assert!(!all_files(&s.data).contains("tok-123"));
+
+    // Headers go with addresses, variables with commands.
+    let mut wrong = custom("Wrong");
+    wrong.command = Some("acme".into());
+    wrong.headers.insert("X-Key".into(), "k".into());
+    assert!(matches!(
+        s.integ.add_custom(wrong).await,
+        Err(CoreError::BadRequest(_))
+    ));
+    let mut bad_env = custom("Wrong");
+    bad_env.command = Some("acme".into());
+    bad_env.env.insert("1BAD".into(), "k".into());
+    assert!(matches!(
+        s.integ.add_custom(bad_env).await,
+        Err(CoreError::BadRequest(_))
+    ));
+}
+
+#[tokio::test]
+async fn custom_addresses_are_asked_whether_they_want_a_sign_in() {
+    let fake = fake_provider(false).await;
+    let s = setup(vec![provider("fake", &fake, Registration::Dynamic)]);
+
+    let mut open = custom("Open docs");
+    open.url = Some(probe_server(200).await);
+    let v = s.integ.add_custom(open).await.unwrap();
+    assert_eq!(v.sign_in, "none");
+    assert_eq!(v.state, IntegrationState::Connected);
+
+    let mut closed = custom("Locked");
+    closed.url = Some(probe_server(401).await);
+    let v = s.integ.add_custom(closed).await.unwrap();
+    assert_eq!(v.sign_in, "browser");
+    assert_eq!(v.state, IntegrationState::Disconnected);
+
+    let mut missing = custom("Missing");
+    missing.url = Some(probe_server(404).await);
+    let err = s.integ.add_custom(missing).await.unwrap_err();
+    assert!(err.to_string().contains("404"), "{err}");
+
+    // A server from the list is connected there instead.
+    let mut listed = custom("Fake again");
+    listed.url = Some(format!("{}/mcp", fake.base));
+    listed.sign_in = Some("browser".into());
+    let err = s.integ.add_custom(listed).await.unwrap_err();
+    assert!(err.to_string().contains("in the list already"), "{err}");
+
+    // Apps from the list can't be removed, only disconnected.
+    assert!(matches!(
+        s.integ.remove_custom("fake"),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(matches!(
+        s.integ.add_custom(custom("No server")).await,
+        Err(CoreError::BadRequest(_))
+    ));
 }

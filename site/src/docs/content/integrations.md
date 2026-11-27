@@ -1,6 +1,6 @@
 ---
 title: Apps
-description: Connect 55 hosted apps, from Linear and GitHub to Notion, Sentry and Stripe, once for every profile or only the ones you pick. Sign-ins run in your browser and tokens stay in your Keychain.
+description: Connect 55 hosted apps, from Linear and GitHub to Notion, Sentry and Stripe, or add any MCP server of your own, once for every profile or only the ones you pick. Sign-ins run in your browser and keys stay in your Keychain.
 ---
 
 Mates reach apps through each provider's own remote MCP server. ttyl adds no tools of its own; it handles the sign-in and hands each session a working server. **Settings › Apps** lists them by group (Coding, Docs & files, Work & meetings, Design, Research, Data, Business, Automation), with search and the connected ones on top. Most sign in with your browser and nothing else; a few, like Context7 and DeepWiki, need no sign-in at all.
@@ -28,6 +28,18 @@ ttyl integrations                                   # status in the default prof
 ttyl integrations connect linear --profile work     # opens the browser
 ttyl integrations disconnect linear --profile work
 ```
+
+## Add an app of your own
+
+Any MCP server that isn't listed works too. Click **+ Add custom app** next to the search, then pick how to add it:
+
+- **Server address**: a remote server's URL (`https`, or `http` on this Mac). For **Sign-in**, leave **Find out** and ttyl asks the server whether it wants a browser sign-in, or pick **In the browser**, **API key** (a header such as `Authorization: Bearer …`) or **None**.
+- **Command**: a server that runs on this Mac, like `npx -y @acme/mcp-server`. Tick the box to add the environment variables it needs, such as an API key.
+- **Paste config**: paste what the app's docs show and ttyl fills in the form. It reads an `mcpServers` block (Claude, Cursor), VS Code's `servers`, Zed's `context_servers`, or a `claude mcp add` line. Placeholders like `<YOUR_API_KEY>` are left empty for you to fill.
+
+Choose who can use it, as for any app, and click **Add**. Your apps sit in **Added by you** at the top of the list; **Remove** forgets the app and its keys.
+
+Keys you paste go to the macOS Keychain, never to a file. A remote server gets its headers from ttyl on each start, and a command with keys is started by ttyl, which hands it its environment. Only add servers you trust: a mate can call any tool they offer, after you approve it.
 
 ## One-time app setup
 

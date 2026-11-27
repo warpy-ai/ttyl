@@ -700,7 +700,8 @@ pub struct IntegrationView {
     #[serde(default)]
     pub category: String,
     /// How it connects: `browser` (a sign-in ttyl registers itself),
-    /// `app` (the owner's OAuth app first) or `none` (no sign-in).
+    /// `app` (the owner's OAuth app first), `none` (no sign-in) or `key`
+    /// (a key the owner pasted, for an app they added).
     #[serde(default = "default_sign_in")]
     pub sign_in: String,
     /// In a profile's list: the connection is the one made for every
@@ -711,6 +712,51 @@ pub struct IntegrationView {
     /// the profiles that get it. `None` means every profile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profiles: Option<Vec<String>>,
+    /// The owner added it ("Add custom app"); removing it forgets it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub custom: bool,
+    /// For an app the owner added: its server address, or the command
+    /// that starts it. Never a key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+}
+
+/// Adds an MCP server that isn't in the catalog, for every profile or the
+/// ones picked: a remote one by `url`, or a local one by `command`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AddCustomApp {
+    pub name: String,
+    /// A remote server (streamable HTTP). `https`, or `http` on this Mac.
+    #[serde(default)]
+    pub url: Option<String>,
+    /// A local server run over stdio: the program, then `args`.
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// For `url`: `browser` or `none`. Left out, ttyl asks the server and
+    /// picks; it is `key` whenever `headers` are given.
+    #[serde(default)]
+    pub sign_in: Option<String>,
+    /// For `url`: headers sent with every request (an API key). Kept in
+    /// the macOS Keychain.
+    #[serde(default)]
+    pub headers: std::collections::BTreeMap<String, String>,
+    /// For `command`: its environment. Kept in the macOS Keychain; ttyld
+    /// starts the server with them.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
+    /// `None` is every profile.
+    #[serde(default)]
+    pub profiles: Option<Vec<String>>,
+}
+
+/// How `ttyld mcp` starts a local server the owner added.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct McpLaunch {
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 fn default_sign_in() -> String {
@@ -958,6 +1004,10 @@ pub enum StreamEvent {
     /// An integration changed state in a profile.
     Integration {
         integration: IntegrationView,
+    },
+    /// An app the owner added was removed.
+    IntegrationRemoved {
+        id: String,
     },
     Handoff {
         handoff: HandoffView,

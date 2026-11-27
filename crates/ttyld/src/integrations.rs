@@ -61,6 +61,9 @@ pub enum Registration {
     App { app: String, console: String },
     /// The server needs no sign-in at all.
     None,
+    /// The owner pasted a key: fixed headers (a remote server) or
+    /// environment variables (a command), kept in the store.
+    Key,
 }
 
 #[derive(Debug, Clone)]
@@ -89,6 +92,11 @@ pub struct Provider {
     /// The provider's REST API, for the few calls ttyld makes itself
     /// (GitHub: merging a pull request the owner approved).
     pub rest_api: Option<String>,
+    /// A local server: the program and its arguments, run over stdio.
+    /// `mcp_url` is empty then.
+    pub command: Option<Vec<String>>,
+    /// Added by the owner in Apps ("Add custom app"), kept in `custom.json`.
+    pub custom: bool,
 }
 
 /// One hosted app from `apps.json`.
@@ -126,6 +134,8 @@ pub fn catalog() -> Vec<Provider> {
         send_resource: true,
         endpoints: None,
         rest_api: None,
+        command: None,
+        custom: false,
     }));
     all
 }
@@ -150,6 +160,8 @@ fn builtin() -> Vec<Provider> {
         send_resource: false,
         endpoints: None,
         rest_api: None,
+        command: None,
+        custom: false,
     };
     vec![
         Provider {
@@ -165,6 +177,8 @@ fn builtin() -> Vec<Provider> {
             send_resource: true,
             endpoints: None,
             rest_api: None,
+            command: None,
+            custom: false,
         },
         Provider {
             id: "github".into(),
@@ -185,6 +199,8 @@ fn builtin() -> Vec<Provider> {
                 "https://github.com/login/oauth/access_token".into(),
             )),
             rest_api: Some("https://api.github.com".into()),
+            command: None,
+            custom: false,
         },
         Provider {
             id: "slack".into(),
@@ -204,6 +220,8 @@ fn builtin() -> Vec<Provider> {
             send_resource: false,
             endpoints: None,
             rest_api: None,
+            command: None,
+            custom: false,
         },
         google(
             "gmail",
@@ -234,6 +252,8 @@ fn builtin() -> Vec<Provider> {
             send_resource: true,
             endpoints: None,
             rest_api: None,
+            command: None,
+            custom: false,
         },
     ]
 }
@@ -245,6 +265,9 @@ pub struct IntegrationsConfig {
     pub profiles_dir: PathBuf,
     /// The command a session runs for headers; `<id> <profile>` is appended.
     pub helper: Vec<String>,
+    /// The command a session runs to start a local server whose keys are
+    /// in the store; `<id> <profile>` is appended (`ttyld mcp`).
+    pub launcher: Vec<String>,
     /// `0` picks a free port (tests).
     pub callback_port: u16,
     pub providers: Vec<Provider>,
@@ -314,6 +337,8 @@ struct AuthServer {
 
 pub struct Integrations {
     cfg: IntegrationsConfig,
+    /// The catalog, then the apps the owner added (`custom.json`).
+    providers: Mutex<Vec<Provider>>,
     store: Arc<dyn SecretStore>,
     http: reqwest::Client,
     events: broadcast::Sender<StreamEvent>,
@@ -381,7 +406,10 @@ impl Integrations {
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
+        let mut providers = cfg.providers.clone();
+        providers.extend(custom::load(&cfg.data_dir.join("integrations")));
         Arc::new(Self {
+            providers: Mutex::new(providers),
             cfg,
             store,
             http: http.build().expect("http client"),
@@ -405,11 +433,13 @@ impl Integrations {
             .join(format!("{profile}.mcp.json"))
     }
 
-    fn provider(&self, id: &str) -> Result<&Provider> {
-        self.cfg
-            .providers
+    fn provider(&self, id: &str) -> Result<Provider> {
+        self.providers
+            .lock()
+            .unwrap()
             .iter()
             .find(|p| p.id == id)
+            .cloned()
             .ok_or_else(|| CoreError::NotFound(format!("no integration named `{id}`")))
     }
 
@@ -493,6 +523,28 @@ impl Integrations {
             if entry.expired.is_some() {
                 continue;
             }
+            if let Some(cmd) = &p.command {
+                // A local server. With keys, ttyld starts it so they never
+                // reach a file.
+                let words: Vec<String> = if p.registration == Registration::Key {
+                    self.cfg
+                        .launcher
+                        .iter()
+                        .cloned()
+                        .chain([id.clone(), scope.clone()])
+                        .collect()
+                } else {
+                    cmd.clone()
+                };
+                let Some((program, args)) = words.split_first() else {
+                    continue;
+                };
+                servers.insert(
+                    id.clone(),
+                    json!({ "type": "stdio", "command": program, "args": args }),
+                );
+                continue;
+            }
             if p.registration == Registration::None {
                 servers.insert(id.clone(), json!({ "type": "http", "url": p.mcp_url }));
                 continue;
@@ -561,6 +613,7 @@ impl Integrations {
         let (needs_app, console, sign_in) = match &p.registration {
             Registration::Dynamic => (false, None, "browser"),
             Registration::None => (false, None, "none"),
+            Registration::Key => (false, None, "key"),
             Registration::App { app, console } => {
                 (!state.apps.contains(app), Some(console.clone()), "app")
             }
@@ -585,6 +638,8 @@ impl Integrations {
             sign_in: sign_in.into(),
             shared: scope == SHARED && profile != SHARED,
             profiles: entry.and_then(|e| e.only.clone()),
+            custom: p.custom,
+            address: p.custom.then(|| custom::address(p)),
         }
     }
 
@@ -593,12 +648,12 @@ impl Integrations {
     fn emit(&self, id: &str, profile: &str) {
         if let Ok(p) = self.provider(id) {
             let _ = self.events.send(StreamEvent::Integration {
-                integration: self.view(p, profile),
+                integration: self.view(&p, profile),
             });
             if profile == SHARED {
                 for name in self.profile_names() {
                     let _ = self.events.send(StreamEvent::Integration {
-                        integration: self.view(p, &name),
+                        integration: self.view(&p, &name),
                     });
                 }
             }
@@ -607,12 +662,8 @@ impl Integrations {
 
     pub fn list(&self, profile: &str) -> Result<Vec<IntegrationView>> {
         self.check_profile(profile)?;
-        Ok(self
-            .cfg
-            .providers
-            .iter()
-            .map(|p| self.view(p, profile))
-            .collect())
+        let providers = self.providers.lock().unwrap().clone();
+        Ok(providers.iter().map(|p| self.view(p, profile)).collect())
     }
 
     /// Names of integrations a profile's mates get: its own and the
@@ -704,8 +755,9 @@ impl Integrations {
             self.save_state(&state)?;
         }
         let sharing: Vec<String> = self
-            .cfg
             .providers
+            .lock()
+            .unwrap()
             .iter()
             .filter(|q| matches!(&q.registration, Registration::App { app, .. } if app == name))
             .map(|q| q.id.clone())
@@ -716,7 +768,7 @@ impl Integrations {
         Ok(sharing
             .iter()
             .filter_map(|q| self.provider(q).ok())
-            .map(|q| self.view(q, "default"))
+            .map(|q| self.view(&q, "default"))
             .collect())
     }
 
@@ -737,7 +789,15 @@ impl Integrations {
             ));
         }
         let only = self.check_only(&only)?;
-        if p.registration == Registration::None {
+        if p.registration == Registration::Key
+            && self.store.get(&token_account(profile, id))?.is_none()
+        {
+            return Err(CoreError::BadRequest(format!(
+                "{} has no key saved here: remove it and add it again with its key",
+                p.name
+            )));
+        }
+        if matches!(p.registration, Registration::None | Registration::Key) {
             self.save_entry(profile, id, only)?;
             self.emit(id, profile);
             return Ok(ConnectStarted {
@@ -746,7 +806,7 @@ impl Integrations {
             });
         }
         let app: Option<IntegrationApp> = match &p.registration {
-            Registration::Dynamic | Registration::None => None,
+            Registration::Dynamic | Registration::None | Registration::Key => None,
             Registration::App { app, console } => {
                 let raw = self.store.get(&app_account(app))?.ok_or_else(|| {
                     CoreError::BadRequest(format!(
@@ -1271,6 +1331,14 @@ impl Integrations {
         if p.registration == Registration::None {
             return Ok(serde_json::Map::new());
         }
+        if p.registration == Registration::Key {
+            return Ok(self
+                .key(id, profile)?
+                .headers
+                .into_iter()
+                .map(|(k, v)| (k, Value::String(v)))
+                .collect());
+        }
         // A profile without its own sign-in uses the shared one.
         let requested = profile;
         let scope = {
@@ -1508,5 +1576,6 @@ async fn callback(
     ))
 }
 
+mod custom;
 #[cfg(test)]
 mod tests;

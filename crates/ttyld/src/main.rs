@@ -63,19 +63,44 @@ enum Sub {
     /// ttyld, which refreshes the token if needed.
     #[command(hide = true)]
     Header { id: String, profile: String },
+    /// Starts a local MCP server the owner added with keys: asks the
+    /// running ttyld for its command and environment, then becomes it.
+    /// Sessions run this as the server's command, so keys stay in the
+    /// Keychain.
+    #[command(hide = true)]
+    Mcp { id: String, profile: String },
+}
+
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| match b {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' => (b as char).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// `ttyld mcp`: fetch the launch, then exec it with stdio untouched.
+async fn exec_mcp(socket: PathBuf, id: &str, profile: &str) -> anyhow::Result<()> {
+    use std::os::unix::process::CommandExt;
+    let client = ttyl_client::Client::new(socket);
+    let launch: ttyl_api::api::McpLaunch = client
+        .get(&format!(
+            "/v1/integrations/{}/launch?profile={}",
+            enc(id),
+            enc(profile)
+        ))
+        .await?;
+    let err = std::process::Command::new(&launch.command)
+        .args(&launch.args)
+        .envs(&launch.env)
+        .exec();
+    anyhow::bail!("can't start {}: {err}", launch.command)
 }
 
 /// `ttyld header`: one request to the running daemon.
 async fn print_headers(socket: PathBuf, id: &str, profile: &str) -> anyhow::Result<()> {
     let client = ttyl_client::Client::new(socket);
-    let enc = |s: &str| -> String {
-        s.bytes()
-            .map(|b| match b {
-                b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' => (b as char).to_string(),
-                _ => format!("%{b:02X}"),
-            })
-            .collect()
-    };
     let headers: serde_json::Value = client
         .get(&format!(
             "/v1/integrations/{}/headers?profile={}",
@@ -126,15 +151,19 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
     let args = Args::parse();
-    if let Some(Sub::Header { id, profile }) = &args.cmd {
+    if let Some(cmd) = &args.cmd {
         let socket = args.socket.clone().unwrap_or_else(|| {
             args.data_dir
                 .clone()
                 .unwrap_or_else(paths::data_dir)
                 .join("ttyld.sock")
         });
-        if let Err(e) = print_headers(socket, id, profile).await {
-            eprintln!("ttyld header: {e:#}");
+        let (what, result) = match cmd {
+            Sub::Header { id, profile } => ("header", print_headers(socket, id, profile).await),
+            Sub::Mcp { id, profile } => ("mcp", exec_mcp(socket, id, profile).await),
+        };
+        if let Err(e) = result {
+            eprintln!("ttyld {what}: {e:#}");
             std::process::exit(1);
         }
         return Ok(());
@@ -211,6 +240,12 @@ async fn main() -> anyhow::Result<()> {
                 "--socket".into(),
                 socket.display().to_string(),
                 "header".into(),
+            ],
+            launcher: vec![
+                exe.display().to_string(),
+                "--socket".into(),
+                socket.display().to_string(),
+                "mcp".into(),
             ],
             callback_port: integrations::CALLBACK_PORT,
             providers: integrations::catalog(),

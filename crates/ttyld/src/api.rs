@@ -83,6 +83,12 @@ pub fn router(core: Arc<Core>) -> Router {
             axum::routing::put(set_integration_app),
         )
         .route("/v1/integrations/{id}/headers", get(integration_headers))
+        .route("/v1/integrations/{id}/launch", get(integration_launch))
+        .route("/v1/custom-apps", post(add_custom_app))
+        .route(
+            "/v1/custom-apps/{id}",
+            axum::routing::delete(remove_custom_app),
+        )
         .route("/v1/usage", get(usage))
         .route("/v1/github", get(github).delete(github_logout))
         .route("/v1/github/login", post(github_login))
@@ -624,6 +630,21 @@ async fn set_integration_app(
     Ok(Json(core.integrations()?.set_app(&id, app)?))
 }
 
+async fn add_custom_app(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::AddCustomApp>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.add_custom(req).await?))
+}
+
+async fn remove_custom_app(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.integrations()?.remove_custom(&id)?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
 async fn usage(State(core): State<Arc<Core>>) -> Json<ttyl_api::api::UsageView> {
     Json(core.usage())
 }
@@ -753,6 +774,16 @@ async fn integration_headers(
     Query(q): Query<ProfileQuery>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.integrations()?.headers(&id, q.name()).await?))
+}
+
+/// For `ttyld mcp`, which starts a local server the owner added; never
+/// for the UI.
+async fn integration_launch(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Query(q): Query<ProfileQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.integrations()?.launch(&id, q.name())?))
 }
 
 async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Response> {

@@ -8,6 +8,7 @@ import type { IntegrationView } from './types.ts'
 export const SHARED = '*'
 
 export const CATEGORIES: { id: string; label: string }[] = [
+  { id: 'custom', label: 'Added by you' },
   { id: 'coding', label: 'Coding' },
   { id: 'docs', label: 'Docs & files' },
   { id: 'work', label: 'Work & meetings' },
@@ -66,7 +67,11 @@ export function whoText(profiles: string[] | undefined): string {
 export function signInText(a: IntegrationView): string {
   switch (a.sign_in) {
     case 'none':
-      return 'Needs no sign-in. Mates reach it as soon as you add it.'
+      return a.custom
+        ? 'Needs no sign-in. Mates reach it on their next start.'
+        : 'Needs no sign-in. Mates reach it as soon as you add it.'
+    case 'key':
+      return 'Uses the key you pasted. It stays in your macOS Keychain and never reaches a file.'
     case 'app':
       return a.needs_app
         ? `${a.name} needs an app of your own first (a one-time setup), then you sign in in your browser.`

@@ -113,8 +113,10 @@ pub async fn api(
     if !path.starts_with("/v1/") {
         return Err("only /v1 paths".into());
     }
-    // Integration tokens are for sessions' header helpers, never the UI.
-    if path.split('?').next().unwrap_or("").ends_with("/headers") {
+    // Integration tokens and keys are for sessions' header helpers and
+    // `ttyld mcp`, never the UI.
+    let bare = path.split('?').next().unwrap_or("");
+    if bare.ends_with("/headers") || bare.ends_with("/launch") {
         return Err("not available to the app".into());
     }
     let bytes = daemon
@@ -391,6 +393,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         | StreamEvent::RoutineDeleted { .. }
         | StreamEvent::Notify { .. }
         | StreamEvent::Integration { .. }
+        | StreamEvent::IntegrationRemoved { .. }
         | StreamEvent::Passed { .. } => {}
         StreamEvent::ShowBox { mate_id, .. } => {
             // A mate's `show_box`: beside the others, keyboard stays put.

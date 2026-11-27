@@ -229,6 +229,8 @@ fn allowlist() {
     assert!(!allowed(&Method::DELETE, "/v1/mates/m1"));
     assert!(!allowed(&Method::POST, "/v1/mates"));
     assert!(!allowed(&Method::GET, "/v1/integrations/x/headers"));
+    assert!(!allowed(&Method::GET, "/v1/integrations/x/launch"));
+    assert!(!allowed(&Method::POST, "/v1/custom-apps"));
     assert!(!allowed(&Method::POST, "/v1/github/clone"));
     assert!(!allowed(&Method::POST, "/v1/plugins"));
     assert!(!allowed(&Method::GET, "/v1/remote"));

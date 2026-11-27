@@ -9,6 +9,7 @@ import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AgentCheck, CheckState, PermissionState, SetupStatus } from './setup.ts'
 import { createDemoPlugins, demoPluginView } from './plugins.ts'
 import { createDemoSkills } from './skills.ts'
+import type { AddCustomApp } from './custom-apps.ts'
 import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
@@ -602,7 +603,7 @@ export function createDemoBridge(): Bridge {
   // Apps (the Marketplace): the six built in, then the hosted catalog ttyld
   // ships. GitHub is shared by every profile, Linear by two, Sentry needs a
   // new sign-in; the browser sign-in is simulated.
-  type Row = [id: string, name: string, blurb: string, category: string, signIn: 'browser' | 'app' | 'none']
+  type Row = [id: string, name: string, blurb: string, category: string, signIn: 'browser' | 'app' | 'none' | 'key']
   const CATALOG: Row[] = [
     ['linear', 'Linear', 'Find, create and update issues, projects and comments', 'coding', 'browser'],
     ['github', 'GitHub', 'Read code and issues, push branches, open and review pull requests', 'coding', 'app'],
@@ -614,8 +615,12 @@ export function createDemoBridge(): Bridge {
       (a): Row => [a.id, a.name, a.blurb, a.category, a.auth === 'none' ? 'none' : 'browser'],
     ),
   ]
+  // One app the owner added, with a key.
+  const customAddress = new Map<string, string>([['team-wiki', 'https://wiki.acme.dev/mcp']])
+  CATALOG.unshift(['team-wiki', 'Team wiki', 'Your server at wiki.acme.dev', 'custom', 'key'])
   const apps = new Set<string>(['github'])
   const conns = new Map<string, IntegrationView['state']>([
+    ['*/team-wiki', 'connected'],
     ['*/github', 'connected'],
     ['*/linear', 'connected'],
     ['*/sentry', 'expired'],
@@ -653,7 +658,38 @@ export function createDemoBridge(): Bridge {
         : {}),
       ...(state === 'connected' || state === 'expired' ? { connected_at: now() - 86_400_000 } : {}),
       ...(state === 'expired' ? { note: 'Sentry refused the saved sign-in' } : {}),
+      ...(customAddress.has(iid) ? { custom: true, address: customAddress.get(iid) } : {}),
     }
+  }
+  const customApi = (method: string, cid: string | undefined, body: unknown): unknown => {
+    if (method === 'DELETE') {
+      const at = CATALOG.findIndex((c) => c[0] === cid && customAddress.has(cid))
+      if (at < 0) throw new Error(`no integration named \`${cid}\``)
+      CATALOG.splice(at, 1)
+      customAddress.delete(cid!)
+      for (const k of [...conns.keys()]) if (k.endsWith(`/${cid}`)) conns.delete(k)
+      only.delete(cid!)
+      events.emit({ type: 'integration_removed', id: cid! })
+      return null
+    }
+    const b = body as AddCustomApp
+    const name = b.name?.trim()
+    if (!name) throw new Error('give it a name of up to 40 characters')
+    const address = b.url ?? [b.command, ...(b.args ?? [])].join(' ')
+    if ([...customAddress.values()].includes(address)) throw new Error(`you added this server already`)
+    let iid = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'app'
+    while (CATALOG.some((c) => c[0] === iid)) iid += '-2'
+    const keyed = Object.keys(b.headers ?? {}).length + Object.keys(b.env ?? {}).length > 0
+    const signIn = keyed ? 'key' : b.command ? 'none' : (b.sign_in ?? (/locked|auth/.test(address) ? 'browser' : 'none'))
+    const blurb = b.url
+      ? `Your server at ${new URL(b.url).host}`
+      : `Runs \`${b.command}\` on this Mac`
+    CATALOG.unshift([iid, name, blurb, 'custom', signIn])
+    customAddress.set(iid, address)
+    if (b.profiles) only.set(iid, b.profiles)
+    if (signIn !== 'browser') conns.set(`*/${iid}`, 'connected')
+    emitIntegration(iid, '*')
+    return integrationView(iid, '*')
   }
   const emitIntegration = (iid: string, profile: string) =>
     events.emit({ type: 'integration', integration: integrationView(iid, profile) })
@@ -934,6 +970,10 @@ export function createDemoBridge(): Bridge {
       return githubApi(method, rid, body) as T
     }
     if (res === 'plugins') return pluginsApi(method, rid, body) as T
+    if (res === 'custom-apps') {
+      await new Promise((r) => setTimeout(r, 400))
+      return customApi(method, rid, body) as T
+    }
     if (res === 'skills') {
       if (rid === 'preview') await new Promise((r) => setTimeout(r, 500))
       return skillsApi(method, rid, sub, body) as T
