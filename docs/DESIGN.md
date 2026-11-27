@@ -556,7 +556,7 @@ When review asks to merge, a merge card appears in its box and in the huddle, an
 ┌───────────────────────────────────────────────────┐
 │ ⑂  #3 review asks you to merge                    │
 │                                                   │
-│    warpy-ai/clippy#57 ↗                           │
+│    warpy-ai/ttyl#57 ↗                           │
 │    CSV export on the reports page. CI green;      │
 │    212 tests pass on the branch.                  │
 │                                                   │
@@ -565,10 +565,10 @@ When review asks to merge, a merge card appears in its box and in the huddle, an
 ```
 
 - The PR reference opens the pull request in the browser. The summary is the mate's words, shown as plain text.
-- **Squash and merge** turns into "Merging…" and then a one-line "✓ Merged warpy-ai/clippy#57 a41c09e". No keyboard shortcut: a merge is always a deliberate click.
+- **Squash and merge** turns into "Merging…" and then a one-line "✓ Merged warpy-ai/ttyl#57 a41c09e". No keyboard shortcut: a merge is always a deliberate click.
 - **Not yet** opens a one-line field ("What should change?"); the note goes back to review.
 - If GitHub refuses, the card stays with the reason in red ("Couldn't merge: Required status check is failing") and can be tried again.
-- While a card waits, review's icon shows `ask` with the note "waiting for your merge", and one notification says "review asks you to merge warpy-ai/clippy#57".
+- While a card waits, review's icon shows `ask` with the note "waiting for your merge", and one notification says "review asks you to merge warpy-ai/ttyl#57".
 
 ### Team stand-up
 

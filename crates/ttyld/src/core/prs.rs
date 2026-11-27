@@ -576,15 +576,15 @@ mod tests {
 
     #[test]
     fn finds_pull_request_links_in_a_reply() {
-        let text = "Opened https://github.com/warpy-ai/clippy/pull/76. Also see \
-                    (https://github.com/warpy-ai/clippy/pull/12/files) and again \
-                    https://github.com/warpy-ai/clippy/pull/76, not \
-                    https://github.com/warpy-ai/clippy/issues/3 or gitlab.com/a/b/pull/1.";
+        let text = "Opened https://github.com/warpy-ai/ttyl/pull/76. Also see \
+                    (https://github.com/warpy-ai/ttyl/pull/12/files) and again \
+                    https://github.com/warpy-ai/ttyl/pull/76, not \
+                    https://github.com/warpy-ai/ttyl/issues/3 or gitlab.com/a/b/pull/1.";
         assert_eq!(
             pr_urls(text),
             vec![
-                ("warpy-ai/clippy".to_owned(), 76),
-                ("warpy-ai/clippy".to_owned(), 12)
+                ("warpy-ai/ttyl".to_owned(), 76),
+                ("warpy-ai/ttyl".to_owned(), 12)
             ]
         );
         assert!(pr_urls("no links here").is_empty());

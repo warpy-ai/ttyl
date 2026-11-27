@@ -64,13 +64,13 @@ A question is an ordinary message with up to three suggested answers as chips. C
 ```text
 ┌───────────────────────────────────────────────────┐
 │ ⑂  #3 review asks you to merge                    │
-│    warpy-ai/clippy#57 ↗                           │
+│    warpy-ai/ttyl#57 ↗                           │
 │    CSV export on the reports page. CI green.      │
 │    [ Not yet ]               [ Squash and merge ] │
 └───────────────────────────────────────────────────┘
 ```
 
-**Squash and merge** turns into `Merging…`, then `✓ Merged warpy-ai/clippy#57 a41c09e`. **Not yet** asks "What should change?" and the note goes back to the mate. If GitHub refuses (a failing required check, say), the card stays with the reason and can be tried again.
+**Squash and merge** turns into `Merging…`, then `✓ Merged warpy-ai/ttyl#57 a41c09e`. **Not yet** asks "What should change?" and the note goes back to the mate. If GitHub refuses (a failing required check, say), the card stays with the reason and can be tried again.
 
 ## From elsewhere
 

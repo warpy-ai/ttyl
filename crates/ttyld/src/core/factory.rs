@@ -987,11 +987,11 @@ mod tests {
 
     #[test]
     fn pull_request_references() {
-        let want = Some(("warpy-ai/clippy".to_string(), 12));
-        assert_eq!(parse_pr("https://github.com/warpy-ai/clippy/pull/12"), want);
-        assert_eq!(parse_pr("github.com/warpy-ai/clippy/pull/12/files"), want);
-        assert_eq!(parse_pr("warpy-ai/clippy#12"), want);
-        assert_eq!(parse_pr("warpy-ai/clippy#0"), None);
+        let want = Some(("warpy-ai/ttyl".to_string(), 12));
+        assert_eq!(parse_pr("https://github.com/warpy-ai/ttyl/pull/12"), want);
+        assert_eq!(parse_pr("github.com/warpy-ai/ttyl/pull/12/files"), want);
+        assert_eq!(parse_pr("warpy-ai/ttyl#12"), want);
+        assert_eq!(parse_pr("warpy-ai/ttyl#0"), None);
         assert_eq!(parse_pr("https://gitlab.com/a/b/pull/1"), None);
         assert_eq!(parse_pr("a b/c#1"), None);
         assert_eq!(parse_pr("https://github.com/a/b/issues/3"), None);

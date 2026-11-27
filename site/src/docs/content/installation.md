@@ -16,7 +16,7 @@ Optional: [Tailscale](https://tailscale.com) for [phone access](/docs/phone/), a
 
 ## Download
 
-Builds are attached to each [GitHub release](https://github.com/warpy-ai/clippy/releases). Pick the file for your Mac:
+Builds are attached to each [GitHub release](https://github.com/warpy-ai/ttyl/releases). Pick the file for your Mac:
 
 | File | For |
 | --- | --- |
@@ -69,7 +69,7 @@ ttyl doctor
 You need Rust, Bun and Claude Code.
 
 ```sh
-git clone https://github.com/warpy-ai/clippy && cd clippy
+git clone https://github.com/warpy-ai/ttyl && cd ttyl
 cargo build
 (cd channel && bun install)
 cd app && bun install && bun run tauri dev   # builds ttyld, starts it, opens the app

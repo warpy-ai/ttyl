@@ -279,7 +279,7 @@ function Gallery() {
 
 
 const INSTALL = `# You need Rust, Bun, tmux and Claude Code signed in with /login
-git clone https://github.com/warpy-ai/clippy && cd clippy
+git clone https://github.com/warpy-ai/ttyl && cd ttyl
 cargo run --bin ttyl -- doctor     # checks everything, including the daemon
 
 cargo build

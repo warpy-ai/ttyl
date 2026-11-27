@@ -150,7 +150,7 @@ export function createDemoBridge(): Bridge {
 
   const seed: MateView[] = [
     newMate(1, 'research', 'waiting', null, '🎉'),
-    { ...newMate(2, 'code', 'running', 'running 212 tests', '🧪'), prs: [{ repo: 'warpy-ai/clippy', number: 76, url: 'https://github.com/warpy-ai/clippy/pull/76', state: 'open', title: 'Settle a mate when its PR merges' }, { repo: 'warpy-ai/clippy', number: 71, url: 'https://github.com/warpy-ai/clippy/pull/71', state: 'merged', title: 'Inbox' }] },
+    { ...newMate(2, 'code', 'running', 'running 212 tests', '🧪'), prs: [{ repo: 'warpy-ai/ttyl', number: 76, url: 'https://github.com/warpy-ai/ttyl/pull/76', state: 'open', title: 'Settle a mate when its PR merges' }, { repo: 'warpy-ai/ttyl', number: 71, url: 'https://github.com/warpy-ai/ttyl/pull/71', state: 'merged', title: 'Inbox' }] },
     newMate(3, 'inbox', 'ask', 'needs approval'),
     newMate(4, null, 'stalled', 'quiet for 10 minutes'),
     newMate(5, 'deploy', 'error', 'session ended unexpectedly'),
@@ -239,7 +239,7 @@ export function createDemoBridge(): Bridge {
     error: null,
   }
   const ghRepos: GithubRepo[] = [
-    ['warpy-ai/clippy', true, 'ttyl: a desk of Claude mates for macOS', '2026-11-26T08:00:00Z'],
+    ['warpy-ai/ttyl', true, 'ttyl: a desk of Claude mates for macOS', '2026-11-26T08:00:00Z'],
     ['warpy-ai/site', false, 'ttyl.sh', '2026-11-25T18:00:00Z'],
     ['warpy-ai/rare-ui', false, 'Rare UI components', '2026-11-20T10:00:00Z'],
     ['lucas/dotfiles', false, null, '2026-11-02T10:00:00Z'],
@@ -324,7 +324,7 @@ export function createDemoBridge(): Bridge {
       report,
       msg('c_demo1', 'mate', '#10 confirms the double-click bug is gone on 2.12: 20/20 single menus in the repro (#82). The fix is upstream in tauri-apps/tauri#12345, so we can drop the debounce in src-tauri/src/tray.rs and the `TRAY_DEBOUNCE_MS` env var once we bump. Want me to open that PR?', 100_000, { reply_to: report.id }),
     )
-    mates.get('c_demo1')!.prs = [{ repo: 'warpy-ai/clippy', number: 82, url: 'https://github.com/warpy-ai/clippy/pull/82', state: 'open', title: 'Tray double-click repro' }]
+    mates.get('c_demo1')!.prs = [{ repo: 'warpy-ai/ttyl', number: 82, url: 'https://github.com/warpy-ai/ttyl/pull/82', state: 'open', title: 'Tray double-click repro' }]
   }
   // Each inbox row shows the first line of the mate's latest reply.
   for (const [mid, list] of messages) {
