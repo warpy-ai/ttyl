@@ -69,6 +69,9 @@ jobs:
       - name: Install
         working-directory: site
         run: bun install --frozen-lockfile
+      - name: Check translations
+        working-directory: site
+        run: bun run check:i18n
       - name: Typecheck and build
         working-directory: site
         run: bun run build

@@ -16,5 +16,10 @@
     { "source": "/guide/connect/:rest*", "destination": "/docs/phone/", "permanent": true },
     { "source": "/guide/:rest*", "destination": "/docs/", "permanent": true }
   ],
-  "rewrites": [{ "source": "/docs/:path*", "destination": "/docs/index.html" }]
+  "rewrites": [
+    { "source": "/docs/:path*", "destination": "/docs/index.html" },
+    { "source": "/pt-BR/docs/:path*", "destination": "/docs/index.html" },
+    { "source": "/pt-BR", "destination": "/index.html" },
+    { "source": "/pt-BR/", "destination": "/index.html" }
+  ]
 }

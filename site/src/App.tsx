@@ -10,6 +10,7 @@ import { CREW, DockIcon, Kbd } from '@/components/desk.tsx'
 import { Addressing, Approval, Architecture, Routines, Section, Spice, StatusKit, Voice } from '@/components/sections.tsx'
 import { Glyph, tintVar } from '@/lib/glyphs.tsx'
 import { AgentGrid, AgentRow } from '@/components/agents.tsx'
+import { t, tx } from '@/i18n.ts'
 
 const EASE = [0.2, 0.8, 0.2, 1] as const
 
@@ -34,34 +35,35 @@ function Hero() {
       <div className="hero-canvas grain relative mx-auto flex  max-w-[1400px] flex-col overflow-hidden rounded-[28px] shadow-[inset_0_0_0_1px_var(--edge)]">
         {/* meta row */}
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-5 pt-5 font-mono text-[11.5px] tracking-wide text-dim uppercase sm:px-8 sm:pt-7">
-          <span>(ttyl) talk to you later</span>
-          <span className="hidden sm:inline">a desktop crew for macOS</span>
-          <span>open source · apache 2.0</span>
+          <span>{t('(ttyl) talk to you later')}</span>
+          <span className="hidden sm:inline">{t('a desktop crew for macOS')}</span>
+          <span>{t('open source · apache 2.0')}</span>
         </div>
 
         <div className="relative z-10 grid flex-1 items-center gap-10 px-5 pt-12 pb-6 sm:px-8 md:grid-cols-[1.15fr_1fr] md:pt-6">
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
             <h1 className="font-display text-[56px] leading-[0.9] font-bold tracking-[-0.045em] text-balance sm:text-[88px] lg:text-[108px]">
-              Hand it off.
+              {t('Hand it off.')}
               <br />
-              Hear back{' '}
-              <span className="font-serif font-normal tracking-[-0.03em] text-[var(--tint-1)] italic">later.</span>
+              {t('Hear back')}{' '}
+              <span className="font-serif font-normal tracking-[-0.03em] text-[var(--tint-1)] italic">{t('later.')}</span>
             </h1>
             <p className="mt-7 max-w-[34rem] text-[18px] leading-7 text-pretty text-dim">
-              ttyl parks a crew of <span className="text-ink">mates</span> beside one input bar on your Mac. Each one is a real
-              coding agent: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Give it a
-              job, minimise it, get on with your day. It pings you when it needs you.
+              {tx(
+                'ttyl parks a crew of {mates} beside one input bar on your Mac. Each one is a real coding agent: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Give it a job, minimise it, get on with your day. It pings you when it needs you.',
+                { mates: <span className="text-ink">{t('mates')}</span> },
+              )}
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a href="#start" className="rounded-full bg-cta px-6 py-3 text-[15px] font-medium text-cta-text transition-transform hover:-translate-y-px">
-                Get ttyl for Mac
+                {t('Get ttyl for Mac')}
               </a>
               <a href="#demo" className="glass rounded-full px-5 py-3 text-[15px] text-ink transition-transform hover:-translate-y-px">
-                Watch it work ↓
+                {t('Watch it work ↓')}
               </a>
             </div>
             <div className="mt-8">
-              <div className="mb-3 font-mono text-[11.5px] tracking-wide text-dim uppercase">runs the agents you already pay for</div>
+              <div className="mb-3 font-mono text-[11.5px] tracking-wide text-dim uppercase">{t('runs the agents you already pay for')}</div>
               <AgentRow size="sm" />
             </div>
           </motion.div>
@@ -78,22 +80,22 @@ function Hero() {
             <Sticker className="top-6 right-0 w-[260px]" delay={0.3} rotate={2.5}>
               <div className="glass glass-shadow rounded-2xl p-4 text-[13.5px] leading-5">
                 <div className="flex items-center gap-2 text-[12.5px] text-dim">
-                  <Glyph slot={1} size={15} /> <span className="font-mono text-ink">#2 code</span> · running
+                  <Glyph slot={1} size={15} /> <span className="font-mono text-ink">#2 code</span> · {t('running')}
                 </div>
-                <p className="mt-2">All 212 tests pass. The flaky one behaved itself for once.</p>
+                <p className="mt-2">{t('All 212 tests pass. The flaky one behaved itself for once.')}</p>
               </div>
             </Sticker>
             <Sticker className="top-[190px] left-0 w-[300px]" delay={0.45} rotate={-1.5}>
               <div className="glass glass-shadow rounded-2xl p-4 text-[13.5px] leading-5" style={{ boxShadow: 'inset 0 0 0 1.5px var(--ask), var(--shadow)' }}>
                 <div className="flex items-center gap-2">
                   <span className="grid size-4 place-items-center rounded-full bg-ask text-[10px] font-bold text-black">?</span>
-                  <span className="font-medium">inbox wants to push</span>
+                  <span className="font-medium">{t('inbox wants to push')}</span>
                 </div>
                 <div className="mt-2 font-mono text-[12px] text-dim">git push origin feat/receipts</div>
                 <div className="mt-3 flex gap-2">
-                  <span className="rounded-lg bg-fill px-3 py-1 text-[12.5px]">Deny</span>
+                  <span className="rounded-lg bg-fill px-3 py-1 text-[12.5px]">{t('Deny')}</span>
                   <span className="rounded-lg bg-cta px-3 py-1 text-[12.5px] text-cta-text">
-                    Allow <span className="opacity-60">⌘⏎</span>
+                    {t('Allow')} <span className="opacity-60">⌘⏎</span>
                   </span>
                 </div>
               </div>
@@ -103,7 +105,7 @@ function Hero() {
                 <span className="rounded-full px-2 py-0.5 font-mono text-[12px]" style={{ background: `color-mix(in srgb, ${tintVar(0)} 22%, transparent)`, color: tintVar(0) }}>
                   @all
                 </span>
-                wrap up, going for lunch
+                {t('wrap up, going for lunch')}
                 <span className="caret ml-0.5 inline-block h-4 w-px bg-[var(--text)]" />
               </div>
             </Sticker>
@@ -116,7 +118,7 @@ function Hero() {
           <div className="absolute right-5 bottom-5 hidden text-right font-mono text-[11.5px] leading-5 tracking-wide text-dim uppercase sm:right-8 sm:bottom-7 md:block">
             ttyl.sh
             <br />
-            scroll to meet the crew ↓
+            {t('scroll to meet the crew ↓')}
           </div>
         </div>
       </div>
@@ -125,12 +127,12 @@ function Hero() {
 }
 
 const TICKER = [
-  ['@research', "what's new in Tauri?"],
-  ['⌘2', 'run the tests again'],
-  ['@all', 'how is everyone doing?'],
-  ['inbox,', 'draft a reply to Sam'],
-  ['@deploy', 'ship it when CI is green'],
-  ['@notes', 'tidy up yesterday'],
+  ['@research', t("what's new in Tauri?")],
+  ['⌘2', t('run the tests again')],
+  ['@all', t('how is everyone doing?')],
+  ['inbox,', t('draft a reply to Sam')],
+  ['@deploy', t('ship it when CI is green')],
+  ['@notes', t('tidy up yesterday')],
 ]
 
 function Ticker() {
@@ -161,14 +163,22 @@ function Manifesto() {
   )
   return (
     <section className="mx-auto max-w-6xl px-4 py-24 sm:px-6 md:py-36">
-      <div className="mb-8 font-mono text-[12px] tracking-wide text-dim uppercase">(what’s a mate)</div>
+      <div className="mb-8 font-mono text-[12px] tracking-wide text-dim uppercase">{t('(what’s a mate)')}</div>
       <p className="font-display text-[32px] leading-[1.1] font-semibold tracking-[-0.035em] text-faint sm:text-[52px] md:text-[64px]">
-        Every conversation is a <span className="text-ink">mate</span>
-        <Icon i={1} />. A real coding agent, Claude Code or Codex or Gemini, on <span className="text-ink">your</span> machine, with a name, a number
-        and a status you can read from across the room. Talk to <span className="text-ink">one</span>
-        <Icon i={5} />, <span className="text-ink">some</span> or <span className="text-ink">all</span> of them
-        <Icon i={2} />. They{' '}
-        <span className="font-serif font-normal tracking-[-0.02em] text-ink italic">talk to you later.</span>
+        {tx(
+          'Every conversation is a {mate}{i1}. A real coding agent, Claude Code or Codex or Gemini, on {your} machine, with a name, a number and a status you can read from across the room. Talk to {one}{i5}, {some} or {all} of them{i2}. They {later}',
+          {
+            mate: <span className="text-ink">{t('mate')}</span>,
+            i1: <Icon i={1} />,
+            your: <span className="text-ink">{t('your')}</span>,
+            one: <span className="text-ink">{t('one')}</span>,
+            i5: <Icon i={5} />,
+            some: <span className="text-ink">{t('some')}</span>,
+            all: <span className="text-ink">{t('all')}</span>,
+            i2: <Icon i={2} />,
+            later: <span className="font-serif font-normal tracking-[-0.02em] text-ink italic">{t('talk to you later.')}</span>,
+          },
+        )}
       </p>
     </section>
   )
@@ -178,9 +188,9 @@ function Demo() {
   return (
     <section id="demo" className="mx-auto max-w-6xl scroll-mt-20 px-4 sm:px-6">
       <div className="mb-6 flex items-end justify-between gap-4 font-mono text-[12px] tracking-wide text-dim uppercase">
-        <span>(live) the whole app, in your browser</span>
+        <span>{t('(live) the whole app, in your browser')}</span>
         <span className="hidden sm:inline">
-          try <Kbd>@name</Kbd> <Kbd>@all</Kbd> <Kbd>⌘1</Kbd>
+          {t('try')} <Kbd>@name</Kbd> <Kbd>@all</Kbd> <Kbd>⌘1</Kbd>
         </span>
       </div>
       <LiveDesktop />
@@ -189,10 +199,10 @@ function Demo() {
 }
 
 const BADGES: [string, string][] = [
-  ['9', 'coding agents supported'],
-  ['1', 'input bar for all of them'],
-  ['0', 'credentials touched'],
-  ['100%', 'local speech-to-text'],
+  ['9', t('coding agents supported')],
+  ['1', t('input bar for all of them')],
+  ['0', t('credentials touched')],
+  ['100%', t('local speech-to-text')],
 ]
 
 function Numbers() {
@@ -212,15 +222,15 @@ function Numbers() {
 }
 
 const SHOTS = [
-  { src: '/shots/guide/layout-desktop.webp', title: 'The desktop', note: 'Boxes tiled side by side, the input bar at the bottom, mates in workspaces beside it.' },
-  { src: '/shots/m2-huddle.webp', title: 'An @all huddle', note: 'One panel for everyone’s answer.' },
-  { src: '/shots/m4-open-mic.webp', title: 'Open mic', note: 'Unaddressed speech waits in a tray instead of becoming work.' },
-  { src: '/shots/m4-push-to-talk.webp', title: 'Push-to-talk', note: 'Hold ⌃⌥Space, talk, let go. It sends 600 ms later.' },
-  { src: '/shots/m5-routines.webp', title: 'Routines', note: 'Scheduled prompts, sent to a mate by name.' },
-  { src: '/shots/m6-profile-modes.webp', title: 'Profiles', note: 'Your own plan or an API key, per profile.' },
-  { src: '/shots/integrations-dark.webp', title: 'Integrations', note: 'Linear, Slack, Gmail, Drive and Jira.' },
-  { src: '/shots/onboarding-tools.webp', title: 'First run', note: 'Setup checks your tools and installs them in plain sight.' },
-  { src: '/shots/m2-desktop-light.webp', title: 'Light, too', note: 'Smoked glass follows the system appearance.' },
+  { src: '/shots/guide/layout-desktop.webp', title: t('The desktop'), note: t('Boxes tiled side by side, the input bar at the bottom, mates in workspaces beside it.') },
+  { src: '/shots/m2-huddle.webp', title: t('An @all huddle'), note: t('One panel for everyone’s answer.') },
+  { src: '/shots/m4-open-mic.webp', title: t('Open mic'), note: t('Unaddressed speech waits in a tray instead of becoming work.') },
+  { src: '/shots/m4-push-to-talk.webp', title: t('Push-to-talk'), note: t('Hold ⌃⌥Space, talk, let go. It sends 600 ms later.') },
+  { src: '/shots/m5-routines.webp', title: t('Routines'), note: t('Scheduled prompts, sent to a mate by name.') },
+  { src: '/shots/m6-profile-modes.webp', title: t('Profiles'), note: t('Your own plan or an API key, per profile.') },
+  { src: '/shots/integrations-dark.webp', title: t('Integrations'), note: t('Linear, Slack, Gmail, Drive and Jira.') },
+  { src: '/shots/onboarding-tools.webp', title: t('First run'), note: t('Setup checks your tools and installs them in plain sight.') },
+  { src: '/shots/m2-desktop-light.webp', title: t('Light, too'), note: t('Smoked glass follows the system appearance.') },
 ]
 
 function Gallery() {
@@ -284,10 +294,10 @@ function Gallery() {
 }
 
 
-const INSTALL = `# You need Rust, Bun and at least one coding agent signed in:
+const INSTALL = `# ${t('You need Rust, Bun and at least one coding agent signed in:')}
 # Claude Code (/login), Codex (codex login), Gemini CLI, Cursor, OpenCode…
 git clone https://github.com/warpy-ai/ttyl && cd ttyl
-cargo run --bin ttyl -- doctor     # checks everything, including the daemon
+cargo run --bin ttyl -- doctor     # ${t('checks everything, including the daemon')}
 
 cargo build
 (cd channel && bun install)
@@ -296,37 +306,37 @@ cd app && bun install && bun run tauri dev`
 const FAQ: FaqItem[] = [
   {
     id: 'what',
-    question: 'What is a mate, exactly?',
+    question: t('What is a mate, exactly?'),
     answer:
-      'One conversation, running as one coding agent session on your Mac: Claude Code by default, or Codex, Gemini CLI, Cursor, OpenCode and others. It has a name, a number, an original glyph and a tint, and its icon sits beside the input bar until you close it.',
+      t('One conversation, running as one coding agent session on your Mac: Claude Code by default, or Codex, Gemini CLI, Cursor, OpenCode and others. It has a name, a number, an original glyph and a tint, and its icon sits beside the input bar until you close it.'),
   },
   {
     id: 'claude',
-    question: 'Which agents can a mate run on?',
+    question: t('Which agents can a mate run on?'),
     answer:
-      'Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code. Mix them freely: one mate on Claude, the next on Codex. Each agent runs on your own subscription, signed in once with its own CLI, and ttyl never sees or stores your credentials. Claude mates can also run on a Console API key.',
+      t('Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code. Mix them freely: one mate on Claude, the next on Codex. Each agent runs on your own subscription, signed in once with its own CLI, and ttyl never sees or stores your credentials. Claude mates can also run on a Console API key.'),
   },
   {
     id: 'local',
-    question: 'What leaves my Mac?',
+    question: t('What leaves my Mac?'),
     answer:
-      'What each coding agent sends to its own provider to do the work, and anything you connect, like Slack. Speech is transcribed locally by Whisper, and replies are spoken by macOS voices unless you opt into a cloud voice.',
+      t('What each coding agent sends to its own provider to do the work, and anything you connect, like Slack. Speech is transcribed locally by Whisper, and replies are spoken by macOS voices unless you opt into a cloud voice.'),
   },
   {
     id: 'ask',
-    question: 'Will it do things without asking?',
+    question: t('Will it do things without asking?'),
     answer:
-      'It acts on reversible, local work: reading, drafting, running tests. It asks before anything that sends, deletes, pushes or spends, and approvals need ⌘⏎, so finishing a sentence can’t accept one.',
+      t('It acts on reversible, local work: reading, drafting, running tests. It asks before anything that sends, deletes, pushes or spends, and approvals need ⌘⏎, so finishing a sentence can’t accept one.'),
   },
   {
     id: 'os',
-    question: 'Windows or Linux?',
-    answer: 'Not for now. ttyl is a macOS app built with Tauri, and the daemon uses launchd, the Keychain and macOS voices.',
+    question: t('Windows or Linux?'),
+    answer: t('Not for now. ttyl is a macOS app built with Tauri, and the daemon uses launchd, the Keychain and macOS voices.'),
   },
   {
     id: 'cost',
-    question: 'Is it free?',
-    answer: 'ttyl is free and open source under Apache 2.0. Agent usage is billed to your own Claude, ChatGPT, Gemini or other plan, or your API key.',
+    question: t('Is it free?'),
+    answer: t('ttyl is free and open source under Apache 2.0. Agent usage is billed to your own Claude, ChatGPT, Gemini or other plan, or your API key.'),
   },
 ]
 
@@ -336,27 +346,26 @@ function GetIt() {
     <section id="start" className="scroll-mt-20 px-3 py-16 md:py-24">
       <div className="hero-canvas grain relative mx-auto max-w-[1400px] overflow-hidden rounded-[28px] px-5 py-14 shadow-[inset_0_0_0_1px_var(--edge)] sm:px-10 md:py-20">
         <div className="relative z-10 mx-auto max-w-6xl">
-          <div className="font-mono text-[12px] tracking-wide text-dim uppercase">(get ttyl) builds from source today · signed builds soon</div>
+          <div className="font-mono text-[12px] tracking-wide text-dim uppercase">{t('(get ttyl) builds from source today · signed builds soon')}</div>
           <h2 className="font-display mt-5 text-[52px] leading-[0.9] font-bold tracking-[-0.055em] sm:text-[96px]">
-            Build it tonight.
+            {t('Build it tonight.')}
             <br />
-            <span className="font-serif font-normal tracking-[-0.03em] text-[var(--tint-2)] italic">Talk later.</span>
+            <span className="font-serif font-normal tracking-[-0.03em] text-[var(--tint-2)] italic">{t('Talk later.')}</span>
           </h2>
           <p className="mt-6 max-w-xl text-[17px] leading-7 text-dim">
-            The first launch opens a setup window that checks your tools, asks for macOS permissions and walks you through
-            signing in to the coding agents you use.
+            {t('The first launch opens a setup window that checks your tools, asks for macOS permissions and walks you through signing in to the coding agents you use.')}
           </p>
           <div className="mt-10 grid gap-4 md:grid-cols-[1.4fr_1fr]">
             <CodeBlock code={INSTALL} language="bash" filename="Terminal" accent="#6CB4FF" mode="dark" showLineNumbers={false} />
             <div className="glass glass-shadow flex flex-col justify-between gap-6 rounded-2xl p-6">
               <div>
-                <div className="font-display text-[22px] font-semibold tracking-[-0.03em]">Star it, watch it, fork it</div>
+                <div className="font-display text-[22px] font-semibold tracking-[-0.03em]">{t('Star it, watch it, fork it')}</div>
                 <p className="mt-2 text-[14px] leading-6 text-dim">
-                  The spec, the design and the mates’ personality rules all live in the repo. Issues and ideas welcome.
+                  {t('The spec, the design and the mates’ personality rules all live in the repo. Issues and ideas welcome.')}
                 </p>
               </div>
               <a href={REPO} className="inline-flex w-max items-center gap-2 rounded-full bg-cta px-5 py-2.5 text-[15px] font-medium text-cta-text">
-                <GitHubIcon /> View on GitHub
+                <GitHubIcon /> {t('View on GitHub')}
               </a>
             </div>
           </div>
@@ -369,18 +378,18 @@ function GetIt() {
 // Where the reader is on the page: Rare UI's scroll progress pill, shown
 // once the hero is behind them.
 const PAGE_SECTIONS = [
-  { id: 'demo', label: 'Live demo' },
-  { id: 'glance', label: 'Your mates' },
-  { id: 'agents', label: 'Your agents' },
-  { id: 'talk', label: 'The input bar' },
-  { id: 'voice', label: 'Voice' },
-  { id: 'asks', label: 'Ask or act' },
-  { id: 'personality', label: 'Personality' },
-  { id: 'routines', label: 'Routines' },
-  { id: 'how', label: 'Under the hood' },
-  { id: 'gallery', label: 'Gallery' },
-  { id: 'start', label: 'Get ttyl' },
-  { id: 'faq', label: 'Questions' },
+  { id: 'demo', label: t('Live demo') },
+  { id: 'glance', label: t('Your mates') },
+  { id: 'agents', label: t('Your agents') },
+  { id: 'talk', label: t('The input bar') },
+  { id: 'voice', label: t('Voice') },
+  { id: 'asks', label: t('Ask or act') },
+  { id: 'personality', label: t('Personality') },
+  { id: 'routines', label: t('Routines') },
+  { id: 'how', label: t('Under the hood') },
+  { id: 'gallery', label: t('Gallery') },
+  { id: 'start', label: t('Get ttyl') },
+  { id: 'faq', label: t('Questions') },
 ]
 
 function PageProgress() {
@@ -428,13 +437,13 @@ export function App() {
         <Section
           id="glance"
           index="01"
-          eyebrow="Your mates"
+          eyebrow={t('Your mates')}
           title={
             <>
-              See who needs you. <span className="text-faint">Ignore the rest.</span>
+              {t('See who needs you.')} <span className="text-faint">{t('Ignore the rest.')}</span>
             </>
           }
-          lede="Every mate sits beside the input bar, grouped into numbered workspaces. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses."
+          lede={t('Every mate sits beside the input bar, grouped into numbered workspaces. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses.')}
         >
           <StatusKit />
         </Section>
@@ -442,13 +451,13 @@ export function App() {
         <Section
           id="agents"
           index="02"
-          eyebrow="Your agents"
+          eyebrow={t('Your agents')}
           title={
             <>
-              Not just Claude. <span className="text-faint">Bring every agent you pay for.</span>
+              {t('Not just Claude.')} <span className="text-faint">{t('Bring every agent you pay for.')}</span>
             </>
           }
-          lede="A mate can run Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code or Kimi Code. Mix them in one crew and @all of them at once. Each runs on your own subscription, signed in with its own CLI."
+          lede={t('A mate can run Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code or Kimi Code. Mix them in one crew and @all of them at once. Each runs on your own subscription, signed in with its own CLI.')}
         >
           <AgentGrid />
         </Section>
@@ -456,13 +465,13 @@ export function App() {
         <Section
           id="talk"
           index="03"
-          eyebrow="The input bar"
+          eyebrow={t('The input bar')}
           title={
             <>
-              One bar. <span className="text-faint">Talk to one, some or all.</span>
+              {t('One bar.')} <span className="text-faint">{t('Talk to one, some or all.')}</span>
             </>
           }
-          lede="⌥Space brings it up from anywhere. Mention a mate, start with its name, press its number, or say @all. The chips show the route before you hit return."
+          lede={t('⌥Space brings it up from anywhere. Mention a mate, start with its name, press its number, or say @all. The chips show the route before you hit return.')}
         >
           <Addressing />
         </Section>
@@ -470,13 +479,13 @@ export function App() {
         <Section
           id="voice"
           index="04"
-          eyebrow="Voice"
+          eyebrow={t('Voice')}
           title={
             <>
-              Say it out loud. <span className="text-faint">It answers the same way.</span>
+              {t('Say it out loud.')} <span className="text-faint">{t('It answers the same way.')}</span>
             </>
           }
-          lede="Hold a key and talk, or leave the mic open and address mates by name. Transcription runs locally; nothing you say goes anywhere until it reaches a mate."
+          lede={t('Hold a key and talk, or leave the mic open and address mates by name. Transcription runs locally; nothing you say goes anywhere until it reaches a mate.')}
         >
           <Voice />
         </Section>
@@ -484,13 +493,13 @@ export function App() {
         <Section
           id="asks"
           index="05"
-          eyebrow="Ask or act"
+          eyebrow={t('Ask or act')}
           title={
             <>
-              It asks before it pushes. <span className="text-faint">Not before it reads.</span>
+              {t('It asks before it pushes.')} <span className="text-faint">{t('Not before it reads.')}</span>
             </>
           }
-          lede="Mates get on with reversible work and stop when a wrong guess would cost you: sending, deleting, pushing, spending. The approval line is written by ttyl from the tool, never by the model."
+          lede={t('Mates get on with reversible work and stop when a wrong guess would cost you: sending, deleting, pushing, spending. The approval line is written by ttyl from the tool, never by the model.')}
         >
           <Approval />
         </Section>
@@ -498,13 +507,13 @@ export function App() {
         <Section
           id="personality"
           index="06"
-          eyebrow="Personality"
+          eyebrow={t('Personality')}
           title={
             <>
-              Witty, not a mascot. <span className="text-faint">You pick how witty.</span>
+              {t('Witty, not a mascot.')} <span className="text-faint">{t('You pick how witty.')}</span>
             </>
           }
-          lede="The answer comes first, the joke second, and there is never a “Great question!”. Opinions are stated in a sentence. Turn it down for work, up for fun."
+          lede={t('The answer comes first, the joke second, and there is never a “Great question!”. Opinions are stated in a sentence. Turn it down for work, up for fun.')}
         >
           <Spice />
         </Section>
@@ -512,13 +521,13 @@ export function App() {
         <Section
           id="routines"
           index="07"
-          eyebrow="Routines, profiles, integrations"
+          eyebrow={t('Routines, profiles, integrations')}
           title={
             <>
-              Work that shows up on time. <span className="text-faint">Even with the app closed.</span>
+              {t('Work that shows up on time.')} <span className="text-faint">{t('Even with the app closed.')}</span>
             </>
           }
-          lede="A routine sends a prompt to a mate on a schedule, starting it if needed. Profiles keep personas, tools and memory apart. Integrations sign in once in your browser."
+          lede={t('A routine sends a prompt to a mate on a schedule, starting it if needed. Profiles keep personas, tools and memory apart. Integrations sign in once in your browser.')}
         >
           <Routines />
         </Section>
@@ -526,13 +535,13 @@ export function App() {
         <Section
           id="how"
           index="08"
-          eyebrow="Under the hood"
+          eyebrow={t('Under the hood')}
           title={
             <>
-              Runs on your Mac. <span className="text-faint">With your agents.</span>
+              {t('Runs on your Mac.')} <span className="text-faint">{t('With your agents.')}</span>
             </>
           }
-          lede="The app talks only to a local daemon, and only the coding agents talk to their providers. Close the app and your mates keep working; there is a CLI for everything, too."
+          lede={t('The app talks only to a local daemon, and only the coding agents talk to their providers. Close the app and your mates keep working; there is a CLI for everything, too.')}
         >
           <Architecture />
         </Section>
@@ -540,10 +549,10 @@ export function App() {
         <Section
           id="gallery"
           index="09"
-          eyebrow="Gallery"
+          eyebrow={t('Gallery')}
           title={
             <>
-              The real thing. <span className="text-faint">Screenshots from the app.</span>
+              {t('The real thing.')} <span className="text-faint">{t('Screenshots from the app.')}</span>
             </>
           }
         >
@@ -552,7 +561,7 @@ export function App() {
 
         <GetIt />
 
-        <Section id="faq" index="10" eyebrow="Questions" title="Asked and answered.">
+        <Section id="faq" index="10" eyebrow={t('Questions')} title={t('Asked and answered.')}>
           <Faq items={FAQ} defaultValue="what" accent="#2f7fd8" avatar={<Mark size={18} />} className="max-w-2xl" />
         </Section>
       </main>

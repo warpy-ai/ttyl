@@ -14,6 +14,7 @@ import {
 } from "motion/react"
 
 import { cn } from '@/lib/utils'
+import { t } from '@/i18n.ts'
 
 export type ScrollProgressSection = { id: string; label: string }
 
@@ -300,7 +301,7 @@ const ScrollProgress = ({
                 key="pill"
                 type="button"
                 onClick={() => setOpen(true)}
-                aria-label="Show sections"
+                aria-label={t('Show sections')}
                 className="absolute inset-0 flex items-center gap-2.5 py-1.5 pl-2 pr-4"
                 initial={{
                   opacity: 0,
