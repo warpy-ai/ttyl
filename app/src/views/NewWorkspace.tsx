@@ -44,7 +44,11 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
     bridge.api<FactoryView>('GET', '/v1/factory').then((f) => setTeamRepo(f.repo), () => setTeamRepo(null))
   }, [bridge])
   const first = repos.find((r) => r.kind !== 'source')
-  const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.path) : info?.git ? dir.trim() : null
+  // With only sources, the team works on the first ticked repository in them.
+  const fromSource = repos
+    .flatMap((r) => (r.kind === 'source' ? (r.found?.repos ?? []).filter((x) => !r.excluded.includes(x.path)) : []))
+    .at(0)?.path
+  const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.kind === 'local' ? first.path : null) : (fromSource ?? (info?.git ? dir.trim() : null))
 
   async function create() {
     if (busy) return
@@ -64,7 +68,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
       }
       await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
-      const repo = paths[0] ?? (info?.git ? dir.trim() : null)
+      const repo = paths[0] ?? fromSource ?? (info?.git ? dir.trim() : null)
       if (withTeam && repo) {
         setBusy('Setting up the team…')
         await bridge.api<FactoryView>('POST', '/v1/factory', { repo })
