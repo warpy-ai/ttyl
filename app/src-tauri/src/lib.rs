@@ -238,13 +238,6 @@ pub fn tray_menu(
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
-        "team",
-        tr("Team…"),
-        true,
-        None::<&str>,
-    )?)?;
-    menu.append(&MenuItem::with_id(
-        app,
         "huddle",
         tr("Team stand-up"),
         true,
@@ -439,8 +432,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = windows::show_onboarding(app.clone());
                 }
                 "huddle" => windows::show_huddle(app.clone()),
-                "workspaces" | "team" | "skills" | "routines" | "profiles" | "apps" | "phone"
-                | "about" => {
+                "workspaces" | "skills" | "routines" | "profiles" | "apps" | "phone" | "about" => {
                     let _ = windows::show_manage(app.clone(), Some(id.clone()));
                 }
                 "snapshot" => snapshot::take(app),

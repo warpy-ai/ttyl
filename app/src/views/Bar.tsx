@@ -592,7 +592,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   useEffect(() => void bridge.voiceSetMates(mateNames ? mateNames.split(',') : []).catch(() => {}), [bridge, mateNames])
 
   const wsRefs = useMemo(() => workspaceNumbers.map((n) => ({ n, name: wsList.get(n)?.name ?? null })), [workspaceNumbers.join(','), wsList])
-  const typed = useMemo(() => route(text, open, target, { workspaces: wsRefs }), [text, open, target, wsRefs])
+  const typed = useMemo(() => route(text, open, target, { workspaces: wsRefs, active: workspace }), [text, open, target, wsRefs, workspace])
   const r = pending?.route ?? typed
   // What the targeted mate is waiting on you for (an approval, a merge or a
   // question with options), so it can be answered without leaving the bar.
@@ -1100,7 +1100,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       ? [{ kind: 'mate', id: followUp.mateId }]
       : []
   // While you talk, chips follow the partial transcript ("research …").
-  const heard = live && partial && !text ? route(partial, open, vmode === 'open_mic' ? [] : target, { voice: true }).targets : null
+  const heard = live && partial && !text ? route(partial, open, vmode === 'open_mic' ? [] : target, { voice: true, active: workspace }).targets : null
   const shown = heard ?? (listeningTo.length ? listeningTo : r.targets)
   const chips = shown.length ? shown : [{ kind: 'new', name: '' } as const]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
@@ -1142,7 +1142,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
               title={t('Nobody was named. Click to send it.')}
               onClick={() => {
                 setReview((items) => items.filter((x) => x.id !== i.id))
-                void send(route(i.text, open, target, { voice: true }), true)
+                void send(route(i.text, open, target, { voice: true, active: workspace }), true)
               }}
             >
               “{i.text}”

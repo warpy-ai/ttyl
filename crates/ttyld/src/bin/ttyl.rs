@@ -10,7 +10,7 @@ use ttyl_api::api::{
     ConnectStarted, CreateMate, CreateProfile, CreateRoutine, FactoryView, IntegrationApp,
     IntegrationState, IntegrationView, MateView, MergeAction, MergeState, MergeView, MessageView,
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
-    RunView, SendMessage, SendResult, SetupFactory, StreamEvent, Targets,
+    RunView, SendMessage, SendResult, StreamEvent, Targets, WorkspaceView,
 };
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
@@ -120,8 +120,14 @@ enum PluginCmd {
 
 #[derive(Debug, Subcommand)]
 enum TeamCmd {
-    /// Install the pm, eng and review profiles for a local git checkout.
-    Setup { repo: PathBuf },
+    /// Set the team up in a workspace (1-9): pm, eng and review work in
+    /// its repositories.
+    Setup { workspace: u32 },
+    /// Take the team out of a workspace.
+    Off { workspace: u32 },
+    /// Where a workspace's team takes its issues from: linear, jira,
+    /// github, gitlab or clickup.
+    Issues { workspace: u32, source: String },
     /// Recent runs: who handed what to whom.
     Runs,
     /// Merge requests waiting for you.
@@ -155,10 +161,24 @@ fn merge_line(m: &MergeView) -> String {
 }
 
 fn print_team(f: &FactoryView) {
-    match &f.repo {
-        Some(r) => println!("Repository: {r}"),
-        None => println!("Not set up yet: ttyl team setup <path to a git checkout>"),
+    if !f.on {
+        println!(
+            "No team in workspace {}: ttyl team setup {}",
+            f.workspace, f.workspace
+        );
+        return;
     }
+    let issues = f
+        .issue_sources
+        .iter()
+        .find(|s| s.id == f.issues)
+        .map(|s| s.name.as_str())
+        .unwrap_or(f.issues.as_str());
+    println!(
+        "Workspace {}: {} (issues from {issues})",
+        f.workspace,
+        f.repos.join(", ")
+    );
     for r in &f.roles {
         let state = if !r.installed {
             "not installed".to_string()
@@ -600,6 +620,7 @@ async fn main() -> anyhow::Result<()> {
                                 schedule,
                                 prompt: prompt.join(" "),
                                 enabled: None,
+                                workspace: None,
                             },
                         )
                         .await?,
@@ -732,23 +753,51 @@ async fn main() -> anyhow::Result<()> {
             );
         }
         Cmd::Team { cmd: None } => {
-            let f: FactoryView = client.get("/v1/factory").await?;
-            print_team(&f);
+            let list: Vec<WorkspaceView> = client.get("/v1/workspaces").await?;
+            let with_team: Vec<u32> = list.iter().filter(|w| w.team).map(|w| w.n).collect();
+            if with_team.is_empty() {
+                println!("No coding team yet: ttyl team setup <workspace>");
+            }
+            for n in with_team {
+                let f: FactoryView = client.get(&format!("/v1/workspaces/{n}/team")).await?;
+                print_team(&f);
+            }
         }
         Cmd::Team {
-            cmd: Some(TeamCmd::Setup { repo }),
+            cmd: Some(TeamCmd::Setup { workspace }),
         } => {
-            let repo = std::fs::canonicalize(&repo).unwrap_or(repo);
             let f: FactoryView = client
                 .post(
-                    "/v1/factory",
-                    &SetupFactory {
-                        repo: repo.display().to_string(),
-                    },
+                    &format!("/v1/workspaces/{workspace}/team"),
+                    &serde_json::json!({}),
                 )
                 .await?;
             print_team(&f);
             println!("The pm triage routine is paused; turn it on with `ttyl routines on <id>`.");
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Issues { workspace, source }),
+        } => {
+            let f: FactoryView = client
+                .request(
+                    Method::PATCH,
+                    &format!("/v1/workspaces/{workspace}/team"),
+                    Some(&serde_json::json!({ "issues": source })),
+                )
+                .await?;
+            print_team(&f);
+        }
+        Cmd::Team {
+            cmd: Some(TeamCmd::Off { workspace }),
+        } => {
+            client
+                .raw(
+                    Method::DELETE,
+                    &format!("/v1/workspaces/{workspace}/team"),
+                    None::<&()>,
+                )
+                .await?;
+            println!("The team is out of workspace {workspace}; its mates stay open until you close them.");
         }
         Cmd::Team {
             cmd: Some(TeamCmd::Runs),

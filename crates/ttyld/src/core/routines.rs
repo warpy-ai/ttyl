@@ -58,11 +58,12 @@ fn row_to_routine(r: &rusqlite::Row<'_>) -> rusqlite::Result<RoutineView> {
         next_run_at: r.get(7)?,
         last_run_at: r.get(8)?,
         last_result: r.get(9)?,
+        workspace: r.get(10)?,
     })
 }
 
 const COLUMNS: &str = "id, mate, profile, schedule, prompt, enabled, created_at, next_run_at,
-                       last_run_at, last_result";
+                       last_run_at, last_result, workspace";
 
 fn load(db: &Connection, id: &str) -> Result<RoutineView> {
     db.query_row(
@@ -111,6 +112,9 @@ impl Core {
     pub fn create_routine(&self, req: CreateRoutine) -> Result<RoutineView> {
         let profile = req.profile.unwrap_or_else(|| "default".into());
         let (mate, sched) = self.check_routine(&req.mate, &profile, &req.schedule, &req.prompt)?;
+        if let Some(n) = req.workspace {
+            workspaces::check_n(n)?;
+        }
         let enabled = req.enabled.unwrap_or(true);
         let now = now_ms();
         let id = new_id("r");
@@ -118,8 +122,8 @@ impl Core {
         let inner = self.lock();
         inner.db.execute(
             "INSERT INTO routines (id, mate, profile, schedule, prompt, enabled, created_at,
-                                   next_run_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                                   next_run_at, workspace)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 id,
                 mate,
@@ -128,7 +132,8 @@ impl Core {
                 req.prompt.trim(),
                 enabled,
                 now,
-                next
+                next,
+                req.workspace
             ],
         )?;
         Self::audit(
@@ -275,7 +280,11 @@ impl Core {
             inner
                 .live
                 .values()
-                .find(|l| !l.closing && l.rec.name.as_deref() == Some(r.mate.as_str()))
+                .find(|l| {
+                    !l.closing
+                        && l.rec.name.as_deref() == Some(r.mate.as_str())
+                        && r.workspace.is_none_or(|n| l.rec.workspace == n)
+                })
                 .map(|l| l.rec.id.clone())
         };
         let id = match existing {
@@ -283,6 +292,7 @@ impl Core {
             None => match self.create(CreateMate {
                 profile: Some(r.profile.clone()),
                 name: Some(r.mate.clone()),
+                workspace: r.workspace,
                 ..Default::default()
             }) {
                 Ok(v) => v.id,

@@ -30,14 +30,14 @@ export function toContributions(activity: ActivityView, today = new Date(), week
   return out
 }
 
-export function TeamActivity({ bridge, version }: { bridge: Bridge; version: number }) {
+export function TeamActivity({ bridge, version, workspace }: { bridge: Bridge; version: number; workspace?: number }) {
   const [activity, setActivity] = useState<ActivityView | null>(null)
   useEffect(() => {
     bridge
-      .api<ActivityView>('GET', `/v1/factory/activity?days=${WEEKS * 7}`)
+      .api<ActivityView>('GET', `/v1/factory/activity?days=${WEEKS * 7}${workspace ? `&workspace=${workspace}` : ''}`)
       .then(setActivity)
       .catch(() => setActivity(null))
-  }, [bridge, version])
+  }, [bridge, version, workspace])
   if (!activity) return null
   return (
     <GitHubActivity

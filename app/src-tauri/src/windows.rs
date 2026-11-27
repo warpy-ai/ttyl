@@ -885,10 +885,11 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         Some("integrations") => "apps".to_owned(),
         // The Plugins tab is now part of Skills.
         Some("plugins") => "skills".to_owned(),
-        Some(
-            t @ ("profiles" | "voice" | "apps" | "team" | "about" | "workspaces" | "skills"
-            | "phone"),
-        ) => t.to_owned(),
+        // The coding team lives in each workspace's settings now.
+        Some("team") => "workspaces".to_owned(),
+        Some(t @ ("profiles" | "voice" | "apps" | "about" | "workspaces" | "skills" | "phone")) => {
+            t.to_owned()
+        }
         Some(t)
             if t.strip_prefix("workspace:")
                 .is_some_and(|n| n.len() == 1 && n.chars().all(|c| ('1'..='9').contains(&c))) =>

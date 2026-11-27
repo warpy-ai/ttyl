@@ -165,7 +165,6 @@ const PT_BR: &[(&str, &str)] = &[
     ("Arrange boxes", "Organizar janelas"),
     ("Keep mates on top", "Manter parças na frente"),
     ("Workspaces…", "Workspaces…"),
-    ("Team…", "Time…"),
     ("Team stand-up", "Daily do time"),
     ("Skills…", "Skills…"),
     ("Routines…", "Rotinas…"),

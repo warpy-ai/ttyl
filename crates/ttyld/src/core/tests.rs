@@ -1093,6 +1093,7 @@ fn routine(core: &Core, mate: &str, schedule: &str) -> ttyl_api::api::RoutineVie
         schedule: schedule.into(),
         prompt: "Summarise my inbox".into(),
         enabled: None,
+        workspace: None,
     })
     .unwrap()
 }
@@ -1118,6 +1119,7 @@ fn routines_are_validated() {
                 schedule: schedule.into(),
                 prompt: prompt.into(),
                 enabled: None,
+                workspace: None,
             })
             .unwrap_err()
     };
@@ -1561,7 +1563,7 @@ async fn handoff_reaches_the_named_mate_with_its_sender() {
     let eng_log = f.core.messages(&eng.id, None, 50).unwrap();
     assert_eq!(eng_log[0].from.as_deref(), Some("#1 pm"));
 
-    let runs = f.core.runs(10, false).unwrap();
+    let runs = f.core.runs(10, false, None).unwrap();
     assert_eq!(runs.len(), 1);
     assert_eq!(runs[0].id, run);
     assert_eq!(runs[0].steps[0].to_label, "#2 eng");
@@ -1605,12 +1607,12 @@ async fn handoff_starts_a_mate_in_the_role_profile_and_keeps_the_run() {
     let got = events(&mut rrx);
     assert_eq!(got[0].1.run.as_deref(), Some(run.as_str()));
     assert_eq!(got[0].1.from.as_deref(), Some("#2 eng"));
-    assert_eq!(f.core.runs(10, false).unwrap()[0].steps.len(), 2);
+    assert_eq!(f.core.runs(10, false, None).unwrap()[0].steps.len(), 2);
 
     // A new owner message starts a new run.
     f.core.send(to(&[&pm.id], "take LIN-43")).unwrap();
     handoff(&f.core, &pm.id, pc, "eng", "LIN-43").unwrap();
-    let runs = f.core.runs(10, false).unwrap();
+    let runs = f.core.runs(10, false, None).unwrap();
     assert_eq!(runs.len(), 2);
     assert_ne!(runs[0].id, run);
 }
@@ -1643,11 +1645,11 @@ async fn team_runs_leave_out_handoffs_between_other_mates() {
     handoff(&f.core, &pm.id, pc, "eng", "LIN-42: CSV export").unwrap();
     events(&mut erx);
 
-    assert_eq!(f.core.runs(10, false).unwrap().len(), 2);
-    let team = f.core.runs(10, true).unwrap();
+    assert_eq!(f.core.runs(10, false, None).unwrap().len(), 2);
+    let team = f.core.runs(10, true, None).unwrap();
     assert_eq!(team.len(), 1);
     assert_eq!(team[0].steps[0].task, "LIN-42: CSV export");
-    let act = f.core.activity(30).unwrap();
+    let act = f.core.activity(30, None).unwrap();
     assert_eq!(act.days.iter().map(|d| d.count).sum::<u32>(), 1);
 }
 
@@ -1737,11 +1739,11 @@ async fn merge_cards_wait_for_the_owner_and_report_back() {
         .iter()
         .any(|(t, m)| m.kind == EventKind::System && t.contains("Close out the issue")));
     assert_eq!(
-        f.core.runs(10, false).unwrap()[0].merges[0].state,
+        f.core.runs(10, false, None).unwrap()[0].merges[0].state,
         MergeState::Merged
     );
     // The Team tab's graph counts the handoffs and the merge.
-    let act = f.core.activity(30).unwrap();
+    let act = f.core.activity(30, None).unwrap();
     assert!(act.days.iter().map(|d| d.count).sum::<u32>() >= 2);
     assert_eq!(act.repos.len(), 1);
     assert_eq!(act.repos[0].repo, "o/r");
@@ -1797,21 +1799,23 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-qm", "init"]);
 
-    let err = f
-        .core
-        .setup_factory(ttyl_api::api::SetupFactory {
-            repo: repo_dir.path().join("nope").display().to_string(),
-        })
-        .unwrap_err();
-    assert!(err.to_string().contains("isn't a git checkout"));
+    // The team works in the workspace's repositories: none, no team.
+    let err = f.core.setup_team(2).unwrap_err();
+    assert!(err.to_string().contains("add a git repository"), "{err}");
 
-    let view = f
-        .core
-        .setup_factory(ttyl_api::api::SetupFactory {
-            repo: repo.display().to_string(),
-        })
+    f.core
+        .put_workspace(
+            2,
+            ttyl_api::api::PutWorkspace {
+                repos: Some(vec![repo.display().to_string()]),
+                ..Default::default()
+            },
+        )
         .unwrap();
-    assert!(view.repo.as_deref().unwrap().ends_with("app"));
+    let view = f.core.setup_team(2).unwrap();
+    assert!(view.on);
+    assert_eq!(view.workspace, 2);
+    assert!(view.repos[0].ends_with("app"));
     assert_eq!(
         view.roles
             .iter()
@@ -1820,40 +1824,36 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
         ["pm", "eng", "review"]
     );
     assert!(view.roles.iter().all(|r| r.installed));
+    // pm, eng and review show up as mates in workspace 2.
+    assert!(view.roles.iter().all(|r| r.mate.is_some()));
+    for r in &view.roles {
+        let m = f.core.get(r.mate.as_deref().unwrap()).unwrap();
+        assert_eq!(m.workspace, 2);
+        assert_eq!(m.profile, r.role);
+    }
+    assert!(f.core.workspace(2).unwrap().team);
+    assert!(!f.core.workspace(1).unwrap().team);
     let triage = f.core.routines().unwrap();
     assert_eq!(triage.len(), 1);
+    assert_eq!(triage[0].workspace, Some(2));
     assert!(!triage[0].enabled, "triage starts paused");
     // Setting up again changes nothing that exists.
-    f.core
-        .setup_factory(ttyl_api::api::SetupFactory {
-            repo: repo.display().to_string(),
-        })
-        .unwrap();
+    f.core.setup_team(2).unwrap();
     assert_eq!(f.core.routines().unwrap().len(), 1);
-
+    assert_eq!(f.core.list().len(), 3);
+    // The role profiles carry no repository of their own any more.
     let profiles = f.core.config().profiles_dir.clone();
+    let cfg = std::fs::read_to_string(profiles.join("eng/ttyl.json")).unwrap();
+    assert!(cfg.contains("\"role\"") && !cfg.contains("repos"), "{cfg}");
+
     let persona = std::fs::read_to_string(profiles.join("eng/CLAUDE.md")).unwrap();
     assert!(persona.contains("You are an eng mate"));
     let settings = std::fs::read_to_string(profiles.join("review/.claude/settings.json")).unwrap();
     assert!(settings.contains("mcp__github__merge_pull_request"));
 
-    // `@pm …` with no pm open starts pm in its profile.
-    let sent = f
-        .core
-        .send(SendMessage {
-            targets: Targets::default(),
-            text: "take LIN-42".into(),
-            new_name: Some("pm".into()),
-            new_workspace: None,
-            new_model: None,
-            attachments: Vec::new(),
-            steer: false,
-            at_reset: false,
-        })
-        .unwrap();
-    assert_eq!(f.core.get(&sent.created[0]).unwrap().profile, "pm");
-    let eng = named(&f.core, "eng", Some("eng"));
-    let review = named(&f.core, "review", Some("review"));
+    let id_of = |role: usize| view.roles[role].mate.clone().unwrap();
+    let eng = f.core.get(&id_of(1)).unwrap();
+    let review = f.core.get(&id_of(2)).unwrap();
     let wt_eng = profiles.join("eng/workspaces").join(&eng.id).join("app");
     let wt_review = profiles
         .join("review/workspaces")
@@ -1861,11 +1861,26 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
         .join("app");
     assert!(wt_eng.join("README.md").exists(), "eng has a worktree");
     assert!(wt_review.join("README.md").exists(), "review has its own");
-    assert_eq!(view.roles[1].mate, None);
     assert_eq!(
-        f.core.factory().unwrap().roles[1].mate.as_deref(),
+        f.core.team(2).unwrap().roles[1].mate.as_deref(),
         Some(eng.id.as_str())
     );
+    // Linear by default; the owner can pick another tracker.
+    assert_eq!(view.issues, "linear");
+    assert!(view.roles[0].missing.contains(&"linear".to_string()));
+    assert!(f.core.set_team_issues(2, "trello").is_err());
+    let jira = f.core.set_team_issues(2, "jira").unwrap();
+    assert_eq!(jira.issues, "jira");
+    assert!(jira.roles[0].missing.contains(&"jira".to_string()));
+    assert!(!jira.roles[0].missing.contains(&"linear".to_string()));
+    let triage = &f.core.routines().unwrap()[0];
+    assert!(triage.prompt.contains("look in Jira"), "{}", triage.prompt);
+    let gh = f.core.set_team_issues(2, "github").unwrap();
+    assert_eq!(gh.roles[0].missing, ["github"]);
+
+    // Workspace 1 has no team, and its view finds none of workspace 2's.
+    let one = f.core.team(1).unwrap();
+    assert!(!one.on && one.roles.iter().all(|r| r.mate.is_none()));
 
     // Closing removes a clean worktree; dirty ones stay.
     std::fs::write(wt_review.join("notes.txt"), "wip\n").unwrap();
@@ -1880,6 +1895,119 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     }
     assert!(!wt_eng.exists(), "clean worktree removed");
     assert!(wt_review.exists(), "dirty worktree kept");
+}
+
+fn in_ws(core: &Core, name: &str, profile: Option<&str>, ws: u32) -> MateView {
+    core.create(CreateMate {
+        profile: profile.map(Into::into),
+        name: Some(name.into()),
+        workspace: Some(ws),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+#[tokio::test]
+async fn each_workspace_has_its_own_team_and_handoffs_stay_inside_it() {
+    let f = fixture();
+    // Names repeat across workspaces, never inside one.
+    let pm2 = in_ws(&f.core, "pm", None, 2);
+    let eng2 = in_ws(&f.core, "eng", None, 2);
+    let pm3 = in_ws(&f.core, "pm", None, 3);
+    let eng3 = in_ws(&f.core, "eng", None, 3);
+    let dup = f.core.create(CreateMate {
+        name: Some("pm".into()),
+        workspace: Some(3),
+        ..Default::default()
+    });
+    assert!(matches!(dup, Err(CoreError::Conflict(_))));
+    // Moving a mate where its name is taken is refused.
+    let moved = f.core.patch(
+        &pm3.id,
+        PatchMate {
+            workspace: Some(2),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(moved, Err(CoreError::Conflict(_))));
+
+    let (c3, _r3) = connect(&f.core, &pm3.id);
+    let (_e3, mut erx3) = connect(&f.core, &eng3.id);
+    let (_e2, mut erx2) = connect(&f.core, &eng2.id);
+    f.core.send(to(&[&pm3.id], "take LIN-7")).unwrap();
+    handoff(&f.core, &pm3.id, c3, "eng", "LIN-7: dark mode").unwrap();
+    assert_eq!(events(&mut erx3).len(), 1, "workspace 3's eng gets it");
+    assert!(events(&mut erx2).is_empty(), "workspace 2's eng doesn't");
+
+    let in2 = f.core.runs(10, true, Some(2)).unwrap();
+    let in3 = f.core.runs(10, true, Some(3)).unwrap();
+    assert!(in2.is_empty());
+    assert_eq!(in3.len(), 1);
+    let _ = pm2;
+
+    // Removing workspace 3 moves its mates to 1 under their names when
+    // free there (pm and eng aren't taken in 1).
+    f.core.remove_workspace(3).unwrap();
+    assert_eq!(f.core.get(&pm3.id).unwrap().name.as_deref(), Some("pm"));
+    assert_eq!(f.core.get(&pm3.id).unwrap().workspace, 1);
+}
+
+#[test]
+fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("web");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let profiles = dir.path().join("profiles");
+    std::fs::create_dir_all(profiles.join("pm")).unwrap();
+    std::fs::write(
+        profiles.join("pm/ttyl.json"),
+        format!("{{\"role\": \"pm\", \"repos\": [\"{}\"]}}", repo.display()),
+    )
+    .unwrap();
+    let db = crate::db::open_memory().unwrap();
+    let r = repo.display().to_string();
+    db.execute(
+        "INSERT INTO meta (key, value) VALUES ('factory_repo', ?1)",
+        [&r],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspaces (n, name, repos, context, updated_at) VALUES (4, 'web', ?1, '', 0)",
+        [serde_json::json!([r]).to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO routines (id, mate, profile, schedule, prompt, enabled, created_at)
+         VALUES ('r1', 'pm', 'pm', '0 9 * * 1-5', 'Triage', 0, 0)",
+        [],
+    )
+    .unwrap();
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: profiles.clone(),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        Arc::new(ManualEngine),
+        db,
+    )
+    .unwrap();
+    assert!(core.workspace(4).unwrap().team);
+    assert_eq!(core.routines().unwrap()[0].workspace, Some(4));
+    assert_eq!(core.team(4).unwrap().routine_id.as_deref(), Some("r1"));
+    let cfg = std::fs::read_to_string(profiles.join("pm/ttyl.json")).unwrap();
+    assert!(!cfg.contains("repos"), "{cfg}");
+    let left: Option<String> = core
+        .lock()
+        .db
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'factory_repo'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap();
+    assert_eq!(left, None);
 }
 
 #[tokio::test]

@@ -40,14 +40,12 @@ export interface PaletteHooks {
   command(name: string): void
 }
 
-export const SETTINGS_TABS = ['team', 'workspaces', 'skills', 'routines', 'profiles', 'apps', 'voice', 'phone'] as const
+export const SETTINGS_TABS = ['workspaces', 'skills', 'routines', 'profiles', 'apps', 'voice', 'phone'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 /** A settings tab's name, as Manage shows it. */
 function tabLabel(tab: SettingsTab): string {
   switch (tab) {
-    case 'team':
-      return t('Team')
     case 'workspaces':
       return t('Workspaces')
     case 'skills':

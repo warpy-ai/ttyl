@@ -12,6 +12,7 @@ import { label } from '../lib/store.ts'
 import type { CleanupView, MateView, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
+import { WorkspaceTeam } from './Team.tsx'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 
@@ -225,6 +226,8 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         />
         <small className="dim">{t("Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed.")}</small>
       </div>
+
+      <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || current.repos.length > 0 || !!current.dir)} />
 
       {current && <Cleanup bridge={bridge} workspace={workspace} />}
 

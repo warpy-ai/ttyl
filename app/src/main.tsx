@@ -75,13 +75,13 @@ function HuddleView({ bridge }: { bridge: Bridge }) {
 function ManageView({ bridge }: { bridge: Bridge }) {
   const asked = params.get('tab') ?? ''
   const [tab, setTab] = useState<ManageTab>(
-    asked.startsWith('workspace')
+    asked.startsWith('workspace') || asked === 'team'
       ? 'workspaces'
       : asked === 'integrations' || asked === 'apps'
         ? 'apps'
         : asked === 'plugins' || asked === 'skills'
           ? 'skills'
-          : asked === 'team' || asked === 'profiles' || asked === 'voice' || asked === 'phone' || asked === 'about'
+          : asked === 'profiles' || asked === 'voice' || asked === 'phone' || asked === 'about'
           ? asked
           : 'routines',
   )

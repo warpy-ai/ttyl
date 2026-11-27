@@ -20,18 +20,20 @@ you: @pm take LIN-42
 
 ## Set it up
 
-In **Settings › Team**, or:
+A team belongs to a [workspace](/docs/workspaces/) and works in that workspace's repositories. Open the workspace's settings and press **Set up a team here** in its **Coding team** section, tick **Set up a coding team here** when you create a workspace, or:
 
 ```sh
-ttyl team setup ~/code/my-app
-ttyl team                      # what each role still needs
+ttyl team setup 2              # workspace 2
+ttyl team                      # each workspace's team and what its roles still need
 ```
 
-This installs the `pm`, `eng` and `review` [profiles](/docs/profiles/) for that checkout, and adds a **paused** weekday 09:00 triage routine for pm. Running it again only updates the repository. Then connect what each role needs in [integrations](/docs/integrations/):
+This installs the `pm`, `eng` and `review` [profiles](/docs/profiles/), starts the three mates in that workspace, and adds a **paused** weekday 09:00 triage routine for its pm. Each workspace can have its own team: names only need to be unique inside a workspace, so `@pm` means the pm in the workspace you are in, and `@pm:3` the one in workspace 3. `ttyl team off 2` takes the team out of workspace 2.
+
+pm takes issues from Linear unless you pick another tracker under **Issues from** in the same section: Jira, GitHub Issues, GitLab or ClickUp (`ttyl team issues 2 jira`). The triage routine and the table below follow the choice. Then connect what each role needs in [integrations](/docs/integrations/):
 
 | Role | Needs |
 | --- | --- |
-| pm | Linear and GitHub |
+| pm | The workspace's tracker (Linear by default) and GitHub |
 | eng | GitHub |
 | review | GitHub |
 
@@ -69,4 +71,4 @@ ttyl team runs                 # who handed what to whom
 
 ## The stand-up
 
-The huddle doubles as the team's stand-up: a header with the task ("Team · LIN-42: CSV export"), one row per handoff (`pm to eng · 30 min`), the merge card, and a footer (`2 handoffs · in progress`, `waiting for your merge`, or `shipped`). **Team stand-up** in the menu bar menu opens it any time. The Team tab shows an activity graph of handoffs and merges per day, from ttyl's own records.
+The huddle doubles as the team's stand-up: a header with the task ("Team · LIN-42: CSV export"), one row per handoff (`pm to eng · 30 min`), the merge card, and a footer (`2 handoffs · in progress`, `waiting for your merge`, or `shipped`). **Team stand-up** in the menu bar menu opens it any time. Each workspace's Coding team section shows an activity graph of handoffs and merges per day, from ttyl's own records.

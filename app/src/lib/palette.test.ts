@@ -47,7 +47,7 @@ describe('command palette', () => {
   test('every word must match; label starts rank first', () => {
     const all = build()
     expect(matchPalette(all, 'stop code').map((a) => a.label)).toEqual(['Stop #2 code'])
-    expect(matchPalette(all, 'settings').map((a) => a.label)[0]).toBe('Settings: Team')
+    expect(matchPalette(all, 'settings').map((a) => a.label)[0]).toBe('Settings: Workspaces')
     expect(matchPalette(all, '/comp').map((a) => a.label)).toEqual(['/compact'])
     // Hints match too: "conversation" is in /compact's description.
     expect(matchPalette(all, 'conversation').map((a) => a.label)).toEqual(['/compact'])

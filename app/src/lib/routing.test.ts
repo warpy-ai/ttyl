@@ -258,3 +258,20 @@ describe('@workspace:N', () => {
     expect(route('@workspace:2 go', mates, [], { workspaces }).targets.some((t) => t.kind === 'new')).toBe(false)
   })
 })
+
+describe('names repeated across workspaces', () => {
+  // Each workspace's coding team has its own pm.
+  const teams = [{ ...c(1, 'pm'), workspace: 2 }, { ...c(2, 'pm'), workspace: 3 }, { ...c(3, 'eng'), workspace: 3 }]
+
+  test('a name means the mate in the workspace you are in', () => {
+    expect(route('@pm take LIN-4', teams, [], { active: 3 }).targets).toEqual([{ kind: 'mate', id: 'c2' }])
+    expect(route('pm, take LIN-4', teams, [], { active: 2 }).targets).toEqual([{ kind: 'mate', id: 'c1' }])
+    expect(route('ask @pm about it', teams, [], { active: 3 }).targets).toEqual([{ kind: 'mate', id: 'c2' }])
+  })
+
+  test('@name:N picks that workspace, else the first one', () => {
+    expect(route('@pm:2 hi', teams, [], { active: 3 }).targets).toEqual([{ kind: 'mate', id: 'c1' }])
+    expect(route('@pm:4 hi', teams).targets).toEqual([{ kind: 'mate', id: 'c1' }])
+    expect(route('@eng hi', teams, [], { active: 2 }).targets).toEqual([{ kind: 'mate', id: 'c3' }])
+  })
+})
