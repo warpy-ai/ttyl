@@ -126,6 +126,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/runs", get(runs))
         .route("/v1/factory/activity", get(activity))
         .route("/v1/merges", get(merges))
+        .route("/v1/cleanup", get(cleanup).post(sweep))
         .route("/v1/merges/{id}", post(answer_merge))
         .route("/v1/files/{id}", get(file))
         .route(
@@ -583,6 +584,19 @@ async fn activity(
     Query(q): Query<Days>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.activity(q.days.unwrap_or(182))?))
+}
+
+/// What the last cleanup sweep removed and kept (core/cleanup.rs).
+async fn cleanup(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.cleanup()))
+}
+
+/// Runs the cleanup sweep now.
+async fn sweep(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.sweep())
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))?;
+    Ok(Json(view))
 }
 
 async fn merges(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

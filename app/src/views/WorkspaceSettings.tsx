@@ -7,8 +7,9 @@
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
+import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
 import { label } from '../lib/store.ts'
-import type { MateView, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
+import type { CleanupView, MateView, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
@@ -219,6 +220,8 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         <small className="dim">Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed.</small>
       </div>
 
+      {current && <Cleanup bridge={bridge} workspace={workspace} />}
+
       {error && <div className="manage-error">{error}</div>}
       {note && <div className="dim" style={{ fontSize: 13 }}>{note}</div>}
       <footer>
@@ -231,6 +234,57 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
           {busy ? 'Saving…' : current ? 'Save' : 'Create workspace'}
         </button>
       </footer>
+    </div>
+  )
+}
+
+/** What the daily sweep removed, and the closed mates' work it kept here
+ *  because something would be lost (core/cleanup.rs). */
+function Cleanup({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
+  const [view, setView] = useState<CleanupView | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    bridge.api<CleanupView>('GET', '/v1/cleanup').then(setView, () => {})
+  }, [bridge])
+  if (!view) return null
+  const kept = keptIn(view, workspace)
+  const run = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      setView(await bridge.api<CleanupView>('POST', '/v1/cleanup'))
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="field cleanup">
+      <span>Cleanup</span>
+      <div className="cleanup-line">
+        <span className="dim">{cleanupLine(view, Date.now())}</span>
+        <button type="button" className="btn" disabled={busy} onClick={run}>
+          {busy ? 'Cleaning…' : 'Clean up now'}
+        </button>
+      </div>
+      {kept.length > 0 && (
+        <ul className="kept-list" aria-label="Kept for you">
+          {kept.map((k) => (
+            <li key={`${k.path}:${k.branch ?? ''}`}>
+              <span className="mono" title={k.path}>
+                {k.branch && !k.path.includes('/workspaces/') ? `${shortPath(k.path)} · ${k.branch}` : shortPath(k.path)}
+              </span>
+              <span className="dim">{k.reason}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <div className="manage-error">{error}</div>}
+      <small className="dim">
+        Once a day ttyl removes worktrees closed mates left behind and deletes their branches once every commit is pushed. Anything with unsaved or unpushed work is kept and listed here.
+      </small>
     </div>
   )
 }

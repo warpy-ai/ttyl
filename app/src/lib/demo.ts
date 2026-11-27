@@ -1183,6 +1183,18 @@ export function createDemoBridge(): Bridge {
       const all = runsView()
       return (teamOnly ? all.filter((r) => r.merges.length || r.steps.some((h) => isTeam(h.from_id) || isTeam(h.to_id))) : all) as T
     }
+    if (res === 'cleanup') {
+      if (method === 'POST') await new Promise((r) => setTimeout(r, 500))
+      return {
+        last_run: method === 'POST' ? now() : now() - 5 * 3_600_000,
+        removed: method === 'POST' ? [] : ['~/ttyl/profiles/eng/workspaces/c_7/api', '~/ttyl/profiles/eng/workspaces/c_7/web', '~/ttyl/profiles/eng/workspaces/c_9/api'],
+        deleted_branches: method === 'POST' ? [] : ['~/code/acme/api: ttyl/receipts'],
+        kept: [
+          { mate_id: 'c_8', workspace: 1, path: '~/ttyl/profiles/eng/workspaces/c_8/web', branch: 'ttyl/csv', reason: 'uncommitted changes' },
+          { mate_id: 'c_6', workspace: 1, path: '~/code/acme/api', branch: 'ttyl/spike', reason: 'unpushed commits' },
+        ],
+      } as T
+    }
     if (res === 'merges' && !rid) return [...merges.values()] as T
     if (res === 'merges' && rid) {
       const m = merges.get(rid) ?? fail('no such merge request')!

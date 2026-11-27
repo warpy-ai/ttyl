@@ -710,3 +710,21 @@ export interface ClosedMate {
   closed_at: number
   last_message: string | null
 }
+
+/** What the cleanup sweep did last: worktrees and branches closed mates left. */
+export interface CleanupView {
+  last_run?: number
+  removed: string[]
+  /** `<repo path>: <branch>`. */
+  deleted_branches: string[]
+  kept: KeptWork[]
+}
+
+export interface KeptWork {
+  mate_id: string
+  workspace?: number
+  /** The worktree folder, or the repository for a branch. */
+  path: string
+  branch?: string
+  reason: string
+}

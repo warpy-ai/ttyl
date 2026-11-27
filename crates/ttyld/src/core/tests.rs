@@ -3630,3 +3630,107 @@ async fn a_set_merge_card_asks_when_only_some_are_green() {
         .iter()
         .any(|(t, _)| t.contains("merged o/api#1, o/web#2")));
 }
+
+// ---- the cleanup sweep (core/cleanup.rs) ----------------------------------
+
+#[tokio::test]
+async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    let root = tempfile::tempdir().unwrap();
+    let remotes = tempfile::tempdir().unwrap();
+    let git = |p: &Path, args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .arg("-C")
+            .arg(p)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            o.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout).trim().to_owned()
+    };
+    for n in ["api", "web"] {
+        let p = root.path().join(n);
+        std::fs::create_dir_all(&p).unwrap();
+        git(&p, &["init", "-q", "-b", "main"]);
+        git(&p, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    }
+    let origin = remotes.path().join("api.git");
+    git(remotes.path(), &["init", "-q", "--bare", "api.git"]);
+    let api_repo = root.path().join("api");
+    git(
+        &api_repo,
+        &["remote", "add", "origin", &origin.display().to_string()],
+    );
+    git(&api_repo, &["push", "-q", "origin", "main"]);
+    f.core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                sources: Some(vec![ttyl_api::api::WorkspaceSource {
+                    kind: ttyl_api::api::SourceKind::Folder,
+                    path: root.path().display().to_string(),
+                    excluded: vec![],
+                }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let set = f.core.mate_set(&a.id).unwrap();
+    let (api, web) = (
+        PathBuf::from(&set.repos[0].path),
+        PathBuf::from(&set.repos[1].path),
+    );
+    f.core.start_branch(&a.id, "ttyl/done").unwrap();
+    // api: committed and pushed. web: committed, never pushed, and a file
+    // left uncommitted.
+    git(&api, &["commit", "-q", "--allow-empty", "-m", "api work"]);
+    git(&api, &["push", "-q", "origin", "ttyl/done"]);
+    git(&web, &["commit", "-q", "--allow-empty", "-m", "web work"]);
+    std::fs::write(web.join("wip.txt"), "x").unwrap();
+    let b_set = f.core.mate_set(&b.id).unwrap();
+
+    // a closes; b stays open.
+    {
+        let mut inner = f.core.lock();
+        inner.live.remove(&a.id);
+        inner
+            .db
+            .execute("UPDATE mates SET closed_at = 1 WHERE id = ?1", [&a.id])
+            .unwrap();
+    }
+    assert!(f.core.sweep_due());
+    let v = f.core.sweep();
+    assert_eq!(v.removed, vec![api.display().to_string()]);
+    assert!(!api.exists());
+    assert_eq!(v.deleted_branches.len(), 1, "{v:?}");
+    assert!(v.deleted_branches[0].ends_with("api: ttyl/done"));
+    assert!(git(&api_repo, &["branch", "--list", "ttyl/done"]).is_empty());
+    // web is kept with its reason, and so is its branch (checked out there).
+    assert!(web.exists());
+    assert_eq!(v.kept.len(), 1, "{v:?}");
+    assert_eq!(v.kept[0].reason, "uncommitted changes");
+    assert_eq!(v.kept[0].workspace, Some(1));
+    // The open mate's worktrees are untouched.
+    for r in &b_set.repos {
+        assert!(Path::new(&r.path).exists());
+    }
+
+    // Once the file is gone, web's worktree goes; the branch stays, as its
+    // commit is on no remote.
+    std::fs::remove_file(web.join("wip.txt")).unwrap();
+    let v = f.core.sweep();
+    assert_eq!(v.removed, vec![web.display().to_string()]);
+    assert_eq!(v.kept.len(), 1);
+    assert_eq!(v.kept[0].reason, "unpushed commits");
+    assert_eq!(v.kept[0].branch.as_deref(), Some("ttyl/done"));
+    assert_eq!(f.core.cleanup(), v);
+    assert!(!f.core.sweep_due());
+}

@@ -68,6 +68,7 @@ Right-click a workspace's number, or **Workspaces…** in the menu bar menu. Its
 - **Folder** empty: each mate works in its own folder.
 - **Environment** values are write-only: a saved one shows as dots, typing replaces it, `×` removes it. They're stored in `<data>/workspaces/<n>.env` with mode `0600`, never in the database.
 - **Remove** moves the workspace's mates to workspace 1. Workspace 1 always exists.
+- **Cleanup** shows what ttyl tidied last. Once a day it removes the worktrees closed mates left behind (their submodule checkouts go with them) and deletes the branches they cut once every commit on them is pushed. Anything with uncommitted or unpushed work is kept and listed here instead. **Clean up now** runs it at once. Open mates are never touched.
 
 ![The workspace settings panel above the input bar](/shots/guide/workspace-settings.webp)
 
