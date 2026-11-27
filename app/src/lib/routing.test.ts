@@ -199,3 +199,62 @@ describe('switchTo', () => {
     expect(switchTo(route('go on', open, [{ kind: 'mate', id: 'c2' }]))).toBeNull()
   })
 })
+
+describe('@workspace:N', () => {
+  const inWs = (m: MateView, workspace: number, parent?: string): MateView => ({ ...m, workspace, ...(parent ? { parent } : {}) })
+  const mates = [inWs(c(1, 'research'), 1), inWs(c(2, 'code'), 2), inWs(c(3, null), 2), inWs(c(4, 'note'), 3), inWs(c(5, 'helper'), 2, 'c2')]
+  const workspaces = [
+    { n: 1, name: null },
+    { n: 2, name: 'My App' },
+    { n: 3, name: 'docs' },
+    { n: 4, name: null },
+  ]
+
+  test('reaches every mate in that workspace only, not helpers', () => {
+    const r = route('@workspace:2 run the tests', mates, [], { workspaces })
+    expect(r.source).toBe('mention')
+    expect(r.targets).toEqual([{ kind: 'workspace', n: 2, ids: ['c2', 'c3'] }])
+    expect(r.text).toBe('run the tests')
+    expect(toRequest(r)).toEqual({ targets: { all: false, ids: ['c2', 'c3'], names: [] }, text: 'run the tests', new_name: null, new_workspace: null })
+  })
+
+  test("by the workspace's name", () => {
+    expect(route('@workspace:my-app hi', mates, [], { workspaces }).targets).toEqual([{ kind: 'workspace', n: 2, ids: ['c2', 'c3'] }])
+    expect(route('@Workspace:DOCS hi', mates, [], { workspaces }).targets).toEqual([{ kind: 'workspace', n: 3, ids: ['c4'] }])
+  })
+
+  test('an unknown workspace name is plain text', () => {
+    const r = route('@workspace:nope hi', mates, [], { workspaces })
+    expect(r.source).toBe('none')
+    expect(r.text).toBe('@workspace:nope hi')
+  })
+
+  test('an empty workspace starts a mate there', () => {
+    const r = route('@workspace:4 set up the repo', mates, [], { workspaces })
+    expect(r.targets).toEqual([{ kind: 'new', name: '', workspace: 4 }])
+    expect(toRequest(r, 1)).toMatchObject({ targets: { all: false, ids: [] }, new_name: null, new_workspace: 4 })
+  })
+
+  test('combines with mates and dedupes', () => {
+    const r = route('@workspace:2 @code @research status?', mates, [], { workspaces })
+    expect(toRequest(r).targets.ids).toEqual(['c2', 'c3', 'c1'])
+  })
+
+  test('@all still reaches every workspace', () => {
+    expect(toRequest(route('@all status?', mates)).targets.all).toBe(true)
+  })
+
+  test('mid-sentence', () => {
+    const r = route('hey @workspace:2 rebase on main', mates, [], { workspaces })
+    expect(r.targets).toEqual([{ kind: 'workspace', n: 2, ids: ['c2', 'c3'] }])
+    expect(r.text).toBe('hey workspace 2 rebase on main')
+  })
+
+  test('does not switch the sticky target', () => {
+    expect(switchTo(route('@workspace:2 go', mates, [], { workspaces }))).toBeNull()
+  })
+
+  test('`workspace` is not a new mate name', () => {
+    expect(route('@workspace:2 go', mates, [], { workspaces }).targets.some((t) => t.kind === 'new')).toBe(false)
+  })
+})

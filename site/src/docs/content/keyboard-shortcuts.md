@@ -21,7 +21,8 @@ The short version: [[⌥Space]] to type, `@name` or [[⌘1]]–[[⌘9]] to pick 
 | --- | --- |
 | `@name` anywhere / `name,` at the start | Talk to that mate; the bar stays on it. |
 | [[⌘1]]–[[⌘9]] | Switch to mate 1–9 and open its box. |
-| `@all` | Every open mate, in a huddle. |
+| `@all` | Every open mate in every workspace, in a huddle. |
+| `@workspace:N` | Every mate in workspace N only (or `@workspace:name`), in a huddle. |
 | [[⌘0]] | The inbox. |
 | [[⌘N]] | Clear the target: the next message starts a new mate. |
 | [[@]] | The picker. [[↑]] [[↓]] move, [[⇥]] or [[⏎]] pick. |

@@ -109,13 +109,13 @@ Box positions, sizes and open or minimized state are saved per mate, so the desk
 
 The input bar decides who a message goes to, in this order:
 
-1. **Mentions** at the start of the message: `@2`, `@research`, `@2 @research` (several), or `@all`.
+1. **Mentions** at the start of the message: `@2`, `@research`, `@2 @research` (several), `@all` (every open mate in every workspace), or `@workspace:N` / `@workspace:name` (every mate in that workspace only; an empty one starts a mate there).
 2. **A leading name**, for voice and quick typing: `research, find the latest Tauri release` or `research: …`. Only matches names of open mates, so ordinary sentences are left alone.
-3. **A mention mid-sentence** of an open mate: `hi @pam, how's the heater?`. Only open mates and `@all` count here, so an unknown `@word` stays plain text.
+3. **A mention mid-sentence** of an open mate: `hi @pam, how's the heater?`. Only open mates, `@all` and `@workspace:N` count here, so an unknown `@word` stays plain text.
 4. **The sticky target** set with `⌘1` to `⌘9`, by clicking a dock icon, by focusing a box, or by naming mates in a message (1 to 3). It stays until changed.
 5. **No target**: the message starts a new conversation and creates a new mate in the default profile.
 
-Leading mentions and leading names are stripped from the text the mate receives; a mid-sentence mention keeps the name without the `@`. Naming one or more open mates also switches the input to them, so the next message goes to the same mates without naming them again (`@all` and new mates leave the target alone). A message to several mates is sent to each one separately and each reply lands in its own box. `⌘N` clears the target so the next message starts a new mate; `Esc` clears it too.
+Leading mentions and leading names are stripped from the text the mate receives; a mid-sentence mention keeps the name without the `@`. Naming one or more open mates also switches the input to them, so the next message goes to the same mates without naming them again (`@all`, `@workspace:N` and new mates leave the target alone). A message to several mates is sent to each one separately and each reply lands in its own box. `⌘N` clears the target so the next message starts a new mate; `Esc` clears it too.
 
 **Keyboard shortcuts**
 

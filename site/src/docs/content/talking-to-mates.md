@@ -1,13 +1,13 @@
 ---
 title: Talking to mates
-description: How the input bar decides who hears a message, how @all becomes a huddle, and how mates are named.
+description: How the input bar decides who hears a message, how @all and @workspace:N become a huddle, and how mates are named.
 ---
 
 ## Who gets the message
 
 ttyl resolves targets in this order, and shows the result as chips before you press [[⏎]]:
 
-1. **Mentions**: `@research` anywhere in the text, `@3`, or `@all`.
+1. **Mentions**: `@research` anywhere in the text, `@3`, `@all`, or `@workspace:2`.
 2. **A leading name**: `research, …` or `research: …` (it gets a tinted underline as you type).
 3. **The sticky target**: whoever you last addressed.
 4. **Nobody**: a new mate starts.
@@ -18,14 +18,16 @@ pam, check the heater           → pam
 research, code: compare notes   → both research and code
 @invoices draft the March run   → a new mate named invoices
 @invoices:2 …                   → a new mate in workspace 2
-@all stand-up please            → every open mate, in a huddle
+@all stand-up please            → every open mate in every workspace, in a huddle
+@workspace:2 rebase on main     → every mate in workspace 2 only
+@workspace:my-app status?       → the same, by the workspace's name
 ```
 
 | Keys | Do |
 | --- | --- |
 | [[⌘1]]–[[⌘9]] | Target mate 1–9 and open its box. |
 | [[⌘N]] | Clear the target; the next message starts a new mate. |
-| [[@]] | Open the picker: open mates, then `all`, then "new mate named …". [[↑]] [[↓]] move, [[⇥]] or [[⏎]] picks. |
+| [[@]] | Open the picker: open mates, then `all`, then workspaces (type `@w`, a workspace's name, or `@workspace:`), then "new mate named …". [[↑]] [[↓]] move, [[⇥]] or [[⏎]] picks. |
 | [[⌫]] on an empty field | Remove the last chip. |
 | Click an icon / [[⌘]]-click | Target one mate / build a group. |
 
@@ -33,7 +35,9 @@ research, code: compare notes   → both research and code
 
 | Case | Rule |
 | --- | --- |
-| Mention plus a sticky target | The mention wins and becomes the new sticky target. `@all` and new mates leave it alone. |
+| Mention plus a sticky target | The mention wins and becomes the new sticky target. `@all`, `@workspace:N` and new mates leave it alone. |
+| `@workspace:N` with nobody in it | Starts a new mate in workspace N. |
+| `@workspace:name` that matches no workspace | Stays plain text. Names are matched ignoring case, with spaces as dashes ("My App" is `my-app`). |
 | `@word` mid-sentence that names nobody | Stays plain text. Only a *leading* unknown mention starts a mate. |
 | A leading name that's also a word (`note, buy milk`) | Routes to `note`. Start with a space or `\note,` to send it literally. |
 | A number whose mate just closed | Reserved for 10 minutes, so [[⌘3]] never lands on a stranger. |
@@ -41,12 +45,12 @@ research, code: compare notes   → both research and code
 
 ## Many mates, one message
 
-When a message goes to several mates (`@all`, `@2 @4`, or a group target), each one is told who else got it and answers only its part, in about three lines. A mate with nothing to add calls `pass` and stays quiet.
+When a message goes to several mates (`@all`, `@workspace:2`, `@2 @4`, or a group target), each one is told who else got it and answers only its part, in about three lines. A mate with nothing to add calls `pass` and stays quiet.
 
 Replies land in the **huddle**, a single panel above the bar: the original message, then one row per mate with the first two lines of its reply, `working…` or `passed`. Click a row to open that mate's box at the full reply. One notification covers the group: "3 replied, 1 passed".
 
 > [!TIP]
-> [[⌘⏎]] on an `@all` message sends it without opening the huddle. Replies still show up in the [inbox](/docs/inbox/).
+> [[⌘⏎]] on an `@all` or `@workspace:N` message sends it without opening the huddle. Replies still show up in the [inbox](/docs/inbox/).
 
 ## Names
 

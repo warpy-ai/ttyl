@@ -11,6 +11,8 @@ Workspaces sit on the right of the input bar, numbered `1`–`9`. Each shows up 
 
 New mates start in the workspace you're in: the one you last picked, or the one holding the mate you're talking to. `@name:2` starts a mate in workspace 2.
 
+To talk to a whole workspace, start with `@workspace:2` (or the workspace's name, `@workspace:my-app`): every mate in it gets the message and the replies gather in the huddle, the same way `@all` does for every workspace. With nobody in it yet, the message starts a mate there.
+
 ## Switch workspace
 
 Click a workspace's number: its mates' boxes open and tile, and every other box tucks away. The other mates keep working.

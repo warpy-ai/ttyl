@@ -9,6 +9,11 @@ export type Target =
   | { kind: 'all' }
   | { kind: 'mate'; id: string }
   /**
+   * `@workspace:2` (or `@workspace:research`): every mate in that workspace,
+   * resolved to their ids when the message was read.
+   */
+  | { kind: 'workspace'; n: number; ids: string[] }
+  /**
    * A mention of a name nobody has: starts a new mate with that name, in
    * `workspace` when the mention said one (`@pam:2`).
    */
@@ -27,6 +32,45 @@ export interface Route {
 export interface RouteOptions {
   /** Speech transcripts get the voice-only rules. */
   voice?: boolean
+  /** Workspace names, so `@workspace:research` finds workspace 2. */
+  workspaces?: { n: number; name: string | null }[]
+}
+
+/** The word that names a workspace in a mention: `@workspace:2`. */
+export const WORKSPACE_WORD = 'workspace'
+
+/** How a workspace name is typed after `@workspace:` ("My App" is `my-app`). */
+export function workspaceSlug(name: string): string {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+/** Workspace `n` from `2` or a workspace's name, else null. */
+export function workspaceByRef(ref: string, workspaces: { n: number; name: string | null }[] = []): number | null {
+  if (/^[1-9]$/.test(ref)) return Number(ref)
+  const slug = workspaceSlug(ref)
+  if (!slug) return null
+  return workspaces.find((w) => w.name && workspaceSlug(w.name) === slug)?.n ?? null
+}
+
+/** The top-level mates in workspace `n` (helpers ride along with their parent). */
+export function matesIn(open: MateView[], n: number): MateView[] {
+  return open.filter((c) => (c.workspace ?? 1) === n && !c.parent).sort((a, b) => a.number - b.number)
+}
+
+function workspaceTarget(open: MateView[], n: number): Target {
+  const ids = matesIn(open, n).map((c) => c.id)
+  // Nobody there yet: the message starts a mate in that workspace.
+  return ids.length ? { kind: 'workspace', n, ids } : { kind: 'new', name: '', workspace: n }
+}
+
+/** Every mate id the targets reach (not `@all`, not new mates). */
+export function targetIds(targets: Target[]): string[] {
+  const out: string[] = []
+  for (const t of targets) {
+    const ids = t.kind === 'mate' ? [t.id] : t.kind === 'workspace' ? t.ids : []
+    for (const id of ids) if (!out.includes(id)) out.push(id)
+  }
+  return out
 }
 
 const NAME = /^[a-z][a-z0-9-]{0,15}$/i
@@ -45,7 +89,7 @@ function dedupe(targets: Target[]): Target[] {
   const seen = new Set<string>()
   const out: Target[] = []
   for (const t of targets) {
-    const key = t.kind === 'all' ? 'all' : t.kind === 'mate' ? t.id : `new:${t.name}`
+    const key = t.kind === 'all' ? 'all' : t.kind === 'mate' ? t.id : t.kind === 'workspace' ? `ws:${t.n}` : `new:${t.name}:${t.workspace ?? ''}`
     if (!seen.has(key)) {
       seen.add(key)
       out.push(t)
@@ -54,13 +98,24 @@ function dedupe(targets: Target[]): Target[] {
   return out
 }
 
-/** `@2 @research @all @pam:2` at the start of the message. */
-function mentions(input: string, open: MateView[]): Route | null {
+/** `@2 @research @all @pam:2 @workspace:2` at the start of the message. */
+function mentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces']): Route | null {
   const re = /^@([A-Za-z0-9-]+)(?::([1-9]))?(?![\w:])\s*/
+  const wsRe = /^@workspace:([A-Za-z0-9][A-Za-z0-9-]*)(?![\w:])\s*/i
   let rest = input.replace(/^\s+/, '')
   const targets: Target[] = []
   let m: RegExpExecArray | null
-  while ((m = re.exec(rest))) {
+  for (;;) {
+    const w = wsRe.exec(rest)
+    if (w) {
+      const n = workspaceByRef(w[1]!, workspaces)
+      // A workspace nobody has: leave the rest as plain text.
+      if (n == null) break
+      rest = rest.slice(w[0].length)
+      targets.push(workspaceTarget(open, n))
+      continue
+    }
+    if (!(m = re.exec(rest))) break
     const word = m[1]!
     rest = rest.slice(m[0].length)
     if (word.toLowerCase() === 'all' || word.toLowerCase() === 'everyone') {
@@ -77,8 +132,9 @@ function mentions(input: string, open: MateView[]): Route | null {
     }
   }
   if (!targets.length) return null
-  // `@all` with nobody open means "no target": a new unnamed mate.
-  const cleaned = targets.filter((t) => !(t.kind === 'new' && t.name === ''))
+  // `@all` with nobody open means "no target": a new unnamed mate. An empty
+  // `@workspace:N` keeps its new mate, so it starts in workspace N.
+  const cleaned = targets.filter((t) => !(t.kind === 'new' && t.name === '' && !t.workspace))
   return {
     targets: dedupe(cleaned),
     text: rest,
@@ -93,10 +149,19 @@ function mentions(input: string, open: MateView[]): Route | null {
  * plain text instead of starting a new mate. The `@` is dropped from what
  * the mate reads ("hi pam how's the heater?").
  */
-function inlineMentions(input: string, open: MateView[]): Route | null {
-  const re = /(^|\s)@([A-Za-z0-9-]+)(?![A-Za-z0-9-])/g
+function inlineMentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces']): Route | null {
+  const re = /(^|\s)@([A-Za-z0-9-]+)(?::([A-Za-z0-9][A-Za-z0-9-]*))?(?![A-Za-z0-9:-])/g
   const targets: Target[] = []
-  const text = input.replace(re, (whole, pre: string, word: string) => {
+  const text = input.replace(re, (whole, pre: string, word: string, ref?: string) => {
+    if (ref !== undefined) {
+      // Only `@workspace:N` counts mid-text, and only when it has mates.
+      if (word.toLowerCase() !== WORKSPACE_WORD) return whole
+      const n = workspaceByRef(ref, workspaces)
+      const t = n == null ? null : workspaceTarget(open, n)
+      if (!t || t.kind !== 'workspace') return whole
+      targets.push(t)
+      return `${pre}workspace ${ref}`
+    }
     const lower = word.toLowerCase()
     if ((lower === 'all' || lower === 'everyone') && open.length) {
       targets.push({ kind: 'all' })
@@ -162,11 +227,11 @@ export function route(
 ): Route {
   const literal = input.startsWith('\\') ? input.slice(1) : null
   if (literal === null) {
-    const m = mentions(input, open)
+    const m = mentions(input, open, opts.workspaces)
     if (m) return m
     const l = leadingNames(input, open, !!opts.voice)
     if (l) return l
-    const i = inlineMentions(input, open)
+    const i = inlineMentions(input, open, opts.workspaces)
     if (i) return i
   }
   const text = (literal ?? input).trim()
@@ -180,7 +245,7 @@ export function route(
 /**
  * Naming mates (a mention or a leading name) switches the sticky target to
  * them, so the next message goes to the same mates without naming them
- * again. `@all` and new mates leave it alone; a new mate is picked up from
+ * again. `@all`, `@workspace:N` and new mates leave it alone; a new mate is picked up from
  * the send result instead.
  */
 export function switchTo(r: Route): Target[] | null {
@@ -204,9 +269,11 @@ export function toRequest(
   let newWs: number | null = null
   for (const t of r.targets) {
     if (t.kind === 'all') all = true
-    else if (t.kind === 'mate') ids.push(t.id)
+    else if (t.kind === 'mate' || t.kind === 'workspace') {
+      for (const id of t.kind === 'mate' ? [t.id] : t.ids) if (!ids.includes(id)) ids.push(id)
+    }
     else {
-      newName = t.name
+      newName = t.name || null
       newWs = t.workspace ?? null
     }
   }
