@@ -78,8 +78,9 @@ ttyl plugin rm my-plugin
 ## Coding team
 
 ```sh
-ttyl team                                 # status of each role
-ttyl team setup ~/code/my-app
+ttyl team                                 # each workspace's team and its roles
+ttyl team setup 2                         # set the team up in workspace 2
+ttyl team off 2
 ttyl team runs
 ttyl team merges
 ttyl team merge <id>

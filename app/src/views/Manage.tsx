@@ -18,7 +18,6 @@ import {
 } from '../lib/schedule.ts'
 import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
 import { AppsTab } from './Apps.tsx'
-import { TeamTab } from './Team.tsx'
 import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
@@ -32,7 +31,6 @@ const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'workspaces', label: 'Workspaces' },
   { tab: 'apps', label: 'Apps' },
   { tab: 'skills', label: 'Skills' },
-  { tab: 'team', label: 'Team' },
   { tab: 'routines', label: 'Routines' },
   { tab: 'profiles', label: 'Profiles' },
   { tab: 'voice', label: 'Voice & alerts' },
@@ -102,8 +100,6 @@ export function Manage({
           <WorkspaceSettings bridge={bridge} workspace={workspace} setWorkspace={setWorkspace} />
         ) : tab === 'skills' ? (
           <SkillsTab bridge={bridge} />
-        ) : tab === 'team' ? (
-          <TeamTab bridge={bridge} />
         ) : tab === 'routines' ? (
           <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
         ) : tab === 'profiles' ? (

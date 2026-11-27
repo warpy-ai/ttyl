@@ -11,7 +11,6 @@ import type { PermissionState, SetupStatus } from './setup.ts'
 import type { Edge, TileInfo } from './tiling.ts'
 
 export type ManageTab =
-  | 'team'
   | 'workspaces'
   | 'skills'
   | 'routines'

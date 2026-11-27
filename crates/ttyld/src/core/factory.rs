@@ -12,7 +12,7 @@ use std::process::Command;
 use super::*;
 use ttyl_api::api::{
     ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, MergeState, MergeView,
-    RepoActivity, RoleView, RunView, SetupFactory,
+    PutWorkspace, RepoActivity, RoleView, RunView,
 };
 
 /// Handoffs allowed in one run before mates must go back to the owner.
@@ -41,11 +41,23 @@ pub struct TeamRole {
 }
 
 /// The runs the coding team worked on: a handoff from or to a mate named
-/// or set up as pm, eng or review, or a merge card. Keep the names in step
-/// with `ROLES`.
-const TEAM_RUNS: &str = "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
-     WHERE m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review')
-     UNION SELECT run FROM merges WHERE run IS NOT NULL";
+/// or set up as pm, eng or review, or a merge card. With a workspace, only
+/// the runs of the team in it. Keep the names in step with `ROLES`.
+fn team_runs(workspace: Option<u32>) -> String {
+    match workspace {
+        Some(n) => format!(
+            "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
+             WHERE m.workspace = {n}
+               AND (m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review'))
+             UNION SELECT g.run FROM merges g JOIN mates m ON m.id = g.mate_id
+             WHERE g.run IS NOT NULL AND m.workspace = {n}"
+        ),
+        None => "SELECT h.run FROM handoffs h JOIN mates m ON m.id IN (h.from_id, h.to_id)
+             WHERE m.name IN ('pm', 'eng', 'review') OR m.profile IN ('pm', 'eng', 'review')
+             UNION SELECT run FROM merges WHERE run IS NOT NULL"
+            .into(),
+    }
+}
 
 pub const ROLES: &[TeamRole] = &[
     TeamRole {
@@ -87,7 +99,9 @@ fn read_profile_config(dir: &Path) -> serde_json::Value {
 }
 
 /// The local checkouts a profile's mates each get a worktree of
-/// (`"repos"` in its `ttyl.json`). Paths that aren't there are skipped.
+/// (`"repos"` in its `ttyl.json`), on top of their workspace's. Paths that
+/// aren't there are skipped. The team's role profiles don't set any: their
+/// workspace gives them theirs.
 pub fn profile_repos(dir: &Path) -> Vec<PathBuf> {
     read_profile_config(dir)
         .get("repos")
@@ -112,6 +126,115 @@ pub fn is_role_profile(profiles_dir: &Path, name: &str) -> bool {
         && read_profile_config(&profiles_dir.join(name))
             .get("role")
             .is_some()
+}
+
+/// Moves the coding team from before it belonged to a workspace (one team
+/// for the checkout in meta `factory_repo`) into the workspace that has
+/// that checkout, or a new workspace for it when none does and one is
+/// free. Runs once at startup, before the mates load.
+pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
+    let repo: Option<String> = db
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'factory_repo'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let Some(repo) = repo else {
+        return;
+    };
+    let path = PathBuf::from(&repo);
+    let home = (1..=MAX_WORKSPACES)
+        .find(|&n| {
+            let s = workspaces::load(db, n);
+            s.dir.as_deref() == Some(path.as_path()) || s.all_repos().contains(&path)
+        })
+        .or_else(|| {
+            let used = |n: u32| -> bool {
+                db.query_row(
+                    "SELECT (SELECT COUNT(*) FROM workspaces WHERE n = ?1)
+                          + (SELECT COUNT(*) FROM mates WHERE workspace = ?1 AND closed_at IS NULL)",
+                    [n],
+                    |r| r.get::<_, i64>(0),
+                )
+                .map(|c| c > 0)
+                .unwrap_or(true)
+            };
+            let n = (2..=MAX_WORKSPACES).find(|&n| !used(n))?;
+            let name: String = path
+                .file_name()
+                .map(|f| f.to_string_lossy().chars().take(24).collect())
+                .unwrap_or_else(|| "Team".into());
+            db.execute(
+                "INSERT INTO workspaces (n, name, repos, context, updated_at)
+                 VALUES (?1, ?2, ?3, '', ?4)",
+                params![n, name, serde_json::json!([repo]).to_string(), now_ms()],
+            )
+            .ok()?;
+            Some(n)
+        });
+    match home {
+        Some(n) => {
+            let _ = db.execute("UPDATE workspaces SET team = 1 WHERE n = ?1", [n]);
+            let _ = db.execute(
+                "UPDATE routines SET workspace = ?1
+                 WHERE mate = 'pm' AND profile = 'pm' AND workspace IS NULL",
+                [n],
+            );
+            // The team's open mates move in, unless the name is taken there.
+            let _ = db.execute(
+                "UPDATE mates SET workspace = ?1
+                 WHERE closed_at IS NULL AND parent_id IS NULL
+                   AND name IN ('pm', 'eng', 'review') AND profile = name
+                   AND NOT EXISTS (SELECT 1 FROM mates o
+                                   WHERE o.closed_at IS NULL AND o.workspace = ?1
+                                     AND o.name = mates.name AND o.id != mates.id)",
+                [n],
+            );
+            tracing::info!("moved the coding team for {repo} to workspace {n}");
+        }
+        None => {
+            let _ = db.execute(
+                "DELETE FROM routines WHERE mate = 'pm' AND profile = 'pm' AND workspace IS NULL",
+                [],
+            );
+            tracing::warn!(
+                "the coding team for {repo} has no workspace to move to; set it up again in a \
+                 workspace's settings"
+            );
+        }
+    }
+    for role in ROLES {
+        strip_profile_repos(&profiles_dir.join(role.name));
+    }
+    let _ = db.execute(
+        "INSERT INTO audit_log (at, kind, mate_id, detail) VALUES (?1, 'team_moved', NULL, ?2)",
+        params![
+            now_ms(),
+            match home {
+                Some(n) => format!("{repo} → workspace {n}"),
+                None => format!("{repo}: dropped"),
+            }
+        ],
+    );
+    let _ = db.execute("DELETE FROM meta WHERE key = 'factory_repo'", []);
+}
+
+/// Drops `"repos"` from a role profile's `ttyl.json`: the workspace gives
+/// the team its repositories now.
+fn strip_profile_repos(dir: &Path) {
+    let mut cfg = read_profile_config(dir);
+    if cfg
+        .as_object_mut()
+        .and_then(|o| o.remove("repos"))
+        .is_some()
+    {
+        if let Ok(text) = serde_json::to_string_pretty(&cfg) {
+            let _ = std::fs::write(dir.join(PROFILE_CONFIG), text + "\n");
+        }
+    }
 }
 
 pub use super::set::worktree_path;
@@ -289,20 +412,26 @@ impl Core {
         if want.is_empty() {
             return Err("say who to hand this to: a mate's name or number".into());
         }
-        let found = {
+        let (found, from_ws) = {
             let inner = self.lock();
             let open = || inner.live.values().filter(|l| !l.closing);
-            let by_number = want.parse::<u32>().ok();
-            let hit = open()
-                .find(|l| match by_number {
-                    Some(n) => l.rec.number == n,
-                    None => l.rec.name.as_deref() == Some(want.as_str()),
-                })
-                .map(|l| l.rec.id.clone());
-            if hit.is_none() && by_number.is_some() {
-                return Err(format!("no mate #{want} is open"));
-            }
-            hit
+            let from_ws = inner.live.get(from).map(|l| l.rec.workspace).unwrap_or(1);
+            let hit = match want.parse::<u32>().ok() {
+                Some(n) => match open().find(|l| l.rec.number == n) {
+                    Some(l) => Some(l.rec.id.clone()),
+                    None => return Err(format!("no mate #{want} is open")),
+                },
+                None => super::by_name(&inner, &want, Some(from_ws))
+                    // A team in this workspace keeps its work here: `eng`
+                    // from another workspace's team doesn't count.
+                    .filter(|l| {
+                        l.rec.workspace == from_ws
+                            || !(workspaces::team_on(&inner.db, from_ws)
+                                && ROLES.iter().any(|r| r.name == want))
+                    })
+                    .map(|l| l.rec.id.clone()),
+            };
+            (hit, from_ws)
         };
         let id = match found {
             Some(id) => id,
@@ -330,6 +459,7 @@ impl Core {
                 self.create(CreateMate {
                     profile: Some(want.clone()),
                     name: Some(want.clone()),
+                    workspace: Some(from_ws),
                     ..Default::default()
                 })
                 .map_err(|e| format!("could not start a `{want}` mate: {e}"))?
@@ -622,16 +752,21 @@ impl Core {
     /// `days` days, and merges per repository, for the Team tab's graph.
     /// Only the coding team's handoffs count, not mates passing work
     /// around outside it.
-    pub fn activity(&self, days: u32) -> Result<ActivityView> {
+    pub fn activity(&self, days: u32, workspace: Option<u32>) -> Result<ActivityView> {
         let inner = self.lock();
         let since = now_ms() - i64::from(days.clamp(7, 400)) * 86_400_000;
+        let runs = team_runs(workspace);
+        let in_ws = match workspace {
+            Some(n) => format!("AND mate_id IN (SELECT id FROM mates WHERE workspace = {n})"),
+            None => String::new(),
+        };
         let mut stmt = inner.db.prepare(&format!(
             "SELECT day, COUNT(*) FROM (
                  SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS day
-                 FROM handoffs WHERE created_at >= ?1 AND run IN ({TEAM_RUNS})
+                 FROM handoffs WHERE created_at >= ?1 AND run IN ({runs})
                  UNION ALL
                  SELECT date(resolved_at / 1000, 'unixepoch', 'localtime')
-                 FROM merges WHERE state = 'merged' AND resolved_at >= ?1
+                 FROM merges WHERE state = 'merged' AND resolved_at >= ?1 {in_ws}
              ) GROUP BY day ORDER BY day"
         ))?;
         let days = stmt
@@ -642,11 +777,11 @@ impl Core {
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        let mut stmt = inner.db.prepare(
+        let mut stmt = inner.db.prepare(&format!(
             "SELECT repo, COUNT(*) AS n FROM merges
-             WHERE state = 'merged' AND resolved_at >= ?1
-             GROUP BY repo ORDER BY n DESC, repo LIMIT 5",
-        )?;
+             WHERE state = 'merged' AND resolved_at >= ?1 {in_ws}
+             GROUP BY repo ORDER BY n DESC, repo LIMIT 5"
+        ))?;
         let repos = stmt
             .query_map([since], |r| {
                 Ok(RepoActivity {
@@ -660,11 +795,17 @@ impl Core {
 
     /// The newest runs, each with its steps and merge cards. With
     /// `team_only`, just the coding team's runs: those that went through
-    /// pm, eng or review, or ended in a merge card.
-    pub fn runs(&self, limit: u32, team_only: bool) -> Result<Vec<RunView>> {
+    /// pm, eng or review, or ended in a merge card. With `workspace`, just
+    /// the runs of the team in that workspace.
+    pub fn runs(
+        &self,
+        limit: u32,
+        team_only: bool,
+        workspace: Option<u32>,
+    ) -> Result<Vec<RunView>> {
         let inner = self.lock();
-        let filter = if team_only {
-            format!("WHERE run IN ({TEAM_RUNS})")
+        let filter = if team_only || workspace.is_some() {
+            format!("WHERE run IN ({})", team_runs(workspace))
         } else {
             String::new()
         };
@@ -879,78 +1020,127 @@ impl Core {
 
     // ---- team setup -----------------------------------------------------
 
-    /// Installs the pm, eng and review profiles pointed at a local checkout,
-    /// and a paused weekday triage routine for pm.
-    pub fn setup_factory(&self, req: SetupFactory) -> Result<FactoryView> {
-        let raw = req.repo.trim();
-        let expanded = match raw.strip_prefix("~/") {
-            Some(rest) => std::env::var_os("HOME")
-                .map(|h| PathBuf::from(h).join(rest))
-                .unwrap_or_else(|| PathBuf::from(raw)),
-            None => PathBuf::from(raw),
-        };
-        if !expanded.is_absolute() {
-            return Err(CoreError::BadRequest(
-                "give the full path to a local git checkout".into(),
-            ));
-        }
-        let top = git_in(&expanded, &["rev-parse", "--show-toplevel"])
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
-            .ok_or_else(|| {
-                CoreError::BadRequest(format!("{} isn't a git checkout", expanded.display()))
-            })?;
-        if !top.join(".git").is_dir() {
-            return Err(CoreError::BadRequest(
-                "point at the main checkout, not a worktree or submodule".into(),
-            ));
+    /// Sets the coding team up in workspace `n`: installs the pm, eng and
+    /// review profiles, marks the workspace, adds a paused weekday triage
+    /// routine for its pm, and starts the three mates there. The team works
+    /// in the workspace's repositories; a workspace whose folder is a git
+    /// checkout and has none gets that checkout added.
+    pub fn setup_team(self: &Arc<Self>, n: u32) -> Result<FactoryView> {
+        workspaces::check_n(n)?;
+        let ws = workspaces::load(&self.lock().db, n);
+        if ws.all_repos().is_empty() {
+            let top = ws
+                .dir
+                .as_ref()
+                .and_then(|d| git_in(d, &["rev-parse", "--show-toplevel"]).ok())
+                .filter(|o| o.status.success())
+                .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
+                .filter(|t| t.join(".git").is_dir());
+            let Some(top) = top else {
+                return Err(CoreError::BadRequest(format!(
+                    "add a git repository to workspace {n} first: the team works in the \
+                     workspace's repositories"
+                )));
+            };
+            self.put_workspace(
+                n,
+                PutWorkspace {
+                    repos: Some(vec![top.display().to_string()]),
+                    ..Default::default()
+                },
+            )?;
         }
         for role in ROLES {
             self.install_profile(role.name, role.persona, Some(role.settings))?;
             let dir = self.cfg.profiles_dir.join(role.name);
             let mut cfg = read_profile_config(&dir);
             cfg["role"] = serde_json::json!(role.name);
-            cfg["repos"] = serde_json::json!([top.display().to_string()]);
+            if let Some(o) = cfg.as_object_mut() {
+                o.remove("repos");
+            }
             let text = serde_json::to_string_pretty(&cfg).map_err(anyhow::Error::from)?;
             std::fs::write(dir.join(PROFILE_CONFIG), text + "\n")?;
         }
         {
             let inner = self.lock();
             inner.db.execute(
-                "INSERT INTO meta (key, value) VALUES ('factory_repo', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [top.display().to_string()],
+                "INSERT INTO workspaces (n, context, updated_at, team) VALUES (?1, '', ?2, 1)
+                 ON CONFLICT(n) DO UPDATE SET team = 1",
+                params![n, now_ms()],
             )?;
-            Self::audit(&inner, "factory_setup", None, &top.display().to_string());
+            Self::audit(&inner, "team_setup", None, &format!("workspace {n}"));
         }
         let has_triage = self
             .routines()?
             .iter()
-            .any(|r| r.mate == "pm" && r.profile == "pm");
+            .any(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == Some(n));
         if !has_triage {
             self.create_routine(CreateRoutine {
                 mate: "pm".into(),
                 profile: Some("pm".into()),
+                workspace: Some(n),
                 schedule: TRIAGE_SCHEDULE.into(),
                 prompt: TRIAGE_PROMPT.into(),
                 enabled: Some(false),
             })?;
         }
-        self.factory()
+        // The three show up in the workspace right away; with no room left
+        // they start on their first handoff instead.
+        for role in ROLES {
+            let open = {
+                let inner = self.lock();
+                name_taken(&inner, role.name, n, None)
+            };
+            if open {
+                continue;
+            }
+            if let Err(e) = self.create(CreateMate {
+                profile: Some(role.name.into()),
+                name: Some(role.name.into()),
+                workspace: Some(n),
+                ..Default::default()
+            }) {
+                tracing::info!("not starting {} in workspace {n} yet: {e}", role.name);
+                break;
+            }
+        }
+        let view = self.workspace(n)?;
+        self.emit(StreamEvent::Workspace { workspace: view });
+        self.team(n)
     }
 
-    pub fn factory(&self) -> Result<FactoryView> {
-        let repo: Option<String> = {
+    /// Takes the coding team out of workspace `n`: its triage routine goes,
+    /// and pm, eng and review stay open as ordinary mates until closed.
+    pub fn remove_team(&self, n: u32) -> Result<FactoryView> {
+        workspaces::check_n(n)?;
+        {
             let inner = self.lock();
             inner
                 .db
-                .query_row(
-                    "SELECT value FROM meta WHERE key = 'factory_repo'",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?
+                .execute("UPDATE workspaces SET team = 0 WHERE n = ?1", [n])?;
+            Self::audit(&inner, "team_removed", None, &format!("workspace {n}"));
+        }
+        let triage: Vec<String> = self
+            .routines()?
+            .into_iter()
+            .filter(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == Some(n))
+            .map(|r| r.id)
+            .collect();
+        for id in triage {
+            self.delete_routine(&id)?;
+        }
+        let view = self.workspace(n)?;
+        self.emit(StreamEvent::Workspace { workspace: view });
+        self.team(n)
+    }
+
+    /// The coding team in workspace `n`.
+    pub fn team(&self, n: u32) -> Result<FactoryView> {
+        workspaces::check_n(n)?;
+        let (on, repos) = {
+            let inner = self.lock();
+            let ws = workspaces::load(&inner.db, n);
+            (workspaces::team_on(&inner.db, n), ws.all_repos())
         };
         let integrations = self.integrations().ok();
         let roles = ROLES
@@ -965,15 +1155,23 @@ impl Core {
                 let connected = integrations
                     .map(|i| i.connected(role.name))
                     .unwrap_or_default();
+                let mate = {
+                    let inner = self.lock();
+                    inner
+                        .live
+                        .values()
+                        .find(|l| {
+                            !l.closing
+                                && l.rec.workspace == n
+                                && l.rec.name.as_deref() == Some(role.name)
+                        })
+                        .map(|l| l.rec.id.clone())
+                };
                 RoleView {
                     role: role.name.into(),
                     blurb: role.blurb.into(),
                     installed,
-                    mate: self
-                        .list()
-                        .into_iter()
-                        .find(|c| c.name.as_deref() == Some(role.name))
-                        .map(|c| c.id),
+                    mate,
                     missing: role
                         .needs
                         .iter()
@@ -986,10 +1184,12 @@ impl Core {
         let routine_id = self
             .routines()?
             .into_iter()
-            .find(|r| r.mate == "pm" && r.profile == "pm")
+            .find(|r| r.mate == "pm" && r.profile == "pm" && r.workspace == Some(n))
             .map(|r| r.id);
         Ok(FactoryView {
-            repo,
+            workspace: n,
+            on,
+            repos: repos.iter().map(|r| r.display().to_string()).collect(),
             roles,
             routine_id,
         })

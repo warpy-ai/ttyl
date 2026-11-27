@@ -201,6 +201,8 @@ export interface RoutineView {
   /** The mate it runs in, started in `profile` when it isn't open. */
   mate: string
   profile: string
+  /** The workspace that mate is in (a coding team's triage). */
+  workspace?: number
   /** Five-field cron in local time, or `@daily` and friends. */
   schedule: string
   prompt: string
@@ -344,9 +346,13 @@ export interface ActivityView {
   repos: { repo: string; merged: number }[]
 }
 
-/** The coding team. */
+/** A workspace's coding team. */
 export interface FactoryView {
-  repo: string | null
+  workspace: number
+  /** Whether the team is set up in this workspace. */
+  on: boolean
+  /** The workspace's repositories: each team mate gets a worktree of every one. */
+  repos: string[]
   roles: RoleView[]
   routine_id?: string
 }
@@ -481,6 +487,8 @@ export interface WorkspaceView {
   env_keys: string[]
   /** Open mates in it, by id. */
   mates: string[]
+  /** Whether the coding team (pm, eng, review) is set up here. */
+  team?: boolean
 }
 
 export type SourceKind = 'repo' | 'folder' | 'code_workspace'

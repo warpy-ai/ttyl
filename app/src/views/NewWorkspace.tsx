@@ -2,7 +2,7 @@
 // setting in one go (docs/DESIGN.md, "New workspace"). The full settings
 // panel edits them later.
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
 import { rowsToEnv, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
@@ -37,18 +37,11 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const info = useFolderInfo(bridge, dir)
-  // Set up the coding team (pm, eng, review) on this workspace's repository.
+  // Set up the coding team (pm, eng, review) in this workspace: it works in
+  // the workspace's repositories, or its folder when that is a checkout.
   const [withTeam, setWithTeam] = useState(false)
-  const [teamRepo, setTeamRepo] = useState<string | null>(null)
-  useEffect(() => {
-    bridge.api<FactoryView>('GET', '/v1/factory').then((f) => setTeamRepo(f.repo), () => setTeamRepo(null))
-  }, [bridge])
-  const first = repos.find((r) => r.kind !== 'source')
-  // With only sources, the team works on the first ticked repository in them.
-  const fromSource = repos
-    .flatMap((r) => (r.kind === 'source' ? (r.found?.repos ?? []).filter((x) => !r.excluded.includes(x.path)) : []))
-    .at(0)?.path
-  const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.kind === 'local' ? first.path : null) : (fromSource ?? (info?.git ? dir.trim() : null))
+  const fromSource = repos.some((r) => r.kind === 'source' && (r.found?.repos ?? []).some((x) => !r.excluded.includes(x.path)))
+  const teamReady = repos.some((r) => r.kind !== 'source') || fromSource || !!info?.git
 
   async function create() {
     if (busy) return
@@ -68,10 +61,9 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
       }
       await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
-      const repo = paths[0] ?? fromSource ?? (info?.git ? dir.trim() : null)
-      if (withTeam && repo) {
+      if (withTeam && teamReady) {
         setBusy('Setting up the team…')
-        await bridge.api<FactoryView>('POST', '/v1/factory', { repo })
+        await bridge.api<FactoryView>('POST', `/v1/workspaces/${n}/team`)
       }
       onDone(n)
     } catch (e) {
@@ -129,17 +121,11 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
       </div>
       {error && <div className="manage-error">{error}</div>}
       <footer>
-        <label className="team-check" title={teamTarget ? undefined : 'Add a git repository first'}>
-          <input type="checkbox" checked={withTeam && !!teamTarget} disabled={!teamTarget} onChange={(e) => setWithTeam(e.target.checked)} />
+        <label className="team-check" title={teamReady ? undefined : 'Add a git repository first'}>
+          <input type="checkbox" checked={withTeam && teamReady} disabled={!teamReady} onChange={(e) => setWithTeam(e.target.checked)} />
           <span>
             Set up a coding team here
-            <small className="dim">
-              {!teamTarget
-                ? 'pm, eng and review, once there is a repository'
-                : teamRepo && teamRepo !== teamTarget
-                  ? `pm, eng and review move here from ${teamRepo.split('/').pop()}`
-                  : 'pm, eng and review work in this repository'}
-            </small>
+            <small className="dim">{teamReady ? 'pm, eng and review start in this workspace' : 'pm, eng and review, once there is a repository'}</small>
           </span>
         </label>
         <button type="button" className="btn" onClick={() => onDone(null)}>

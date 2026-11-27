@@ -69,7 +69,7 @@ New mate                     ⌘N
 Show input bar               ⌥Space
 Arrange boxes                ⌥⌘A
 Keep mates on top
-Workspaces…  Team…  Team stand-up
+Workspaces…  Team stand-up
 Plugins…  Routines…  Profiles…  Apps…  Phone…
 Reopen ›                     closed mates from the last 30 days
 Voice: Off ›                 Off · Push to talk (hold ⌃⌥Space) · Open mic ⌥⌘V

@@ -15,7 +15,6 @@ use ttyl_api::api::{
     AnswerApproval, AnswerMerge, CloneRepo, ConnectIntegration, CreateMate, CreateProfile,
     CreateRoutine, ErrorBody, IntegrationApp, IssueState, MergeAction, PatchMate, PatchProfile,
     PatchRoutine, PullComment, PullMerge, PullReview, PutRemote, RemoteView, SendMessage,
-    SetupFactory,
 };
 
 use crate::core::{Core, CoreError};
@@ -40,6 +39,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces))
         .route("/v1/workspaces/detect", post(detect_source))
+        .route(
+            "/v1/workspaces/{n}/team",
+            get(team).post(setup_team).delete(remove_team),
+        )
         .route(
             "/v1/workspaces/{n}",
             get(workspace).put(put_workspace).delete(remove_workspace),
@@ -122,7 +125,6 @@ pub fn router(core: Arc<Core>) -> Router {
             "/v1/github/issues/{owner}/{repo}/{number}/state",
             post(github_issue_state),
         )
-        .route("/v1/factory", get(factory).post(setup_factory))
         .route("/v1/runs", get(runs))
         .route("/v1/factory/activity", get(activity))
         .route("/v1/merges", get(merges))
@@ -548,42 +550,61 @@ async fn run_routine(
     Ok(Json(view))
 }
 
-async fn factory(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.factory()?))
+/// The coding team in a workspace.
+async fn team(State(core): State<Arc<Core>>, Path(n): Path<u32>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.team(n)?))
 }
 
-async fn setup_factory(
+/// Sets the coding team up in a workspace (it starts pm, eng and review).
+async fn setup_team(
     State(core): State<Arc<Core>>,
-    Json(req): Json<SetupFactory>,
+    Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.setup_factory(req)?))
+    let view = tokio::task::spawn_blocking(move || core.setup_team(n))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(view))
+}
+
+async fn remove_team(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.remove_team(n)?))
 }
 
 #[derive(Deserialize)]
 struct RunsQuery {
     limit: Option<u32>,
-    /// Only the coding team's runs (the Team tab), not every handoff.
+    /// Only the coding team's runs, not every handoff.
     #[serde(default)]
     team: bool,
+    /// Only the runs of the team in this workspace.
+    workspace: Option<u32>,
 }
 
 async fn runs(
     State(core): State<Arc<Core>>,
     Query(q): Query<RunsQuery>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.runs(q.limit.unwrap_or(10), q.team)?))
+    Ok(Json(core.runs(
+        q.limit.unwrap_or(10),
+        q.team,
+        q.workspace,
+    )?))
 }
 
 #[derive(Deserialize)]
 struct Days {
     days: Option<u32>,
+    workspace: Option<u32>,
 }
 
 async fn activity(
     State(core): State<Arc<Core>>,
     Query(q): Query<Days>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.activity(q.days.unwrap_or(182))?))
+    Ok(Json(core.activity(q.days.unwrap_or(182), q.workspace)?))
 }
 
 /// What the last cleanup sweep removed and kept (core/cleanup.rs).
