@@ -741,7 +741,7 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Team {
             cmd: Some(TeamCmd::Runs),
         } => {
-            let runs: Vec<RunView> = client.get("/v1/runs").await?;
+            let runs: Vec<RunView> = client.get("/v1/runs?team=true").await?;
             for r in runs {
                 println!("run {}", r.id);
                 for h in &r.steps {

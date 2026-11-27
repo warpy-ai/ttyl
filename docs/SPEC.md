@@ -481,7 +481,7 @@ flowchart LR
   merge --> standup["pm closes the issue<br/>and posts the stand-up"]
 ```
 
-**Setup.** `POST /v1/factory` with a local checkout (Team tab, or `ttyl team setup <path>`) installs the `pm`, `eng` and `review` profiles from `profiles/<role>/`, writes `{"role": …, "repos": [<path>]}` into each `ttyl.json`, and adds a paused weekday triage routine for pm. Running it again only updates the repository. The Team tab shows what each role still needs: Linear and GitHub in pm, GitHub in eng and review. `@pm …` with no pm open starts pm in its own profile.
+**Setup.** `POST /v1/factory` with a local checkout (Team tab, the New workspace form's "Set up a coding team here" box, or `ttyl team setup <path>`; the app's repo picker clones a GitHub repository first) installs the `pm`, `eng` and `review` profiles from `profiles/<role>/`, writes `{"role": …, "repos": [<path>]}` into each `ttyl.json`, and adds a paused weekday triage routine for pm. Running it again only updates the repository. The Team tab shows what each role still needs: Linear and GitHub in pm, GitHub in eng and review. `@pm …` with no pm open starts pm in its own profile.
 
 **Handoffs.** A mate calls `handoff` with `to` (a name or number), a one-line `task` and optional `context`. ttyld delivers it to the named mate as an event with `kind="handoff"`, `sender="mate"`, `from` (the sender's label) and `run`, and starts a mate of that name in the profile of the same name if none is open. Every handoff is stored in `handoffs`, shows in the receiving box with the sender's name, leaves a "Handed to …" note in the sender's box, answers the sender's current message, and appears in the huddle. A run is one chain of handoffs: a handoff continues the run of the message its sender is working on, and an owner message or routine starts a new one. Limits: 12 handoffs per run and 30 per mate per hour, after which the tool tells the mate to report to the owner instead.
 
@@ -489,7 +489,7 @@ flowchart LR
 
 **Merging.** Only ttyl merges. review calls `request_merge` with the PR and a two-line summary; ttyld stores a merge card (`merges`, one open card per PR), sets the mate to `ask` ("waiting for your merge") and shows the card in the mate's box and the huddle. On **Squash and merge** (`POST /v1/merges/{id}` with `{"action": "merge"}`) ttyld merges through the GitHub REST API with the requesting profile's GitHub sign-in, then tells review and the mate that started the run, which closes the issue and replies with a one-line stand-up. If GitHub refuses (checks failing, conflicts), the card stays open with the reason. **Not yet** (`{"action": "decline", "note": …}`) sends the note back to the mate. Every role's settings deny `mcp__github__merge_pull_request` and force pushes, and pm and review cannot commit or push.
 
-**API.** `GET, POST /v1/factory`, `GET /v1/runs?limit=`, `GET /v1/merges`, `POST /v1/merges/{id}`; stream events `handoff` and `merge`. The CLI mirrors them: `ttyl team [setup|runs|merges|merge|decline]`.
+**API.** `GET, POST /v1/factory`, `GET /v1/runs?limit=&team=` (`team=true`: only runs that went through pm, eng or review or ended in a merge card; the Team tab and `ttyl team runs` use it, and the activity graph counts only those), `GET /v1/merges`, `POST /v1/merges/{id}`; stream events `handoff` and `merge`. The CLI mirrors them: `ttyl team [setup|runs|merges|merge|decline]`.
 
 ## Security and privacy
 

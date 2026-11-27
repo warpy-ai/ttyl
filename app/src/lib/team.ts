@@ -31,6 +31,18 @@ export function runTitle(r: RunView): string {
   return r.steps[0]?.task.split('\n')[0] ?? 'Team run'
 }
 
+/** Who the run went through, in order: `pm → eng → review`. */
+export function runChain(r: RunView): string {
+  const who: string[] = []
+  for (const h of r.steps) {
+    for (const l of [h.from_label, h.to_label]) {
+      const role = roleOf(l)
+      if (who[who.length - 1] !== role) who.push(role)
+    }
+  }
+  return who.join(' → ')
+}
+
 export type RunPhase = 'working' | 'needs-you' | 'shipped' | 'parked'
 
 /** Where the run stands, for the footer and the dock badge. */

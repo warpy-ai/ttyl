@@ -828,6 +828,13 @@ export function createDemoBridge(): Bridge {
     handoff(eng, review, `Review https://github.com/${REPO}/pull/57`, 'Adds an Export CSV button that reuses the report query. Risk: large reports stream in memory. 212 passed.', run, 590_000)
     messages.get(review.id)!.push(msg(review.id, 'mate', 'One round of changes (escape commas in names), now good. CI green. Asked you to merge.', 120_000))
     askMerge(review, 57, 'CSV export on the reports page, respecting filters. CI green; I ran 212 tests on the branch and exported a 40k-row report.', run, 110_000)
+    // An everyday handoff outside the team, which the Team tab leaves out.
+    const home = newMate(5, 'home', 'waiting')
+    mates.set(home.id, home)
+    messages.set(home.id, [])
+    handoff(home, research, "Lucas asks: how's the heater today?", 'context', 'r_home', 300_000)
+    // `?team=setup`: the tab before a repository is chosen.
+    if (new URLSearchParams(location.search).get('team') === 'setup') factoryRepo = null
   }
 
   // Phone access (docs/SPEC.md, "Remote access"): a pretend tailnet.
@@ -1073,7 +1080,15 @@ export function createDemoBridge(): Bridge {
       const ext = path.split('.').pop()!.toLowerCase()
       return { mime: `image/${ext === 'jpg' ? 'jpeg' : ext}`, data_b64: data } as T
     }
-    if (res === 'runs') return runsView() as T
+    if (res === 'runs') {
+      const teamOnly = new URLSearchParams(path.split('?')[1] ?? '').get('team') === 'true'
+      const isTeam = (mid: string) => {
+        const c = mates.get(mid)
+        return !!c && ['pm', 'eng', 'review'].some((r) => c.name === r || c.profile === r)
+      }
+      const all = runsView()
+      return (teamOnly ? all.filter((r) => r.merges.length || r.steps.some((h) => isTeam(h.from_id) || isTeam(h.to_id))) : all) as T
+    }
     if (res === 'merges' && !rid) return [...merges.values()] as T
     if (res === 'merges' && rid) {
       const m = merges.get(rid) ?? fail('no such merge request')!

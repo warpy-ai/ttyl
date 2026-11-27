@@ -456,15 +456,18 @@ async fn setup_factory(
 }
 
 #[derive(Deserialize)]
-struct Limit {
+struct RunsQuery {
     limit: Option<u32>,
+    /// Only the coding team's runs (the Team tab), not every handoff.
+    #[serde(default)]
+    team: bool,
 }
 
 async fn runs(
     State(core): State<Arc<Core>>,
-    Query(q): Query<Limit>,
+    Query(q): Query<RunsQuery>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.runs(q.limit.unwrap_or(10))?))
+    Ok(Json(core.runs(q.limit.unwrap_or(10), q.team)?))
 }
 
 #[derive(Deserialize)]

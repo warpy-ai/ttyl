@@ -2,9 +2,9 @@
 // setting in one go (docs/DESIGN.md, "New workspace"). The full settings
 // panel edits them later.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { ClonedRepo, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
+import type { ClonedRepo, FactoryView, PutWorkspace, WorkspaceUpdate } from '../lib/types.ts'
 import { rowsToEnv, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { EnvEditor, FolderField, RepoPicker, useFolderInfo } from './WorkspaceFields.tsx'
 
@@ -35,6 +35,14 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const info = useFolderInfo(bridge, dir)
+  // Set up the coding team (pm, eng, review) on this workspace's repository.
+  const [withTeam, setWithTeam] = useState(false)
+  const [teamRepo, setTeamRepo] = useState<string | null>(null)
+  useEffect(() => {
+    bridge.api<FactoryView>('GET', '/v1/factory').then((f) => setTeamRepo(f.repo), () => setTeamRepo(null))
+  }, [bridge])
+  const first = repos[0]
+  const teamTarget = first ? (first.kind === 'github' ? first.full_name : first.path) : info?.git ? dir.trim() : null
 
   async function create() {
     if (busy) return
@@ -53,6 +61,11 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
       }
       await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
+      const repo = paths[0] ?? (info?.git ? dir.trim() : null)
+      if (withTeam && repo) {
+        setBusy('Setting up the team…')
+        await bridge.api<FactoryView>('POST', '/v1/factory', { repo })
+      }
       onDone(n)
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -109,6 +122,19 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
       </div>
       {error && <div className="manage-error">{error}</div>}
       <footer>
+        <label className="team-check" title={teamTarget ? undefined : 'Add a git repository first'}>
+          <input type="checkbox" checked={withTeam && !!teamTarget} disabled={!teamTarget} onChange={(e) => setWithTeam(e.target.checked)} />
+          <span>
+            Set up a coding team here
+            <small className="dim">
+              {!teamTarget
+                ? 'pm, eng and review, once there is a repository'
+                : teamRepo && teamRepo !== teamTarget
+                  ? `pm, eng and review move here from ${teamRepo.split('/').pop()}`
+                  : 'pm, eng and review work in this repository'}
+            </small>
+          </span>
+        </label>
         <button type="button" className="btn" onClick={() => onDone(null)}>
           Cancel
         </button>
