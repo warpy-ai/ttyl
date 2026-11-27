@@ -350,7 +350,7 @@ Clicking a row highlights it, double-clicking opens it, and clicking a group's l
 | Nothing (`new`) or `@name:N` | Starts the mate unseen in the current workspace (or N). Its icon joins the row with the running arc |
 | A mate | Sends, and tucks its box away if it was showing |
 | A busy mate | Queues behind its turn, the same way. ⌥⏎ still steers |
-| `@all` | Sends without opening the huddle |
+| `@all` or `@workspace:N` | Sends without opening the huddle |
 
 The bar then empties and goes back to `new`, and the note in the field says who took it: "↗ #8 scout is on it in workspace 2 · ⌘8 opens". When the mate replies it moves to Needs you and notifies like any reply. The placeholder for a new mate mentions ⌘⏎.
 
@@ -368,7 +368,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 | Case | Rule |
 | --- | --- |
-| A mention and a sticky target together | The mention wins, and the sticky target switches to the mentioned mates, so you keep talking to them. `@all` and new mates leave the sticky target as it was. |
+| A mention and a sticky target together | The mention wins, and the sticky target switches to the mentioned mates, so you keep talking to them. `@all`, `@workspace:N` and new mates leave the sticky target as it was. |
 | A mention mid-sentence, like `hi @pam how's the heater?` | Routes to `pam` if pam is open, and the mate reads "hi pam how's the heater?". An `@word` that names no open mate stays plain text; only a leading mention starts a new mate. |
 | A mention of a name nobody has, like `@invoices` | Creates a new mate named `invoices`, after the chip shows "new: invoices" so you can see it first. `@invoices:2` creates it in workspace 2. |
 | `@pam:2` when pam is already open in another workspace | Names are unique, so it reaches that pam where it is. Move it from its icon's menu. |
@@ -378,6 +378,8 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | A number whose mate just closed | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
 | `@all` with some mates in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
 | `@all` with no mates open | Treated as no target: starts a new mate. |
+| `@all` versus `@workspace:N` | `@all` reaches every open mate in every workspace. `@workspace:2` (or `@workspace:my-app`, the name matched ignoring case with spaces as dashes) reaches only the mates in workspace 2, never their helpers, and opens the huddle like `@all` when more than one hears it. The @ picker offers workspaces when you type `@w`, `@workspace:`, or a workspace's name. |
+| `@workspace:N` with nobody in it | Starts a new mate in workspace N. A name that matches no workspace stays plain text. |
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
 | More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
 
