@@ -17,6 +17,9 @@ export interface PageProps {
   status: SetupStatus | null
   refresh(): Promise<void>
   next(): void
+  /** The agent the first mate runs on, picked on the agents page. */
+  agent: string
+  setAgent(id: string): void
 }
 
 export interface PageSpec {
@@ -30,9 +33,10 @@ export interface PageSpec {
 
 export const PAGES: PageSpec[] = [
   { id: 'welcome', title: 'Welcome' },
-  { id: 'tools', title: 'Tools' },
+  { id: 'agents', title: 'Agents' },
+  { id: 'tools', title: 'This Mac' },
   { id: 'permissions', title: 'Permissions' },
-  { id: 'claude', title: 'Claude' },
+  { id: 'phone', title: 'Phone', optional: true },
   { id: 'integrations', title: 'Your apps', optional: true, Component: ConnectTools },
   { id: 'first', title: 'First mate' },
 ]
@@ -58,7 +62,7 @@ export const PERMISSIONS: PermissionSpec[] = [
   {
     id: 'terminal',
     title: 'Terminal',
-    why: 'ttyl opens Terminal for installs, Claude Code sign-in and each new mate’s one-time channel prompt.',
+    why: 'ttyl opens Terminal for installs and agent sign-ins, so you see every step.',
   },
   {
     id: 'microphone',
