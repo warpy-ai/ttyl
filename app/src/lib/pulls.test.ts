@@ -25,7 +25,7 @@ const pr = (over: Partial<PullDetail> = {}): PullDetail => ({
 
 describe('pull tabs and links', () => {
   it('round-trips a tab id', () => {
-    expect(parsePullTab(pullTabId('warpy-ai/clippy', 80))).toEqual({ repo: 'warpy-ai/clippy', n: 80 })
+    expect(parsePullTab(pullTabId('warpy-ai/ttyl', 80))).toEqual({ repo: 'warpy-ai/ttyl', n: 80 })
     expect(parsePullTab('helper-id')).toBeNull()
   })
   it('reads pull and issue URLs', () => {

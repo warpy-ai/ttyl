@@ -32,7 +32,7 @@ The model menu lists the ones it finds on your Mac. See [other agents](/docs/mod
 
 ## Download
 
-Builds are attached to each [GitHub release](https://github.com/warpy-ai/clippy/releases). Pick the file for your Mac:
+Builds are attached to each [GitHub release](https://github.com/warpy-ai/ttyl/releases). Pick the file for your Mac:
 
 | File | For |
 | --- | --- |
@@ -86,7 +86,7 @@ ttyl doctor
 You need Rust, Bun and at least one coding agent (Claude Code is the default).
 
 ```sh
-git clone https://github.com/warpy-ai/clippy && cd clippy
+git clone https://github.com/warpy-ai/ttyl && cd ttyl
 cargo build
 (cd channel && bun install)
 cd app && bun install && bun run tauri dev   # builds ttyld, starts it, opens the app

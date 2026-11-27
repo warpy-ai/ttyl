@@ -76,11 +76,11 @@ async fn fake_github(deny: bool) -> String {
                 let repos = if id == 1 {
                     json!([
                         { "full_name": "warpy-ai/old", "private": false, "pushed_at": "2025-01-01T00:00:00Z" },
-                        { "full_name": "warpy-ai/clippy", "private": true, "description": "ttyl", "pushed_at": "2026-11-25T00:00:00Z" }
+                        { "full_name": "warpy-ai/ttyl", "private": true, "description": "ttyl", "pushed_at": "2026-11-25T00:00:00Z" }
                     ])
                 } else {
                     // The same repository through another installation.
-                    json!([{ "full_name": "warpy-ai/clippy", "private": true }])
+                    json!([{ "full_name": "warpy-ai/ttyl", "private": true }])
                 };
                 Ok(Json(json!({ "repositories": repos })))
             }),
@@ -149,7 +149,7 @@ async fn device_sign_in_lists_repositories_and_signs_out() {
 
     let repos = gh.repos().await.unwrap();
     let names: Vec<_> = repos.iter().map(|r| r.full_name.as_str()).collect();
-    assert_eq!(names, ["warpy-ai/clippy", "warpy-ai/old"]);
+    assert_eq!(names, ["warpy-ai/ttyl", "warpy-ai/old"]);
     assert!(repos[0].private);
     // The slug GitHub reports wins over the built-in one.
     assert_eq!(

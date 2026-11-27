@@ -55,12 +55,12 @@ test('outcome', () => {
 })
 
 test('github schedules', () => {
-  const s = toCron({ kind: 'github', repo: 'warpy-ai/clippy', events: ['pr_merged', 'ci_failed'] })
-  expect(s).toBe('github warpy-ai/clippy pr_merged,ci_failed')
-  expect(fromCron(s)).toEqual({ kind: 'github', repo: 'warpy-ai/clippy', events: ['pr_merged', 'ci_failed'] })
+  const s = toCron({ kind: 'github', repo: 'warpy-ai/ttyl', events: ['pr_merged', 'ci_failed'] })
+  expect(s).toBe('github warpy-ai/ttyl pr_merged,ci_failed')
+  expect(fromCron(s)).toEqual({ kind: 'github', repo: 'warpy-ai/ttyl', events: ['pr_merged', 'ci_failed'] })
   expect(isGithub(s)).toBe(true)
   expect(isGithub('0 8 * * 1-5')).toBe(false)
-  expect(describe(s)).toBe('When a pull request merges or a workflow run fails in warpy-ai/clippy')
+  expect(describe(s)).toBe('When a pull request merges or a workflow run fails in warpy-ai/ttyl')
   expect(describe('github o/r release')).toBe('When a release is published in o/r')
   expect(describe('github o/r pr_opened,issue_opened,comment')).toBe(
     'When a pull request opens, an issue opens or someone comments in o/r',

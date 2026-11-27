@@ -100,7 +100,7 @@ export function demoPull(repo: string, n: number): PullDetail | null {
     checks: merged
       ? [{ name: 'test (macos)', status: 'completed', conclusion: 'success' }]
       : [
-          { name: 'test (macos)', status: 'completed', conclusion: 'failure', url: 'https://github.com/warpy-ai/clippy/actions' },
+          { name: 'test (macos)', status: 'completed', conclusion: 'failure', url: 'https://github.com/warpy-ai/ttyl/actions' },
           { name: 'clippy', status: 'in_progress' },
           { name: 'typecheck', status: 'completed', conclusion: 'success' },
           { name: 'Vercel – site', status: 'completed', conclusion: 'success' },

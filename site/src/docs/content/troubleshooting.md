@@ -65,4 +65,4 @@ xattr -dr com.apple.quarantine /Applications/ttyl.app
 
 ## Still stuck?
 
-Open an issue on [GitHub](https://github.com/warpy-ai/clippy/issues) with the output of `ttyl doctor` and the end of `ttyld.log`.
+Open an issue on [GitHub](https://github.com/warpy-ai/ttyl/issues) with the output of `ttyl doctor` and the end of `ttyld.log`.

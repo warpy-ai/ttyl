@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Mark, Wordmark } from '@/components/brand.tsx'
 
-export const REPO = 'https://github.com/warpy-ai/clippy'
+export const REPO = 'https://github.com/warpy-ai/ttyl'
 
 export function GitHubIcon() {
   return (

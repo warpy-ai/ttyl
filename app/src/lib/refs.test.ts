@@ -44,12 +44,12 @@ test('#N, owner/repo#N and ranges', () => {
     { t: 'hash', s: '#878', n: 878 },
     { t: 'text', s: '.' },
   ])
-  expect(kinds('fixed in warpy-ai/clippy#79 today')).toEqual(['hash:warpy-ai/clippy#79'])
+  expect(kinds('fixed in warpy-ai/ttyl#79 today')).toEqual(['hash:warpy-ai/ttyl#79'])
   expect(kinds('C# and a#1 and &#38; and ##3 stay text')).toEqual([])
 })
 
 test('links keep their brackets and drop the full stop', () => {
-  expect(kinds('See https://github.com/warpy-ai/clippy/pull/79.')).toEqual(['url:https://github.com/warpy-ai/clippy/pull/79'])
+  expect(kinds('See https://github.com/warpy-ai/ttyl/pull/79.')).toEqual(['url:https://github.com/warpy-ai/ttyl/pull/79'])
   expect(kinds('(https://en.wikipedia.org/wiki/Tauri_(software))')).toEqual(['url:https://en.wikipedia.org/wiki/Tauri_(software)'])
   expect(kinds('(see https://ttyl.sh)')).toEqual(['url:https://ttyl.sh'])
   // Only https becomes a link.
@@ -57,7 +57,7 @@ test('links keep their brackets and drop the full stop', () => {
 })
 
 test('link labels and repos', () => {
-  expect(urlLabel('https://github.com/warpy-ai/clippy/pull/79')).toBe('warpy-ai/clippy#79')
+  expect(urlLabel('https://github.com/warpy-ai/ttyl/pull/79')).toBe('warpy-ai/ttyl#79')
   expect(urlLabel('https://ttyl.sh/')).toBe('ttyl.sh')
-  expect(repoOf('https://github.com/warpy-ai/clippy/pull/79')).toBe('warpy-ai/clippy')
+  expect(repoOf('https://github.com/warpy-ai/ttyl/pull/79')).toBe('warpy-ai/ttyl')
 })
