@@ -1403,7 +1403,10 @@ pub fn spawn_hit_test(app: AppHandle) {
         let mut last: HashMap<String, bool> = HashMap::new();
         loop {
             std::thread::sleep(Duration::from_millis(30));
-            let Ok(cursor) = app.cursor_position() else {
+            // In logical points, measured the same way for the pointer and
+            // the window: on a second screen with another scale than the
+            // main one, mixing pixels put every click in the wrong place.
+            let Some(cursor) = cursor_logical(&app) else {
                 continue;
             };
             let regions = app.state::<Layout>().hit.lock().unwrap().clone();
@@ -1417,8 +1420,9 @@ pub fn spawn_hit_test(app: AppHandle) {
                 let (Ok(pos), Ok(scale)) = (w.inner_position(), w.scale_factor()) else {
                     continue;
                 };
-                let lx = (cursor.x - pos.x as f64) / scale;
-                let ly = (cursor.y - pos.y as f64) / scale;
+                let pos = pos.to_logical::<f64>(scale);
+                let lx = cursor.0 - pos.x;
+                let ly = cursor.1 - pos.y;
                 let inside = rects
                     .iter()
                     .any(|r| lx >= r.x && lx <= r.x + r.width && ly >= r.y && ly <= r.y + r.height);
