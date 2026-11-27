@@ -380,16 +380,28 @@ pub fn check_tailscale(env: &Env) -> TailscaleCheck {
                 .then(|| "brew install --cask tailscale-app".into()),
         };
     };
-    match env.run(&bin, &["status", "--json"], Duration::from_secs(6)) {
-        Some(o) => match serde_json::from_str::<serde_json::Value>(o.stdout.trim()) {
-            Ok(v) => parse_tailscale(&v),
-            Err(_) => TailscaleCheck {
+    // The app's binary starts Tailscale's GUI instead of answering when it
+    // isn't run from a terminal, unless told to act as the command line.
+    let out = env.run_with(
+        &bin,
+        &["status", "--json"],
+        &[TAILSCALE_CLI_ENV],
+        Duration::from_secs(6),
+    );
+    match out {
+        Some(o) => match json_in(&o.stdout) {
+            Some(v) => parse_tailscale(&v),
+            None => TailscaleCheck {
                 state: State::Problem,
                 installed: true,
                 backend: None,
                 dns_name: None,
                 login: None,
-                detail: Some("Tailscale isn't running. Open it to start it.".into()),
+                detail: Some(
+                    first_line(&o.stderr)
+                        .map(|e| format!("Tailscale said: {e}"))
+                        .unwrap_or_else(|| "Tailscale isn't running. Open it to start it.".into()),
+                ),
                 install: None,
             },
         },
@@ -403,6 +415,24 @@ pub fn check_tailscale(env: &Env) -> TailscaleCheck {
             install: None,
         },
     }
+}
+
+/// Makes the Mac app's `Tailscale` binary behave as the `tailscale` command
+/// line when run without a terminal (from the app or a launch agent).
+pub const TAILSCALE_CLI_ENV: (&str, &str) = ("TAILSCALE_BE_CLI", "1");
+
+/// The JSON object in `tailscale status --json` output, skipping any
+/// warning lines printed before it.
+fn json_in(stdout: &str) -> Option<serde_json::Value> {
+    let start = stdout.find('{')?;
+    serde_json::from_str(stdout[start..].trim()).ok()
+}
+
+fn first_line(s: &str) -> Option<String> {
+    s.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(str::to_owned)
 }
 
 #[cfg(test)]
@@ -450,6 +480,14 @@ mod tests {
         assert_eq!(parse_cursor_status("✓ Logged in as a@b.c").0, State::Ok);
         assert_eq!(parse_cursor_status("Not logged in").0, State::Missing);
         assert_eq!(parse_cursor_status("huh").0, State::Unknown);
+    }
+
+    #[test]
+    fn finds_status_json_after_warnings() {
+        let v = json_in("Warning: client version != tailscaled\n{\"BackendState\":\"Running\"}\n")
+            .unwrap();
+        assert_eq!(v["BackendState"], "Running");
+        assert!(json_in("").is_none());
     }
 
     #[test]

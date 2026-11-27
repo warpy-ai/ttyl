@@ -861,9 +861,12 @@ fn above_boxes(app: &AppHandle, label: &'static str) {
                 unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
             // NSFloatingWindowLevel (3), where the boxes are, plus one.
             win.setLevel(4);
-            // Still never over another app: it hides while ttyl is in the
-            // background and comes back with it.
-            win.setHidesOnDeactivate(true);
+            // Still never over another app. Settings hides while ttyl is in
+            // the background and comes back with it. Setup sends you to
+            // Terminal, System Settings and Tailscale and must stay on
+            // screen beside them, so it sinks to an ordinary window instead
+            // (`sink_setup`).
+            win.setHidesOnDeactivate(label != "onboarding");
         });
     }
     #[cfg(not(target_os = "macos"))]
@@ -1739,6 +1742,26 @@ fn float_bar(app: &AppHandle, active: bool) {
     }
 }
 
+/// The setup window floats above the boxes while ttyl is in front and is an
+/// ordinary window while another app is, so it stays visible (behind that
+/// app's windows, never over them) instead of vanishing.
+#[cfg(target_os = "macos")]
+fn sink_setup(app: &AppHandle, sink: bool) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let Some(w) = app2.get_webview_window("onboarding") else {
+            return;
+        };
+        let Ok(ptr) = w.ns_window() else {
+            return;
+        };
+        // SAFETY: looked up just now, on the main thread, so it is alive.
+        let win: &objc2_app_kit::NSWindow = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+        // NSNormalWindowLevel (0) in the background, above the boxes in front.
+        win.setLevel(if sink { 0 } else { 4 });
+    });
+}
+
 /// ttyl came to the front (⌘Tab, its Dock icon, a click on one of its
 /// windows): the closed bar opens, or the open one comes forward with
 /// every box.
@@ -1787,8 +1810,14 @@ pub fn watch_activation(app: &AppHandle) {
             objc2_app_kit::NSApplicationDidResignActiveNotification,
         )
     };
-    observe(active, app, on_activated);
-    observe(resign, app, |app| float_bar(app, false));
+    observe(active, app, |app| {
+        sink_setup(app, false);
+        on_activated(app);
+    });
+    observe(resign, app, |app| {
+        float_bar(app, false);
+        sink_setup(app, true);
+    });
 }
 
 #[cfg(not(target_os = "macos"))]

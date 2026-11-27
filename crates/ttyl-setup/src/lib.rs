@@ -95,9 +95,21 @@ impl Env {
 
     /// Runs a program with the full search path and a time limit.
     pub fn run(&self, program: &Path, args: &[&str], limit: Duration) -> Option<Output> {
+        self.run_with(program, args, &[], limit)
+    }
+
+    /// `run` with extra environment variables.
+    pub fn run_with(
+        &self,
+        program: &Path,
+        args: &[&str],
+        vars: &[(&str, &str)],
+        limit: Duration,
+    ) -> Option<Output> {
         let mut child = Command::new(program)
             .args(args)
             .env("PATH", self.search_path())
+            .envs(vars.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

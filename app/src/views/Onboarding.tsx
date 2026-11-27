@@ -36,6 +36,8 @@ import { PAGES, PERMISSIONS, type PageProps } from '../onboarding/steps.ts'
 
 /** How often to re-check while something installs or signs in in Terminal. */
 const POLL_MS = 2500
+/** How long to keep checking for Tailscale after opening it. */
+const WAIT_LIMIT_MS = 120_000
 
 function useSetup(bridge: Bridge) {
   const [status, setStatus] = useState<SetupStatus | null>(null)
@@ -652,6 +654,13 @@ function Phone({ bridge, status, refresh }: PageProps) {
   useEffect(() => {
     if (step === 'ready') setWaiting(false)
   }, [step])
+  // Don't spin forever: after two minutes stop checking and let the button
+  // be pressed again. Coming back to the window still checks.
+  useEffect(() => {
+    if (!waiting) return
+    const t = setTimeout(() => setWaiting(false), WAIT_LIMIT_MS)
+    return () => clearTimeout(t)
+  }, [waiting])
   useEffect(() => {
     let live = true
     bridge
