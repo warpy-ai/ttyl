@@ -742,7 +742,16 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
 
   // ⌥Space (or ⌘1–9 from a box) brings the bar forward: put the caret in
   // the field so you can type straight away.
-  useEffect(() => bridge.onFocusChange((f) => f && input.current?.focus()), [bridge])
+  // The window got the keyboard: the field takes it, unless a click just put
+  // it somewhere else in the bar (the New workspace form, a menu's search).
+  useEffect(
+    () =>
+      bridge.onFocusChange((f) => {
+        const at = document.activeElement
+        if (f && (!at || at === document.body)) input.current?.focus()
+      }),
+    [bridge],
+  )
 
   useEffect(() => {
     const t = input.current
@@ -1102,7 +1111,15 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const listening = live && !text
 
   return (
-    <div className="bar-wrap" ref={root}>
+    <div
+      className="bar-wrap"
+      ref={root}
+      // A click on the bar while another app is in front brings ttyl
+      // forward and gives the bar the keyboard, so you can type at once.
+      onMouseDownCapture={() => {
+        if (!document.hasFocus()) void bridge.focusBar()
+      }}
+    >
       {error && (
         <div className="bar-error glass">
           {error}

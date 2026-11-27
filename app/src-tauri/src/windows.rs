@@ -633,6 +633,9 @@ fn overlay<'a>(
         .decorations(false)
         .shadow(false)
         .always_on_top(on_top)
+        // The first click on the bar while another app is in front reaches
+        // what it lands on, instead of only bringing ttyl forward.
+        .accept_first_mouse(true)
         .skip_taskbar(true)
         .resizable(false)
         .visible_on_all_workspaces(true)
@@ -1723,10 +1726,24 @@ pub fn bar_home(app: AppHandle) {
     apply_tiling(&app, true);
 }
 
+/// While ttyl is the active app, the bar and its pill float, so a box or
+/// anything else of ttyl's never covers the bar, its menus or the New
+/// workspace form. While another app is active they are ordinary windows
+/// that app can cover ("Keep mates on top" floats them always).
+fn float_bar(app: &AppHandle, active: bool) {
+    let on = active || app.state::<Layout>().mates_on_top();
+    for label in ["bar", "pill"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_always_on_top(on);
+        }
+    }
+}
+
 /// ttyl came to the front (⌘Tab, its Dock icon, a click on one of its
 /// windows): the closed bar opens, or the open one comes forward with
 /// every box.
 pub fn on_activated(app: &AppHandle) {
+    float_bar(app, true);
     let open = app
         .get_webview_window("bar")
         .is_some_and(|w| w.is_visible().unwrap_or(false));
@@ -1737,28 +1754,41 @@ pub fn on_activated(app: &AppHandle) {
     }
 }
 
-/// Calls `on_activated` whenever macOS makes ttyl the active app.
+/// Calls `on_activated` whenever macOS makes ttyl the active app, and lets
+/// the bar sink back to an ordinary window when another app takes over.
 #[cfg(target_os = "macos")]
 pub fn watch_activation(app: &AppHandle) {
-    use objc2_foundation::{NSNotification, NSNotificationCenter};
-    let app = app.clone();
-    let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
-        // Off the main thread, like the other window work here.
+    use objc2_foundation::{NSNotification, NSNotificationCenter, NSNotificationName};
+    fn observe(name: &NSNotificationName, app: &AppHandle, run: fn(&AppHandle)) {
         let app = app.clone();
-        std::thread::spawn(move || on_activated(&app));
-    });
-    // SAFETY: the name is AppKit's own constant, there is no object filter,
-    // and with no queue the block runs on the posting (main) thread.
-    let token = unsafe {
-        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
-            Some(objc2_app_kit::NSApplicationDidBecomeActiveNotification),
-            None,
-            None,
-            &block,
+        let block = block2::RcBlock::new(move |_: std::ptr::NonNull<NSNotification>| {
+            // Off the main thread, like the other window work here.
+            let app = app.clone();
+            std::thread::spawn(move || run(&app));
+        });
+        // SAFETY: the name is AppKit's own constant, there is no object
+        // filter, and with no queue the block runs on the posting (main)
+        // thread.
+        let token = unsafe {
+            NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+                Some(name),
+                None,
+                None,
+                &block,
+            )
+        };
+        // Observes for as long as the app runs.
+        std::mem::forget(token);
+    }
+    // SAFETY: AppKit's notification names, valid for the life of the app.
+    let (active, resign) = unsafe {
+        (
+            objc2_app_kit::NSApplicationDidBecomeActiveNotification,
+            objc2_app_kit::NSApplicationDidResignActiveNotification,
         )
     };
-    // Observes for as long as the app runs.
-    std::mem::forget(token);
+    observe(active, app, on_activated);
+    observe(resign, app, |app| float_bar(app, false));
 }
 
 #[cfg(not(target_os = "macos"))]
