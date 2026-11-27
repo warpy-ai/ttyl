@@ -55,3 +55,16 @@ describe('apps', () => {
     expect(tileHue('neon')).toBe(tileHue('neon'))
   })
 })
+
+describe('app icons', () => {
+  test('every app in the catalog has a real icon', async () => {
+    const { APP_ICONS } = await import('./app-icons.ts')
+    const hosted = (await import('../../../crates/ttyld/src/apps.json')).default as { id: string }[]
+    const ids = [...hosted.map((a) => a.id), 'linear', 'github', 'slack', 'gmail', 'drive', 'jira']
+    for (const id of ids) {
+      const icon = APP_ICONS[id]
+      expect(icon, id).toBeDefined()
+      expect(icon!.src.startsWith('data:image/'), id).toBe(true)
+    }
+  })
+})

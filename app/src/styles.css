@@ -954,6 +954,8 @@ html[data-view='demo'] body {
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 .app-tile.big { width: 44px; height: 44px; border-radius: 11px; font-size: 16px; }
+.app-tile.has-icon { overflow: hidden; box-sizing: border-box; box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.18); }
+.app-tile.has-icon img { aspect-ratio: 1; object-fit: contain; display: block; }
 .app-sheet { display: flex; flex-direction: column; gap: 10px; }
 .app-sheet .back { align-self: flex-start; padding-left: 0; }
 .app-sheet-head { display: flex; align-items: center; gap: 12px; }

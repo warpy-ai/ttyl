@@ -4,6 +4,7 @@
 // (docs/SPEC.md, "Integrations").
 
 import { useEffect, useMemo, useState } from 'react'
+import { APP_ICONS } from '../lib/app-icons.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import {
   connectedApps,
@@ -24,11 +25,23 @@ import { AppForm } from './Integrations.tsx'
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
 function Tile({ app, big }: { app: IntegrationView; big?: boolean }) {
-  const hue = tileHue(app.id)
+  const icon = APP_ICONS[app.id]
+  if (icon) {
+    return (
+      <span
+        className={`app-tile has-icon${big ? ' big' : ''}`}
+        style={{ background: icon.bg }}
+        aria-hidden="true"
+      >
+        <img src={icon.src} alt="" draggable={false} style={{ width: `${100 - 2 * icon.pad}%` }} />
+      </span>
+    )
+  }
+  // An app added to the catalog before its icon: a lettered tile.
   return (
     <span
       className={`app-tile${big ? ' big' : ''}`}
-      style={{ background: `hsl(${hue} 42% 36%)` }}
+      style={{ background: `hsl(${tileHue(app.id)} 42% 36%)` }}
       aria-hidden="true"
     >
       {monogram(app.name)}
