@@ -1756,7 +1756,7 @@ fn float_bar(app: &AppHandle, active: bool) {
 /// visible (behind that app's windows, never over them) instead of
 /// vanishing.
 #[cfg(target_os = "macos")]
-fn sink_panels(app: &AppHandle, sink: bool) {
+pub(crate) fn sink_panels(app: &AppHandle, sink: bool) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
         for label in ["manage", "onboarding"] {
@@ -1836,6 +1836,9 @@ pub fn watch_activation(app: &AppHandle) {
 
 #[cfg(not(target_os = "macos"))]
 pub fn watch_activation(_app: &AppHandle) {}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn sink_panels(_app: &AppHandle, _sink: bool) {}
 
 /// ⌘`: focuses the next open box.
 #[tauri::command]
