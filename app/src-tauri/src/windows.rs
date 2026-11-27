@@ -861,12 +861,11 @@ fn above_boxes(app: &AppHandle, label: &'static str) {
                 unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
             // NSFloatingWindowLevel (3), where the boxes are, plus one.
             win.setLevel(4);
-            // Still never over another app. Settings hides while ttyl is in
-            // the background and comes back with it. Setup sends you to
-            // Terminal, System Settings and Tailscale and must stay on
-            // screen beside them, so it sinks to an ordinary window instead
-            // (`sink_setup`).
-            win.setHidesOnDeactivate(label != "onboarding");
+            // Still never over another app: while ttyl is in the background
+            // both sink to ordinary windows (`sink_panels`) and stay on
+            // screen. Hiding them instead made settings flicker and vanish
+            // whenever an app on another screen took focus.
+            win.setHidesOnDeactivate(false);
         });
     }
     #[cfg(not(target_os = "macos"))]
@@ -913,6 +912,9 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         .decorations(false)
         .shadow(false)
         .resizable(false)
+        // The first click after another app was in front reaches the button
+        // it lands on, instead of only bringing ttyl forward.
+        .accept_first_mouse(true)
         .inner_size(r.w, r.h)
         .position(r.x, r.y)
         .build()
@@ -948,6 +950,9 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
         .decorations(false)
         .shadow(false)
         .resizable(false)
+        // The first click after another app was in front reaches the button
+        // it lands on, instead of only bringing ttyl forward.
+        .accept_first_mouse(true)
         .inner_size(r.w, r.h)
         .position(r.x, r.y)
         .build()
@@ -1746,23 +1751,28 @@ fn float_bar(app: &AppHandle, active: bool) {
     }
 }
 
-/// The setup window floats above the boxes while ttyl is in front and is an
-/// ordinary window while another app is, so it stays visible (behind that
-/// app's windows, never over them) instead of vanishing.
+/// The settings and setup windows float above the boxes while ttyl is in
+/// front and are ordinary windows while another app is, so they stay
+/// visible (behind that app's windows, never over them) instead of
+/// vanishing.
 #[cfg(target_os = "macos")]
-fn sink_setup(app: &AppHandle, sink: bool) {
+fn sink_panels(app: &AppHandle, sink: bool) {
     let app2 = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Some(w) = app2.get_webview_window("onboarding") else {
-            return;
-        };
-        let Ok(ptr) = w.ns_window() else {
-            return;
-        };
-        // SAFETY: looked up just now, on the main thread, so it is alive.
-        let win: &objc2_app_kit::NSWindow = unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
-        // NSNormalWindowLevel (0) in the background, above the boxes in front.
-        win.setLevel(if sink { 0 } else { 4 });
+        for label in ["manage", "onboarding"] {
+            let Some(w) = app2.get_webview_window(label) else {
+                continue;
+            };
+            let Ok(ptr) = w.ns_window() else {
+                continue;
+            };
+            // SAFETY: looked up just now, on the main thread, so it is alive.
+            let win: &objc2_app_kit::NSWindow =
+                unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+            // NSNormalWindowLevel (0) in the background, above the boxes in
+            // front.
+            win.setLevel(if sink { 0 } else { 4 });
+        }
     });
 }
 
@@ -1815,12 +1825,12 @@ pub fn watch_activation(app: &AppHandle) {
         )
     };
     observe(active, app, |app| {
-        sink_setup(app, false);
+        sink_panels(app, false);
         on_activated(app);
     });
     observe(resign, app, |app| {
         float_bar(app, false);
-        sink_setup(app, true);
+        sink_panels(app, true);
     });
 }
 
