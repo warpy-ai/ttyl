@@ -81,6 +81,17 @@ test -f "$app/Contents/Resources/channel/index.js"
 test -f "$app/Contents/Resources/channel/sdk.js"
 codesign --verify --deep --strict "$app"
 
+# Fail if Finder didn't style the .dmg (on CI that needs
+# TAURI_BUNDLER_DMG_IGNORE_CI=true): it must carry the background and the
+# .DS_Store that holds the window size and icon positions.
+mnt=$(mktemp -d)
+hdiutil attach "$dmg" -readonly -nobrowse -noautoopen -mountpoint "$mnt" >/dev/null
+styled=1
+test -f "$mnt/.background/background.tiff" || styled=0
+test -f "$mnt/.DS_Store" || styled=0
+hdiutil detach "$mnt" >/dev/null || hdiutil detach -force "$mnt" >/dev/null
+[ "$styled" = 1 ] || { echo "release-build: the .dmg has no installer background or layout" >&2; exit 1; }
+
 cp "$dmg" "$out/ttyl_${version}_${arch}.dmg"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/ttyl_${version}_${arch}.app.zip"
 cli=$(mktemp -d)
