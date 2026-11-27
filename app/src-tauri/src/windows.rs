@@ -861,9 +861,11 @@ fn above_boxes(app: &AppHandle, label: &'static str) {
                 unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
             // NSFloatingWindowLevel (3), where the boxes are, plus one.
             win.setLevel(4);
-            // Still never over another app: it hides while ttyl is in the
-            // background and comes back with it.
-            win.setHidesOnDeactivate(true);
+            // Still never over another app: while ttyl is in the background
+            // both sink to ordinary windows (`sink_panels`) and stay on
+            // screen. Hiding them instead made settings flicker and vanish
+            // whenever an app on another screen took focus.
+            win.setHidesOnDeactivate(false);
         });
     }
     #[cfg(not(target_os = "macos"))]
@@ -910,6 +912,9 @@ pub fn show_manage(app: AppHandle, tab: Option<String>) -> Result<(), String> {
         .decorations(false)
         .shadow(false)
         .resizable(false)
+        // The first click after another app was in front reaches the button
+        // it lands on, instead of only bringing ttyl forward.
+        .accept_first_mouse(true)
         .inner_size(r.w, r.h)
         .position(r.x, r.y)
         .build()
@@ -945,6 +950,9 @@ pub fn show_onboarding(app: AppHandle) -> Result<(), String> {
         .decorations(false)
         .shadow(false)
         .resizable(false)
+        // The first click after another app was in front reaches the button
+        // it lands on, instead of only bringing ttyl forward.
+        .accept_first_mouse(true)
         .inner_size(r.w, r.h)
         .position(r.x, r.y)
         .build()
@@ -1400,7 +1408,10 @@ pub fn spawn_hit_test(app: AppHandle) {
         let mut last: HashMap<String, bool> = HashMap::new();
         loop {
             std::thread::sleep(Duration::from_millis(30));
-            let Ok(cursor) = app.cursor_position() else {
+            // In logical points, measured the same way for the pointer and
+            // the window: on a second screen with another scale than the
+            // main one, mixing pixels put every click in the wrong place.
+            let Some(cursor) = cursor_logical(&app) else {
                 continue;
             };
             let regions = app.state::<Layout>().hit.lock().unwrap().clone();
@@ -1414,8 +1425,9 @@ pub fn spawn_hit_test(app: AppHandle) {
                 let (Ok(pos), Ok(scale)) = (w.inner_position(), w.scale_factor()) else {
                     continue;
                 };
-                let lx = (cursor.x - pos.x as f64) / scale;
-                let ly = (cursor.y - pos.y as f64) / scale;
+                let pos = pos.to_logical::<f64>(scale);
+                let lx = cursor.0 - pos.x;
+                let ly = cursor.1 - pos.y;
                 let inside = rects
                     .iter()
                     .any(|r| lx >= r.x && lx <= r.x + r.width && ly >= r.y && ly <= r.y + r.height);
@@ -1739,6 +1751,31 @@ fn float_bar(app: &AppHandle, active: bool) {
     }
 }
 
+/// The settings and setup windows float above the boxes while ttyl is in
+/// front and are ordinary windows while another app is, so they stay
+/// visible (behind that app's windows, never over them) instead of
+/// vanishing.
+#[cfg(target_os = "macos")]
+fn sink_panels(app: &AppHandle, sink: bool) {
+    let app2 = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        for label in ["manage", "onboarding"] {
+            let Some(w) = app2.get_webview_window(label) else {
+                continue;
+            };
+            let Ok(ptr) = w.ns_window() else {
+                continue;
+            };
+            // SAFETY: looked up just now, on the main thread, so it is alive.
+            let win: &objc2_app_kit::NSWindow =
+                unsafe { &*(ptr as *const objc2_app_kit::NSWindow) };
+            // NSNormalWindowLevel (0) in the background, above the boxes in
+            // front.
+            win.setLevel(if sink { 0 } else { 4 });
+        }
+    });
+}
+
 /// ttyl came to the front (⌘Tab, its Dock icon, a click on one of its
 /// windows): the closed bar opens, or the open one comes forward with
 /// every box.
@@ -1787,8 +1824,14 @@ pub fn watch_activation(app: &AppHandle) {
             objc2_app_kit::NSApplicationDidResignActiveNotification,
         )
     };
-    observe(active, app, on_activated);
-    observe(resign, app, |app| float_bar(app, false));
+    observe(active, app, |app| {
+        sink_panels(app, false);
+        on_activated(app);
+    });
+    observe(resign, app, |app| {
+        float_bar(app, false);
+        sink_panels(app, true);
+    });
 }
 
 #[cfg(not(target_os = "macos"))]

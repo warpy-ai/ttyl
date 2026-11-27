@@ -100,7 +100,11 @@ impl TailscaleCli {
             .bin
             .as_ref()
             .ok_or("Tailscale isn't installed on this Mac.")?;
+        // The Mac app's binary opens Tailscale's GUI instead of answering
+        // when it has no terminal (as under launchd), unless told to act as
+        // the command line.
         let out = std::process::Command::new(bin)
+            .env("TAILSCALE_BE_CLI", "1")
             .args(args)
             .output()
             .map_err(|e| format!("couldn't run tailscale: {e}"))?;
@@ -108,7 +112,10 @@ impl TailscaleCli {
             let err = String::from_utf8_lossy(&out.stderr);
             return Err(err.lines().next().unwrap_or("tailscale failed").to_owned());
         }
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("unexpected tailscale output: {e}"))
+        // Skip any warning line printed before the JSON.
+        let text = String::from_utf8_lossy(&out.stdout);
+        let json = text.find('{').map_or(&text[..], |i| &text[i..]);
+        serde_json::from_str(json).map_err(|e| format!("unexpected tailscale output: {e}"))
     }
 }
 
