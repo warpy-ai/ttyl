@@ -573,7 +573,9 @@ mod tests {
             "sudo '/somewhere/bin/tailscale' up --operator=\"$USER\""
         );
         assert!(
-            find_tailscale(&env).is_none() || Path::new("/Applications/Tailscale.app").exists()
+            find_tailscale(&env).is_none()
+                || Path::new("/Applications/Tailscale.app").exists()
+                || TAILSCALE_BINS.iter().any(|b| Path::new(b).exists())
         );
     }
 

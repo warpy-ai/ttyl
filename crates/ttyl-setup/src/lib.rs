@@ -106,15 +106,28 @@ impl Env {
         vars: &[(&str, &str)],
         limit: Duration,
     ) -> Option<Output> {
-        let mut child = Command::new(program)
-            .args(args)
+        let mut cmd = Command::new(program);
+        cmd.args(args)
             .env("PATH", self.search_path())
             .envs(vars.iter().copied())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .ok()?;
+            .stderr(Stdio::piped());
+        // ETXTBSY: the program was just written (an installer finishing, or a
+        // test's fake tool) and a process forked meanwhile still holds it open
+        // for writing. That clears in moments, so try again briefly.
+        const ETXTBSY: i32 = 26;
+        let mut tries = 0;
+        let mut child = loop {
+            match cmd.spawn() {
+                Ok(c) => break c,
+                Err(e) if e.raw_os_error() == Some(ETXTBSY) && tries < 20 => {
+                    tries += 1;
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(_) => return None,
+            }
+        };
         let start = Instant::now();
         let status = loop {
             match child.try_wait() {
