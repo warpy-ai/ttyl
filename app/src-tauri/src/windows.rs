@@ -468,8 +468,31 @@ fn place_bar(app: &AppHandle) {
     }
 }
 
-/// The pill shows exactly while the bar is hidden.
+/// The one window is showing: it has its own input bar, so the floating
+/// bar and its pill stay away.
+pub fn window_open(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+}
+
+/// Puts the floating bar, huddle and pill away while the one window shows.
+/// Torn-off boxes stay where they are.
+fn hide_floating_bar(app: &AppHandle) {
+    for label in ["huddle", "bar", "pill"] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.hide();
+        }
+    }
+}
+
+/// The pill shows exactly while the bar is hidden (and the one window too).
 fn sync_pill(app: &AppHandle) {
+    if window_open(app) {
+        if let Some(p) = app.get_webview_window("pill") {
+            let _ = p.hide();
+        }
+        return;
+    }
     let bar_open = app
         .get_webview_window("bar")
         .is_some_and(|w| w.is_visible().unwrap_or(false));
@@ -690,6 +713,16 @@ pub fn create_huddle(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn toggle_bar(app: &AppHandle) {
+    // ⌥Space with the one window open: bring it forward, or put it away.
+    if let Some(main) = app.get_webview_window("main").filter(|_| window_open(app)) {
+        if main.is_focused().unwrap_or(false) {
+            let _ = main.minimize();
+            show_bar_now(app);
+        } else {
+            let _ = main.set_focus();
+        }
+        return;
+    }
     if let Some(w) = app.get_webview_window("bar") {
         if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
             hide_bar_now(app);
@@ -759,6 +792,12 @@ fn restore_with_bar(app: &AppHandle) {
 }
 
 pub fn show_bar_now(app: &AppHandle) {
+    // The one window's own bar takes the keyboard instead.
+    if let Some(main) = app.get_webview_window("main").filter(|_| window_open(app)) {
+        let _ = main.set_focus();
+        let _ = app.emit_to("main", "ttyl://focus-bar", ());
+        return;
+    }
     place_bar(app);
     restore_with_bar(app);
     if let Some(w) = app.get_webview_window("bar") {
@@ -1374,6 +1413,10 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
+                // Closing the one window brings the floating bar back.
+                if label == "main" {
+                    show_bar_now(window.app_handle());
+                }
             }
         }
         if label == "huddle" {
@@ -1798,11 +1841,18 @@ pub(crate) fn sink_panels(app: &AppHandle, sink: bool) {
 /// windows): the closed bar opens, or the open one comes forward with
 /// every box.
 pub fn on_activated(app: &AppHandle) {
-    // The one window has its own input bar: no floating one over it.
-    if app
+    // The one window has its own input bar: no floating one over it, and
+    // a minimized one comes back instead.
+    if window_open(app) {
+        return;
+    }
+    if let Some(main) = app
         .get_webview_window("main")
-        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+        .filter(|w| w.is_minimized().unwrap_or(false))
     {
+        let _ = main.unminimize();
+        let _ = main.set_focus();
+        hide_floating_bar(app);
         return;
     }
     float_bar(app, true);
@@ -2387,6 +2437,7 @@ pub fn show_window(app: AppHandle, mate: Option<String>) -> Result<(), String> {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
+        hide_floating_bar(&app);
         return Ok(());
     }
     let (x, y, w, h) = work_area(&app);
@@ -2405,5 +2456,6 @@ pub fn show_window(app: AppHandle, mate: Option<String>) -> Result<(), String> {
         // Inset and centred in the 52 pt title bar, like Rex.
         .traffic_light_position(tauri::LogicalPosition::new(20.0, 20.0));
     builder.build().map_err(|e| e.to_string())?;
+    hide_floating_bar(&app);
     Ok(())
 }

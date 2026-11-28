@@ -47,6 +47,7 @@ export function Window({ bridge: outer, initial }: Props) {
   }, [target])
   // The shell (menu bar, a notification) asked to show a mate here.
   useEffect(() => outer.onFocusSession((id) => void bridge.openBox(id, { focus: true })), [outer, bridge])
+  useEffect(() => outer.onFocusBar(() => void bridge.focusBar()), [outer, bridge])
   useEffect(() => {
     if (initial) void bridge.openBox(initial, { focus: true })
   }, [initial, state.mates.length > 0])

@@ -210,6 +210,8 @@ export interface Bridge {
   showWindow(mate?: string): Promise<void>
   /** Another window asked the one window to show a mate's session. */
   onFocusSession(cb: (mate: string) => void): () => void
+  /** ⌥Space (or a torn-off box) asked the one window's bar for the keyboard. */
+  onFocusBar(cb: () => void): () => void
 }
 
 let bridge: Bridge | null = null

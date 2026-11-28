@@ -170,5 +170,6 @@ export function createTauriBridge(): Bridge {
     termWrite: (id, data) => void invoke('term_write', { id, data }).catch(() => {}),
     showWindow: (mate) => invoke('show_window', { mate: mate ?? null }),
     onFocusSession: (cb) => sub<string>('ttyl://focus-session', cb),
+    onFocusBar: (cb) => sub<null>('ttyl://focus-bar', () => cb()),
   }
 }

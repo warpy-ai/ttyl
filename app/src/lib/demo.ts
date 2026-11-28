@@ -1793,6 +1793,7 @@ export function createDemoBridge(): Bridge {
     termWrite: (tid, data) => demoTerms.write(tid, data),
     showWindow: async () => {},
     onFocusSession: () => () => {},
+    onFocusBar: () => () => {},
     ...demoSetup(voice),
   }
 }
