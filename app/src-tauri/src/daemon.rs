@@ -258,10 +258,9 @@ async fn ensure_running(client: &Client) {
         .raw(Method::GET, "/v1/health", None::<&()>)
         .await
         .is_ok()
+        && !replace_if_stale(client).await
     {
-        if !replace_if_stale(client).await {
-            return;
-        }
+        return;
     }
     // With the launch agent installed, launchd owns ttyld.
     let env = ttyl_setup::Env::current();
