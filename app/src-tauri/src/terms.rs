@@ -15,9 +15,12 @@ use ttyl_client::WsMessage;
 
 use crate::daemon::Daemon;
 
+/// (window label, terminal id) → where that window's keystrokes go.
+type Writers = HashMap<(String, String), mpsc::UnboundedSender<Vec<u8>>>;
+
 #[derive(Default)]
 pub struct Attached {
-    all: Mutex<HashMap<(String, String), mpsc::UnboundedSender<Vec<u8>>>>,
+    all: Mutex<Writers>,
 }
 
 #[derive(Clone, Serialize)]
