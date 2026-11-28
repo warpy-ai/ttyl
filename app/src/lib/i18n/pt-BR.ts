@@ -1194,6 +1194,9 @@ const ptBR: Record<string, string> = {
   'Where pm takes issues from': 'De onde o pm pega as issues',
   'pm reads, comments on and moves issues there.': 'O pm lê, comenta e move as issues lá.',
   'pm, eng and review start in this workspace': 'pm, eng e review começam neste workspace',
+  "Workspace {n} is created, but its coding team isn't set up: {error}": 'O workspace {n} foi criado, mas o time de código não foi montado: {error}',
+  'Set up the team': 'Montar o time',
+  "Couldn't load this workspace's coding team: {error}": 'Não deu pra carregar o time de código deste workspace: {error}',
 }
 
 export default ptBR

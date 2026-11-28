@@ -112,7 +112,16 @@ export function WorkspaceTeam({ bridge, workspace, saved, hasRepo }: { bridge: B
     }
   }
 
-  if (!team) return null
+  if (!team) {
+    // Loading, or ttyld couldn't say: show why rather than nothing.
+    if (!error) return null
+    return (
+      <div className="field team">
+        <span>{t('Coding team')}</span>
+        <div className="manage-error">{t("Couldn't load this workspace's coding team: {error}", { error })}</div>
+      </div>
+    )
+  }
   const tracker = team.issue_sources.find((x) => x.id === team.issues)?.name ?? team.issues
   const ready = team.on && team.roles.every((r) => r.installed && r.missing.length === 0)
   return (

@@ -44,34 +44,46 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   const fromSource = repos.some((r) => r.kind === 'source' && (r.found?.repos ?? []).some((x) => !r.excluded.includes(x.path)))
   const teamReady = repos.some((r) => r.kind !== 'source') || fromSource || !!info?.git
 
+  // Set once the workspace exists, so a retry only sets the team up.
+  const [created, setCreated] = useState(false)
+
   async function create() {
     if (busy) return
     const vars = rowsToEnv(env)
     if (vars.error) return setError(vars.error)
-    setBusy(t('Creating…'))
     setError(null)
-    try {
-      const paths = await resolveRepos(bridge, repos, setBusy)
+    if (!created) {
       setBusy(t('Creating…'))
-      const body: PutWorkspace = {
-        name: name.trim(),
-        dir: dir.trim(),
-        repos: paths,
-        sources: sourcesOf(repos),
-        context,
-        ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
+      try {
+        const paths = await resolveRepos(bridge, repos, setBusy)
+        setBusy(t('Creating…'))
+        const body: PutWorkspace = {
+          name: name.trim(),
+          dir: dir.trim(),
+          repos: paths,
+          sources: sourcesOf(repos),
+          context,
+          ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
+        }
+        await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
+        setCreated(true)
+      } catch (e) {
+        setBusy(null)
+        return setError(String((e as Error).message ?? e))
       }
-      await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
-      if (withTeam && teamReady) {
-        setBusy(t('Setting up the team…'))
-        await bridge.api<FactoryView>('POST', `/v1/workspaces/${n}/team`)
-      }
-      onDone(n)
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-    } finally {
-      setBusy(null)
     }
+    if (withTeam && teamReady) {
+      setBusy(t('Setting up the team…'))
+      try {
+        await bridge.api<FactoryView>('POST', `/v1/workspaces/${n}/team`)
+      } catch (e) {
+        // The workspace is there; say so, and let the button retry the team.
+        setBusy(null)
+        return setError(t("Workspace {n} is created, but its coding team isn't set up: {error}", { n, error: String((e as Error).message ?? e) }))
+      }
+    }
+    setBusy(null)
+    onDone(n)
   }
 
   return (
@@ -85,7 +97,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault()
-          onDone(null)
+          onDone(created ? n : null)
         }
         if (e.key === 'Enter' && e.metaKey) {
           e.preventDefault()
@@ -129,11 +141,11 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
             <small className="dim">{teamReady ? t('pm, eng and review start in this workspace') : t('pm, eng and review, once there is a repository')}</small>
           </span>
         </label>
-        <button type="button" className="btn" onClick={() => onDone(null)}>
+        <button type="button" className="btn" onClick={() => onDone(created ? n : null)}>
           {t('Cancel')}
         </button>
         <button type="submit" className="btn primary" disabled={!!busy}>
-          {busy ?? t('Create workspace')}
+          {busy ?? (created ? t('Set up the team') : t('Create workspace'))}
         </button>
       </footer>
     </form>
