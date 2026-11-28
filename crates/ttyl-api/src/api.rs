@@ -1124,6 +1124,20 @@ pub enum StreamEvent {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         entries: Vec<SubagentEntry>,
     },
+    /// A mate's turn moved on: `entries` are its new steps, `draft` the
+    /// text being written now (absent when it didn't change, null when it
+    /// cleared), `ended_at` set when the turn ended.
+    Turn {
+        mate_id: String,
+        turn: String,
+        started_at: i64,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        entries: Vec<SubagentEntry>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        draft: Option<Option<TurnDraft>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ended_at: Option<i64>,
+    },
     /// The first frame on `/v1/stream`: which protocol this ttyld speaks
     /// and where its event numbering stands. Clients that resume pass
     /// `epoch` and the last `seq` they saw back as `?epoch=&since=`.
@@ -1356,6 +1370,39 @@ pub enum SubagentEntryKind {
     Text,
     Tool,
     Error,
+    /// The model's thinking, where Claude Code shows it.
+    Thinking,
+}
+
+/// A mate's turn, live (`GET /v1/mates/{id}/turns`): the steps it took
+/// and the text it is writing right now. ttyld keeps the running turn and
+/// the last few finished ones in memory, so a box that opens late still
+/// shows them and "Worked for" can unfold them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TurnView {
+    /// The owner message the turn answers.
+    pub turn: String,
+    pub started_at: i64,
+    #[serde(default)]
+    pub entries: Vec<SubagentEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<TurnDraft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<i64>,
+}
+
+/// The text or thinking being written right now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TurnDraft {
+    pub kind: TurnDraftKind,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnDraftKind {
+    Text,
+    Thinking,
 }
 
 /// What changed about a subagent, as the worker reports it. Absent fields

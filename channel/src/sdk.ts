@@ -36,6 +36,7 @@ import {
 } from './protocol.ts'
 import { record, sdkToolLines } from './journal.ts'
 import { searchTracker } from './search.ts'
+import { activityTracker } from './activity.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
 import { ArgsSchemas, TOOLS, callTool, instructionsFor, type Hub } from './tools.ts'
 
@@ -387,6 +388,10 @@ export function createWorker(o: WorkerOptions): Worker {
     send: (f) => o.hub.send(f),
   }
 
+  // The running turn, live in the box (src/activity.ts). Gated like the
+  // tools, so its frames wait behind an open approval; never awaited.
+  const activity = activityTracker((f) => void hub.request(f).catch((e) => log(`activity note failed: ${e}`)))
+
   const tools = TOOLS.map((t) =>
     o.sdk.tool(
       t.name,
@@ -446,6 +451,7 @@ export function createWorker(o: WorkerOptions): Worker {
         return
       }
       current = next
+      activity.begin(next.msgId)
       next.uuid = randomUUID()
       next.pending = new Set([next.uuid])
       reportQueue()
@@ -532,6 +538,8 @@ export function createWorker(o: WorkerOptions): Worker {
       canUseTool,
       // The box shows each subagent's transcript and a one-line summary.
       forwardSubagentText: true,
+      // Text and thinking as they stream, so the box shows the turn live.
+      includePartialMessages: true,
       ...(o.agentType ? { agent: o.agentType } : {}),
       hooks: {
         PreToolUse: [
@@ -645,6 +653,8 @@ export function createWorker(o: WorkerOptions): Worker {
     current = null
     const done = turnDone
     turnDone = null
+    // The steps fold away before the reply lands, so its text isn't shown twice.
+    activity.end()
     if (turn && !turn.replied && !turn.stopped) {
       // The model answered without the reply tool, or the turn failed:
       // either way the person should hear back.
@@ -702,6 +712,7 @@ export function createWorker(o: WorkerOptions): Worker {
         for (const frame of agents(m)) {
           hub.request(frame).catch((e) => log(`subagent note failed: ${e}`))
         }
+        activity.feed(m)
         // What it ran and changed, for a later switch to another agent.
         record(o.home, sdkToolLines(m))
         if (m.type === 'system' && m.subtype === 'init') {

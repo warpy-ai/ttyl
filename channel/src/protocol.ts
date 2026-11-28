@@ -111,6 +111,13 @@ export type Request =
   /** A web search the mate ran; sent again with the same id when it ends. */
   | { type: 'search'; id: string; query: string; status: 'searching' | 'done'; sources?: { title: string; url: string }[] }
   /**
+   * The running turn, live (src/activity.ts): `turn` is the owner message it
+   * answers. The first frame of a turn has neither entries nor draft; then
+   * `entries` add finished steps, `draft` replaces the text being written
+   * (null clears it), and `done` ends the turn.
+   */
+  | { type: 'activity'; turn: string; entries?: SubagentEntry[]; draft?: ActivityDraft | null; done?: boolean }
+  /**
    * One of Claude Code's subagents: sent when it starts and on each change,
    * with only the fields that changed. `entries` add to its transcript.
    */
@@ -144,10 +151,16 @@ export type SubagentStatus = 'running' | 'completed' | 'failed' | 'stopped'
 
 /** One line of a subagent's transcript. */
 export interface SubagentEntry {
-  kind: 'text' | 'tool' | 'error'
+  kind: 'text' | 'tool' | 'error' | 'thinking'
   text: string
   /** Unix milliseconds. */
   at: number
+}
+
+/** The text or thinking a mate is writing right now, as it streams. */
+export interface ActivityDraft {
+  kind: 'text' | 'thinking'
+  text: string
 }
 
 /** Senders the channel accepts events from. Anything else is dropped. */

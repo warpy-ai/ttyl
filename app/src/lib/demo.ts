@@ -40,6 +40,7 @@ import type {
   ClosedMate,
   LaterReq,
   SubagentDetail,
+  TurnView,
 } from './types.ts'
 
 type Listener<T> = (v: T) => void
@@ -320,6 +321,8 @@ export function createDemoBridge(): Bridge {
     mates.set(c.id, c)
     messages.set(c.id, [])
   }
+  /** Each mate's recent turns (GET /v1/mates/:id/turns). */
+  const turns = new Map<string, TurnView[]>()
   mates.get('c_demo1')!.unread = 1
   mates.get('c_demo2')!.profile = 'code'
   // Two workspaces, like the wireframe: four mates on one project, one on another.
@@ -441,10 +444,56 @@ export function createDemoBridge(): Bridge {
       events.emit({ type: 'subagent', mate_id: 'c_demo1', subagent: view, entries: added })
     }, 6000)
   }
+  const suite = msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000)
   messages.get('c_demo2')!.push(
     msg('c_demo2', 'mate', 'Opened #76 for the settle-on-merge work. While testing I saw the tray bug from #12 again; it looks unrelated.', 420_000),
-    msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000),
+    suite,
   )
+  // Turns, live (docs/DESIGN.md, "Live turns"): the research mate's last
+  // answer unfolds from "Worked for", and the code mate streams as it works.
+  {
+    const at = (ago: number) => Date.now() - ago
+    turns.set('c_demo1', [
+      {
+        turn: asked.id,
+        started_at: at(900_000),
+        ended_at: at(840_000),
+        entries: [
+          { kind: 'thinking', text: 'The person wants the highlights, not the whole changelog. Check the release notes, then what touches our tray and vibrancy code.', at: at(898_000) },
+          { kind: 'tool', text: 'WebSearch tauri 2.12 release notes', at: at(890_000) },
+          { kind: 'tool', text: 'WebFetch https://v2.tauri.app/blog/tauri-2-12/', at: at(880_000) },
+          { kind: 'tool', text: 'Grep TrayIconBuilder src-tauri/src', at: at(860_000) },
+          { kind: 'text', text: 'Our tray setup builds the icon from a PNG; 2.12 takes a template image directly.', at: at(850_000) },
+        ],
+      },
+    ])
+    const live: TurnView = {
+      turn: suite.id,
+      started_at: at(290_000),
+      entries: [
+        { kind: 'tool', text: 'Bash bun test', at: at(285_000) },
+        { kind: 'text', text: '3 of 226 tests fail, all in `lib/routing.test.ts`: the `@workspace:N` target resolves before workspaces load.', at: at(250_000) },
+        { kind: 'tool', text: 'Read app/src/lib/routing.ts', at: at(240_000) },
+        { kind: 'tool', text: 'Grep resolveTargets app/src', at: at(230_000) },
+        { kind: 'thinking', text: 'resolveTargets reads state.workspaces synchronously. On first paint it is empty, so @workspace:2 falls through to "no such mate". Waiting for the list or resolving lazily at send time would both work; lazily is smaller.', at: at(200_000) },
+        { kind: 'tool', text: 'Edit app/src/lib/routing.ts', at: at(150_000) },
+        { kind: 'tool', text: 'Bash bun test src/lib/routing.test.ts', at: at(120_000) },
+        { kind: 'error', text: 'expect(received).toEqual(expected): 1 test still fails (empty workspace)', at: at(110_000) },
+        { kind: 'tool', text: 'Edit app/src/lib/routing.ts', at: at(60_000) },
+      ],
+      draft: { kind: 'text', text: '' },
+    }
+    turns.set('c_demo2', [live])
+    // The words arrive a few at a time, like the real stream.
+    const words = 'Fixed: targets now resolve when the message is sent, so an empty workspace starts a mate there instead of failing. Running the whole suite once more before I open the PR.'.split(' ')
+    let w = 0
+    const tick = setInterval(() => {
+      if (live.ended_at) return clearInterval(tick)
+      w = w >= words.length ? 0 : w + 1
+      live.draft = { kind: 'text', text: words.slice(0, w).join(' ') }
+      events.emit({ type: 'turn', mate_id: 'c_demo2', turn: live.turn, started_at: live.started_at, draft: live.draft })
+    }, 260)
+  }
   {
     // Two messages wait behind the running test suite.
     const lint = msg('c_demo2', 'user', 'also run the linter when the tests pass', 120_000)
@@ -1113,6 +1162,7 @@ export function createDemoBridge(): Bridge {
         const task = String(b?.task ?? '').trim() || fail('say what the helper should do')!
         return startHelper(rid, task, b.name, b.model) as T
       }
+      if (sub === 'turns') return (turns.get(rid) ?? []).map((x) => ({ ...x, entries: [...x.entries] })) as T
       if (sub === 'subagents') {
         const list = subagents.get(rid) ?? []
         if (method === 'GET') return list.map((a) => ({ ...a, entries: [...a.entries] })) as T

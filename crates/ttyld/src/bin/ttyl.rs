@@ -949,6 +949,14 @@ async fn main() -> anyhow::Result<()> {
                             .unwrap_or_else(|| "signed out".into())
                     ),
                     StreamEvent::Usage { usage } => println!("usage: {}", usage_line(&usage)),
+                    StreamEvent::Turn {
+                        mate_id, entries, ..
+                    } => {
+                        // Only finished steps; the streaming draft would flood the terminal.
+                        for e in entries {
+                            println!("[{mate_id}] {:?}: {}", e.kind, e.text);
+                        }
+                    }
                     StreamEvent::Subagent {
                         mate_id, subagent, ..
                     } => println!(

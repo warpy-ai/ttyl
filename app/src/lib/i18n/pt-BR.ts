@@ -1197,6 +1197,14 @@ const ptBR: Record<string, string> = {
   "Workspace {n} is created, but its coding team isn't set up: {error}": 'O workspace {n} foi criado, mas o time de código não foi montado: {error}',
   'Set up the team': 'Montar o time',
   "Couldn't load this workspace's coding team: {error}": 'Não deu pra carregar o time de código deste workspace: {error}',
+  // Live turns (components/TurnSteps.tsx)
+  'Show all of it': 'Mostrar tudo',
+  '1 earlier step': '1 passo anterior',
+  '{n} earlier steps': '{n} passos anteriores',
+  'Hide the steps': 'Esconder os passos',
+  'Show what it did': 'Ver o que ele fez',
+  '1 step': '1 passo',
+  '{n} steps': '{n} passos',
 }
 
 export default ptBR
