@@ -88,9 +88,10 @@ impl Core {
         new: &str,
         workspace: u32,
     ) {
-        let shared = inner.live.values().any(|l| {
-            !l.closing && l.rec.id != id && l.rec.name.as_deref() == Some(old)
-        });
+        let shared = inner
+            .live
+            .values()
+            .any(|l| !l.closing && l.rec.id != id && l.rec.name.as_deref() == Some(old));
         let ids: Vec<String> = inner
             .db
             .prepare(
