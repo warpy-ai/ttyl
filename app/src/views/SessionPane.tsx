@@ -69,14 +69,15 @@ interface Props {
   state: DaemonState
   mate: MateView
   focused: boolean
-  zoomed: boolean
-  onFocus(): void
-  onZoom(): void
+  /** Expanded over the other tiles (⌘⇧E). */
+  expanded: boolean
+  /** Focus mode (⌘⇧F). */
+  focusMode: boolean
   /** Opens the session as its own floating window. */
   onTearOff(): void
 }
 
-export function SessionPane({ bridge, state, mate, focused, zoomed, onFocus, onZoom, onTearOff }: Props) {
+export function SessionPane({ bridge, state, mate, focused, expanded, focusMode, onTearOff }: Props) {
   const terms = useTerms(bridge, mate.id)
   const [tab, setTab] = useState<SessionTab>('stream')
   // Tabs a mate opened that you haven't looked at yet.
@@ -212,14 +213,14 @@ export function SessionPane({ bridge, state, mate, focused, zoomed, onFocus, onZ
     )
 
   return (
-    <div className={`session${focused ? ' focused' : ''}`} onMouseDownCapture={onFocus} onFocusCapture={onFocus}>
-      <Box
-        bridge={bridge}
-        state={state}
-        mateId={mate.id}
-        focused={focused}
-        pane={{ tabs, body, stream: tab === 'stream', zoomed, onZoom, onTearOff }}
-      />
-    </div>
+    <Box
+      bridge={bridge}
+      state={state}
+      mateId={mate.id}
+      focused={focused}
+      expanded={expanded}
+      focusMode={focusMode}
+      pane={{ tabs, body, stream: tab === 'stream', onTearOff }}
+    />
   )
 }

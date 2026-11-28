@@ -157,25 +157,29 @@ Saving restarts the workspace's idle mates when the folder, repositories or vari
 ### The one window
 
 One ordinary macOS window (`main`, opened at launch and from the menu bar's
-**Open ttyl window**) holds everything, like a terminal multiplexer where
-every mate is a session:
+**Open ttyl window**) is the desktop app inside a window, like a terminal
+multiplexer where every mate is a session. Nothing changes about how
+things work, only where they are drawn (lib/stage.ts runs the shell's
+window commands on tiles):
 
-- **Title bar:** workspaces as tabs (⌃1–9), each with its mate count and an
-  amber dot when one needs you; `+` adds a workspace.
-- **Left column:** the Inbox (Needs you, Working, Later, Settled) across
-  every workspace. Clicking a row shows that mate's session. ⌘\ hides it.
-- **Grid:** every top-level mate in the workspace as a session pane, as
-  square as the width allows. ⌘1–9 focuses mate N's session (switching
-  workspace if needed); ⌘⇧E zooms the focused pane over the grid, Esc
-  returns. The pane's tear-off button opens it as its own floating box.
-- **Input bar:** along the bottom, talking to the focused session.
+- **Title bar:** the workspaces row, the same capsule as beside the bar.
+  Clicking a workspace shows its boxes; each workspace keeps its own set
+  of tiles, like Rex tabs.
+- **Tiles:** mates' boxes tile below exactly as on the desktop. Drag a
+  header onto another box to swap, drag a gap to resize, ⌘⇧E expand,
+  ⌘⇧F focus mode, ⌘M / ⌘W put a box away, ⌘⇧W close the mate, ⌘[ / ⌘]
+  the side panel (the tile widens), ⌥⌘A arrange, ⌥⌘M minimize all (again
+  brings them back), ⌘` cycle, ⌘1–9 mate N, ⌘0 the inbox, ⌘K the palette.
+  The tear-off button in a box's header floats it as its own window.
+- **Input bar:** along the bottom, talking to the focused box; the huddle
+  opens above it.
 
-A session pane is the mate's box with a tab strip under its header:
-**Stream** (the conversation, cards and live turn) first, then the
-terminals the session owns. `+` (or ⌘T) opens a Terminal; it also offers
-**Run a command…** and **Neovim…**. ⌃Tab walks the tabs; ⌘⇧W closes a
-terminal tab. Terminals are run by ttyld in the mate's worktree, survive
-the window closing, and replay their scrollback on attach. nvim tabs have
+Each box is a session: a tab strip under its header holds **Stream** (the
+conversation, cards and live turn) first, then the terminals the session
+owns. `+` (or ⌘T) opens a Terminal; it also offers **Run a command…** and
+**Neovim…**. ⌃Tab walks the tabs; ⌘⇧W on a terminal tab closes it.
+Terminals are run by ttyld in the mate's worktree, survive the window
+closing, and replay their scrollback on attach. nvim tabs have
 `TTYL_MATE` set, so ttyl.nvim's `ga` asks this session's mate.
 
 Mates can open tabs in their own session too (a dev server, a file in

@@ -127,7 +127,8 @@ const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
 }
 
 function Root({ bridge, View }: { bridge: Bridge; View: (p: { bridge: Bridge }) => React.ReactNode }) {
-  useWindowShortcuts(bridge)
+  // The one window runs the shortcuts on its own tiles (views/Window.tsx).
+  useWindowShortcuts(bridge, view !== 'window')
   return <View bridge={bridge} />
 }
 

@@ -20,8 +20,9 @@ export function boxShortcut(e: Pick<KeyboardEvent, 'metaKey' | 'altKey' | 'shift
 }
 
 /** Shortcuts that work from any ttyl window (docs/DESIGN.md, "Shortcuts"). */
-export function useWindowShortcuts(bridge: Bridge) {
+export function useWindowShortcuts(bridge: Bridge, on = true) {
   useEffect(() => {
+    if (!on) return
     /** ⌘1–9 switches the input to mate N and shows its box; ⌘0 opens the inbox. */
     async function switchTo(n: number) {
       if (n === 0) return bridge.inbox()
@@ -70,5 +71,5 @@ export function useWindowShortcuts(bridge: Bridge) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [bridge])
+  }, [bridge, on])
 }
