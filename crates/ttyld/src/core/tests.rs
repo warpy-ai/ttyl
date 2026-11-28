@@ -3991,3 +3991,76 @@ fn the_locale_is_validated_and_stored() {
         .unwrap();
     assert_eq!(stored, "en");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_terminals_over_the_socket() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+    let f = fixture();
+    let mate = f.core.create(CreateMate::default()).unwrap();
+    let socket = f._dir.path().join("t.sock");
+    let core = f.core.clone();
+    let sock = socket.clone();
+    tokio::spawn(async move { crate::serve_socket(core, &sock).await });
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let client = ttyl_client::Client::new(&socket);
+    let term: ttyl_api::api::TermView = client
+        .post(
+            &format!("/v1/mates/{}/terms", mate.id),
+            &ttyl_api::api::OpenTerm::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(term.kind, "shell");
+    let listed: Vec<ttyl_api::api::TermView> = client
+        .get(&format!("/v1/mates/{}/terms", mate.id))
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+
+    let mut ws = client.ws(&format!("/v1/terms/{}/io", term.id)).await.unwrap();
+    ws.send(WsMessage::Text("echo ws-$((6*7)) $TTYL_MATE\n".into()))
+        .await
+        .unwrap();
+    let mut seen = String::new();
+    let want = format!("ws-42 {}", mate.id);
+    let read = async {
+        while let Some(Ok(m)) = ws.next().await {
+            if let WsMessage::Binary(b) = m {
+                seen.push_str(&String::from_utf8_lossy(&b));
+                if seen.contains(&want) {
+                    return;
+                }
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), read)
+        .await
+        .unwrap_or_else(|_| panic!("no echo in: {seen}"));
+
+    // A second client attaching later gets the scrollback first.
+    let mut late = client.ws(&format!("/v1/terms/{}/io", term.id)).await.unwrap();
+    match tokio::time::timeout(std::time::Duration::from_secs(5), late.next()).await {
+        Ok(Some(Ok(WsMessage::Binary(b)))) => {
+            assert!(String::from_utf8_lossy(&b).contains(&want))
+        }
+        other => panic!("no scrollback: {other:?}"),
+    }
+
+    let _: () = client
+        .request(
+            hyper::Method::POST,
+            &format!("/v1/terms/{}/resize", term.id),
+            Some(&ttyl_api::api::ResizeTerm { cols: 90, rows: 20 }),
+        )
+        .await
+        .unwrap();
+    // Closing the mate closes its terminals.
+    f.core.close(&mate.id).unwrap();
+    assert!(f.core.terms.list(&mate.id).is_empty());
+}

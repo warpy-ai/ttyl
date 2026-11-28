@@ -92,6 +92,22 @@ impl Client {
         self.request(Method::POST, path, Some(body)).await
     }
 
+    /// Opens a WebSocket on ttyld's socket, e.g. a session terminal's
+    /// `/v1/terms/{id}/io`.
+    pub async fn ws(
+        &self,
+        path: &str,
+    ) -> anyhow::Result<tokio_tungstenite::WebSocketStream<UnixStream>> {
+        let stream = UnixStream::connect(&self.socket).await.with_context(|| {
+            format!(
+                "can't reach ttyld at {}; is it running?",
+                self.socket.display()
+            )
+        })?;
+        let (ws, _) = tokio_tungstenite::client_async(format!("ws://ttyld{path}"), stream).await?;
+        Ok(ws)
+    }
+
     /// Opens `/v1/stream` and yields events until the socket closes.
     pub async fn stream(
         &self,

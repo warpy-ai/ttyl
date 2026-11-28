@@ -218,6 +218,8 @@ pub struct Core {
     me: std::sync::OnceLock<std::sync::Weak<Core>>,
     /// Plan usage as the sessions last reported it (core/usage.rs).
     usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
+    /// Session terminals (shells, runs, nvim) by id.
+    pub terms: crate::terms::Terms,
 }
 
 impl Core {
@@ -260,6 +262,7 @@ impl Core {
             remote: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
+            terms: crate::terms::Terms::default(),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -1074,6 +1077,7 @@ impl Core {
     /// Closes a mate: it leaves the dock at once, gets one last turn to
     /// save memory, then its session ends.
     pub fn close(self: &Arc<Self>, id: &str) -> Result<()> {
+        self.terms.close_mate(id, &self.events);
         let connected = {
             let mut inner = self.lock();
             open_live(&inner, id)?;

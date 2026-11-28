@@ -90,6 +90,57 @@ impl super::Core {
         Ok((workspace, repos, shared))
     }
 
+    /// Where a mate's terminals start: its worktree when it has one repo,
+    /// else its folder of worktrees.
+    pub fn mate_cwd(&self, id: &str) -> super::Result<PathBuf> {
+        let (workspace, repos, _) = self.set_of(id)?;
+        if repos.len() == 1 {
+            if let Some(name) = folder_names(&repos).into_iter().next() {
+                let wt = workspace.join(name);
+                if wt.is_dir() {
+                    return Ok(wt);
+                }
+            }
+        }
+        Ok(workspace)
+    }
+
+    /// Opens a terminal in a mate's session (`POST /v1/mates/{id}/terms`).
+    pub fn open_term(
+        &self,
+        id: &str,
+        req: &ttyl_api::api::OpenTerm,
+        opened_by: &str,
+    ) -> super::Result<ttyl_api::api::TermView> {
+        let cwd = self.mate_cwd(id)?;
+        let mut env = vec![("TTYL_MATE".to_owned(), id.to_owned())];
+        if let Some(s) = crate::terms::socket() {
+            env.push(("TTYL_SOCKET".to_owned(), s.display().to_string()));
+        }
+        self.terms
+            .open(
+                id,
+                req,
+                &cwd,
+                &env,
+                opened_by,
+                crate::util::now_ms(),
+                self.event_sender(),
+            )
+            .map_err(term_err)
+    }
+
+    pub fn list_terms(&self, id: &str) -> super::Result<Vec<ttyl_api::api::TermView>> {
+        self.set_of(id)?;
+        Ok(self.terms.list(id))
+    }
+
+    pub fn close_term(&self, term: &str) -> super::Result<()> {
+        self.terms
+            .close(term, &self.event_sender())
+            .map_err(term_err)
+    }
+
     /// A mate's folder and its worktrees, for the box's Open folder and
     /// Open in editor.
     pub fn mate_set(&self, id: &str) -> super::Result<ttyl_api::api::MateSet> {
@@ -576,5 +627,14 @@ mod tests {
             std::fs::read_to_string(ws.join("CLAUDE.md")).unwrap(),
             "mine"
         );
+    }
+}
+
+fn term_err(e: crate::terms::TermError) -> super::CoreError {
+    use crate::terms::TermError;
+    match e {
+        TermError::NotFound(_) => super::CoreError::NotFound(e.to_string()),
+        TermError::BadRequest(_) => super::CoreError::BadRequest(e.to_string()),
+        TermError::Spawn(_) => super::CoreError::Internal(anyhow::anyhow!(e.to_string())),
     }
 }

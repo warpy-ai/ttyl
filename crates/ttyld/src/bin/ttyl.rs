@@ -91,6 +91,11 @@ enum Cmd {
         #[arg(required = true, trailing_var_arg = true)]
         text: Vec<String>,
     },
+    /// A mate's session terminals: list, or `open`/`close`.
+    Term {
+        #[command(subcommand)]
+        cmd: TermCmd,
+    },
     /// Show a mate's conversation.
     Log {
         target: String,
@@ -161,6 +166,25 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<PluginCmd>,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum TermCmd {
+    /// List a mate's terminals.
+    Ls { mate: String },
+    /// Open one in the mate's folder: a shell, `--run "bun dev"`, or
+    /// `--nvim [files]`.
+    Open {
+        mate: String,
+        #[arg(long, conflicts_with = "nvim")]
+        run: Option<String>,
+        #[arg(long, num_args = 0.., value_name = "FILES")]
+        nvim: Option<Vec<String>>,
+        #[arg(long)]
+        title: Option<String>,
+    },
+    /// Close a terminal and stop its program.
+    Close { id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -391,6 +415,67 @@ async fn status(client: &Client, json: bool, one_line: bool) -> anyhow::Result<(
     } else {
         for c in &all {
             println!("{}", line(c));
+        }
+    }
+    Ok(())
+}
+
+/// `ttyl term ls|open|close`.
+async fn term_cmd(client: &Client, cmd: TermCmd) -> anyhow::Result<()> {
+    use ttyl_api::api::{OpenTerm, TermView};
+    let show = |t: &TermView| {
+        format!(
+            "{}  {:<6} {:<24} {}{}",
+            t.id,
+            t.kind,
+            t.title,
+            t.cwd,
+            t.exited
+                .map(|c| format!("  (exited {c})"))
+                .unwrap_or_default()
+        )
+    };
+    match cmd {
+        TermCmd::Ls { mate } => {
+            let c = resolve(client, &mate).await?;
+            let all: Vec<TermView> = client.get(&format!("/v1/mates/{}/terms", c.id)).await?;
+            if all.is_empty() {
+                println!("#{} has no terminals open.", c.number);
+            }
+            for t in &all {
+                println!("{}", show(t));
+            }
+        }
+        TermCmd::Open {
+            mate,
+            run,
+            nvim,
+            title,
+        } => {
+            let c = resolve(client, &mate).await?;
+            let (kind, command) = match (run, nvim) {
+                (Some(r), _) => ("run", Some(r)),
+                (None, Some(files)) => ("nvim", Some(files.join(" ")).filter(|f| !f.is_empty())),
+                (None, None) => ("shell", None),
+            };
+            let t: TermView = client
+                .post(
+                    &format!("/v1/mates/{}/terms", c.id),
+                    &OpenTerm {
+                        kind: Some(kind.into()),
+                        command,
+                        title,
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            println!("{}", show(&t));
+        }
+        TermCmd::Close { id } => {
+            client
+                .raw(Method::DELETE, &format!("/v1/terms/{id}"), None::<&()>)
+                .await?;
+            println!("Closed {id}.");
         }
     }
     Ok(())
@@ -683,6 +768,7 @@ async fn main() -> anyhow::Result<()> {
             println!("Sent to {} mate(s).", r.deliveries.len());
         }
         Cmd::Status { json, line } => status(&client, json, line).await?,
+        Cmd::Term { cmd } => term_cmd(&client, cmd).await?,
         Cmd::Ask {
             target,
             text,
@@ -1224,6 +1310,18 @@ async fn main() -> anyhow::Result<()> {
                     }
                     StreamEvent::ShowBox { mate_id, by } => {
                         println!("[{by}] shows {mate_id}'s box")
+                    }
+                    StreamEvent::Term { term } => println!(
+                        "[{}] terminal {} {}{}",
+                        term.mate_id,
+                        term.id,
+                        term.title,
+                        term.exited
+                            .map(|c| format!(" (exited {c})"))
+                            .unwrap_or_default()
+                    ),
+                    StreamEvent::TermClosed { id, mate_id } => {
+                        println!("[{mate_id}] terminal {id} closed")
                     }
                     StreamEvent::Integration { integration } => {
                         println!(

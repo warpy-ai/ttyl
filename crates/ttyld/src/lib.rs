@@ -19,6 +19,7 @@ pub mod remote;
 pub mod secrets;
 pub mod status;
 pub mod stream;
+pub mod terms;
 pub mod util;
 
 use std::path::Path;
