@@ -3,8 +3,9 @@
 // listens on this Mac's Tailscale address only, and a phone gets in by
 // scanning a one-time code shown here.
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { tailscaleStep, type TailscaleCheck } from '../lib/setup.ts'
 import type { RemoteView } from '../lib/types.ts'
 import { t, tx } from '../lib/i18n/index.ts'
 
@@ -16,6 +17,135 @@ function ago(ms: number, now: number): string {
   const h = Math.round(m / 60)
   if (h < 36) return t('{n} h ago', { n: h })
   return t('{n} days ago', { n: Math.round(h / 24) })
+}
+
+/** How often to look again while Tailscale installs or starts in Terminal. */
+const POLL_MS = 3000
+/** How long to keep looking after a button press. */
+const WAIT_LIMIT_MS = 120_000
+
+/**
+ * Why phone access can't start yet, and the one button that fixes it:
+ * install Tailscale, start it (the command-line install runs its daemon in
+ * Terminal), open the app, or sign in. Same actions as setup's Phone page.
+ */
+function TailscaleFix({ bridge, error, recheck }: { bridge: Bridge; error: string; recheck: () => void }) {
+  const [ts, setTs] = useState<TailscaleCheck | null>(null)
+  const [waiting, setWaiting] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState<string | null>(null)
+  const refresh = useCallback(async () => {
+    try {
+      setTs(await bridge.tailscaleStatus())
+    } catch {
+      // Keep the last answer; ttyld's own error still shows.
+    }
+  }, [bridge])
+  useEffect(() => {
+    void refresh()
+    // Coming back from Terminal or Tailscale: look again.
+    return bridge.onFocusChange((f) => f && void refresh())
+  }, [bridge, refresh])
+  const step = ts ? tailscaleStep(ts) : null
+  useEffect(() => {
+    if (!waiting || step === 'ready') return
+    const poll = setInterval(() => void refresh(), POLL_MS)
+    const stop = setTimeout(() => setWaiting(false), WAIT_LIMIT_MS)
+    return () => {
+      clearInterval(poll)
+      clearTimeout(stop)
+    }
+  }, [waiting, step, refresh])
+  // Tailscale came up: have ttyld look now instead of in a few seconds.
+  useEffect(() => {
+    if (step === 'ready') {
+      setWaiting(false)
+      recheck()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step])
+
+  const run = async (action: string) => {
+    setBusy(true)
+    setFailed(null)
+    try {
+      await bridge.setupRun(action)
+      setWaiting(true)
+    } catch (e) {
+      setFailed(String((e as Error).message ?? e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const cli = ts?.kind === 'cli'
+  let headline: string
+  let how: React.ReactNode = null
+  let button: React.ReactNode = null
+  switch (step) {
+    case 'install':
+      headline = t('Tailscale isn’t installed on this Mac.')
+      how = ts?.install
+        ? tx('Runs {command} in Terminal. macOS asks for your password once.', {
+            command: <code className="mono">{ts.install}</code>,
+          })
+        : t('Opens Tailscale in the Mac App Store.')
+      button = (
+        <button className="btn primary" disabled={busy} onClick={() => void run('tailscale:install')}>
+          {waiting ? t('Open again') : t('Install Tailscale')}
+        </button>
+      )
+      break
+    case 'sign-in':
+    case 'turn-on':
+    case 'open':
+      headline =
+        step === 'sign-in'
+          ? t('Sign in to Tailscale to put this Mac on your tailnet.')
+          : step === 'turn-on'
+            ? t('Tailscale is turned off.')
+            : t('Tailscale isn’t running on this Mac.')
+      how =
+        cli && ts?.start
+          ? tx('Runs {command} in Terminal. It asks for your password, then shows a link to sign in. Use the same account on your iPhone.', {
+              command: <code className="mono">{ts.start}</code>,
+            })
+          : step === 'sign-in'
+            ? t('Use the same account on your iPhone. Google, Apple, GitHub and Microsoft sign-ins all work.')
+            : t('Opens Tailscale. Turn it on from its menu bar icon.')
+      button = (
+        <button className="btn primary" disabled={busy} onClick={() => void run('tailscale:open')}>
+          {step === 'sign-in' && !cli ? t('Sign in') : cli ? t('Start Tailscale') : t('Open Tailscale')}
+        </button>
+      )
+      break
+    default:
+      // Tailscale looks fine from here (or we don't know yet): show what
+      // ttyld itself ran into.
+      headline = error
+  }
+
+  return (
+    <div className="phone-fix">
+      <div className="manage-error">{headline}</div>
+      {how && <div className="dim">{how}</div>}
+      {waiting && step !== 'ready' && <div className="dim">{t('Waiting for Tailscale… this page checks again on its own.')}</div>}
+      <div className="phone-fix-actions">
+        {button}
+        <button
+          className="btn"
+          disabled={busy}
+          onClick={() => {
+            void refresh()
+            recheck()
+          }}
+        >
+          {t('Check again')}
+        </button>
+      </div>
+      {failed && <div className="manage-error">{failed}</div>}
+    </div>
+  )
 }
 
 export function PhoneTab({ bridge }: { bridge: Bridge }) {
@@ -79,14 +209,11 @@ export function PhoneTab({ bridge }: { bridge: Bridge }) {
       {r?.enabled && (
         <div className="phone-status">
           {r.error ? (
-            <div className="manage-error">
-              {r.error}{' '}
-              {r.error.includes('installed') && (
-                <button className="btn link" onClick={() => void bridge.openUrl('https://tailscale.com/download/mac')}>
-                  {t('Get Tailscale')}
-                </button>
-              )}
-            </div>
+            <TailscaleFix
+              bridge={bridge}
+              error={r.error}
+              recheck={() => void call('PUT', '/v1/remote', { enabled: true })}
+            />
           ) : r.listening.length > 0 && r.tailnet ? (
             <div className="dim">
               {tx('Listening on {host} port {port}, for {login} only.', {

@@ -1910,6 +1910,10 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .phone-tab .fine { font-size: 11px; }
 .phone-toggle { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; }
 .phone-status { font-size: 13px; }
+.phone-fix { display: flex; flex-direction: column; gap: 6px; }
+.phone-fix .manage-error { padding: 0; }
+.phone-fix code { font-size: 12px; overflow-wrap: anywhere; }
+.phone-fix-actions { display: flex; gap: 8px; margin-top: 4px; }
 .phone-qr-wrap { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 .phone-qr { background: #fff; padding: 10px; border-radius: 10px; line-height: 0; }
 .phone-qr svg { width: 180px; height: 180px; }

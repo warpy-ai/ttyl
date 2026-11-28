@@ -7,7 +7,7 @@ import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
 
-import type { PermissionState, SetupStatus } from './setup.ts'
+import type { PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
 import type { Edge, TileInfo } from './tiling.ts'
 
 export type ManageTab =
@@ -175,6 +175,8 @@ export interface Bridge {
   alertTest(): Promise<void>
   /** First-run setup: tools, the background service, sign-in status. */
   setupStatus(): Promise<SetupStatus>
+  /** Just the Tailscale part of the setup status. */
+  tailscaleStatus(): Promise<TailscaleCheck>
   /**
    * One fix: `install:claude|tmux|bun` and `sign-in` open Terminal, `agent`
    * installs the launch agent, `model` downloads the speech model (progress
