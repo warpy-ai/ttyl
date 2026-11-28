@@ -23,6 +23,7 @@ use crate::core::{Core, CoreError};
 pub fn router(core: Arc<Core>) -> Router {
     Router::new()
         .route("/v1/health", get(|| async { "ok" }))
+        .route("/v1/version", get(version))
         .route("/v1/mates", get(list).post(create))
         .route("/v1/mates/{id}", get(get_one).patch(patch).delete(close))
         .route("/v1/mates/{id}/restart", post(restart))
@@ -553,6 +554,15 @@ async fn run_routine(
         .await
         .map_err(|e| CoreError::Internal(e.into()))??;
     Ok(Json(view))
+}
+
+/// Which build this is, so the app can spot a ttyld older than itself.
+async fn version() -> impl IntoResponse {
+    Json(serde_json::json!({
+        "api": ttyl_api::API_LEVEL,
+        "version": env!("CARGO_PKG_VERSION"),
+        "pid": std::process::id(),
+    }))
 }
 
 /// The coding team in a workspace.

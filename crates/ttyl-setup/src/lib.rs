@@ -523,6 +523,53 @@ pub fn install_agent(env: &Env, program: &Path, log: &Path) -> Result<(), String
     Ok(())
 }
 
+/// Whether the launch agent is installed (launchd starts ttyld).
+pub fn agent_installed(env: &Env) -> bool {
+    agent_plist_path(&env.home).is_file()
+}
+
+/// Replaces a running ttyld that is older than the app with `program`.
+/// With the launch agent installed, it is pointed at `program` (if it ran
+/// another copy) and restarted by launchd; otherwise the old process is
+/// stopped and the caller starts the new one. Returns whether launchd
+/// owns the restart.
+pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<u32>) -> bool {
+    if agent_plist_path(&env.home).is_file() {
+        let current = std::fs::read_to_string(agent_plist_path(&env.home))
+            .ok()
+            .and_then(|t| agent_program(&t));
+        if let Some(p) = program.filter(|p| current.as_deref() != Some(&p.display().to_string())) {
+            if install_agent(env, p, log).is_ok() {
+                return true;
+            }
+        }
+        if let Some(u) = uid(env) {
+            let service = format!("gui/{u}/{AGENT_LABEL}");
+            if launchctl(env, &["kickstart", "-k", &service]).is_some_and(|o| o.success) {
+                return true;
+            }
+        }
+    }
+    match pid {
+        Some(pid) => {
+            let _ = env.run(
+                Path::new("/bin/kill"),
+                &[&pid.to_string()],
+                Duration::from_secs(5),
+            );
+        }
+        // Builds from before `/v1/version` don't say their pid.
+        None => {
+            let _ = env.run(
+                Path::new("/usr/bin/pkill"),
+                &["-x", "ttyld"],
+                Duration::from_secs(5),
+            );
+        }
+    }
+    false
+}
+
 /// Asks launchd to start ttyld now, if the agent is installed.
 pub fn kickstart_agent(env: &Env) -> bool {
     if !agent_plist_path(&env.home).is_file() {

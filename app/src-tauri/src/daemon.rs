@@ -250,12 +250,15 @@ pub async fn open_mate_folder(
     Ok(())
 }
 
-/// Starts ttyld if nothing answers on the socket.
+/// Starts ttyld if nothing answers on the socket, and replaces one that is
+/// older than this app (still running from before an update or a rebuild),
+/// whose missing endpoints would make parts of the app fail.
 async fn ensure_running(client: &Client) {
     if client
         .raw(Method::GET, "/v1/health", None::<&()>)
         .await
         .is_ok()
+        && !replace_if_stale(client).await
     {
         return;
     }
@@ -325,6 +328,53 @@ async fn ensure_running(client: &Client) {
         bin.display(),
         log.display()
     );
+}
+
+/// Whether the running ttyld was older than the app and is being replaced.
+async fn replace_if_stale(client: &Client) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Version {
+        api: u32,
+        pid: Option<u32>,
+    }
+    let v: Option<Version> = client.get("/v1/version").await.ok();
+    if v.as_ref().is_some_and(|v| v.api >= ttyl_api::API_LEVEL) {
+        return false;
+    }
+    eprintln!("ttyl: the running ttyld is older than the app; restarting it");
+    let env = ttyl_setup::Env::current();
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(PathBuf::from));
+    let bin = ttyl_setup::find_ttyld(&env, beside.as_deref());
+    if bin.is_none() && !ttyl_setup::agent_installed(&env) {
+        // Nothing newer to start: keep the old one rather than none.
+        eprintln!("ttyl: no newer ttyld found; keeping the running one");
+        return false;
+    }
+    let log = data_dir().join("ttyld.log");
+    let pid = v.and_then(|v| v.pid);
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        ttyl_setup::replace_ttyld(&env, bin.as_deref(), &log, pid)
+    })
+    .await;
+    // Wait for the old one to let go of the socket (launchd may already have
+    // the new one up, which the caller's health check then finds).
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let current = client
+            .get::<Version>("/v1/version")
+            .await
+            .is_ok_and(|v| v.api >= ttyl_api::API_LEVEL);
+        let down = client
+            .raw(Method::GET, "/v1/health", None::<&()>)
+            .await
+            .is_err();
+        if current || down {
+            break;
+        }
+    }
+    true
 }
 
 pub fn spawn_stream(app: AppHandle, daemon: Arc<Daemon>) {
