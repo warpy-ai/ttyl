@@ -37,7 +37,7 @@ A mate is one coding agent session plus a little identity: a number from `1` to 
 
 | Status | What it means |
 | --- | --- |
-| `running` | Working on a turn. The ring orbits. |
+| `running` | Working on a turn. The icon's border fills and empties. |
 | `waiting` | Idle, ready for you. |
 | `ask` | Needs a yes, an answer or a merge. The ring breathes amber. |
 | `stalled` | No progress for a while. A hollow ring. |

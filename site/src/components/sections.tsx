@@ -56,7 +56,7 @@ export function Panel({ children, className }: { children: ReactNode; className?
 /* ── Status at a glance ─────────────────────────────────────────────── */
 
 const STATUS_COPY: Record<Status, { what: string; shape: string }> = {
-  running: { what: t('Working. A quarter arc orbits the icon.'), shape: t('orbiting arc') },
+  running: { what: t('Working. The icon’s border fills and empties.'), shape: t('filling border') },
   waiting: { what: t('Done and idle. A dot in its tint means unread replies.'), shape: t('dot') },
   ask: { what: t('Needs you: an approval or a question. The only thing that pulses.'), shape: t('amber ring and “?”') },
   stalled: { what: t('No output for a while. Worth a look, not an alarm.'), shape: t('dashed ring') },

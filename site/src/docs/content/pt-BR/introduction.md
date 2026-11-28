@@ -37,7 +37,7 @@ Um parça é uma sessão de agente de código com um pouco de identidade: um nú
 
 | Status | O que quer dizer |
 | --- | --- |
-| rodando | Trabalhando num turno. O anel gira. |
+| rodando | Trabalhando num turno. A borda do ícone enche e esvazia. |
 | esperando | Parado, pronto pra você. |
 | perguntando | Precisa de um sim, de uma resposta ou de um merge. O anel pulsa em âmbar. |
 | travado | Sem progresso faz um tempo. Um anel vazado. |
