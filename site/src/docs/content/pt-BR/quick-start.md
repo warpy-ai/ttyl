@@ -15,7 +15,7 @@ Digite uma mensagem e aperte [[⏎]]. Sem ninguém chamado, um parça novo come�
 o que mudou nos últimos 10 commits de ~/code/api?
 ```
 
-Depois da primeira resposta, o parça sugere um nome no cabeçalho ("me chama de `api-log`?"). Clique pra aceitar, ou dê o nome você: clique duas vezes no nome, ou diga `seu nome é api`.
+Depois da primeira resposta, o parça sugere um nome no cabeçalho ("me chama de `api-log`?"). Clique pra aceitar, ou dê o nome você: clique duas vezes no nome, digite `/rename api`, ou diga `seu nome é api`.
 
 ## Fale com o parça certo {#talk-to-the-right-mate}
 

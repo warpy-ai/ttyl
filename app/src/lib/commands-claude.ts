@@ -28,13 +28,13 @@ export const FALLBACK = ['compact', 'clear', 'context', 'goal']
 
 /**
  * Commands that make no sense through ttyl: interactive terminal screens,
- * sign-in, and ones ttyl has its own version of (/model).
+ * sign-in, and ones ttyl has its own version of (/model, /rename).
  */
 const HIDDEN = new Set([
   'model', 'exit', 'quit', 'login', 'logout', 'config', 'settings', 'vim', 'terminal-setup', 'ide', 'resume',
   'status', 'doctor', 'help', 'theme', 'permissions', 'agents', 'mcp', 'hooks', 'memory', 'bug', 'feedback',
   'release-notes', 'upgrade', 'add-dir', 'export', 'privacy-settings', 'statusline', 'output-style', 'plugin',
-  'rewind', 'install-github-app', 'migrate-installer', 'stop', 'workspace',
+  'rewind', 'install-github-app', 'migrate-installer', 'stop', 'workspace', 'rename',
 ])
 
 /**

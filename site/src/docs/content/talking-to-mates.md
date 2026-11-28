@@ -56,7 +56,7 @@ Replies land in the **huddle**, a single panel above the bar: the original messa
 
 A new mate only has its number. After its first reply it suggests a name once (`call me invoices?` in its header); click to accept.
 
-- Rename it from its icon's menu, by double-clicking the name in its header, or by sending `your name is X` or `call yourself X`.
+- Rename it from its icon's menu, by double-clicking or right-clicking the name in its header, with `/rename X`, or by sending `your name is X` or `call yourself X`. It keeps its number, conversation and routines.
 - Names are 1–16 characters: a letter, then letters, digits or dashes. Unique among open mates, ignoring case.
 - `all`, `new`, `everyone` and `mate` are reserved.
 - A [routine](/docs/routines/) owns its mate's name, so `morning-brief` is the same mate every day.

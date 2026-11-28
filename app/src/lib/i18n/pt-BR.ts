@@ -808,7 +808,7 @@ const ptBR: Record<string, string> = {
   'Open {ref} in the side panel. ⌘-click for GitHub.': 'Abrir {ref} no painel lateral. ⌘-clique pro GitHub.',
   'Opens in the side panel. ⌘-click for GitHub.': 'Abre no painel lateral. ⌘-clique pro GitHub.',
   'Drag to resize': 'Arraste pra redimensionar',
-  'Double-click to rename': 'Clique duas vezes pra renomear',
+  'Double-click or right-click to rename (or /rename <name>)': 'Clique duas vezes ou com o botão direito pra renomear (ou /rename <nome>)',
   'On {branch} in every repository it has. /branch <name> cuts another.': 'Em {branch} em todos os repositórios dele. /branch <nome> cria outro.',
   'It settles when this merges.': 'Ele se resolve quando isso entrar.',
   'Click to open it in the side panel, ⌘-click for GitHub.': 'Clique pra abrir no painel lateral, ⌘-clique pro GitHub.',
@@ -1205,6 +1205,22 @@ const ptBR: Record<string, string> = {
   'Show what it did': 'Ver o que ele fez',
   '1 step': '1 passo',
   '{n} steps': '{n} passos',
+  // Renaming a mate (lib/names.ts, /rename)
+  'Rename #{n}': 'Renomear #{n}',
+  'A name needs 1 to 16 characters.': 'Um nome precisa ter de 1 a 16 caracteres.',
+  'A name must start with a letter.': 'Um nome precisa começar com uma letra.',
+  'A name can only use letters, digits and dashes.': 'Um nome só pode ter letras sem acento, números e hífens.',
+  '`{name}` is reserved: the input bar uses it.': '`{name}` é reservado: a barra usa esse nome.',
+  'Another mate in this workspace is already called {name}.': 'Já tem um parça chamado {name} neste workspace.',
+  "Couldn't rename it: {reason}": 'Não deu pra renomear: {reason}',
+  'Rename the addressed mate': 'Renomear o parça chamado',
+  'the name it suggested': 'o nome que ele sugeriu',
+  'back to #{n}': 'volta a ser #{n}',
+  'Address one mate first (@name or ⌘number), then /rename <name>.': 'Chame um parça antes (@nome ou ⌘número), depois /rename <nome>.',
+  "It's {name}. /rename <name> to change it, /rename - to clear it.": 'Ele se chama {name}. /rename <nome> pra trocar, /rename - pra tirar o nome.',
+  'Name it: /rename scout': 'Dê um nome: /rename scout',
+  '#{n} is {name} now.': '#{n} agora é {name}.',
+  '#{n} has no name now.': '#{n} ficou sem nome.',
 }
 
 export default ptBR

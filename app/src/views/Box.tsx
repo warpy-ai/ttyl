@@ -24,6 +24,7 @@ import { statusLabel } from '../lib/status.ts'
 import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { t, tx } from '../lib/i18n/index.ts'
+import { renameMate } from '../lib/names.ts'
 
 const TEN_MIN = 10 * 60_000
 
@@ -467,6 +468,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const [openedAt] = useState(Date.now)
   const [hovered, setHovered] = useState(false)
   const [editing, setEditing] = useState(false)
+  // Why the name typed in the header didn't take, shown in place of the status.
+  const [nameError, setNameError] = useState<string | null>(null)
+  const stopEditing = () => (setEditing(false), setNameError(null))
   // window.confirm() never shows in the app's webview, so closing the mate
   // asks with a card in the box instead.
   const [closing, setClosing] = useState(false)
@@ -704,7 +708,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           if ((e.target as HTMLElement).closest('button, input')) return
           // Attached to the bar in focus mode: it stays put.
           if (attached) return
-          if (e.detail === 2) return bridge.toggleExpand(mateId)
+          // A double-click on the name renames; anywhere else it expands.
+          if (e.detail === 2) return (e.target as HTMLElement).closest('.title') ? undefined : bridge.toggleExpand(mateId)
           // Drag onto another box to swap places.
           gesture.current = true
           bridge.tileDrag()
@@ -714,27 +719,41 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
         {editing ? (
           <input
             autoFocus
-            className="mono"
+            className={`mono name-edit${nameError ? ' bad' : ''}`}
             defaultValue={mate.name ?? ''}
             maxLength={16}
-            style={{ width: 120, border: 0, outline: 'none', background: 'var(--fill)', color: 'var(--text)', borderRadius: 6, padding: '2px 6px' }}
+            placeholder={t('name for #{n}', { n: mate.number })}
+            aria-label={t('Rename #{n}', { n: mate.number })}
+            aria-invalid={!!nameError}
+            onFocus={(e) => e.target.select()}
+            onChange={() => setNameError(null)}
             onKeyDown={async (e) => {
-              if (e.key === 'Escape') setEditing(false)
-              if (e.key === 'Enter') {
-                const v = (e.target as HTMLInputElement).value.trim()
-                setEditing(false)
-                await bridge.api('PATCH', `/v1/mates/${mateId}`, { name: v }).catch((err) => alert(String(err.message ?? err)))
-              }
+              if (e.key === 'Escape') return stopEditing()
+              if (e.key !== 'Enter') return
+              const err = await renameMate(bridge, mate, (e.target as HTMLInputElement).value, state.mates)
+              if (err) setNameError(err)
+              else stopEditing()
             }}
-            onBlur={() => setEditing(false)}
+            onBlur={() => stopEditing()}
           />
         ) : (
-          <span className="title" onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))} title={t('Double-click to rename')}>
+          <span
+            className="title"
+            onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))}
+            onContextMenu={(e) => (e.preventDefault(), setEditing(true))}
+            title={t('Double-click or right-click to rename (or /rename <name>)')}
+          >
             <AgentIcon agent={agentOf(mate.model).agent.id} size={12} />
             <span className="mono">#{mate.number}</span> {mate.name}
           </span>
         )}
-        <span className="state">{stateText}</span>
+        {nameError ? (
+          <span className="state name-error" role="alert">
+            {nameError}
+          </span>
+        ) : (
+          <span className="state">{stateText}</span>
+        )}
         {mate.branch && (
           <span className="branch-chip mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>

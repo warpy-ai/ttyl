@@ -56,7 +56,7 @@ As respostas caem na **roda**, um painel só acima da barra: a mensagem original
 
 Um parça novo só tem o número. Depois da primeira resposta ele sugere um nome uma vez (`me chama de invoices?` no cabeçalho); clique pra aceitar.
 
-- Renomeie pelo menu do ícone, clicando duas vezes no nome no cabeçalho, ou mandando `seu nome é X` ou `se chama X`.
+- Renomeie pelo menu do ícone, clicando duas vezes ou com o botão direito no nome no cabeçalho, com `/rename X`, ou mandando `seu nome é X` ou `se chama X`. Ele mantém o número, a conversa e as rotinas.
 - Nomes têm de 1 a 16 caracteres: uma letra, depois letras, números ou traços. Únicos entre os parças abertos, ignorando maiúsculas.
 - `all`, `new`, `everyone` e `mate` são reservados.
 - Uma [rotina](/docs/routines/) é dona do nome do parça dela, então `morning-brief` é o mesmo parça todo dia.

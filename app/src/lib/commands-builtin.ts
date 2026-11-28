@@ -4,6 +4,7 @@ import { AGENTS, agentOf, modelLabel } from './agents.ts'
 import { registerSource, type ArgSuggestion, type SlashCommand } from './commands.ts'
 import type { PermissionMode } from './types.ts'
 import { t, tn } from './i18n/index.ts'
+import { renameMate } from './names.ts'
 
 /** Claude's models in the picker; `null` is the profile's default. Other agents are in agents.ts. */
 export const MODELS = AGENTS[0].models
@@ -217,6 +218,32 @@ const branch: SlashCommand = {
   },
 }
 
+/** `/rename <name>` names the addressed mate; `/rename -` takes its name away. */
+const rename: SlashCommand = {
+  name: 'rename',
+  description: t('Rename the addressed mate'),
+  usage: '<name> | -',
+  source: 'builtin',
+  complete(args, ctx) {
+    const mate = ctx.state.mates.find((m) => ctx.targets.length === 1 && m.id === ctx.targets[0])
+    const out: ArgSuggestion[] = []
+    if (mate?.suggested_name && mate.suggested_name !== mate.name) out.push({ value: mate.suggested_name, label: mate.suggested_name, hint: t('the name it suggested') })
+    if (mate?.name) out.push({ value: '-', label: '-', hint: t('back to #{n}', { n: mate.number }) })
+    return out.filter((o) => o.value.startsWith(args.trim().toLowerCase()))
+  },
+  async run(args, ctx) {
+    const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
+    if (ids.length !== 1) return { error: t('Address one mate first (@name or ⌘number), then /rename <name>.') }
+    const mate = ctx.state.mates.find((m) => m.id === ids[0])!
+    const raw = args.trim()
+    if (!raw) return mate.name ? { note: t("It's {name}. /rename <name> to change it, /rename - to clear it.", { name: mate.name }) } : { error: t('Name it: /rename scout') }
+    const name = raw === '-' ? '' : raw.replace(/^[@`"']+|[`"'.!]+$/g, '')
+    const err = await renameMate(ctx.bridge, mate, name, ctx.state.mates)
+    if (err) return { error: err }
+    return { note: name ? t('#{n} is {name} now.', { n: mate.number, name: name.toLowerCase() }) : t("#{n} has no name now.", { n: mate.number }) }
+  },
+}
+
 /** Of these mates, the ones with a turn to stop. */
 export function runningOf(ids: string[], mates: { id: string; status: string }[]): string[] {
   return ids.filter((id) => {
@@ -225,4 +252,4 @@ export function runningOf(ids: string[], mates: { id: string; status: string }[]
   })
 }
 
-registerSource('builtin', () => [workspace, model, helper, branch, stop, settings])
+registerSource('builtin', () => [workspace, model, helper, branch, rename, stop, settings])

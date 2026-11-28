@@ -207,7 +207,7 @@ Both tools only reach mates that are already open, so they never start one.
 
 - A new mate has only its number until it is named.
 - **Suggested names.** After its first reply, a mate proposes a short name that fits the conversation, through a new channel tool `suggest_name`. The app shows it as a chip in the box header: "call me `invoices`?" Click to accept, or ignore it. A mate suggests a name once, and never renames itself.
-- **You name it** from the dock menu, by double-clicking the name in the box header, or by saying "your name is X" or "call yourself X" in the conversation. `ttyld` applies that rename directly when it is the whole message.
+- **You name it** from the dock menu, by double-clicking (or right-clicking) the name in the box header, with `/rename X` in the input bar, or by saying "your name is X" or "call yourself X" ("seu nome é X", "se chama X") in the conversation. `ttyld` applies that rename directly when it is the whole message, also from the phone and `ttyl send`. A name that can't be used says why where you typed it. `/rename -` or an empty name takes the name away. Renaming keeps the mate's number, conversation and memory, and its routines follow it to the new name.
 - **Rules.** 1 to 16 characters, starting with a letter, then letters, digits or dashes. Unique among open mates, ignoring case. Reserved: `all`, `new`, `everyone`, `mate`.
 - **Routines** own a name. A routine with the name `morning-brief` always goes to the mate of that name, starting it if needed, so the same mate picks up where it left off.
 - Names are freed when the mate closes. Memory never refers to mates by number, only by name and topic.

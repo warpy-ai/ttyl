@@ -4,6 +4,7 @@
 // and tucks the rest away. Lives in the bar's window, so its clickable
 // parts are reported with the bar's.
 
+import { renameMate } from '../lib/names.ts'
 import { attentionOf } from '../lib/inbox.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { statusLabel } from '../lib/status.ts'
@@ -435,11 +436,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       {renaming && (
         <RenameField
           mate={state.mates.find((c) => c.id === renaming)!}
-          onDone={async (name) => {
-            const id = renaming
-            setRenaming(null)
-            if (name !== null) await bridge.api('PATCH', `/v1/mates/${id}`, { name }).catch((e) => alert(String(e)))
-          }}
+          rename={(mate, name) => renameMate(bridge, mate, name, state.mates)}
+          onDone={() => setRenaming(null)}
         />
       )}
       {ghost && (
@@ -487,8 +485,10 @@ function Badge({ c }: { c: MateView }) {
   )
 }
 
-function RenameField({ mate, onDone }: { mate: MateView; onDone(name: string | null): void }) {
+/** The dock menu's "Rename…": Enter saves (empty clears), Esc or clicking away cancels. */
+function RenameField({ mate, rename, onDone }: { mate: MateView; rename(mate: MateView, name: string): Promise<string | null>; onDone(): void }) {
   const [value, setValue] = useState(mate?.name ?? '')
+  const [error, setError] = useState<string | null>(null)
   if (!mate) return null
   return (
     <div className="menu glass ws-rename">
@@ -498,14 +498,25 @@ function RenameField({ mate, onDone }: { mate: MateView; onDone(name: string | n
         value={value}
         maxLength={16}
         placeholder={t('name for #{n}', { n: mate.number })}
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') onDone(value.trim())
-          if (e.key === 'Escape') onDone(null)
+        aria-label={t('Rename #{n}', { n: mate.number })}
+        aria-invalid={!!error}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => (setValue(e.target.value), setError(null))}
+        onKeyDown={async (e) => {
+          if (e.key === 'Escape') return onDone()
+          if (e.key !== 'Enter') return
+          const err = await rename(mate, value)
+          if (err) setError(err)
+          else onDone()
         }}
-        onBlur={() => onDone(null)}
+        onBlur={() => onDone()}
         style={{ border: 0, outline: 'none', background: 'transparent', color: 'var(--text)', padding: '6px 8px', width: 170 }}
       />
+      {error && (
+        <div className="name-error" role="alert">
+          {error}
+        </div>
+      )}
     </div>
   )
 }
