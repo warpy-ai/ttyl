@@ -30,9 +30,8 @@ public struct PairLink: Equatable, Sendable {
         self.init(url: u)
     }
 
-    /// The address to reach the Mac at. The MagicDNS name is preferred: iOS
-    /// lets the app use plain HTTP to `*.ts.net` (inside Tailscale's
-    /// encryption) but not to a bare IP.
+    /// The address to reach the Mac at: the MagicDNS name when there is
+    /// one, as it survives the Mac's IP changing.
     public var address: String { host.isEmpty ? ip : host }
 
     /// Where to try, in order: the MagicDNS name, then the Tailscale IP.

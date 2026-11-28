@@ -50,16 +50,23 @@ public final class Client: @unchecked Sendable {
     public static func pair(
         _ link: PairLink, deviceName: String, session: URLSession = .shared
     ) async throws -> Pairing {
-        var lastError: Error = ClientError(status: 0, message: "That pairing code has no address.")
+        // The first address's failure says most (usually "can't find the
+        // Mac"), so that's the one shown if every address fails.
+        var firstError: Error?
         for address in link.addresses {
             do {
                 return try await pair(link, at: address, deviceName: deviceName, session: session)
             } catch let e as URLError where ClientError.isUnreachable(e) {
-                lastError = ClientError.unreachable(e, address: address)
+                firstError = firstError ?? ClientError.unreachable(e, address: address)
+                continue
+            } catch let e as URLError where e.code == .appTransportSecurityRequiresSecureConnection {
+                // Shouldn't happen with this app's settings; try the next
+                // address rather than stopping at the first.
+                firstError = firstError ?? ClientError(status: 0, message: "iOS blocked the connection to \(address) (App Transport Security).")
                 continue
             }
         }
-        throw lastError
+        throw firstError ?? ClientError(status: 0, message: "That pairing code has no address.")
     }
 
     static func pair(
