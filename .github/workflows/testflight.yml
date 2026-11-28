@@ -1,0 +1,135 @@
+# Builds the iPhone app and uploads it to TestFlight.
+#
+# Run it from Actions › TestFlight › Run workflow, or push a tag ios-v*
+# (ios-v0.1.0 ships version 0.1.0). The build number is the run number, so
+# every upload is new to App Store Connect.
+#
+# Signing is automatic and cloud managed: xcodebuild signs in to App Store
+# Connect with the API key, registers the bundle id and fetches the
+# distribution certificate and profile itself. No .p12 or profile needed.
+# It uses the same secrets as the Mac release:
+#   APPLE_API_KEY      the key ID
+#   APPLE_API_ISSUER   the issuer ID
+#   APPLE_API_KEY_P8   the .p8 file's contents
+# The key needs the Admin role (cloud signing creates the distribution
+# certificate). A Developer key notarizes the Mac app but can't do this.
+name: TestFlight
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version testers see (blank keeps MARKETING_VERSION from ios/project.yml)
+        required: false
+        default: ""
+  push:
+    tags: ["ios-v*"]
+
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: Build and upload
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # App Store Connect only takes builds made with the iOS 26 SDK, so pick
+      # the newest Xcode 26 on the runner.
+      - name: Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$xcode" ]; then echo "::error::No Xcode 26 on this runner"; ls /Applications; exit 1; fi
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      - name: Check the secrets
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          for name in APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::Secret $name is missing"; exit 1; fi
+          done
+          dir="$RUNNER_TEMP/private_keys"
+          mkdir -p "$dir"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$dir/AuthKey_$APPLE_API_KEY.p8"
+          echo "ASC_KEY_PATH=$dir/AuthKey_$APPLE_API_KEY.p8" >> "$GITHUB_ENV"
+
+      - name: Version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          version="$INPUT_VERSION"
+          case "$GITHUB_REF" in refs/tags/ios-v*) version="${GITHUB_REF#refs/tags/ios-v}" ;; esac
+          if [ -z "$version" ]; then
+            version=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' ios/project.yml | head -n 1)
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD=${{ github.run_number }}" >> "$GITHUB_ENV"
+          echo "Uploading ttyl $version ($GITHUB_RUN_NUMBER)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check translations
+        working-directory: ios
+        run: python3 scripts/check-i18n.py
+
+      - name: Generate the project
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Archive
+        working-directory: ios
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -o pipefail
+          xcodebuild archive \
+            -project ttyl.xcodeproj -scheme ttyl -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/ttyl.xcarchive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$APPLE_API_KEY" \
+            -authenticationKeyIssuerID "$APPLE_API_ISSUER" \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+            | tail -n 300
+
+      - name: Upload to TestFlight
+        working-directory: ios
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -o pipefail
+          xcodebuild -exportArchive \
+            -archivePath build/ttyl.xcarchive \
+            -exportOptionsPlist ExportOptions.plist \
+            -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$APPLE_API_KEY" \
+            -authenticationKeyIssuerID "$APPLE_API_ISSUER" \
+            | tail -n 200
+          echo "Uploaded. App Store Connect processes it for a few minutes before it shows in TestFlight." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the dSYMs
+        if: success()
+        working-directory: ios/build
+        run: ditto -c -k --keepParent ttyl.xcarchive/dSYMs "$GITHUB_WORKSPACE/ttyl-dsyms.zip"
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: ttyl-ios-${{ env.VERSION }}-${{ env.BUILD }}-dsyms
+          path: ttyl-dsyms.zip
+          retention-days: 30
+
+      - name: Forget the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/private_keys"

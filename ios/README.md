@@ -38,13 +38,29 @@ The phone talks to `ttyld` at `http://<mac>.<tailnet>.ts.net:37130`
 (docs/SPEC.md, "Remote access"). Only `*.ts.net` is allowed over plain HTTP,
 and that traffic stays inside Tailscale's WireGuard tunnel.
 
-## Needs the Apple Developer team
+## TestFlight
 
-- Running on a real iPhone, TestFlight and the App Store (signing).
-- Push notifications and the lock screen Live Activity (APNs key, relay at
-  push.ttyl.sh, session server phase 4). Until then notifications show
-  while the app is open or recently used.
-- HTTPS with `tailscale cert` for the App Store review.
+The app is `sh.ttyl.phone` in team `4Q82Y5P7LU`, App Store Connect app
+6840314019.
+
+- **From GitHub:** Actions › TestFlight › Run workflow (or push a tag
+  `ios-v0.1.0`). It archives with the iOS 26 SDK, signs with cloud-managed
+  certificates through the App Store Connect API key (`APPLE_API_KEY`,
+  `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`, Admin role) and uploads. The build
+  number is the run number.
+- **From your Mac:** `xcodegen generate`, open the project, pick
+  "Any iOS Device", Product › Archive, then Distribute App › TestFlight &
+  App Store. Raise `CURRENT_PROJECT_VERSION` first if CI already used it.
+
+Ready for review: the app icon (`App/Assets.xcassets`, made from
+`scripts/app-icon.svg` with `node scripts/make-icon.cjs`), the privacy
+manifest (`App/PrivacyInfo.xcprivacy`: no tracking, no collected data,
+UserDefaults for settings) and `ITSAppUsesNonExemptEncryption = NO`, so
+uploads skip the export compliance question.
+
+Still to come: push notifications and the lock screen Live Activity (APNs
+key, relay at push.ttyl.sh, session server phase 4), and HTTPS with
+`tailscale cert` before App Store review.
 
 ## Languages
 

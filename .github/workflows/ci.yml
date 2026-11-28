@@ -128,6 +128,15 @@ jobs:
           xcodebuild -project ttyl.xcodeproj -scheme ttyl -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -n 300
+      # Catches what only the device build sees (the icon, the privacy
+      # manifest, Release settings) before the TestFlight workflow runs.
+      - name: Build for a device, unsigned
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project ttyl.xcodeproj -scheme ttyl -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build-device CODE_SIGNING_ALLOWED=NO build | tail -n 100
       - name: Package for the Simulator
         working-directory: ios/build/Build/Products/Debug-iphonesimulator
         run: ditto -c -k --sequesterRsrc --keepParent ttyl.app $GITHUB_WORKSPACE/ttyl-simulator.zip

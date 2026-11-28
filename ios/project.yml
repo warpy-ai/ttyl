@@ -12,16 +12,23 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # The version testers see. The build number must go up with every upload;
+    # the TestFlight workflow sets it to the run number (CURRENT_PROJECT_VERSION=…).
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    # Set to the Apple Developer team id to run on a device or ship to TestFlight.
-    DEVELOPMENT_TEAM: ""
+    # The Apple Developer team that owns ttyl (it also signs the Mac app).
+    DEVELOPMENT_TEAM: 4Q82Y5P7LU
 targets:
   ttyl:
     type: application
     platform: iOS
     sources:
       - path: App
+        excludes:
+          - PrivacyInfo.xcprivacy
+      # The privacy manifest has to ship inside the app bundle.
+      - path: App/PrivacyInfo.xcprivacy
+        buildPhase: resources
     dependencies:
       - package: TtylKit
     settings:
@@ -31,6 +38,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
         ENABLE_PREVIEWS: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: Support/Info.plist
       properties:
@@ -44,6 +52,9 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        # Only Apple's own encryption (HTTPS, Keychain), which is exempt, so
+        # TestFlight and the App Store skip the export compliance question.
+        ITSAppUsesNonExemptEncryption: false
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

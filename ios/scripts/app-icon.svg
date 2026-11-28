@@ -1,0 +1,16 @@
+<!-- The iPhone app icon: the site favicon (site/public/favicon.svg) at full
+     bleed. iOS rounds the corners itself, so no rounded rect or edge stroke.
+     Regenerate the PNG with `node scripts/make-icon.cjs`. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="1024" height="1024">
+  <defs>
+    <radialGradient id="a" cx="0.9" cy="0" r="1"><stop offset="0" stop-color="#2f5288"/><stop offset="1" stop-color="#2f5288" stop-opacity="0"/></radialGradient>
+    <radialGradient id="b" cx="0.05" cy="1" r="0.9"><stop offset="0" stop-color="#7a4580"/><stop offset="1" stop-color="#7a4580" stop-opacity="0"/></radialGradient>
+    <linearGradient id="m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3d6"/><stop offset="1" stop-color="#d9bf86"/></linearGradient>
+    <radialGradient id="d" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#a9d3ff"/><stop offset="1" stop-color="#3f8fe6"/></radialGradient>
+  </defs>
+  <rect width="64" height="64" fill="#14161f"/>
+  <rect width="64" height="64" fill="url(#a)"/>
+  <rect width="64" height="64" fill="url(#b)"/>
+  <path d="M36 11a21 21 0 1 0 17 33A17 17 0 0 1 36 11z" fill="url(#m)"/>
+  <circle cx="41" cy="31" r="6.2" fill="url(#d)"/>
+</svg>

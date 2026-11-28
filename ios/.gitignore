@@ -2,6 +2,7 @@
 ttyl.xcodeproj/
 Support/
 build/
+build-device/
 .build/
 .swiftpm/
 DerivedData/
