@@ -14,6 +14,7 @@ pub mod integrations;
 pub mod mcp;
 pub mod migrate;
 pub mod paths;
+pub mod quote;
 pub mod remote;
 pub mod secrets;
 pub mod status;
