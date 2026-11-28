@@ -78,21 +78,19 @@ pub struct TailscaleCli {
 
 impl TailscaleCli {
     pub fn find() -> Self {
-        let mut candidates: Vec<PathBuf> = vec![
-            "/Applications/Tailscale.app/Contents/MacOS/Tailscale".into(),
-            "/opt/homebrew/bin/tailscale".into(),
-            "/usr/local/bin/tailscale".into(),
-            "/usr/bin/tailscale".into(),
-        ];
-        if let Some(path) = std::env::var_os("PATH") {
-            candidates.extend(std::env::split_paths(&path).map(|d| d.join("tailscale")));
-        }
-        if let Some(p) = std::env::var_os("TTYL_TAILSCALE") {
-            candidates.insert(0, PathBuf::from(p));
-        }
-        Self {
-            bin: candidates.into_iter().find(|p| p.is_file()),
-        }
+        // Same search as setup's Phone page, so both find the same
+        // Tailscale: the app (Mac App Store or standalone, in /Applications
+        // or ~/Applications), else the open-source command line.
+        let bin = std::env::var_os("TTYL_TAILSCALE")
+            .map(PathBuf::from)
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                ttyl_setup::find_tailscale(&ttyl_setup::Env::current()).map(|f| match f {
+                    ttyl_setup::TailscaleInstall::App { bin, .. } => bin,
+                    ttyl_setup::TailscaleInstall::Cli { bin } => bin,
+                })
+            });
+        Self { bin }
     }
 
     fn json(&self, args: &[&str]) -> Result<serde_json::Value, String> {
@@ -109,8 +107,7 @@ impl TailscaleCli {
             .output()
             .map_err(|e| format!("couldn't run tailscale: {e}"))?;
         if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(err.lines().next().unwrap_or("tailscale failed").to_owned());
+            return Err(explain_cli_error(&String::from_utf8_lossy(&out.stderr)));
         }
         // Skip any warning line printed before the JSON.
         let text = String::from_utf8_lossy(&out.stdout);
@@ -126,6 +123,30 @@ impl Tailnet for TailscaleCli {
 
     fn whois(&self, ip: IpAddr) -> Result<Peer, String> {
         parse_whois(&self.json(&["whois", "--json", &ip.to_string()])?)
+    }
+}
+
+/// Turns the command line's own error into something a person can act on.
+/// The Phone page offers the matching button (install, open, sign in).
+pub fn explain_cli_error(stderr: &str) -> String {
+    let first = stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let lower = first.to_ascii_lowercase();
+    if lower.contains("failed to connect to local tailscale")
+        || lower.contains("tailscaled.sock")
+        || lower.contains("connection refused")
+        || lower.contains("no such file or directory")
+    {
+        "Tailscale isn't running on this Mac.".into()
+    } else if lower.contains("permission denied") || lower.contains("access denied") {
+        "Tailscale is running but won't let ttyl in. Start it once with --operator set to your user.".into()
+    } else if first.is_empty() {
+        "Tailscale didn't answer.".into()
+    } else {
+        format!("Tailscale said: {first}")
     }
 }
 

@@ -1036,6 +1036,15 @@ impl Core {
     }
 
     fn apply_rename(&self, inner: &mut Inner, id: &str, name: Option<String>) {
+        let (old, ws) = {
+            let rec = &inner.live.get(id).unwrap().rec;
+            (rec.name.clone(), rec.workspace)
+        };
+        if let (Some(old), Some(new)) = (&old, &name) {
+            if old != new {
+                self.routines_follow_rename(inner, id, old, new, ws);
+            }
+        }
         let _ = inner.db.execute(
             "UPDATE mates SET name = ?2, suggested_name = NULL WHERE id = ?1",
             params![id, name],
@@ -3155,11 +3164,24 @@ fn recent_transcript(db: &Connection, mate_id: &str, n: u32) -> rusqlite::Result
     Ok(lines.join("\n\n"))
 }
 
-/// `your name is X` or `call yourself X`, as the whole message.
+/// `your name is X`, `call yourself X` or `/rename X` as the whole message,
+/// and the same in Portuguese (`seu nome é X`, `se chama X`).
 pub fn parse_rename(text: &str) -> Option<String> {
     let t = text.trim().trim_end_matches(['.', '!']);
-    let lower = t.to_ascii_lowercase();
-    for prefix in ["your name is ", "call yourself ", "your name's "] {
+    let lower = t.to_lowercase();
+    for prefix in [
+        "/rename ",
+        "your name is ",
+        "call yourself ",
+        "your name's ",
+        "seu nome é ",
+        "teu nome é ",
+        "seu nome agora é ",
+        "se chama ",
+        "se chame ",
+        "te chama ",
+        "pode se chamar ",
+    ] {
         if let Some(rest) = lower.strip_prefix(prefix) {
             let rest = rest.trim().trim_matches(['`', '"', '\'']);
             if !rest.is_empty() && !rest.contains(char::is_whitespace) {

@@ -6,7 +6,12 @@ import hostedApps from '../../../crates/ttyld/src/apps.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
-import type { AgentCheck, CheckState, PermissionState, SetupStatus } from './setup.ts'
+import type { AgentCheck, CheckState, PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
+
+/** The pretend Mac's Tailscale, shared by setup and Settings › Phone. */
+const demoTailscale: { check: TailscaleCheck } = {
+  check: { state: 'missing', installed: false, detail: 'Not installed yet.', install: 'brew install --cask tailscale-app' },
+}
 import { createDemoPlugins, demoPluginView } from './plugins.ts'
 import { createDemoSkills } from './skills.ts'
 import type { AddCustomApp } from './custom-apps.ts'
@@ -1037,14 +1042,22 @@ export function createDemoBridge(): Bridge {
 
   // Phone access (docs/SPEC.md, "Remote access"): a pretend tailnet.
   const remote: RemoteView = { enabled: false, port: 37130, listening: [], devices: [] }
-  const remoteApi = (method: string, sub: string | undefined, id: string | undefined): RemoteView => {
+  const remoteApi = (method: string, sub: string | undefined, id: string | undefined, body: unknown): RemoteView => {
     const emit = () => events.emit({ type: 'remote', remote: { ...remote } })
     if (!sub && method === 'PUT') {
-      remote.enabled = !remote.enabled
-      if (remote.enabled) {
+      remote.enabled = (body as { enabled?: boolean } | undefined)?.enabled ?? !remote.enabled
+      // Like ttyld: no listening until Tailscale is up and signed in.
+      const ts = demoTailscale.check
+      if (remote.enabled && ts.state !== 'ok') {
+        remote.error = !ts.installed ? "Tailscale isn't installed on this Mac." : "Tailscale isn't running on this Mac."
+        delete remote.tailnet
+        remote.listening = []
+      } else if (remote.enabled) {
+        delete remote.error
         remote.tailnet = { dns_name: 'demo-mac.tail1234.ts.net', ips: ['100.101.102.103'], login: 'you@example.com' }
         remote.listening = ['100.101.102.103:37130']
       } else {
+        delete remote.error
         remote.listening = []
         delete remote.pairing
       }
@@ -1144,7 +1157,7 @@ export function createDemoBridge(): Bridge {
     if (res === 'agents' && method === 'GET')
       // A Mac with Claude, Codex and Gemini CLI installed.
       return AGENTS.map((a) => ({ id: a.id, label: a.label, maker: a.maker, installed: ['claude', 'codex', 'gemini'].includes(a.id) })) as T
-    if (res === 'remote') return remoteApi(method, rid, parts[3]) as T
+    if (res === 'remote') return remoteApi(method, rid, parts[3], body) as T
     if (res === 'closed' && method === 'GET') return closedMates.filter((c) => !mates.has(c.id)) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
@@ -1792,6 +1805,7 @@ function demoAgent(id: string, installed: CheckState, signed_in: CheckState, met
 function demoSetup(voice: Bus<VoiceEvent>): Pick<
   Bridge,
   | 'setupStatus'
+  | 'tailscaleStatus'
   | 'setupRun'
   | 'permissionStatus'
   | 'requestPermission'
@@ -1820,7 +1834,12 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
       demoAgent('qwen', 'missing', 'missing'),
       demoAgent('kimi', 'missing', 'missing'),
     ],
-    tailscale: { state: 'missing', installed: false, detail: 'Not installed yet.', install: 'brew install --cask tailscale-app' },
+    get tailscale() {
+      return demoTailscale.check
+    },
+    set tailscale(v: TailscaleCheck) {
+      demoTailscale.check = v
+    },
   }
   const perms = new Map<string, PermissionState>([
     ['notifications', 'unknown'],
@@ -1832,6 +1851,7 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
   const later = (ms: number, f: () => void) => new Promise<void>((r) => setTimeout(() => (f(), r()), ms))
   return {
     setupStatus: async () => structuredClone(status),
+    tailscaleStatus: async () => structuredClone(status.tailscale),
     setupRun: async (action) => {
       if (action.startsWith('install:')) {
         const id = action.slice('install:'.length)

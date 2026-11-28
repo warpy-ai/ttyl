@@ -756,6 +756,58 @@ fn rename_parsing() {
     );
     assert_eq!(parse_rename("your name is too long a sentence"), None);
     assert_eq!(parse_rename("what is your name"), None);
+    assert_eq!(parse_rename("/rename Scout"), Some("scout".into()));
+    assert_eq!(parse_rename("/rename"), None);
+    assert_eq!(parse_rename("Seu nome é Faísca."), Some("faísca".into()));
+    assert_eq!(parse_rename("se chama api"), Some("api".into()));
+    assert_eq!(parse_rename("qual é o seu nome"), None);
+}
+
+#[tokio::test]
+async fn rename_command_message_renames_and_bad_names_fail() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "/rename scout")).unwrap();
+    assert_eq!(f.core.get(&a.id).unwrap().name.as_deref(), Some("scout"));
+    // The session hears its new name; Claude Code never sees `/rename`.
+    let evs = events(&mut rx);
+    assert_eq!(evs.len(), 1);
+    assert_eq!(evs[0].1.kind, EventKind::System);
+    assert!(evs[0].0.contains("`scout`"));
+    let b = new(&f.core);
+    assert!(matches!(
+        f.core.send(to(&[&b.id], "/rename scout")),
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(matches!(
+        f.core.send(to(&[&b.id], "/rename all")),
+        Err(CoreError::BadRequest(_))
+    ));
+}
+
+#[tokio::test]
+async fn renaming_keeps_number_history_and_routines() {
+    let f = fixture();
+    let a = new(&f.core);
+    let r = routine(&f.core, "brief", "@daily");
+    let patch = |name: &str| ttyl_api::api::PatchMate {
+        name: Some(name.into()),
+        ..Default::default()
+    };
+    f.core.patch(&a.id, patch("brief")).unwrap();
+    let before = f.core.messages(&a.id, None, 10).unwrap().len();
+    let v = f.core.patch(&a.id, patch("Morning")).unwrap();
+    assert_eq!(v.name.as_deref(), Some("morning"));
+    assert_eq!(v.number, a.number);
+    assert_eq!(f.core.messages(&a.id, None, 10).unwrap().len(), before);
+    // The routine follows, so its next run reaches the same mate.
+    let after = f.core.routines().unwrap();
+    assert_eq!(after.iter().find(|x| x.id == r.id).unwrap().mate, "morning");
+    // Clearing the name leaves routines alone.
+    f.core.patch(&a.id, patch("")).unwrap();
+    assert_eq!(f.core.get(&a.id).unwrap().name, None);
+    assert_eq!(f.core.routines().unwrap()[0].mate, "morning");
 }
 
 #[tokio::test]

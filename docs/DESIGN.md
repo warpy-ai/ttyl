@@ -302,6 +302,7 @@ Type to filter: every word has to match, and labels that start with what you typ
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
 | `/settings [tab]` | Opens the settings panel. |
 | `/stop` | Stops the addressed mate, like ⌘. or the ■ button. |
+| `/rename <name>` | Renames the addressed mate (`PATCH /v1/mates/:id`); `/rename -` takes its name away. Offers the name it suggested. Claude Code's own `/rename` (a session title) isn't offered. |
 | `/branch <name>` | Cuts one branch across every repository the addressed mate has a worktree of, all or nothing (`POST /v1/mates/:id/branch`). The box header then shows it as a chip. Without a name it says which branch the mate is on. |
 | `/helper [model] <task>` | Starts a helper for the addressed mate, on its model unless one is named (`/helper codex fix the build`). It shows in the side panel on the mate's box. See [Helpers and side panels](#helpers-and-side-panels). |
 | `/goal <criteria>` · `/compact` · `/clear` · `/context` · `/btw` … | Claude Code's own commands, as each open mate's session reports them (until one does: `/goal`, `/compact`, `/clear`, `/context`). The line goes to the addressed mates as typed and Claude Code runs it. `/goal` keeps the mate working across turns until the criteria are met. Terminal-only ones (`/login`, `/config`…) and ones ttyl has its own of (`/model`) are left out. |

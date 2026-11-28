@@ -15,7 +15,7 @@ Type a message and press [[⏎]]. With nobody addressed, a new mate starts, open
 what changed in the last 10 commits of ~/code/api?
 ```
 
-After its first reply the mate suggests a name in its header ("call me `api-log`?"). Click to accept, or name it yourself: double-click the name, or say `your name is api`.
+After its first reply the mate suggests a name in its header ("call me `api-log`?"). Click to accept, or name it yourself: double-click the name, type `/rename api`, or say `your name is api`.
 
 ## Talk to the right mate
 

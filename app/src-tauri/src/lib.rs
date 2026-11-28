@@ -116,6 +116,7 @@ pub fn run() {
             alerts::alert_test,
             language::set_language,
             setup::setup_status,
+            setup::setup_tailscale,
             setup::setup_run,
             setup::setup_finish,
             setup::permission_status,

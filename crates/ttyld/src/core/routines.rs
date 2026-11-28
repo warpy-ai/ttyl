@@ -76,6 +76,45 @@ fn load(db: &Connection, id: &str) -> Result<RoutineView> {
 }
 
 impl Core {
+    /// A mate went from `old` to `new`: the routines that would have reached
+    /// it follow, so the next run lands in the same conversation instead of
+    /// starting a new mate under the old name. Those pinned to its workspace
+    /// always; unpinned ones only when no other open mate still has `old`.
+    pub(super) fn routines_follow_rename(
+        &self,
+        inner: &Inner,
+        id: &str,
+        old: &str,
+        new: &str,
+        workspace: u32,
+    ) {
+        let shared = inner
+            .live
+            .values()
+            .any(|l| !l.closing && l.rec.id != id && l.rec.name.as_deref() == Some(old));
+        let ids: Vec<String> = inner
+            .db
+            .prepare(
+                "SELECT id FROM routines
+                 WHERE mate = ?1 AND (workspace = ?2 OR (workspace IS NULL AND ?3 = 0))",
+            )
+            .and_then(|mut st| {
+                st.query_map(params![old, workspace, shared], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()
+            })
+            .unwrap_or_default();
+        for rid in ids {
+            let _ = inner.db.execute(
+                "UPDATE routines SET mate = ?2 WHERE id = ?1",
+                params![rid, new],
+            );
+            Self::audit(inner, "routine_rename", None, &format!("{rid} → {new}"));
+            if let Ok(routine) = load(&inner.db, &rid) {
+                self.emit(StreamEvent::Routine { routine });
+            }
+        }
+    }
+
     pub fn routines(&self) -> Result<Vec<RoutineView>> {
         let inner = self.lock();
         let mut stmt = inner.db.prepare(&format!(
