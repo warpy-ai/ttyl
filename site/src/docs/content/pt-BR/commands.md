@@ -15,6 +15,7 @@ Uma linha que começa com `/` é um comando, não uma mensagem, igual no Claude 
 | `/workspace remove <n>` | Remove ele; os parças vão pro 1. |
 | `/model opus\|sonnet\|haiku\|default` | Troca o modelo do parça chamado. Também `codex`, `gemini`… |
 | `/stop` | Para o turno do parça chamado, igual a [[⌘.]]. |
+| `/rename <name>` | Renomeia o parça chamado. `/rename -` tira o nome. |
 | `/branch <name>` | Uma branch em todos os repositórios em que o parça chamado tem worktree. |
 | `/helper [model] <task>` | Inicia um [ajudante](/docs/helpers/) pro parça chamado. |
 | `/settings [tab]` | Abre o painel de ajustes. |
