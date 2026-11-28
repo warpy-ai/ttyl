@@ -270,3 +270,22 @@ fn parses_tailscale_json() {
     let p = parse_whois(&who).unwrap();
     assert_eq!(p.tags, vec!["tag:ci"]);
 }
+
+#[test]
+fn cli_errors_read_as_something_to_do() {
+    // Homebrew's command line with its daemon never started.
+    assert_eq!(
+        explain_cli_error(
+            "failed to connect to local Tailscale service; is Tailscale running?\n\
+             Failed to connect to local Tailscale daemon for /localapi/v0/status; not running? \
+             Error: dial unix /var/run/tailscaled.socket: connect: no such file or directory\n"
+        ),
+        "Tailscale isn't running on this Mac."
+    );
+    assert!(explain_cli_error("Access denied: status access denied").contains("--operator"));
+    assert_eq!(explain_cli_error(""), "Tailscale didn't answer.");
+    assert_eq!(
+        explain_cli_error("something new\nmore"),
+        "Tailscale said: something new"
+    );
+}

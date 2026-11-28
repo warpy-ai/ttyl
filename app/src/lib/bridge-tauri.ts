@@ -140,6 +140,7 @@ export function createTauriBridge(): Bridge {
     alertTest: () => invoke('alert_test'),
     setLanguage: (choice) => invoke('set_language', { choice }),
     setupStatus: () => invoke('setup_status'),
+    tailscaleStatus: () => invoke('setup_tailscale'),
     setupRun: (action) => invoke('setup_run', { action }),
     permissionStatus: (id) => invoke('permission_status', { id }),
     requestPermission: (id) => invoke('request_permission', { id }),

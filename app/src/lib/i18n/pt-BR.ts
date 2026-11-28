@@ -86,7 +86,6 @@ const ptBR: Record<string, string> = {
   '{n} days ago': 'há {n} dias',
   "See your mates and answer their asks from your phone. Your mates keep running here on this Mac; the phone connects over Tailscale, and only devices signed in to your Tailscale account that you've paired below can get in.": 'Veja seus parças e responda as perguntas deles pelo celular. Os parças continuam rodando aqui no Mac; o celular se conecta pelo Tailscale, e só entram aparelhos logados na sua conta do Tailscale que você parear aqui embaixo.',
   'Reach this Mac from your phone': 'Acessar este Mac pelo celular',
-  'Get Tailscale': 'Baixar o Tailscale',
   'Listening on {host} port {port}, for {login} only.': 'Escutando em {host} na porta {port}, só pra {login}.',
   'Looking for Tailscale…': 'Procurando o Tailscale…',
   'Pairing QR code': 'QR code de pareamento',
@@ -1221,6 +1220,13 @@ const ptBR: Record<string, string> = {
   'Name it: /rename scout': 'Dê um nome: /rename scout',
   '#{n} is {name} now.': '#{n} agora é {name}.',
   '#{n} has no name now.': '#{n} ficou sem nome.',
+  // Settings › Phone, when Tailscale isn't ready
+  'Tailscale isn’t installed on this Mac.': 'O Tailscale não está instalado neste Mac.',
+  'Sign in to Tailscale to put this Mac on your tailnet.': 'Entre no Tailscale pra colocar este Mac na sua tailnet.',
+  'Tailscale is turned off.': 'O Tailscale está desligado.',
+  'Tailscale isn’t running on this Mac.': 'O Tailscale não está rodando neste Mac.',
+  'Opens Tailscale. Turn it on from its menu bar icon.': 'Abre o Tailscale. Ligue pelo ícone na barra de menus.',
+  'Waiting for Tailscale… this page checks again on its own.': 'Esperando o Tailscale… esta página confere de novo sozinha.',
 }
 
 export default ptBR

@@ -84,6 +84,15 @@ pub async fn setup_status(daemon: tauri::State<'_, Arc<Daemon>>) -> Result<Setup
     .map_err(|e| e.to_string())
 }
 
+/// Only the Tailscale check, for Settings › Phone (cheaper than the whole
+/// setup status, so it can be polled while Tailscale starts).
+#[tauri::command]
+pub async fn setup_tailscale() -> Result<ttyl_setup::TailscaleCheck, String> {
+    tauri::async_runtime::spawn_blocking(|| ttyl_setup::check_tailscale(&Env::current()))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Opens a new Terminal window running `command`, so installs and sign-in
 /// happen where the owner can see and answer them.
 pub fn run_in_terminal(command: &str) -> Result<(), String> {
