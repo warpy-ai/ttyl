@@ -68,6 +68,9 @@ targets:
         # for plain HTTP, so allow it for MagicDNS names only. TLS via
         # `tailscale cert` comes with the App Store build.
         NSAppTransportSecurity:
+          # Pairing falls back to the Mac's Tailscale IP (100.x) when
+          # MagicDNS doesn't resolve; plain HTTP inside WireGuard.
+          NSAllowsLocalNetworking: true
           NSExceptionDomains:
             ts.net:
               NSIncludesSubdomains: true
