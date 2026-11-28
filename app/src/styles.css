@@ -368,24 +368,32 @@ button { font: inherit; color: inherit; }
   border-radius: 14px;
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  padding: 10px 10px 10px 12px;
+  gap: 6px;
+  padding: 10px 10px 10px 10px;
   box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
 }
+/* Everything on the bar's line shares one 32px row: the field's first
+   line, the mic, and the 26px pills and buttons centred on it (3px above
+   the bottom). Longer text grows the field upwards; the controls stay on
+   the last line, like a chat composer. */
 .bar textarea {
   flex: 1;
+  min-width: 0;
   resize: none;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text);
   font: 15px/22px var(--font);
-  padding: 4px 0;
+  padding: 5px 0;
   max-height: 132px;
   user-select: text;
   -webkit-user-select: text;
 }
-.bar textarea::placeholder { color: var(--text-dim); }
+.bar textarea::placeholder { color: var(--text-dim); text-overflow: ellipsis; }
+.bar textarea[wrap='off'] { overflow: hidden; }
+.bar > .chips, .bar > .ib-count, .bar > .stash-count, .bar > .stop-btn, .bar > .usage-meter, .bar > .model-pick { margin-bottom: 3px; }
+.bar > .chips { padding: 0; max-width: 220px; }
 .chips { display: flex; gap: 4px; flex-wrap: wrap; max-width: 260px; padding: 2px 0; }
 .chip {
   display: inline-flex;
@@ -1802,12 +1810,12 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .notes-strip .note-chip { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 3px 4px 3px 8px; border-radius: 8px; background: var(--fill-soft); }
 .notes-strip .q { font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .notes-strip .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-.usage-meter { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: 11px; color: var(--text-dim); border: 0; background: none; padding: 3px 6px; border-radius: 6px; }
+.usage-meter { flex: none; height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-dim); border: 0; background: none; padding: 0 6px; border-radius: 8px; }
 .usage-meter.warning { color: #d29922; }
 .usage-meter.limited { cursor: pointer; background: var(--fill-soft); color: var(--text); }
 .usage-meter.limited .dot { width: 6px; height: 6px; border-radius: 50%; background: #f85149; }
 .usage-meter.limited.holding .dot { background: #d29922; }
-.stash-count { flex: none; font-size: 11px; padding: 3px 7px; margin-right: 6px; border-radius: 6px; border: 0; cursor: pointer; background: var(--fill-soft); color: inherit; }
+.stash-count { flex: none; height: 26px; font-size: 11px; padding: 0 8px; border-radius: 8px; border: 0; cursor: pointer; background: var(--fill-soft); color: inherit; }
 .stash-list .row { gap: 10px; }
 .stash-list .row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drag-ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-50%, -50%); padding: 4px 8px; border-radius: 8px; font-size: 12px; box-shadow: var(--shadow); }
@@ -2114,8 +2122,8 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .ib-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 7px 8px 3px; border-top: 1px solid var(--edge); margin-top: 4px; font-size: 10.5px; color: var(--text-dim); }
 .ib-foot b { color: var(--text); font-weight: 500; }
 .ib-count {
-  all: unset; align-self: center; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  font-size: 11px; padding: 3px 7px; border-radius: 7px; cursor: default;
+  all: unset; flex: none; box-sizing: border-box; height: 26px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  font-size: 11px; padding: 0 8px; border-radius: 8px; cursor: default;
   color: var(--ask); background: color-mix(in srgb, var(--ask) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 45%, transparent);
 }
 .ib-count kbd { font: inherit; opacity: 0.8; }

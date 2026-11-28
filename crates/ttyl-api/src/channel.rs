@@ -318,6 +318,15 @@ pub enum Behavior {
     Deny,
 }
 
+/// Tells an absent field (`None`) from an explicit null (`Some(None)`).
+pub(crate) fn some_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(d).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -513,13 +522,4 @@ mod tests {
             json!({"type": "stop_subagent", "task_id": "t1"})
         );
     }
-}
-
-/// Tells an absent field (`None`) from an explicit null (`Some(None)`).
-pub(crate) fn some_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: serde::Deserialize<'de>,
-{
-    serde::Deserialize::deserialize(d).map(Some)
 }
