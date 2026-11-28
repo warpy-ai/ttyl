@@ -57,6 +57,11 @@ public final class Client: @unchecked Sendable {
             } catch let e as URLError where ClientError.isUnreachable(e) {
                 lastError = ClientError.unreachable(e, address: address)
                 continue
+            } catch let e as URLError where e.code == .appTransportSecurityRequiresSecureConnection {
+                // Shouldn't happen with this app's settings; try the next
+                // address rather than stopping at the first.
+                lastError = ClientError(status: 0, message: "iOS blocked the connection to \(address) (App Transport Security).")
+                continue
             }
         }
         throw lastError

@@ -65,16 +65,12 @@ targets:
               - ttyl
         # ttyld listens only on the Mac's Tailscale address, and Tailscale
         # encrypts that traffic end to end (WireGuard). iOS still wants TLS
-        # for plain HTTP, so allow it for MagicDNS names only. TLS via
-        # `tailscale cert` comes with the App Store build.
+        # for plain HTTP. A `ts.net` exception isn't enough: ts.net is a
+        # public suffix, and pairing can fall back to the Mac's 100.x IP,
+        # which NSAllowsLocalNetworking doesn't cover. So allow plain HTTP
+        # until TLS via `tailscale cert` lands (before the App Store build).
         NSAppTransportSecurity:
-          # Pairing falls back to the Mac's Tailscale IP (100.x) when
-          # MagicDNS doesn't resolve; plain HTTP inside WireGuard.
-          NSAllowsLocalNetworking: true
-          NSExceptionDomains:
-            ts.net:
-              NSIncludesSubdomains: true
-              NSExceptionAllowsInsecureHTTPLoads: true
+          NSAllowsArbitraryLoads: true
 schemes:
   ttyl:
     build:
