@@ -4,6 +4,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { chunkedDraft, type LiveSink } from './activity.ts'
 import { codexItemLine, record } from './journal.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
@@ -12,6 +13,8 @@ import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
 export interface CodexOptions {
   rpc: Rpc
   ask(a: Ask): Promise<Behavior>
+  /** The running turn, live in the mate's box. */
+  live?: LiveSink
   /** Where the session runs. */
   cwd: string
   /** Folders outside it the mate may write to (its worktrees' git folders). */
@@ -50,6 +53,30 @@ function inputs(t: TurnInput) {
   return [{ type: 'text', text: t.text, text_elements: [] }, ...t.images.map((path) => ({ type: 'localImage', path }))]
 }
 
+/** A Codex item that is a step of its own, as one line. */
+export function codexStepLine(item: any): string | null {
+  const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
+  const clip = (t: string) => (t.length > 200 ? `${t.slice(0, 199)}…` : t)
+  switch (item?.type) {
+    case 'commandExecution':
+      return str(item.command) ? clip(`Bash ${str(item.command)}`) : 'Bash'
+    case 'fileChange': {
+      const paths = Array.isArray(item.changes) ? item.changes.map((c: any) => str(c?.path)).filter(Boolean) : []
+      return clip(paths.length ? `Edit ${paths.join(', ')}` : 'Edit')
+    }
+    case 'mcpToolCall':
+      return clip(`${str(item.server)} ${str(item.tool)}`.trim() || 'Tool')
+    case 'dynamicToolCall':
+      return clip(str(item.tool) || 'Tool')
+    case 'webSearch':
+      return str(item.query) ? clip(`WebSearch ${str(item.query)}`) : 'WebSearch'
+    case 'collabAgentToolCall':
+      return clip(`Subagent ${str(item.prompt)}`.trim())
+    default:
+      return null
+  }
+}
+
 export function createCodex(o: CodexOptions): Backend {
   const log = (m: string) => o.log?.(m)
   const threadFile = join(o.home, 'codex-thread')
@@ -60,6 +87,28 @@ export function createCodex(o: CodexOptions): Backend {
   let turn: { id: string | null; texts: string[]; done(r: TurnResult): void } | null = null
   /** turn/completed can come before turn/start answers. */
   const early = new Map<string, any>()
+  const live: LiveSink = o.live ?? { step() {}, draft() {} }
+  const chunks = chunkedDraft(live)
+  /** Whether a notification belongs to the running turn. */
+  const ours = (p: any) => !!turn && (!turn.id || !p?.turnId || p.turnId === turn.id)
+
+  // What it writes and thinks, as it streams.
+  o.rpc.on('item/agentMessage/delta', (p: any) => {
+    if (ours(p) && typeof p?.delta === 'string') chunks.add('text', p.delta)
+  })
+  const thinking = (p: any) => {
+    if (ours(p) && typeof p?.delta === 'string') chunks.add('thinking', p.delta)
+  }
+  o.rpc.on('item/reasoning/summaryTextDelta', thinking)
+  o.rpc.on('item/reasoning/textDelta', thinking)
+  // Each tool as it starts.
+  o.rpc.on('item/started', (p: any) => {
+    if (!ours(p)) return
+    const line = codexStepLine(p?.item)
+    if (!line) return
+    chunks.settle()
+    live.step({ kind: 'tool', text: line })
+  })
 
   o.rpc.on('item/completed', (p: any) => {
     const item = p?.item
@@ -67,6 +116,13 @@ export function createCodex(o: CodexOptions): Backend {
     if (line) record(o.home, [line])
     if (turn && item?.type === 'agentMessage' && typeof item.text === 'string' && (!turn.id || p.turnId === turn.id)) {
       turn.texts.push(item.text)
+    }
+    if (!ours(p)) return
+    // Text waits: if nothing follows it, it is the reply, which lands as a message.
+    if (item?.type === 'reasoning') chunks.settle()
+    else if (item?.status === 'failed' || item?.status === 'declined') {
+      const line = codexStepLine(item)
+      live.step({ kind: 'error', text: line ? `${line} ${item.status}` : `Tool ${item.status}` })
     }
   })
   o.rpc.on('turn/completed', (p: any) => {
@@ -83,6 +139,7 @@ export function createCodex(o: CodexOptions): Backend {
     const cur = turn
     if (!cur) return
     turn = null
+    chunks.drop()
     const text = cur.texts.at(-1) ?? null
     if (t.status === 'failed') cur.done({ text: null, error: t.error?.message ?? 'Codex failed' })
     else cur.done({ text, error: null })

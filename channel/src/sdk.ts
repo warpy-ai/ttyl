@@ -36,7 +36,7 @@ import {
 } from './protocol.ts'
 import { record, sdkToolLines } from './journal.ts'
 import { searchTracker } from './search.ts'
-import { activityTracker } from './activity.ts'
+import { activitySender, activityTracker } from './activity.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
 import { ArgsSchemas, TOOLS, callTool, instructionsFor, type Hub } from './tools.ts'
 
@@ -390,7 +390,7 @@ export function createWorker(o: WorkerOptions): Worker {
 
   // The running turn, live in the box (src/activity.ts). Gated like the
   // tools, so its frames wait behind an open approval; never awaited.
-  const activity = activityTracker((f) => void hub.request(f).catch((e) => log(`activity note failed: ${e}`)))
+  const activity = activityTracker(activitySender(hub, log))
 
   const tools = TOOLS.map((t) =>
     o.sdk.tool(

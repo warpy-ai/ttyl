@@ -330,18 +330,57 @@ async fn ensure_running(client: &Client) {
     );
 }
 
-/// Whether the running ttyld was older than the app and is being replaced.
+#[derive(serde::Deserialize)]
+struct Version {
+    api: u32,
+    /// The wire types' fingerprint; absent from ttylds before it existed.
+    #[serde(default)]
+    schema: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+    pid: Option<u32>,
+}
+
+/// Whether a ttyld speaks exactly the app's protocol: its level is not
+/// below the app's and it was built from the same wire types.
+fn current(v: &Version) -> bool {
+    v.api >= ttyl_api::API_LEVEL && v.schema.as_deref() == Some(ttyl_api::API_SCHEMA)
+}
+
+/// Set once the app has replaced a ttyld, so one that still doesn't match
+/// (the only ttyld it can start is the same old build) is flagged once and
+/// kept, not restarted on every reconnect.
+static REPLACED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the running ttyld was built from other sources than the app
+/// (older, still running after an update) and is being replaced.
 async fn replace_if_stale(client: &Client) -> bool {
-    #[derive(serde::Deserialize)]
-    struct Version {
-        api: u32,
-        pid: Option<u32>,
-    }
+    use std::sync::atomic::Ordering;
     let v: Option<Version> = client.get("/v1/version").await.ok();
-    if v.as_ref().is_some_and(|v| v.api >= ttyl_api::API_LEVEL) {
+    if v.as_ref().is_some_and(current) {
         return false;
     }
-    eprintln!("ttyl: the running ttyld is older than the app; restarting it");
+    if REPLACED.swap(true, Ordering::Relaxed) {
+        static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if !WARNED.swap(true, Ordering::Relaxed) {
+            eprintln!(
+                "ttyl: the restarted ttyld ({}) still doesn't match this app; live steps and \
+                 newer features won't work until it is updated",
+                v.as_ref()
+                    .and_then(|v| v.version.as_deref())
+                    .unwrap_or("unknown version"),
+            );
+        }
+        return false;
+    }
+    eprintln!(
+        "ttyl: the running ttyld ({}, api {}, schema {}) doesn't match the app (api {}, schema {}); restarting it",
+        v.as_ref().and_then(|v| v.version.as_deref()).unwrap_or("unknown version"),
+        v.as_ref().map_or(0, |v| v.api),
+        v.as_ref().and_then(|v| v.schema.as_deref()).unwrap_or("none"),
+        ttyl_api::API_LEVEL,
+        ttyl_api::API_SCHEMA,
+    );
     let env = ttyl_setup::Env::current();
     let beside = std::env::current_exe()
         .ok()
@@ -349,7 +388,7 @@ async fn replace_if_stale(client: &Client) -> bool {
     let bin = ttyl_setup::find_ttyld(&env, beside.as_deref());
     if bin.is_none() && !ttyl_setup::agent_installed(&env) {
         // Nothing newer to start: keep the old one rather than none.
-        eprintln!("ttyl: no newer ttyld found; keeping the running one");
+        eprintln!("ttyl: no matching ttyld found; keeping the running one");
         return false;
     }
     let log = data_dir().join("ttyld.log");
@@ -362,15 +401,15 @@ async fn replace_if_stale(client: &Client) -> bool {
     // the new one up, which the caller's health check then finds).
     for _ in 0..30 {
         tokio::time::sleep(Duration::from_millis(100)).await;
-        let current = client
-            .get::<Version>("/v1/version")
-            .await
-            .is_ok_and(|v| v.api >= ttyl_api::API_LEVEL);
-        let down = client
+        let up = client.get::<Version>("/v1/version").await.ok();
+        if up.as_ref().is_some_and(current) {
+            break;
+        }
+        if client
             .raw(Method::GET, "/v1/health", None::<&()>)
             .await
-            .is_err();
-        if current || down {
+            .is_err()
+        {
             break;
         }
     }
