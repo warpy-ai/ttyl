@@ -43,6 +43,10 @@ Workspaces não podem definir `TTYL_*`, `ANTHROPIC_*`, `CLAUDE_*`, `HOME`, `PATH
 
 O áudio é transcrito no seu Mac e nunca é guardado nem mandado pra lugar nenhum. O indicador do microfone aparece sempre que ele está ligado, e o microfone aberto para quando a tela bloqueia. As respostas faladas usam vozes do Mac, a não ser que você escolha a OpenAI ou a ElevenLabs, que aí recebem o texto que está sendo falado.
 
+## O app do iPhone {#the-iphone-app}
+
+O app do iPhone não tem conta, analytics, anúncios nem rastreamento, e a gente não coleta nada dele. Ele só conversa com o seu próprio Mac, pela sua rede do Tailscale, com o token do aparelho que vem do pareamento (guardado nas Chaves do iPhone). As configurações de notificação ficam no celular. A câmera só é usada para escanear o código de pareamento, e nada do que ela vê é guardado.
+
 ## Auditoria {#audit}
 
 Toda mensagem, veredito de aprovação, início e fechamento de parça e execução de rotina fica registrada com a hora e o cliente.

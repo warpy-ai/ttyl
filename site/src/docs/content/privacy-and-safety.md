@@ -43,6 +43,10 @@ Workspaces can't set `TTYL_*`, `ANTHROPIC_*`, `CLAUDE_*`, `HOME`, `PATH`, `USER`
 
 Audio is transcribed on your Mac and never stored or sent anywhere. The mic indicator shows whenever it's live, and open mic stops when the screen locks. Spoken replies use Mac voices unless you opt in to OpenAI or ElevenLabs, which then receive the text being spoken.
 
+## The iPhone app
+
+The iPhone app has no account, analytics, ads or tracking, and we don't collect anything from it. It talks only to your own Mac, over your Tailscale network, with the device token from pairing (kept in the phone's Keychain). Notification settings stay on the phone. The camera is used only to scan the pairing code, and nothing it sees is saved.
+
 ## Audit
 
 Every message, approval verdict, mate start and close, and routine run is logged with its time and client.
