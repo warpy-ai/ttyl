@@ -18,7 +18,7 @@ import { Huddle, useHuddle } from './Huddle.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
-const TITLE_H = 64
+const TITLE_H = 52
 const BAR_ROOM = 92
 const MARGIN = 8
 

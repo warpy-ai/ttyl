@@ -2401,7 +2401,9 @@ pub fn show_window(app: AppHandle, mate: Option<String>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
+        .hidden_title(true)
+        // Inset and centred in the 52 pt title bar, like Rex.
+        .traffic_light_position(tauri::LogicalPosition::new(20.0, 20.0));
     builder.build().map_err(|e| e.to_string())?;
     Ok(())
 }
