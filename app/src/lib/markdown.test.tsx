@@ -137,3 +137,9 @@ test('an unlabelled fence is guessed only from clear signs', () => {
   expect(guessLanguage('Just some notes, nothing more.')).toBe('text')
   expect(languageName('ts')).toBe('TypeScript')
 })
+
+test('#N in bold, lists and ranges link; in code it stays code', () => {
+  const out = render('- **#880, #881:** ready, see #868–#878 and #887/#888.\n\nRun `gh pr view #882`.\n\n```\n#883\n```', { refs })
+  for (const n of [880, 881, 868, 878, 887, 888]) expect(out).toContain(`title="#${n}"`)
+  for (const n of [882, 883]) expect(out).not.toContain(`title="#${n}"`)
+})

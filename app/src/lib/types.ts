@@ -498,6 +498,8 @@ export interface WorkspaceView {
   resolved?: FoundRepo[]
   /** Folders from a `.code-workspace` that aren't in git: shared as they are. */
   folders?: string[]
+  /** `owner/name` of each GitHub repository it works in, for a mate's `#12`. */
+  github?: string[]
   /** Markdown every mate in it reads first. */
   context: string
   /** Variable names only; values never leave ttyld. */

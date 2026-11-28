@@ -16,6 +16,24 @@ export function parsePullTab(id: string): { repo: string; n: number } | null {
   return m ? { repo: m[1]!, n: Number(m[2]) } : null
 }
 
+// `#12` opens as a pull request tab; when GitHub says it is an issue the
+// tab shows the issue, and its glyph follows (components/Subagents.tsx).
+const issues = new Set<string>()
+const issueListeners = new Set<() => void>()
+/** Marks a pull request tab's `owner/repo#N` as an issue. */
+export function markIssue(ref: string): void {
+  if (issues.has(ref)) return
+  issues.add(ref)
+  issueListeners.forEach((f) => f())
+}
+export function isIssue(ref: string): boolean {
+  return issues.has(ref)
+}
+export function onIssueMarked(f: () => void): () => void {
+  issueListeners.add(f)
+  return () => void issueListeners.delete(f)
+}
+
 /**
  * A pull request or issue on github.com, from its URL. Issues come back
  * too: GitHub numbers both alike, and the tab says when it isn't a pull

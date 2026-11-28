@@ -13,7 +13,7 @@ import type { ApprovalView, MateView, Status, SubagentDetail, SubagentStatus } f
 import { AgentIcon } from './AgentIcon.tsx'
 import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
-import { parsePullTab } from '../lib/pulls.ts'
+import { isIssue, onIssueMarked, parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 
@@ -147,9 +147,19 @@ function PrGlyph() {
   )
 }
 
+/** An issue's glyph: a dot in a ring. */
+function IssueGlyph() {
+  return (
+    <svg className="pr-glyph" width="12" height="12" viewBox="0 0 16 16" aria-hidden>
+      <path fill="currentColor" d="M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z" />
+      <path fill="currentColor" d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z" />
+    </svg>
+  )
+}
+
 function tabOf(id: string, agents: SubagentDetail[], helpers: MateView[]): { name: string; title: string; icon: string; dot: SubagentStatus | 'ask' | null } | null {
   const pr = parsePullTab(id)
-  if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: 'pr', dot: null }
+  if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: isIssue(`${pr.repo}#${pr.n}`) ? 'issue' : 'pr', dot: null }
   const h = helpers.find((x) => x.id === id)
   if (h) return { name: label(h), title: t('Helper {name}', { name: label(h) }), icon: agentOf(h.model).agent.id, dot: helperDot(h.status) }
   const sub = agents.find((x) => x.id === id)
@@ -192,6 +202,9 @@ export function SubagentPanel({
   onCloseTab(id: string): void
   onClose(): void
 }) {
+  // A #N tab that turns out to be an issue swaps its glyph.
+  const [, bump] = useState(0)
+  useEffect(() => onIssueMarked(() => bump((x) => x + 1)), [])
   const pull = parsePullTab(active)
   const helper = helpers.find((x) => x.id === active)
   const a = agents.find((x) => x.id === active)
@@ -213,7 +226,7 @@ export function SubagentPanel({
           return (
             <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
               <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
-                {tab.icon === 'pr' ? <PrGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
+                {tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
                 <span className="sub-name">{tab.name}</span>
                 {tab.dot && <Dot status={tab.dot} />}
               </button>

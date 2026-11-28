@@ -16,6 +16,7 @@ import {
   pullPath,
   readiness,
   type LineNote,
+  markIssue,
 } from '../lib/pulls.ts'
 import { Reply } from './Reply.tsx'
 import { IssueTab } from './IssueTab.tsx'
@@ -37,7 +38,9 @@ function usePull(bridge: Bridge, repo: string, n: number) {
       setError(null)
     } catch (e) {
       const text = String((e as Error).message ?? e)
-      setError({ text, missing: /isn't a pull request|not found|404/i.test(text) })
+      const missing = /isn't a pull request|not found|404/i.test(text)
+      if (missing) markIssue(`${repo}#${n}`)
+      setError({ text, missing })
     } finally {
       setLoading(false)
     }
