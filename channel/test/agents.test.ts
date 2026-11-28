@@ -20,6 +20,18 @@ class FakeHub implements Hub {
   send(frame: ChannelFrame) {
     this.sent.push(frame)
   }
+  /** The live turn's steps and drafts, in order, as `kind: text` lines. */
+  live() {
+    return this.requests.flatMap((r) =>
+      r.type !== 'activity'
+        ? []
+        : [
+            ...(r.entries ?? []).map((e) => `${e.kind}: ${e.text}`),
+            ...(r.draft !== undefined ? [`draft: ${r.draft ? `${r.draft.kind} ${r.draft.text}` : '-'}`] : []),
+            ...(r.done ? ['done'] : []),
+          ],
+    )
+  }
   replies() {
     return this.requests.flatMap((r) => (r.type === 'reply' ? [r.text] : []))
   }
@@ -100,7 +112,7 @@ describe('agents', () => {
 })
 
 /** A Codex app server that answers each turn with "done: <text>", asking first when told to. */
-function fakeCodex(opts: { askFirst?: boolean } = {}) {
+function fakeCodex(opts: { askFirst?: boolean; stream?: boolean } = {}) {
   let turn = 0
   return fakeAgent((m, out) => {
     if (m.method === 'initialize') return out.send({ id: m.id, result: { userAgent: 'codex' } })
@@ -113,6 +125,19 @@ function fakeCodex(opts: { askFirst?: boolean } = {}) {
         if (opts.askFirst) {
           const r = await out.ask('item/commandExecution/requestApproval', { threadId: 'th1', turnId: id, itemId: 'i1', command: 'rm -rf build', reason: 'Clean the build' })
           text += ` (${r.decision})`
+        }
+        if (opts.stream) {
+          const n = (method: string, params: object) => out.send({ method, params: { threadId: 'th1', turnId: id, ...params } })
+          n('item/reasoning/summaryTextDelta', { itemId: 'r1', delta: 'Checking ', summaryIndex: 0 })
+          n('item/reasoning/summaryTextDelta', { itemId: 'r1', delta: 'the build', summaryIndex: 0 })
+          n('item/completed', { item: { type: 'reasoning', id: 'r1', summary: ['Checking the build'], content: [] } })
+          n('item/started', { item: { type: 'commandExecution', id: 'c1', command: 'bun test', status: 'inProgress' } })
+          n('item/completed', { item: { type: 'commandExecution', id: 'c1', command: 'bun test', status: 'failed', exitCode: 1 } })
+          await Bun.sleep(5)
+          for (const d of text.match(/.{1,3}/g)!) {
+            n('item/agentMessage/delta', { itemId: 'a1', delta: d })
+            await Bun.sleep(4)
+          }
         }
         out.send({ method: 'item/completed', params: { threadId: 'th1', turnId: id, item: { type: 'agentMessage', id: 'a1', text } } })
         out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id, items: [], status: 'completed', error: null } } })
@@ -127,7 +152,7 @@ describe('codex', () => {
     const a = fakeCodex()
     const w = createTurnWorker({
       hub,
-      backend: (ask) => createCodex({ rpc: new Rpc(a.t), ask, cwd: '/w', writableRoots: ['/p'], instructions: 'be witty', home: home(), version: '0' }),
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: ['/p'], instructions: 'be witty', home: home(), version: '0' }),
     })
     w.deliver('hello', meta('1'))
     w.deliver('again', meta('2'))
@@ -144,7 +169,7 @@ describe('codex', () => {
     const a = fakeCodex({ askFirst: true })
     const w = createTurnWorker({
       hub,
-      backend: (ask) => createCodex({ rpc: new Rpc(a.t), ask, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
     })
     w.deliver('clean', meta('1'))
     while (!hub.sent.length) await Bun.sleep(1)
@@ -155,6 +180,33 @@ describe('codex', () => {
     w.verdict(req.request_id, 'deny')
     await w.idle()
     expect(hub.replies()).toEqual(['done: clean (decline)'])
+  })
+})
+
+describe('codex streaming', () => {
+  test('thinking, tools and the answer show live in the box', async () => {
+    const hub = new FakeHub()
+    const a = fakeCodex({ stream: true })
+    const w = createTurnWorker({
+      hub,
+      throttleMs: 1,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('hello there', meta('1'))
+    await w.idle()
+    const lines = hub.live()
+    expect(lines.slice(0, 2)).toEqual(['thinking: Checking the build', 'tool: Bash bun test'])
+    expect(lines).toContain('tool: Bash bun test')
+    expect(lines).toContain('error: Bash bun test failed')
+    // The answer is drafted as it streams, in more than one piece, then folds away.
+    const drafts = lines.filter((l) => l.startsWith('draft: text'))
+    expect(drafts.length).toBeGreaterThan(1)
+    expect(drafts.at(-1)).toBe('draft: text done: hello there')
+    expect(lines.slice(-2)).toEqual(['draft: -', 'done'])
+    expect(hub.replies()).toEqual(['done: hello there'])
+    // The turn's frames come before the reply.
+    const order = hub.requests.map((r) => (r.type === 'activity' && r.done ? 'done' : r.type))
+    expect(order.indexOf('done')).toBeLessThan(order.indexOf('reply'))
   })
 })
 
@@ -178,7 +230,7 @@ describe('acp', () => {
     })
     const w = createTurnWorker({
       hub,
-      backend: (ask) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, cwd: '/w', instructions: 'be witty', home: home(), version: '0' }),
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: 'be witty', home: home(), version: '0' }),
     })
     w.deliver('check it', meta('1'))
     while (!hub.sent.length) await Bun.sleep(1)
@@ -187,6 +239,14 @@ describe('acp', () => {
     w.verdict(req.request_id, 'allow')
     await w.idle()
     expect(hub.replies()).toEqual(['All good (ok).'])
+    // Live in the box: the text before the tool becomes a step, the tool
+    // shows, and the answer is a draft until it lands as the reply.
+    const lines = hub.live()
+    expect(lines).toContain('text: Let me look.')
+    expect(lines).toContain('tool: Read file')
+    expect(lines.indexOf('text: Let me look.')).toBeLessThan(lines.indexOf('tool: Read file'))
+    expect(lines.filter((l) => l.startsWith('text:'))).toEqual(['text: Let me look.'])
+    expect(lines.at(-1)).toBe('done')
     const prompt = a.seen.find((m) => m.method === 'session/prompt')
     expect(prompt.jsonrpc).toBe('2.0')
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
@@ -200,7 +260,7 @@ describe('acp', () => {
     })
     const w = createTurnWorker({
       hub,
-      backend: (ask) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, cwd: '/w', instructions: '', home: home(), version: '0' }),
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
     })
     w.deliver('hi', meta('1'))
     await w.idle()

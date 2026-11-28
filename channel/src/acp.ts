@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSpec } from './agents.ts'
+import { chunkedDraft, type LiveSink } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
@@ -14,6 +15,8 @@ export interface AcpOptions {
   rpc: Rpc
   agent: AgentSpec
   ask(a: Ask): Promise<Behavior>
+  /** The running turn, live in the mate's box. */
+  live?: LiveSink
   cwd: string
   /** Persona and rules, sent ahead of the first message of a session. */
   instructions: string
@@ -53,6 +56,10 @@ export function createAcp(o: AcpOptions): Backend {
   /** The persona still has to go with the next message. */
   let introduce = false
   let turn: { texts: string[]; stopped: boolean } | null = null
+  const live: LiveSink = o.live ?? { step() {}, draft() {} }
+  const chunks = chunkedDraft(live)
+  /** Tool calls already shown, by id. */
+  const shown = new Set<string>()
 
   o.rpc.on('session/update', (p: any) => {
     const u = p?.update
@@ -60,6 +67,18 @@ export function createAcp(o: AcpOptions): Backend {
     if (u.sessionUpdate === 'tool_call') {
       const line = acpToolLine(u)
       if (line) record(o.home, [line])
+      chunks.settle()
+      if (line && !shown.has(u.toolCallId)) {
+        shown.add(u.toolCallId)
+        live.step({ kind: 'tool', text: line })
+      }
+    } else if (u.sessionUpdate === 'tool_call_update' && u.status === 'failed') {
+      const title = acpToolLine(u)
+      live.step({ kind: 'error', text: title ? `${title} failed` : 'Tool failed' })
+    } else if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
+      chunks.add('text', u.content.text)
+    } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content?.type === 'text') {
+      chunks.add('thinking', u.content.text)
     }
     if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
       if (!turn.texts.length) turn.texts.push('')
@@ -152,6 +171,7 @@ export function createAcp(o: AcpOptions): Backend {
       }
       await applyMode(sessionId)
       turn = { texts: [], stopped: false }
+      shown.clear()
       const t = turn
       try {
         const r = await o.rpc.request('session/prompt', { sessionId, prompt: prompt(input) })
@@ -159,6 +179,8 @@ export function createAcp(o: AcpOptions): Backend {
         if (r?.stopReason === 'refusal') return { text: null, error: `${o.agent.label} refused this` }
         return { text, error: null }
       } finally {
+        // The last text is the reply, which lands as a message of its own.
+        chunks.drop()
         if (turn === t) turn = null
       }
     },

@@ -4,6 +4,7 @@
 // steer, approvals through the app's card, and a reply for every message.
 // The agent's own last message of a turn is the reply.
 
+import { activitySender, liveTurn, type LiveSink } from './activity.ts'
 import type { Attachment, Behavior, Control, EventMeta, PermissionMode } from './protocol.ts'
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
@@ -42,9 +43,14 @@ export interface Backend {
 
 export interface TurnWorkerOptions {
   hub: Hub
-  /** Starts the agent session; `ask` puts a tool call in front of the owner. */
-  backend(ask: (a: Ask) => Promise<Behavior>): Backend
+  /**
+   * Starts the agent session; `ask` puts a tool call in front of the owner,
+   * `live` shows the running turn in the mate's box (src/activity.ts).
+   */
+  backend(ask: (a: Ask) => Promise<Behavior>, live: LiveSink): Backend
   log?(msg: string): void
+  /** How often the draft may go out; for tests. */
+  throttleMs?: number
 }
 
 interface Turn {
@@ -87,6 +93,9 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   let effort: string | null = null
   let mode: PermissionMode = 'ask'
   let reported = '[]'
+  // The running turn, live in the box; never awaited.
+  const live = liveTurn(activitySender(o.hub, log), Date.now, o.throttleMs)
+  const sink: LiveSink = { step: (...e) => live.step(...e), draft: (d) => live.draft(d) }
 
   const ask = (a: Ask): Promise<Behavior> => {
     if (closed || current?.stopped) return Promise.resolve('deny')
@@ -104,7 +113,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
 
   function session(): Backend {
     if (!backend) {
-      backend = o.backend(ask)
+      backend = o.backend(ask, sink)
       backend.settings(effort, mode)
     }
     return backend
@@ -136,6 +145,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         current = turn
         reportQueue()
         let result: TurnResult
+        live.begin(turn.msgId)
         try {
           result = await session().turn(turnInput(turn))
         } catch (e) {
@@ -145,6 +155,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
           backend = null
         }
         current = null
+        // The steps fold away before the reply lands, so its text isn't shown twice.
+        live.end()
         denyAll()
         if (turn.stopped || closed) continue
         const body = result.error ? `Something went wrong: ${result.error}` : result.text?.trim()

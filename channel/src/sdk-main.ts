@@ -89,12 +89,12 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   return createTurnWorker({
     hub,
     log,
-    backend(ask) {
+    backend(ask, live) {
       const command = findCommand(agent.command, process.env)
       if (!command) throw new Error(`${agent.label} isn't installed: ttyl couldn't find \`${agent.command}\`.`)
       const env = agentEnv(process.env)
       const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log }), { jsonrpc: agent.protocol === 'acp', log })
-      const common = { rpc, ask, cwd, instructions, home, version: VERSION, log }
+      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log }
       return agent.protocol === 'codex'
         ? createCodex({ ...common, writableRoots: [profileDir, ...addDirs], ...(model ? { model } : {}) })
         : createAcp({ ...common, agent })

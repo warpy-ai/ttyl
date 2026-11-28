@@ -1,14 +1,19 @@
 // What the mate is doing during a turn, live, for its box in the app: the
-// text it writes as it streams, its thinking, and each tool it runs. The
-// worker turns on the SDK's `includePartialMessages`, so text arrives as
-// deltas (`stream_event`) before each whole `assistant` message lands.
-// Only the mate's own thread: subagents have their transcripts already
-// (src/subagents.ts).
+// text it writes as it streams, its thinking, and each tool it runs.
 //
-// Finished steps go out as `activity` entries at once; the text still being
-// written goes out as a `draft`, at most every THROTTLE_MS, and is cleared
-// when its message lands as an entry. ttyld keeps the turn's steps, so the
-// box can open halfway through and still show them.
+// `liveTurn` is the part every agent shares: finished steps go out as
+// `activity` entries at once; the text still being written goes out as a
+// `draft`, at most every THROTTLE_MS, and is cleared when it lands as a step
+// or the turn ends. ttyld keeps the turn's steps, so the box can open
+// halfway through and still show them.
+//
+// `activityTracker` feeds it from Claude Code (the Agent SDK with
+// `includePartialMessages`). A Claude mate answers through ttyl's `reply`
+// tool, so the reply is written as that tool's input: its `text` is read
+// out of the streamed JSON and shown as the draft, word by word. Codex and
+// ACP agents feed `liveTurn` from their own events (src/codex.ts,
+// src/acp.ts). Only the mate's own thread: subagents have their
+// transcripts already (src/subagents.ts).
 
 import type { ActivityDraft, Request, SubagentEntry } from './protocol.ts'
 import { AGENT_TOOLS, toolLine } from './subagents.ts'
@@ -22,6 +27,8 @@ export const THROTTLE_MS = 120
 
 /** ttyl's own tools: the reply lands as a message, the rest are bookkeeping. */
 const QUIET_TOOLS = /^mcp__ttyl__(reply|pass|set_status|suggest_name)$/
+/** ttyl tools whose text is the answer, streamed as the draft. */
+const REPLY_TOOLS = /^mcp__ttyl__reply$/
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -32,14 +39,81 @@ function blocks(message: Record<string, unknown>): Record<string, unknown>[] {
   return Array.isArray(content) ? content.filter(isRecord) : []
 }
 
+/** Claude Code looking up ttyl's own tools: bookkeeping, not a step. */
+function quietTool(name: string, input: unknown): boolean {
+  if (QUIET_TOOLS.test(name)) return true
+  if (name !== 'ToolSearch' || !isRecord(input) || typeof input.query !== 'string') return false
+  const picked = input.query.replace(/^select:/, '').split(',').map((s) => s.trim()).filter(Boolean)
+  return picked.length > 0 && picked.every((t) => t.startsWith('mcp__ttyl__'))
+}
+
+const ESCAPES: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' }
+
 /**
- * Follows the mate's stream for one turn at a time. `begin` starts a turn
- * (its id is the owner message it answers), `feed` takes every SDK message,
- * `end` closes the turn. Frames go to `send`, never awaited by the caller.
+ * The value of a top-level string field in JSON that is still being
+ * written, as far as it goes: `{"text": "Hel` gives `Hel`. Null until the
+ * field starts. An escape cut off at the end is left out until it is whole.
  */
-export function activityTracker(send: (f: ActivityRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS) {
+export function partialJsonString(json: string, key: string): string | null {
+  const m = new RegExp(`[{,]\\s*"${key}"\\s*:\\s*"`).exec(json)
+  if (!m) return null
+  let out = ''
+  for (let i = m.index + m[0].length; i < json.length; i++) {
+    const c = json[i]
+    if (c === '"') break
+    if (c !== '\\') {
+      out += c
+      continue
+    }
+    const e = json[i + 1]
+    if (e === undefined) break
+    if (e === 'u') {
+      const hex = json.slice(i + 2, i + 6)
+      if (hex.length < 4) break
+      out += String.fromCharCode(parseInt(hex, 16))
+      i += 5
+    } else {
+      out += ESCAPES[e] ?? e
+      i += 1
+    }
+  }
+  return out
+}
+
+/**
+ * Sends activity frames to ttyld, never awaited. A ttyld older than this
+ * worker doesn't know the frame and never answers it (it logs "unknown
+ * variant `activity`"); after the first such failure the rest are dropped
+ * and the reason logged once, rather than every 120 ms. The app replaces a
+ * ttyld that doesn't match it (app/src-tauri/src/daemon.rs).
+ */
+export function activitySender(hub: { request(r: ActivityRequest): Promise<unknown> }, log: (m: string) => void) {
+  let off = false
+  return (f: ActivityRequest) => {
+    if (off) return
+    hub.request(f).catch((e) => {
+      if (off) return
+      off = true
+      log(`live turn steps are off: ttyld refused them (${(e as Error).message}); it may be older than this worker, so restart the ttyl app`)
+    })
+  }
+}
+
+/** What an agent's worker reports while a turn runs. */
+export interface LiveSink {
+  /** Finished steps. */
+  step(...entries: { kind: SubagentEntry['kind']; text: string }[]): void
+  /** The text being written now, or null when it landed or went away. */
+  draft(d: ActivityDraft | null): void
+}
+
+/**
+ * One mate's turns, one at a time: `begin` (the turn's id is the owner
+ * message it answers), steps and drafts, `end`. Frames go to `send`, never
+ * awaited by the caller. Steps and drafts outside a turn are dropped.
+ */
+export function liveTurn(send: (f: ActivityRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS) {
   let turn: string | null = null
-  /** The block being streamed, if it is text or thinking. */
   let draft: ActivityDraft | null = null
   /** The draft the app last saw ('' for none). */
   let sentDraft = ''
@@ -61,11 +135,10 @@ export function activityTracker(send: (f: ActivityRequest) => void, now: () => n
     send(frame)
   }
 
-  function later() {
-    if (!timer) timer = setTimeout(() => flush(), throttleMs)
-  }
-
   return {
+    get turn() {
+      return turn
+    },
     begin(id: string) {
       if (turn) this.end()
       turn = id
@@ -73,7 +146,6 @@ export function activityTracker(send: (f: ActivityRequest) => void, now: () => n
       sentDraft = ''
       send({ type: 'activity', turn: id })
     },
-
     end() {
       if (!turn) return
       if (timer) clearTimeout(timer)
@@ -83,50 +155,147 @@ export function activityTracker(send: (f: ActivityRequest) => void, now: () => n
       draft = null
       sentDraft = ''
     },
+    /** Steps land at once, with the draft as it stands. */
+    step(...entries: { kind: SubagentEntry['kind']; text: string }[]) {
+      if (!turn) return
+      const at = now()
+      const kept = entries
+        .map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at }))
+        .filter((e) => e.text)
+      if (kept.length) flush(kept)
+    },
+    /** The draft goes out within `throttleMs`; clearing it goes out at once. */
+    draft(d: ActivityDraft | null) {
+      if (!turn) return
+      draft = d
+      if (!d) return flush()
+      if (!timer) timer = setTimeout(() => flush(), throttleMs)
+    },
+    /** Steps and a cleared draft in one frame, as a whole message lands. */
+    land(entries: { kind: SubagentEntry['kind']; text: string }[]) {
+      if (!turn) return
+      draft = null
+      const at = now()
+      flush(entries.map((e) => ({ kind: e.kind, text: clip(e.text.trim(), MAX_TEXT), at })).filter((e) => e.text))
+    },
+  }
+}
+
+export type LiveTurn = ReturnType<typeof liveTurn>
+
+/**
+ * Collects streamed text into a draft per kind; a change of kind, or a
+ * tool, turns the text so far into a step. For agents that stream plain
+ * chunks (ACP, Codex).
+ */
+export function chunkedDraft(live: LiveSink) {
+  let cur: ActivityDraft | null = null
+  const settle = () => {
+    const done = cur
+    cur = null
+    live.draft(null)
+    if (done?.text.trim()) live.step({ kind: done.kind, text: done.text })
+  }
+  return {
+    add(kind: ActivityDraft['kind'], text: string) {
+      if (!text) return
+      if (cur && cur.kind !== kind) settle()
+      cur ??= { kind, text: '' }
+      cur.text += text
+      live.draft({ ...cur })
+    },
+    /** The text so far becomes a step. */
+    settle,
+    /** Drops the text so far without a step (it landed some other way). */
+    drop() {
+      cur = null
+      live.draft(null)
+    },
+  }
+}
+
+/**
+ * Follows the mate's Claude Code stream for one turn at a time. `begin`
+ * starts a turn, `feed` takes every SDK message, `end` closes the turn.
+ */
+export function activityTracker(send: (f: ActivityRequest) => void, now: () => number = Date.now, throttleMs = THROTTLE_MS) {
+  const live = liveTurn(send, now, throttleMs)
+  /** The block being streamed: text, thinking, or the reply tool's input. */
+  let block: { kind: 'text' | 'thinking'; text: string } | { kind: 'reply'; json: string } | null = null
+  /** Calls to ttyl's own tools, whose refusals the mate handles itself. */
+  const quietIds = new Set<string>()
+
+  return {
+    begin(id: string) {
+      block = null
+      quietIds.clear()
+      live.begin(id)
+    },
+
+    end() {
+      block = null
+      live.end()
+    },
 
     feed(message: unknown) {
-      if (!turn || !isRecord(message) || message.parent_tool_use_id != null) return
+      if (!live.turn || !isRecord(message) || message.parent_tool_use_id != null) return
 
       if (message.type === 'stream_event' && isRecord(message.event)) {
         const ev = message.event
         if (ev.type === 'content_block_start') {
           const b = isRecord(ev.content_block) ? ev.content_block : {}
-          draft = b.type === 'text' ? { kind: 'text', text: '' } : b.type === 'thinking' ? { kind: 'thinking', text: '' } : null
-        } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && draft) {
+          block =
+            b.type === 'text'
+              ? { kind: 'text', text: '' }
+              : b.type === 'thinking'
+                ? { kind: 'thinking', text: '' }
+                : b.type === 'tool_use' && typeof b.name === 'string' && REPLY_TOOLS.test(b.name)
+                  ? { kind: 'reply', json: '' }
+                  : null
+        } else if (ev.type === 'content_block_delta' && isRecord(ev.delta) && block) {
           const d = ev.delta
-          if (d.type === 'text_delta' && typeof d.text === 'string' && draft.kind === 'text') draft.text += d.text
-          else if (d.type === 'thinking_delta' && typeof d.thinking === 'string' && draft.kind === 'thinking') draft.text += d.thinking
+          if (block.kind === 'reply') {
+            if (d.type !== 'input_json_delta' || typeof d.partial_json !== 'string') return
+            block.json += d.partial_json
+            const text = partialJsonString(block.json, 'text')
+            if (text) live.draft({ kind: 'text', text })
+            return
+          }
+          if (d.type === 'text_delta' && typeof d.text === 'string' && block.kind === 'text') block.text += d.text
+          else if (d.type === 'thinking_delta' && typeof d.thinking === 'string' && block.kind === 'thinking') block.text += d.thinking
           else return
-          later()
+          live.draft({ kind: block.kind, text: block.text })
         }
         return
       }
 
       if (message.type === 'assistant') {
-        // The whole message landed: its blocks become steps, the draft goes.
-        const at = now()
-        const entries: SubagentEntry[] = []
+        // The whole message landed: its blocks become steps, the draft
+        // goes. A reply lands as the mate's message, so it is no step.
+        const entries: { kind: SubagentEntry['kind']; text: string }[] = []
         for (const b of blocks(message)) {
           if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
-            entries.push({ kind: 'text', text: clip(b.text.trim(), MAX_TEXT), at })
+            entries.push({ kind: 'text', text: b.text })
           } else if (b.type === 'thinking' && typeof b.thinking === 'string' && b.thinking.trim()) {
-            entries.push({ kind: 'thinking', text: clip(b.thinking.trim(), MAX_TEXT), at })
-          } else if (b.type === 'tool_use' && typeof b.name === 'string' && !QUIET_TOOLS.test(b.name)) {
+            entries.push({ kind: 'thinking', text: b.thinking })
+          } else if (b.type === 'tool_use' && typeof b.name === 'string' && quietTool(b.name, b.input)) {
+            if (typeof b.id === 'string') quietIds.add(b.id)
+          } else if (b.type === 'tool_use' && typeof b.name === 'string') {
             // A subagent shows as its own chip; here it is one line.
             const line = toolLine(b.name, b.input)
-            entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line, at })
+            entries.push({ kind: 'tool', text: AGENT_TOOLS.has(b.name) ? line.replace(/^(Agent|Task)\b/, 'Subagent') : line })
           }
         }
-        draft = null
-        flush(entries)
+        block = null
+        live.land(entries)
         return
       }
 
       if (message.type === 'user') {
-        const at = now()
-        const entries: SubagentEntry[] = []
+        const entries: { kind: SubagentEntry['kind']; text: string }[] = []
         for (const b of blocks(message)) {
           if (b.type !== 'tool_result' || b.is_error !== true) continue
+          if (typeof b.tool_use_id === 'string' && quietIds.has(b.tool_use_id)) continue
           const c = b.content
           const text =
             typeof c === 'string'
@@ -134,9 +303,9 @@ export function activityTracker(send: (f: ActivityRequest) => void, now: () => n
               : Array.isArray(c)
                 ? c.map((x) => (isRecord(x) && typeof x.text === 'string' ? x.text : '')).join(' ')
                 : ''
-          entries.push({ kind: 'error', text: clip(text.trim() || 'Tool failed', 300), at })
+          entries.push({ kind: 'error', text: clip(text.trim() || 'Tool failed', 300) })
         }
-        if (entries.length) flush(entries)
+        if (entries.length) live.step(...entries)
       }
     },
   }

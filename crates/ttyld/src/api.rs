@@ -568,6 +568,7 @@ async fn run_routine(
 async fn version() -> impl IntoResponse {
     Json(serde_json::json!({
         "api": ttyl_api::API_LEVEL,
+        "schema": ttyl_api::API_SCHEMA,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
     }))

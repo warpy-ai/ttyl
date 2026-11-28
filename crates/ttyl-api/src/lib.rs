@@ -25,7 +25,15 @@ pub const MAX_OPEN_MATES: u32 = 9;
 /// whenever the app starts calling an endpoint older ttylds lack.
 ///
 /// 2: the coding team per workspace (`/v1/workspaces/{n}/team`).
-pub const API_LEVEL: u32 = 2;
+/// 3: live turns (`activity` channel frames, `/v1/mates/{id}/turns`).
+pub const API_LEVEL: u32 = 3;
+
+/// A fingerprint of the wire types (api.rs, channel.rs, status.rs), from
+/// build.rs. A ttyld whose fingerprint differs from the app's was built from
+/// other sources: an older install still running after an update, whose
+/// channel would refuse frames it doesn't know (as `activity` was). The app
+/// restarts it, as it does a lower `API_LEVEL`.
+pub const API_SCHEMA: &str = env!("TTYL_API_SCHEMA");
 
 /// Helpers one mate can have running at once.
 pub const MAX_HELPERS: usize = 4;
