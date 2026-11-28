@@ -18,7 +18,7 @@ describe('nameProblem', () => {
     expect(nameProblem('9lives', me, mates)).toContain('letter')
     expect(nameProblem('my mate', me, mates)).toContain('dashes')
     expect(nameProblem('All', me, mates)).toContain('reserved')
-    expect(nameProblem('API', me, mates)).toContain('already')
+    expect(nameProblem('API', me, mates)).toContain('taken')
   })
 })
 
@@ -46,6 +46,6 @@ describe('renameMate', () => {
     expect(await renameMate(b, me, 'all', mates)).toContain('reserved')
     expect(calls.length).toBe(0)
     const taken = bridge('a mate named `x` is open in workspace 1')
-    expect(await renameMate(taken.b, me, 'x', [])).toBe('Another mate in this workspace is already called x.')
+    expect(await renameMate(taken.b, me, 'x', [])).toBe('x is taken in this workspace.')
   })
 })

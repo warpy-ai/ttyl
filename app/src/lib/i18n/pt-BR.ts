@@ -1211,7 +1211,7 @@ const ptBR: Record<string, string> = {
   'A name must start with a letter.': 'Um nome precisa começar com uma letra.',
   'A name can only use letters, digits and dashes.': 'Um nome só pode ter letras sem acento, números e hífens.',
   '`{name}` is reserved: the input bar uses it.': '`{name}` é reservado: a barra usa esse nome.',
-  'Another mate in this workspace is already called {name}.': 'Já tem um parça chamado {name} neste workspace.',
+  '{name} is taken in this workspace.': '{name} já existe neste workspace.',
   "Couldn't rename it: {reason}": 'Não deu pra renomear: {reason}',
   'Rename the addressed mate': 'Renomear o parça chamado',
   'the name it suggested': 'o nome que ele sugeriu',

@@ -748,7 +748,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           </span>
         )}
         {nameError ? (
-          <span className="state name-error" role="alert">
+          <span className="state name-error" role="alert" title={nameError}>
             {nameError}
           </span>
         ) : (

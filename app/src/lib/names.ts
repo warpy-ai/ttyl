@@ -26,7 +26,7 @@ export function nameProblem(raw: string, mate: Named, mates: Named[] = []): stri
   if (RESERVED_NAMES.includes(lower)) return t('`{name}` is reserved: the input bar uses it.', { name: lower })
   const ws = mate.workspace ?? 1
   if (mates.some((m) => m.id !== mate.id && (m.workspace ?? 1) === ws && m.name === lower))
-    return t('Another mate in this workspace is already called {name}.', { name: lower })
+    return t('{name} is taken in this workspace.', { name: lower })
   return null
 }
 
@@ -49,6 +49,6 @@ export async function renameMate(bridge: Bridge, mate: Named, raw: string, mates
 
 /** ttyld's reason, in your language when it's one we know. */
 function serverProblem(msg: string, name: string): string {
-  if (/already|is open in workspace/i.test(msg)) return t('Another mate in this workspace is already called {name}.', { name })
+  if (/already|is open in workspace/i.test(msg)) return t('{name} is taken in this workspace.', { name })
   return t("Couldn't rename it: {reason}", { reason: msg })
 }
