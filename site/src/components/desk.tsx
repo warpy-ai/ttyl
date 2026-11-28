@@ -32,17 +32,19 @@ export function statusWord(s: Status): string {
   }
 }
 
+/** The icon's rounded square, 3 px outside it, from the top centre clockwise
+ * (the app's StatusRing). */
+const OUTLINE = 'M23 1H31A14 14 0 0 1 45 15V31A14 14 0 0 1 31 45H15A14 14 0 0 1 1 31V15A14 14 0 0 1 15 1Z'
+
 export function StatusRing({ status, size = 46 }: { status: Status; size?: number }) {
-  const r = 21.5
-  const c = 2 * Math.PI * r
-  const common = { cx: 23, cy: 23, r, fill: 'none', strokeWidth: 2 } as const
+  const common = { d: OUTLINE, fill: 'none', strokeWidth: 2 } as const
   let ring: ReactNode = null
   if (status === 'running')
     ring = (
-      <circle {...common} className="ring-running" stroke="var(--ring)" strokeDasharray={`${c / 4} ${c}`} strokeLinecap="round" />
+      <path {...common} pathLength={100} className="ring-running" stroke="var(--ring)" strokeDasharray="100 100" strokeLinecap="round" />
     )
-  else if (status === 'ask') ring = <circle {...common} className="ring-ask" stroke="var(--ask)" />
-  else if (status === 'stalled') ring = <circle {...common} stroke="var(--text-dim)" strokeDasharray="4 4" />
+  else if (status === 'ask') ring = <path {...common} className="ring-ask" stroke="var(--ask)" />
+  else if (status === 'stalled') ring = <path {...common} stroke="var(--text-dim)" strokeDasharray="4 4" />
   if (!ring) return null
   return (
     <svg className="pointer-events-none absolute -inset-[3px]" width={size} height={size} viewBox="0 0 46 46" aria-hidden>

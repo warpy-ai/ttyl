@@ -275,7 +275,10 @@ button { font: inherit; color: inherit; }
   animation: fade-out 3s var(--ease) forwards;
 }
 
-.ring-running { animation: spin 1.6s linear infinite; transform-origin: 23px 23px; }
+.ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+/* With `pathLength="100"` and a dash of 100 then a gap of 100, the offset runs
+   empty (100), full (0), then empty again from the start (-100). */
+@keyframes trace { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -100; } }
 .ring-ask { animation: breathe 1.2s ease-in-out infinite alternate; }
 
 .dock-label {

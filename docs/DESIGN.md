@@ -59,11 +59,11 @@ Each mate gets two things at creation that stay with it until it closes:
 
 ### Status
 
-Status is drawn as a ring or badge on the dock icon. Each state has a distinct shape as well as a colour, so it reads in greyscale and for colour-blind users.
+Status is drawn as a ring or badge on the dock icon. The ring is an outline of the icon's own rounded square, 3 px outside it, not a circle. Each state has a distinct shape as well as a colour, so it reads in greyscale and for colour-blind users.
 
 | Status | Shape | Colour | Motion |
 | --- | --- | --- | --- |
-| `running` | A 90° arc that orbits the icon | White (dark) or ink (light) at 80% | One turn every 1.6 s; it stops under Reduce Motion and shows a static three-quarter ring |
+| `running` | The icon's own rounded border fills clockwise from the top centre, then empties from where it began | White (dark) or ink (light) at 80% | One fill and empty every 1.6 s; it stops under Reduce Motion and shows a static three-quarter border |
 | `waiting` | No ring; a small dot bottom-right if there are unread replies | Tint of the mate | None |
 | `ask` | A filled "?" badge top-right, plus a full ring. If the mate set a badge emoji, the emoji on a glass disc with a 2 px amber rim | Amber `#FFB020` | The ring breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
 | `stalled` | A dashed ring | `text-dim` | None |

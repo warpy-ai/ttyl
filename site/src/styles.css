@@ -113,7 +113,6 @@ body {
 }
 
 /* Status motion from DESIGN.md ("Status"). */
-@keyframes orbit { to { transform: rotate(360deg); } }
 @keyframes breathe { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
@@ -121,14 +120,16 @@ body {
   75% { transform: translateX(2px); }
 }
 @keyframes caret { 50% { opacity: 0; } }
-.ring-running { transform-origin: 23px 23px; animation: orbit 1.6s linear infinite; }
+.ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+@keyframes trace { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -100; } }
 .ring-ask { animation: breathe 1.2s ease-in-out infinite; }
 .badge-error { animation: shake 0.4s ease-in-out 1; }
 .caret { animation: caret 1s steps(1) infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .ring-running, .caret { animation: none; }
+  .ring-running { animation: none; stroke-dasharray: 75 25; }
+  .caret { animation: none; }
 }
 
 .hero-fade {
