@@ -35,6 +35,13 @@ public struct PairLink: Equatable, Sendable {
     /// encryption) but not to a bare IP.
     public var address: String { host.isEmpty ? ip : host }
 
+    /// Where to try, in order: the MagicDNS name, then the Tailscale IP.
+    public var addresses: [String] {
+        var out: [String] = []
+        for a in [host, ip] where !a.isEmpty && !out.contains(a) { out.append(a) }
+        return out
+    }
+
     /// The code as typed by hand, normalized like ttyld does.
     public static func normalize(code: String) -> String {
         code.uppercased().filter { !$0.isWhitespace && $0 != "-" }

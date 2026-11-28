@@ -172,6 +172,8 @@ final class PairLinkTests: XCTestCase {
         XCTAssertEqual(l?.address, "mac.tail1.ts.net")
         XCTAssertNil(PairLink(string: "https://example.com/pair?code=1"))
         XCTAssertNil(PairLink(string: "ttyl://pair?host=x"))
+        XCTAssertEqual(l?.addresses, ["mac.tail1.ts.net", "100.64.0.1"])
+        XCTAssertEqual(PairLink(host: "", ip: "100.64.0.1", code: "A").addresses, ["100.64.0.1"])
         XCTAssertEqual(PairLink.normalize(code: "ab-12 cd"), "AB12CD")
     }
 

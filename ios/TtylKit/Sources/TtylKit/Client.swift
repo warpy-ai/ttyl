@@ -12,6 +12,23 @@ public struct ClientError: Error, LocalizedError, Equatable {
 
     /// The paired token was refused: the phone was removed on the Mac.
     public var isUnpaired: Bool { status == 401 }
+
+    /// The Mac couldn't be found or reached at all, which over Tailscale
+    /// almost always means Tailscale is off on this phone or signed in to
+    /// another account.
+    public static func isUnreachable(_ e: URLError) -> Bool {
+        [.cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .timedOut,
+         .networkConnectionLost, .notConnectedToInternet].contains(e.code)
+    }
+
+    public static func unreachable(_ e: URLError, address: String) -> ClientError {
+        let what = (e.code == .cannotFindHost || e.code == .dnsLookupFailed)
+            ? "This phone can't find your Mac (\(address))."
+            : "This phone can't reach your Mac (\(address))."
+        return ClientError(
+            status: 0,
+            message: what + " Open the Tailscale app, turn it on, and check it's signed in to the same account as the Mac.")
+    }
 }
 
 /// Talks to one paired Mac's ttyld over Tailscale.
@@ -26,11 +43,29 @@ public final class Client: @unchecked Sendable {
 
     // ---- pairing -----------------------------------------------------------
 
-    /// Trades the QR code's one-time code for this phone's token.
+    /// Trades the QR code's one-time code for this phone's token. Tries the
+    /// Mac's MagicDNS name first, then its Tailscale IP from the same QR
+    /// code (MagicDNS can be off, or slow to start on the phone), and keeps
+    /// whichever answered.
     public static func pair(
         _ link: PairLink, deviceName: String, session: URLSession = .shared
     ) async throws -> Pairing {
-        let probe = Pairing(address: link.address, port: link.port, token: "", deviceId: "", macName: link.name)
+        var lastError: Error = ClientError(status: 0, message: "That pairing code has no address.")
+        for address in link.addresses {
+            do {
+                return try await pair(link, at: address, deviceName: deviceName, session: session)
+            } catch let e as URLError where ClientError.isUnreachable(e) {
+                lastError = ClientError.unreachable(e, address: address)
+                continue
+            }
+        }
+        throw lastError
+    }
+
+    static func pair(
+        _ link: PairLink, at address: String, deviceName: String, session: URLSession
+    ) async throws -> Pairing {
+        let probe = Pairing(address: address, port: link.port, token: "", deviceId: "", macName: link.name)
         guard let url = probe.url("/v1/pair") else {
             throw ClientError(status: 0, message: "That pairing code has no address.")
         }
@@ -42,7 +77,7 @@ public final class Client: @unchecked Sendable {
         req.timeoutInterval = 15
         let data = try await Client.run(req, session: session)
         let r = try Wire.decoder().decode(PairResponse.self, from: data)
-        return Pairing(address: link.address, port: link.port, token: r.token,
+        return Pairing(address: address, port: link.port, token: r.token,
                        deviceId: r.deviceId, macName: r.host)
     }
 
