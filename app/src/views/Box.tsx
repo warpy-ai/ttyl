@@ -8,7 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import { label, useMessages, useSubagents, type DaemonState } from '../lib/store.ts'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, MateView, MessageView } from '../lib/types.ts'
+import type { ApprovalView, MateView, MessageView, WorkspaceView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
@@ -20,7 +20,7 @@ import { noEdges, type Edge, type TileInfo } from '../lib/tiling.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { agentOf } from '../lib/agents.ts'
 import { statusLabel } from '../lib/status.ts'
-import { githubUrl, repoOf, type Refs } from '../lib/refs.ts'
+import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
 import { t, tx } from '../lib/i18n/index.ts'
 
@@ -244,6 +244,24 @@ export function guessRepo(mate: MateView, related: MateView[], workspace: MateVi
   return null
 }
 
+/** The GitHub repositories (`owner/name`) a workspace works in, kept current. */
+function useWorkspaceGithub(bridge: Bridge, n: number | undefined): string[] {
+  const [github, setGithub] = useState<string[]>([])
+  useEffect(() => {
+    if (!n) return
+    let live = true
+    bridge.api<WorkspaceView>('GET', `/v1/workspaces/${n}`).then((w) => live && setGithub(w.github ?? []), () => {})
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'workspace' && ev.workspace.n === n) setGithub(ev.workspace.github ?? [])
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, n])
+  return github
+}
+
 /** Side panel width: dragged by the divider, the same for every box. */
 export const PANEL_DEFAULT = 360
 const PANEL_MIN = 260
@@ -288,6 +306,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const subagents = useSubagents(bridge, mateId)
   // Helpers: mates this one started, in the same strip and panel.
   const helpers = state.helpers.filter((h) => h.parent === mateId)
+  const github = useWorkspaceGithub(bridge, mate?.workspace)
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
   const openSub = (id: string) => {
@@ -583,7 +602,13 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   // other mates in their box, the rest on GitHub.
   const parent = mate.parent ? state.mates.find((m) => m.id === mate.parent) : undefined
   const sameWs = state.mates.filter((m) => m.id !== mate.id && m.workspace === mate.workspace)
-  const repo = guessRepo(mate, [...helpers, ...(parent ? [parent] : [])], sameWs)
+  // A bare #N: the repository the conversation last named, else the one
+  // its pull requests are in, else the workspace's (lib/refs.ts pickRepo).
+  const repo = pickRepo(
+    messages.filter((m) => m.role === 'mate' || m.role === 'user').map((m) => m.text),
+    github,
+    guessRepo(mate, [...helpers, ...(parent ? [parent] : [])], sameWs),
+  )
   const allMates = [...state.mates, ...state.helpers]
   // A pull request opens as a side panel tab; ⌘-click goes to GitHub.
   const openPull = (r: string, n: number, url: string, how?: { meta: boolean }) => {

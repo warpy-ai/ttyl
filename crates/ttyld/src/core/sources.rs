@@ -306,6 +306,100 @@ pub(crate) fn resolve(
     (out, folders)
 }
 
+/// `owner/name` of a checkout's GitHub remote, read from its git config
+/// (`origin` first, else the first remote on github.com), so a mate's bare
+/// `#12` can open in the side panel. A worktree's `.git` file is followed
+/// to the main checkout's config.
+pub(crate) fn github_slug(repo: &Path) -> Option<String> {
+    let dot = repo.join(".git");
+    let git_dir = if dot.is_dir() {
+        dot
+    } else {
+        let text = std::fs::read_to_string(&dot).ok()?;
+        let dir = PathBuf::from(text.trim().strip_prefix("gitdir:")?.trim());
+        let dir = if dir.is_absolute() {
+            dir
+        } else {
+            repo.join(dir)
+        };
+        match std::fs::read_to_string(dir.join("commondir")) {
+            Ok(common) => {
+                let c = PathBuf::from(common.trim());
+                if c.is_absolute() {
+                    c
+                } else {
+                    dir.join(c)
+                }
+            }
+            Err(_) => dir,
+        }
+    };
+    let config = std::fs::read_to_string(git_dir.join("config")).ok()?;
+    remote_slug(&config)
+}
+
+/// The GitHub `owner/name` in a git config's remotes.
+fn remote_slug(config: &str) -> Option<String> {
+    let mut remote: Option<String> = None;
+    let mut origin = None;
+    let mut other = None;
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            remote = line
+                .strip_prefix("[remote \"")
+                .and_then(|r| r.strip_suffix("\"]"))
+                .map(str::to_owned);
+            continue;
+        }
+        let Some(name) = &remote else { continue };
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case("url") {
+            continue;
+        }
+        let Some(slug) = github_url_slug(value.trim()) else {
+            continue;
+        };
+        if name == "origin" {
+            origin.get_or_insert(slug);
+        } else {
+            other.get_or_insert(slug);
+        }
+    }
+    origin.or(other)
+}
+
+/// `owner/name` from a GitHub remote URL: https, `git@github.com:` or ssh.
+pub(crate) fn github_url_slug(url: &str) -> Option<String> {
+    let url = url.trim_matches('"');
+    let rest = if let Some(r) = url.strip_prefix("git@github.com:") {
+        r
+    } else {
+        let r = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .or_else(|| url.strip_prefix("ssh://"))
+            .or_else(|| url.strip_prefix("git://"))?;
+        // Drop credentials (`x-access-token@`, `git@`).
+        let r = r.rsplit_once('@').map_or(r, |(_, host)| host);
+        let r = r.strip_prefix("github.com")?;
+        let r = r.strip_prefix(":443").unwrap_or(r);
+        r.strip_prefix('/')?
+    };
+    let rest = rest.trim_end_matches('/');
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let mut parts = rest.split('/');
+    let (owner, name) = (parts.next()?, parts.next()?);
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    };
+    (parts.next().is_none() && ok(owner) && ok(name)).then(|| format!("{owner}/{name}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -431,5 +525,66 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&s).unwrap();
         assert_eq!(v["a"], "// é, ]");
         assert_eq!(v["b"], serde_json::json!([1, 2]));
+    }
+
+    #[test]
+    fn github_slugs() {
+        for (url, want) in [
+            (
+                "https://github.com/warpy-ai/ttyl.git",
+                Some("warpy-ai/ttyl"),
+            ),
+            ("https://github.com/warpy-ai/ttyl", Some("warpy-ai/ttyl")),
+            (
+                "git@github.com:ClusterStack/lerio_front.git",
+                Some("ClusterStack/lerio_front"),
+            ),
+            ("ssh://git@github.com/o/r.git", Some("o/r")),
+            ("https://x-access-token:abc@github.com/o/r.git", Some("o/r")),
+            ("https://gitlab.com/o/r.git", None),
+            ("https://github.com/o", None),
+            ("https://github.com/o/r/pull/1", None),
+        ] {
+            assert_eq!(github_url_slug(url).as_deref(), want, "{url}");
+        }
+        let config = "[core]\n\tbare = false\n[remote \"upstream\"]\n\turl = git@github.com:up/r.git\n[remote \"origin\"]\n\turl = https://github.com/me/r.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n";
+        assert_eq!(remote_slug(config).as_deref(), Some("me/r"));
+        assert_eq!(
+            remote_slug("[remote \"fork\"]\n url = git@github.com:f/r\n").as_deref(),
+            Some("f/r")
+        );
+        assert_eq!(
+            remote_slug("[remote \"origin\"]\n url = /srv/r.git\n"),
+            None
+        );
+    }
+
+    #[test]
+    fn github_slug_from_checkout_and_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let main = repo(&tmp.path().join("main"));
+        git(
+            &main,
+            &["remote", "add", "origin", "git@github.com:o/main.git"],
+        );
+        assert_eq!(github_slug(&main).as_deref(), Some("o/main"));
+        git(
+            &main,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "x",
+            ],
+        );
+        let wt = tmp.path().join("wt");
+        git(&main, &["worktree", "add", "-q", wt.to_str().unwrap()]);
+        assert_eq!(github_slug(&wt).as_deref(), Some("o/main"));
+        assert_eq!(github_slug(tmp.path()), None);
     }
 }

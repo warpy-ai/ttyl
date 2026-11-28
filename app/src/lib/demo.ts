@@ -219,6 +219,7 @@ export function createDemoBridge(): Bridge {
       context: st?.context ?? '',
       env_keys: Object.keys(st?.env ?? {}).sort(),
       mates: [...mates.values()].filter((c) => (c.workspace ?? 1) === n).sort((a, b) => a.number - b.number).map((c) => c.id),
+      github: (st?.repos ?? []).flatMap((r) => (r === '~/code/ttyl' ? ['warpy-ai/ttyl'] : [])),
       team: teamWs.has(n),
     }
   }
@@ -442,7 +443,7 @@ export function createDemoBridge(): Bridge {
     }, 6000)
   }
   messages.get('c_demo2')!.push(
-    msg('c_demo2', 'mate', 'Opened #76 for the settle-on-merge work. While testing I saw the tray bug from #12 again; it looks unrelated.', 420_000),
+    msg('c_demo2', 'mate', 'Opened #76 for the settle-on-merge work. While testing I saw the tray bug from #12 again; it looks unrelated.\n\n- **#76, #80:** ready, CI passes.\n- **#81–#84:** stacked on #80; hold on #83/#84.\n- **Issues:** #12 waits on you; `gh issue view 15` shows #15 is a duplicate.', 420_000),
     msg('c_demo2', 'user', 'run the test suite and fix what breaks', 300_000),
   )
   {

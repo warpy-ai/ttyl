@@ -211,6 +211,22 @@ impl Core {
     fn workspace_view(&self, inner: &Inner, n: u32) -> WorkspaceView {
         let s = load(&inner.db, n);
         let (resolved, folders) = s.resolved();
+        // GitHub repositories, for a mate's bare #12: the folder it runs
+        // in, then every checkout, each once.
+        let mut github: Vec<String> = Vec::new();
+        let dir = s
+            .dir
+            .as_deref()
+            .map(sources::github_slug)
+            .unwrap_or_default();
+        let checkouts = resolved
+            .iter()
+            .map(|r| sources::github_slug(Path::new(&r.path)));
+        for slug in std::iter::once(dir).chain(checkouts).flatten() {
+            if !github.contains(&slug) {
+                github.push(slug);
+            }
+        }
         let mut mates: Vec<&Live> = inner
             .live
             .values()
@@ -225,6 +241,7 @@ impl Core {
             sources: s.sources,
             resolved,
             folders: folders.iter().map(|f| f.display().to_string()).collect(),
+            github,
             context: s.context,
             env_keys: load_env(&self.cfg.data_dir, n).into_keys().collect(),
             mates: mates.iter().map(|l| l.rec.id.clone()).collect(),
