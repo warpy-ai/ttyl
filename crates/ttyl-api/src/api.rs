@@ -1807,6 +1807,10 @@ pub struct WorkspaceView {
     /// get them as they are, shared, with no worktree.
     #[serde(default)]
     pub folders: Vec<String>,
+    /// `owner/name` of each GitHub repository it works in (the folder's
+    /// and every checkout's remote), so `#12` in a mate's words resolves.
+    #[serde(default)]
+    pub github: Vec<String>,
     /// Markdown every mate in the workspace reads first.
     #[serde(default)]
     pub context: String,

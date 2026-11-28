@@ -29,8 +29,8 @@ const TOKEN = new RegExp(
     String.raw`(https:\/\/[^\s<>"'\`]+)`,
     // 2 repo, 3 number: owner/repo#12
     String.raw`(?<![\w/.-])([A-Za-z0-9][\w.-]*\/[\w.-]+)#(\d{1,7})(?!\w)`,
-    // 4 number: #12
-    String.raw`(?<![\w&#/])#(\d{1,7})(?![\w#])`,
+    // 4 number: #12, also the second of #12/#13 (but not path/#12)
+    String.raw`(?<![\w&#])(?<![^\d\s]\/)#(\d{1,7})(?![\w#])`,
     // 5 a path with a slash: lib/ops, ./scripts/x.sh, ~/Library/Caches, src/*.ts
     String.raw`(?<![\w/@.:-])((?:~|\.{1,2})?\/?[\w.@*-]+(?:\/[\w.@*-]+)+\/?)(?![\w/])`,
     // 6 a file name with a known extension: CLAUDE.md, tsconfig.json, .env
@@ -143,4 +143,35 @@ export function urlLabel(url: string): string {
   const gh = url.match(/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:pull|issues)\/(\d+)\/?(?:[#?].*)?$/)
   if (gh) return `${gh[1]}#${gh[2]}`
   return url.replace(/^https:\/\//, '').replace(/\/$/, '')
+}
+
+/** A repository the text names: from a GitHub link or `owner/repo#12`
+ * (`sure`), or an `owner/repo` the mate put in backticks. Newest last. */
+export function namedRepos(text: string): { repo: string; sure: boolean }[] {
+  const out: { at: number; repo: string; sure: boolean }[] = []
+  for (const m of text.matchAll(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)/g)) out.push({ at: m.index!, repo: m[1]!.replace(/\.git$/, ''), sure: true })
+  for (const m of text.matchAll(/(?<![\w/.-])([A-Za-z0-9][\w.-]*\/[\w.-]+)#\d{1,7}(?!\w)/g)) out.push({ at: m.index!, repo: m[1]!, sure: true })
+  for (const m of text.matchAll(/`([A-Za-z0-9][\w-]*\/[A-Za-z0-9][\w.-]*)`/g)) {
+    // A file (lib/refs.ts) or a dotted name is a path, not a repository.
+    if (!/\.(?:[a-z]{1,5})$/i.test(m[1]!)) out.push({ at: m.index!, repo: m[1]!, sure: false })
+  }
+  return out.sort((a, b) => a.at - b.at).map(({ repo, sure }) => ({ repo, sure }))
+}
+
+/**
+ * The repository a bare `#12` means. The newest one the conversation names
+ * that the workspace works in, else the one its pull requests are in, else
+ * the workspace's first; with no GitHub repositories set up, the newest one
+ * the conversation names at all. `texts` are oldest first.
+ */
+export function pickRepo(texts: string[], workspace: string[], fromPrs: string | null): string | null {
+  const known = new Map(workspace.map((r) => [r.toLowerCase(), r]))
+  const named = texts.flatMap(namedRepos).reverse()
+  for (const n of named) {
+    const hit = known.get(n.repo.toLowerCase())
+    if (hit) return hit
+  }
+  if (fromPrs && (known.size === 0 || known.has(fromPrs.toLowerCase()))) return fromPrs
+  if (workspace[0]) return workspace[0]
+  return fromPrs ?? named.find((n) => n.sure)?.repo ?? named[0]?.repo ?? null
 }

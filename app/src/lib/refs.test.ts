@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { refSegments, urlLabel, repoOf } from './refs.ts'
+import { refSegments, urlLabel, repoOf, namedRepos, pickRepo } from './refs.ts'
 
 const kinds = (s: string) => refSegments(s).filter((x) => x.t !== 'text').map((x) => `${x.t}:${x.s}`)
 
@@ -60,4 +60,31 @@ test('link labels and repos', () => {
   expect(urlLabel('https://github.com/warpy-ai/ttyl/pull/79')).toBe('warpy-ai/ttyl#79')
   expect(urlLabel('https://ttyl.sh/')).toBe('ttyl.sh')
   expect(repoOf('https://github.com/warpy-ai/ttyl/pull/79')).toBe('warpy-ai/ttyl')
+})
+
+test('#N after a slash: the second of a pair, never a path', () => {
+  expect(kinds('holds on #887/#888 and a/#12')).toEqual(['hash:#887', 'hash:#888'])
+})
+
+test('namedRepos: links, owner/repo#N, and owner/repo in backticks', () => {
+  expect(namedRepos('see https://github.com/o/a/pull/1 and o/b#2, on `ClusterStack/lerio_front` not `lib/refs.ts`')).toEqual([
+    { repo: 'o/a', sure: true },
+    { repo: 'o/b', sure: true },
+    { repo: 'ClusterStack/lerio_front', sure: false },
+  ])
+})
+
+test('pickRepo: what the conversation names, then pull requests, then the workspace', () => {
+  const said = ['I track issues on `ClusterStack/lerio_front` with gh.', 'Checking #880.']
+  // A workspace with two repositories: the one the mate named wins, in the workspace's spelling.
+  expect(pickRepo(said, ['clusterstack/api', 'clusterstack/lerio_front'], null)).toBe('clusterstack/lerio_front')
+  // Named nothing: its pull requests' repository, if the workspace has it.
+  expect(pickRepo(['#12'], ['o/a', 'o/b'], 'o/b')).toBe('o/b')
+  expect(pickRepo(['#12'], ['o/a'], 'x/y')).toBe('o/a')
+  // A repository outside the workspace doesn't steer #N.
+  expect(pickRepo(['upstream https://github.com/x/y/issues/3'], ['o/a'], null)).toBe('o/a')
+  // No GitHub repositories set up: pull requests, then what was named.
+  expect(pickRepo(said, [], null)).toBe('ClusterStack/lerio_front')
+  expect(pickRepo(said, [], 'p/q')).toBe('p/q')
+  expect(pickRepo(['nothing'], [], null)).toBe(null)
 })
