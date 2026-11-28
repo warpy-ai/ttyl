@@ -25,9 +25,12 @@ class FakeHub implements Hub {
   queues: Extract<Request, { type: 'queue' }>[] = []
   /** The session's slash commands, as reported. */
   commands: string[][] = []
+  /** Live turn frames (src/activity.ts), kept apart like the queue. */
+  activity: Extract<Request, { type: 'activity' }>[] = []
   sent: ChannelFrame[] = []
   async request(req: Request) {
     if (req.type === 'queue') this.queues.push(req)
+    else if (req.type === 'activity') this.activity.push(req)
     else if (req.type === 'commands') this.commands.push(req.names)
     else this.requests.push(req)
   }
@@ -299,6 +302,33 @@ describe('turns', () => {
     worker.deliver('hello', meta('m_1'))
     await worker.idle()
     expect(hub.requests).toEqual([{ type: 'reply', text: 'done m_1', msg_id: 'm_1' }])
+  })
+
+  test('the turn streams to the box live, and folds away before the reply', async () => {
+    const { hub, worker } = setup(async (_t, ctx) => {
+      ctx.emit({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } } })
+      ctx.emit({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Looking at the logs' } } })
+      ctx.emit({
+        type: 'assistant',
+        parent_tool_use_id: null,
+        message: { content: [{ type: 'text', text: 'Looking at the logs' }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'tail -n 50 app.log' } }] },
+      })
+      ctx.emit({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 't2', name: 'mcp__ttyl__reply', input: { text: 'x' } }] } })
+      return 'All good.'
+    })
+    worker.deliver('check the logs', meta('m_1'))
+    await worker.idle()
+    await Bun.sleep(0)
+    const a = hub.activity
+    expect(a[0]).toEqual({ type: 'activity', turn: 'm_1' })
+    expect(a.at(-1)).toEqual({ type: 'activity', turn: 'm_1', done: true })
+    const steps = a.flatMap((f) => f.entries ?? []).map((e) => [e.kind, e.text])
+    // The reply tool is the message itself, not a step.
+    expect(steps).toEqual([
+      ['text', 'Looking at the logs'],
+      ['tool', 'Bash tail -n 50 app.log'],
+    ])
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'All good.', msg_id: 'm_1' }])
   })
 
   test('a web search shows in the box as it starts and ends', async () => {

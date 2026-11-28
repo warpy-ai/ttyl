@@ -32,6 +32,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/queue/{msg}/now", post(send_now))
         .route("/v1/mates/{id}/queue/{msg}/steer", post(steer))
         .route("/v1/mates/{id}/subagents", get(subagents))
+        .route("/v1/mates/{id}/turns", get(turns))
         .route("/v1/mates/{id}/subagents/{task}/stop", post(stop_subagent))
         .route("/v1/mates/{id}/subagents/{task}/note", post(note_subagent))
         .route("/v1/mates/{id}/helpers", post(start_helper))
@@ -248,6 +249,13 @@ async fn subagents(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.subagents(&id)?))
+}
+
+async fn turns(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.turns(&id)?))
 }
 
 async fn stop_subagent(

@@ -1,0 +1,141 @@
+//! A mate's turn, live (docs/DESIGN.md, "Live turns"): the SDK worker
+//! streams what the model writes and each tool it runs as `activity`
+//! frames, and ttyld keeps the running turn plus the last [`KEPT`] finished
+//! ones in memory, so a box that opens halfway through still shows the
+//! steps, and a reply's "Worked for" line can unfold them. Nothing here is
+//! written to disk: it is a view of the session, not the conversation.
+
+use super::*;
+use ttyl_api::api::{SubagentEntry, TurnDraft, TurnView};
+
+/// Finished turns kept per mate.
+const KEPT: usize = 8;
+/// Steps kept per turn.
+const MAX_ENTRIES: usize = 300;
+/// Characters kept per step and of the draft.
+const MAX_TEXT: usize = 4000;
+
+impl Core {
+    /// Applies a worker's `activity` frame and publishes the change.
+    pub(super) fn on_activity(
+        &self,
+        inner: &mut Inner,
+        mate_id: &str,
+        turn: String,
+        entries: Vec<SubagentEntry>,
+        draft: Option<Option<TurnDraft>>,
+        done: bool,
+    ) -> std::result::Result<(), String> {
+        let turn = turn.trim().to_owned();
+        if turn.is_empty() || turn.len() > 128 {
+            return Err("turn id is missing or too long".into());
+        }
+        let now = now_ms();
+        let l = inner.live.get_mut(mate_id).unwrap();
+        // A frame for a turn we don't know starts it; any turn still open
+        // before it ended without saying so.
+        if l.turns.last().map(|a| a.turn.as_str()) != Some(turn.as_str()) {
+            if done {
+                return Ok(());
+            }
+            self.end_turn(l, mate_id, now);
+            l.turns.push(TurnView {
+                turn: turn.clone(),
+                started_at: now,
+                entries: Vec::new(),
+                draft: None,
+                ended_at: None,
+            });
+            let over = l.turns.len().saturating_sub(KEPT + 1);
+            l.turns.drain(..over);
+        }
+        let a = l.turns.last_mut().unwrap();
+        if a.ended_at.is_some() {
+            return Ok(());
+        }
+        let entries: Vec<SubagentEntry> = entries
+            .into_iter()
+            .take(MAX_ENTRIES)
+            .map(|e| SubagentEntry {
+                kind: e.kind,
+                text: truncate(e.text.trim(), MAX_TEXT),
+                at: e.at,
+            })
+            .filter(|e| !e.text.is_empty())
+            .collect();
+        a.entries.extend(entries.iter().cloned());
+        let over = a.entries.len().saturating_sub(MAX_ENTRIES);
+        a.entries.drain(..over);
+        let draft = draft.map(|d| {
+            d.filter(|d| !d.text.trim().is_empty()).map(|d| TurnDraft {
+                kind: d.kind,
+                // The tail: the words being written are at the end.
+                text: tail(&d.text, MAX_TEXT),
+            })
+        });
+        if let Some(d) = &draft {
+            a.draft = d.clone();
+        }
+        if done {
+            a.draft = None;
+            a.ended_at = Some(now);
+        }
+        let draft = if done { Some(None) } else { draft };
+        self.emit(StreamEvent::Turn {
+            mate_id: mate_id.into(),
+            turn: a.turn.clone(),
+            started_at: a.started_at,
+            entries,
+            draft,
+            ended_at: a.ended_at,
+        });
+        Ok(())
+    }
+
+    /// Ends the mate's open turn, if any: its worker went away or moved on.
+    pub(super) fn end_turn(&self, l: &mut Live, mate_id: &str, now: i64) {
+        let Some(a) = l.turns.last_mut() else {
+            return;
+        };
+        if a.ended_at.is_some() {
+            return;
+        }
+        a.ended_at = Some(now);
+        a.draft = None;
+        self.emit(StreamEvent::Turn {
+            mate_id: mate_id.into(),
+            turn: a.turn.clone(),
+            started_at: a.started_at,
+            entries: Vec::new(),
+            draft: Some(None),
+            ended_at: Some(now),
+        });
+    }
+
+    /// The mate's recent turns, oldest first; the last may still be running.
+    pub fn turns(&self, mate_id: &str) -> Result<Vec<TurnView>> {
+        let inner = self.lock();
+        Ok(open_live(&inner, mate_id)?.turns.clone())
+    }
+}
+
+/// The last `max` characters of `s`, with an ellipsis in front when cut.
+fn tail(s: &str, max: usize) -> String {
+    let n = s.chars().count();
+    if n <= max {
+        return s.to_owned();
+    }
+    let skip = n - (max - 1);
+    format!("…{}", s.chars().skip(skip).collect::<String>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tail;
+
+    #[test]
+    fn tail_keeps_the_end() {
+        assert_eq!(tail("hello", 10), "hello");
+        assert_eq!(tail("hello world", 6), "…world");
+    }
+}

@@ -1108,13 +1108,13 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
   const placeholder = one
     ? one.status === 'running'
-      ? t('Message {name}…  (⏎ queues, ⌥⏎ steers the current turn)', { name: label(one) })
+      ? t('Message {name}…  ⌥⏎ steers', { name: label(one) })
       : t('Message {name}…', { name: label(one) })
       : r.targets.some((x) => x.kind === 'all')
         ? t('Message every mate…')
         : wsOnly
           ? t('Message every mate in workspace {n}…', { n: wsOnly.n })
-          : t('Ask a new mate anything…  (@ to pick one, / for commands, ⌘⏎ runs it in the background)')
+          : t('Ask a new mate…  @ picks one, / for commands')
   const listening = live && !text
 
   return (
@@ -1325,6 +1325,8 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
             autoFocus
             value={text}
             placeholder={placeholder}
+            // The hint never wraps: an empty bar stays one line tall.
+            wrap={text ? 'soft' : 'off'}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKey}
             onPaste={(e) => {

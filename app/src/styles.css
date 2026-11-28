@@ -368,24 +368,32 @@ button { font: inherit; color: inherit; }
   border-radius: 14px;
   display: flex;
   align-items: flex-end;
-  gap: 8px;
-  padding: 10px 10px 10px 12px;
+  gap: 6px;
+  padding: 10px 10px 10px 10px;
   box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
 }
+/* Everything on the bar's line shares one 32px row: the field's first
+   line, the mic, and the 26px pills and buttons centred on it (3px above
+   the bottom). Longer text grows the field upwards; the controls stay on
+   the last line, like a chat composer. */
 .bar textarea {
   flex: 1;
+  min-width: 0;
   resize: none;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--text);
   font: 15px/22px var(--font);
-  padding: 4px 0;
+  padding: 5px 0;
   max-height: 132px;
   user-select: text;
   -webkit-user-select: text;
 }
-.bar textarea::placeholder { color: var(--text-dim); }
+.bar textarea::placeholder { color: var(--text-dim); text-overflow: ellipsis; }
+.bar textarea[wrap='off'] { overflow: hidden; }
+.bar > .chips, .bar > .ib-count, .bar > .stash-count, .bar > .stop-btn, .bar > .usage-meter, .bar > .model-pick { margin-bottom: 3px; }
+.bar > .chips { padding: 0; max-width: 220px; }
 .chips { display: flex; gap: 4px; flex-wrap: wrap; max-width: 260px; padding: 2px 0; }
 .chip {
   display: inline-flex;
@@ -594,6 +602,47 @@ button { font: inherit; color: inherit; }
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
 .dock-label .mate-status { height: 18px; margin-top: 2px; }
+/* A turn's steps (components/TurnSteps.tsx): live under the status while
+   the mate works, and unfolded from a reply's "Worked for" line. Tools are
+   one quiet mono line each, thinking is italic and clamped, the words being
+   written now are full colour with a caret. */
+.turn-steps {
+  display: flex; flex-direction: column; gap: 3px;
+  margin: 4px 0 2px 7px; padding-left: 12px;
+  border-left: 1px solid var(--edge);
+  font-size: 12.5px; line-height: 18px; color: var(--text-dim);
+}
+.turn-step { min-width: 0; }
+.turn-step.tool { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.turn-step.tool .mono { overflow: hidden; text-overflow: ellipsis; font-size: 11.5px; }
+.turn-tool { color: var(--text); font-weight: 500; }
+.turn-glyph { flex: none; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; }
+.turn-step.error { color: var(--error); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.turn-step.text .reply { font-size: 12.5px; line-height: 18px; color: var(--text-dim); }
+.turn-step.text.draft .reply { color: var(--text); }
+.turn-step.text.draft .reply :is(p, li):last-child::after {
+  content: ''; display: inline-block; width: 6px; height: 12px; margin-left: 2px;
+  vertical-align: -1px; border-radius: 1px; background: currentColor; opacity: .6;
+  animation: turn-caret 1s steps(2, start) infinite;
+}
+@keyframes turn-caret { to { visibility: hidden; } }
+.turn-step.thinking {
+  all: unset; cursor: pointer; font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.turn-step.thinking.open { display: block; }
+.turn-step.thinking.live { -webkit-line-clamp: 3; }
+.turn-more { all: unset; cursor: pointer; font-size: 11.5px; color: var(--text-dim); opacity: .8; }
+.turn-more:hover, .turn-step.thinking:hover { color: var(--text); }
+.worked-toggle {
+  all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  border-radius: 6px; padding-right: 4px;
+}
+.worked-toggle .worked-steps { font: 500 12px/16px var(--font); opacity: .8; }
+.worked-toggle .chev { transition: transform .15s ease; opacity: .7; }
+.worked-toggle.open .chev { transform: rotate(90deg); }
+.worked-toggle:hover, .worked-toggle:focus-visible { color: var(--text); }
+.worked-toggle:hover .mate-status { color: var(--text); }
 
 .messages {
   flex: 1;
@@ -1761,12 +1810,12 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .notes-strip .note-chip { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 100%; padding: 3px 4px 3px 8px; border-radius: 8px; background: var(--fill-soft); }
 .notes-strip .q { font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .notes-strip .n { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
-.usage-meter { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; font-size: 11px; color: var(--text-dim); border: 0; background: none; padding: 3px 6px; border-radius: 6px; }
+.usage-meter { flex: none; height: 26px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-dim); border: 0; background: none; padding: 0 6px; border-radius: 8px; }
 .usage-meter.warning { color: #d29922; }
 .usage-meter.limited { cursor: pointer; background: var(--fill-soft); color: var(--text); }
 .usage-meter.limited .dot { width: 6px; height: 6px; border-radius: 50%; background: #f85149; }
 .usage-meter.limited.holding .dot { background: #d29922; }
-.stash-count { flex: none; font-size: 11px; padding: 3px 7px; margin-right: 6px; border-radius: 6px; border: 0; cursor: pointer; background: var(--fill-soft); color: inherit; }
+.stash-count { flex: none; height: 26px; font-size: 11px; padding: 0 8px; border-radius: 8px; border: 0; cursor: pointer; background: var(--fill-soft); color: inherit; }
 .stash-list .row { gap: 10px; }
 .stash-list .row > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drag-ghost { position: fixed; z-index: 50; pointer-events: none; transform: translate(-50%, -50%); padding: 4px 8px; border-radius: 8px; font-size: 12px; box-shadow: var(--shadow); }
@@ -2073,8 +2122,8 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .ib-foot { display: flex; flex-wrap: wrap; gap: 10px; padding: 7px 8px 3px; border-top: 1px solid var(--edge); margin-top: 4px; font-size: 10.5px; color: var(--text-dim); }
 .ib-foot b { color: var(--text); font-weight: 500; }
 .ib-count {
-  all: unset; align-self: center; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
-  font-size: 11px; padding: 3px 7px; border-radius: 7px; cursor: default;
+  all: unset; flex: none; box-sizing: border-box; height: 26px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  font-size: 11px; padding: 0 8px; border-radius: 8px; cursor: default;
   color: var(--ask); background: color-mix(in srgb, var(--ask) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ask) 45%, transparent);
 }
 .ib-count kbd { font: inherit; opacity: 0.8; }

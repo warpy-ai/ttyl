@@ -386,6 +386,19 @@ export type StreamEvent =
   | { type: 'plugins'; plugins: PluginView[] }
   | { type: 'skills'; skills: SkillView[] }
   | { type: 'subagent'; mate_id: string; subagent: SubagentView; entries?: SubagentEntry[] }
+  /**
+   * A mate's turn moved on: new steps, and the draft when it changed (null
+   * when it cleared, absent when unchanged).
+   */
+  | {
+      type: 'turn'
+      mate_id: string
+      turn: string
+      started_at: number
+      entries?: SubagentEntry[]
+      draft?: TurnDraft | null
+      ended_at?: number | null
+    }
   /** First frame on the stream: protocol, and where event numbering stands. */
   | { type: 'hello'; protocol: number; epoch: string; seq: number; caps: string[]; host: string }
   /** Something ttyld decided deserves a notification. */
@@ -683,9 +696,26 @@ export interface SubagentView {
 export type SubagentStatus = 'running' | 'completed' | 'failed' | 'stopped'
 
 export interface SubagentEntry {
-  kind: 'text' | 'tool' | 'error'
+  kind: 'text' | 'tool' | 'error' | 'thinking'
   text: string
   at: number
+}
+
+/** The text or thinking a mate is writing right now. */
+export interface TurnDraft {
+  kind: 'text' | 'thinking'
+  text: string
+}
+
+/** One of a mate's turns, live (`GET /v1/mates/{id}/turns`): its steps and draft. */
+export interface TurnView {
+  /** The owner message it answers. */
+  turn: string
+  started_at: number
+  entries: SubagentEntry[]
+  draft?: TurnDraft | null
+  /** Set once the turn ended. */
+  ended_at?: number | null
 }
 
 /** `GET /v1/mates/:id/subagents`: a subagent and its transcript. */

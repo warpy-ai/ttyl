@@ -155,6 +155,24 @@ pub enum ChannelFrame {
         #[serde(flatten)]
         update: Box<crate::api::SubagentUpdate>,
     },
+    /// The running turn, live: its first frame has no entries or draft,
+    /// `entries` add steps, `draft` replaces the text being written (null
+    /// clears it), `done` ends the turn. Never resolves an approval.
+    Activity {
+        req: u64,
+        turn: String,
+        #[serde(default)]
+        entries: Vec<crate::api::SubagentEntry>,
+        /// Absent: unchanged. Null: cleared.
+        #[serde(
+            default,
+            deserialize_with = "crate::channel::some_option",
+            skip_serializing_if = "Option::is_none"
+        )]
+        draft: Option<Option<crate::api::TurnDraft>>,
+        #[serde(default)]
+        done: bool,
+    },
     /// Start a helper: a mate of its own that takes part of this mate's
     /// work. Answered with [`DaemonFrame::Answer`].
     StartHelper {
@@ -300,6 +318,15 @@ pub enum Behavior {
     Deny,
 }
 
+/// Tells an absent field (`None`) from an explicit null (`Some(None)`).
+pub(crate) fn some_option<'de, D, T>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(d).map(Some)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,6 +468,33 @@ mod tests {
                 dropped: vec![]
             }
         );
+    }
+
+    #[test]
+    fn activity_frames_tell_a_cleared_draft_from_an_unchanged_one() {
+        let parse = |v| serde_json::from_value::<ChannelFrame>(v).unwrap();
+        let ChannelFrame::Activity { draft, done, .. } =
+            parse(json!({"type": "activity", "req": 1, "turn": "m1"}))
+        else {
+            panic!("not an activity frame")
+        };
+        assert_eq!(draft, None);
+        assert!(!done);
+        let ChannelFrame::Activity { draft, .. } =
+            parse(json!({"type": "activity", "req": 2, "turn": "m1", "draft": null}))
+        else {
+            panic!("not an activity frame")
+        };
+        assert_eq!(draft, Some(None));
+        let ChannelFrame::Activity { draft, entries, .. } = parse(json!({
+            "type": "activity", "req": 3, "turn": "m1",
+            "entries": [{"kind": "thinking", "text": "hmm", "at": 1}],
+            "draft": {"kind": "text", "text": "Hel"}
+        })) else {
+            panic!("not an activity frame")
+        };
+        assert_eq!(entries[0].kind, crate::api::SubagentEntryKind::Thinking);
+        assert_eq!(draft.unwrap().unwrap().text, "Hel");
     }
 
     #[test]

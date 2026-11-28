@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { SubagentDetail, ApprovalView, MateView, MergeView, MessageView, StreamEvent } from './types.ts'
+import type { SubagentDetail, ApprovalView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
 import { t } from './i18n/index.ts'
 
 export interface DaemonState {
@@ -186,6 +186,54 @@ export function mergeSubagent(list: SubagentDetail[], ev: Extract<StreamEvent, {
   const added = (ev.entries ?? []).filter((e) => !seen.has(`${e.at}|${e.kind}|${e.text}`))
   const next: SubagentDetail = { ...ev.subagent, entries: [...prev, ...added].slice(-400) }
   return i >= 0 ? list.map((a, j) => (j === i ? next : a)) : [...list, next]
+}
+
+/** A mate's recent turns, live: steps and the text being written. Oldest first. */
+export function useTurns(bridge: Bridge, mateId: string): TurnView[] {
+  const [turns, setTurns] = useState<TurnView[]>([])
+  useEffect(() => {
+    if (!mateId) {
+      setTurns([])
+      return
+    }
+    let live = true
+    const early: Extract<StreamEvent, { type: 'turn' }>[] = []
+    let loaded = false
+    const off = bridge.onEvent((ev) => {
+      if (ev.type !== 'turn' || ev.mate_id !== mateId) return
+      if (!loaded) return void early.push(ev)
+      setTurns((ts) => mergeTurn(ts, ev))
+    })
+    bridge
+      .api<TurnView[]>('GET', `/v1/mates/${mateId}/turns`)
+      .catch(() => [] as TurnView[])
+      .then((list) => {
+        if (!live) return
+        loaded = true
+        setTurns(early.reduce(mergeTurn, list))
+      })
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, mateId])
+  return turns
+}
+
+/** Folds one `turn` event in: new steps added, the draft replaced when sent. */
+export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'turn' }>): TurnView[] {
+  const i = list.findIndex((t) => t.turn === ev.turn)
+  const prev: TurnView = i >= 0 ? list[i] : { turn: ev.turn, started_at: ev.started_at, entries: [] }
+  const seen = new Set(prev.entries.map((e) => `${e.at}|${e.kind}|${e.text}`))
+  const added = (ev.entries ?? []).filter((e) => !seen.has(`${e.at}|${e.kind}|${e.text}`))
+  const next: TurnView = {
+    ...prev,
+    entries: [...prev.entries, ...added].slice(-300),
+    draft: ev.draft !== undefined ? ev.draft : prev.draft,
+    ended_at: ev.ended_at ?? prev.ended_at ?? null,
+  }
+  if (next.ended_at) next.draft = null
+  return i >= 0 ? list.map((t, j) => (j === i ? next : t)) : [...list, next].slice(-9)
 }
 
 /** The sticky target, shared by every window. */

@@ -139,6 +139,8 @@ struct Live {
     commands: Vec<String>,
     /// Subagents its turns started, oldest first (core/agents.rs).
     subagents: Vec<ttyl_api::api::SubagentDetail>,
+    /// Its running turn and the last few finished ones (core/activity.rs).
+    turns: Vec<ttyl_api::api::TurnView>,
     /// Inbox state (core/attention.rs).
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
@@ -171,6 +173,7 @@ impl Live {
             waiting: Vec::new(),
             commands: Vec::new(),
             subagents: Vec::new(),
+            turns: Vec::new(),
             inbox: attention::Inbox::default(),
             asleep: None,
             closing: false,
@@ -1718,6 +1721,7 @@ impl Core {
         l.channel = None;
         l.disconnected_since = Some(now_ms());
         let closing = l.closing;
+        self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
         if closing {
             drop(inner);
@@ -1873,6 +1877,7 @@ impl Core {
                 ChannelFrame::PermissionRequest { .. }
                     | ChannelFrame::Search { .. }
                     | ChannelFrame::Subagent { .. }
+                    | ChannelFrame::Activity { .. }
                     | ChannelFrame::Queue { .. }
                     | ChannelFrame::Commands { .. }
                     | ChannelFrame::RateLimit { .. }
@@ -1953,6 +1958,16 @@ impl Core {
                 ChannelFrame::Subagent { req, update } => {
                     (req, self.on_subagent(&mut inner, mate_id, *update))
                 }
+                ChannelFrame::Activity {
+                    req,
+                    turn,
+                    entries,
+                    draft,
+                    done,
+                } => (
+                    req,
+                    self.on_activity(&mut inner, mate_id, turn, entries, draft, done),
+                ),
                 ChannelFrame::SuggestName { req, name } => {
                     (req, self.on_suggest_name(&mut inner, mate_id, name))
                 }
@@ -3256,6 +3271,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
     })
 }
 
+mod activity;
 mod attention;
 mod cleanup;
 mod factory;

@@ -712,11 +712,11 @@ const ptBR: Record<string, string> = {
   'In workspace {n}: new mates start here.': 'No workspace {n}: parças novos começam aqui.',
   'new mate': 'parça novo',
   '→ {names} at {time}': '→ {names} às {time}',
-  'Message {name}…  (⏎ queues, ⌥⏎ steers the current turn)': 'Mensagem pro {name}…  (⏎ entra na fila, ⌥⏎ redireciona o turno atual)',
+  'Message {name}…  ⌥⏎ steers': 'Mensagem pro {name}…  ⌥⏎ redireciona',
   'Message {name}…': 'Mensagem pro {name}…',
   'Message every mate…': 'Mensagem pra todos os parças…',
   'Message every mate in workspace {n}…': 'Mensagem pra todos os parças do workspace {n}…',
-  'Ask a new mate anything…  (@ to pick one, / for commands, ⌘⏎ runs it in the background)': 'Peça qualquer coisa a um parça novo…  (@ pra escolher um, / pra comandos, ⌘⏎ roda em segundo plano)',
+  'Ask a new mate…  @ picks one, / for commands': 'Peça a um parça novo…  @ escolhe um, / pra comandos',
   'Heard, not sent': 'Ouvido, não enviado',
   'Nobody was named. Click to send it.': 'Ninguém foi chamado. Clique pra enviar.',
   'Workspace {n} created. New mates start there; @name:{n} starts one from anywhere.': 'Workspace {n} criado. Parças novos começam lá; @nome:{n} começa um de qualquer lugar.',
@@ -1197,6 +1197,14 @@ const ptBR: Record<string, string> = {
   "Workspace {n} is created, but its coding team isn't set up: {error}": 'O workspace {n} foi criado, mas o time de código não foi montado: {error}',
   'Set up the team': 'Montar o time',
   "Couldn't load this workspace's coding team: {error}": 'Não deu pra carregar o time de código deste workspace: {error}',
+  // Live turns (components/TurnSteps.tsx)
+  'Show all of it': 'Mostrar tudo',
+  '1 earlier step': '1 passo anterior',
+  '{n} earlier steps': '{n} passos anteriores',
+  'Hide the steps': 'Esconder os passos',
+  'Show what it did': 'Ver o que ele fez',
+  '1 step': '1 passo',
+  '{n} steps': '{n} passos',
 }
 
 export default ptBR

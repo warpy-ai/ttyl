@@ -396,6 +396,62 @@ async fn a_web_search_is_one_message_that_fills_in() {
 }
 
 #[tokio::test]
+async fn a_turn_streams_live_and_is_kept_after_it_ends() {
+    use ttyl_api::api::{SubagentEntry, SubagentEntryKind, TurnDraft, TurnDraftKind};
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    while rx.try_recv().is_ok() {}
+    let (_, mut stream) = f.core.subscribe();
+    let frame = |req, entries: Vec<SubagentEntry>, draft, done| ChannelFrame::Activity {
+        req,
+        turn: "m_1".into(),
+        entries,
+        draft,
+        done,
+    };
+    let ack = f
+        .core
+        .channel_frame(&a.id, conn, frame(1, vec![], None, false));
+    assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    let draft = TurnDraft {
+        kind: TurnDraftKind::Text,
+        text: "Reading the".into(),
+    };
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        frame(2, vec![], Some(Some(draft.clone())), false),
+    );
+    let turns = f.core.turns(&a.id).unwrap();
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].draft, Some(draft));
+    let step = SubagentEntry {
+        kind: SubagentEntryKind::Tool,
+        text: " Bash ls ".into(),
+        at: 5,
+    };
+    f.core
+        .channel_frame(&a.id, conn, frame(3, vec![step], Some(None), false));
+    let turns = f.core.turns(&a.id).unwrap();
+    assert_eq!(turns[0].entries[0].text, "Bash ls");
+    assert_eq!(turns[0].draft, None);
+    // Every change went out on the stream.
+    let mut seen = 0;
+    while let Ok(ev) = stream.try_recv() {
+        if matches!(ev, StreamEvent::Turn { .. }) {
+            seen += 1;
+        }
+    }
+    assert_eq!(seen, 3);
+    // The worker going away ends the turn; its steps stay.
+    f.core.channel_closed(&a.id, conn);
+    let turns = f.core.turns(&a.id).unwrap();
+    assert!(turns[0].ended_at.is_some());
+    assert_eq!(turns[0].entries.len(), 1);
+}
+
+#[tokio::test]
 async fn subagents_are_tracked_stopped_and_sent_notes() {
     use ttyl_api::api::{SubagentEntry, SubagentEntryKind, SubagentStatus, SubagentUpdate};
     let f = fixture();

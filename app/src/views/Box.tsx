@@ -6,9 +6,10 @@ import { Thumb } from '../components/Thumb.tsx'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
-import { label, useMessages, useSubagents, type DaemonState } from '../lib/store.ts'
+import { label, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
+import { TurnSteps } from '../components/TurnSteps.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, MateView, MessageView, WorkspaceView } from '../lib/types.ts'
+import type { ApprovalView, MateView, MessageView, TurnView, WorkspaceView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
@@ -132,10 +133,13 @@ function Message({
   queued,
   bridge,
   refs,
+  turn,
 }: {
   bridge: Bridge
   /** Resolves links and #N references in the mate's words. */
   refs: Refs
+  /** For a reply: the finished turn behind it, which its "Worked for" line unfolds. */
+  turn?: TurnView
   /** Waiting behind the running turn: drawn with a dashed edge. */
   queued?: boolean
   m: MessageView
@@ -153,15 +157,36 @@ function Message({
   const gap = !prev || m.created_at - prev.created_at > TEN_MIN
   const time = new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   const worked = asked ? workedFor(m, asked) : null
+  const steps = turn?.entries.length ?? 0
+  const [unfolded, setUnfolded] = useState(false)
   return (
     <>
       {gap && <div className="msg system">{time}</div>}
-      {worked !== null && (
-        // Rare UI's AI status, inline: how long the mate took on this reply.
-        <div className="msg inline-status">
-          <AiStatus state="done" elapsed={worked} className="mate-status" />
-        </div>
-      )}
+      {worked !== null &&
+        (steps > 0 ? (
+          // How long the mate took, and the steps it took, one click away.
+          <div className="msg inline-status">
+            <button
+              type="button"
+              className={`worked-toggle${unfolded ? ' open' : ''}`}
+              aria-expanded={unfolded}
+              onClick={() => setUnfolded(!unfolded)}
+              title={unfolded ? t('Hide the steps') : t('Show what it did')}
+            >
+              <AiStatus state="done" elapsed={worked} className="mate-status" />
+              <span className="worked-steps">{steps === 1 ? t('1 step') : t('{n} steps', { n: steps })}</span>
+              <svg className="chev" width="8" height="8" viewBox="0 0 8 8" aria-hidden>
+                <path d="M2.5 1.5 5.5 4l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            {unfolded && turn && <TurnSteps turn={turn} refs={refs} />}
+          </div>
+        ) : (
+          // Rare UI's AI status, inline: how long the mate took on this reply.
+          <div className="msg inline-status">
+            <AiStatus state="done" elapsed={worked} className="mate-status" />
+          </div>
+        ))}
       {m.search ? (
         <div className="msg search-note" title={time}>
           <Search search={m.search} onOpen={onOpen} />
@@ -304,6 +329,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   const messages = useMessages(bridge, mateId)
   // Subagents: chips in the footer, and the side panel with tabs.
   const subagents = useSubagents(bridge, mateId)
+  // What the mate is doing right now, and what it did on recent turns.
+  const turns = useTurns(bridge, mateId)
   // Helpers: mates this one started, in the same strip and panel.
   const helpers = state.helpers.filter((h) => h.parent === mateId)
   const github = useWorkspaceGithub(bridge, mate?.workspace)
@@ -591,6 +618,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
   // Running and stalled notes live in the activity line under the header.
   const live = mate.status === 'running' || mate.status === 'stalled'
   const byId = new Map(messages.map((m) => [m.id, m]))
+  const turnsById = new Map(turns.filter((x) => x.ended_at).map((x) => [x.turn, x]))
+  const lastTurn = turns.at(-1)
+  const running = lastTurn && !lastTurn.ended_at ? lastTurn : undefined
   const rail = railSections(messages)
   const stateText = mate.asleep
     ? t('{status} · asleep', { status: statusLabel(mate.status) })
@@ -858,12 +888,15 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             queued={queuedIds.has(m.id)}
             bridge={bridge}
             refs={refs}
+            turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
           />
         ))}
         {live && (
-          // Rare UI's AI status, inline at the foot of the conversation.
+          // Rare UI's AI status, inline at the foot of the conversation,
+          // with what the mate is doing right now under it.
           <div className="msg inline-status live">
             <MateStatus mate={mate} className="mate-status" />
+            {running && <TurnSteps key={running.turn} turn={running} live refs={refs} />}
           </div>
         )}
         {(() => {
