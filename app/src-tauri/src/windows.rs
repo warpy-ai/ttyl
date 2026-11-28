@@ -1370,7 +1370,7 @@ fn save_window(app: &AppHandle, id: &str, w: &WebviewWindow) {
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let label = window.label().to_owned();
     let Some(id) = label.strip_prefix("box-") else {
-        if label == "manage" {
+        if label == "manage" || label == "main" {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let _ = window.hide();
@@ -1798,6 +1798,13 @@ pub(crate) fn sink_panels(app: &AppHandle, sink: bool) {
 /// windows): the closed bar opens, or the open one comes forward with
 /// every box.
 pub fn on_activated(app: &AppHandle) {
+    // The one window has its own input bar: no floating one over it.
+    if app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+    {
+        return;
+    }
     float_bar(app, true);
     let open = app
         .get_webview_window("bar")
@@ -2367,4 +2374,34 @@ fn run_gesture(app: AppHandle, w: WebviewWindow, id: String, g: Gesture, gen: u6
         }
         apply_tiling(&app, true);
     }
+}
+
+/// The one ttyl window: workspaces as tabs, every mate a session with its
+/// own terminals. `mate` focuses that mate's session when given.
+#[tauri::command]
+pub fn show_window(app: AppHandle, mate: Option<String>) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window("main") {
+        if let Some(id) = mate {
+            let _ = app.emit_to("main", "ttyl://focus-session", id);
+        }
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let (x, y, w, h) = work_area(&app);
+    let (ww, wh) = ((w - 80.0).min(1440.0), (h - 60.0).min(900.0));
+    let builder = WebviewWindowBuilder::new(&app, "main", WebviewUrl::App("index.html".into()))
+        .initialization_script(boot_script("window", mate.as_deref(), false))
+        .title("ttyl")
+        .resizable(true)
+        .min_inner_size(760.0, 480.0)
+        .inner_size(ww, wh)
+        .position(x + (w - ww) / 2.0, y + (h - wh) / 2.0);
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
 }

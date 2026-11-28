@@ -197,6 +197,19 @@ export interface Bridge {
    */
   setLanguage(choice: string): Promise<void>
   hideOnboarding(): Promise<void>
+
+  /**
+   * Attaches to a session terminal: `onData` gets its scrollback, then live
+   * output, then `null` once it closes. The returned function detaches;
+   * the terminal keeps running in ttyld.
+   */
+  termAttach(id: string, onData: (bytes: Uint8Array | null) => void): () => void
+  /** Keystrokes or pasted text for an attached terminal. */
+  termWrite(id: string, data: string): void
+  /** The one ttyl window (⌘0 from the menu bar), on a mate's session when given. */
+  showWindow(mate?: string): Promise<void>
+  /** Another window asked the one window to show a mate's session. */
+  onFocusSession(cb: (mate: string) => void): () => void
 }
 
 let bridge: Bridge | null = null

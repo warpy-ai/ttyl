@@ -2265,3 +2265,83 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .workspace-settings .kept-list li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .workspace-settings .kept-list .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-settings .kept-list .dim { flex: none; }
+
+/* ---- the one window (views/Window.tsx) ----------------------------- */
+
+html[data-view='window'] body { background: var(--window-bg); }
+:root { --window-bg: #ececf0; }
+@media (prefers-color-scheme: dark) { :root { --window-bg: #0e0e11; } }
+.window { height: 100%; display: grid; grid-template-rows: 38px minmax(0, 1fr) auto; }
+.window-title { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 0; user-select: none; -webkit-user-select: none; }
+.window-lights { width: 78px; height: 100%; flex: none; }
+.window-tabs { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.window-tabs::-webkit-scrollbar { display: none; }
+.window-tab {
+  display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+  border: 0; border-radius: 7px; background: none; color: var(--text-dim);
+  font: 500 12.5px/1 var(--font); white-space: nowrap; cursor: default;
+}
+.window-tab:hover { background: var(--fill-soft); color: var(--text); }
+.window-tab.on { background: var(--solid); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
+.window-tab .dim, .window .dim { color: var(--text-dim); }
+.window-tab-count { font-size: 11px; color: var(--text-dim); min-width: 14px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--fill-soft); display: inline-flex; align-items: center; justify-content: center; }
+.window-title-end { margin-left: auto; display: flex; gap: 2px; align-self: stretch; align-items: center; }
+.window-main { display: flex; gap: 8px; padding: 0 8px; min-height: 0; }
+.window-inbox {
+  width: 248px; flex: none; overflow-y: auto; border-radius: 14px; background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--edge); padding: 6px; scrollbar-width: none;
+}
+.window-inbox-head { font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 8px 4px; }
+.window-inbox-row {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); text-align: left; cursor: default;
+}
+.window-inbox-row:hover { background: var(--fill-soft); }
+.window-inbox-row.on { background: var(--fill); }
+.window-inbox-row .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.window-inbox-row .name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.window-inbox-row .name .ws-tag { font-size: 10px; font-weight: 500; color: var(--text-dim); margin-left: 4px; }
+.window-inbox-row .line { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--fill); }
+.status-dot.running { background: #3fb950; }
+.status-dot.stalled { background: #d29922; }
+.status-dot.ask { background: var(--ask); }
+.status-dot.error { background: var(--error); }
+.window-grid { flex: 1; min-width: 0; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 8px; }
+.window-empty { align-self: center; justify-self: center; text-align: center; font-size: 13px; }
+.window-empty .head { font-weight: 600; margin-bottom: 4px; }
+.window-bar { padding: 8px 8px 10px; display: flex; justify-content: center; }
+.window-bar .bar { max-width: 100%; }
+
+.session { min-width: 0; min-height: 0; display: flex; }
+.session > .box { flex: 1; min-width: 0; box-shadow: inset 0 0 0 1px var(--edge); }
+.session.focused > .box { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 28%, transparent); }
+.box.pane .box-header { cursor: default; }
+
+.session-tabs { display: flex; align-items: center; gap: 2px; padding: 0 8px 6px; flex: none; position: relative; border-bottom: 1px solid var(--edge); }
+.session-tab { display: inline-flex; align-items: center; border-radius: 6px; color: var(--text-dim); }
+.session-tab > button, button.session-tab {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: none; color: inherit; font: 500 12px/1 var(--font); cursor: default; white-space: nowrap;
+}
+.session-tab .mono { font-family: var(--mono); font-size: 11.5px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.session-tab:hover { color: var(--text); background: var(--fill-soft); }
+.session-tab.on { color: var(--text); background: var(--fill); }
+.session-tab.exited .mono { text-decoration: line-through; opacity: 0.7; }
+.session-tab .tab-x { width: 18px; height: 18px; padding: 0; justify-content: center; opacity: 0; font-size: 14px; }
+.session-tab:hover .tab-x, .session-tab.on .tab-x { opacity: 0.7; }
+.session-tab .tab-x:hover { opacity: 1; background: var(--fill); }
+.tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
+.tab-dot.ask { background: var(--ask); }
+.session-add { position: relative; }
+.session-add .icon-btn { font-size: 15px; line-height: 1; }
+.menu.session-menu { position: absolute; top: 26px; left: 0; z-index: 20; }
+.menu.session-menu button { display: flex; align-items: center; gap: 8px; }
+.menu.session-menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.session-ask input { height: 22px; width: 220px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font-size: 12px; }
+.session-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px 10px; display: flex; }
+.term-host { flex: 1; min-width: 0; min-height: 0; }
+.term-host .xterm { height: 100%; }
+.term-host .xterm-viewport { background: transparent !important; scrollbar-width: thin; }
+.term-exited { position: absolute; right: 12px; bottom: 10px; font-size: 11px; color: var(--text-dim); background: var(--fill); padding: 3px 8px; border-radius: 6px; }

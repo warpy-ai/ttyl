@@ -1227,6 +1227,27 @@ const ptBR: Record<string, string> = {
   'Tailscale isn’t running on this Mac.': 'O Tailscale não está rodando neste Mac.',
   'Opens Tailscale. Turn it on from its menu bar icon.': 'Abre o Tailscale. Ligue pelo ícone na barra de menus.',
   'Waiting for Tailscale… this page checks again on its own.': 'Esperando o Tailscale… esta página confere de novo sozinha.',
+  // The one window and session tabs.
+  'Workspace {n} (⌃{n})': 'Workspace {n} (⌃{n})',
+  'Inbox column (⌘\\)': 'Coluna da caixa de entrada (⌘\\)',
+  'No mates in this workspace yet': 'Nenhum parça neste workspace ainda',
+  'Type below to start one, or /new <name>.': 'Digite abaixo para chamar um, ou /new <nome>.',
+  'Nothing yet.': 'Nada ainda.',
+  'Session tabs': 'Abas da sessão',
+  'Stream': 'Fluxo',
+  'Opened by the mate': 'Aberta pelo parça',
+  'Close (⌘⇧W)': 'Fechar (⌘⇧W)',
+  'New tab (⌘T for a terminal)': 'Nova aba (⌘T para um terminal)',
+  'New tab': 'Nova aba',
+  'Run a command…': 'Rodar um comando…',
+  'Neovim…': 'Neovim…',
+  'bun run dev': 'bun run dev',
+  'a file, or empty for the folder': 'um arquivo, ou vazio para a pasta',
+  'Command to run': 'Comando para rodar',
+  'File to open in Neovim': 'Arquivo para abrir no Neovim',
+  'Open as its own window': 'Abrir na própria janela',
+  'Back to the grid (⌘⇧E)': 'Voltar para a grade (⌘⇧E)',
+  'Zoom this session (⌘⇧E)': 'Ampliar esta sessão (⌘⇧E)',
 }
 
 export default ptBR

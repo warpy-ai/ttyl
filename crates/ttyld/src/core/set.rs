@@ -559,6 +559,15 @@ pub(crate) fn write_files(
     }
 }
 
+fn term_err(e: crate::terms::TermError) -> super::CoreError {
+    use crate::terms::TermError;
+    match e {
+        TermError::NotFound(_) => super::CoreError::NotFound(e.to_string()),
+        TermError::BadRequest(_) => super::CoreError::BadRequest(e.to_string()),
+        TermError::Spawn(_) => super::CoreError::Internal(anyhow::anyhow!(e.to_string())),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -627,14 +636,5 @@ mod tests {
             std::fs::read_to_string(ws.join("CLAUDE.md")).unwrap(),
             "mine"
         );
-    }
-}
-
-fn term_err(e: crate::terms::TermError) -> super::CoreError {
-    use crate::terms::TermError;
-    match e {
-        TermError::NotFound(_) => super::CoreError::NotFound(e.to_string()),
-        TermError::BadRequest(_) => super::CoreError::BadRequest(e.to_string()),
-        TermError::Spawn(_) => super::CoreError::Internal(anyhow::anyhow!(e.to_string())),
     }
 }

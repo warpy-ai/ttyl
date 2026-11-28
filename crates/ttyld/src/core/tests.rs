@@ -4023,7 +4023,10 @@ async fn session_terminals_over_the_socket() {
         .unwrap();
     assert_eq!(listed.len(), 1);
 
-    let mut ws = client.ws(&format!("/v1/terms/{}/io", term.id)).await.unwrap();
+    let mut ws = client
+        .ws(&format!("/v1/terms/{}/io", term.id))
+        .await
+        .unwrap();
     ws.send(WsMessage::Text("echo ws-$((6*7)) $TTYL_MATE\n".into()))
         .await
         .unwrap();
@@ -4044,7 +4047,10 @@ async fn session_terminals_over_the_socket() {
         .unwrap_or_else(|_| panic!("no echo in: {seen}"));
 
     // A second client attaching later gets the scrollback first.
-    let mut late = client.ws(&format!("/v1/terms/{}/io", term.id)).await.unwrap();
+    let mut late = client
+        .ws(&format!("/v1/terms/{}/io", term.id))
+        .await
+        .unwrap();
     match tokio::time::timeout(std::time::Duration::from_secs(5), late.next()).await {
         Ok(Some(Ok(WsMessage::Binary(b)))) => {
             assert!(String::from_utf8_lossy(&b).contains(&want))

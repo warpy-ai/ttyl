@@ -154,6 +154,34 @@ The row is part of the bar's window: it never takes focus and is click-through o
 
 Saving restarts the workspace's idle mates when the folder, repositories or variables changed (with their recent conversation, like a profile change) and says which busy ones pick it up on their next restart. Moving a mate into a workspace with a different folder, repositories or variables restarts it there too.
 
+### The one window
+
+One ordinary macOS window (`main`, opened at launch and from the menu bar's
+**Open ttyl window**) holds everything, like a terminal multiplexer where
+every mate is a session:
+
+- **Title bar:** workspaces as tabs (⌃1–9), each with its mate count and an
+  amber dot when one needs you; `+` adds a workspace.
+- **Left column:** the Inbox (Needs you, Working, Later, Settled) across
+  every workspace. Clicking a row shows that mate's session. ⌘\ hides it.
+- **Grid:** every top-level mate in the workspace as a session pane, as
+  square as the width allows. ⌘1–9 focuses mate N's session (switching
+  workspace if needed); ⌘⇧E zooms the focused pane over the grid, Esc
+  returns. The pane's tear-off button opens it as its own floating box.
+- **Input bar:** along the bottom, talking to the focused session.
+
+A session pane is the mate's box with a tab strip under its header:
+**Stream** (the conversation, cards and live turn) first, then the
+terminals the session owns. `+` (or ⌘T) opens a Terminal; it also offers
+**Run a command…** and **Neovim…**. ⌃Tab walks the tabs; ⌘⇧W closes a
+terminal tab. Terminals are run by ttyld in the mate's worktree, survive
+the window closing, and replay their scrollback on attach. nvim tabs have
+`TTYL_MATE` set, so ttyl.nvim's `ga` asks this session's mate.
+
+Mates can open tabs in their own session too (a dev server, a file in
+nvim). Those never take the keyboard: the tab appears with a blue dot
+until you look at it.
+
 ### Pill
 
 While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, a sand ring when in Later, faint grey waiting). Hovering it, when something needs you, grows the [island](#inbox) above it. Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, it goes behind other apps like the bar, and it stays on the bar's screen.

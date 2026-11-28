@@ -2,6 +2,7 @@
 //! and the desktop app's Tauri shell.
 
 pub use hyper::Method;
+pub use tokio_tungstenite::tungstenite::Message as WsMessage;
 
 use std::path::{Path, PathBuf};
 

@@ -11,6 +11,7 @@ import { useActiveWorkspace } from './lib/store.ts'
 import { Huddle, useHuddle } from './views/Huddle.tsx'
 import { Manage, type ManageTab } from './views/Manage.tsx'
 import { Onboarding } from './views/Onboarding.tsx'
+import { Window } from './views/Window.tsx'
 import { useWindowShortcuts } from './lib/shortcuts.ts'
 import './rare.css'
 import './styles.css'
@@ -109,6 +110,11 @@ function OnboardingView({ bridge }: { bridge: Bridge }) {
   )
 }
 
+/** The one window: workspaces, the Inbox and every mate as a session. */
+function WindowView({ bridge }: { bridge: Bridge }) {
+  return <Window bridge={bridge} initial={params.get('id')} />
+}
+
 const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
   manage: ManageView,
   onboarding: OnboardingView,
@@ -116,6 +122,7 @@ const VIEWS: Record<string, (p: { bridge: Bridge }) => React.ReactNode> = {
   bar: BarView,
   box: BoxView,
   huddle: HuddleView,
+  window: WindowView,
   demo: Desktop,
 }
 

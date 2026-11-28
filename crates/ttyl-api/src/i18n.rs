@@ -161,6 +161,7 @@ const PT_BR: &[(&str, &str)] = &[
     ),
     ("New mate", "Novo parça"),
     ("Show input bar", "Mostrar a barra"),
+    ("Open ttyl window", "Abrir a janela do ttyl"),
     ("Take a snapshot (both ⇧)", "Tirar uma captura (os dois ⇧)"),
     ("Arrange boxes", "Organizar janelas"),
     ("Keep mates on top", "Manter parças na frente"),

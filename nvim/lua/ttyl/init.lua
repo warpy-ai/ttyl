@@ -10,7 +10,8 @@ local defaults = {
   -- The `ttyl` program, as a list or a string.
   cmd = 'ttyl',
   -- Who `ga` and `:Ttyl` ask when you don't name a mate: a number or a
-  -- name. Unset, the first ask opens the mate picker and remembers it.
+  -- name. Unset, nvim opened in a mate's session (TTYL_MATE set) asks that
+  -- mate; otherwise the first ask opens the mate picker and remembers it.
   mate = nil,
   -- Map the `ga` operator (ask about a motion) and visual `ga`.
   keymaps = true,
@@ -199,6 +200,9 @@ local function with_mate(target, cb)
     cb(state.mate)
   elseif M.config.mate then
     cb({ target = tostring(M.config.mate), name = tostring(M.config.mate) })
+  elseif vim.env.TTYL_MATE and vim.env.TTYL_MATE ~= '' then
+    -- A session's nvim tab: ttyld names the mate whose session it is.
+    cb({ target = vim.env.TTYL_MATE, name = vim.env.TTYL_MATE })
   else
     M.pick(cb)
   end

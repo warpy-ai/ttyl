@@ -10,6 +10,7 @@ mod language;
 mod setup;
 mod snapshot;
 mod speech;
+mod terms;
 mod tiling;
 mod voice;
 mod windows;
@@ -66,6 +67,10 @@ pub fn run() {
             daemon::open_terminal,
             daemon::open_mate_folder,
             daemon::open_url,
+            terms::term_attach,
+            terms::term_write,
+            terms::term_detach,
+            windows::show_window,
             folders::pick_folder,
             folders::pick_file,
             folders::copy_text,
@@ -133,6 +138,7 @@ pub fn run() {
 
             language::load();
             let daemon = Arc::new(Daemon::new(daemon::socket_path()));
+            app.manage(terms::Attached::default());
             app.manage(Arc::clone(&daemon));
             app.manage(windows::Layout::load());
             app.manage(voice::Voice::default());
@@ -158,6 +164,10 @@ pub fn run() {
                 if let Err(e) = windows::show_onboarding(app.handle().clone()) {
                     eprintln!("ttyl: could not open setup: {e}");
                 }
+            } else if let Err(e) = windows::show_window(app.handle().clone(), None) {
+                // The one window opens at launch; the bar and boxes still
+                // work beside it (⌥Space).
+                eprintln!("ttyl: could not open the window: {e}");
             }
             windows::spawn_hit_test(app.handle().clone());
             windows::spawn_bar_follow(app.handle().clone());
@@ -197,6 +207,13 @@ pub fn tray_menu(
         tr("New mate"),
         true,
         Some("CmdOrCtrl+N"),
+    )?)?;
+    menu.append(&MenuItem::with_id(
+        app,
+        "window",
+        tr("Open ttyl window"),
+        true,
+        Some("CmdOrCtrl+0"),
     )?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -422,6 +439,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             match id.as_str() {
                 "new" => app.emit_to_bar_new(),
                 "bar" => windows::toggle_bar(app),
+                "window" => {
+                    let _ = windows::show_window(app.clone(), None);
+                }
                 "arrange" => windows::arrange_boxes(app.clone()),
                 "ontop" => {
                     let on = app.state::<windows::Layout>().mates_on_top();

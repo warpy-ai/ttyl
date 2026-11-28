@@ -522,6 +522,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         | StreamEvent::Integration { .. }
         | StreamEvent::IntegrationRemoved { .. }
         | StreamEvent::Passed { .. } => {}
+        StreamEvent::Term { .. } | StreamEvent::TermClosed { .. } => {}
         StreamEvent::ShowBox { mate_id, .. } => {
             // A mate's `show_box`: beside the others, keyboard stays put.
             let (app, id) = (app.clone(), mate_id.clone());

@@ -1,6 +1,7 @@
 // A stand-in for ttyld that runs in the browser, so the design can be
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
+import { createDemoTerms } from './demo-terms.ts'
 import type { Bridge, ManageTab } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
@@ -156,6 +157,7 @@ export function createDemoBridge(): Bridge {
   const palettes = new Bus<null>()
   const inboxes = new Bus<null>()
   const mates = new Map<string, MateView>()
+  const demoTerms = createDemoTerms((ev) => events.emit(ev))
   const messages = new Map<string, MessageView[]>()
   const approvals = new Map<string, ApprovalView>()
   let witty = 0
@@ -1093,6 +1095,14 @@ export function createDemoBridge(): Bridge {
     const fail = (m: string) => {
       throw new Error(m)
     }
+    if (res === 'mates' && sub === 'terms') {
+      return (method === 'POST' ? demoTerms.open(rid!, body as { kind?: string; command?: string; title?: string }) : demoTerms.list(rid!)) as T
+    }
+    if (res === 'terms') {
+      if (method === 'DELETE') demoTerms.close(rid!)
+      if (sub === 'input') demoTerms.write(rid!, (body as { data: string }).data)
+      return null as T
+    }
     if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid), body) as T
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
     if (res === 'github' && rid === 'issues') {
@@ -1779,6 +1789,10 @@ export function createDemoBridge(): Bridge {
     },
     alertTest: async () => {},
     setLanguage: async () => {},
+    termAttach: (tid, onData) => demoTerms.attach(tid, onData),
+    termWrite: (tid, data) => demoTerms.write(tid, data),
+    showWindow: async () => {},
+    onFocusSession: () => () => {},
     ...demoSetup(voice),
   }
 }

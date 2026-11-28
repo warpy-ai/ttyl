@@ -148,5 +148,27 @@ export function createTauriBridge(): Bridge {
     setupFinish: () => invoke('setup_finish'),
     showOnboarding: () => invoke('show_onboarding'),
     hideOnboarding: () => invoke('hide_onboarding'),
+    termAttach: (id, onData) => {
+      let dead = false
+      let off: (() => void) | null = null
+      listen<{ id: string; data: string; closed: boolean }>('ttyl://term', (e) => {
+        if (e.payload.id !== id || dead) return
+        if (e.payload.closed) return onData(null)
+        onData(Uint8Array.from(atob(e.payload.data), (c) => c.charCodeAt(0)))
+      }).then((u) => {
+        if (dead) return u()
+        off = u
+        // Listening first, so the scrollback that arrives first isn't missed.
+        invoke('term_attach', { id }).catch(() => onData(null))
+      })
+      return () => {
+        dead = true
+        off?.()
+        void invoke('term_detach', { id }).catch(() => {})
+      }
+    },
+    termWrite: (id, data) => void invoke('term_write', { id, data }).catch(() => {}),
+    showWindow: (mate) => invoke('show_window', { mate: mate ?? null }),
+    onFocusSession: (cb) => sub<string>('ttyl://focus-session', cb),
   }
 }
