@@ -8,11 +8,11 @@ This document covers how ttyl looks and feels on the desktop: the menu bar icon,
 
 ## Principles
 
-1. **Stay out of the way.** ttyl floats over your work and never takes focus. Nothing opens over what you are typing unless you asked for it.
+1. **Stay out of the way.** ttyl lives in one window and the menu bar, and never takes focus on its own. Nothing opens over what you are typing unless you asked for it.
 2. **One glance tells you everything.** The dock shows every mate's state without opening anything. You open a box only when you want to read.
 3. **Keyboard and voice first.** Every action has a shortcut, and the input bar handles both typing and speaking. The mouse is optional.
 4. **Calm by default, loud when it matters.** Running work is quiet. A mate that needs you is the only thing that pulses.
-5. **Glass, not chrome.** Surfaces are translucent and borderless so the desktop shows through. There are no title bars and no window chrome.
+5. **Ink, not chrome.** Surfaces are quiet and borderless. The window's only chrome is its title bar, which holds the workspaces.
 
 ## Visual language
 
@@ -105,15 +105,15 @@ The ttyl crescent: a moon with one small star, drawn as an 18 px template image 
 
 | Input | Result |
 | --- | --- |
-| Click | Toggle the input bar. If a mate is targeted, also toggle its box. |
-| Right-click or ⌥-click | Menu: New mate · Voice: Off / Push-to-talk / Open mic · Routines… · Profiles… · Integrations… · Settings… · Quit ttyl |
+| Click | Toggle the [window](#the-one-window), with the input bar ready. |
+| Right-click or ⌥-click | Menu: New mate · Open ttyl window · Arrange boxes · Workspaces… · Team stand-up · Skills… · Routines… · Profiles… · Apps… · Phone… · Reopen · Voice · Speak replies · Setup… · About ttyl · Quit ttyl. Each opens the window on what it names. |
 | Badge | Count of mates in `ask` (amber) or `error` (red) |
 
 ### Workspaces
 
-Mate icons live beside the input bar, on its right, never over other apps' windows. They are gathered by **workspace**: a set of mates that work on the same thing. The row is one glass capsule as tall as the bar, 12 px to its right, like a segmented control: each workspace is its number followed by its mates' icons. The current workspace sits on a lighter highlight and shows every mate at full size (36 px); the others show theirs small (26 px) and dimmed. Switching workspace (clicking it, ⌘1–9 to a mate in it, a mention) slides the highlight over with a slight spring while the old workspace's icons shrink and the new one's grow (320 ms).
+Mate icons live in the window's title bar. They are gathered by **workspace**: a set of mates that work on the same thing. The row is one capsule, like a segmented control: each workspace is its number followed by its mates' icons. The current workspace sits on a lighter highlight and shows every mate at full size (36 px); the others show theirs small (26 px) and dimmed. Switching workspace (clicking it, ⌘1–9 to a mate in it, a mention) slides the highlight over with a slight spring while the old workspace's icons shrink and the new one's grow (320 ms).
 
-The row never runs off the screen. When it doesn't fit between the bar and the screen's edge it steps down: other workspaces' icons go to 20 px, then the current one's to 28 px, then the other workspaces show only their number and a `+N`, and last the current one folds its last icons into `+N`. If numbers alone still don't fit, it wraps to a second line above. A `+N` whose hidden mates are in `ask` or `error` is amber.
+The row never runs off the window. When it doesn't fit in the title bar it steps down: other workspaces' icons go to 20 px, then the current one's to 28 px, then the other workspaces show only their number and a `+N`, and last the current one folds its last icons into `+N`. If numbers alone still don't fit, it wraps to a second line above. A `+N` whose hidden mates are in `ask` or `error` is amber.
 
 Workspaces are numbered 1 to 9. A workspace exists while it has a mate or once it is created (`/workspace create`, or the + tab in its settings), so an empty one shows as just its number. Mates start in the workspace you are in (the one you last picked, or the one holding the mate you target), or in the one a mention names: `@pam:2` starts `pam` in workspace 2. Workspace 1 always exists; removing another (`/workspace remove 2`, or Remove in its settings) moves its mates to 1 and deletes its settings and variables.
 
@@ -129,9 +129,9 @@ Workspaces are numbered 1 to 9. A workspace exists while it has a mate or once i
 | Click a workspace's number | Show that workspace: its mates' boxes open and tile, every other box tucks away. |
 | Click `+N` | A row of the hidden icons opens above it. |
 
-The row is part of the bar's window: it never takes focus and is click-through outside what it draws. When more than nine mates would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
+When more than nine mates would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
 
-**Workspace settings.** Right-click a workspace's number (or "Workspaces…" in the menu bar menu) to open its settings in the [panel](#panel): a row of workspace tabs, the mates in it as chips, then:
+**Workspace settings.** Right-click a workspace's number (or "Workspaces…" in the menu bar menu) to open its settings in the [Settings sheet](#sheets): a row of workspace tabs, the mates in it as chips, then:
 
 - **Name**, shown in tooltips and the Move menu.
 - **Folder**: where its mates run, typed or picked with **Choose…** (the macOS folder sheet). Empty, each mate works in its own folder.
@@ -142,7 +142,7 @@ The row is part of the bar's window: it never takes focus and is click-through o
 
 #### New workspace
 
-`/workspace create` opens the form above the input bar: Name and Folder side by side, then Git repositories, Environment and Context across. It never runs off the top of the screen: past the bar window's height (640 px, less on a short screen) the fields scroll while the header and buttons stay. ⌘⏎ creates, Esc cancels (Esc in the repository list only closes the list).
+`/workspace create` opens the form above the input bar: Name and Folder side by side, then Git repositories, Environment and Context across. It never runs off the top of the window: past its height the fields scroll while the header and buttons stay. ⌘⏎ creates, Esc cancels (Esc in the repository list only closes the list).
 
 - **Folder**: a path field with a folder icon and **Choose…**. ttyl looks at the folder as it changes: whether it exists (a quiet "No folder there yet" if not), whether it is a git checkout, and which `.env` files it has.
 - **Git repositories**: picked repositories show as chips (GitHub mark or folder icon, a lock for private ones, × to remove; Backspace in the empty box removes the last). Focusing the box opens a list under it, filtered as you type (name prefix first, then name, owner, description; every word must match), navigable with ↑ ↓ and ⏎:
@@ -158,21 +158,24 @@ Saving restarts the workspace's idle mates when the folder, repositories or vari
 
 ### The one window
 
-One ordinary macOS window (`main`, opened at launch and from the menu bar's
-**Open ttyl window**) is the desktop app inside a window, like a terminal
-multiplexer where every mate is a session. Nothing changes about how
-things work, only where they are drawn (lib/stage.ts runs the shell's
-window commands on tiles):
+ttyl has one ordinary macOS window (`main`), like a terminal multiplexer
+where every mate is a session. It opens at launch (on [Setup](#setup) the
+first time), and ⌥Space, a click on the menu bar icon or **Open ttyl
+window** bring it forward with the input bar ready; ⌥Space while it has the
+keyboard puts it away. Closing it only hides it: ttyl keeps running in the
+menu bar, and coming to the front (⌘Tab, the Dock) brings it back. Every
+menu bar item, notification and mate request opens it on what it names
+(lib/stage.ts runs them):
 
-- **Title bar:** the workspaces row, the same capsule as beside the bar.
+- **Title bar:** the [workspaces](#workspaces) row, and buttons for the
+  Inbox column and [Settings](#sheets).
   Boxes from any workspace share the one view, side by side; the active
   workspace is where new mates start.
-- **Tiles:** mates' boxes tile below exactly as on the desktop. Drag a
+- **Tiles:** mates' boxes tile below (see [Tiling](#chat-box)). Drag a
   header onto another box to swap, drag a gap to resize, ⌘⇧E expand,
   ⌘⇧F focus mode, ⌘M / ⌘W put a box away, ⌘⇧W close the mate, ⌘[ / ⌘]
   the side panel (the tile widens), ⌥⌘A arrange, ⌥⌘M minimize all (again
   brings them back), ⌘` cycle, ⌘1–9 mate N, ⌘0 the inbox, ⌘K the palette.
-  The tear-off button in a box's header floats it as its own window.
 - **Inbox column:** ⌘B (or the title bar's sidebar button) shows the
   Inbox on the left, every workspace's mates in Needs you, Working, Later
   and Settled; click one to focus its box. It starts closed and the tiles
@@ -192,15 +195,15 @@ Mates can open tabs in their own session too (a dev server, a file in
 nvim). Those never take the keyboard: the tab appears with a blue dot
 until you look at it.
 
-### Pill
+### Sheets
 
-While the input bar is closed, a small pill sits just above the macOS Dock, where the bar's bottom edge would be: a `⌥` keycap, the word "space", and one 6 px dot per mate (blue running, amber ask, red error, a hollow ring when stalled, a sand ring when in Later, faint grey waiting). Hovering it, when something needs you, grows the [island](#inbox) above it. Clicking it opens the bar, like ⌥Space. Mate boxes (and the huddle) hide with the bar and come back in their places when it opens; opening a mate from a notification or the menu bar brings the bar back too. It never takes focus, it goes behind other apps like the bar, and it stays on the bar's screen.
+Settings and Setup open as a sheet inside the window: it covers the tiles
+and the input bar under the title bar, opaque, its panel centred up to
+880 px wide. Esc or × closes it and the input bar takes the keyboard
+again. Asking for a mate (a notification, the menu bar) or ⌥Space closes
+it too.
 
-### Panel
-
-Settings, setup and focus mode all use one place: a large panel directly above the input bar, exactly as wide as the bar (720 px), 10 px above it, reaching up to 12 px under the menu bar. Opening it opens the bar too, so the two read as one tall surface. It moves with the bar to the bar's screen. It floats above the boxes while ttyl is in front and becomes an ordinary window while another app is, so it stays on screen behind that app instead of vanishing.
-
-**Focus mode** (⌘⇧F, or the focus button in a box's header) attaches one mate's box in the panel's place and tucks every other box away. Opening another mate while focused moves the focus to it. ⌘⇧F again, expanding a box (⌘⇧E), or arranging (⌥⌘A) ends it and the other boxes come back to their places.
+**Focus mode** (⌘⇧F, or the focus button in a box's header) attaches one mate's box above the input bar, as wide as the bar, and tucks every other box away. Opening another mate while focused moves the focus to it. ⌘⇧F again, expanding a box (⌘⇧E), or arranging (⌥⌘A) ends it and the other boxes come back to their places.
 
 ### Chat box
 
@@ -238,21 +241,16 @@ Settings, setup and focus mode all use one place: a large panel directly above t
 | Minimized | Not drawn; lives as its dock icon. |
 | Several open | They share the screen side by side. ⌘\` cycles focus. |
 
-**Tiling.** Boxes never overlap. Each screen tiles on its own: its boxes share its free area, 12 pt in from each side and under the menu bar, and on the input bar's screen 96 pt above the bottom so the bar stays clear. Boxes sit in columns side by side with 8 pt gaps; a column can hold several boxes stacked. A new box opens on the input bar's screen, or on the screen it was last on.
+**Tiling.** Boxes never overlap. They share the window's area under the title bar and above the input bar (and beside the Inbox column while it shows), in columns side by side with 8 pt gaps; a column can hold several boxes stacked.
 
-**Layering.** Boxes are ordinary windows: bring another app forward and it covers them. ⌥Space (or clicking any box) brings every box on that desktop forward together. "Keep mates on top" in the menu bar menu makes them float over every app instead; it is off by default and remembered. The input bar and pill float while ttyl is the active app, so no box covers them, and become ordinary windows when another app comes forward (the toggle makes them float always). A click on the bar while another app is in front brings ttyl forward and gives the bar the keyboard; the settings and setup panels float over the boxes while ttyl is in front and sink to ordinary windows (still on screen) while another app is. ttyl is a regular app with a Dock icon, so ⌘Tab reaches it: coming to the front opens the bar, or brings the open bar and every box forward.
-
-**Screens and desktops.** Drag a box's header onto another screen and it joins that screen's tiling when you let go (dropping onto another box on its own screen still swaps them). Each box lives on one macOS desktop (Space); move it to another with Mission Control. A box that leaves a desktop gives its space back there and takes a share on the desktop it lands on. Boxes come back on their screen after a restart; an unplugged screen's boxes move to the input bar's screen.
-
-- **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). It pops in from 85% of its size while the others slide over to make room. Every move takes 380 ms on Hyprland's `bezier(0.05, 0.9, 0.1, 1.05)`: fast off the mark, a soft landing with a hint of overshoot. In the app each frame sets a window's position and size together, about 120 times a second.
+- **Opening** a box gives it a share: a column of its own while one still fits at 320 pt wide, otherwise it joins the column with the fewest boxes (the rightmost on a tie). Tiles glide to new places in 200 ms without overshoot.
 - **Hiding or closing** a box gives its space back to its neighbours.
-- **Drag a header onto another box** to swap the two. The box follows the pointer, the box under it shows "Drop to swap", and letting go anywhere else on the same screen slides it back. Letting go on another screen moves it there.
-- **Drag the edge between two boxes** to move that split. No box gets narrower than 320 pt or shorter than 200 pt. A new box still takes an even share; the others keep their proportions.
-- **Drag an outer edge** (one facing the screen's edge, not another box) to move that side of the screen's tiling in or out, so the boxes stop short of the screen edge. Every box on that screen follows. It goes no further than the screen and no smaller than the boxes need, and each screen remembers its own, across restarts too.
+- **Drag a header onto another box** to swap the two. The box follows the pointer and the box under it shows "Drop to swap".
+- **Drag the gap between two boxes** to move that split. No box gets narrower than 320 pt or shorter than 200 pt. A new box still takes an even share; the others keep their proportions.
 
-The behaviour follows the spaceman tiling window manager (github.com/anomalyco/spaceman); no code is shared. Rules live in `app/src-tauri/src/tiling.rs` (shell) and `app/src/lib/tiling.ts` (browser demo).
+The behaviour follows the spaceman tiling window manager (github.com/anomalyco/spaceman); no code is shared. The rules live in `app/src/lib/tiling.ts`.
 
-**Arrange.** ⌥⌘A evens out every share, gives each screen's tiling its full area back and puts an expanded box back; ⌥⌘M minimizes them all and remembers which; pressed again while none shows, those boxes come back on their screens. ⌥⌘G gathers the current workspace's open boxes on the bar's screen; pressed again, each goes back to the screen it came from.
+**Arrange.** ⌥⌘A evens out every share and puts an expanded box back; ⌥⌘M minimizes them all and remembers which; pressed again while none shows, those boxes come back.
 
 ### Helpers and side panels
 
@@ -287,7 +285,7 @@ A pull request opens as a tab in the same side panel, next to helpers. Design no
 
 ### Input bar
 
-The input bar is 720 px wide and 52 px tall, centred, 12 px above the bottom of the screen (above the Dock if it is shown), with the [workspaces](#workspaces) on its right. Closed, it leaves the [pill](#pill) behind. By default it stays with the macOS Dock: on the screen where the Dock is showing, and it moves there (with the huddle) when the Dock moves to another screen or edge. With the Dock hidden it opens on the screen under the pointer. A grip left of the bar drags it to any screen; it lives there (saved in windows.json) while that screen is plugged in, and a double-click on the grip hands it back to the Dock. Like the menu bar icon, it appears with the global hotkey (default ⌥Space) and hides with Esc when empty.
+The input bar is 720 px wide and 52 px tall, centred along the bottom of the [window](#the-one-window). The global hotkey (default ⌥Space) brings the window forward with the bar ready. Esc in an empty bar clears the target, then closes the huddle.
 
 From left to right it holds:
 
@@ -319,7 +317,7 @@ From left to right it holds:
 
 **Mention autocomplete.** Typing `@` (at the start or after a space) opens a popover above the bar, as wide as the bar, listing open mates (glyph, number, name, status), then `all`, then "new mate named …". It filters as you type, ↑↓ moves through it and ⇥ or ⏎ picks. Picked mentions turn into chips inside the text.
 
-**Command palette.** ⌘K from any ttyl window shows the input bar with a palette over it. The palette is one searchable list of app actions:
+**Command palette.** ⌘K shows the input bar with a palette over it. The palette is one searchable list of app actions:
 
 - talk to a mate, open its box, stop it, or close it
 - start a new mate, or message every mate
@@ -338,7 +336,7 @@ Type to filter: every word has to match, and labels that start with what you typ
 | `/workspace remove <n>` | Removes workspace n; its mates move to 1. |
 | `/workspace <n>` · `/workspace settings [n]` | Switches to workspace n · opens its settings. |
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |
-| `/settings [tab]` | Opens the settings panel. |
+| `/settings [tab]` | Opens the Settings sheet. |
 | `/stop` | Stops the addressed mate, like ⌘. or the ■ button. |
 | `/rename <name>` | Renames the addressed mate (`PATCH /v1/mates/:id`); `/rename -` takes its name away. Offers the name it suggested. Claude Code's own `/rename` (a session title) isn't offered. |
 | `/branch <name>` | Cuts one branch across every repository the addressed mate has a worktree of, all or nothing (`POST /v1/mates/:id/branch`). The box header then shows it as a chip. Without a name it says which branch the mate is on. |
@@ -364,9 +362,9 @@ t3code's sidebar sorts tasks like email: Needs attention, Working, Snoozed, Sett
 
 **Settled by a merge.** When a mate links a pull request, a small chip sits in its box header beside the state: `● #76`, green while open, grey as a draft, purple once merged, red if closed; hovering shows the repository and title, clicking opens it on GitHub. When the last open one merges and the mate is idle, it settles by itself, with one quiet line in its box saying which pull request did it. No notification: finished work shouldn't tap you on the shoulder.
 
-"Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its icon, and a sand ring for its pill dot. Settled icons fade to 45% until hovered or targeted. A mate settled for a day closes itself (unless its box is open), and with nine open the oldest settled one makes room for a new one (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
+"Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its icon. Settled icons fade to 45% until hovered or targeted. A mate settled for a day closes itself (unless its box is open), and with nine open the oldest settled one makes room for a new one (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
 
-**The stack (⌘0).** ⌘0 from any ttyl window, the "N need you ⌘0" chip at the left of the bar, or Inbox in the ⌘K palette opens the stack directly above the bar, as wide as it. Needs you is open (and Working too when nothing needs you); the other groups are one line each, "WORKING (2)", with a rule and a chevron, like t3code. A row is the glyph tile with its status mark (amber "?", red "!", a dot for unread, the crescent for Later), `#3 name`, its workspace, and one line: the question or approval, the error, the first line of the reply, "Back from later · …", or "Until tomorrow 09:00 · …". Its age is on the right.
+**The stack (⌘0).** ⌘0, the "N need you ⌘0" chip at the left of the bar, or Inbox in the ⌘K palette opens the stack directly above the bar, as wide as it. Needs you is open (and Working too when nothing needs you); the other groups are one line each, "WORKING (2)", with a rule and a chevron, like t3code. A row is the glyph tile with its status mark (amber "?", red "!", a dot for unread, the crescent for Later), `#3 name`, its workspace, and one line: the question or approval, the error, the first line of the reply, "Back from later · …", or "Until tomorrow 09:00 · …". Its age is on the right.
 
 The highlighted row is the bar's target, so the stack works like an inbox you reply from:
 
@@ -383,8 +381,6 @@ The highlighted row is the bar's target, so the stack works like an inbox you re
 | Esc | Close the stack (with an empty field) |
 
 Clicking a row highlights it, double-clicking opens it, and clicking a group's line opens or folds it. The stack never opens by itself.
-
-**The island.** While the bar is closed and something needs you, hovering the pill grows an island above it: up to five Needs you rows (a name and its line), then "+N more" and a summary, "2 working · 1 later · 14 settled". Clicking a row opens the bar on that mate. It folds when the pointer leaves, or after 8 seconds without movement.
 
 **Background sends (⌘⏎).** t3code sends with ⏎ and to the background with ⌘⏎. In ttyl ⏎ sends and shows you the mate, as before; ⌘⏎ sends with nothing opening:
 
@@ -426,9 +422,9 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
 | More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
 
-### Routines, profiles and integrations panel
+### Settings sheet
 
-"Routines…", "Profiles…" and "Integrations…" in the menu bar menu open one glass panel, in the [panel](#panel) place above the input bar. Its sections (Workspaces, Routines, Profiles, Integrations, Voice & alerts, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. It floats just above the mate boxes, and Esc or × hides it.
+The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Workspaces…", "Skills…", "Routines…", "Profiles…", "Apps…" and "Phone…" open Settings as a [sheet](#sheets). Its sections (Workspaces, Apps, Skills, Routines, Profiles, Voice & alerts, Phone, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. Esc or × closes it.
 
 - **Team** (in a workspace's settings). Under the roles, an activity graph (Rare UI's GitHub activity) counts the team's handoffs and merged pull requests per day over six months, from ttyl's own records; nothing is fetched from GitHub. Its footer lists the repositories the team merged into.
 
@@ -439,9 +435,9 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 - **Integrations.** A profile picker (when there is more than one), then one row per service: name, a status pill (Connected in green, "Finish signing in in your browser…" or "Sign in again" in amber, "Couldn't connect" in red, otherwise grey) and one button: Connect, Cancel, Sign in, Try again or Disconnect. A failure or expiry shows its reason under the row. Connect opens the browser; the row flips to Connected on its own when the sign-in finishes.
 - **One-time app.** Release builds ship ttyl's own Slack and Google apps, so Slack, Gmail and Drive show plain **Connect**. A build without them shows "Needs a one-time app setup" and a **Set up…** button until the owner saves an OAuth app (an owner app also wins over ttyl's). It expands under the row with numbered steps, a link to the provider's console, the redirect URL, and client ID and secret fields. **Save and connect** stores them in the Keychain and starts the sign-in. One Google app serves Gmail and Drive. The same list is the "connect your tools" step of first-run setup.
 
-### Setup window
+### Setup
 
-The first launch opens a setup window, and "Setup…" in the menu bar menu opens it again. It is an ordinary focused glass panel in the [panel](#panel) place above the input bar. Each page is one centered column: a row of dots across the top (the current page is a wide pill; every dot can be clicked to revisit), a large title and one line of why, the page's list, then centered pill buttons (Back · Continue) with "Skip for now" under them on optional pages. Nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway". The pages are Welcome · Agents · This Mac · Permissions · Phone · Your apps · First mate.
+The first launch opens the window on Setup, and "Setup…" in the menu bar menu (or "Set up ttyl" in the ⌘K palette) opens it again, as a [sheet](#sheets). Each page is one centered column: a row of dots across the top (the current page is a wide pill; every dot can be clicked to revisit), a large title and one line of why, the page's list, then centered pill buttons (Back · Continue) with "Skip for now" under them on optional pages. Nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway". The pages are Welcome · Agents · This Mac · Permissions · Phone · Your apps · First mate.
 
 - **Welcome.** "Build your crew.", a floating row of mate glyphs, and a strip of agent marks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more).
 - **Agents.** "Connect your agents": one joined card with a row per coding agent a mate can run on (crates/ttyl-setup `CODING_AGENTS`, kept in step with crates/ttyld/src/agents.rs and channel/src/agents.ts). Installed agents show first and the rest fold under "More agents (n)". A row has a radio (the agent the first mate runs on), the agent's mark, its name and one line, then its state: a green **Connected** badge, **Sign in** (opens the agent's own login in Terminal, such as `claude auth login` or `codex login`), **Installed** plus Sign in when ttyl can't tell, or **Install** (Homebrew when present, else the maker's script or npm, run visibly in Terminal). Sign-in state comes from the agent's own status command (`claude auth status`, `codex login status`, `cursor-agent status`) or whether its sign-in file exists; ttyl never opens those files ([rule 2](SPEC.md#compliance-rules)). Rows being installed or signed in re-check every 2.5 s. "Claude with a Console API key instead of your plan…" opens the default profile's key mode (its `0600` `.env` in TextEdit; ttyl never reads the key). At least one installed agent is required.
@@ -451,11 +447,11 @@ The first launch opens a setup window, and "Setup…" in the menu bar menu opens
 - **Your apps** (optional). The apps list from Integrations.
 - **First mate.** Agent chips (installed agents, preselected from the Agents page), an optional name and a first message start a mate on that agent and open its box. It answers in the box; nothing opens a terminal.
 
-Finishing writes `onboarding.json` in the data folder, closes the window and shows the input bar. `ttyl doctor` runs the same checks in a terminal.
+Finishing writes `onboarding.json` in the data folder, closes the sheet and gives the input bar the keyboard. `ttyl doctor` runs the same checks in a terminal.
 
 ### Notifications
 
-Native macOS notifications appear only when the mate's box is not visible. Clicking one opens the box.
+Native macOS notifications appear only when the mate's box is not on screen (the window shown and the box open, no sheet over it). Clicking one opens the window on the box.
 
 What counts as worth a notification is decided in ttyld (an `alert` event, docs/SPEC.md "Event stream"), so a paired phone notifies for the same things. The Mac only decides whether to show each one: its settings, the box being visible, the noise rules below, and the huddle being open for an `@all` summary.
 
@@ -648,7 +644,6 @@ The **Coding team** section of each workspace's settings sets that workspace's t
 | Push-to-talk key | ⌃⌥Space (hold) |
 | Review before send (voice) | Off |
 | Appearance | Follow system |
-| Dock corner | Top-left |
 | Max open mates | 9 |
 | Notifications | On, except when the box is visible |
 | Speak replies | When I talk |
