@@ -1,0 +1,224 @@
+// One mate as a session in the one window: its stream first (the mate's
+// box), then the terminals the session owns as tabs, like a Rex session.
+// Mates can open tabs too (a dev server in Run, a file in nvim); those
+// never take the keyboard from you, they just show up with a dot.
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Bridge } from '../lib/bridge.ts'
+import type { DaemonState } from '../lib/store.ts'
+import type { MateView, TermView } from '../lib/types.ts'
+import { t } from '../lib/i18n/index.ts'
+import { Box } from './Box.tsx'
+import { TerminalView } from './TerminalView.tsx'
+
+export type SessionTab = 'stream' | string
+
+/** The session's terminals, live. */
+export function useTerms(bridge: Bridge, mateId: string): TermView[] {
+  const [terms, setTerms] = useState<TermView[]>([])
+  useEffect(() => {
+    let live = true
+    bridge.api<TermView[]>('GET', `/v1/mates/${mateId}/terms`).then(
+      (ts) => live && setTerms(ts ?? []),
+      () => {},
+    )
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'term' && ev.term.mate_id === mateId) {
+        setTerms((ts) => (ts.some((x) => x.id === ev.term.id) ? ts.map((x) => (x.id === ev.term.id ? ev.term : x)) : [...ts, ev.term]))
+      } else if (ev.type === 'term_closed' && ev.mate_id === mateId) {
+        setTerms((ts) => ts.filter((x) => x.id !== ev.id))
+      }
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, mateId])
+  return terms
+}
+
+function KindIcon({ kind }: { kind: TermView['kind'] | 'stream' }) {
+  const p = { width: 12, height: 12, viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true }
+  if (kind === 'stream')
+    return (
+      <svg {...p}>
+        <path d="M2 3h8M2 6h6M2 9h4" />
+      </svg>
+    )
+  if (kind === 'run')
+    return (
+      <svg {...p}>
+        <path d="M3.5 2.2v7.6L9.6 6z" />
+      </svg>
+    )
+  if (kind === 'nvim')
+    return (
+      <svg {...p}>
+        <path d="M2.5 9.8V2.2l7 7.6V2.2" />
+      </svg>
+    )
+  return (
+    <svg {...p}>
+      <path d="M2.5 3.5 5 6 2.5 8.5M6.5 9h3" />
+    </svg>
+  )
+}
+
+interface Props {
+  bridge: Bridge
+  state: DaemonState
+  mate: MateView
+  focused: boolean
+  /** Expanded over the other tiles (⌘⇧E). */
+  expanded: boolean
+  /** Focus mode (⌘⇧F). */
+  focusMode: boolean
+}
+
+export function SessionPane({ bridge, state, mate, focused, expanded, focusMode }: Props) {
+  const terms = useTerms(bridge, mate.id)
+  const [tab, setTab] = useState<SessionTab>('stream')
+  // Tabs a mate opened that you haven't looked at yet.
+  const [fresh, setFresh] = useState<Set<string>>(new Set())
+  const [menu, setMenu] = useState(false)
+  const [asking, setAsking] = useState<null | 'run' | 'nvim'>(null)
+  const [draft, setDraft] = useState('')
+  const seen = useRef<Set<string> | null>(null)
+
+  useEffect(() => {
+    // The first list is what was already there; only later ones are new.
+    if (seen.current === null) {
+      seen.current = new Set(terms.map((x) => x.id))
+      return
+    }
+    const added = terms.filter((x) => !seen.current!.has(x.id))
+    for (const x of added) seen.current.add(x.id)
+    const byMate = added.filter((x) => x.opened_by !== 'owner').map((x) => x.id)
+    if (byMate.length) setFresh((f) => new Set([...f, ...byMate]))
+    const mine = added.find((x) => x.opened_by === 'owner')
+    if (mine) setTab(mine.id)
+  }, [terms])
+  useEffect(() => {
+    if (tab !== 'stream' && !terms.some((x) => x.id === tab)) setTab('stream')
+  }, [terms, tab])
+
+  const pick = (id: SessionTab) => {
+    setTab(id)
+    if (fresh.has(id)) setFresh((f) => new Set([...f].filter((x) => x !== id)))
+  }
+  const open = async (kind: 'shell' | 'run' | 'nvim', command?: string) => {
+    setMenu(false)
+    setAsking(null)
+    setDraft('')
+    await bridge.api('POST', `/v1/mates/${mate.id}/terms`, { kind, ...(command ? { command } : {}) }).catch(() => {})
+  }
+  const closeTab = (id: string) => void bridge.api('DELETE', `/v1/terms/${id}`).catch(() => {})
+
+  // ⌘T a terminal, ⌃Tab / ⌃⇧Tab walk the tabs, ⌘⇧W on a terminal closes it.
+  const order = useMemo(() => ['stream', ...terms.map((x) => x.id)], [terms])
+  useEffect(() => {
+    if (!focused) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === 'Tab') {
+        e.preventDefault()
+        const at = order.indexOf(tab)
+        pick(order[(at + (e.shiftKey ? order.length - 1 : 1)) % order.length]!)
+      } else if (e.metaKey && !e.shiftKey && !e.altKey && e.code === 'KeyT') {
+        e.preventDefault()
+        void open('shell')
+      } else if (e.metaKey && e.shiftKey && e.code === 'KeyW' && tab !== 'stream') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        closeTab(tab)
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  })
+
+  const tabs = (
+    <div className="session-tabs" role="tablist" aria-label={t('Session tabs')}>
+      <button role="tab" aria-selected={tab === 'stream'} className={`session-tab${tab === 'stream' ? ' on' : ''}`} onClick={() => pick('stream')}>
+        <KindIcon kind="stream" />
+        {t('Stream')}
+      </button>
+      {terms.map((x) => (
+        <span key={x.id} className={`session-tab${tab === x.id ? ' on' : ''}${x.exited != null ? ' exited' : ''}`}>
+          <button
+            role="tab"
+            aria-selected={tab === x.id}
+            title={`${x.command.join(' ')}\n${x.cwd}${x.opened_by !== 'owner' ? `\n${t('Opened by the mate')}` : ''}`}
+            onClick={() => pick(x.id)}
+          >
+            <KindIcon kind={x.kind} />
+            <span className="mono">{x.title}</span>
+            {fresh.has(x.id) && <span className="tab-dot" aria-label={t('new')} />}
+          </button>
+          <button className="tab-x" aria-label={t('Close {name}', { name: x.title })} title={t('Close (⌘⇧W)')} onClick={() => closeTab(x.id)}>
+            ×
+          </button>
+        </span>
+      ))}
+      <span className="session-add">
+        <button className="icon-btn" title={t('New tab (⌘T for a terminal)')} aria-label={t('New tab')} onClick={() => setMenu((m) => !m)}>
+          +
+        </button>
+        {menu && (
+          <div className="menu session-menu glass" onMouseLeave={() => setMenu(false)}>
+            <button onClick={() => void open('shell')}>
+              <KindIcon kind="shell" /> {t('Terminal')} <kbd className="key">⌘T</kbd>
+            </button>
+            <button onClick={() => (setMenu(false), setAsking('run'))}>
+              <KindIcon kind="run" /> {t('Run a command…')}
+            </button>
+            <button onClick={() => (setMenu(false), setAsking('nvim'))}>
+              <KindIcon kind="nvim" /> {t('Neovim…')}
+            </button>
+          </div>
+        )}
+      </span>
+      {asking && (
+        <form
+          className="session-ask"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void open(asking, draft.trim() || undefined)
+          }}
+        >
+          <input
+            autoFocus
+            className="mono"
+            value={draft}
+            placeholder={asking === 'run' ? t('bun run dev') : t('a file, or empty for the folder')}
+            aria-label={asking === 'run' ? t('Command to run') : t('File to open in Neovim')}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => e.key === 'Escape' && (e.preventDefault(), setAsking(null))}
+            onBlur={() => setAsking(null)}
+          />
+        </form>
+      )}
+    </div>
+  )
+
+  // Terminals stay mounted while the stream shows, so their screens keep.
+  const body =
+    terms.length === 0 ? null : (
+      <div className="session-body" style={{ display: tab === 'stream' ? 'none' : undefined }}>
+        {terms.map((x) => (
+          <TerminalView key={x.id} bridge={bridge} term={x} visible={tab === x.id} focus={focused} />
+        ))}
+      </div>
+    )
+
+  return (
+    <Box
+      bridge={bridge}
+      state={state}
+      mateId={mate.id}
+      focused={focused}
+      expanded={expanded}
+      focusMode={focusMode}
+      pane={{ tabs, body, stream: tab === 'stream' }}
+    />
+  )
+}

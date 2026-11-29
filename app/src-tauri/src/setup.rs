@@ -268,10 +268,6 @@ fn status_of(id: &str) -> String {
 /// Shows the system prompt where macOS has one, and returns the new status.
 #[tauri::command]
 pub async fn request_permission(app: AppHandle, id: String) -> Result<String, String> {
-    // macOS asks in its own alert, at an ordinary window level: setup steps
-    // down until ttyl comes forward again, so the alert isn't hidden
-    // behind it.
-    crate::windows::sink_panels(&app, true);
     match id.as_str() {
         "microphone" => {
             // Opening the microphone is what makes macOS ask.
@@ -362,21 +358,21 @@ fn touch_microphone() -> Result<(), String> {
     Ok(())
 }
 
-// ---- onboarding window ----------------------------------------------------
+// ---- first run ------------------------------------------------------------
 
 #[tauri::command]
-pub fn setup_finish(app: AppHandle) -> Result<(), String> {
+pub fn setup_finish() -> Result<(), String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
     ttyl_setup::mark_onboarded(&data_dir(), now).map_err(|e| e.to_string())?;
-    crate::windows::hide_onboarding(app.clone());
-    crate::windows::show_bar_now(&app);
     Ok(())
 }
 
-pub fn needs_onboarding() -> bool {
+/// Setup was never finished: the window opens on it.
+#[tauri::command]
+pub fn setup_needed() -> bool {
     !ttyl_setup::onboarded(&data_dir())
 }
 

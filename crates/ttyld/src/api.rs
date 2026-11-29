@@ -65,6 +65,11 @@ pub fn router(core: Arc<Core>) -> Router {
             axum::routing::put(set_skill_profiles),
         )
         .route("/v1/mates/{id}/attach", get(attach))
+        .route("/v1/mates/{id}/terms", get(list_terms).post(open_term))
+        .route("/v1/terms/{id}", delete(close_term))
+        .route("/v1/terms/{id}/input", post(term_input))
+        .route("/v1/terms/{id}/resize", post(resize_term))
+        .route("/v1/terms/{id}/io", get(term_io))
         .route("/v1/mates/{id}/messages", get(messages))
         .route("/v1/messages", post(send))
         .route("/v1/approvals", get(approvals))
@@ -564,13 +569,34 @@ async fn run_routine(
     Ok(Json(view))
 }
 
+/// This binary's path and its modified time (unix seconds) when ttyld
+/// started, so the app can see a rebuild that kept the API unchanged.
+static BUILD: std::sync::OnceLock<(String, Option<u64>)> = std::sync::OnceLock::new();
+
+/// Records which binary is running. Call once at startup, before a
+/// rebuild can replace the file.
+pub fn note_build() {
+    BUILD.get_or_init(|| {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let built = std::fs::metadata(&exe)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        (exe.display().to_string(), built)
+    });
+}
+
 /// Which build this is, so the app can spot a ttyld older than itself.
 async fn version() -> impl IntoResponse {
+    let (exe, built) = BUILD.get().cloned().unwrap_or_default();
     Json(serde_json::json!({
         "api": ttyl_api::API_LEVEL,
         "schema": ttyl_api::API_SCHEMA,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
+        "exe": exe,
+        "built": built,
     }))
 }
 
@@ -1038,5 +1064,108 @@ async fn pump(
         }
         // Fell behind: start over with a fresh hello and snapshot.
         (hello, start, rx) = journal.attach(None);
+    }
+}
+
+// ---- session terminals (terms.rs) -----------------------------------------
+
+async fn list_terms(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.list_terms(&id)?))
+}
+
+async fn open_term(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::OpenTerm>,
+) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.open_term(&id, &req, "owner"))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
+}
+
+async fn close_term(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.close_term(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn term_of(core: &Core, id: &str) -> Result<Arc<crate::terms::Term>, CoreError> {
+    core.terms
+        .get(id)
+        .map_err(|e| CoreError::NotFound(e.to_string()))
+}
+
+async fn term_input(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::TermInput>,
+) -> ApiResult<impl IntoResponse> {
+    let term = term_of(&core, &id)?;
+    tokio::task::spawn_blocking(move || term.write(req.data.as_bytes()))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))?
+        .map_err(CoreError::from)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn resize_term(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::ResizeTerm>,
+) -> ApiResult<impl IntoResponse> {
+    term_of(&core, &id)?
+        .resize(req.cols, req.rows)
+        .map_err(|e| CoreError::BadRequest(e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The terminal's bytes both ways: on connect, the scrollback as one
+/// binary frame, then output as it comes. Text or binary frames from the
+/// client are typed into the terminal.
+async fn term_io(
+    ws: WebSocketUpgrade,
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<Response> {
+    let term = term_of(&core, &id)?;
+    Ok(ws.on_upgrade(move |socket| term_pump(socket, term)))
+}
+
+async fn term_pump(mut socket: WebSocket, term: Arc<crate::terms::Term>) {
+    let (back, mut rx) = term.attach();
+    if !back.is_empty() && socket.send(Message::Binary(back.into())).await.is_err() {
+        return;
+    }
+    loop {
+        tokio::select! {
+            out = rx.recv() => match out {
+                Ok(chunk) => {
+                    if socket.send(Message::Binary(chunk.to_vec().into())).await.is_err() {
+                        return;
+                    }
+                }
+                // A slow client missed output: it still gets what comes next.
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => return,
+            },
+            msg = socket.recv() => match msg {
+                Some(Ok(Message::Text(t))) => {
+                    let term = term.clone();
+                    let _ = tokio::task::spawn_blocking(move || term.write(t.as_bytes())).await;
+                }
+                Some(Ok(Message::Binary(b))) => {
+                    let term = term.clone();
+                    let _ = tokio::task::spawn_blocking(move || term.write(&b)).await;
+                }
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                _ => {}
+            },
+        }
     }
 }

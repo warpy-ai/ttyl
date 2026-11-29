@@ -37,6 +37,7 @@ ttyl is not affiliated with Anthropic, OpenAI, Google or any other agent maker. 
 | `crates/ttyld` | The daemon (`ttyld`) and a terminal client (`ttyl`) |
 | `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `channel` | `ttyl-channel`: the worker that drives each mate's agent (Agent SDK, Codex app-server or ACP) and the MCP channel Claude Code sessions load (Bun) |
+| `nvim` | ttyl.nvim: ask mates about code from Neovim through the `ttyl` CLI |
 | `profiles/default` | The default profile's persona |
 | `site` | The website (Vite, React, Tailwind), deployed to Vercel by `.github/workflows/deploy-site.yml` |
 
@@ -128,4 +129,5 @@ cargo test --workspace
 cargo build -p ttyld && (cd channel && bun test)   # includes the end-to-end test
 (cd app && bun test src)                              # input-bar routing and voice rules
 (cd app/src-tauri && cargo test)                      # resampler, speech detector
+nvim --headless -u NONE -l nvim/tests/smoke.lua       # ttyl.nvim, against a stub ttyl
 ```

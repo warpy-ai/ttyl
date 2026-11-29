@@ -8,7 +8,6 @@ import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
 
 import type { PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
-import type { Edge, TileInfo } from './tiling.ts'
 
 export type ManageTab =
   | 'workspaces'
@@ -27,88 +26,42 @@ export interface FolderInfo {
   env_files: string[]
 }
 
-export interface HitRect {
-  x: number
-  y: number
-  width: number
-  height: number
-}
+/**
+ * What the shell asks the one window to show: from the menu bar menu, a
+ * notification, ⌥Space or ttyld (windows.rs, `Show`).
+ */
+export type Show =
+  | { kind: 'mate'; id: string; focus: boolean }
+  | { kind: 'bar' }
+  | { kind: 'settings'; tab: string }
+  | { kind: 'setup' }
+  | { kind: 'huddle' }
+  | { kind: 'arrange' }
 
-export interface Bridge {
+/** The outside world: the Tauri shell in the app, the demo daemon in a browser. */
+export interface Shell {
   readonly demo: boolean
   api<T>(method: string, path: string, body?: unknown): Promise<T>
   /** ttyld stream events, plus `null` when the connection drops. */
   onEvent(cb: (ev: StreamEvent) => void): () => void
   onConnection(cb: (connected: boolean) => void): () => void
 
-  /** The sticky target, shared by every window. */
   setTarget(targets: Target[]): void
   onTarget(cb: (targets: Target[]) => void): () => void
 
-  openBox(id: string, opts?: { focus?: boolean; expand?: boolean }): Promise<void>
-  /** Hides a box (it stays open as its dock icon). */
-  hideBox(id: string): Promise<void>
-  toggleExpand(id: string): Promise<void>
-  /** A box opened or closed its side panel: its place grows or shrinks to fit. */
-  boxPanel(id: string, open: boolean): Promise<void>
-  /** Asks a mate's box to show its "Close this mate?" card (⌘⇧W from the input bar). */
-  askClose(id: string): void
-  /**
-   * Text selected in a mate's reply, quoted into the input bar. With a
-   * `note` it waits as a note instead, sent with your next message.
-   */
-  quote(mateId: string, text: string, note?: string): void
-  onQuote(cb: (q: { mateId: string; text: string; note?: string }) => void): () => void
-  /** ⌘K from any ttyl window: shows the input bar with the command palette open. */
-  palette(): void
-  onPalette(cb: () => void): () => void
-  /** ⌘0 from any ttyl window: shows the input bar with the inbox open (or closes it). */
-  inbox(): void
-  onInbox(cb: () => void): () => void
-  onAskClose(cb: (id: string) => void): () => void
-  /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
-   * or end focus mode. */
-  toggleFocus(id: string): Promise<void>
-  startDrag(): void
-  /** A box's header was pressed: the box follows the pointer, and letting
-   * go over another box swaps their places. */
-  tileDrag(): void
-  /** An edge between two boxes was pressed: the split follows the pointer. */
-  tileResize(edge: Edge): void
-  /** The mouse button went up after `tileDrag` or `tileResize`. */
-  tileRelease(): void
-  /** This box's place: which edges it can drag and whether it is expanded. */
-  onTile(cb: (tile: TileInfo) => void): () => void
-  /** Another box is being dragged over this one (a drop swaps them). */
-  onTileTarget(cb: (on: boolean) => void): () => void
-  showHuddle(): Promise<void>
-  hideHuddle(): Promise<void>
-  showBar(): Promise<void>
-  hideBar(): Promise<void>
-  focusBar(): Promise<void>
-  /** The dock is click-through outside these rectangles. */
-  setHitRegions(rects: HitRect[]): void
-  /** ⌥⌘A: tile every open box. */
-  arrangeBoxes(): Promise<void>
-  /** ⌥⌘M: hide every box; again, with none showing, bring them back. */
-  minimizeAll(): Promise<void>
-  /** ⌥⌘G: pull this workspace's boxes to the bar's screen; again, send them back. */
-  gatherBoxes(): Promise<void>
-  /** The workspace the bar shows, for ⌥⌘G. */
-  setWorkspace(n: number): void
-  /** The bar's grip was pressed: the bar follows the pointer to any screen. */
-  barDrag(): void
-  /** Double-click on the grip: the bar follows the macOS Dock again. */
-  barHome(): void
-  /** ⌘`: focus the next open box. */
-  cycleBoxes(): Promise<void>
+  /** The shell asked the window to show something. */
+  onShow(cb: (what: Show) => void): () => void
+  /** Which mates' sessions and whether the huddle show, so a notification
+   * for something already on screen stays quiet. */
+  windowShows(mates: string[], huddle: boolean): void
+
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
   openTerminal(mateId: string): Promise<void>
   /** The mate's folder of worktrees in Finder, or (`editor`) the whole set in the editor. */
   openMateFolder(mateId: string, editor: boolean): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
   /**
-   * Files dragged from Finder over this window: `over` while hovering,
+   * Files dragged from Finder over the window: `over` while hovering,
    * `drop` with their full paths, `leave` when the drag goes away. The demo
    * never sends these; the bar takes HTML drops there instead.
    */
@@ -116,11 +69,6 @@ export interface Bridge {
   /** A snapshot taken with both ⇧ keys (or the menu): the saved PNG's path. */
   onSnapshot(cb: (path: string) => void): () => void
 
-  /** The routines, profiles, integrations and voice panel. */
-  showManage(tab?: ManageTab, workspace?: number): Promise<void>
-  hideManage(): Promise<void>
-  /** Fires when the panel is asked to show a tab. */
-  onManage(cb: (tab: ManageTab, workspace?: number) => void): () => void
   /** Opens an https URL in the default browser (sign-ins, consoles). */
   openUrl(url: string): Promise<void>
   /** The clipboard's text (⌘⇧V: paste a long text inline). */
@@ -188,33 +136,84 @@ export interface Bridge {
   /** Shows the macOS prompt where there is one, or sends a test. */
   requestPermission(id: string): Promise<PermissionState>
   openPermissionSettings(id: string): Promise<void>
-  /** Remembers that setup is done, closes the window and shows the bar. */
+  /** Whether setup was never finished (the first run). */
+  setupNeeded(): Promise<boolean>
+  /** Remembers that setup is done. */
   setupFinish(): Promise<void>
-  showOnboarding(): Promise<void>
   /**
    * Saves the owner's language choice (`system`, `en`, `pt-BR`), rebuilds
-   * the menu bar menu, tells ttyld and reloads the other windows.
+   * the menu bar menu and tells ttyld.
    */
   setLanguage(choice: string): Promise<void>
+
+  /**
+   * Attaches to a session terminal: `onData` gets its scrollback, then live
+   * output, then `null` once it closes. The returned function detaches;
+   * the terminal keeps running in ttyld.
+   */
+  termAttach(id: string, onData: (bytes: Uint8Array | null) => void): () => void
+  /** Keystrokes or pasted text for an attached terminal. */
+  termWrite(id: string, data: string): void
+}
+
+/**
+ * Everything inside the one window: the shell, plus the window's own
+ * sessions, sheets and input bar, which lib/stage.ts runs.
+ */
+export interface Bridge extends Shell {
+  openBox(id: string, opts?: { focus?: boolean; expand?: boolean }): Promise<void>
+  /** Puts a session away (the mate keeps running). */
+  hideBox(id: string): Promise<void>
+  toggleExpand(id: string): Promise<void>
+  /** A box opened or closed its side panel: its tile grows or shrinks to fit. */
+  boxPanel(id: string, open: boolean): Promise<void>
+  /** Asks a mate's box to show its "Close this mate?" card (⌘⇧W from the input bar). */
+  askClose(id: string): void
+  /**
+   * Text selected in a mate's reply, quoted into the input bar. With a
+   * `note` it waits as a note instead, sent with your next message.
+   */
+  quote(mateId: string, text: string, note?: string): void
+  onQuote(cb: (q: { mateId: string; text: string; note?: string }) => void): () => void
+  /** ⌘K: the input bar with the command palette open. */
+  palette(): void
+  onPalette(cb: () => void): () => void
+  /** ⌘0: the input bar with the inbox open (or closed). */
+  inbox(): void
+  onInbox(cb: () => void): () => void
+  onAskClose(cb: (id: string) => void): () => void
+  /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
+   * or end focus mode. */
+  toggleFocus(id: string): Promise<void>
+  showHuddle(): Promise<void>
+  hideHuddle(): Promise<void>
+  focusBar(): Promise<void>
+  /** ⌥⌘A: tile every open box again. */
+  arrangeBoxes(): Promise<void>
+  /** ⌥⌘M: put every box away; again, with none showing, bring them back. */
+  minimizeAll(): Promise<void>
+  /** The workspace the window shows. */
+  setWorkspace(n: number): void
+  /** ⌘`: focus the next open box. */
+  cycleBoxes(): Promise<void>
+  /** Settings, as a sheet over the sessions. */
+  showManage(tab?: ManageTab, workspace?: number): Promise<void>
+  hideManage(): Promise<void>
+  /** Setup, as a sheet over the sessions (first run, "Setup…"). */
+  showOnboarding(): Promise<void>
   hideOnboarding(): Promise<void>
 }
 
-let bridge: Bridge | null = null
+let shell: Shell | null = null
 
 export function isTauri(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 }
 
-export async function getBridge(): Promise<Bridge> {
-  if (bridge) return bridge
-  bridge = isTauri()
+export async function getShell(): Promise<Shell> {
+  if (shell) return shell
+  shell = isTauri()
     ? (await import('./bridge-tauri.ts')).createTauriBridge()
     : (await import('./demo.ts')).createDemoBridge()
-  return bridge
-}
-
-/** Synchronous access once `getBridge` has resolved (after startup). */
-export function useBridgeSync(): Bridge {
-  if (!bridge) throw new Error('bridge not ready')
-  return bridge
+  return shell
 }

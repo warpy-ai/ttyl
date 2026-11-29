@@ -159,16 +159,28 @@ export function createAcp(o: AcpOptions): Backend {
     return blocks
   }
 
+  /** Begins starting the session (process, initialize, session); a turn awaits the same promise. */
+  function begin(): Promise<string> {
+    if (!session) {
+      const began = Date.now()
+      const p = start()
+      session = p
+      p.then(
+        () => log(`session ready in ${Date.now() - began} ms`),
+        () => {
+          if (session === p) session = null
+        },
+      )
+    }
+    return session
+  }
+
   return {
+    warm() {
+      begin().catch((e) => log(`couldn't start early: ${(e as Error).message}`))
+    },
     async turn(input): Promise<TurnResult> {
-      session ??= start()
-      let sessionId: string
-      try {
-        sessionId = await session
-      } catch (e) {
-        session = null
-        throw e
-      }
+      const sessionId = await begin()
       await applyMode(sessionId)
       turn = { texts: [], stopped: false }
       shown.clear()

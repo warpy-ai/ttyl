@@ -1,0 +1,43 @@
+*ttyl.txt*  Ask your ttyl mates about code
+
+ttyl.nvim talks to ttyld through the `ttyl` CLI. The app (or ttyld) must
+be running. Needs Neovim 0.9 or newer. Check with |:checkhealth| ttyl.
+
+SETUP                                                     *ttyl-setup*
+>lua
+    require('ttyl').setup({
+      cmd = 'ttyl',          -- program, full path, or a list of args
+      mate = nil,            -- default mate: a number or a name
+      keymaps = true,        -- map ga, gaa and visual ga
+      operator = 'ga',
+      virtual_text = true,   -- keep the reply's first line on the code
+      poll = 5000,           -- statusline refresh in ms, 0 = off
+      timeout = 900,         -- seconds to wait for a reply
+      float = { border = 'rounded', max_width = 90, max_height = 30 },
+    })
+<
+Without a setup call the plugin uses these defaults.
+
+ASKING                                                    *ttyl-ask*
+
+ga{motion}        Ask about the lines {motion} covers.          *ttyl-ga*
+gaa               Ask about the current line.
+{Visual}ga        Ask about the selected lines.
+
+:[range]Ttyl [@mate] {question}                           *:Ttyl*
+                  Ask a mate (number or name; a new name starts a mate).
+                  With a range the lines go along as a quote.
+:TtylMates        Pick the mate you ask from now on.        *:TtylMates*
+:TtylLog [mate]   Show the mate's last 20 messages.         *:TtylLog*
+:TtylClear        Remove ttyl's notes from the buffer.      *:TtylClear*
+
+The mate receives the file path (relative to the working directory), the
+line numbers, the lines and your question. Nothing else.
+
+STATUSLINE                                                *ttyl-statusline*
+
+require('ttyl').statusline() returns e.g. "ttyl ●1 !2 ○3":
+● running, ! asking you, ✗ error, ○ waiting.
+require('ttyl').status() returns the raw list.
+
+ vim:tw=78:ts=8:ft=help:norl:

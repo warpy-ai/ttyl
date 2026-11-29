@@ -115,7 +115,7 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
 
   return (
     <div className={`onboarding glass page-${spec.id}`} role="dialog" aria-label={t('Set up ttyl')}>
-      <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
+      <header>
         <ol className="dots" aria-label={t('Setup steps')}>
           {PAGES.map((p, i) => (
             <li key={p.id} className={i === page ? 'on' : i < page ? 'done' : ''}>
@@ -141,7 +141,7 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
             </button>
           )}
           {last ? (
-            <button className="pill primary" onClick={() => bridge.setupFinish()}>
+            <button className="pill primary" onClick={() => void bridge.setupFinish().then(() => bridge.hideOnboarding())}>
               {t('Finish')}
             </button>
           ) : (

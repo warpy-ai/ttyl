@@ -1,0 +1,337 @@
+// The one ttyl window (docs/DESIGN.md, "The one window"): the desktop
+// app, inside a window. The workspaces row sits in the title bar like
+// tabs, the mates' boxes tile below it exactly as they tile on the
+// desktop (drag a header to swap, drag a gap to resize, ⌘⇧E expand, ⌘⇧F
+// focus, ⌘M / ⌘W put away, ⌥⌘A arrange, ⌥⌘M minimize all, ⌘` cycle),
+// and the input bar runs along the bottom. Each box is a session with
+// terminal tabs. ⌘B shows the Inbox as a column on the left (closed at
+// first). Settings and Setup open as a sheet over the sessions.
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Shell } from '../lib/bridge.ts'
+import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
+import { label, useDaemon, useTarget, type DaemonState } from '../lib/store.ts'
+import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
+import { Glyph } from '../lib/glyphs.tsx'
+import { GAP, MIN_W, PANEL_W, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
+import { useWindowShortcuts } from '../lib/shortcuts.ts'
+import { t } from '../lib/i18n/index.ts'
+import { Bar } from './Bar.tsx'
+import { Huddle, useHuddle } from './Huddle.tsx'
+import { Manage } from './Manage.tsx'
+import { Onboarding } from './Onboarding.tsx'
+import { SessionPane } from './SessionPane.tsx'
+import { Workspaces } from './Workspaces.tsx'
+
+const TITLE_H = 56
+/** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
+const BAR_BOTTOM = 14
+const BAR_GAP = 10
+const MARGIN = 8
+/** The Inbox column's width (⌘B). */
+const INBOX_W = 248
+
+interface Props {
+  shell: Shell
+  /** The sheet to open with (the browser demo's `?sheet=`). */
+  sheet: Sheet | null
+}
+
+export function Window({ shell, sheet }: Props) {
+  const state = useDaemon(shell)
+  const mates = useRef(state.mates)
+  mates.current = [...state.mates, ...state.helpers]
+  const stage = useMemo(() => createStage(shell, () => mates.current, sheet), [shell])
+  const bridge = stage.bridge
+  const [s, setS] = useState<StageState>(stage.get())
+  useEffect(() => stage.on(setS), [stage])
+  const [target, setTarget] = useTarget(bridge)
+  const huddle = useHuddle(bridge)
+  useWindowShortcuts(bridge)
+
+  // ⌘1–9 in the bar picks mate N; show its box here too.
+  useEffect(() => {
+    const ids = target.flatMap((x) => (x.kind === 'mate' ? [x.id] : []))
+    if (ids.length === 1 && !s.open.has(ids[0]!)) void bridge.openBox(ids[0]!, { focus: false })
+  }, [target])
+  // The shell (menu bar, a notification, ⌥Space) asked to show something.
+  useEffect(() => shell.onShow(stage.show), [shell, stage])
+  // A sheet takes the keyboard from the input bar under it.
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const sheetKind = s.sheet?.kind ?? null
+  useEffect(() => {
+    if (sheetKind) sheetRef.current?.focus()
+  }, [sheetKind])
+  // The first run opens on Setup.
+  useEffect(() => {
+    shell.setupNeeded().then((yes) => yes && void bridge.showOnboarding(), () => {})
+  }, [shell, bridge])
+  // Boxes of mates that closed go away.
+  useEffect(() => {
+    if (!state.connected) return
+    for (const id of s.open.keys()) if (!mates.current.some((m) => m.id === id)) void bridge.hideBox(id)
+  }, [state.mates, state.connected])
+
+  // ⌘B: the Inbox column, every workspace's mates by what they need.
+  const [inbox, setInbox] = useState(false)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!inbox) return
+    setNow(Date.now())
+    const tick = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(tick)
+  }, [inbox])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyB' || !e.metaKey || e.altKey || e.shiftKey || e.ctrlKey) return
+      e.preventDefault()
+      setInbox((v) => !v)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
+  const [view, setView] = useState({ w: innerWidth, h: innerHeight })
+  useEffect(() => {
+    const onResize = () => setView({ w: innerWidth, h: innerHeight })
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+  // The cards end above the input bar as tall as it is now: with a
+  // permission strip, a note or an error on top, the cards make room
+  // instead of hiding under it.
+  const barRef = useRef<HTMLDivElement>(null)
+  const [barH, setBarH] = useState(56)
+  useEffect(() => {
+    const el = barRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setBarH(Math.round(el.getBoundingClientRect().height)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const left = MARGIN + (inbox ? INBOX_W + MARGIN : 0)
+  const area: Rect = {
+    x: left,
+    y: TITLE_H,
+    w: Math.max(MIN_W, view.w - left - MARGIN),
+    h: Math.max(200, view.h - TITLE_H - BAR_BOTTOM - barH - BAR_GAP),
+  }
+  // Focus mode: the box attached above the bar, bar-wide.
+  const panelW = Math.min(760, area.w)
+  const panel: Rect = { x: (view.w - panelW) / 2, y: area.y, w: panelW, h: area.h }
+
+  // One tiling for every open box, whatever its workspace.
+  const tilings = useRef(new Map<number, Tiling>()).current
+  const widened = useRef(new Set<string>()).current
+  const arranged = useRef(0)
+  const [, relayout] = useState(0)
+  if (arranged.current !== s.arranged) {
+    arranged.current = s.arranged
+    tilings.clear()
+    widened.clear()
+  }
+  const tiling = tilings.get(0) ?? tilings.set(0, new Tiling()).get(0)!
+  const here = [...s.open.keys()]
+  for (const id of tiling.ids()) if (!here.includes(id)) tiling.remove(id), widened.delete(id)
+  for (const id of here) tiling.insert(id, area)
+  for (const id of [...widened]) if (tiling.contains(id) && !s.open.get(id)?.panel) widened.delete(id), tiling.widen(id, area, -PANEL_W)
+  for (const id of here) if (s.open.get(id)?.panel && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
+  const zoomed = here.filter((id) => s.open.get(id)?.expanded).pop()
+  const focus = s.focus && here.includes(s.focus) ? s.focus : null
+
+  const gesture = useRef<
+    | { kind: 'drag'; id: string; dx: number; dy: number; x: number; y: number; target?: string; moved: boolean }
+    | { kind: 'resize'; id: string; edge: Edge }
+    | null
+  >(null)
+  const [active, setActive] = useState<typeof gesture.current>(null)
+  useEffect(() => {
+    const move = (e: MouseEvent) => {
+      const g = gesture.current
+      if (!g) return
+      if (g.kind === 'drag') {
+        if (!g.moved && Math.hypot(e.clientX - g.dx - g.x, e.clientY - g.dy - g.y) < 4) return
+        const over = tiling.hit(area, e.clientX, e.clientY, g.id)
+        gesture.current = { ...g, x: e.clientX - g.dx, y: e.clientY - g.dy, target: over, moved: true }
+      } else {
+        tiling.resize(area, g.id, g.edge, e.clientX, e.clientY)
+      }
+      setActive(gesture.current)
+      relayout((n) => n + 1)
+    }
+    const up = () => {
+      const g = gesture.current
+      if (g?.kind === 'drag' && g.target) tiling.swap(g.id, g.target)
+      gesture.current = null
+      setActive(null)
+      relayout((n) => n + 1)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', up)
+    return () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', up)
+    }
+  }, [tiling, area.w, area.h])
+
+  const rects = tiling.rects(area)
+  return (
+    <div className="window">
+      <div className="window-title" data-tauri-drag-region>
+        <div className="window-lights" data-tauri-drag-region />
+        <div className="window-ws">
+          <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} rowStyle="tabs" reserve={120} />
+        </div>
+        <div className="window-title-end" data-tauri-drag-region>
+          <button className={`icon-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+            <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+              <rect x="1" y="1.5" width="10" height="9" rx="2" />
+              <path d="M4.2 1.5v9" />
+            </svg>
+          </button>
+          <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
+            <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+              <circle cx="6" cy="6" r="1.8" />
+              <path d="M6 1v1.4M6 9.6V11M1 6h1.4M9.6 6H11M2.5 2.5l1 1M8.5 8.5l1 1M9.5 2.5l-1 1M3.5 8.5l-1 1" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      {inbox && (
+        <InboxColumn
+          state={state}
+          now={now}
+          focused={s.focused}
+          style={{ left: MARGIN, top: TITLE_H, width: INBOX_W, height: area.h }}
+          onPick={(id) => void bridge.openBox(id, { focus: true })}
+        />
+      )}
+      {here.length === 0 && (
+        <div className="window-empty" style={{ top: area.y, height: area.h }}>
+          <div className="head">{t('No boxes open')}</div>
+          <div className="dim">{t('Click a mate above, press ⌘1–9, or type below to start one.')}</div>
+        </div>
+      )}
+      {rects.map(([id, r]) => {
+        const mate = state.mates.find((m) => m.id === id)
+        if (!mate) return null
+        // Focus mode: one box attached above the bar, the rest away.
+        if (focus && id !== focus) return null
+        const g = active?.kind === 'drag' && active.id === id && active.moved ? active : null
+        const place = id === focus ? panel : id === zoomed ? area : r
+        const at = g ? { left: g.x, top: g.y } : { left: place.x, top: place.y }
+        return (
+          <div
+            key={id}
+            className={`tile${g || active?.kind === 'resize' ? ' still' : ''}${active?.kind === 'drag' && active.target === id ? ' tile-drop' : ''}`}
+            style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2 }}
+            onMouseDownCapture={(e) => {
+              if (s.focused !== id) void bridge.openBox(id, { focus: true })
+              const el = e.target as HTMLElement
+              if (id !== zoomed && id !== focus && el.closest('.box-header') && !el.closest('button, input') && e.detail < 2) {
+                gesture.current = { kind: 'drag', id, dx: e.clientX - place.x, dy: e.clientY - place.y, x: place.x, y: place.y, moved: false }
+              }
+            }}
+          >
+            <SessionPane
+              bridge={bridge}
+              state={state}
+              mate={mate}
+              focused={s.focused === id && !s.sheet}
+              expanded={id === zoomed}
+              focusMode={id === focus}
+            />
+          </div>
+        )
+      })}
+      {!zoomed &&
+        !focus &&
+        rects.flatMap(([id, r]) => {
+          const edges = tiling.edges(id)
+          const splits: [Edge, React.CSSProperties][] = []
+          if (edges.right) splits.push(['right', { left: r.x + r.w, top: r.y, width: GAP, height: r.h }])
+          if (edges.bottom) splits.push(['bottom', { left: r.x, top: r.y + r.h, width: r.w, height: GAP }])
+          return splits.map(([edge, style]) => (
+            <div
+              key={`${id}-${edge}`}
+              className={`tile-split ${edge === 'right' ? 'col' : 'row'}${active?.kind === 'resize' && active.id === id && active.edge === edge ? ' active' : ''}`}
+              style={style}
+              title={t('Drag to resize')}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                gesture.current = { kind: 'resize', id, edge }
+                setActive(gesture.current)
+              }}
+            />
+          ))
+        })}
+      {s.huddle && (
+        <div className="window-huddle">
+          <Huddle bridge={bridge} state={state} view={huddle} />
+        </div>
+      )}
+      <div className="window-bar" ref={barRef}>
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
+      </div>
+      {s.sheet && (
+        <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>
+          {s.sheet.kind === 'setup' ? (
+            <Onboarding bridge={bridge} />
+          ) : (
+            <Manage
+              bridge={bridge}
+              tab={s.sheet.tab}
+              setTab={(tab) => void bridge.showManage(tab)}
+              workspace={s.sheet.workspace}
+              setWorkspace={(n) => void bridge.showManage('workspaces', n)}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function InboxColumn({
+  state,
+  now,
+  focused,
+  style,
+  onPick,
+}: {
+  state: DaemonState
+  now: number
+  focused: string | null
+  style: React.CSSProperties
+  onPick(id: string): void
+}) {
+  const groups = groupMates(state.mates, now)
+  return (
+    <aside className="window-inbox" style={style} aria-label={t('Inbox')}>
+      {GROUPS.map((g) =>
+        groups[g.id].length === 0 ? null : (
+          <section key={g.id}>
+            <div className="window-inbox-head">
+              {g.label} <span className="dim">{groups[g.id].length}</span>
+            </div>
+            {groups[g.id].map((m) => (
+              <button key={m.id} className={`window-inbox-row${focused === m.id ? ' on' : ''}`} onClick={() => onPick(m.id)}>
+                <Glyph slot={m.slot} size={16} />
+                <span className="who">
+                  <span className="name">
+                    <span className="mono dim">#{m.number}</span> {m.name ?? label(m)}
+                    {(m.workspace ?? 1) !== 1 && <span className="ws-tag mono">ws{m.workspace}</span>}
+                  </span>
+                  <span className="line">{rowLine(m, now)}</span>
+                </span>
+                <span className={`status-dot ${m.status}`} />
+              </button>
+            ))}
+          </section>
+        ),
+      )}
+      {state.mates.length === 0 && <div className="dim" style={{ padding: 12, fontSize: 12 }}>{t('Nothing yet.')}</div>}
+    </aside>
+  )
+}

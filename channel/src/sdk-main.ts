@@ -44,7 +44,9 @@ function claudePath(): string | undefined {
   return c.includes('/') ? c : (Bun.which(c) ?? undefined)
 }
 
-const log = (msg: string) => console.error(`ttyl-sdk: ${msg}`)
+// Milliseconds since the worker started, so ttyld.log shows where a slow
+// start went.
+const log = (msg: string) => console.error(`ttyl-sdk +${Math.round(performance.now())}ms: ${msg}`)
 
 /** The owner's language, from the env file ttyld wrote for this mate. */
 const locale = (() => {
@@ -59,7 +61,12 @@ let worker: Worker
 const hub = new HubClient(() => readEnvFile(envFile), {
   onEvent: (content, meta, attachments) => worker.deliver(content, meta, attachments),
   onVerdict: (id, behavior) => worker.verdict(id, behavior),
-  onControl: (frame) => worker.control(frame),
+  onControl: (frame) => {
+    worker.control(frame)
+    // ttyld sends the mate's settings right after its welcome: start the
+    // agent now, with them, so the first message finds it ready.
+    if (frame.type === 'settings') worker.warm()
+  },
   log,
 })
 // The mate's model says which agent it runs on (src/agents.ts).

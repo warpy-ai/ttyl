@@ -35,6 +35,8 @@ export type RowStyle =
   | 'uniform'
   /** Only the current workspace shows icons; the others are numbers. */
   | 'focus'
+  /** Named tabs in the window's title bar, each with its mates' icons. */
+  | 'tabs'
 
 /** What one workspace shows: its icon size (0: number only) and how many. */
 export interface Fit {
@@ -42,16 +44,16 @@ export interface Fit {
   shown: number
 }
 
-/** A workspace's width in px (styles.css, .ws). */
-export function workspaceWidth(size: number, shown: number, hidden: number): number {
+/** A workspace's width in px (styles.css, .ws); `label` is its name's width beyond the number's. */
+export function workspaceWidth(size: number, shown: number, hidden: number, label = 0): number {
   const gap = size >= 28 ? 6 : 4
   const icons = size && shown ? 6 + shown * size + (shown - 1) * gap : 0
-  return 16 + 10 + icons + (hidden > 0 ? 4 + 24 : 0)
+  return 16 + 10 + label + icons + (hidden > 0 ? 4 + 24 : 0)
 }
 
 /** The row's width: 4 px padding each side and 2 px between workspaces. */
-export function rowWidth(boxes: { size: number; shown: number; count: number }[]): number {
-  return 8 + boxes.reduce((s, b) => s + workspaceWidth(b.size, b.size ? b.shown : 0, b.count - (b.size ? b.shown : 0)), 0) + 2 * Math.max(0, boxes.length - 1)
+export function rowWidth(boxes: { size: number; shown: number; count: number; label?: number }[]): number {
+  return 8 + boxes.reduce((s, b) => s + workspaceWidth(b.size, b.size ? b.shown : 0, b.count - (b.size ? b.shown : 0), b.label), 0) + 2 * Math.max(0, boxes.length - 1)
 }
 
 /** [current workspace's size, the others'] to try in order, per style. */
@@ -74,6 +76,12 @@ const PLANS: Record<RowStyle, [number, number][]> = {
     [28, 0],
     [SMALL, 0],
   ],
+  tabs: [
+    [28, 22],
+    [28, 18],
+    [22, 18],
+    [22, 0],
+  ],
 }
 
 /**
@@ -82,8 +90,8 @@ const PLANS: Record<RowStyle, [number, number][]> = {
  * "+N", and if numbers alone still don't fit the row wraps upward
  * (styles.css) instead of running off the screen.
  */
-export function fitWorkspaces(groups: { n: number; count: number }[], active: number, room: number, style: RowStyle = 'expand'): Map<number, Fit> {
-  const build = ([a, o]: [number, number]) => groups.map((g) => ({ n: g.n, count: g.count, size: g.n === active ? a : o, shown: g.count }))
+export function fitWorkspaces(groups: { n: number; count: number; label?: number }[], active: number, room: number, style: RowStyle = 'expand'): Map<number, Fit> {
+  const build = ([a, o]: [number, number]) => groups.map((g) => ({ n: g.n, count: g.count, label: g.label, size: g.n === active ? a : o, shown: g.count }))
   const plans = PLANS[style]
   let boxes = build(plans[plans.length - 1]!)
   for (const plan of plans) {
@@ -108,6 +116,8 @@ interface Props {
   setActive(n: number): void
   /** How the row draws workspaces; the demo page tries the others. */
   rowStyle?: RowStyle
+  /** Room to leave free at the right of the row, in px. */
+  reserve?: number
 }
 
 export interface Workspace {
@@ -137,7 +147,7 @@ export function freeWorkspace(mates: MateView[], created: Iterable<number> = [])
   return n
 }
 
-export function Workspaces({ bridge, state, target, setTarget, active, setActive, rowStyle = 'expand' }: Props) {
+export function Workspaces({ bridge, state, target, setTarget, active, setActive, rowStyle = 'expand', reserve = 16 }: Props) {
   const [hover, setHover] = useState<{ c: MateView; x: number; y: number } | null>(null)
   const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean } | null>(null)
   const [more, setMore] = useState<{ n: number; x: number; y: number } | null>(null)
@@ -170,7 +180,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   useLayoutEffect(() => {
     const measure = () => {
       const el = strip.current
-      if (el) setRoom(Math.max(120, Math.floor(window.innerWidth - el.getBoundingClientRect().left - 16)))
+      if (el) setRoom(Math.max(120, Math.floor(window.innerWidth - el.getBoundingClientRect().left - reserve)))
     }
     measure()
     window.addEventListener('resize', measure)
@@ -317,8 +327,11 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   }
 
   if (!groups.length) return null
+  const tabs = rowStyle === 'tabs'
+  // A tab reads its workspace's name, else its folder, else its number.
+  const nameOf = (n: number) => names.get(n) ?? list.get(n)?.dir?.split('/').filter(Boolean).pop() ?? t('Workspace {n}', { n })
   const fit = fitWorkspaces(
-    groups.map((w) => ({ n: w.n, count: w.mates.length })),
+    groups.map((w) => ({ n: w.n, count: w.mates.length, label: tabs ? nameOf(w.n).length * 7.5 : 0 })),
     active,
     room,
     rowStyle,
@@ -353,7 +366,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                   bridge.showManage('workspaces', w.n)
                 }}
               >
-                {w.n}
+                {tabs ? nameOf(w.n) : w.n}
               </button>
               {w.mates.slice(0, shownOf(w.n)).map(icon)}
               {hidden.length > 0 && (

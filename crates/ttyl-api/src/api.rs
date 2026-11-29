@@ -1023,6 +1023,60 @@ pub struct RoleView {
     pub missing: Vec<String>,
 }
 
+/// A terminal in a mate's session: a shell, a command it runs (a dev
+/// server, tests) or an editor. ttyld owns it, so it keeps running when the
+/// app closes; clients attach to `/v1/terms/{id}/io`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermView {
+    pub id: String,
+    pub mate_id: String,
+    /// `shell`, `run` or `nvim`.
+    pub kind: String,
+    /// The tab's label: `Terminal`, the command, or the file in nvim.
+    pub title: String,
+    /// The program and its arguments.
+    pub command: Vec<String>,
+    pub cwd: String,
+    /// Who opened it: `owner` or the mate's id.
+    pub opened_by: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    /// The exit code once the program ended (`-1` when killed by a signal).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exited: Option<i32>,
+}
+
+/// `POST /v1/mates/{id}/terms`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct OpenTerm {
+    /// `shell` (default), `run` or `nvim`.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// For `run`: the command line, run by the owner's shell. For `nvim`:
+    /// files to open.
+    #[serde(default)]
+    pub command: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub cols: Option<u16>,
+    #[serde(default)]
+    pub rows: Option<u16>,
+}
+
+/// `POST /v1/terms/{id}/resize`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ResizeTerm {
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// `POST /v1/terms/{id}/input`: text typed into the terminal.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TermInput {
+    pub data: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
@@ -1075,6 +1129,15 @@ pub enum StreamEvent {
         mate_id: String,
         title: Option<String>,
         body: String,
+    },
+    /// A session terminal opened, was renamed or its program ended.
+    Term {
+        term: TermView,
+    },
+    /// A session terminal was closed and its program killed.
+    TermClosed {
+        id: String,
+        mate_id: String,
     },
     /// A mate asked to show a box (`show_box`): the app opens it without
     /// taking the keyboard.

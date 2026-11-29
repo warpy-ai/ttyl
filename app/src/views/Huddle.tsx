@@ -4,7 +4,6 @@
 // with its merge card (docs/DESIGN.md, "Team stand-up").
 
 import { useEffect, useRef, useState } from 'react'
-import { useHitRegions } from '../lib/hit.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { ago, label, type DaemonState } from '../lib/store.ts'
@@ -89,7 +88,6 @@ export function Huddle({ bridge, state, view }: { bridge: Bridge; state: DaemonS
   }, [bridge])
 
   const root = useRef<HTMLDivElement>(null)
-  useHitRegions(bridge, root, '.huddle')
   if (!view) return null
   if (view.kind === 'run') return <Standup bridge={bridge} state={state} run={view.run} root={root} />
   const group = view.group

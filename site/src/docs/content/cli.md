@@ -26,7 +26,24 @@ ttyl close research                       # saves memory, then ends the session
 ttyl closed                               # closed in the last 30 days
 ttyl reopen <id>
 ttyl watch                                # print live events
+ttyl status                               # who is doing what
+ttyl status --line                        # one line, for a statusline
+ttyl ls --json                            # for scripts and editor plugins
+ttyl log research --last 5 --json
 ```
+
+## Asking about code
+
+`ttyl ask` sends one mate a quote of some code with your question, and with `--wait` prints the reply to that exact message. It's what the [Neovim plugin](/docs/neovim/) uses, and it works from any shell.
+
+```sh
+ttyl ask eng --file src/refs.ts --lines 42-51 --wait "why does this skip refs in parens?"
+git diff | ttyl ask review --stdin --lang diff --wait "anything risky here?"
+bun test 2>&1 | ttyl ask eng --stdin --wait "why did this fail?"
+ttyl ask 3 --wait --json "status?"        # {mate, msg_id, reply, options}
+```
+
+The target is a number, a name, or a new name (a new mate starts). `--steer` lets a busy mate take it in mid-turn. `--timeout` (seconds, default 900) caps the wait.
 
 ## Approvals
 

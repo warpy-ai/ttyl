@@ -183,6 +183,48 @@ describe('codex', () => {
   })
 })
 
+describe('warm', () => {
+  test('codex starts its thread before the first message, once', async () => {
+    const hub = new FakeHub()
+    const a = fakeCodex()
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.warm()
+    while (!a.seen.some((m) => m.method === 'thread/start')) await Bun.sleep(1)
+    w.warm()
+    w.deliver('hello', meta('1'))
+    await w.idle()
+    expect(hub.replies()).toEqual(['done: hello'])
+    expect(a.seen.filter((m) => m.method === 'thread/start').length).toBe(1)
+  })
+  test('an ACP agent opens its session before the first message, once', async () => {
+    const hub = new FakeHub()
+    const methods: string[] = []
+    const a = fakeAgent((m, out) => {
+      methods.push(m.method)
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } } } })
+        out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.warm()
+    while (!methods.includes('session/new')) await Bun.sleep(1)
+    expect(methods).not.toContain('session/prompt')
+    w.deliver('hello', meta('1'))
+    await w.idle()
+    expect(hub.replies()).toEqual(['hi'])
+    expect(methods.filter((m) => m === 'session/new').length).toBe(1)
+  })
+})
+
 describe('codex streaming', () => {
   test('thinking, tools and the answer show live in the box', async () => {
     const hub = new FakeHub()
