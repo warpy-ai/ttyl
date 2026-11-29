@@ -101,7 +101,6 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
     const m = all.find((x) => x.id === id)
     return m?.parent && all.some((x) => x.id === m.parent) ? m.parent : id
   }
-  const inWorkspace = (id: string) => workspaceOf(id) === s.workspace
 
   const focusBar = async () => {
     document.querySelector<HTMLElement>('.window-bar .bar textarea, .window-bar .bar input')?.focus()
@@ -125,7 +124,7 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
     hideBox: async (id) => {
       if (s.focus === id) s.focus = null
       s.open.delete(id)
-      if (s.focused === id) s.focused = [...s.open.keys()].filter(inWorkspace).pop() ?? null
+      if (s.focused === id) s.focused = [...s.open.keys()].pop() ?? null
       publish()
     },
     toggleExpand: async (id) => {
@@ -176,9 +175,9 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
       s.focus = null
       publish()
     },
-    // ⌥⌘M: put this workspace's boxes away; again, bring them back.
+    // ⌥⌘M: put every box away; again, bring them back.
     minimizeAll: async () => {
-      const here = [...s.open.keys()].filter(inWorkspace)
+      const here = [...s.open.keys()]
       if (here.length) {
         s.minimized = here
         for (const id of here) s.open.delete(id)
@@ -196,14 +195,13 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
     setWorkspace: (n) => {
       if (s.workspace === n) return
       s.workspace = n
-      s.focus = null
       outer.setWorkspace(n)
       publish()
     },
     barDrag: () => {},
     barHome: () => {},
     cycleBoxes: async () => {
-      const ids = [...s.open.keys()].filter(inWorkspace)
+      const ids = [...s.open.keys()]
       if (!ids.length) return
       s.focused = ids[(ids.indexOf(s.focused ?? '') + 1) % ids.length]!
       publish()

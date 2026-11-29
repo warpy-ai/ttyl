@@ -163,8 +163,8 @@ things work, only where they are drawn (lib/stage.ts runs the shell's
 window commands on tiles):
 
 - **Title bar:** the workspaces row, the same capsule as beside the bar.
-  Clicking a workspace shows its boxes; each workspace keeps its own set
-  of tiles, like Rex tabs.
+  Boxes from any workspace share the one view, side by side; the active
+  workspace is where new mates start.
 - **Tiles:** mates' boxes tile below exactly as on the desktop. Drag a
   header onto another box to swap, drag a gap to resize, ⌘⇧E expand,
   ⌘⇧F focus mode, ⌘M / ⌘W put a box away, ⌘⇧W close the mate, ⌘[ / ⌘]

@@ -1228,7 +1228,7 @@ const ptBR: Record<string, string> = {
   'Opens Tailscale. Turn it on from its menu bar icon.': 'Abre o Tailscale. Ligue pelo ícone na barra de menus.',
   'Waiting for Tailscale… this page checks again on its own.': 'Esperando o Tailscale… esta página confere de novo sozinha.',
   // The one window and session tabs.
-  'No boxes open in this workspace': 'Nenhuma caixa aberta neste workspace',
+  'No boxes open': 'Nenhuma caixa aberta',
   'Click a mate above, press ⌘1–9, or type below to start one.': 'Clique num parça acima, aperte ⌘1–9, ou digite abaixo para chamar um.',
   'Session tabs': 'Abas da sessão',
   'Stream': 'Fluxo',

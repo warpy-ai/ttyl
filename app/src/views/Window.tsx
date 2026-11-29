@@ -73,7 +73,7 @@ export function Window({ bridge: outer, initial }: Props) {
   const panelW = Math.min(760, area.w)
   const panel: Rect = { x: (view.w - panelW) / 2, y: area.y, w: panelW, h: area.h }
 
-  // One tiling per workspace, like the shell's per-screen tilings.
+  // One tiling for every open box, whatever its workspace.
   const tilings = useRef(new Map<number, Tiling>()).current
   const widened = useRef(new Set<string>()).current
   const arranged = useRef(0)
@@ -83,8 +83,8 @@ export function Window({ bridge: outer, initial }: Props) {
     tilings.clear()
     widened.clear()
   }
-  const tiling = tilings.get(s.workspace) ?? tilings.set(s.workspace, new Tiling()).get(s.workspace)!
-  const here = [...s.open.keys()].filter((id) => stage.workspaceOf(id) === s.workspace)
+  const tiling = tilings.get(0) ?? tilings.set(0, new Tiling()).get(0)!
+  const here = [...s.open.keys()]
   for (const id of tiling.ids()) if (!here.includes(id)) tiling.remove(id), widened.delete(id)
   for (const id of here) tiling.insert(id, area)
   for (const id of [...widened]) if (tiling.contains(id) && !s.open.get(id)?.panel) widened.delete(id), tiling.widen(id, area, -PANEL_W)
@@ -147,7 +147,7 @@ export function Window({ bridge: outer, initial }: Props) {
 
       {here.length === 0 && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
-          <div className="head">{t('No boxes open in this workspace')}</div>
+          <div className="head">{t('No boxes open')}</div>
           <div className="dim">{t('Click a mate above, press ⌘1–9, or type below to start one.')}</div>
         </div>
       )}
