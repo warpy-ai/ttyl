@@ -1084,6 +1084,24 @@ async fn env_file_and_mcp_config_are_private() {
 }
 
 #[tokio::test]
+async fn each_session_gets_its_own_artifacts_folder_outside_the_workspace() {
+    let f = fixture();
+    let (a, b) = (new(&f.core), new(&f.core));
+    let spec = |id: &str| {
+        let rec = f.core.lock().live.get(id).unwrap().rec.clone();
+        f.core.prepare_launch(&f.core.lock(), &rec).unwrap()
+    };
+    let (sa, sb) = (spec(&a.id), spec(&b.id));
+    assert!(sa.artifacts.is_dir());
+    assert!(sa.add_dirs.contains(&sa.artifacts));
+    assert!(!sa.artifacts.starts_with(&sa.workspace));
+    assert!(!sa.artifacts.starts_with(&sa.cwd));
+    assert_ne!(sa.artifacts, sb.artifacts);
+    assert!(sb.add_dirs.contains(&sb.artifacts));
+    assert!(!sb.add_dirs.contains(&sa.artifacts));
+}
+
+#[tokio::test]
 async fn session_gets_profile_connectors_and_integrations() {
     let f = fixture();
     let cfg = f.core.config().clone();

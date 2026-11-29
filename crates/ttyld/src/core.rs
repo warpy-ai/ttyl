@@ -797,10 +797,16 @@ impl Core {
         // In the owner's directories, or in a worktree each
         // (core/workspaces.rs `layout`).
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
+        let artifacts = self.artifact_folder(&rec.id)?;
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
-            add_dirs: layout.add_dirs,
+            add_dirs: layout
+                .add_dirs
+                .into_iter()
+                .chain([artifacts.clone()])
+                .collect(),
+            artifacts,
             repos: layout.repos,
             shared: layout.shared,
             owner_dir: layout.owner_dir,

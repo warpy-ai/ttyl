@@ -179,6 +179,7 @@ mod tests {
             shared: vec![],
             owner_dir: None,
             add_dirs: vec![],
+            artifacts: tmp.path().join("artifacts"),
             plugins: vec![],
             plugins_file: tmp.path().join("plugins.json"),
         };

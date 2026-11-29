@@ -78,6 +78,21 @@ struct Latest {
 }
 
 impl Core {
+    /// The mate's artifacts folder (docs/ARTIFACTS.md, "Fallback folder"),
+    /// made if missing. It's outside the workspace, so the owner's checkout
+    /// stays clean and no two mates share one. Canonical, so a file in it
+    /// has one path however it's reached.
+    pub(super) fn artifact_folder(&self, mate_id: &str) -> std::io::Result<PathBuf> {
+        let dir = self
+            .cfg
+            .data_dir
+            .join("mates")
+            .join(mate_id)
+            .join("artifacts");
+        std::fs::create_dir_all(&dir)?;
+        dir.canonicalize()
+    }
+
     /// Publishes `bytes`, read from `source_path`, as the next version of
     /// the mate's artifact for that path, creating it on the first publish,
     /// and announces it in the mate's box. Bytes equal to the latest
