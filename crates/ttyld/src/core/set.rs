@@ -61,9 +61,9 @@ pub fn worktree_path(workspace: &Path, repos: &[PathBuf], repo: &Path) -> PathBu
 }
 
 impl super::Core {
-    /// A mate's folder, its repositories and the shared folders, resolved
-    /// now. Reads folders, so it takes the lock only to look the mate up.
-    fn set_of(&self, id: &str) -> super::Result<(PathBuf, Vec<PathBuf>, Vec<PathBuf>)> {
+    /// A mate's folder and where it works, resolved now. Reads folders,
+    /// so it takes the lock only to look the mate up.
+    fn layout_of(&self, id: &str) -> super::Result<(PathBuf, super::workspaces::Layout)> {
         let (workspace, profile_dir, ws) = {
             let inner = self.lock();
             let rec = inner
@@ -80,29 +80,21 @@ impl super::Core {
                 ws,
             )
         };
-        let mut repos = super::factory::profile_repos(&profile_dir);
-        let (found, shared) = ws.resolved();
-        for r in found.into_iter().map(|r| PathBuf::from(r.path)) {
-            if !repos.contains(&r) {
-                repos.push(r);
-            }
-        }
-        Ok((workspace, repos, shared))
+        let layout = ws.layout(super::factory::profile_repos(&profile_dir), &workspace);
+        Ok((workspace, layout))
     }
 
-    /// Where a mate's terminals start: its worktree when it has one repo,
-    /// else its folder of worktrees.
+    /// A mate's folder, its worktrees' repositories and the shared folders.
+    fn set_of(&self, id: &str) -> super::Result<(PathBuf, Vec<PathBuf>, Vec<PathBuf>)> {
+        let (workspace, l) = self.layout_of(id)?;
+        Ok((workspace, l.repos, l.shared))
+    }
+
+    /// Where a mate's terminals start: where its session runs (its
+    /// worktree, before git has made it, is its own folder).
     pub fn mate_cwd(&self, id: &str) -> super::Result<PathBuf> {
-        let (workspace, repos, _) = self.set_of(id)?;
-        if repos.len() == 1 {
-            if let Some(name) = folder_names(&repos).into_iter().next() {
-                let wt = workspace.join(name);
-                if wt.is_dir() {
-                    return Ok(wt);
-                }
-            }
-        }
-        Ok(workspace)
+        let (workspace, l) = self.layout_of(id)?;
+        Ok(if l.cwd.is_dir() { l.cwd } else { workspace })
     }
 
     /// Opens a terminal in a mate's session (`POST /v1/mates/{id}/terms`).
@@ -146,7 +138,21 @@ impl super::Core {
     /// A mate's folder and its worktrees, for the box's Open folder and
     /// Open in editor.
     pub fn mate_set(&self, id: &str) -> super::Result<ttyl_api::api::MateSet> {
-        let (workspace, repos, shared) = self.set_of(id)?;
+        let (workspace, l) = self.layout_of(id)?;
+        if l.repos.is_empty() {
+            // Working in the owner's directories: those are the set.
+            let mut shared: Vec<String> = Vec::new();
+            for d in l.add_dirs.iter().filter(|d| **d != workspace) {
+                shared.push(d.display().to_string());
+            }
+            return Ok(ttyl_api::api::MateSet {
+                root: l.cwd.display().to_string(),
+                editor_file: None,
+                repos: Vec::new(),
+                shared,
+            });
+        }
+        let (repos, shared) = (l.repos, l.shared);
         let names = folder_names(&repos);
         let editor = workspace.join(EDITOR_FILE);
         Ok(ttyl_api::api::MateSet {
@@ -189,7 +195,9 @@ impl super::Core {
             .collect();
         if trees.is_empty() {
             return Err(super::CoreError::BadRequest(
-                "this mate has no worktrees to branch".into(),
+                "this mate works in the workspace's directories, not worktrees of its own: \
+                 switch branches there with git, or turn on worktrees for the workspace"
+                    .into(),
             ));
         }
         let mine: Vec<bool> = {

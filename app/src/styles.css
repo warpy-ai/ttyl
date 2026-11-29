@@ -1475,6 +1475,10 @@ button { font: inherit; color: inherit; }
 .new-ws .team-check > span { display: flex; flex-direction: column; font-size: 12px; color: var(--text); line-height: 15px; }
 .new-ws .team-check small { font-size: 11px; }
 .new-ws .team-check:has(input:disabled) { opacity: 0.55; }
+.new-ws .team-check + .team-check { margin-right: 0; }
+.workspace-settings .team-check { flex-direction: row; align-items: flex-start; gap: 8px; cursor: default; }
+.workspace-settings .team-check input { width: 14px; height: 14px; padding: 0; margin: 2px 0 0; flex: none; accent-color: var(--text); box-shadow: none; }
+.workspace-settings .team-check > span { display: flex; flex-direction: column; gap: 3px; color: var(--text); }
 .new-ws .field { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .new-ws .field > span { font-size: 11px; color: var(--text-dim); }
 .new-ws .grid { grid-template-columns: 2fr 3fr; }

@@ -1900,17 +1900,25 @@ pub struct WorkspaceView {
     /// 1 to 9.
     pub n: u32,
     pub name: Option<String>,
-    /// A folder the mates work in (their working directory).
+    /// The owner's directories the mates work in, in order: sessions start
+    /// in the first and get the others beside it.
+    #[serde(default)]
+    pub dirs: Vec<String>,
+    /// Each mate gets its own git worktree of every repository instead of
+    /// working in the directories (on for a coding team).
+    #[serde(default)]
+    pub worktrees: bool,
+    /// The first of `dirs`, for older clients.
     pub dir: Option<String>,
-    /// Local git checkouts; each mate gets its own worktree of every one.
+    /// The git checkouts among `dirs`, for older clients.
     #[serde(default)]
     pub repos: Vec<String>,
     /// Folders of repositories, `.code-workspace` files and checkouts with
     /// submodules that the workspace's repositories also come from.
     #[serde(default)]
     pub sources: Vec<WorkspaceSource>,
-    /// Every repository the mates get a worktree of: `repos` plus what the
-    /// sources hold today, minus the ones unticked.
+    /// Every repository in the workspace: the checkouts among `dirs` plus
+    /// what the sources hold today, minus the ones unticked.
     #[serde(default)]
     pub resolved: Vec<FoundRepo>,
     /// Folders that aren't in git (from a `.code-workspace`): the mates
@@ -1941,9 +1949,15 @@ pub struct PutWorkspace {
     /// `Some("")` clears it.
     #[serde(default)]
     pub name: Option<String>,
-    /// `Some("")` clears it.
+    /// Replaces the directories (folders, by full path or `~/`), in order.
+    #[serde(default)]
+    pub dirs: Option<Vec<String>>,
+    #[serde(default)]
+    pub worktrees: Option<bool>,
+    /// Older clients: sets the first directory; `Some("")` drops it.
     #[serde(default)]
     pub dir: Option<String>,
+    /// Older clients: replaces the directories after the first.
     #[serde(default)]
     pub repos: Option<Vec<String>>,
     /// Replaces the sources.

@@ -793,46 +793,17 @@ impl Core {
         let mcp = serde_json::json!({ "mcpServers": servers });
         let mcp_config = dir.join("mcp.json");
         write_private(&mcp_config, &serde_json::to_string_pretty(&mcp).unwrap())?;
-        // The profile's repositories, then the workspace's: its own and
-        // what its sources hold now (core/sources.rs).
-        let mut repos = factory::profile_repos(&profile_dir);
-        let (ws_repos, ws_folders) = ws.resolved();
-        for r in ws_repos.into_iter().map(|r| PathBuf::from(r.path)) {
-            if r.join(".git").exists() && !repos.contains(&r) {
-                repos.push(r);
-            }
-        }
-        let mut add_dirs: Vec<PathBuf> = repos.iter().map(|r| r.join(".git")).collect();
-        // Folders of a `.code-workspace` that aren't in git: shared as they are.
-        add_dirs.extend(ws_folders.iter().cloned());
-        let owner_dir = ws.dir.as_ref().filter(|d| d.is_dir());
-        let cwd = if repos.len() > 1 {
-            // Several repositories: the session runs in the mate's own
-            // folder, among its worktrees (core/set.rs); the workspace
-            // folder stays the owner's, reachable to read.
-            if let Some(d) = owner_dir {
-                add_dirs.push(d.clone());
-            }
-            workspace.clone()
-        } else {
-            // A workspace folder is where the session runs; the mate's own
-            // folder (memory, worktrees) stays reachable beside it.
-            match owner_dir {
-                Some(d) => {
-                    add_dirs.push(workspace.clone());
-                    d.clone()
-                }
-                None => workspace.clone(),
-            }
-        };
+        // In the owner's directories, or in a worktree each
+        // (core/workspaces.rs `layout`).
+        let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
-            add_dirs,
-            repos,
-            shared: ws_folders,
-            owner_dir: owner_dir.cloned(),
-            cwd,
+            add_dirs: layout.add_dirs,
+            repos: layout.repos,
+            shared: layout.shared,
+            owner_dir: layout.owner_dir,
+            cwd: layout.cwd,
             env: ws_env
                 .into_iter()
                 // A helper that runs as one of Claude Code's agents.
@@ -860,6 +831,21 @@ impl Core {
     /// with the core locked: git can take a moment.
     fn start_session(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
         factory::ensure_worktrees(spec);
+        // A worktree git couldn't make: start in the mate's own folder.
+        let fallback;
+        let spec = if spec.cwd.is_dir() {
+            spec
+        } else {
+            tracing::warn!(
+                "{} is missing; starting in the mate's folder",
+                spec.cwd.display()
+            );
+            let mut s = spec.clone();
+            s.add_dirs.retain(|d| *d != s.workspace);
+            s.cwd = s.workspace.clone();
+            fallback = s;
+            &fallback
+        };
         if spec.repos.len() > 1 {
             set::write_files(
                 &spec.workspace,
@@ -974,7 +960,7 @@ impl Core {
                     workspaces::load(&inner.db, from),
                     workspaces::load(&inner.db, ws),
                 );
-                let relaunch = (a.dir, a.repos, a.sources) != (b.dir, b.repos, b.sources)
+                let relaunch = a.launch_part() != b.launch_part()
                     || workspaces::load_env(&self.cfg.data_dir, from)
                         != workspaces::load_env(&self.cfg.data_dir, ws);
                 if relaunch {

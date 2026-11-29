@@ -49,7 +49,7 @@ Claude mates run through the official Claude Agent SDK, driving the `claude` bin
 
 - **[Input bar](/docs/input-bar/)**: one field for every mate. `@name`, `⌘1`–`⌘9`, `@all` or a leading `name,` decide who hears you.
 - **[Sessions](/docs/boxes-and-tiling/)**: one per open mate, with its conversation, terminals and Neovim in tabs. They tile themselves side by side and never overlap.
-- **[Workspaces](/docs/workspaces/)**: numbered groups of mates in the title bar, each with its own folder, git worktrees, environment and a context note.
+- **[Workspaces](/docs/workspaces/)**: numbered groups of mates in the title bar, each working in your own directories, with an environment and a context note.
 - **[Inbox](/docs/inbox/)**: [[⌘B]] or [[⌘0]] sorts every mate into *Needs you*, *Working*, *Later* and *Settled*.
 - **[Helpers](/docs/helpers/)**: mates that other mates start for part of their work, shown in a side panel.
 - **[Profiles](/docs/profiles/)**: the folder a mate runs in: persona, memory, skills, connectors and permissions as plain files.

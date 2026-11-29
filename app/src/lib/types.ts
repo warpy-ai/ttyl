@@ -507,13 +507,17 @@ export interface PluginCommand {
 export interface WorkspaceView {
   n: number
   name: string | null
-  /** The folder its mates run in. */
+  /** The directories its mates work in, in order: sessions start in the first. */
+  dirs?: string[]
+  /** Each mate gets its own git worktree of every repository instead. */
+  worktrees?: boolean
+  /** The first of `dirs`, for older daemons. */
   dir: string | null
-  /** Git checkouts; each mate gets its own worktree of every one. */
+  /** The git checkouts among `dirs`. */
   repos: string[]
   /** Folders of repositories, `.code-workspace` files, checkouts with submodules. */
   sources?: WorkspaceSource[]
-  /** Every repository the mates get: `repos` plus what the sources hold now. */
+  /** Every repository in it: `repos` plus what the sources hold now. */
   resolved?: FoundRepo[]
   /** Folders from a `.code-workspace` that aren't in git: shared as they are. */
   folders?: string[]
@@ -558,7 +562,12 @@ export interface DetectedSource {
 
 export interface PutWorkspace {
   name?: string | null
+  /** Replaces the directories, in order. */
+  dirs?: string[]
+  worktrees?: boolean
+  /** Older form: the first directory. */
   dir?: string | null
+  /** Older form: the directories after the first. */
   repos?: string[]
   /** Replaces the sources. */
   sources?: WorkspaceSource[]

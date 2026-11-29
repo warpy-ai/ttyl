@@ -134,27 +134,27 @@ When more than nine mates would be open, the tenth start asks you to close one f
 **Workspace settings.** Right-click a workspace's number (or "Workspaces…" in the menu bar menu) to open its settings in the [Settings sheet](#sheets): a row of workspace tabs, the mates in it as chips, then:
 
 - **Name**, shown in tooltips and the Move menu.
-- **Folder**: where its mates run, typed or picked with **Choose…** (the macOS folder sheet). Empty, each mate works in its own folder.
-- **Git repositories**, as chips in a search box: each mate gets its own worktree of every one, so mates never touch each other's or the owner's checkout. See [New workspace](#new-workspace) for the list.
+- **Directory**: where its mates work, in place, typed or picked with **Choose…** (the macOS folder sheet). Empty, each mate works in its own folder.
+- **More directories**, as chips in a search box: other repositories or folders the mates work in beside the first, for work that spans them. See [New workspace](#new-workspace) for the list.
+- **Each mate in its own git worktree**, a checkbox, off by default: off, mates edit the directories directly; on, each mate gets its own worktree of every repository, so mates never touch each other's or the owner's checkout. Setting up the coding team turns it on.
 - **Context**: Markdown every mate in the workspace gets as a system note before anything else, and again whenever it changes.
 - **Environment**: KEY / value rows. Values are write-only: a saved one shows as dots, typing replaces it, × removes it. `TTYL_`, `ANTHROPIC_`, `CLAUDE_`, `HOME`, `PATH`, `USER` and `SHELL` are refused.
 - **Cleanup**: one line on the last sweep ("Cleaned up 5 hours ago: removed 3 worktrees and deleted 1 branch.") with **Clean up now**, then what it kept for this workspace, one row each: the worktree (`c_8/web`) or repository and branch (`acme/api · ttyl/spike`) in mono, and why in dim text ("uncommitted changes", "unpushed commits").
 
 #### New workspace
 
-`/workspace create` opens the form above the input bar: Name and Folder side by side, then Git repositories, Environment and Context across. It never runs off the top of the window: past its height the fields scroll while the header and buttons stay. ⌘⏎ creates, Esc cancels (Esc in the repository list only closes the list).
+`/workspace create` opens the form above the input bar: Name and Directory side by side, then More directories, Environment and Context across, and the worktree and coding team checkboxes by the buttons (the team turns worktrees on). It never runs off the top of the window: past its height the fields scroll while the header and buttons stay. ⌘⏎ creates, Esc cancels (Esc in the repository list only closes the list).
 
-- **Folder**: a path field with a folder icon and **Choose…**. ttyl looks at the folder as it changes: whether it exists (a quiet "No folder there yet" if not), whether it is a git checkout, and which `.env` files it has.
-- **Git repositories**: picked repositories show as chips (GitHub mark or folder icon, a lock for private ones, × to remove; Backspace in the empty box removes the last). Focusing the box opens a list under it, filtered as you type (name prefix first, then name, owner, description; every word must match), navigable with ↑ ↓ and ⏎:
-  - *This folder's repository*, when the folder is a checkout and isn't picked yet.
+- **Directory**: a path field with a folder icon and **Choose…**. ttyl looks at the folder as it changes: whether it exists (a quiet "No folder there yet" if not), whether it is a git checkout, and which `.env` files it has.
+- **More directories**: picked folders and repositories show as chips (GitHub mark or folder icon, a lock for private ones, × to remove; Backspace in the empty box removes the last). Focusing the box opens a list under it, filtered as you type (name prefix first, then name, owner, description; every word must match), navigable with ↑ ↓ and ⏎:
   - The owner's GitHub repositories, once signed in. A footer says who is signed in, with *Change which repositories* (the app's install page on GitHub) and *Sign out*.
   - *Sign in with GitHub to search your repositories*, when not signed in. It shows the one-time code large in an amber card (with a copy button and a line saying to paste it on GitHub's "Authorize your device" page) and *Copy code and open GitHub*, which copies it and opens github.com/login/device. GitHub never opens before the code is on screen. Once GitHub says yes the card goes away and the list fills in by itself.
-  - *Add a local repository…* (the folder sheet; a folder that isn't a checkout is refused), and typing a path starting with `/` or `~` offers it as a local checkout.
+  - *Add a folder…* (the folder sheet: a checkout, a folder of checkouts, which becomes a source with a checklist, or any other folder as it is), and typing a path starting with `/` or `~` offers it the same way.
 
   GitHub picks are cloned to `~/ttyl/repos/<owner>/<name>` when the workspace is saved (the button reads *Cloning owner/name…*); one already there is reused.
 - **Environment**: KEY / value rows, values hidden as dots until the eye button shows them. Names are upper-cased as you type and marked red if ttyl would refuse them. Pasting `KEY=value` lines into a name splits them into rows. When the folder has `.env` files, **Import .env** (a menu when there are several: `.env` first, examples last) reads one in: `export`, quotes and comments are understood, a key already there takes the new value, and names ttyl refuses are skipped and listed under the rows.
 
-Saving restarts the workspace's idle mates when the folder, repositories or variables changed (with their recent conversation, like a profile change) and says which busy ones pick it up on their next restart. Moving a mate into a workspace with a different folder, repositories or variables restarts it there too.
+Saving restarts the workspace's idle mates when the directories, worktree choice or variables changed (with their recent conversation, like a profile change) and says which busy ones pick it up on their next restart. Moving a mate into a workspace with different directories, worktree choice or variables restarts it there too.
 
 ### The one window
 

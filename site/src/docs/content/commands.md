@@ -16,7 +16,7 @@ A line that starts with `/` is a command, not a message, as in Claude Code. Typi
 | `/model opus\|sonnet\|haiku\|default` | Switch the addressed mate's model. Also `codex`, `gemini`… |
 | `/stop` | Stop the addressed mate's turn, like [[⌘.]]. |
 | `/rename <name>` | Rename the addressed mate. `/rename -` takes the name away. |
-| `/branch <name>` | One branch across every repository the addressed mate has a worktree of. |
+| `/branch <name>` | One branch across every repository the addressed mate has a worktree of (workspaces with worktrees on). |
 | `/helper [model] <task>` | Start a [helper](/docs/helpers/) for the addressed mate. |
 | `/settings [tab]` | Open the settings panel. |
 | `/plugin` | List [plugins](/docs/plugins/). |

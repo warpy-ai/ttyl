@@ -223,6 +223,11 @@ const MIGRATIONS: &[&str] = &[
     // Where a workspace's coding team takes its issues from (`linear`,
     // `jira`, `github`…); Linear when unset.
     "ALTER TABLE workspaces ADD COLUMN team_issues TEXT",
+    // A workspace's directories, in order (JSON), replacing `dir` and
+    // `repos`; and whether each mate gets its own worktree instead (NULL
+    // until saved: on for a coding team).
+    "ALTER TABLE workspaces ADD COLUMN dirs TEXT",
+    "ALTER TABLE workspaces ADD COLUMN worktrees INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

@@ -2193,7 +2193,7 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
             ..Default::default()
         },
         ttyl_api::api::PutWorkspace {
-            repos: Some(vec![folder.path().display().to_string()]),
+            dirs: Some(vec!["/no/such/folder/here".into()]),
             ..Default::default()
         },
         ttyl_api::api::PutWorkspace {
@@ -2210,6 +2210,138 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
     let listed = f.core.workspaces();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].mates, vec![a.id.clone()]);
+}
+
+#[tokio::test]
+async fn mates_work_in_the_workspace_directories_unless_worktrees_are_on() {
+    let f = fixture();
+    let a = new(&f.core);
+    let root = tempfile::tempdir().unwrap();
+    let api = root.path().join("api");
+    let docs = root.path().join("docs");
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::create_dir_all(&api).unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ][..],
+    ] {
+        assert!(std::process::Command::new("git")
+            .arg("-C")
+            .arg(&api)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    }
+    let (api, docs) = (api.canonicalize().unwrap(), docs.canonicalize().unwrap());
+    let out = f
+        .core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                dirs: Some(vec![api.display().to_string(), docs.display().to_string()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(!out.workspace.worktrees);
+    assert_eq!(out.workspace.dir.as_deref(), Some(api.to_str().unwrap()));
+    assert_eq!(out.workspace.repos, vec![api.display().to_string()]);
+
+    // The session runs in the first directory, the second beside it, and
+    // no worktree is made.
+    let rec = f.core.lock().live.get(&a.id).unwrap().rec.clone();
+    let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+    assert_eq!(spec.cwd, api);
+    assert!(spec.add_dirs.contains(&docs));
+    assert!(spec.add_dirs.contains(&spec.workspace));
+    assert!(spec.repos.is_empty());
+    assert!(!spec.workspace.join("api").exists());
+    assert_eq!(f.core.mate_cwd(&a.id).unwrap(), api);
+    let set = f.core.mate_set(&a.id).unwrap();
+    assert_eq!(PathBuf::from(&set.root), api);
+    assert!(set.repos.is_empty());
+    assert!(f.core.start_branch(&a.id, "ttyl/x").is_err());
+
+    // With worktrees on, the mate gets its own worktree and runs there.
+    let out = f
+        .core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                worktrees: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(out.workspace.worktrees);
+    let spec = f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+    assert_eq!(spec.repos, vec![api.clone()]);
+    assert_eq!(spec.cwd, spec.workspace.join("api"));
+    assert!(spec.add_dirs.contains(&docs));
+    assert!(spec.workspace.join("api/.git").exists());
+    assert_eq!(f.core.mate_cwd(&a.id).unwrap(), spec.workspace.join("api"));
+
+    // Older clients' `dir` replaces only the first directory.
+    let out = f
+        .core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                dir: Some(docs.display().to_string()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(out.workspace.dirs, vec![docs.display().to_string()]);
+}
+
+#[tokio::test]
+async fn workspaces_saved_before_directories_keep_their_folder_and_repositories() {
+    let f = fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    {
+        let inner = f.core.lock();
+        inner
+            .db
+            .execute(
+                "INSERT INTO workspaces (n, dir, repos, context, updated_at) VALUES (3, ?1, ?2, '', 0)",
+                params![
+                    dir.path().display().to_string(),
+                    serde_json::to_string(&[repo.path().display().to_string()]).unwrap()
+                ],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "INSERT INTO workspaces (n, context, updated_at, team) VALUES (4, '', 0, 1)",
+                [],
+            )
+            .unwrap();
+    }
+    let w = f.core.workspace(3).unwrap();
+    assert_eq!(
+        w.dirs,
+        vec![
+            dir.path().display().to_string(),
+            repo.path().display().to_string()
+        ]
+    );
+    // Only a coding team keeps its worktrees.
+    assert!(!w.worktrees);
+    assert!(f.core.workspace(4).unwrap().worktrees);
 }
 
 #[tokio::test]
@@ -2255,6 +2387,7 @@ async fn a_folder_of_repos_gives_every_mate_a_worktree_of_each() {
                     path: root.path().display().to_string(),
                     excluded: vec![],
                 }]),
+                worktrees: Some(true),
                 ..Default::default()
             },
         )
@@ -2357,6 +2490,7 @@ async fn one_branch_goes_across_every_worktree_or_none() {
                     path: root.path().display().to_string(),
                     excluded: vec![],
                 }]),
+                worktrees: Some(true),
                 ..Default::default()
             },
         )
@@ -3997,6 +4131,7 @@ async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
                     path: root.path().display().to_string(),
                     excluded: vec![],
                 }]),
+                worktrees: Some(true),
                 ..Default::default()
             },
         )
