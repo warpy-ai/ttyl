@@ -105,21 +105,17 @@ For agents without ttyl's tools:
   from its config, which the app server accepts as overrides (to confirm). Passing the existing `ttyl mcp` stdio server (with an
   `artifact` tool added) gives every agent the same tool. This also gives them
   `send_file`, which they lack today.
-- **Fallback folder convention:** anything a mate writes under
-  `.ttyl/artifacts/` in its workspace is published automatically at the end of
-  the turn (ttyld already knows when a turn ends). It needs no tool support,
-  so it works for an agent whose MCP support is broken.
-- **Where the fallback folder lives (open for phase 2).** Since workspaces
-  stopped copying (mates now work right in your directories, worktrees
-  opt-in), `.ttyl/artifacts/` in the working directory lands in your own
-  checkout. It shows up in `git status`, can get committed, and mates that
-  share a directory share the folder, so ttyld can't tell whose file it is.
-  Two ways out, to settle before phase 2: a per-mate folder under ttyld's data
-  dir, handed to the agent as a writable extra directory and an env var
-  (`TTYL_ARTIFACTS`); or `.ttyl/artifacts/<mate>/` in the workspace with
-  `.ttyl/` added to the repo's `.git/info/exclude` on first use. The first
-  keeps your checkout clean. It needs each agent's sandbox to allow that
-  directory, which Claude's `--add-dir` does and Codex and ACP need checking.
+- **Fallback folder:** each mate gets its own folder in ttyld's data dir,
+  `data_dir/mates/<mate id>/artifacts/`, passed to the agent as an extra
+  writable directory and as `$TTYL_ARTIFACTS`. Anything the mate writes there
+  is published automatically at the end of the turn (ttyld already knows when
+  a turn ends). It needs no tool support, so it works for an agent whose MCP
+  support is broken. The folder never lives in the workspace: mates work right
+  in your directories, often a checkout that a person and several mates share,
+  and a folder there would show in `git status`, could get committed, and
+  couldn't say which mate wrote what. Phase 2 starts by checking that the
+  Codex and ACP sandboxes allow writing to that directory. An agent whose
+  sandbox refuses gets no fallback and relies on `ttyl mcp`.
 
 Rejected: a markup block in the reply (lesson 1), and a tool that takes the
 whole content inline (every revision resends everything and burns tokens; the
@@ -247,7 +243,7 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
    `doc` you can read on the phone and that updates to v2.
 2. **Pages and every agent.** Sandbox spike, then `page` and Mermaid on both
    platforms; version picker with diffs and restore; `ttyl mcp` passed to Codex
-   and ACP mates; the `.ttyl/artifacts/` fallback; Artifacts list in Manage.
+   and ACP mates; the `$TTYL_ARTIFACTS` fallback folder; Artifacts list in Manage.
 3. **Share and interact.** ttyl.sh share links on a separate content domain;
    the MCP Apps bridge with per-artifact grants; edit and comment on docs that
    wake the mate.
@@ -257,8 +253,8 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
 Made by Lucas on 2026-11-29.
 
 1. **How mates make artifacts:** write a file, then call `artifact` with its
-   path, plus the `.ttyl/artifacts/` folder as a fallback. The fallback's
-   exact location is still open (see "Where the fallback folder lives").
+   path, plus a fallback folder. The folder is per mate, in ttyld's data
+   dir and never in your checkout (see "Fallback folder").
 2. **Network inside pages:** no network except a small CDN allowlist (cdnjs,
    jsdelivr, unpkg), like Claude. Scripts and styles load from those hosts,
    and `connect-src` stays `'none'`.
