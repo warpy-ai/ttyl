@@ -26,13 +26,14 @@ export function findCommand(command: string, env: Record<string, string | undefi
 /**
  * The environment the agent runs with: the owner's, plus the workspace's
  * variables (an agent's own API key can live there), without ttyl's own
- * keys or any Claude credential.
+ * keys, except its artifacts folder, or any Claude credential.
  */
 export function agentEnv(base: Record<string, string | undefined>): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined) continue
-    if (k.startsWith('TTYL_') || k.startsWith('ANTHROPIC_') || k.startsWith('CLAUDE_')) continue
+    if (k.startsWith('TTYL_') && k !== 'TTYL_ARTIFACTS') continue
+    if (k.startsWith('ANTHROPIC_') || k.startsWith('CLAUDE_')) continue
     env[k] = v
   }
   const home = env.HOME ?? ''
@@ -40,8 +41,19 @@ export function agentEnv(base: Record<string, string | undefined>): Record<strin
   return env
 }
 
+/**
+ * How a mate publishes with no tool at all: ttyld publishes what it writes
+ * in its own folder, TTYL_ARTIFACTS, when its turn ends.
+ */
+export function artifactsRule(dir: string | undefined): string[] {
+  if (!dir) return []
+  return [
+    `To make something the person will open again (a doc, plan, table, SVG), you can also write it into the folder in $TTYL_ARTIFACTS (${dir}); each file there is published as an artifact when your turn ends, and writing the same file again makes the next version.`,
+  ]
+}
+
 /** The profile's persona and memory index, with how ttyl shows replies. */
-export function agentInstructions(profileDir: string, locale?: string): string {
+export function agentInstructions(profileDir: string, locale?: string, artifacts?: string): string {
   const path = join(profileDir, 'CLAUDE.md')
   const persona = existsSync(path) ? readFileSync(path, 'utf8').trim() : ''
   return [
@@ -49,6 +61,7 @@ export function agentInstructions(profileDir: string, locale?: string): string {
     'Your last message in each turn is shown to the person as your reply, in a small box, so keep it short and plain.',
     'Messages that come from ttyl itself, a routine or another mate arrive wrapped in <channel source="ttyl" ...> tags.',
     `Your profile folder is ${profileDir}: memory files the persona below mentions are there.`,
+    ...artifactsRule(artifacts),
     languageRule(locale),
     ...(persona ? ['', persona] : []),
   ].join('\n')

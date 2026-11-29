@@ -548,6 +548,26 @@ describe('compliance', () => {
     expect((hub.requests[1] as { text: string }).text).toContain('/p/.env')
   })
 
+  test('Claude knows its artifacts folder, in its prompt and its shell', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
+    const artifacts = '/d/mates/c_1/artifacts'
+    const { sdk, runs } = fakeSdk(async () => 'ok', true)
+    const worker = createWorker({
+      hub: new FakeHub(),
+      sdk,
+      profileDir: dir,
+      workspace: dir,
+      home: dir,
+      apiKey: () => ({ ok: true, key: 'k' }),
+      baseEnv: { PATH: '/bin', TTYL_ARTIFACTS: artifacts },
+    })
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    const o = runs[0]!
+    expect(o.env?.TTYL_ARTIFACTS).toBe(artifacts)
+    expect(JSON.stringify(o.systemPrompt)).toContain(`$TTYL_ARTIFACTS (${artifacts})`)
+  })
+
   test('sdkEnv passes only what the SDK needs', () => {
     const base = { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_AUTH_TOKEN: 'u', ANTHROPIC_API_KEY: 'x' }
     expect(sdkEnv(base, { kind: 'key', key: 'k' }, '/h')).toEqual({
