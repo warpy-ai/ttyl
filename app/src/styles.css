@@ -2282,6 +2282,27 @@ html[data-view='window'] body { background: var(--window-bg); }
 .window .dim { color: var(--text-dim); }
 .window-empty { position: absolute; left: 0; right: 0; display: grid; place-content: center; text-align: center; font-size: 13px; gap: 4px; pointer-events: none; }
 .window-empty .head { font-weight: 600; }
+.window-inbox {
+  position: absolute; z-index: 4; box-sizing: border-box; overflow-y: auto; border-radius: 14px; background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--edge); padding: 6px; scrollbar-width: none; animation: rise 180ms var(--ease);
+}
+.window-inbox::-webkit-scrollbar { display: none; }
+.window-inbox-head { font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 8px 4px; }
+.window-inbox-row {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); text-align: left; cursor: default;
+}
+.window-inbox-row:hover { background: var(--fill-soft); }
+.window-inbox-row.on { background: var(--fill); }
+.window-inbox-row .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.window-inbox-row .name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.window-inbox-row .name .ws-tag { font-size: 10px; font-weight: 500; color: var(--text-dim); margin-left: 4px; }
+.window-inbox-row .line { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--fill); }
+.status-dot.running { background: #3fb950; }
+.status-dot.stalled { background: #d29922; }
+.status-dot.ask { background: var(--ask); }
+.status-dot.error { background: var(--error); }
 .window-bar { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; z-index: 9; }
 .window-bar .bar { max-width: calc(100vw - 16px); }
 /* Tiles here glide into place: quick, no overshoot. */

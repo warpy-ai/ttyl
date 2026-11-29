@@ -120,6 +120,8 @@ const ptBR: Record<string, string> = {
   '{replied} replied': '{replied} responderam',
   'back': 'voltou',
   'Inbox': 'Caixa de entrada',
+  'Inbox (⌘B)': 'Caixa de entrada (⌘B)',
+  'Nothing yet.': 'Nada ainda.',
   'unnamed': 'sem nome',
   'closed': 'fechado',
   'No messages': 'Sem mensagens',

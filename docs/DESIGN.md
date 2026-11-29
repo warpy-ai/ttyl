@@ -171,6 +171,10 @@ window commands on tiles):
   the side panel (the tile widens), ⌥⌘A arrange, ⌥⌘M minimize all (again
   brings them back), ⌘` cycle, ⌘1–9 mate N, ⌘0 the inbox, ⌘K the palette.
   The tear-off button in a box's header floats it as its own window.
+- **Inbox column:** ⌘B (or the title bar's sidebar button) shows the
+  Inbox on the left, every workspace's mates in Needs you, Working, Later
+  and Settled; click one to focus its box. It starts closed and the tiles
+  give it room while it shows.
 - **Input bar:** along the bottom, talking to the focused box; the huddle
   opens above it.
 

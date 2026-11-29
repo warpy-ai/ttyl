@@ -4,12 +4,15 @@
 // desktop (drag a header to swap, drag a gap to resize, ⌘⇧E expand, ⌘⇧F
 // focus, ⌘M / ⌘W put away, ⌥⌘A arrange, ⌥⌘M minimize all, ⌘` cycle),
 // and the input bar runs along the bottom. Each box is a session with
-// terminal tabs; its tear-off button floats it as its own window.
+// terminal tabs; its tear-off button floats it as its own window. ⌘B
+// shows the Inbox as a column on the left (closed at first).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { createStage, type StageState } from '../lib/stage.ts'
-import { useDaemon, useTarget } from '../lib/store.ts'
+import { label, useDaemon, useTarget, type DaemonState } from '../lib/store.ts'
+import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
+import { Glyph } from '../lib/glyphs.tsx'
 import { GAP, MIN_W, PANEL_W, Tiling, type Edge, type Rect } from '../lib/tiling.ts'
 import { useWindowShortcuts } from '../lib/shortcuts.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -21,6 +24,8 @@ import { Workspaces } from './Workspaces.tsx'
 const TITLE_H = 52
 const BAR_ROOM = 92
 const MARGIN = 8
+/** The Inbox column's width (⌘B). */
+const INBOX_W = 248
 
 interface Props {
   bridge: Bridge
@@ -57,16 +62,36 @@ export function Window({ bridge: outer, initial }: Props) {
     for (const id of s.open.keys()) if (!mates.current.some((m) => m.id === id)) void bridge.hideBox(id)
   }, [state.mates, state.connected])
 
+  // ⌘B: the Inbox column, every workspace's mates by what they need.
+  const [inbox, setInbox] = useState(false)
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!inbox) return
+    setNow(Date.now())
+    const tick = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(tick)
+  }, [inbox])
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyB' || !e.metaKey || e.altKey || e.shiftKey || e.ctrlKey) return
+      e.preventDefault()
+      setInbox((v) => !v)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [])
+
   const [view, setView] = useState({ w: innerWidth, h: innerHeight })
   useEffect(() => {
     const onResize = () => setView({ w: innerWidth, h: innerHeight })
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+  const left = MARGIN + (inbox ? INBOX_W + MARGIN : 0)
   const area: Rect = {
-    x: MARGIN,
+    x: left,
     y: TITLE_H,
-    w: Math.max(MIN_W, view.w - 2 * MARGIN),
+    w: Math.max(MIN_W, view.w - left - MARGIN),
     h: Math.max(200, view.h - TITLE_H - BAR_ROOM),
   }
   // Focus mode: the box attached above the bar, bar-wide.
@@ -136,6 +161,12 @@ export function Window({ bridge: outer, initial }: Props) {
           <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} />
         </div>
         <div className="window-title-end" data-tauri-drag-region>
+          <button className={`icon-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+            <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+              <rect x="1" y="1.5" width="10" height="9" rx="2" />
+              <path d="M4.2 1.5v9" />
+            </svg>
+          </button>
           <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void outer.showManage().catch(() => {})}>
             <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
               <circle cx="6" cy="6" r="1.8" />
@@ -145,6 +176,15 @@ export function Window({ bridge: outer, initial }: Props) {
         </div>
       </div>
 
+      {inbox && (
+        <InboxColumn
+          state={state}
+          now={now}
+          focused={s.focused}
+          style={{ left: MARGIN, top: TITLE_H, width: INBOX_W, height: area.h }}
+          onPick={(id) => void bridge.openBox(id, { focus: true })}
+        />
+      )}
       {here.length === 0 && (
         <div className="window-empty" style={{ top: area.y, height: area.h }}>
           <div className="head">{t('No boxes open')}</div>
@@ -217,5 +257,48 @@ export function Window({ bridge: outer, initial }: Props) {
         <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} />
       </div>
     </div>
+  )
+}
+
+function InboxColumn({
+  state,
+  now,
+  focused,
+  style,
+  onPick,
+}: {
+  state: DaemonState
+  now: number
+  focused: string | null
+  style: React.CSSProperties
+  onPick(id: string): void
+}) {
+  const groups = groupMates(state.mates, now)
+  return (
+    <aside className="window-inbox" style={style} aria-label={t('Inbox')}>
+      {GROUPS.map((g) =>
+        groups[g.id].length === 0 ? null : (
+          <section key={g.id}>
+            <div className="window-inbox-head">
+              {g.label} <span className="dim">{groups[g.id].length}</span>
+            </div>
+            {groups[g.id].map((m) => (
+              <button key={m.id} className={`window-inbox-row${focused === m.id ? ' on' : ''}`} onClick={() => onPick(m.id)}>
+                <Glyph slot={m.slot} size={16} />
+                <span className="who">
+                  <span className="name">
+                    <span className="mono dim">#{m.number}</span> {m.name ?? label(m)}
+                    {(m.workspace ?? 1) !== 1 && <span className="ws-tag mono">ws{m.workspace}</span>}
+                  </span>
+                  <span className="line">{rowLine(m, now)}</span>
+                </span>
+                <span className={`status-dot ${m.status}`} />
+              </button>
+            ))}
+          </section>
+        ),
+      )}
+      {state.mates.length === 0 && <div className="dim" style={{ padding: 12, fontSize: 12 }}>{t('Nothing yet.')}</div>}
+    </aside>
   )
 }
