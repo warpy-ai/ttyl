@@ -117,6 +117,12 @@ pub fn toggle(app: &AppHandle) {
         .get_webview_window(MAIN)
         .is_some_and(|w| w.is_focused().unwrap_or(false));
     if visible(app) && focused {
+        // Hiding the app, not just the window, hands the keyboard back to
+        // the app you were in; coming back shows the window again
+        // (watch_activation).
+        #[cfg(target_os = "macos")]
+        let _ = app.hide();
+        #[cfg(not(target_os = "macos"))]
         if let Some(w) = app.get_webview_window(MAIN) {
             let _ = w.hide();
         }
