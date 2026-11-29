@@ -1,6 +1,6 @@
 // The parts of the workspace form and workspace settings that need more
-// than a text box (docs/DESIGN.md, "New workspace"): a folder with the
-// macOS picker, repositories as chips with a searchable GitHub list, and
+// than a text box (docs/DESIGN.md, "New workspace"): a directory with the
+// macOS picker, more directories as chips with a searchable GitHub list, and
 // environment variables as KEY / value rows that can be filled from the
 // folder's `.env`.
 
@@ -70,7 +70,7 @@ export function FolderField({
         <Folder size={14} className="dim" aria-hidden />
         <input
           className="mono"
-          aria-label={t('Folder')}
+          aria-label={t('Directory')}
           autoFocus={autoFocus}
           value={value}
           placeholder="~/code/app"
@@ -167,33 +167,30 @@ type Option =
   | { kind: 'path'; path: string }
   | { kind: 'folder' }
   | { kind: 'workspace-file' }
-  | { kind: 'this-folder'; path: string }
   | { kind: 'sign-in' }
 
 /** What a folder or `.code-workspace` file holds, from ttyld. */
 const detect = (bridge: Bridge, path: string) => bridge.api<DetectedSource>('POST', '/v1/workspaces/detect', { path })
 
 /**
- * Repositories as chips plus a search box. The list under it searches the
- * repositories the ttyl GitHub App can see; a local checkout is added with
- * the folder picker or by typing its path. A folder of checkouts or a
- * `.code-workspace` file becomes one source chip, with a checklist of the
- * repositories it holds under the box.
+ * More directories as chips plus a search box. The list under it searches
+ * the repositories the ttyl GitHub App can see; a local folder, git or not,
+ * is added with the folder picker or by typing its path. A folder of
+ * checkouts or a `.code-workspace` file becomes one source chip, with a
+ * checklist of the repositories it holds under the box.
  */
 export function RepoPicker({
   bridge,
   value,
   onChange,
   folder,
-  folderInfo,
   max = MAX_REPOS,
 }: {
   bridge: Bridge
   value: RepoChoice[]
   onChange(next: RepoChoice[]): void
-  /** The workspace folder: offered as a repository when it is a git checkout. */
+  /** The workspace's first directory: where the pickers open. */
   folder: string
-  folderInfo: FolderInfo | null
   /** How many can be chosen; with 1 the chip is the whole answer. */
   max?: number
 }) {
@@ -222,8 +219,6 @@ export function RepoPicker({
     const out: Option[] = []
     const looksLikePath = q.startsWith('/') || q.startsWith('~')
     if (looksLikePath) out.push({ kind: 'path', path: q })
-    const f = folder.trim()
-    if (!q && f && folderInfo?.git && !chosen.has(`local:${f}`)) out.push({ kind: 'this-folder', path: f })
     if (!looksLikePath && repos) {
       for (const repo of searchRepos(repos, q, 40)) if (!chosen.has(`github:${repo.full_name}`)) out.push({ kind: 'repo', repo })
     }
@@ -231,7 +226,7 @@ export function RepoPicker({
     out.push({ kind: 'folder' })
     out.push({ kind: 'workspace-file' })
     return out
-  }, [q, repos, folder, folderInfo?.git, value, gh?.available, signedIn, gh?.pending])
+  }, [q, repos, value, gh?.available, signedIn, gh?.pending])
   useEffect(() => setActive(0), [q, open])
   useEffect(() => {
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -256,7 +251,8 @@ export function RepoPicker({
     }
   }, [bridge, value.map(repoKey).join('\n')])
 
-  // A typed or picked path: a checkout, a folder of them, or a `.code-workspace`.
+  // A typed or picked path: a checkout, a folder of them, a
+  // `.code-workspace`, or any other folder, taken as it is.
   async function addPath(path: string) {
     try {
       const d = await detect(bridge, path)
@@ -265,6 +261,11 @@ export function RepoPicker({
       add(c)
       if (c.kind === 'source') setExpanded(repoKey(c))
     } catch (e) {
+      const info = await bridge.inspectFolder(path).catch(() => null)
+      if (info?.exists) {
+        setReposError(null)
+        return add({ kind: 'local', path })
+      }
       setReposError(String((e as Error).message ?? e))
     }
   }
@@ -292,7 +293,6 @@ export function RepoPicker({
 
   async function pick(o: Option) {
     if (o.kind === 'repo') add({ kind: 'github', full_name: o.repo.full_name, private: o.repo.private })
-    else if (o.kind === 'this-folder') add({ kind: 'local', path: o.path })
     else if (o.kind === 'path') await addPath(o.path)
     else if (o.kind === 'sign-in') await signIn()
     else if (o.kind === 'workspace-file') {
@@ -323,14 +323,6 @@ export function RepoPicker({
             <span className="dim desc">{o.path.endsWith('.code-workspace') ? t('workspace file') : t('checkout or folder of checkouts')}</span>
           </>
         )
-      case 'this-folder':
-        return (
-          <>
-            <Folder size={13} />
-            <span className="name">{t("This folder's repository")}</span>
-            <span className="dim desc mono">{o.path}</span>
-          </>
-        )
       case 'sign-in':
         return (
           <>
@@ -342,7 +334,7 @@ export function RepoPicker({
         return (
           <>
             <FolderOpen size={13} />
-            <span className="name">{t('Add a repository or a folder of repositories…')}</span>
+            <span className="name">{t('Add a folder…')}</span>
           </>
         )
       case 'workspace-file':
@@ -391,7 +383,7 @@ export function RepoPicker({
             className="mono"
             value={query}
             disabled={full}
-            placeholder={full ? (max === 1 ? '' : t('{n} at most', { n: max })) : value.length ? t('Add another…') : signedIn ? t('Search your GitHub repositories, or type a path') : t('Pick a repository or type a path')}
+            placeholder={full ? (max === 1 ? '' : t('{n} at most', { n: max })) : value.length ? t('Add another…') : signedIn ? t('Search your GitHub repositories, or type a path') : t('Pick a folder or type a path')}
             spellCheck={false}
             onFocus={() => setOpen(true)}
             onChange={(e) => {

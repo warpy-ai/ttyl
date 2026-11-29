@@ -1,7 +1,10 @@
 //! Workspaces: numbered groups of mates, and where they work (docs/SPEC.md,
-//! "Workspaces"). A workspace can give its mates a folder to work in, git
-//! repositories (each mate gets its own worktree), extra environment
-//! variables and a context note they read first.
+//! "Workspaces"). A workspace points its mates at one or more of the
+//! owner's directories, and they work right there: the session starts in
+//! the first, the others are added beside it. Each mate can instead get its
+//! own git worktree of every repository (`worktrees`), which the coding
+//! team turns on. A workspace also carries extra environment variables and
+//! a context note the mates read first.
 //!
 //! Settings live in the `workspaces` table; variable values live in a
 //! `0600` file per workspace in the data folder, never in SQLite and never
@@ -18,7 +21,7 @@ use ttyl_api::api::{
 /// The longest context note, in characters.
 const MAX_CONTEXT: usize = 20_000;
 const MAX_NAME: usize = 24;
-const MAX_REPOS: usize = 8;
+pub(crate) const MAX_DIRS: usize = 8;
 const MAX_SOURCES: usize = 8;
 const MAX_ENV: usize = 32;
 
@@ -26,8 +29,9 @@ const MAX_ENV: usize = 32;
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct Settings {
     pub name: Option<String>,
-    pub dir: Option<PathBuf>,
-    pub repos: Vec<PathBuf>,
+    /// The owner's directories the mates work in, in order: sessions start
+    /// in the first. Git checkouts or plain folders.
+    pub dirs: Vec<PathBuf>,
     /// Folders of repositories, `.code-workspace` files, checkouts with
     /// submodules (core/sources.rs).
     pub sources: Vec<WorkspaceSource>,
@@ -35,18 +39,46 @@ pub(crate) struct Settings {
     /// With a coding team here, the issue tracker it works from
     /// (core/factory.rs `ISSUE_SOURCES`); `None` without a team.
     pub team_issues: Option<String>,
+    /// Each mate gets its own worktree of every repository instead of
+    /// working in the directories themselves.
+    pub worktrees: bool,
+}
+
+/// Where a mate's session runs and what else it may use, worked out from
+/// its workspace and profile.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Layout {
+    /// The session's working directory.
+    pub cwd: PathBuf,
+    /// Passed with `--add-dir`.
+    pub add_dirs: Vec<PathBuf>,
+    /// Checkouts the mate gets a worktree of; empty unless `worktrees`.
+    pub repos: Vec<PathBuf>,
+    /// Plain folders shared as they are beside the worktrees.
+    pub shared: Vec<PathBuf>,
+    /// The workspace's first directory, when it has one.
+    pub owner_dir: Option<PathBuf>,
 }
 
 impl Settings {
-    /// Whether a change to these needs the session restarted to apply.
-    fn launch_part(&self) -> (Option<PathBuf>, Vec<PathBuf>, Vec<WorkspaceSource>) {
-        (self.dir.clone(), self.repos.clone(), self.sources.clone())
+    /// The directories that are main git checkouts.
+    fn git_dirs(&self) -> Vec<PathBuf> {
+        self.dirs
+            .iter()
+            .filter(|d| d.join(".git").is_dir())
+            .cloned()
+            .collect()
     }
 
-    /// Every repository the mates get a worktree of, as of now, and the
-    /// plain folders they get as they are.
+    /// Whether a change to these needs the session restarted to apply.
+    pub(crate) fn launch_part(&self) -> (Vec<PathBuf>, Vec<WorkspaceSource>, bool) {
+        (self.dirs.clone(), self.sources.clone(), self.worktrees)
+    }
+
+    /// Every repository in the workspace, as of now (its checkouts, then
+    /// what its sources hold), and the plain folders its sources list.
     pub(crate) fn resolved(&self) -> (Vec<FoundRepo>, Vec<PathBuf>) {
-        sources::resolve(&self.repos, &self.sources)
+        sources::resolve(&self.git_dirs(), &self.sources)
     }
 
     /// Just the repositories' paths.
@@ -56,6 +88,89 @@ impl Settings {
             .into_iter()
             .map(|r| PathBuf::from(r.path))
             .collect()
+    }
+
+    /// Where a mate with these settings works. `profile_repos` are its
+    /// profile's own checkouts; `mate_dir` is its own folder (memory,
+    /// worktrees), always reachable.
+    pub(crate) fn layout(&self, profile_repos: Vec<PathBuf>, mate_dir: &Path) -> Layout {
+        let (found, folders) = self.resolved();
+        let found: Vec<PathBuf> = found.into_iter().map(|r| PathBuf::from(r.path)).collect();
+        let owner_dir = self.dirs.iter().find(|d| d.is_dir()).cloned();
+        let push = |v: &mut Vec<PathBuf>, p: PathBuf| {
+            if !v.contains(&p) {
+                v.push(p);
+            }
+        };
+        if !self.worktrees {
+            // The owner's directories as they are: the first is the
+            // session's, the rest sit beside it.
+            let mut all: Vec<PathBuf> = Vec::new();
+            for d in self.dirs.iter().filter(|d| d.is_dir()) {
+                push(&mut all, d.clone());
+            }
+            for p in profile_repos.into_iter().chain(found).chain(folders) {
+                push(&mut all, p);
+            }
+            let cwd = if all.is_empty() {
+                mate_dir.to_path_buf()
+            } else {
+                all.remove(0)
+            };
+            if cwd != mate_dir {
+                all.push(mate_dir.to_path_buf());
+            }
+            return Layout {
+                cwd,
+                add_dirs: all,
+                repos: Vec::new(),
+                shared: Vec::new(),
+                owner_dir,
+            };
+        }
+        // A worktree each: the profile's repositories, then the workspace's.
+        let mut repos = profile_repos;
+        for r in found.into_iter().filter(|r| r.join(".git").exists()) {
+            push(&mut repos, r);
+        }
+        let mut shared: Vec<PathBuf> = Vec::new();
+        for d in self
+            .dirs
+            .iter()
+            .filter(|d| d.is_dir() && !repos.contains(d))
+        {
+            // A directory inside one of the repositories is reached
+            // through its worktree, not shared.
+            if !repos.iter().any(|r| d.starts_with(r)) {
+                push(&mut shared, d.clone());
+            }
+        }
+        for f in folders {
+            push(&mut shared, f);
+        }
+        let mut add_dirs: Vec<PathBuf> = repos.iter().map(|r| r.join(".git")).collect();
+        add_dirs.extend(shared.iter().cloned());
+        let cwd = match repos.as_slice() {
+            // One repository: the session runs in its worktree.
+            [one] => super::set::worktree_path(mate_dir, &repos, one),
+            // Several: in the mate's folder, among its worktrees (core/set.rs).
+            [_, _, ..] => mate_dir.to_path_buf(),
+            // None: in the first shared folder.
+            [] => shared
+                .first()
+                .cloned()
+                .unwrap_or_else(|| mate_dir.to_path_buf()),
+        };
+        if cwd != mate_dir {
+            add_dirs.push(mate_dir.to_path_buf());
+        }
+        Layout {
+            cwd,
+            add_dirs,
+            repos,
+            shared,
+            owner_dir,
+        }
     }
 }
 
@@ -81,31 +196,53 @@ pub(crate) fn team_on(db: &Connection, n: u32) -> bool {
 }
 
 pub(crate) fn load(db: &Connection, n: u32) -> Settings {
+    let paths = |j: Option<String>| -> Vec<PathBuf> {
+        j.and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(PathBuf::from)
+            .collect()
+    };
     db.query_row(
-        "SELECT name, dir, repos, context, sources, team, team_issues FROM workspaces WHERE n = ?1",
+        "SELECT name, dir, repos, context, sources, team, team_issues, dirs, worktrees
+         FROM workspaces WHERE n = ?1",
         [n],
         |r| {
-            let repos: Option<String> = r.get(2)?;
+            let team = r.get::<_, i64>(5)? != 0;
+            let dirs = match r.get::<_, Option<String>>(7)? {
+                Some(j) => paths(Some(j)),
+                // Saved before directories: the folder, then the repositories.
+                None => {
+                    let mut v: Vec<PathBuf> = r
+                        .get::<_, Option<String>>(1)?
+                        .map(PathBuf::from)
+                        .into_iter()
+                        .collect();
+                    for p in paths(r.get(2)?) {
+                        if !v.contains(&p) {
+                            v.push(p);
+                        }
+                    }
+                    v
+                }
+            };
             Ok(Settings {
                 name: r.get(0)?,
-                dir: r.get::<_, Option<String>>(1)?.map(PathBuf::from),
-                repos: repos
-                    .and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .collect(),
+                dirs,
                 context: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
                 sources: r
                     .get::<_, Option<String>>(4)?
                     .and_then(|j| serde_json::from_str(&j).ok())
                     .unwrap_or_default(),
-                team_issues: (r.get::<_, i64>(5)? != 0).then(|| {
+                team_issues: team.then(|| {
                     r.get::<_, Option<String>>(6)
                         .ok()
                         .flatten()
                         .unwrap_or_else(|| factory::DEFAULT_ISSUES.into())
                 }),
+                // Unset until saved with the toggle: a coding team kept
+                // its worktrees, everyone else works in the directories.
+                worktrees: r.get::<_, Option<i64>>(8)?.map_or(team, |w| w != 0),
             })
         },
     )
@@ -214,15 +351,11 @@ impl Core {
         // GitHub repositories, for a mate's bare #12: the folder it runs
         // in, then every checkout, each once.
         let mut github: Vec<String> = Vec::new();
-        let dir = s
-            .dir
-            .as_deref()
-            .map(sources::github_slug)
-            .unwrap_or_default();
+        let dirs = s.dirs.iter().map(|d| sources::github_slug(d));
         let checkouts = resolved
             .iter()
             .map(|r| sources::github_slug(Path::new(&r.path)));
-        for slug in std::iter::once(dir).chain(checkouts).flatten() {
+        for slug in dirs.chain(checkouts).flatten() {
             if !github.contains(&slug) {
                 github.push(slug);
             }
@@ -235,9 +368,15 @@ impl Core {
         mates.sort_by_key(|l| l.rec.number);
         WorkspaceView {
             n,
-            name: s.name,
-            dir: s.dir.map(|d| d.display().to_string()),
-            repos: s.repos.iter().map(|r| r.display().to_string()).collect(),
+            name: s.name.clone(),
+            dir: s.dirs.first().map(|d| d.display().to_string()),
+            repos: s
+                .git_dirs()
+                .iter()
+                .map(|r| r.display().to_string())
+                .collect(),
+            dirs: s.dirs.iter().map(|d| d.display().to_string()).collect(),
+            worktrees: s.worktrees,
             sources: s.sources,
             resolved,
             folders: folders.iter().map(|f| f.display().to_string()).collect(),
@@ -258,8 +397,7 @@ impl Core {
                 created(&inner.db, w.n)
                     || !w.mates.is_empty()
                     || w.name.is_some()
-                    || w.dir.is_some()
-                    || !w.repos.is_empty()
+                    || !w.dirs.is_empty()
                     || !w.sources.is_empty()
                     || !w.context.is_empty()
                     || !w.env_keys.is_empty()
@@ -274,7 +412,7 @@ impl Core {
     }
 
     /// Changes a workspace's settings. A new context goes to its mates at
-    /// once; a new folder, repository or variable restarts the idle ones
+    /// once; a new directory, source, worktree choice or variable restarts the idle ones
     /// (busy ones pick it up on their next restart).
     pub fn put_workspace(self: &Arc<Self>, n: u32, req: PutWorkspace) -> Result<WorkspaceUpdate> {
         check_n(n)?;
@@ -316,34 +454,40 @@ impl Core {
                 }
                 s.name = (!name.is_empty()).then(|| name.to_owned());
             }
-            if let Some(dir) = &req.dir {
-                let dir = dir.trim();
-                s.dir = if dir.is_empty() {
-                    None
-                } else {
-                    Some(check_dir(dir)?)
+            // Older clients send the first directory and the rest apart.
+            let legacy = (req.dir.is_some() || req.repos.is_some()).then(|| {
+                let first: Option<String> = match &req.dir {
+                    Some(d) => Some(d.clone()),
+                    None => s.dirs.first().map(|d| d.display().to_string()),
                 };
-            }
-            if let Some(repos) = &req.repos {
-                if repos.len() > MAX_REPOS {
-                    return Err(CoreError::BadRequest(format!(
-                        "a workspace holds up to {MAX_REPOS} repositories"
-                    )));
-                }
+                let rest: Vec<String> = match &req.repos {
+                    Some(r) => r.clone(),
+                    None => s
+                        .dirs
+                        .iter()
+                        .skip(1)
+                        .map(|d| d.display().to_string())
+                        .collect(),
+                };
+                first.into_iter().chain(rest).collect::<Vec<String>>()
+            });
+            if let Some(dirs) = req.dirs.as_ref().or(legacy.as_ref()) {
                 let mut out: Vec<PathBuf> = Vec::new();
-                for r in repos.iter().map(|r| r.trim()).filter(|r| !r.is_empty()) {
-                    let p = check_dir(r)?;
-                    if !p.join(".git").exists() {
-                        return Err(CoreError::BadRequest(format!(
-                            "{} is not a git checkout",
-                            p.display()
-                        )));
-                    }
+                for d in dirs.iter().map(|d| d.trim()).filter(|d| !d.is_empty()) {
+                    let p = check_dir(d)?;
                     if !out.contains(&p) {
                         out.push(p);
                     }
                 }
-                s.repos = out;
+                if out.len() > MAX_DIRS {
+                    return Err(CoreError::BadRequest(format!(
+                        "a workspace holds up to {MAX_DIRS} directories"
+                    )));
+                }
+                s.dirs = out;
+            }
+            if let Some(w) = req.worktrees {
+                s.worktrees = w;
             }
             if let Some(list) = &req.sources {
                 if list.len() > MAX_SOURCES {
@@ -380,24 +524,25 @@ impl Core {
                 }
                 s.context = ctx.clone();
             }
-            let repos = serde_json::to_string(
-                &s.repos
+            let dirs = serde_json::to_string(
+                &s.dirs
                     .iter()
                     .map(|r| r.display().to_string())
                     .collect::<Vec<_>>(),
             )
             .unwrap();
             let srcs = serde_json::to_string(&s.sources).unwrap();
+            // `dir` and `repos` are from before directories: left empty.
             inner.db.execute(
-                "INSERT INTO workspaces (n, name, dir, repos, context, sources, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(n) DO UPDATE SET name = ?2, dir = ?3, repos = ?4,
-                     context = ?5, sources = ?6, updated_at = ?7",
+                "INSERT INTO workspaces (n, name, dir, repos, dirs, worktrees, context, sources, updated_at)
+                 VALUES (?1, ?2, NULL, NULL, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT(n) DO UPDATE SET name = ?2, dir = NULL, repos = NULL, dirs = ?3,
+                     worktrees = ?4, context = ?5, sources = ?6, updated_at = ?7",
                 params![
                     n,
                     s.name,
-                    s.dir.as_ref().map(|d| d.display().to_string()),
-                    repos,
+                    dirs,
+                    s.worktrees as i64,
                     s.context,
                     srcs,
                     now_ms()

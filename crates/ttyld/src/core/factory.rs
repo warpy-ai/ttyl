@@ -184,7 +184,7 @@ pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
     let home = (1..=MAX_WORKSPACES)
         .find(|&n| {
             let s = workspaces::load(db, n);
-            s.dir.as_deref() == Some(path.as_path()) || s.all_repos().contains(&path)
+            s.dirs.contains(&path) || s.all_repos().contains(&path)
         })
         .or_else(|| {
             let used = |n: u32| -> bool {
@@ -1063,15 +1063,16 @@ impl Core {
     /// Sets the coding team up in workspace `n`: installs the pm, eng and
     /// review profiles, marks the workspace, adds a paused weekday triage
     /// routine for its pm, and starts the three mates there. The team works
-    /// in the workspace's repositories; a workspace whose folder is a git
-    /// checkout and has none gets that checkout added.
+    /// in the workspace's repositories, each mate in its own worktree (this
+    /// turns `worktrees` on); a workspace whose first directory is inside a
+    /// git checkout and has none gets that checkout added.
     pub fn setup_team(self: &Arc<Self>, n: u32) -> Result<FactoryView> {
         workspaces::check_n(n)?;
         let ws = workspaces::load(&self.lock().db, n);
         if ws.all_repos().is_empty() {
             let top = ws
-                .dir
-                .as_ref()
+                .dirs
+                .first()
                 .and_then(|d| git_in(d, &["rev-parse", "--show-toplevel"]).ok())
                 .filter(|o| o.status.success())
                 .map(|o| PathBuf::from(String::from_utf8_lossy(&o.stdout).trim()))
@@ -1085,7 +1086,13 @@ impl Core {
             self.put_workspace(
                 n,
                 PutWorkspace {
-                    repos: Some(vec![top.display().to_string()]),
+                    dirs: Some(
+                        ws.dirs
+                            .iter()
+                            .map(|d| d.display().to_string())
+                            .chain([top.display().to_string()])
+                            .collect(),
+                    ),
                     ..Default::default()
                 },
             )?;
@@ -1104,8 +1111,9 @@ impl Core {
         {
             let inner = self.lock();
             inner.db.execute(
-                "INSERT INTO workspaces (n, context, updated_at, team) VALUES (?1, '', ?2, 1)
-                 ON CONFLICT(n) DO UPDATE SET team = 1",
+                "INSERT INTO workspaces (n, context, updated_at, team, worktrees)
+                 VALUES (?1, '', ?2, 1, 1)
+                 ON CONFLICT(n) DO UPDATE SET team = 1, worktrees = 1",
                 params![n, now_ms()],
             )?;
             Self::audit(&inner, "team_setup", None, &format!("workspace {n}"));

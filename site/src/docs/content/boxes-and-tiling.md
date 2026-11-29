@@ -30,7 +30,7 @@ Every link shows where it goes on hover, and nothing opens without a click. Appr
 
 ## Tabs: Stream, terminals and Neovim
 
-Under the header, a tab strip. **Stream**, the conversation, is always first. `+` (or [[⌘T]]) opens a **Terminal** in the mate's worktree, and also offers **Run a command…** (a dev server, a test run) and **Neovim…** on a file.
+Under the header, a tab strip. **Stream**, the conversation, is always first. `+` (or [[⌘T]]) opens a **Terminal** where the mate works (its directory, or its worktree), and also offers **Run a command…** (a dev server, a test run) and **Neovim…** on a file.
 
 - [[⌃Tab]] walks the tabs; [[⌘⇧W]] on a terminal tab closes it.
 - Terminals are run by `ttyld`, so they survive closing the window and replay their scrollback when you come back.

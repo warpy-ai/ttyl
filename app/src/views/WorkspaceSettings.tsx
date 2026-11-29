@@ -18,18 +18,26 @@ import { t, tn } from '../lib/i18n/index.ts'
 
 interface Draft {
   name: string
+  /** The first directory: where sessions start. */
   dir: string
+  /** The directories after it, and the sources. */
   repos: RepoChoice[]
+  worktrees: boolean
   context: string
   /** New or changed values; null removes. */
   env: Record<string, string | null>
 }
 
+const dirsOf = (w: WorkspaceView) => w.dirs ?? [...(w.dir ? [w.dir] : []), ...w.repos]
+
 const toDraft = (w: WorkspaceView): Draft => ({
   name: w.name ?? '',
-  dir: w.dir ?? '',
+  dir: dirsOf(w)[0] ?? '',
+  worktrees: !!w.worktrees,
   repos: [
-    ...w.repos.map((path): RepoChoice => ({ kind: 'local', path })),
+    ...dirsOf(w)
+      .slice(1)
+      .map((path): RepoChoice => ({ kind: 'local', path })),
     ...(w.sources ?? []).map((src): RepoChoice => ({ kind: 'source', source: src.kind, path: src.path, excluded: src.excluded })),
   ],
   context: w.context,
@@ -85,19 +93,19 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
     const base: WorkspaceView = current ?? { n: workspace, name: null, dir: null, repos: [], context: '', env_keys: [], mates: [] }
     const body: PutWorkspace = {}
     if (draft.name !== (base.name ?? '')) body.name = draft.name
-    if (draft.dir !== (base.dir ?? '')) body.dir = draft.dir
+    if (draft.worktrees !== !!base.worktrees) body.worktrees = draft.worktrees
     if (draft.context !== base.context) body.context = draft.context
     const added = rowsToEnv(rows)
     if (added.error) return setError(added.error)
     const env = { ...draft.env, ...added.env }
     if (Object.keys(env).length) body.env = env
-    const reposChanged = !sameChoices(draft.repos, toDraft(base).repos)
+    const reposChanged = draft.dir !== toDraft(base).dir || !sameChoices(draft.repos, toDraft(base).repos)
     if (!reposChanged && !Object.keys(body).length && !fresh) return setNote(t('Nothing changed.'))
     setBusy(true)
     setError(null)
     try {
       if (reposChanged) {
-        body.repos = await resolveRepos(bridge, draft.repos, setNote)
+        body.dirs = [draft.dir.trim(), ...(await resolveRepos(bridge, draft.repos, setNote))].filter(Boolean)
         body.sources = sourcesOf(draft.repos)
       }
       const out = await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace}`, body)
@@ -178,17 +186,26 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         <input value={draft.name} maxLength={24} placeholder={t('Workspace {n}', { n: workspace })} onChange={(e) => set({ name: e.target.value })} />
       </label>
       <div className="field">
-        <span>{t('Folder')}</span>
+        <span>{t('Directory')}</span>
         <FolderField bridge={bridge} value={draft.dir} onChange={(dir) => set({ dir })} info={info} />
-        <small className="dim">{t('Mates run here. Empty: each mate works in its own folder. With several repositories, each mate works in its own folder of worktrees and this one stays yours.')}</small>
+        <small className="dim">{t('Mates work right here: their sessions start in this directory and edit it directly.')}</small>
       </div>
       <div className="field">
-        <span>{t('Git repositories')}</span>
-        <RepoPicker bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} folderInfo={info} />
+        <span>{t('More directories')}</span>
+        <RepoPicker bridge={bridge} value={draft.repos} onChange={(repos) => set({ repos })} folder={draft.dir} />
         <small className="dim">
-          {t('Each mate gets its own worktree of every one, so they never step on each other or on your checkout. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.')}
+          {t('Other repositories or folders the mates work in beside the first, for work that spans them. GitHub ones are cloned to ~/ttyl/repos first. A folder of repositories or a .code-workspace file brings in several at once.')}
         </small>
       </div>
+      <label className="field team-check">
+        <input type="checkbox" checked={draft.worktrees} onChange={(e) => set({ worktrees: e.target.checked })} />
+        <span>
+          {t('Each mate in its own git worktree')}
+          <small className="dim">
+            {t('Off: mates edit your directories directly. On: each mate gets its own worktree of every repository, so mates never step on each other or on your checkout. The coding team turns this on.')}
+          </small>
+        </span>
+      </label>
       <label className="field">
         <span>{t('Context')}</span>
         <textarea rows={6} value={draft.context} placeholder={t('What this workspace is about, conventions, where things live…')} onChange={(e) => set({ context: e.target.value })} />
@@ -227,7 +244,7 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         <small className="dim">{t("Kept in a private file on this Mac; ttyl never shows a value again. Claude sign-in variables aren't allowed.")}</small>
       </div>
 
-      <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || current.repos.length > 0 || !!current.dir)} />
+      <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
 
       {current && <Cleanup bridge={bridge} workspace={workspace} />}
 

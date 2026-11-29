@@ -33,13 +33,15 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   const [name, setName] = useState(initial ?? '')
   const [dir, setDir] = useState('')
   const [repos, setRepos] = useState<RepoChoice[]>([])
+  // Off: mates work right in the directories.
+  const [worktrees, setWorktrees] = useState(false)
   const [context, setContext] = useState('')
   const [env, setEnv] = useState<EnvRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const info = useFolderInfo(bridge, dir)
   // Set up the coding team (pm, eng, review) in this workspace: it works in
-  // the workspace's repositories, or its folder when that is a checkout.
+  // the workspace's repositories, each mate in its own worktree.
   const [withTeam, setWithTeam] = useState(false)
   const fromSource = repos.some((r) => r.kind === 'source' && (r.found?.repos ?? []).some((x) => !r.excluded.includes(x.path)))
   const teamReady = repos.some((r) => r.kind !== 'source') || fromSource || !!info?.git
@@ -59,8 +61,9 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
         setBusy(t('Creating…'))
         const body: PutWorkspace = {
           name: name.trim(),
-          dir: dir.trim(),
-          repos: paths,
+          dirs: [dir.trim(), ...paths].filter(Boolean),
+          // The coding team turns worktrees on itself.
+          worktrees: worktrees || (withTeam && teamReady),
           sources: sourcesOf(repos),
           context,
           ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
@@ -116,12 +119,12 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
           <input autoFocus value={name} maxLength={24} placeholder={t('Workspace {n}', { n })} onChange={(e) => setName(e.target.value)} />
         </label>
         <div className="field">
-          <span>{t('Folder')}</span>
+          <span>{t('Directory')}</span>
           <FolderField bridge={bridge} value={dir} onChange={setDir} info={info} />
         </div>
         <div className="field wide">
-          <span>{t('Git repositories')}</span>
-          <RepoPicker bridge={bridge} value={repos} onChange={setRepos} folder={dir} folderInfo={info} />
+          <span>{t('More directories')}</span>
+          <RepoPicker bridge={bridge} value={repos} onChange={setRepos} folder={dir} />
         </div>
         <div className="field wide">
           <span>{t('Environment')}</span>
@@ -134,6 +137,13 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
       </div>
       {error && <div className="manage-error">{error}</div>}
       <footer>
+        <label className="team-check">
+          <input type="checkbox" checked={worktrees || (withTeam && teamReady)} disabled={withTeam && teamReady} onChange={(e) => setWorktrees(e.target.checked)} />
+          <span>
+            {t('Each mate in its own git worktree')}
+            <small className="dim">{t('Off: mates edit your directories directly')}</small>
+          </span>
+        </label>
         <label className="team-check" title={teamReady ? undefined : t('Add a git repository first')}>
           <input type="checkbox" checked={withTeam && teamReady} disabled={!teamReady} onChange={(e) => setWithTeam(e.target.checked)} />
           <span>

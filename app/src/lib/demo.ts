@@ -190,26 +190,28 @@ export function createDemoBridge(): Shell {
     { id: 'gitlab', name: 'GitLab' },
     { id: 'clickup', name: 'ClickUp' },
   ]
-  const wsSettings = new Map<number, { name: string | null; dir: string | null; repos: string[]; sources?: WorkspaceSource[]; context: string; env: Record<string, string> }>([
-    [1, { name: 'ttyl', dir: '~/code/ttyl', repos: ['~/code/ttyl'], context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
+  const wsSettings = new Map<number, { name: string | null; dirs: string[]; worktrees: boolean; sources?: WorkspaceSource[]; context: string; env: Record<string, string> }>([
+    [1, { name: 'ttyl', dirs: ['~/code/ttyl'], worktrees: false, context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
   ])
   const wsView = (n: number): WorkspaceView => {
     const st = wsSettings.get(n)
     return {
       n,
       name: st?.name ?? null,
-      dir: st?.dir ?? null,
-      repos: st?.repos ?? [],
+      dirs: st?.dirs ?? [],
+      worktrees: st?.worktrees ?? false,
+      dir: st?.dirs[0] ?? null,
+      repos: st?.dirs ?? [],
       sources: st?.sources ?? [],
       resolved: [
-        ...(st?.repos ?? []).map((path) => ({ path, label: path.split('/').pop() ?? path, submodules: [] })),
+        ...(st?.dirs ?? []).map((path) => ({ path, label: path.split('/').pop() ?? path, submodules: [] })),
         ...(st?.sources ?? []).flatMap((src) => demoDetect(src.path).repos.filter((r) => !src.excluded.includes(r.path))),
       ],
       folders: (st?.sources ?? []).flatMap((src) => demoDetect(src.path).folders),
       context: st?.context ?? '',
       env_keys: Object.keys(st?.env ?? {}).sort(),
       mates: [...mates.values()].filter((c) => (c.workspace ?? 1) === n).sort((a, b) => a.number - b.number).map((c) => c.id),
-      github: (st?.repos ?? []).flatMap((r) => (r === '~/code/ttyl' ? ['warpy-ai/ttyl'] : [])),
+      github: (st?.dirs ?? []).flatMap((r) => (r === '~/code/ttyl' ? ['warpy-ai/ttyl'] : [])),
       team: teamWs.has(n),
     }
   }
@@ -234,13 +236,15 @@ export function createDemoBridge(): Shell {
       return { moved: moved.map((c) => c.id) }
     }
     const p = body as PutWorkspace
-    const st = wsSettings.get(n) ?? { name: null, dir: null, repos: [], context: '', env: {} }
+    const st = wsSettings.get(n) ?? { name: null, dirs: [], worktrees: false, context: '', env: {} }
     if (p.name !== undefined) st.name = p.name?.trim() || null
-    if (p.dir !== undefined) {
-      if (p.dir && !p.dir.startsWith('/') && !p.dir.startsWith('~/')) throw new Error(`${p.dir}: use a full path, like ~/code/app`)
-      st.dir = p.dir?.trim() || null
+    const dirs = p.dirs ?? (p.dir !== undefined || p.repos !== undefined ? [p.dir ?? st.dirs[0] ?? '', ...(p.repos ?? st.dirs.slice(1))] : undefined)
+    if (dirs) {
+      const bad = dirs.find((d) => d.trim() && !d.trim().startsWith('/') && !d.trim().startsWith('~/'))
+      if (bad) throw new Error(`${bad}: use a full path, like ~/code/app`)
+      st.dirs = [...new Set(dirs.map((d) => d.trim()).filter(Boolean))]
     }
-    if (p.repos !== undefined) st.repos = (p.repos ?? []).map((r) => r.trim()).filter(Boolean)
+    if (p.worktrees !== undefined) st.worktrees = p.worktrees
     if (p.sources !== undefined) st.sources = p.sources
     if (p.context !== undefined) st.context = p.context ?? ''
     for (const [k, v] of Object.entries(p.env ?? {})) {
@@ -683,6 +687,8 @@ export function createDemoBridge(): Shell {
     const ws = wsView(n)
     if (!(ws.resolved ?? []).length && !ws.dir) throw new Error(`add a git repository to workspace ${n} first: the team works in the workspace's repositories`)
     teamWs.add(n)
+    const st = wsSettings.get(n)
+    if (st) st.worktrees = true
     for (const r of ['pm', 'eng', 'review']) if (!profiles.includes(r)) profiles.push(r)
     if (![...routines.values()].some((r) => r.mate === 'pm' && (r.workspace ?? 1) === n)) {
       const rid2 = id('r')
@@ -969,7 +975,7 @@ export function createDemoBridge(): Shell {
     }
     approvals.clear()
     teamWs.add(1)
-    wsSettings.set(1, { name: 'web', dir: null, repos: ['~/code/web'], context: '', env: {} })
+    wsSettings.set(1, { name: 'web', dirs: ['~/code/web'], worktrees: true, context: '', env: {} })
     apps.add('github')
     for (const k of ['pm/linear', 'pm/github', 'eng/github', 'review/github']) conns.set(k, 'connected')
     const triage = id('r')

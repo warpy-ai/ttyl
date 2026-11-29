@@ -22,9 +22,8 @@ pub struct LaunchSpec {
     pub profile_dir: PathBuf,
     /// The mate's own folder: its worktrees live here.
     pub workspace: PathBuf,
-    /// Where the session runs: `workspace` when the mate has several
-    /// repositories (core/set.rs), else its workspace's folder when it has
-    /// one, otherwise `workspace`.
+    /// Where the session runs: the workspace's first directory, or with
+    /// worktrees on, the mate's worktree (several: `workspace`, core/set.rs).
     pub cwd: PathBuf,
     /// Extra environment from the mate's workspace.
     pub env: Vec<(String, String)>,
@@ -37,11 +36,12 @@ pub struct LaunchSpec {
     pub mode: ProfileMode,
     /// API-key mode: a private folder for the SDK's config and session id.
     pub sdk_home: PathBuf,
-    /// Local checkouts the mate gets a worktree of, in its workspace.
+    /// Local checkouts the mate gets a worktree of, in its workspace; empty
+    /// unless the workspace has worktrees on.
     pub repos: Vec<PathBuf>,
     /// Folders of a `.code-workspace` that aren't in git, shared as they are.
     pub shared: Vec<PathBuf>,
-    /// The workspace's own folder, when it has one.
+    /// The workspace's first directory, when it has one.
     pub owner_dir: Option<PathBuf>,
     /// Folders outside the workspace the session may also use: the git
     /// folders behind those worktrees, where commits are written.
