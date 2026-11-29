@@ -44,6 +44,7 @@ echo "release-build: ttyld and the ttyl CLI for $target"
 bin_dir="${CARGO_TARGET_DIR:-$root/target}/$target/release"
 mkdir -p "$root/app/src-tauri/binaries"
 cp "$bin_dir/ttyld" "$root/app/src-tauri/binaries/ttyld-$target"
+cp "$bin_dir/ttyl" "$root/app/src-tauri/binaries/ttyl-$target"
 
 echo "release-build: the channel"
 (cd "$root/channel" && bun install --frozen-lockfile && bun run build)
@@ -77,6 +78,7 @@ dmg=$(ls "$bundle"/dmg/*.dmg | head -n 1)
 
 # Fail early if the bundle is missing what ttyld needs to start mates.
 test -x "$app/Contents/MacOS/ttyld"
+test -x "$app/Contents/MacOS/ttyl"
 test -f "$app/Contents/Resources/channel/index.js"
 test -f "$app/Contents/Resources/channel/sdk.js"
 codesign --verify --deep --strict "$app"

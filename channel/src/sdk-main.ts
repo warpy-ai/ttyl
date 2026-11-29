@@ -13,17 +13,20 @@
 // directory is the workspace.
 
 import { mkdirSync } from 'node:fs'
+import { delimiter, dirname, join } from 'node:path'
+import type { Server } from 'node:net'
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { readEnvFile } from './env.ts'
 import { HubClient } from './hub.ts'
 import { loadMcpServers } from './mcp-config.ts'
 import { createAcp } from './acp.ts'
-import { agentEnv, agentInstructions, findCommand, VERSION } from './agent-env.ts'
+import { agentEnv, agentInstructions, agentNotices, findCommand, VERSION } from './agent-env.ts'
 import { parseModel, type AgentSpec } from './agents.ts'
 import { createCodex } from './codex.ts'
 import { Rpc, processTransport } from './rpc.ts'
 import { createWorker, readPlugins, type Worker } from './sdk.ts'
 import { createTurnWorker } from './turns.ts'
+import { removeStaleSockets, serveShellTools } from './shell-tools.ts'
 
 const need = (name: string): string => {
   const v = process.env[name]
@@ -58,6 +61,7 @@ const locale = (() => {
 })()
 
 let worker: Worker
+let shellTools: Server | null = null
 const hub = new HubClient(() => readEnvFile(envFile), {
   onEvent: (content, meta, attachments) => worker.deliver(content, meta, attachments),
   onVerdict: (id, behavior) => worker.verdict(id, behavior),
@@ -93,14 +97,29 @@ hub.start()
 function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   const cwd = process.cwd()
   const instructions = agentInstructions(profileDir, locale)
+  // `ttyl handoff` and friends from the agent's shell (docs/MATE-CLI.md).
+  // One socket per worker: during a restart two workers for one mate can
+  // overlap, and closing a server deletes its socket file.
+  const toolsSocket = join(dirname(envFile), `tools-${process.pid}.sock`)
+  removeStaleSockets(dirname(envFile))
+  serveShellTools(toolsSocket, hub, cwd, log)
+    .then((s) => (shellTools = s))
+    .catch((e) => log(`shell tools off: ${e}`))
   return createTurnWorker({
     hub,
     log,
     backend(ask, live) {
       const command = findCommand(agent.command, process.env)
       if (!command) throw new Error(`${agent.label} isn't installed: ttyl couldn't find \`${agent.command}\`.`)
-      const env = agentEnv(process.env)
-      const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log }), { jsonrpc: agent.protocol === 'acp', log })
+      const env: Record<string, string> = { ...agentEnv(process.env), TTYL_TOOLS_SOCKET: toolsSocket }
+      // The `ttyl` beside ttyld comes first, so `ttyl handoff` works without the CLI installed.
+      if (process.env.TTYL_CLI_DIR) env.PATH = [process.env.TTYL_CLI_DIR, env.PATH].join(delimiter)
+      // Retries and quota errors go to the box too, so a long wait isn't silent.
+      const stderr = (text: string) => {
+        log(text)
+        for (const notice of agentNotices(agent, text)) live.step({ kind: 'error', text: notice })
+      }
+      const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log: stderr }), { jsonrpc: agent.protocol === 'acp', log })
       const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log }
       return agent.protocol === 'codex'
         ? createCodex({ ...common, writableRoots: [profileDir, ...addDirs], ...(model ? { model } : {}) })
@@ -110,6 +129,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
 }
 
 const shutdown = () => {
+  shellTools?.close()
   worker.close()
   hub.close()
   process.exit(0)
