@@ -248,6 +248,7 @@ impl super::Core {
                 req,
                 ok: false,
                 error: Some("this session was replaced".into()),
+                artifact: None,
             };
         }
         match self.start_branch(id, name) {
@@ -259,6 +260,7 @@ impl super::Core {
                 req,
                 ok: false,
                 error: Some(e.to_string()),
+                artifact: None,
             },
         }
     }

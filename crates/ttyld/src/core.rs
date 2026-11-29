@@ -1878,6 +1878,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1908,6 +1909,7 @@ impl Core {
                 req,
                 ok: result.is_ok(),
                 error: result.err(),
+                artifact: None,
             });
         }
         if let ChannelFrame::ReadBox { req, mate, limit } = frame {
@@ -1926,6 +1928,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1962,6 +1965,7 @@ impl Core {
             }
             let out = match frame {
                 ChannelFrame::Hello { .. }
+                | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::StartHelper { .. }
@@ -2130,6 +2134,7 @@ impl Core {
             req,
             ok: result.is_ok(),
             error: result.err(),
+            artifact: None,
         })
     }
 
