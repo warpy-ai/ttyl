@@ -541,7 +541,7 @@ export function App() {
               {t('Runs on your Mac.')} <span className="text-faint">{t('With your agents.')}</span>
             </>
           }
-          lede={t('The app talks only to a local daemon, and only the coding agents talk to their providers. Close the app and your mates keep working; there is a CLI for everything, too.')}
+          lede={t('The app talks only to a local session server, and only the coding agents talk to their providers. Close the app, or check in from your iPhone, and your mates keep working; there is a CLI for everything, too.')}
         >
           <Architecture />
         </Section>
