@@ -7,7 +7,7 @@ import { LiveDesktop } from '@/components/LiveDesktop.tsx'
 import { Mark, Wordmark } from '@/components/brand.tsx'
 import { Footer, GitHubIcon, Nav, REPO } from '@/components/chrome.tsx'
 import { CREW, DockIcon, Kbd } from '@/components/desk.tsx'
-import { Addressing, Anywhere, Approval, Architecture, Routines, Section, Spice, StatusKit, Voice } from '@/components/sections.tsx'
+import { Addressing, Approval, Architecture, Routines, Section, Spice, StatusKit, Voice } from '@/components/sections.tsx'
 import { Glyph, tintVar } from '@/lib/glyphs.tsx'
 import { AgentGrid, AgentRow } from '@/components/agents.tsx'
 import { t, tx } from '@/i18n.ts'
@@ -386,7 +386,6 @@ const PAGE_SECTIONS = [
   { id: 'asks', label: t('Ask or act') },
   { id: 'personality', label: t('Personality') },
   { id: 'routines', label: t('Routines') },
-  { id: 'anywhere', label: t('Anywhere') },
   { id: 'how', label: t('Under the hood') },
   { id: 'gallery', label: t('Gallery') },
   { id: 'start', label: t('Get ttyl') },
@@ -534,22 +533,8 @@ export function App() {
         </Section>
 
         <Section
-          id="anywhere"
-          index="08"
-          eyebrow={t('Anywhere')}
-          title={
-            <>
-              {t('Walk away.')} <span className="text-faint">{t('Your mates don’t notice.')}</span>
-            </>
-          }
-          lede={t('A session server on your Mac owns every mate. The app, your iPhone over Tailscale and the CLI attach to it, catch up on what they missed and let go again. Quit the app or lose signal on the train, and nothing stops.')}
-        >
-          <Anywhere />
-        </Section>
-
-        <Section
           id="how"
-          index="09"
+          index="08"
           eyebrow={t('Under the hood')}
           title={
             <>
@@ -563,7 +548,7 @@ export function App() {
 
         <Section
           id="gallery"
-          index="10"
+          index="09"
           eyebrow={t('Gallery')}
           title={
             <>
@@ -576,7 +561,7 @@ export function App() {
 
         <GetIt />
 
-        <Section id="faq" index="11" eyebrow={t('Questions')} title={t('Asked and answered.')}>
+        <Section id="faq" index="10" eyebrow={t('Questions')} title={t('Asked and answered.')}>
           <Faq items={FAQ} defaultValue="what" accent="#2f7fd8" avatar={<Mark size={18} />} className="max-w-2xl" />
         </Section>
       </main>
