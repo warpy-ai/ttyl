@@ -347,6 +347,8 @@ Approving tool calls is off by default because it lets the other app say yes on 
 
 `ttyld` can run on a separate always-on machine instead. It then listens on its Tailscale interface only, and the app pairs once by scanning or pasting a one-time code; later requests are signed with a device key kept in the macOS Keychain. Everything else is the same. Voice is still transcribed on the Mac.
 
+The plan for growing ttyld into a Rex-style session server (client identity, API revisions, a catalog, a terminal data plane, restore, scopes and remote hosts) is in [SESSION-SERVER.md](SESSION-SERVER.md).
+
 ## Engine modes
 
 Every mate runs headless inside ttyl through the Agent SDK worker (`channel/src/sdk-main.ts`), the way t3code runs Claude: no terminal window, no tmux and no channel dialog. A profile's mode only decides how that worker authenticates. Subscription mode is the default.
