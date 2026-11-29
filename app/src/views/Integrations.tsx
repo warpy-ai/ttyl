@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { afterConnect, appName, applyIntegration, look, setupSteps } from '../lib/integrations.ts'
+import { afterConnect, appName, applyIntegration, look, publicClient, setupSteps } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
 import type { PageProps } from '../onboarding/steps.ts'
 import { GithubAppExtras } from './GithubApp.tsx'
@@ -164,14 +164,16 @@ export function AppForm({
         spellCheck={false}
         required
       />
-      <input
-        value={secret}
-        onChange={(e) => setSecret(e.target.value)}
-        placeholder={t('Client secret')}
-        aria-label={t('{app} client secret', { app })}
-        type="password"
-        autoComplete="off"
-      />
+      {!publicClient(i.id) && (
+        <input
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          placeholder={t('Client secret')}
+          aria-label={t('{app} client secret', { app })}
+          type="password"
+          autoComplete="off"
+        />
+      )}
       {error && <div className="manage-error">{error}</div>}
       <div className="row-actions">
         <small className="dim">{t('Saved in your macOS Keychain, never in a profile folder.')}</small>

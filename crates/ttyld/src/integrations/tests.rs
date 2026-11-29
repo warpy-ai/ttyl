@@ -193,6 +193,10 @@ fn setup_with(providers: Vec<Provider>, apps: HashMap<String, IntegrationApp>) -
                 "/Applications/ttyl.app/Contents/MacOS/ttyld".into(),
                 "mcp".into(),
             ],
+            server: vec![
+                "/Applications/ttyl.app/Contents/MacOS/ttyld".into(),
+                "serve".into(),
+            ],
             callback_port: 0,
             providers,
             apps,
@@ -496,14 +500,37 @@ async fn built_in_apps_need_no_setup_and_owner_apps_win() {
 
 #[test]
 fn built_in_apps_need_a_secret() {
-    // Whatever this build was given, every app it lists is complete.
+    // Whatever this build was given, every app it lists is complete:
+    // Google's and Slack's come with a secret, Microsoft's public client
+    // never has one.
     for (name, app) in builtin_apps() {
         assert!(!app.client_id.is_empty(), "{name}");
-        assert!(
-            app.client_secret.as_deref().is_some_and(|s| !s.is_empty()),
-            "{name}"
-        );
+        if name == "microsoft" {
+            assert!(app.client_secret.is_none(), "{name}");
+        } else {
+            assert!(
+                app.client_secret.as_deref().is_some_and(|s| !s.is_empty()),
+                "{name}"
+            );
+        }
     }
+}
+
+#[test]
+fn outlook_is_served_by_ttyld_with_a_public_client() {
+    let p = catalog().into_iter().find(|p| p.id == "outlook").unwrap();
+    assert_eq!(
+        p.registration,
+        Registration::App {
+            app: "microsoft".into(),
+            console: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
+                .into(),
+        }
+    );
+    assert!(p.scopes.as_deref().unwrap().contains("offline_access"));
+    assert!(!p.scopes.as_deref().unwrap().contains("Mail.Send"));
+    assert!(p.endpoints.is_some());
+    assert!(SERVED.contains(&"outlook"));
 }
 
 #[tokio::test]
@@ -530,8 +557,8 @@ fn the_catalog_lists_the_builtins_then_the_hosted_apps() {
     let all = catalog();
     let ids: Vec<&str> = all.iter().map(|p| p.id.as_str()).collect();
     assert_eq!(
-        &ids[..6],
-        ["linear", "github", "slack", "gmail", "drive", "jira"]
+        &ids[..7],
+        ["linear", "github", "slack", "gmail", "drive", "outlook", "jira"]
     );
     assert!(all.len() > 40, "{}", all.len());
     let mut seen = std::collections::HashSet::new();
@@ -833,6 +860,7 @@ async fn custom_apps_with_a_key_keep_it_in_the_store() {
             profiles_dir: s._dir.path().join("profiles"),
             helper: vec!["ttyld".into(), "header".into()],
             launcher: vec!["ttyld".into(), "mcp".into()],
+            server: vec!["ttyld".into(), "serve".into()],
             callback_port: 0,
             providers: vec![],
             apps: HashMap::new(),
@@ -1227,4 +1255,56 @@ fn the_metadata_document_matches_the_callback() {
         dynamic_scopes(&v(&["read"]), &v(&[])).as_deref(),
         Some("read")
     );
+}
+
+#[tokio::test]
+async fn outlook_runs_ttylds_own_server_with_no_secret() {
+    let fake = fake_provider(false).await;
+    let mut outlook = provider(
+        "outlook",
+        &fake,
+        Registration::App {
+            app: "microsoft".into(),
+            console: "https://entra.microsoft.com".into(),
+        },
+    );
+    outlook.scopes = Some(MICROSOFT_SCOPES.into());
+    outlook.send_resource = false;
+    let apps = HashMap::from([(
+        "microsoft".to_owned(),
+        IntegrationApp {
+            client_id: "ms-public".into(),
+            client_secret: None,
+        },
+    )]);
+    let s = setup_with(vec![outlook], apps);
+    assert!(!s.integ.list("default").unwrap()[0].needs_app);
+
+    let url = s
+        .integ
+        .connect("outlook", "default", None)
+        .await
+        .unwrap()
+        .auth_url;
+    assert_eq!(query_param(&url, "client_id").as_deref(), Some("ms-public"));
+    assert_eq!(
+        query_param(&url, "scope").as_deref(),
+        Some(MICROSOFT_SCOPES)
+    );
+    assert_eq!(query_param(&url, "resource"), None);
+    let state = query_param(&url, "state").unwrap();
+    let page = browser_returns(&url, &format!("code=good&state={state}")).await;
+    assert!(page.contains("connected"), "{page}");
+
+    let grant: Value =
+        serde_json::from_str(&s.store.get("token:default:outlook").unwrap().unwrap()).unwrap();
+    assert!(grant["client_secret"].is_null());
+    let server = &fragment(&s, "default")["mcpServers"]["outlook"];
+    assert_eq!(server["type"], "stdio");
+    assert_eq!(
+        server["command"],
+        "/Applications/ttyl.app/Contents/MacOS/ttyld"
+    );
+    assert_eq!(server["args"], json!(["serve", "outlook", "default"]));
+    assert!(server.get("headersHelper").is_none());
 }

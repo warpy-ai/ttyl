@@ -53,7 +53,14 @@ export function applyIntegration(list: IntegrationView[], ev: IntegrationView, p
 
 /** Which providers share one OAuth app (Gmail and Drive share Google's). */
 export function appName(id: string): string {
-  return id === 'gmail' || id === 'drive' ? 'Google' : id === 'slack' ? 'Slack' : id === 'github' ? 'GitHub' : id
+  if (id === 'gmail' || id === 'drive') return 'Google'
+  if (id === 'outlook') return 'Microsoft'
+  return id === 'slack' ? 'Slack' : id === 'github' ? 'GitHub' : id
+}
+
+/** Apps that sign in as a public client: a client ID and no secret. */
+export function publicClient(id: string): boolean {
+  return id === 'outlook'
 }
 
 /** Short setup steps for a provider without dynamic client registration. */
@@ -65,6 +72,13 @@ export function setupSteps(i: IntegrationView): string[] {
       t('Set up the OAuth consent screen (External, add yourself as a test user).'),
       t('Create an OAuth client ID of type Desktop app. ttyl signs in at {redirect}.', { redirect }),
       t('Paste the client ID and secret below. One Google app covers Gmail and Drive.'),
+    ]
+  }
+  if (appName(i.id) === 'Microsoft') {
+    return [
+      t('In Microsoft Entra, register a new app for accounts in any organization and personal Microsoft accounts.'),
+      t('Add the platform Mobile and desktop applications with the redirect URI {redirect}, and turn on Allow public client flows.', { redirect }),
+      t('Paste the Application (client) ID below. Outlook needs no secret.'),
     ]
   }
   return [

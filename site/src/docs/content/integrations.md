@@ -5,7 +5,7 @@ description: Connect 55 hosted apps, from Linear and GitHub to Notion, Sentry an
 
 Mates reach apps through each provider's own remote MCP server. ttyl adds no tools of its own; it handles the sign-in and hands each session a working server. **Settings › Apps** lists them by group (Coding, Docs & files, Work & meetings, Design, Research, Data, Business, Automation), with search and the connected ones on top. Most sign in with your browser and nothing else; a few, like Context7 and DeepWiki, need no sign-in at all.
 
-These six have their own setup:
+These seven have their own setup:
 
 | Integration | MCP server | App setup |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ These six have their own setup:
 | Slack | `https://mcp.slack.com/mcp` | Your Slack app, once |
 | Gmail | `https://gmailmcp.googleapis.com/mcp/v1` | Your Google OAuth client, once |
 | Google Drive | `https://drivemcp.googleapis.com/mcp/v1` | The same Google client |
+| Outlook | Served by ttyl over Microsoft Graph | None: ttyl's Microsoft app |
 
 ## Connect
 
@@ -46,6 +47,12 @@ Any MCP server that isn't listed works too. Click **+ Add custom app** next to t
 Choose who can use it, as for any app, and click **Add**. Your apps sit in **Added by you** at the top of the list; **Remove** forgets the app and its keys.
 
 Keys you paste go to the macOS Keychain, never to a file. A remote server gets its headers from ttyl on each start, and a command with keys is started by ttyl, which hands it its environment. Only add servers you trust: a mate can call any tool they offer, after you approve it.
+
+## Outlook
+
+Outlook covers mail and calendar for work, school and personal Microsoft accounts (outlook.com, Hotmail). Microsoft's own hosted Outlook server needs a Microsoft 365 Copilot license, so ttyl runs a small Outlook server itself over Microsoft Graph, signed in with your Microsoft account. Mates can search and read mail, write drafts, list events and add them. They never send mail: drafts wait in your Outlook Drafts folder for you to send.
+
+To use your own Microsoft app instead, register one in Microsoft Entra for **any organization and personal Microsoft accounts**, add the platform **Mobile and desktop applications** with the redirect URL `http://localhost:47615/callback`, turn on **Allow public client flows**, and paste its **Application (client) ID**. It needs no secret.
 
 ## Slack, Gmail and Drive
 

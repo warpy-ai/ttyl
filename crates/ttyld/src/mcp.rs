@@ -14,7 +14,7 @@ use ttyl_client::{Client, Method};
 
 /// The protocol version answered when the client asks for one we don't know.
 pub const PROTOCOL: &str = "2025-06-18";
-const KNOWN: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
+pub(crate) const KNOWN: &[&str] = &["2024-11-05", "2025-03-26", "2025-06-18"];
 
 /// The part of ttyld's API the server calls; a fake in tests.
 pub trait Api {
@@ -102,15 +102,15 @@ pub fn tools(approvals: bool) -> Vec<Value> {
     out
 }
 
-fn ok(id: Value, result: Value) -> Value {
+pub(crate) fn ok(id: Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
-fn err(id: Value, code: i64, message: &str) -> Value {
+pub(crate) fn err(id: Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
-fn text(t: String, is_error: bool) -> Value {
+pub(crate) fn text(t: String, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": t }], "isError": is_error })
 }
 

@@ -729,6 +729,7 @@ export function createDemoBridge(): Shell {
     ['slack', 'Slack', 'Search messages and channels, read threads, draft and send messages', 'work', 'app'],
     ['gmail', 'Gmail', 'Search and read mail, and write drafts for you to send', 'work', 'app'],
     ['drive', 'Google Drive', 'Search and read Docs, Sheets and files, and create new ones', 'docs', 'app'],
+    ['outlook', 'Outlook', 'Search and read mail, write drafts for you to send, and manage your calendar', 'work', 'app'],
     ['jira', 'Jira', 'Search, create and update Jira issues (and Confluence pages)', 'work', 'browser'],
     ...(hostedApps as { id: string; name: string; blurb: string; category: string; auth: string }[]).map(
       (a): Row => [a.id, a.name, a.blurb, a.category, a.auth === 'none' ? 'none' : 'browser'],
@@ -749,7 +750,7 @@ export function createDemoBridge(): Shell {
   const only = new Map<string, string[]>([['linear', ['code', 'default']]])
   const integrationView = (iid: string, profile: string): IntegrationView => {
     const [, name, blurb, category, signIn] = CATALOG.find((c) => c[0] === iid)!
-    const app = iid === 'slack' || iid === 'github' ? iid : 'google'
+    const app = iid === 'slack' || iid === 'github' ? iid : iid === 'outlook' ? 'microsoft' : 'google'
     const own = conns.get(`${profile}/${iid}`)
     const covers = profile !== '*' && conns.has(`*/${iid}`) && (!only.has(iid) || only.get(iid)!.includes(profile))
     const scope = own === undefined && covers ? '*' : profile
@@ -772,7 +773,9 @@ export function createDemoBridge(): Shell {
                 ? 'https://api.slack.com/apps'
                 : iid === 'github'
                   ? 'https://github.com/settings/applications/new'
-                  : 'https://console.cloud.google.com/apis/credentials',
+                  : iid === 'outlook'
+                    ? 'https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade'
+                    : 'https://console.cloud.google.com/apis/credentials',
             redirect_uri: 'http://localhost:47615/callback',
           }
         : {}),
@@ -1440,8 +1443,8 @@ export function createDemoBridge(): Shell {
       }
       if (sub === 'app' && method === 'PUT') {
         if (!b.client_id?.trim()) fail('the client id is empty')
-        apps.add(rid === 'slack' || rid === 'github' ? rid! : 'google')
-        const shared = rid === 'slack' || rid === 'github' ? [rid!] : ['gmail', 'drive']
+        apps.add(rid === 'slack' || rid === 'github' ? rid! : rid === 'outlook' ? 'microsoft' : 'google')
+        const shared = rid === 'slack' || rid === 'github' || rid === 'outlook' ? [rid!] : ['gmail', 'drive']
         for (const s of shared) emitIntegration(s, '*')
         return shared.map((s) => integrationView(s, 'default')) as T
       }
