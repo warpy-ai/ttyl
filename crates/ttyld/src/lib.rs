@@ -13,6 +13,7 @@ pub mod hub;
 pub mod integrations;
 pub mod mcp;
 pub mod migrate;
+pub mod outlook;
 pub mod paths;
 pub mod quote;
 pub mod remote;

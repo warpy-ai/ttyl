@@ -5,7 +5,7 @@ description: Conecte 55 apps hospedados, do Linear e do GitHub ao Notion, Sentry
 
 Os parças chegam nos apps pelo servidor MCP remoto de cada provedor. O ttyl não adiciona ferramentas próprias; ele cuida do login e entrega pra cada sessão um servidor funcionando. **Ajustes › Apps** lista eles por grupo (Código, Documentos e arquivos, Trabalho e reuniões, Design, Pesquisa, Dados, Negócios, Automação), com busca e os conectados no topo. A maioria entra pelo navegador e pronto; alguns, como Context7 e DeepWiki, nem precisam de login.
 
-Estes seis têm configuração própria:
+Estes sete têm configuração própria:
 
 | Integração | Servidor MCP | Configuração do app |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ Estes seis têm configuração própria:
 | Slack | `https://mcp.slack.com/mcp` | O seu app do Slack, uma vez |
 | Gmail | `https://gmailmcp.googleapis.com/mcp/v1` | O seu cliente OAuth do Google, uma vez |
 | Google Drive | `https://drivemcp.googleapis.com/mcp/v1` | O mesmo cliente do Google |
+| Outlook | Servido pelo ttyl via Microsoft Graph | Nenhuma: o app Microsoft do ttyl |
 
 ## Conecte {#connect}
 
@@ -46,6 +47,12 @@ Qualquer servidor MCP que não está na lista funciona também. Clique em **+ Ad
 Escolha quem pode usar, como em qualquer app, e clique em **Adicionar**. Os seus apps ficam em **Adicionados por você** no topo da lista; **Remover** esquece o app e as chaves dele.
 
 As chaves que você cola vão pras Chaves do macOS, nunca pra um arquivo. Um servidor remoto recebe os headers do ttyl a cada início, e um comando com chaves é iniciado pelo ttyl, que entrega o ambiente pra ele. Só adicione servidores em que você confia: um parça pode chamar qualquer ferramenta que eles oferecem, depois que você aprova.
+
+## Outlook {#outlook}
+
+O Outlook cobre e-mail e agenda de contas Microsoft de trabalho, escola e pessoais (outlook.com, Hotmail). O servidor do Outlook hospedado pela Microsoft exige licença do Microsoft 365 Copilot, então o ttyl roda um servidor do Outlook pequeno por conta própria, via Microsoft Graph, conectado com a sua conta Microsoft. Os parças podem buscar e ler e-mails, escrever rascunhos, listar eventos e criar eventos. Eles nunca enviam e-mail: os rascunhos ficam na pasta Rascunhos do seu Outlook pra você enviar.
+
+Pra usar um app Microsoft seu, registre um no Microsoft Entra para **qualquer organização e contas Microsoft pessoais**, adicione a plataforma **Mobile and desktop applications** com o redirect URL `http://localhost:47615/callback`, ative **Allow public client flows** e cole o **Application (client) ID**. Não precisa de secret.
 
 ## Slack, Gmail e Drive {#slack-gmail-and-drive}
 

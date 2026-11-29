@@ -69,6 +69,11 @@ enum Sub {
     /// Keychain.
     #[command(hide = true)]
     Mcp { id: String, profile: String },
+    /// Serves an MCP server ttyld provides itself (Outlook, over Microsoft
+    /// Graph) on stdio. Sessions run this as the server's command; each
+    /// call asks the running ttyld for a fresh token.
+    #[command(hide = true)]
+    Serve { id: String, profile: String },
 }
 
 fn enc(s: &str) -> String {
@@ -96,6 +101,24 @@ async fn exec_mcp(socket: PathBuf, id: &str, profile: &str) -> anyhow::Result<()
         .envs(&launch.env)
         .exec();
     anyhow::bail!("can't start {}: {err}", launch.command)
+}
+
+/// `ttyld serve`: one of ttyld's own MCP servers, on stdio.
+async fn serve(socket: PathBuf, id: &str, profile: &str) -> anyhow::Result<()> {
+    match id {
+        "outlook" => {
+            let tokens = ttyld::outlook::DaemonTokens {
+                client: ttyl_client::Client::new(socket),
+                path: format!(
+                    "/v1/integrations/{}/headers?profile={}",
+                    enc(id),
+                    enc(profile)
+                ),
+            };
+            ttyld::outlook::serve_stdio(ttyld::outlook::Server::new(tokens)).await
+        }
+        _ => anyhow::bail!("ttyld serves no MCP server called {id}"),
+    }
 }
 
 /// `ttyld header`: one request to the running daemon.
@@ -162,6 +185,7 @@ async fn main() -> anyhow::Result<()> {
         let (what, result) = match cmd {
             Sub::Header { id, profile } => ("header", print_headers(socket, id, profile).await),
             Sub::Mcp { id, profile } => ("mcp", exec_mcp(socket, id, profile).await),
+            Sub::Serve { id, profile } => ("serve", serve(socket, id, profile).await),
         };
         if let Err(e) = result {
             eprintln!("ttyld {what}: {e:#}");
@@ -248,6 +272,12 @@ async fn main() -> anyhow::Result<()> {
                 "--socket".into(),
                 socket.display().to_string(),
                 "mcp".into(),
+            ],
+            server: vec![
+                exe.display().to_string(),
+                "--socket".into(),
+                socket.display().to_string(),
+                "serve".into(),
             ],
             callback_port: integrations::CALLBACK_PORT,
             providers: integrations::catalog(),

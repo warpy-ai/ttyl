@@ -1,6 +1,9 @@
-//! Third-party integrations: Linear, GitHub, Slack, Gmail, Google Drive and Jira,
+//! Third-party integrations: Linear, GitHub, Slack, Gmail, Google Drive, Jira
+//! and Outlook,
 //! each reached through the provider's own remote MCP server
-//! (docs/SPEC.md, "Integrations").
+//! (docs/SPEC.md, "Integrations"). Outlook is the exception: Microsoft's
+//! hosted Outlook servers need a Microsoft 365 Copilot license, so ttyld
+//! serves a small one of its own over Microsoft Graph (`outlook.rs`).
 //!
 //! ttyld runs the OAuth sign-in itself (PKCE, a loopback redirect, and
 //! dynamic client registration where the provider offers it), keeps the
@@ -10,7 +13,7 @@
 //! `Authorization` header, so tokens are refreshed in one place and Claude
 //! Code's own credential storage is never touched.
 //!
-//! The list is the Marketplace's Apps tab: six services with their own
+//! The list is the Marketplace's Apps tab: seven services with their own
 //! setup written here, and every other hosted server from `apps.json`.
 //! A connection belongs to one profile, or to the `*` scope, which every
 //! profile (or a chosen few) shares with one sign-in.
@@ -73,6 +76,17 @@ const SLACK_CLIENT_SECRET: Option<&str> = option_env!("TTYL_SLACK_CLIENT_SECRET"
 const DEFAULT_GOOGLE_CLIENT_ID: &str =
     "512488915024-4rclrp5h47lrlpv3g395ik989ekrcrao.apps.googleusercontent.com";
 const DEFAULT_SLACK_CLIENT_ID: &str = "12728442161973.12733678185282";
+/// ttyl's Microsoft Entra app (Outlook): a public client, so it has an id
+/// and no secret at all, and every sign-in is PKCE only. Empty until the
+/// app is registered; until then the owner saves their own app's id.
+const MICROSOFT_CLIENT_ID: Option<&str> = option_env!("TTYL_MICROSOFT_CLIENT_ID");
+const DEFAULT_MICROSOFT_CLIENT_ID: &str = "";
+
+/// The delegated Microsoft Graph permissions Outlook asks for: read and
+/// draft mail (no sending), and read and write the calendar.
+pub const MICROSOFT_SCOPES: &str = "offline_access User.Read Mail.ReadWrite Calendars.ReadWrite";
+/// Integrations whose MCP server is ttyld itself (`ttyld serve <id>`).
+pub const SERVED: &[&str] = &["outlook"];
 
 /// The user-token scopes ttyl's Slack app declares.
 const SLACK_SCOPES: &str = "canvases:read canvases:write channels:history channels:read \
@@ -81,9 +95,10 @@ const SLACK_SCOPES: &str = "canvases:read canvases:write channels:history channe
     search:read.im search:read.mpim search:read.private search:read.public search:read.users \
     users:read users:read.email";
 
-/// The OAuth apps this build ships with, by app name (`google`, `slack`).
-/// An app needs its id and secret: without the secret (a local build that
-/// wasn't given one) the owner sets up their own, as before.
+/// The OAuth apps this build ships with, by app name (`google`, `slack`,
+/// `microsoft`). Google and Slack need their id and secret: without the
+/// secret (a local build that wasn't given one) the owner sets up their
+/// own, as before. Microsoft's is a public client and needs only its id.
 pub fn builtin_apps() -> HashMap<String, IntegrationApp> {
     let pick = |var: &str, built: Option<&str>, default: &str| {
         std::env::var(var)
@@ -94,7 +109,7 @@ pub fn builtin_apps() -> HashMap<String, IntegrationApp> {
             .or_else(|| (!default.is_empty()).then(|| default.to_owned()))
     };
     let mut out = HashMap::new();
-    for (app, id, secret) in [
+    for (app, id, secret, public) in [
         (
             "google",
             pick(
@@ -103,6 +118,7 @@ pub fn builtin_apps() -> HashMap<String, IntegrationApp> {
                 DEFAULT_GOOGLE_CLIENT_ID,
             ),
             pick("TTYL_GOOGLE_CLIENT_SECRET", GOOGLE_CLIENT_SECRET, ""),
+            false,
         ),
         (
             "slack",
@@ -112,16 +128,30 @@ pub fn builtin_apps() -> HashMap<String, IntegrationApp> {
                 DEFAULT_SLACK_CLIENT_ID,
             ),
             pick("TTYL_SLACK_CLIENT_SECRET", SLACK_CLIENT_SECRET, ""),
+            false,
+        ),
+        (
+            "microsoft",
+            pick(
+                "TTYL_MICROSOFT_CLIENT_ID",
+                MICROSOFT_CLIENT_ID,
+                DEFAULT_MICROSOFT_CLIENT_ID,
+            ),
+            None,
+            true,
         ),
     ] {
-        if let (Some(client_id), Some(secret)) = (id, secret) {
-            out.insert(
-                app.to_owned(),
-                IntegrationApp {
-                    client_id,
-                    client_secret: Some(secret),
-                },
-            );
+        match (id, secret) {
+            (Some(client_id), secret) if public || secret.is_some() => {
+                out.insert(
+                    app.to_owned(),
+                    IntegrationApp {
+                        client_id,
+                        client_secret: secret,
+                    },
+                );
+            }
+            _ => {}
         }
     }
     out
@@ -230,7 +260,7 @@ struct Listing {
     auth: String,
 }
 
-/// The apps ttyl ships with: the six with their own setup, then the
+/// The apps ttyl ships with: the seven with their own setup, then the
 /// hosted servers listed in `apps.json`.
 pub fn catalog() -> Vec<Provider> {
     let mut all = builtin();
@@ -357,6 +387,32 @@ fn builtin() -> Vec<Provider> {
              https://www.googleapis.com/auth/drive.file",
         ),
         Provider {
+            id: "outlook".into(),
+            category: "work".into(),
+            name: "Outlook".into(),
+            blurb: "Search and read mail, write drafts for you to send, and manage your calendar"
+                .into(),
+            // Microsoft Graph, which ttyld's own server (`outlook.rs`) calls.
+            mcp_url: "https://graph.microsoft.com/v1.0".into(),
+            registration: Registration::App {
+                app: "microsoft".into(),
+                console: "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade"
+                    .into(),
+            },
+            auth_metadata: None,
+            scopes: Some(MICROSOFT_SCOPES.into()),
+            // Work, school and personal (outlook.com) accounts alike.
+            extra_auth_params: vec![("prompt".into(), "select_account".into())],
+            send_resource: false,
+            endpoints: Some((
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize".into(),
+                "https://login.microsoftonline.com/common/oauth2/v2.0/token".into(),
+            )),
+            rest_api: None,
+            command: None,
+            custom: false,
+        },
+        Provider {
             id: "jira".into(),
             category: "work".into(),
             name: "Jira".into(),
@@ -385,6 +441,9 @@ pub struct IntegrationsConfig {
     /// The command a session runs to start a local server whose keys are
     /// in the store; `<id> <profile>` is appended (`ttyld mcp`).
     pub launcher: Vec<String>,
+    /// The command a session runs for an MCP server ttyld serves itself
+    /// (`SERVED`); `<id> <profile>` is appended (`ttyld serve`).
+    pub server: Vec<String>,
     /// `0` picks a free port (tests).
     pub callback_port: u16,
     pub providers: Vec<Provider>,
@@ -707,6 +766,24 @@ impl Integrations {
             }
             if p.registration == Registration::None {
                 servers.insert(id.clone(), json!({ "type": "http", "url": p.mcp_url }));
+                continue;
+            }
+            if SERVED.contains(&id.as_str()) {
+                // ttyld's own server, which asks ttyld for a fresh token
+                // before each call, so the token never reaches a file.
+                let words: Vec<String> = self
+                    .cfg
+                    .server
+                    .iter()
+                    .cloned()
+                    .chain([id.clone(), scope.clone()])
+                    .collect();
+                if let Some((program, args)) = words.split_first() {
+                    servers.insert(
+                        id.clone(),
+                        json!({ "type": "stdio", "command": program, "args": args }),
+                    );
+                }
                 continue;
             }
             let helper = self
