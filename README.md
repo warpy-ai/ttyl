@@ -2,7 +2,7 @@
 
 *ttyl: talk to you later.* [ttyl.sh](https://ttyl.sh)
 
-A crew of coding agents that lives on your Mac. Every conversation is a small "mate" parked beside one input bar, and each mate is a real coding agent session running on your own machine: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Talk to one, several or all of them from a single input bar, by typing or by voice.
+A crew of coding agents that lives on your Mac. Every conversation is a small "mate" parked beside one input bar, and each mate is a real coding agent session running on your own machine: Claude Code, Codex, Antigravity, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Talk to one, several or all of them from a single input bar, by typing or by voice.
 
 ## Supported agents
 
@@ -10,7 +10,8 @@ A crew of coding agents that lives on your Mac. Every conversation is a small "m
 | --- | --- | --- | --- | --- |
 | <img src="docs/agents/claude.svg" width="20" alt=""> | Claude Code (default) | Anthropic | `claude auth login` | `/model opus`, `sonnet`, `haiku` |
 | <img src="docs/agents/codex.svg" width="20" alt=""> | Codex | OpenAI | `codex login` | `/model codex` |
-| <img src="docs/agents/gemini.svg" width="20" alt=""> | Gemini CLI | Google | `gemini` | `/model gemini` |
+| <img src="docs/agents/gemini.svg" width="20" alt=""> | Antigravity | Google | `agy acp --login` | `/model antigravity` |
+| <img src="docs/agents/gemini.svg" width="20" alt=""> | Gemini CLI | Google | `gemini` with a Gemini API key | `/model gemini` |
 | <img src="docs/agents/cursor.svg" width="20" alt=""> | Cursor | Anysphere | `cursor-agent login` | `/model cursor` |
 | <img src="docs/agents/opencode.svg" width="20" alt=""> | OpenCode | SST | `opencode auth login` | `/model opencode` |
 | <img src="docs/agents/copilot.svg" width="20" alt=""> | GitHub Copilot | GitHub | `copilot`, then `/login` | `/model copilot` |
