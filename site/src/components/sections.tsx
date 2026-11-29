@@ -536,7 +536,7 @@ export function Routines() {
 export function Architecture() {
   const steps = [
     { name: t('ttyl app'), what: t('Menu bar and one window: workspaces, sessions with terminal tabs, the input bar, voice. Holds no agent credentials.') },
-    { name: t('ttyl session server'), what: t('A small Rust daemon that owns every mate. The app, the CLI and your paired iPhone attach and detach; nothing stops when they go.') },
+    { name: t('ttyl daemon'), what: t('A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.') },
     { name: t('mate channel'), what: t('One MCP channel per mate: messages in, replies and approvals out.') },
     { name: t('Your coding agents'), what: t('Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more: the unmodified CLIs, one session per mate, each signed in by you.') },
   ]

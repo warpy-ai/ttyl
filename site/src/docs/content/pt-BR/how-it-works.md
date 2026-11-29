@@ -65,22 +65,6 @@ Todo parça roda sem interface pelo worker do Agent SDK por padrão, então não
 | `tmux` | Um `claude` interativo por parça no tmux, pelo `ttyl-channel` | Opcional, com `ttyld --engine tmux`. Cada parça novo pergunta uma vez, no terminal dele, se pode carregar o canal de desenvolvimento. |
 | `manual` | Nada começa sozinho | Pra desenvolver a encanação. |
 
-## O servidor de sessões {#the-session-server}
-
-O `ttyld` é um servidor de sessões: ele é dono de todo parça, e todo o resto é um cliente que se conecta e se desconecta. Fechar o app, fechar uma janela ou o celular perder sinal nunca para um parça.
-
-| Cliente | Chega no ttyld por |
-| --- | --- |
-| O app do desktop | O socket Unix |
-| A CLI `ttyl` e o `ttyl mcp` | O socket Unix |
-| Um iPhone pareado | Tailscale, porta 37130, com um token próprio do aparelho ([Celular](/docs/phone/)) |
-
-- **Reconectar.** Todo evento em `/v1/stream` tem um número, e o ttyld guarda os últimos 4.096. Um cliente que cai (um celular num túnel, um Mac acordando) se reconecta e recebe só o que perdeu; depois que o ttyld reinicia, ele recebe um retrato novo.
-- **Reinícios.** Quando o ttyld reinicia, cada parça retoma a sessão do agente de onde parou.
-- **Ficar acordado.** Enquanto algum parça está rodando, o ttyld não deixa o Mac dormir por inatividade, e libera dois minutos depois que o último para.
-
-Vem aí, pela [spec do servidor de sessões](https://github.com/warpy-ai/ttyl/blob/main/docs/SESSION-SERVER.md): clientes que sabem quem mais está conectado, uma API versionada que se descreve, terminais na sessão de um parça que qualquer cliente pode abrir e que sobrevivem a um reinício, e o app do desktop se conectando ao ttyld de outra máquina.
-
 ## A API {#the-api}
 
 A API HTTP do ttyld no socket Unix é o que o app, a CLI, o `ttyl mcp` e um celular pareado usam. As mudanças chegam como eventos (`GET /v1/stream`). Veja `docs/SPEC.md` no repositório pra todas as rotas.

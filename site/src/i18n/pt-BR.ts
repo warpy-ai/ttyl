@@ -115,7 +115,7 @@ const ptBR: Record<string, string> = {
   'A routine sends a prompt to a mate on a schedule, starting it if needed. Profiles keep personas, tools and memory apart. Integrations sign in once in your browser.': 'Uma rotina manda um prompt pra um parça num horário, abrindo ele se precisar. Perfis separam personas, ferramentas e memória. Integrações fazem login uma vez no seu navegador.',
   'Runs on your Mac.': 'Roda no seu Mac.',
   'With your agents.': 'Com os seus agentes.',
-  'The app talks only to a local session server, and only the coding agents talk to their providers. Close the app, or check in from your iPhone, and your mates keep working; there is a CLI for everything, too.': 'O app só fala com um servidor de sessões local, e só os agentes de código falam com os provedores deles. Feche o app, ou dê uma olhada pelo iPhone, e seus parças continuam trabalhando; tem uma CLI pra tudo também.',
+  'The app talks only to a local daemon, and only the coding agents talk to their providers. Close the app and your mates keep working; there is a CLI for everything, too.': 'O app só fala com um daemon local, e só os agentes de código falam com os provedores deles. Feche o app e seus parças continuam trabalhando; tem uma CLI pra tudo também.',
   'The real thing.': 'O app de verdade.',
   'Screenshots from the app.': 'Capturas de tela do app.',
   'Asked and answered.': 'Perguntado e respondido.',
@@ -210,8 +210,8 @@ const ptBR: Record<string, string> = {
   'Sign in once in your browser. Tokens stay in your macOS Keychain.': 'Entre uma vez no navegador. Os tokens ficam nas Chaves do seu macOS.',
   'ttyl app': 'app ttyl',
   'Menu bar and one window: workspaces, sessions with terminal tabs, the input bar, voice. Holds no agent credentials.': 'Barra de menus e uma janela só: workspaces, sessões com abas de terminal, a barra de entrada, voz. Não guarda credencial de agente nenhum.',
-  'ttyl session server': 'servidor de sessões ttyl',
-  'A small Rust daemon that owns every mate. The app, the CLI and your paired iPhone attach and detach; nothing stops when they go.': 'Um daemon pequeno em Rust que é dono de todo parça. O app, a CLI e o seu iPhone pareado se conectam e se desconectam; nada para quando eles saem.',
+  'ttyl daemon': 'daemon ttyl',
+  'A small Rust daemon. Routing, approvals, routines. Keeps going when the app is closed.': 'Um daemon pequeno em Rust. Roteamento, aprovações, rotinas. Continua rodando com o app fechado.',
   'mate channel': 'canal do parça',
   'One MCP channel per mate: messages in, replies and approvals out.': 'Um canal MCP por parça: mensagens entram, respostas e aprovações saem.',
   'Your coding agents': 'Seus agentes de código',
@@ -312,6 +312,9 @@ const ptBR: Record<string, string> = {
   Caution: 'Cuidado',
   // components/agents.tsx
   'Coding agents ttyl runs': 'Agentes de código que o ttyl roda',
+  // components/LiveDesktop.tsx
+  'Needs you': 'Precisa de você',
+  'Working': 'Trabalhando',
 }
 
 export default ptBR
