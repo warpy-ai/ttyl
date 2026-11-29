@@ -2130,8 +2130,8 @@ body { background: var(--window-bg); }
 :root { --window-bg: #ebe6e1; }
 @media (prefers-color-scheme: dark) { :root { --window-bg: #16110f; } }
 .window { position: relative; height: 100%; overflow: hidden; }
-.window-title { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
-.window-lights { width: 92px; height: 100%; flex: none; }
+.window-title { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
+.window-lights { width: 104px; height: 100%; flex: none; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
 .window-ws .ws-strip { position: relative; left: 0; bottom: auto; }
 /* Workspace tabs: a name, then its mates' icons with their status and emoji. */

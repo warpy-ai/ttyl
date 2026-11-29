@@ -23,7 +23,7 @@ import { Onboarding } from './Onboarding.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
-const TITLE_H = 52
+const TITLE_H = 56
 const BAR_ROOM = 84
 const MARGIN = 8
 /** The Inbox column's width (⌘B). */

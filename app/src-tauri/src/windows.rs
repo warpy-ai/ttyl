@@ -59,8 +59,11 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true)
-        // Inset and centred in the 52 pt title bar, like Rex.
-        .traffic_light_position(tauri::LogicalPosition::new(20.0, 20.0));
+        // Inset like Rex, and centred on the tabs in the 56 pt title bar
+        // (styles.css, .window-title). tao grows the buttons' container to
+        // `y` plus a button's height and keeps them at its bottom, so a
+        // button's centre lands at about `y` from the top.
+        .traffic_light_position(tauri::LogicalPosition::new(24.0, 28.0));
     builder.build()
 }
 
