@@ -10,7 +10,7 @@ A crew of coding agents that lives on your Mac. Every conversation is a small "m
 | --- | --- | --- | --- | --- |
 | <img src="docs/agents/claude.svg" width="20" alt=""> | Claude Code (default) | Anthropic | `claude auth login` | `/model opus`, `sonnet`, `haiku` |
 | <img src="docs/agents/codex.svg" width="20" alt=""> | Codex | OpenAI | `codex login` | `/model codex` |
-| <img src="docs/agents/gemini.svg" width="20" alt=""> | Antigravity | Google | `agy acp --login` | `/model antigravity` |
+| <img src="docs/agents/antigravity.svg" width="20" alt=""> | Antigravity | Google | `agy acp --login` | `/model antigravity` |
 | <img src="docs/agents/gemini.svg" width="20" alt=""> | Gemini CLI | Google | `gemini` with a Gemini API key | `/model gemini` |
 | <img src="docs/agents/cursor.svg" width="20" alt=""> | Cursor | Anysphere | `cursor-agent login` | `/model cursor` |
 | <img src="docs/agents/opencode.svg" width="20" alt=""> | OpenCode | SST | `opencode auth login` | `/model opencode` |
