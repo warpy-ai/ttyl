@@ -5,7 +5,7 @@
 import { realpathSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import type { ChannelFrame, Request } from './protocol.ts'
+import type { ArtifactAck, ChannelFrame, Request } from './protocol.ts'
 
 export const INSTRUCTIONS = [
   'Messages from the ttyl app arrive as <channel source="ttyl" mate_id="..." msg_id="..." kind="...">.',
@@ -60,6 +60,8 @@ export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export interface Hub {
   /** Resolves with the text of an answer (read_box), otherwise nothing. */
   request(req: Request): Promise<string | void>
+  /** Sends an artifact; resolves with the version ttyld published. */
+  publish(req: Extract<Request, { type: 'artifact' }>): Promise<ArtifactAck>
   send(frame: ChannelFrame): void
 }
 
@@ -135,6 +137,22 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', description: 'Path inside your workspace.' } },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'artifact',
+    description:
+      'Publish a file from your workspace as an artifact: a card in your box that the person can open again, on the Mac and on the phone. Write the file with your own tools first. To revise it, edit the same file and call artifact again with the same path: that makes the next version of the same artifact, not a new one. Text and images only (markdown, code, CSV, SVG, PNG), 25 MB at most.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path inside your workspace.' },
+        title: {
+          type: 'string',
+          description: 'A short title, like "Meal plan". Made from the file name when left out; pass it again to rename.',
+        },
+      },
       required: ['path'],
     },
   },
@@ -278,6 +296,7 @@ export const ArgsSchemas = {
   pass: z.object({ msg_id: z.string(), reason: z.string().optional() }),
   suggest_name: z.object({ name: z.string() }),
   send_file: z.object({ path: z.string() }),
+  artifact: z.object({ path: z.string(), title: z.string().optional() }),
   notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
   show_box: z.object({ mate: z.string().optional() }),
   read_box: z.object({ mate: z.string().min(1), limit: z.number().int().min(1).max(50).optional() }),
@@ -305,14 +324,17 @@ export function isOneEmoji(s: string): boolean {
   return [...e].length <= 16 && ONE_EMOJI.test(e)
 }
 
-/** Resolves a path and checks it stays inside the workspace. */
-export function workspaceFile(path: string, workspace: string): string {
+/** Reads a file inside the workspace: its resolved path and its bytes. */
+export function workspaceFile(path: string, workspace: string): { path: string; data: Buffer } {
   const root = realpathSync(workspace)
   const full = realpathSync(resolve(root, path))
   if (full !== root && !full.startsWith(root + sep)) {
-    throw new Error('send_file only sends files inside your workspace')
+    throw new Error('that file is outside your workspace')
   }
-  return full
+  const st = statSync(full)
+  if (!st.isFile()) throw new Error('that is not a file')
+  if (st.size > MAX_FILE_BYTES) throw new Error('files are limited to 25 MB')
+  return { path: full, data: readFileSync(full) }
 }
 
 export async function callTool(
@@ -351,13 +373,21 @@ args: unknown,
     }
     case 'send_file': {
       const a = ArgsSchemas.send_file.parse(args)
-      const full = workspaceFile(a.path, workspace)
-      const st = statSync(full)
-      if (!st.isFile()) throw new Error('that is not a file')
-      if (st.size > MAX_FILE_BYTES) throw new Error('files are limited to 25 MB')
-      const data_b64 = readFileSync(full).toString('base64')
-      await hub.request({ type: 'send_file', name: basename(full), data_b64 })
+      const f = workspaceFile(a.path, workspace)
+      await hub.request({ type: 'send_file', name: basename(f.path), data_b64: f.data.toString('base64') })
       return 'sent'
+    }
+    case 'artifact': {
+      const a = ArgsSchemas.artifact.parse(args)
+      const f = workspaceFile(a.path, workspace)
+      const title = a.title?.trim()
+      const v = await hub.publish({
+        type: 'artifact',
+        path: f.path,
+        data_b64: f.data.toString('base64'),
+        ...(title ? { title } : {}),
+      })
+      return `Published ${v.title} (v${v.version}, artifact ${v.id}). It's in the chat as a card the person can open on the Mac and phone.`
     }
     case 'notify': {
       const a = ArgsSchemas.notify.parse(args)
