@@ -736,6 +736,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }, [mention?.[1], leadingRun, open, text, wsList, workspace])
 
   useEffect(() => setActive(0), [options.length])
+  // A long menu scrolls; keep the picked row in sight.
+  useEffect(() => {
+    document.querySelector('.bar-float .popover .row.active')?.scrollIntoView?.({ block: 'nearest' })
+  }, [active])
 
   useEffect(() => {
     const t = input.current
@@ -1103,6 +1107,73 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         if (!document.hasFocus()) void bridge.focusBar()
       }}
     >
+      {/* Menus float above the bar and everything on it: they cover the
+          cards for a moment instead of pushing them up. */}
+      <div className="bar-float">
+        {inbox && !palette && (
+          <Inbox
+            groups={groups}
+            closed={closedList}
+            expanded={expanded}
+            selected={sel}
+            now={now}
+            later={laterMenu}
+            onSelect={(row) => (selectRow(row), input.current?.focus())}
+            onOpen={(row) => void inboxAction(row.kind === 'closed' ? 'reopen' : 'open', row)}
+            onToggle={toggleGroup}
+            onLater={(i) => void pickLater(i)}
+          />
+        )}
+        {palette && (
+          <Palette
+            actions={paletteList()}
+            onClose={(ran) => {
+              setPalette(false)
+              if (!ran) input.current?.focus()
+            }}
+          />
+        )}
+        {options.length > 0 && !palette && (
+          <div className="popover glass" role="listbox">
+            {options.map((o, i) => (
+              <div
+                key={o.key}
+                className={`row${i === active ? ' active' : ''}`}
+                role="option"
+                aria-selected={i === active}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  pick(o)
+                }}
+              >
+                {o.render}
+                {o.hint && <span className="dim">{o.hint}</span>}
+              </div>
+            ))}
+          </div>
+        )}
+        {stashOpen && stashList.length > 0 && !options.length && (
+          <div className="popover stash-list glass" role="listbox" aria-label={t('Stashed drafts')} onMouseLeave={() => setStashOpen(false)}>
+            {stashList.map((s) => (
+              <div key={s.id} className="row" role="option" aria-selected={false} onMouseDown={(e) => (e.preventDefault(), restoreStash(s))}>
+                <span>{stashLabel(s)}</span>
+                <span className="dim">{ago(s.at, Date.now())}</span>
+                <button
+                  className="icon-btn"
+                  aria-label={t('Delete this stashed draft')}
+                  onMouseDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setStashList((l) => l.filter((x) => x.id !== s.id))
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       {error && (
         <div className="bar-error glass">
           {error}
@@ -1123,48 +1194,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             >
               “{i.text}”
             </button>
-          ))}
-        </div>
-      )}
-      {inbox && !palette && (
-        <Inbox
-          groups={groups}
-          closed={closedList}
-          expanded={expanded}
-          selected={sel}
-          now={now}
-          later={laterMenu}
-          onSelect={(row) => (selectRow(row), input.current?.focus())}
-          onOpen={(row) => void inboxAction(row.kind === 'closed' ? 'reopen' : 'open', row)}
-          onToggle={toggleGroup}
-          onLater={(i) => void pickLater(i)}
-        />
-      )}
-      {palette && (
-        <Palette
-          actions={paletteList()}
-          onClose={(ran) => {
-            setPalette(false)
-            if (!ran) input.current?.focus()
-          }}
-        />
-      )}
-      {options.length > 0 && !palette && (
-        <div className="popover glass" role="listbox">
-          {options.map((o, i) => (
-            <div
-              key={o.key}
-              className={`row${i === active ? ' active' : ''}`}
-              role="option"
-              aria-selected={i === active}
-              onMouseDown={(e) => {
-                e.preventDefault()
-                pick(o)
-              }}
-            >
-              {o.render}
-              {o.hint && <span className="dim">{o.hint}</span>}
-            </div>
           ))}
         </div>
       )}
@@ -1196,27 +1225,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         />
       )}
       {ask && askMate && !options.length && !shows(askMate.id) && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
-      {stashOpen && stashList.length > 0 && !options.length && (
-        <div className="popover stash-list glass" role="listbox" aria-label={t('Stashed drafts')} onMouseLeave={() => setStashOpen(false)}>
-          {stashList.map((s) => (
-            <div key={s.id} className="row" role="option" aria-selected={false} onMouseDown={(e) => (e.preventDefault(), restoreStash(s))}>
-              <span>{stashLabel(s)}</span>
-              <span className="dim">{ago(s.at, Date.now())}</span>
-              <button
-                className="icon-btn"
-                aria-label={t('Delete this stashed draft')}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setStashList((l) => l.filter((x) => x.id !== s.id))
-                }}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
       {(notes.length > 0 || contextIds.length > 0) && (
         <NotesStrip
           notes={notes}
