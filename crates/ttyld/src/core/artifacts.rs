@@ -6,6 +6,8 @@
 
 use super::*;
 use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::time::SystemTime;
 use ttyl_api::api::{ArtifactVersion, ArtifactView};
 
 /// Largest version a mate may publish.
@@ -91,6 +93,67 @@ impl Core {
             .join("artifacts");
         std::fs::create_dir_all(&dir)?;
         dir.canonicalize()
+    }
+
+    /// When a turn of the mate's ended since the last call, publishes each
+    /// file at the top of its artifacts folder, oldest first, as the next
+    /// version of the artifact for that path. A file is read again only
+    /// once its size or mtime changes, so a file publishing refuses
+    /// (binary, too big) is logged once, and the mate's box hears nothing
+    /// of it.
+    /// Never call with the core locked.
+    pub(super) fn publish_artifact_folder(&self, mate_id: &str) {
+        let ended = self
+            .lock()
+            .live
+            .get_mut(mate_id)
+            .is_some_and(|l| std::mem::take(&mut l.turn_ended));
+        if !ended {
+            return;
+        }
+        let Ok(dir) = self.artifact_folder(mate_id) else {
+            return;
+        };
+        let mut files: Vec<(SystemTime, PathBuf, u64)> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            .filter_map(|e| {
+                // Not followed, so links and folders are left out.
+                let m = e.metadata().ok().filter(|m| m.is_file())?;
+                Some((m.modified().ok()?, e.path(), m.len()))
+            })
+            .collect();
+        files.sort();
+        let mut seen = self
+            .artifact_files
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        for (modified, path, size) in files {
+            if seen.get(&path) == Some(&(size, modified)) {
+                continue;
+            }
+            let mut bytes = Vec::new();
+            let published = std::fs::File::open(&path)
+                .and_then(|f| {
+                    f.take(MAX_ARTIFACT_BYTES as u64 + 1)
+                        .read_to_end(&mut bytes)
+                })
+                .map_err(CoreError::from)
+                .and_then(|_| self.publish_artifact(mate_id, &path, &bytes, None));
+            match published {
+                Ok(_) => {}
+                Err(CoreError::BadRequest(why)) => {
+                    tracing::warn!("not publishing {}: {why}", path.display())
+                }
+                Err(e) => {
+                    tracing::warn!("could not publish {}: {e}", path.display());
+                    continue;
+                }
+            }
+            seen.insert(path, (size, modified));
+        }
     }
 
     /// Publishes `bytes`, read from `source_path`, as the next version of
@@ -298,17 +361,29 @@ impl Core {
         Ok((name, PathBuf::from(path)))
     }
 
-    /// Deletes an artifact and every version's file. The messages that
-    /// announced it stay, without it.
+    /// Deletes an artifact and every version's file, and its source when
+    /// that's in the mate's artifacts folder, or the next turn's end would
+    /// publish it again. The messages that announced it stay, without it.
     pub fn delete_artifact(&self, id: &str) -> Result<()> {
-        {
+        let (mate_id, source): (String, String) = {
             let inner = self.lock();
             let tx = inner.db.unchecked_transaction()?;
-            if tx.execute("DELETE FROM artifacts WHERE id = ?1", [id])? == 0 {
-                return Err(CoreError::NotFound("no such artifact".into()));
-            }
+            let found = tx
+                .query_row(
+                    "SELECT mate_id, source_path FROM artifacts WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?
+                .ok_or_else(|| CoreError::NotFound("no such artifact".into()))?;
+            tx.execute("DELETE FROM artifacts WHERE id = ?1", [id])?;
             tx.execute("DELETE FROM artifact_versions WHERE artifact_id = ?1", [id])?;
             tx.commit()?;
+            found
+        };
+        let source = Path::new(&source);
+        if source.parent() == self.artifact_folder(&mate_id).ok().as_deref() {
+            let _ = std::fs::remove_file(source);
         }
         match std::fs::remove_dir_all(self.cfg.data_dir.join("artifacts").join(id)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),

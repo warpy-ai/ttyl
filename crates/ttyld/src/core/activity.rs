@@ -89,6 +89,7 @@ impl Core {
             draft,
             ended_at: a.ended_at,
         });
+        l.turn_ended |= done;
         Ok(())
     }
 
@@ -110,6 +111,7 @@ impl Core {
             draft: Some(None),
             ended_at: Some(now),
         });
+        l.turn_ended = true;
     }
 
     /// The mate's recent turns, oldest first; the last may still be running.
