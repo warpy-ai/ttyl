@@ -106,6 +106,32 @@ CREATE TABLE IF NOT EXISTS files (
     created_at  INTEGER NOT NULL
 );
 
+-- Files mates publish to look at again (core/artifacts.rs). A version's
+-- bytes are a copy at `path`, under `data_dir/artifacts/<id>/`.
+CREATE TABLE IF NOT EXISTS artifacts (
+    id            TEXT PRIMARY KEY,
+    mate_id       TEXT NOT NULL,
+    workspace_id  INTEGER NOT NULL,
+    title         TEXT NOT NULL,
+    kind          TEXT NOT NULL,
+    source_path   TEXT NOT NULL,
+    latest        INTEGER NOT NULL,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL,
+    UNIQUE (mate_id, source_path)
+);
+
+CREATE TABLE IF NOT EXISTS artifact_versions (
+    artifact_id  TEXT NOT NULL,
+    n            INTEGER NOT NULL,
+    path         TEXT NOT NULL,
+    size         INTEGER NOT NULL,
+    sha256       TEXT NOT NULL,
+    msg_id       TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    PRIMARY KEY (artifact_id, n)
+);
+
 CREATE TABLE IF NOT EXISTS routines (
     id            TEXT PRIMARY KEY,
     mate          TEXT NOT NULL,
@@ -228,6 +254,9 @@ const MIGRATIONS: &[&str] = &[
     // until saved: on for a coding team).
     "ALTER TABLE workspaces ADD COLUMN dirs TEXT",
     "ALTER TABLE workspaces ADD COLUMN worktrees INTEGER",
+    // The artifact version a mate's message announced (core/artifacts.rs).
+    "ALTER TABLE messages ADD COLUMN artifact_id TEXT",
+    "ALTER TABLE messages ADD COLUMN artifact_version INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
