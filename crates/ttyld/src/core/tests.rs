@@ -1,6 +1,9 @@
+use super::artifacts::MAX_ARTIFACT_BYTES;
 use super::*;
 use crate::engine::ManualEngine;
-use ttyl_api::api::{MergeState, PrState, PutWorkspace, SearchSource, SearchStatus, Targets};
+use ttyl_api::api::{
+    ArtifactView, MergeState, PrState, PutWorkspace, SearchSource, SearchStatus, Targets,
+};
 
 struct Fixture {
     core: Arc<Core>,
@@ -4286,4 +4289,203 @@ async fn session_terminals_over_the_socket() {
     // Closing the mate closes its terminals.
     f.core.close(&mate.id).unwrap();
     assert!(f.core.terms.list(&mate.id).is_empty());
+}
+
+fn artifact_events(
+    rx: &mut broadcast::Receiver<StreamEvent>,
+) -> (Vec<MessageView>, Vec<ArtifactView>) {
+    let (mut msgs, mut arts) = (Vec::new(), Vec::new());
+    while let Ok(ev) = rx.try_recv() {
+        match ev {
+            StreamEvent::Message { message } => msgs.push(message),
+            StreamEvent::Artifact { artifact } => arts.push(artifact),
+            _ => {}
+        }
+    }
+    (msgs, arts)
+}
+
+#[tokio::test]
+async fn publishing_again_makes_the_next_version() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_, mut stream) = f.core.subscribe();
+    let path = Path::new("/work/plans/meal-plan.md");
+    let (id, n) = f
+        .core
+        .publish_artifact(&a.id, path, b"# Monday", None)
+        .unwrap();
+    assert_eq!(n, 1);
+    let (id2, n) = f
+        .core
+        .publish_artifact(&a.id, path, b"# Monday\n# Tuesday", None)
+        .unwrap();
+    assert_eq!((id2.as_str(), n), (id.as_str(), 2));
+
+    let view = f.core.artifact(&id).unwrap();
+    assert_eq!(view.title, "Meal plan");
+    assert_eq!(view.kind, ArtifactKind::Doc);
+    assert_eq!(view.mate_id, a.id);
+    assert_eq!(view.workspace_id, 1);
+    assert_eq!(view.latest, 2);
+    let versions: Vec<(u32, u64)> = view.versions.iter().map(|v| (v.n, v.size)).collect();
+    assert_eq!(versions, vec![(1, 8), (2, 18)]);
+
+    let log = f.core.messages(&a.id, None, 10).unwrap();
+    let announced: Vec<_> = log
+        .iter()
+        .map(|m| (m.role, m.text.as_str(), m.artifact.clone()))
+        .collect();
+    let at = |version| ArtifactRef {
+        id: id.clone(),
+        title: "Meal plan".into(),
+        kind: ArtifactKind::Doc,
+        version,
+    };
+    assert_eq!(
+        announced,
+        vec![
+            (Role::Mate, "Meal plan", Some(at(1))),
+            (Role::Mate, "Meal plan", Some(at(2))),
+        ]
+    );
+
+    let (msgs, arts) = artifact_events(&mut stream);
+    let streamed: Vec<_> = msgs.into_iter().map(|m| m.artifact).collect();
+    assert_eq!(streamed, vec![Some(at(1)), Some(at(2))]);
+    assert_eq!(
+        arts.iter().map(|a| a.latest).collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+}
+
+#[tokio::test]
+async fn the_same_bytes_again_add_nothing() {
+    let f = fixture();
+    let a = new(&f.core);
+    let path = Path::new("/work/notes.md");
+    let (id, _) = f.core.publish_artifact(&a.id, path, b"same", None).unwrap();
+    let (_, mut stream) = f.core.subscribe();
+    assert_eq!(
+        f.core.publish_artifact(&a.id, path, b"same", None).unwrap(),
+        (id.clone(), 1)
+    );
+    assert_eq!(f.core.artifact(&id).unwrap().versions.len(), 1);
+    assert_eq!(f.core.messages(&a.id, None, 10).unwrap().len(), 1);
+    let (msgs, arts) = artifact_events(&mut stream);
+    assert!(msgs.is_empty() && arts.is_empty());
+
+    // A new title alone renames it, still without a version or a message.
+    assert_eq!(
+        f.core
+            .publish_artifact(&a.id, path, b"same", Some("  Trip\nnotes "))
+            .unwrap(),
+        (id.clone(), 1)
+    );
+    assert_eq!(f.core.artifact(&id).unwrap().title, "Trip notes");
+    assert_eq!(f.core.messages(&a.id, None, 10).unwrap().len(), 1);
+    let (msgs, arts) = artifact_events(&mut stream);
+    assert!(msgs.is_empty());
+    assert_eq!(arts.len(), 1);
+}
+
+#[tokio::test]
+async fn each_mate_has_its_own_artifact_for_a_path() {
+    let f = fixture();
+    let (a, b) = (new(&f.core), new(&f.core));
+    let path = Path::new("/work/plan.md");
+    let (ida, _) = f.core.publish_artifact(&a.id, path, b"a", None).unwrap();
+    let (idb, n) = f.core.publish_artifact(&b.id, path, b"a", None).unwrap();
+    assert_ne!(ida, idb);
+    assert_eq!(n, 1);
+    assert_eq!(f.core.artifact(&idb).unwrap().mate_id, b.id);
+    assert!(matches!(
+        f.core.publish_artifact("c_nobody", path, b"a", None),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn old_versions_are_pruned_but_the_first_is_kept() {
+    let f = fixture();
+    let a = new(&f.core);
+    let path = Path::new("/work/log.txt");
+    let mut id = String::new();
+    for i in 1..=52 {
+        let (got, n) = f
+            .core
+            .publish_artifact(&a.id, path, format!("run {i}").as_bytes(), None)
+            .unwrap();
+        assert_eq!(n, i);
+        id = got;
+    }
+    let view = f.core.artifact(&id).unwrap();
+    let kept: Vec<u32> = view.versions.iter().map(|v| v.n).collect();
+    let want: Vec<u32> = std::iter::once(1).chain(4..=52).collect();
+    assert_eq!(kept, want);
+    assert_eq!(view.latest, 52);
+    assert_eq!(view.kind, ArtifactKind::Code);
+    let dir = f.core.config().data_dir.join("artifacts").join(&id);
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort_by_key(|f| f.trim_end_matches(".txt").parse::<u32>().unwrap());
+    let want: Vec<String> = want.iter().map(|n| format!("{n}.txt")).collect();
+    assert_eq!(files, want);
+    // Messages for pruned versions still say which version they announced.
+    let log = f.core.messages(&a.id, None, 100).unwrap();
+    assert_eq!(log.len(), 52);
+    assert_eq!(log[1].artifact.as_ref().unwrap().version, 2);
+}
+
+#[tokio::test]
+async fn artifacts_take_text_and_images_only() {
+    let f = fixture();
+    let a = new(&f.core);
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+    let (id, _) = f
+        .core
+        .publish_artifact(&a.id, Path::new("/w/chart.PNG"), png, Some("Sales"))
+        .unwrap();
+    let view = f.core.artifact(&id).unwrap();
+    assert_eq!(
+        (view.kind, view.title.as_str()),
+        (ArtifactKind::Image, "Sales")
+    );
+    for (name, kind) in [
+        ("t.csv", ArtifactKind::Table),
+        ("t.tsv", ArtifactKind::Table),
+        ("p.html", ArtifactKind::Page),
+        ("d.markdown", ArtifactKind::Doc),
+        ("logo.svg", ArtifactKind::Image),
+        ("Makefile", ArtifactKind::Code),
+        ("main.rs", ArtifactKind::Code),
+    ] {
+        let (id, _) = f
+            .core
+            .publish_artifact(&a.id, &Path::new("/w").join(name), b"x", None)
+            .unwrap();
+        assert_eq!(f.core.artifact(&id).unwrap().kind, kind, "{name}");
+    }
+    for (name, bytes) in [
+        ("report.pdf", &b"%PDF-1.7\n\xe2\xe3\xcf\xd3"[..]),
+        ("notes.md", &b"a\0b"[..]),
+        ("logo.svg", &b"\xff\xfe<svg>"[..]),
+    ] {
+        assert!(
+            matches!(
+                f.core
+                    .publish_artifact(&a.id, &Path::new("/x").join(name), bytes, None),
+                Err(CoreError::BadRequest(_))
+            ),
+            "{name}"
+        );
+    }
+    let big = vec![b'a'; MAX_ARTIFACT_BYTES + 1];
+    assert!(matches!(
+        f.core
+            .publish_artifact(&a.id, Path::new("/w/big.txt"), &big, None),
+        Err(CoreError::BadRequest(_))
+    ));
 }

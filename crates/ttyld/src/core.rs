@@ -3376,6 +3376,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 }
 
 mod activity;
+mod artifacts;
 mod attention;
 mod cleanup;
 mod factory;
