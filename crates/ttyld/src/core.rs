@@ -1662,6 +1662,47 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("no such file".into()))
     }
 
+    /// The file behind one of a message's attachments, by its place in the
+    /// list, for the phone to show. Only paths the owner attached to that
+    /// message, and never a folder.
+    pub fn message_attachment(&self, msg_id: &str, index: usize) -> Result<(String, PathBuf)> {
+        let raw: Option<String> = {
+            let inner = self.lock();
+            inner
+                .db
+                .query_row(
+                    "SELECT attachments FROM messages WHERE id = ?1",
+                    [msg_id],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| CoreError::NotFound("no such message".into()))?
+        };
+        let list: Vec<Attachment> = raw
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        let a = list
+            .into_iter()
+            .nth(index)
+            .ok_or_else(|| CoreError::NotFound("no such attachment".into()))?;
+        if a.kind == AttachmentKind::Folder {
+            return Err(CoreError::BadRequest("folders can't be opened here".into()));
+        }
+        let path = PathBuf::from(&a.path);
+        let meta = std::fs::metadata(&path)
+            .map_err(|_| CoreError::NotFound(format!("{} is gone", a.name)))?;
+        if !meta.is_file() {
+            return Err(CoreError::BadRequest("folders can't be opened here".into()));
+        }
+        if meta.len() > MAX_SHOWN_BYTES {
+            return Err(CoreError::BadRequest(format!(
+                "{} is too big to open on the phone",
+                a.name
+            )));
+        }
+        Ok((a.name, path))
+    }
+
     /// An attached image's bytes, for the app's thumbnail. Only image files
     /// up to the model's limit; anything else is refused.
     pub fn preview(&self, path: &str) -> Result<ttyl_api::api::Preview> {
@@ -3095,6 +3136,8 @@ fn read_box(inner: &Inner, from: &str, want: &str, limit: Option<u32>) -> Result
 pub const MAX_ATTACHMENTS: usize = 20;
 /// Largest image sent to the model as an image; bigger ones go by path.
 pub const MAX_IMAGE_BYTES: u64 = 10 * 1024 * 1024;
+/// Largest attached file the phone may download to show it.
+pub const MAX_SHOWN_BYTES: u64 = 50 * 1024 * 1024;
 /// Largest paste or upload ttyld keeps for an attachment.
 pub const MAX_UPLOAD_BYTES: usize = 25 * 1024 * 1024;
 

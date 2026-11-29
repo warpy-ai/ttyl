@@ -128,6 +128,39 @@ public enum Role: String, Codable, Sendable {
     }
 }
 
+/// A file a mate sent with `send_file`, kept by ttyld (`GET /v1/files/{id}`).
+public struct FileRef: Codable, Equatable, Sendable, Hashable {
+    public var id: String
+    public var name: String
+    public var size: Int64
+
+    public init(id: String, name: String, size: Int64) {
+        self.id = id; self.name = name; self.size = size
+    }
+}
+
+public enum AttachmentKind: String, Codable, Sendable {
+    case image, file, folder
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = AttachmentKind(rawValue: raw) ?? .file
+    }
+}
+
+/// A file, image or folder the owner attached to a message on the Mac,
+/// by its path there (`GET /v1/messages/{id}/attachments/{n}`).
+public struct Attachment: Codable, Equatable, Sendable, Hashable {
+    public var name: String
+    public var path: String
+    public var kind: AttachmentKind
+    public var size: Int64
+
+    public init(name: String, path: String, kind: AttachmentKind, size: Int64) {
+        self.name = name; self.path = path; self.kind = kind; self.size = size
+    }
+}
+
 public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var id: String
     public var mateId: String
@@ -138,16 +171,20 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     public var options: [String]
     public var createdAt: Int64
     public var from: String?
+    /// A file the mate sent; the text is then just its name.
+    public var file: FileRef?
+    public var attachments: [Attachment]
 
     enum CodingKeys: String, CodingKey {
-        case id, mateId, role, text, replyTo, options, createdAt, from
+        case id, mateId, role, text, replyTo, options, createdAt, from, file, attachments
     }
 
     public init(id: String, mateId: String, role: Role, text: String, createdAt: Int64,
-                options: [String] = [], replyTo: String? = nil, from: String? = nil) {
+                options: [String] = [], replyTo: String? = nil, from: String? = nil,
+                file: FileRef? = nil, attachments: [Attachment] = []) {
         self.id = id; self.mateId = mateId; self.role = role; self.text = text
         self.createdAt = createdAt; self.options = options; self.replyTo = replyTo
-        self.from = from
+        self.from = from; self.file = file; self.attachments = attachments
     }
 
     public init(from decoder: Decoder) throws {
@@ -160,6 +197,8 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         options = try c.decodeIfPresent([String].self, forKey: .options) ?? []
         createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         from = try c.decodeIfPresent(String.self, forKey: .from)
+        file = try? c.decodeIfPresent(FileRef.self, forKey: .file)
+        attachments = (try? c.decodeIfPresent([Attachment].self, forKey: .attachments)) ?? []
     }
 }
 

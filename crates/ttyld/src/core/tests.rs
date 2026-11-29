@@ -2759,6 +2759,25 @@ async fn attachments_reach_the_session_by_path() {
         Err(CoreError::BadRequest(_))
     ));
 
+    // The phone can fetch what was attached by its place in the list, but
+    // not a folder or a place past the end.
+    let id = &log[0].id;
+    let (name, path) = f.core.message_attachment(id, 0).unwrap();
+    assert_eq!(name, "Screen Shot.png");
+    assert_eq!(path.display().to_string(), shot.path);
+    assert!(matches!(
+        f.core.message_attachment(id, 1),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(matches!(
+        f.core.message_attachment(id, 2),
+        Err(CoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        f.core.message_attachment("nope", 0),
+        Err(CoreError::NotFound(_))
+    ));
+
     // An attachment alone is a message; a relative path is not allowed.
     let mut only = to(&[&m.id], "");
     only.attachments = vec![AttachIn { path: shot.path }];
