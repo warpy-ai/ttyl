@@ -59,7 +59,12 @@ let worker: Worker
 const hub = new HubClient(() => readEnvFile(envFile), {
   onEvent: (content, meta, attachments) => worker.deliver(content, meta, attachments),
   onVerdict: (id, behavior) => worker.verdict(id, behavior),
-  onControl: (frame) => worker.control(frame),
+  onControl: (frame) => {
+    worker.control(frame)
+    // ttyld sends the mate's settings right after its welcome: start the
+    // agent now, with them, so the first message finds it ready.
+    if (frame.type === 'settings') worker.warm()
+  },
   log,
 })
 // The mate's model says which agent it runs on (src/agents.ts).

@@ -181,16 +181,28 @@ export function createCodex(o: CodexOptions): Backend {
     return r.thread.id
   }
 
+  /** Begins starting the thread (process, initialize, thread); a turn awaits the same promise. */
+  function begin(): Promise<string> {
+    if (!thread) {
+      const began = Date.now()
+      const p = start()
+      thread = p
+      p.then(
+        () => log(`thread ready in ${Date.now() - began} ms`),
+        () => {
+          if (thread === p) thread = null
+        },
+      )
+    }
+    return thread
+  }
+
   return {
+    warm() {
+      begin().catch((e) => log(`couldn't start early: ${(e as Error).message}`))
+    },
     async turn(input) {
-      thread ??= start()
-      let threadId: string
-      try {
-        threadId = await thread
-      } catch (e) {
-        thread = null
-        throw e
-      }
+      const threadId = await begin()
       const done = new Promise<TurnResult>((resolve) => (turn = { id: null, texts: [], done: resolve }))
       const policy = codexPolicy(mode, o.writableRoots)
       const r = await o.rpc.request('turn/start', {

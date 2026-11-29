@@ -38,6 +38,8 @@ export interface Backend {
   steer?(input: TurnInput): Promise<boolean>
   /** Effort and permission mode, from the next turn on. */
   settings(effort: string | null, mode: PermissionMode): void
+  /** Starts the agent's session ahead of the first turn. */
+  warm(): void
   close(): void
 }
 
@@ -181,6 +183,15 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   }
 
   return {
+    warm() {
+      if (closed || backend) return
+      try {
+        session().warm()
+      } catch (e) {
+        // Not installed and the like: the first message says so.
+        log(`couldn't start the agent early: ${(e as Error).message}`)
+      }
+    },
     deliver(content, meta, attachments) {
       if (closed || !TRUSTED_SENDERS.has(meta.sender)) return
       inbox.push({ msgId: meta.msg_id, content, meta, ...(attachments?.length ? { attachments } : {}) })
