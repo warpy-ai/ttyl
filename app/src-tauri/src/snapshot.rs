@@ -37,7 +37,7 @@ pub fn take(app: &AppHandle) {
     std::thread::spawn(move || {
         if let Some(path) = capture() {
             let a = app.clone();
-            let _ = app.run_on_main_thread(move || windows::show_bar_now(&a));
+            let _ = app.run_on_main_thread(move || windows::show(&a, windows::Show::Bar));
             let _ = app.emit("ttyl://snapshot", path.to_string_lossy().to_string());
         }
         TAKING.store(false, Ordering::SeqCst);

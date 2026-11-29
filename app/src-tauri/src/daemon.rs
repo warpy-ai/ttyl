@@ -469,15 +469,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                 .iter()
                 .map(|a| (a.id.clone(), (a.mate_id.clone(), a.tool_name.clone())))
                 .collect();
-            let first = {
-                let mut map = daemon.mates.lock().unwrap();
-                let first = map.is_empty();
-                *map = mates.iter().map(|c| (c.id.clone(), c.clone())).collect();
-                first
-            };
-            if first {
-                windows::restore_boxes(app, mates);
-            }
+            *daemon.mates.lock().unwrap() =
+                mates.iter().map(|c| (c.id.clone(), c.clone())).collect();
         }
         StreamEvent::Mate { mate } => {
             let prev = daemon
@@ -490,7 +483,6 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::MateClosed { id } => {
             menu_changed = true;
             daemon.mates.lock().unwrap().remove(id);
-            windows::close_box_window(app, id);
         }
         StreamEvent::ApprovalResolved { id, .. } => {
             menu_changed = true;
@@ -520,14 +512,14 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());
             if fresh {
-                windows::show_huddle(app.clone());
+                windows::tell(app, windows::Show::Huddle);
             }
         }
         // ttyld decides what deserves a notification; this Mac applies
         // the owner's settings and its noise rules.
         StreamEvent::Alert { alert } => {
             // A group summary isn't needed while the huddle shows replies.
-            let skip = alert.kind == AlertKind::Group && windows::huddle_visible(app);
+            let skip = alert.kind == AlertKind::Group && windows::shows_huddle(app);
             if !skip {
                 alerts::show(
                     app,
@@ -548,10 +540,13 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Term { .. } | StreamEvent::TermClosed { .. } => {}
         StreamEvent::ShowBox { mate_id, .. } => {
             // A mate's `show_box`: beside the others, keyboard stays put.
-            let (app, id) = (app.clone(), mate_id.clone());
-            tauri::async_runtime::spawn(async move {
-                let _ = crate::windows::open_box(app, id, false, false).await;
-            });
+            windows::tell(
+                app,
+                windows::Show::Mate {
+                    id: mate_id.clone(),
+                    focus: false,
+                },
+            );
         }
     }
     update_badge(app, daemon);

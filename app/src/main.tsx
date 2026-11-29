@@ -1,26 +1,20 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { getShell, type Show } from './lib/bridge.ts'
+import { getShell } from './lib/bridge.ts'
+import { settingsSheet, type Sheet } from './lib/stage.ts'
 import { Window } from './views/Window.tsx'
 import './rare.css'
 import './styles.css'
 
-// ttyl has one window. The Tauri shell sets __TTYL__ before the page loads
-// with what to show first (first run: Setup); a browser runs the demo and
-// takes `?sheet=setup` or `?sheet=<settings tab>` instead.
-declare global {
-  interface Window {
-    __TTYL__?: { show?: Show }
-  }
-}
+// ttyl has one window. In a browser (the demo) `?sheet=setup` or
+// `?sheet=<settings tab>` opens it on a sheet.
 const sheet = new URLSearchParams(location.search).get('sheet')
-const first: Show | null =
-  window.__TTYL__?.show ?? (sheet === 'setup' ? { kind: 'setup' } : sheet ? { kind: 'settings', tab: sheet } : null)
+const first: Sheet | null = sheet === 'setup' ? { kind: 'setup' } : sheet ? settingsSheet(sheet) : null
 
 getShell().then((shell) => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <Window shell={shell} first={first} />
+      <Window shell={shell} sheet={first} />
     </StrictMode>,
   )
 })

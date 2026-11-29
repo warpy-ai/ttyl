@@ -1699,6 +1699,7 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
   | 'permissionStatus'
   | 'requestPermission'
   | 'openPermissionSettings'
+  | 'setupNeeded'
   | 'setupFinish'
 > {
   const status: SetupStatus = {
@@ -1780,6 +1781,8 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
       return next
     },
     openPermissionSettings: async () => {},
+    // `?sheet=setup` shows Setup in the demo instead.
+    setupNeeded: async () => false,
     setupFinish: async () => {},
   }
 }

@@ -8,8 +8,8 @@
 // first). Settings and Setup open as a sheet over the sessions.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Shell, Show } from '../lib/bridge.ts'
-import { createStage, settingsSheet, type Sheet, type StageState } from '../lib/stage.ts'
+import type { Shell } from '../lib/bridge.ts'
+import { createStage, type Sheet, type StageState } from '../lib/stage.ts'
 import { label, useDaemon, useTarget, type DaemonState } from '../lib/store.ts'
 import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
 import { Glyph } from '../lib/glyphs.tsx'
@@ -31,22 +31,15 @@ const INBOX_W = 248
 
 interface Props {
   shell: Shell
-  /** What to show first: a mate's session, or Setup on the first run. */
-  first: Show | null
+  /** The sheet to open with (the browser demo's `?sheet=`). */
+  sheet: Sheet | null
 }
 
-/** The sheet `first` opens with, if any. */
-function firstSheet(first: Show | null): Sheet | null {
-  if (first?.kind === 'setup') return { kind: 'setup' }
-  if (first?.kind === 'settings') return settingsSheet(first.tab)
-  return null
-}
-
-export function Window({ shell, first }: Props) {
+export function Window({ shell, sheet }: Props) {
   const state = useDaemon(shell)
   const mates = useRef(state.mates)
   mates.current = [...state.mates, ...state.helpers]
-  const stage = useMemo(() => createStage(shell, () => mates.current, firstSheet(first)), [shell])
+  const stage = useMemo(() => createStage(shell, () => mates.current, sheet), [shell])
   const bridge = stage.bridge
   const [s, setS] = useState<StageState>(stage.get())
   useEffect(() => stage.on(setS), [stage])
@@ -61,10 +54,10 @@ export function Window({ shell, first }: Props) {
   }, [target])
   // The shell (menu bar, a notification, ⌥Space) asked to show something.
   useEffect(() => shell.onShow(stage.show), [shell, stage])
-  const initial = first?.kind === 'mate' ? first.id : null
+  // The first run opens on Setup.
   useEffect(() => {
-    if (initial) void bridge.openBox(initial, { focus: true })
-  }, [initial, state.mates.length > 0])
+    shell.setupNeeded().then((yes) => yes && void bridge.showOnboarding(), () => {})
+  }, [shell, bridge])
   // Boxes of mates that closed go away.
   useEffect(() => {
     if (!state.connected) return

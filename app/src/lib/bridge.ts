@@ -136,6 +136,8 @@ export interface Shell {
   /** Shows the macOS prompt where there is one, or sends a test. */
   requestPermission(id: string): Promise<PermissionState>
   openPermissionSettings(id: string): Promise<void>
+  /** Whether setup was never finished (the first run). */
+  setupNeeded(): Promise<boolean>
   /** Remembers that setup is done. */
   setupFinish(): Promise<void>
   /**

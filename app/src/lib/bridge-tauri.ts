@@ -94,6 +94,7 @@ export function createTauriBridge(): Shell {
     permissionStatus: (id) => invoke('permission_status', { id }),
     requestPermission: (id) => invoke('request_permission', { id }),
     openPermissionSettings: (id) => invoke('open_permission_settings', { id }),
+    setupNeeded: () => invoke('setup_needed'),
     setupFinish: () => invoke('setup_finish'),
     termAttach: (id, onData) => {
       let dead = false
