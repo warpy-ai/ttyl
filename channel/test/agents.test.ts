@@ -294,6 +294,42 @@ describe('acp', () => {
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
   })
 
+  test('a turn that ends with nothing at all says how to sign in', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') return out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('opencode')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('hi', meta('1'))
+    await w.idle()
+    expect(hub.replies()[0]).toContain('ended its turn without replying')
+    expect(hub.replies()[0]).toContain('opencode auth login')
+  })
+
+  test('a turn that only uses tools is not taken for a silent failure', async () => {
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'tool_call', toolCallId: 'x', title: 'Edit file', kind: 'edit' } } })
+        return out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('opencode')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('hi', meta('1'))
+    await w.idle()
+    expect(hub.replies().join('')).not.toContain('ended its turn without replying')
+  })
+
   test('an agent that is not signed in says how to sign in', async () => {
     const hub = new FakeHub()
     const a = fakeAgent((m, out) => {
