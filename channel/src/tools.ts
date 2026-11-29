@@ -334,7 +334,7 @@ export function workspaceFile(path: string, workspace: string): { path: string; 
   const root = realpathSync(workspace)
   const full = realpathSync(resolve(root, path))
   if (full !== root && !full.startsWith(root + sep)) {
-    throw new Error('that file is outside your workspace')
+    throw new Error(`that file is outside your workspace, ${root}; write it there`)
   }
   const st = statSync(full)
   if (!st.isFile()) throw new Error('that is not a file')

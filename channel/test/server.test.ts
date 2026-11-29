@@ -249,10 +249,13 @@ describe('tools', () => {
   test('artifact refuses files outside the workspace and missing files', async () => {
     const outside = mkdtempSync(join(tmpdir(), 'ttyl-out-'))
     writeFileSync(join(outside, 'plan.md'), 'nope')
-    for (const path of [join(outside, 'plan.md'), '../' + outside.split('/').pop() + '/plan.md', 'missing.md']) {
+    for (const path of [join(outside, 'plan.md'), '../' + outside.split('/').pop() + '/plan.md']) {
       const r = await client.callTool({ name: 'artifact', arguments: { path } })
       expect(r.isError).toBe(true)
+      expect(JSON.stringify(r.content)).toContain(realpathSync(workspace))
     }
+    const missing = await client.callTool({ name: 'artifact', arguments: { path: 'missing.md' } })
+    expect(missing.isError).toBe(true)
     expect(hub.requests).toEqual([])
   })
 
