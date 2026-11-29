@@ -16,9 +16,9 @@ function css(name: string, fallback: string): string {
 function theme() {
   const dark = matchMedia('(prefers-color-scheme: dark)').matches
   return {
-    background: css('--solid', dark ? '#16161a' : '#fafafc'),
-    foreground: css('--text', dark ? '#f2f2f5' : '#17171a'),
-    cursor: css('--text', dark ? '#f2f2f5' : '#17171a'),
+    background: css('--solid', dark ? '#221a17' : '#fcfaf8'),
+    foreground: css('--text', dark ? '#efe6df' : '#1c1714'),
+    cursor: css('--text', dark ? '#efe6df' : '#1c1714'),
     selectionBackground: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)',
     ...(dark
       ? {}

@@ -18,17 +18,19 @@ This document covers how ttyl looks and feels on the desktop: the menu bar icon,
 
 ### Surfaces
 
-Every ttyl surface is "smoked glass": a translucent panel with a background blur, a hairline edge and soft depth. It follows the system light or dark appearance.
+Every ttyl surface is "warm ink": an opaque panel in warm neutrals (brown-black rather than blue-black in dark, warm paper in light), a warm hairline edge and soft depth. Mate boxes and the one window are fully opaque, since translucency behind streaming text costs a repaint per token; only the input bar and popovers keep a background blur. It follows the system light or dark appearance.
 
 | Token | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `glass` | `rgba(22, 22, 26, 0.88)` | `rgba(250, 250, 252, 0.9)` | Box, input bar and popover background |
-| `glass-idle` | `rgba(22, 22, 26, 0.82)` | `rgba(250, 250, 252, 0.84)` | The browser demo's fake menu bar |
-| `blur` | 28 px backdrop blur, 180% saturation | same | All glass surfaces |
-| `edge` | `rgba(255, 255, 255, 0.10)` 1 px inside | `rgba(0, 0, 0, 0.08)` | Hairline around glass |
+| `glass` | `rgba(34, 26, 23, 0.9)` | `rgba(252, 250, 248, 0.9)` | Input bar and popover background |
+| `solid` | `#221A17` | `#FCFAF8` | Mate boxes |
+| `window-bg` | `#16110F` | `#EBE6E1` | The one window behind the boxes |
+| `glass-idle` | `rgba(34, 26, 23, 0.84)` | `rgba(252, 250, 248, 0.84)` | The browser demo's fake menu bar |
+| `blur` | 28 px backdrop blur, 180% saturation | same | `glass` surfaces only |
+| `edge` | `rgba(255, 220, 200, 0.09)` 1 px inside | `rgba(40, 20, 10, 0.08)` | Hairline around every surface |
 | `shadow` | `0 18px 48px rgba(0, 0, 0, 0.35)` | `0 18px 48px rgba(0, 0, 0, 0.12)` | Focused box and input bar only |
-| `text` | `#F2F2F5` | `#17171A` | Body text |
-| `text-dim` | `#A3A3AD` | `#5B5B66` | Timestamps, meta, placeholders (passes 4.5:1 on `glass`) |
+| `text` | `#EFE6DF` | `#1C1714` | Body text |
+| `text-dim` | `#A8988D` | `#62574F` | Timestamps, meta, placeholders (passes 4.5:1 on `solid`) |
 
 Radii: 16 px for boxes, 14 px for the input bar, 12 px for dock icons, 8 px for chips and cards. Spacing is on a 4 px grid.
 

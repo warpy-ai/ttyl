@@ -22,7 +22,7 @@ import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
 const TITLE_H = 52
-const BAR_ROOM = 92
+const BAR_ROOM = 84
 const MARGIN = 8
 /** The Inbox column's width (⌘B). */
 const INBOX_W = 248

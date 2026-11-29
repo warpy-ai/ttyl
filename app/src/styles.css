@@ -1,17 +1,18 @@
 /* Tokens from docs/DESIGN.md ("Visual language"). */
 :root {
-  --glass: rgba(250, 250, 252, 0.9);
-  --glass-idle: rgba(250, 250, 252, 0.84);
+  /* Warm ink: warm neutrals instead of blue-grays, all opaque. */
+  --glass: rgba(252, 250, 248, 0.9);
+  --glass-idle: rgba(252, 250, 248, 0.84);
   /* Mate boxes are solid: nothing shows through them. */
-  --solid: rgb(250, 250, 252);
+  --solid: rgb(252, 250, 248);
   --code-glass: rgba(255, 255, 255, 0.38);
-  --edge: rgba(0, 0, 0, 0.08);
-  --shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
-  --text: #17171a;
-  --text-dim: #5b5b66;
-  --fill: rgba(0, 0, 0, 0.08);
-  --fill-soft: rgba(0, 0, 0, 0.06);
-  --ring: rgba(23, 23, 26, 0.8);
+  --edge: rgba(40, 20, 10, 0.08);
+  --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
+  --text: #1c1714;
+  --text-dim: #62574f;
+  --fill: rgba(40, 20, 10, 0.08);
+  --fill-soft: rgba(40, 20, 10, 0.06);
+  --ring: rgba(28, 23, 20, 0.8);
   --ask: #ffb020;
   --error: #ff5a5f;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
@@ -25,17 +26,17 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --glass: rgba(22, 22, 26, 0.88);
-    --glass-idle: rgba(22, 22, 26, 0.82);
-    --solid: rgb(22, 22, 26);
+    --glass: rgba(34, 26, 23, 0.9);
+    --glass-idle: rgba(34, 26, 23, 0.84);
+    --solid: rgb(34, 26, 23);
     --code-glass: rgba(0, 0, 0, 0.28);
-    --edge: rgba(255, 255, 255, 0.1);
-    --shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
-    --text: #f2f2f5;
-    --text-dim: #a3a3ad;
-    --fill: rgba(255, 255, 255, 0.08);
-    --fill-soft: rgba(255, 255, 255, 0.06);
-    --ring: rgba(255, 255, 255, 0.8);
+    --edge: rgba(255, 220, 200, 0.09);
+    --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+    --text: #efe6df;
+    --text-dim: #a8988d;
+    --fill: rgba(255, 235, 220, 0.08);
+    --fill-soft: rgba(255, 235, 220, 0.06);
+    --ring: rgba(255, 240, 230, 0.8);
     --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
     --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
   }
@@ -2269,8 +2270,8 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 /* ---- the one window (views/Window.tsx) ----------------------------- */
 
 html[data-view='window'] body { background: var(--window-bg); }
-:root { --window-bg: #e9e9ee; }
-@media (prefers-color-scheme: dark) { :root { --window-bg: #0e0e11; } }
+:root { --window-bg: #ebe6e1; }
+@media (prefers-color-scheme: dark) { :root { --window-bg: #16110f; } }
 .window { position: relative; height: 100%; overflow: hidden; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 92px; height: 100%; flex: none; }

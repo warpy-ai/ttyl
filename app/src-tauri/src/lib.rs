@@ -61,6 +61,15 @@ pub fn run() {
                 })
                 .build(),
         )
+        // ⌘Q quits through ttyl's own menu item: AppKit's `terminate:` would
+        // first ask each window to close, and the one window answers a close
+        // by hiding and bringing the floating bar back, so ttyl never quit.
+        .menu(app_menu)
+        .on_menu_event(|app, event| {
+            if event.id().as_ref() == "app-quit" {
+                app.exit(0);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             daemon::api,
             daemon::open_file,
@@ -179,6 +188,30 @@ pub fn run() {
         .on_window_event(windows::on_window_event)
         .run(tauri::generate_context!())
         .expect("error while running ttyl");
+}
+
+/// Tauri's default app menu, with its Quit (`terminate:`) swapped for one
+/// that exits directly, like the menu bar menu's Quit.
+fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::default(app)?;
+    #[cfg(target_os = "macos")]
+    if let Some(tauri::menu::MenuItemKind::Submenu(first)) = menu.items()?.into_iter().next() {
+        for item in first.items()? {
+            if let tauri::menu::MenuItemKind::Predefined(p) = &item {
+                if p.text()?.starts_with("Quit") {
+                    first.remove(p)?;
+                }
+            }
+        }
+        first.append(&MenuItem::with_id(
+            app,
+            "app-quit",
+            tr("Quit ttyl"),
+            true,
+            Some("CmdOrCtrl+Q"),
+        )?)?;
+    }
+    Ok(menu)
 }
 
 /// The menu bar menu. Lists approvals waiting on you and recently closed

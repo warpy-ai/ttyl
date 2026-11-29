@@ -17,7 +17,7 @@
 
 :root { --rare-card: #ffffff; }
 @media (prefers-color-scheme: dark) {
-  :root { --rare-card: #1c1c20; }
+  :root { --rare-card: #2a211d; }
 }
 
 /* The slice of Tailwind's preflight the components assume, kept inside them. */
