@@ -29,6 +29,12 @@ pub const AGENTS: &[Agent] = &[
         command: "codex",
     },
     Agent {
+        id: "antigravity",
+        label: "Antigravity",
+        maker: "Google",
+        command: "agy",
+    },
+    Agent {
         id: "gemini",
         label: "Gemini CLI",
         maker: "Google",

@@ -29,6 +29,7 @@ export const AGENTS: AgentInfo[] = [
     ],
   },
   { id: 'codex', label: 'Codex', maker: 'OpenAI', effort: true, models: [{ id: 'codex', label: 'Codex', hint: t('its default model') }] },
+  { id: 'antigravity', label: 'Antigravity', maker: 'Google', effort: false, models: [{ id: 'antigravity', label: 'Antigravity', hint: t('its default model') }] },
   { id: 'gemini', label: 'Gemini CLI', maker: 'Google', effort: false, models: [{ id: 'gemini', label: 'Gemini', hint: t('its default model') }] },
   { id: 'opencode', label: 'OpenCode', maker: 'SST', effort: false, models: [{ id: 'opencode', label: 'OpenCode', hint: t('its configured model') }] },
   { id: 'cursor', label: 'Cursor', maker: 'Anysphere', effort: false, models: [{ id: 'cursor', label: 'Cursor', hint: t('its default model') }] },

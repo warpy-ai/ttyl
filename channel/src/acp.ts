@@ -93,7 +93,10 @@ export function createAcp(o: AcpOptions): Backend {
   })
   o.rpc.handle('session/request_permission', async (p: any) => {
     const call = p?.toolCall ?? {}
-    const input = (call.rawInput && typeof call.rawInput === 'object' ? call.rawInput : {}) as Record<string, unknown>
+    const raw = (call.rawInput && typeof call.rawInput === 'object' ? call.rawInput : {}) as Record<string, unknown>
+    // Antigravity names a shell command `CommandLine`; the card and the ttyl
+    // tool check read `command`.
+    const input = typeof raw.command !== 'string' && typeof raw.CommandLine === 'string' ? { ...raw, command: raw.CommandLine } : raw
     const tool = call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.kind === 'fetch' ? 'WebFetch' : (call.kind ?? 'tool')
     const b = turn?.stopped ? 'deny' : await o.ask({ tool, description: call.title ?? '', input })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
@@ -117,9 +120,16 @@ export function createAcp(o: AcpOptions): Backend {
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
       }
     }
+    // Antigravity takes the persona as part of its system prompt rather than
+    // ahead of the first message (an extension it advertises in initialize).
+    const append = init?.agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true && !!o.instructions
     let r: any
     try {
-      r = await o.rpc.request('session/new', { cwd: o.cwd, mcpServers: [] })
+      r = await o.rpc.request('session/new', {
+        cwd: o.cwd,
+        mcpServers: [],
+        ...(append ? { _meta: { antigravity: { systemPrompt: { append: o.instructions } } } } : {}),
+      })
     } catch (e) {
       const msg = (e as Error).message
       if (/auth/i.test(msg)) throw new Error(`${o.agent.label} isn't signed in. Run \`${o.agent.login}\` in Terminal, then send this again.`)
@@ -127,7 +137,7 @@ export function createAcp(o: AcpOptions): Backend {
     }
     modes = r?.modes?.availableModes ?? []
     currentMode = r?.modes?.currentModeId ?? null
-    introduce = !!o.instructions
+    introduce = !!o.instructions && !append
     writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
     return r.sessionId
   }
@@ -189,7 +199,9 @@ export function createAcp(o: AcpOptions): Backend {
       try {
         const r = await o.rpc.request('session/prompt', { sessionId, prompt: prompt(input) })
         const text = t.texts.filter((x) => x.trim()).at(-1) ?? null
-        if (r?.stopReason === 'refusal') return { text: null, error: `${o.agent.label} refused this` }
+        // Antigravity ends a turn with `refusal` only when its quota ran out.
+        if (r?.stopReason === 'refusal')
+          return { text: null, error: o.agent.id === 'antigravity' ? 'Antigravity is out of quota for now; it resets on its own' : `${o.agent.label} refused this` }
         // Some agents (opencode with an expired key) end the turn with no output and no error.
         if (!text && !t.acted && !t.stopped && r?.stopReason === 'end_turn') {
           return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.` }

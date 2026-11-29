@@ -1,6 +1,6 @@
 // The coding agents a mate can run on besides Claude Code. A mate's model
 // says which: `opus` is Claude, `codex` is Codex on its default model,
-// `codex/gpt-5.5` is Codex on that model, `gemini` is Gemini CLI.
+// `codex/gpt-5.5` is Codex on that model, `antigravity` is Google's Antigravity CLI.
 // Keep the ids and commands in step with crates/ttyld/src/agents.rs.
 
 export type AgentProtocol = 'claude' | 'codex' | 'acp'
@@ -25,6 +25,8 @@ export const AGENTS: AgentSpec[] = [
   // Codex's own app server, the protocol its IDE extension uses.
   { id: 'codex', label: 'Codex', maker: 'OpenAI', protocol: 'codex', command: 'codex', args: ['app-server'], login: 'codex login' },
   // The rest speak the Agent Client Protocol (agentclientprotocol.com).
+  // Google's own ACP server; its docs say any ACP client may launch it.
+  { id: 'antigravity', label: 'Antigravity', maker: 'Google', protocol: 'acp', command: 'agy', args: ['acp'], login: 'agy acp --login' },
   { id: 'gemini', label: 'Gemini CLI', maker: 'Google', protocol: 'acp', command: 'gemini', args: ['--experimental-acp'], login: 'gemini (then pick a sign-in)' },
   { id: 'opencode', label: 'OpenCode', maker: 'SST', protocol: 'acp', command: 'opencode', args: ['acp'], login: 'opencode auth login' },
   { id: 'cursor', label: 'Cursor', maker: 'Anysphere', protocol: 'acp', command: 'cursor-agent', args: ['acp'], login: 'cursor-agent login' },
