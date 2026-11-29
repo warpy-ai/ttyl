@@ -304,6 +304,22 @@ const ptBR: Record<string, string> = {
   Caution: 'Cuidado',
   // components/agents.tsx
   'Coding agents ttyl runs': 'Agentes de código que o ttyl roda',
+  // Anywhere (session server)
+  'Anywhere': 'Em qualquer lugar',
+  'Walk away.': 'Pode sair.',
+  'Your mates don’t notice.': 'Seus parças nem percebem.',
+  'A session server on your Mac owns every mate. The app, your iPhone over Tailscale and the CLI attach to it, catch up on what they missed and let go again. Quit the app or lose signal on the train, and nothing stops.': 'Um servidor de sessões no seu Mac é dono de todo parça. O app, o seu iPhone pelo Tailscale e a CLI se conectam a ele, recebem o que perderam e se desconectam de novo. Feche o app ou fique sem sinal no metrô, e nada para.',
+  'this Mac': 'este Mac',
+  'over Tailscale': 'pelo Tailscale',
+  'ttyld on studio': 'ttyld no studio',
+  'Quit the app': 'Fechar o app',
+  'Open the app': 'Abrir o app',
+  'attached': 'conectado',
+  'detached': 'desconectado',
+  'Every client sees the same mates, live.': 'Todo cliente vê os mesmos parças, ao vivo.',
+  'The app is gone. Nothing stopped; it catches up when it’s back.': 'O app saiu. Nada parou; ele recebe o que perdeu quando voltar.',
+  'Needs you': 'Precisa de você',
+  'Working': 'Trabalhando',
 }
 
 export default ptBR
