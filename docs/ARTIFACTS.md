@@ -1,6 +1,6 @@
 # Artifacts in ttyl
 
-Status: research and proposal, nothing built. 2026-11-29.
+Status: proposal with decisions made (see Decisions), nothing built. 2026-11-29.
 
 ## Goal
 
@@ -109,6 +109,17 @@ For agents without ttyl's tools:
   `.ttyl/artifacts/` in its workspace is published automatically at the end of
   the turn (ttyld already knows when a turn ends). It needs no tool support,
   so it works for an agent whose MCP support is broken.
+- **Where the fallback folder lives (open for phase 2).** Since workspaces
+  stopped copying (mates now work right in your directories, worktrees
+  opt-in), `.ttyl/artifacts/` in the working directory lands in your own
+  checkout. It shows up in `git status`, can get committed, and mates that
+  share a directory share the folder, so ttyld can't tell whose file it is.
+  Two ways out, to settle before phase 2: a per-mate folder under ttyld's data
+  dir, handed to the agent as a writable extra directory and an env var
+  (`TTYL_ARTIFACTS`); or `.ttyl/artifacts/<mate>/` in the workspace with
+  `.ttyl/` added to the repo's `.git/info/exclude` on first use. The first
+  keeps your checkout clean. It needs each agent's sandbox to allow that
+  directory, which Claude's `--add-dir` does and Codex and ACP need checking.
 
 Rejected: a markup block in the reply (lesson 1), and a tool that takes the
 whole content inline (every revision resends everything and burns tokens; the
@@ -122,10 +133,12 @@ In ttyld, next to `files`:
 data_dir/artifacts/<artifact id>/<version>.<ext>
 
 artifacts(id, mate_id, workspace_id, title, kind, source_path,
-          latest, created_at, updated_at, share_slug)
+          latest, created_at, updated_at)
 artifact_versions(artifact_id, n, path, size, sha256, msg_id, created_at)
 ```
 
+- `share_slug` (or a `shares` table) comes with sharing in phase 3, not
+  before.
 - A version is an immutable snapshot, so a later edit of the source file in the
   workspace doesn't change what the person already saw. Same sha256 as the
   latest version = no new version.
@@ -239,19 +252,16 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
    the MCP Apps bridge with per-artifact grants; edit and comment on docs that
    wake the mate.
 
-## Decisions for Lucas
+## Decisions
 
-1. **How mates make artifacts.** Recommended: write a file, then call
-   `artifact` with its path, plus the `.ttyl/artifacts/` folder as a fallback.
-   Alternatives: tool with inline content only, or folder only.
-2. **Network inside pages.** Recommended: no network except a small CDN
-   allowlist (cdnjs, jsdelivr, unpkg), like Claude. Alternative: fully offline,
-   which is safer but rules out chart libraries unless the mate inlines them.
-3. **Sharing.** Recommended: export only for now, ttyl.sh links in phase 3.
-   Alternative: build ttyl.sh links in phase 2, which means standing up the
-   first cloud service sooner.
-4. **Interactive artifacts as an MCP Apps host.** Recommended yes, in phase 3.
-   Alternative: a ttyl-only bridge, quicker but not reusable for connectors.
-5. **What people see it called.** "Artifact" is the industry word and what the
-   code would use. A ttyl-flavoured name in the UI ("pages", "drops") is
-   possible; I'd keep "artifacts" unless you want the personality there.
+Made by Lucas on 2026-11-29.
+
+1. **How mates make artifacts:** write a file, then call `artifact` with its
+   path, plus the `.ttyl/artifacts/` folder as a fallback. The fallback's
+   exact location is still open (see "Where the fallback folder lives").
+2. **Network inside pages:** no network except a small CDN allowlist (cdnjs,
+   jsdelivr, unpkg), like Claude. Scripts and styles load from those hosts,
+   and `connect-src` stays `'none'`.
+3. **Sharing:** export only for now, ttyl.sh links in phase 3.
+4. **Interactive artifacts:** an MCP Apps host, in phase 3.
+5. **Name:** "Artifacts" in the UI and in the code.
