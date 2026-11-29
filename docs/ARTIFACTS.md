@@ -235,15 +235,20 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
 
 ## Phases
 
-1. **Docs you can open.** `artifact` tool for Claude mates, storage, versions,
-   API and stream event; chat card and side-panel tab on the Mac for `doc`,
-   `code`, `table`, `image`, SVG as image; phone card and native viewer for the
-   same kinds (on top of the files thread's viewer); export. Instructions in
-   `tools.ts` and the profiles say when to make one. The meal plan becomes a
-   `doc` you can read on the phone and that updates to v2.
-2. **Pages and every agent.** Sandbox spike, then `page` and Mermaid on both
-   platforms; version picker with diffs and restore; `ttyl mcp` passed to Codex
-   and ACP mates; the `$TTYL_ARTIFACTS` fallback folder; Artifacts list in Manage.
+1. **Docs you can open, from every agent.** The `artifact` tool for Claude
+   mates, and `ttyl mcp` passed to Codex and ACP mates so they get the same
+   `artifact` (and `send_file`) tool. The phase starts by confirming that
+   Codex's app server takes MCP servers as overrides and that the Codex and
+   ACP sandboxes can write to the `$TTYL_ARTIFACTS` folder, then ships that
+   fallback folder too. Storage, versions, API and stream event; chat card and
+   side-panel tab on the Mac for `doc`, `code`, `table`, `image`, SVG as image;
+   phone card and native viewer for the same kinds (on top of the files
+   thread's viewer); export. When to make one is said once, in the tool
+   description every agent sees, plus `tools.ts` and the profiles. The meal
+   plan becomes a `doc` you can read on the phone and that updates to v2,
+   whichever agent the mate runs on.
+2. **Pages.** Sandbox spike, then `page` and Mermaid on both platforms;
+   version picker with diffs and restore; Artifacts list in Manage.
 3. **Share and interact.** ttyl.sh share links on a separate content domain;
    the MCP Apps bridge with per-artifact grants; edit and comment on docs that
    wake the mate.
@@ -261,3 +266,6 @@ Made by Lucas on 2026-11-29.
 3. **Sharing:** export only for now, ttyl.sh links in phase 3.
 4. **Interactive artifacts:** an MCP Apps host, in phase 3.
 5. **Name:** "Artifacts" in the UI and in the code.
+6. **Every agent from the start.** ttyl is a multi-agent app, not a Claude
+   app. Each phase ships for Claude, Codex and ACP mates together; no
+   artifact feature is Claude-only.
