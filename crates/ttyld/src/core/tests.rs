@@ -1962,6 +1962,11 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     let id_of = |role: usize| view.roles[role].mate.clone().unwrap();
     let eng = f.core.get(&id_of(1)).unwrap();
     let review = f.core.get(&id_of(2)).unwrap();
+    // Sessions (and their worktrees) start behind the answer.
+    for m in [&eng, &review] {
+        f.core
+            .wait_started(&m.id, std::time::Duration::from_secs(10));
+    }
     let wt_eng = profiles.join("eng/workspaces").join(&eng.id).join("app");
     let wt_review = profiles
         .join("review/workspaces")
@@ -3585,6 +3590,64 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     let (_conn, mut rx) = connect(&core, &a.id);
     let got = events(&mut rx);
     assert_eq!(got.last().unwrap().0, "one more thing");
+}
+
+/// An engine whose start waits for the test to open its gate, and which
+/// reports the session gone until it has started.
+struct Gated {
+    gate: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    started: std::sync::atomic::AtomicBool,
+}
+
+impl crate::engine::Engine for Gated {
+    fn start(&self, _spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        let _ = self
+            .gate
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(10));
+        self.started
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        Some(self.started.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+#[tokio::test]
+async fn a_new_mate_shows_while_its_session_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (open, gate) = std::sync::mpsc::channel();
+    let engine = Arc::new(Gated {
+        gate: std::sync::Mutex::new(gate),
+        started: Default::default(),
+    });
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: dir.path().join("profiles"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        engine.clone(),
+        crate::db::open_memory().unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    // Created, and a message queued for it, before its session is up.
+    let sent = core.send(to(&[], "hello")).unwrap();
+    assert!(!engine.started.load(std::sync::atomic::Ordering::SeqCst));
+    let id = sent.created[0].clone();
+    assert_eq!(core.get(&id).unwrap().status, Status::Running);
+    // The watchdog doesn't take a session that is still starting for dead.
+    core.tick();
+    assert_eq!(core.get(&id).unwrap().status, Status::Running);
+    open.send(()).unwrap();
+    core.wait_started(&id, std::time::Duration::from_secs(10));
+    assert!(engine.started.load(std::sync::atomic::Ordering::SeqCst));
+    let (_conn, mut rx) = connect(&core, &id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "hello");
 }
 
 #[tokio::test]

@@ -112,6 +112,8 @@ impl super::Core {
         req: &ttyl_api::api::OpenTerm,
         opened_by: &str,
     ) -> super::Result<ttyl_api::api::TermView> {
+        // A mate created a moment ago may still be getting its worktree.
+        self.wait_started(id, std::time::Duration::from_secs(30));
         let cwd = self.mate_cwd(id)?;
         let mut env = vec![("TTYL_MATE".to_owned(), id.to_owned())];
         if let Some(s) = crate::terms::socket() {

@@ -145,6 +145,9 @@ struct Live {
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
     asleep: Option<i64>,
+    /// Its session is being started (worktrees, then the engine), so the
+    /// watchdog doesn't take the engine's silence for a dead session.
+    starting: bool,
 }
 
 impl Live {
@@ -176,6 +179,7 @@ impl Live {
             turns: Vec::new(),
             inbox: attention::Inbox::default(),
             asleep: None,
+            starting: false,
             closing: false,
             notified: Vec::new(),
             sent_context: None,
@@ -206,6 +210,8 @@ struct Inner {
 
 pub struct Core {
     inner: Mutex<Inner>,
+    /// Signalled with `inner` when a session start finishes.
+    started: std::sync::Condvar,
     events: broadcast::Sender<StreamEvent>,
     engine: Arc<dyn Engine>,
     cfg: Config,
@@ -252,6 +258,7 @@ impl Core {
                 next_conn: 1,
                 seq,
             }),
+            started: std::sync::Condvar::new(),
             events,
             engine,
             cfg,
@@ -690,14 +697,13 @@ impl Core {
             )?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
             let spec = self.prepare_launch(&inner, &rec)?;
-            inner
-                .live
-                .insert(rec.id.clone(), Live::new(rec.clone(), now));
+            let mut live = Live::new(rec.clone(), now);
+            live.starting = true;
+            inner.live.insert(rec.id.clone(), live);
             (rec, spec)
         };
-        if let Err(e) = self.start_session(&spec) {
-            self.mark_dead(&rec.id, format!("could not start the session: {e:#}"));
-        }
+        // The mate shows and takes messages now; they wait for its channel.
+        self.start_later(spec, "could not start the session");
         let mut inner = self.lock();
         self.refresh(&mut inner, &rec.id, true);
         let l = open_live(&inner, &rec.id)?;
@@ -862,7 +868,34 @@ impl Core {
                 spec.owner_dir.as_deref(),
             );
         }
-        self.engine.start(spec)
+        let started = self.engine.start(spec);
+        if let Some(l) = self.lock().live.get_mut(&spec.mate_id) {
+            l.starting = false;
+        }
+        self.started.notify_all();
+        started
+    }
+
+    /// [`Core::start_session`] on its own thread, for a mate already marked
+    /// `starting`: the caller answers without waiting for git.
+    fn start_later(&self, spec: LaunchSpec, failed: &'static str) {
+        let Some(me) = self.me.get().and_then(|w| w.upgrade()) else {
+            return;
+        };
+        std::thread::spawn(move || {
+            if let Err(e) = me.start_session(&spec) {
+                me.mark_dead(&spec.mate_id, format!("{failed}: {e:#}"));
+            }
+        });
+    }
+
+    /// Waits (up to `limit`) while mate `id`'s session is still starting,
+    /// so what needs its worktrees finds them.
+    pub(crate) fn wait_started(&self, id: &str, limit: std::time::Duration) {
+        let inner = self.lock();
+        let _ = self.started.wait_timeout_while(inner, limit, |inner| {
+            inner.live.get(id).is_some_and(|l| l.starting)
+        });
     }
 
     fn mark_dead(&self, id: &str, why: String) {
@@ -1175,6 +1208,7 @@ impl Core {
             let l = inner.live.get_mut(id).unwrap();
             let channel = l.channel.take();
             *l = Live::new(rec, now);
+            l.starting = true;
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
             queue_history(&mut inner, id, &history, "Your previous session ended.")?;
@@ -1287,7 +1321,9 @@ impl Core {
             )?;
             let history = recent_transcript(&inner.db, id, 20)?;
             let spec = self.prepare_launch(&inner, &rec)?;
-            inner.live.insert(id.to_owned(), Live::new(rec, now));
+            let mut live = Live::new(rec, now);
+            live.starting = true;
+            inner.live.insert(id.to_owned(), live);
             Self::audit(&inner, "mate_reopen", Some(id), "");
             queue_history(
                 &mut inner,
@@ -2650,7 +2686,8 @@ impl Core {
             if self.engine.alive(id) == Some(false) {
                 let mut inner = self.lock();
                 if let Some(l) = inner.live.get_mut(id) {
-                    if l.session_dead.is_none() {
+                    // Not started yet, not dead.
+                    if l.session_dead.is_none() && !l.starting {
                         l.session_dead = Some("session ended unexpectedly".into());
                         Self::audit(&inner, "session_error", Some(id), "exited");
                     }
