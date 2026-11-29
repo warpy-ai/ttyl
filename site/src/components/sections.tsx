@@ -531,6 +531,83 @@ export function Routines() {
   )
 }
 
+/* ── Anywhere: the session server ───────────────────────────────────── */
+
+export function Anywhere() {
+  const [appOpen, setAppOpen] = useState(true)
+  const clients = [
+    { name: t('ttyl app'), where: t('this Mac'), on: appOpen },
+    { name: 'iPhone', where: t('over Tailscale'), on: true },
+    { name: 'ttyl CLI', where: t('this Mac'), on: true },
+  ]
+  return (
+    <div className="grid gap-4 md:grid-cols-[1.3fr_1fr]">
+      <Panel className="p-0 sm:p-0">
+        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+          <span className="font-mono text-[13px] text-dim">{t('ttyld on studio')}</span>
+          <button
+            type="button"
+            onClick={() => setAppOpen((v) => !v)}
+            className="cursor-pointer rounded-lg bg-fill px-3 py-1 text-[13px] text-ink hover:bg-fill-strong"
+          >
+            {appOpen ? t('Quit the app') : t('Open the app')}
+          </button>
+        </div>
+        <div className="px-5 pt-4 font-mono text-[11.5px] tracking-wide text-faint uppercase">{t('attached')}</div>
+        {clients.map((c) => (
+          <div key={c.name} className="flex items-center gap-3 px-5 py-2.5 text-[14px]">
+            <span className={cn('size-2 shrink-0 rounded-full transition-colors', c.on ? 'bg-[var(--tint-2)]' : 'bg-fill-strong')} />
+            <span className={cn('font-mono transition-opacity', !c.on && 'opacity-50')}>{c.name}</span>
+            <span className="text-dim">{c.where}</span>
+            <span className="ml-auto text-[13px] text-faint">{c.on ? t('attached') : t('detached')}</span>
+          </div>
+        ))}
+        <div className="mt-2 border-t border-line px-5 pt-4 font-mono text-[11.5px] tracking-wide text-faint uppercase">{t('mates')}</div>
+        {CREW.slice(0, 3).map((m) => (
+          <div key={m.name} className="flex items-center gap-3 px-5 py-2.5 text-[14px] last:pb-5">
+            <Glyph slot={m.slot} size={16} className="shrink-0" />
+            <span className="font-mono">{m.name}</span>
+            <span className="truncate text-dim">{m.note}</span>
+            <span className="ml-auto shrink-0 text-[13px] text-faint">{statusWord(m.status)}</span>
+          </div>
+        ))}
+        <div className="border-t border-line px-5 py-3 text-[13px] text-dim">
+          {appOpen ? t('Every client sees the same mates, live.') : t('The app is gone. Nothing stopped; it catches up when it’s back.')}
+        </div>
+      </Panel>
+      <div className="flex items-start justify-center">
+        <div className="w-full max-w-[290px] rounded-[40px] border border-line bg-bg-2 p-3 shadow-sm">
+          <div className="rounded-[30px] border border-line bg-bg px-4 pt-3 pb-5">
+            <div className="mx-auto h-5 w-24 rounded-full bg-fill-strong" />
+            <div className="mt-4 flex items-center justify-between text-[12px] text-dim">
+              <span className="font-mono">studio</span>
+              <span>{t('over Tailscale')}</span>
+            </div>
+            <div className="mt-4 font-mono text-[11.5px] tracking-wide text-faint uppercase">{t('Needs you')}</div>
+            <div className="mt-2 rounded-2xl border border-line bg-bg-2 p-3 text-[13px]">
+              <div className="flex items-center gap-2 font-semibold text-ink">
+                <span className="grid size-4 place-items-center rounded-full bg-ask text-[10px] font-bold text-black">?</span>
+                {t('inbox wants to run a command')}
+              </div>
+              <div className="mt-1.5 font-mono text-[12px] text-ink">git push origin feat/receipts</div>
+              <div className="mt-3 flex gap-2">
+                <span className="flex-1 rounded-lg bg-fill py-1.5 text-center">{t('Deny')}</span>
+                <span className="flex-1 rounded-lg bg-cta py-1.5 text-center text-cta-text">{t('Allow')}</span>
+              </div>
+            </div>
+            <div className="mt-4 font-mono text-[11.5px] tracking-wide text-faint uppercase">{t('Working')}</div>
+            <div className="mt-2 flex items-center gap-2 text-[13px]">
+              <Glyph slot={1} size={14} className="shrink-0" />
+              <span className="font-mono">code</span>
+              <span className="truncate text-dim">{t('running 212 tests')}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /* ── How it runs ────────────────────────────────────────────────────── */
 
 export function Architecture() {
