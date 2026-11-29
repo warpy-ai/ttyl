@@ -96,6 +96,32 @@ export interface FileRef {
   size: number
 }
 
+/** What an artifact holds, from its file's extension. */
+export type ArtifactKind = 'doc' | 'code' | 'table' | 'image' | 'page'
+
+/** The artifact version a message announced (`GET /v1/artifacts/{id}/v/{version}/raw`). */
+export interface ArtifactRef {
+  id: string
+  title: string
+  kind: ArtifactKind
+  version: number
+}
+
+/** A file a mate published to look at again (`GET /v1/artifacts/{id}`). */
+export interface ArtifactView {
+  id: string
+  mate_id: string
+  workspace_id: number
+  title: string
+  kind: ArtifactKind
+  /** The newest version's number. */
+  latest: number
+  created_at: number
+  updated_at: number
+  /** Versions kept, oldest first; old ones are pruned (never the first), so numbers can skip. */
+  versions: { n: number; size: number; created_at: number }[]
+}
+
 export interface MessageView {
   /** What you attached to it. */
   attachments?: Attachment[]
@@ -119,6 +145,8 @@ export interface MessageView {
   run?: string
   /** A web search the mate ran; the message updates when results land. */
   search?: SearchView
+  /** An artifact version the mate published; the text is its title. Gone once deleted. */
+  artifact?: ArtifactRef
 }
 
 export interface SearchSource {
@@ -366,6 +394,8 @@ export type StreamEvent =
   | { type: 'mate'; mate: MateView }
   | { type: 'mate_closed'; id: string }
   | { type: 'message'; message: MessageView }
+  /** An artifact got a new version or a new title. */
+  | { type: 'artifact'; artifact: ArtifactView }
   | { type: 'message_deleted'; id: string; mate_id: string }
   | { type: 'approval'; approval: ApprovalView }
   | { type: 'approval_resolved'; id: string; mate_id: string; behavior: Behavior | null }

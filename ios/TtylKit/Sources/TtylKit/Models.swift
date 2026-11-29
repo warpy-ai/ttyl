@@ -139,6 +139,62 @@ public struct FileRef: Codable, Equatable, Sendable, Hashable {
     }
 }
 
+/// What an artifact holds, from its file's extension.
+public enum ArtifactKind: String, Codable, Sendable {
+    case doc, code, table, image, page
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ArtifactKind(rawValue: raw) ?? .code
+    }
+}
+
+/// The artifact version a message announced
+/// (`GET /v1/artifacts/{id}/v/{version}/raw`).
+public struct ArtifactRef: Codable, Equatable, Sendable, Hashable {
+    public var id: String
+    public var title: String
+    public var kind: ArtifactKind
+    public var version: Int
+
+    public init(id: String, title: String, kind: ArtifactKind, version: Int) {
+        self.id = id; self.title = title; self.kind = kind; self.version = version
+    }
+}
+
+public struct ArtifactVersion: Codable, Equatable, Sendable, Hashable {
+    public var n: Int
+    public var size: Int64
+    public var createdAt: Int64
+
+    public init(n: Int, size: Int64, createdAt: Int64) {
+        self.n = n; self.size = size; self.createdAt = createdAt
+    }
+}
+
+/// A file a mate published to look at again (`GET /v1/artifacts/{id}`).
+public struct ArtifactView: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var mateId: String
+    public var workspaceId: Int
+    public var title: String
+    public var kind: ArtifactKind
+    /// The newest version's number.
+    public var latest: Int
+    public var createdAt: Int64
+    public var updatedAt: Int64
+    /// The versions kept, oldest first. Old ones are pruned, never the
+    /// first, so the numbers can skip.
+    public var versions: [ArtifactVersion]
+
+    public init(id: String, mateId: String, workspaceId: Int, title: String, kind: ArtifactKind,
+                latest: Int, createdAt: Int64, updatedAt: Int64, versions: [ArtifactVersion]) {
+        self.id = id; self.mateId = mateId; self.workspaceId = workspaceId; self.title = title
+        self.kind = kind; self.latest = latest; self.createdAt = createdAt
+        self.updatedAt = updatedAt; self.versions = versions
+    }
+}
+
 public enum AttachmentKind: String, Codable, Sendable {
     case image, file, folder
 
@@ -174,17 +230,22 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// A file the mate sent; the text is then just its name.
     public var file: FileRef?
     public var attachments: [Attachment]
+    /// An artifact version the mate published; the text is then its title.
+    /// `nil` once the artifact is deleted.
+    public var artifact: ArtifactRef?
 
     enum CodingKeys: String, CodingKey {
-        case id, mateId, role, text, replyTo, options, createdAt, from, file, attachments
+        case id, mateId, role, text, replyTo, options, createdAt, from, file, attachments, artifact
     }
 
     public init(id: String, mateId: String, role: Role, text: String, createdAt: Int64,
                 options: [String] = [], replyTo: String? = nil, from: String? = nil,
-                file: FileRef? = nil, attachments: [Attachment] = []) {
+                file: FileRef? = nil, attachments: [Attachment] = [],
+                artifact: ArtifactRef? = nil) {
         self.id = id; self.mateId = mateId; self.role = role; self.text = text
         self.createdAt = createdAt; self.options = options; self.replyTo = replyTo
         self.from = from; self.file = file; self.attachments = attachments
+        self.artifact = artifact
     }
 
     public init(from decoder: Decoder) throws {
@@ -199,6 +260,7 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         from = try c.decodeIfPresent(String.self, forKey: .from)
         file = try? c.decodeIfPresent(FileRef.self, forKey: .file)
         attachments = (try? c.decodeIfPresent([Attachment].self, forKey: .attachments)) ?? []
+        artifact = try? c.decodeIfPresent(ArtifactRef.self, forKey: .artifact)
     }
 }
 
