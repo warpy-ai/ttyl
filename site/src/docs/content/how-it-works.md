@@ -65,22 +65,6 @@ Every mate runs headless through the Agent SDK worker by default, so there's no 
 | `tmux` | An interactive `claude` per mate in tmux, through `ttyl-channel` | Opt in with `ttyld --engine tmux`. Each new mate asks once, in its terminal, to load the development channel. |
 | `manual` | Nothing starts on its own | Developing the plumbing. |
 
-## The session server
-
-`ttyld` is a session server: it owns every mate, and everything else is a client that attaches and detaches. Quitting the app, closing a box or losing the phone's signal never stops a mate.
-
-| Client | Reaches ttyld through |
-| --- | --- |
-| The desktop app | The Unix socket |
-| The `ttyl` CLI and `ttyl mcp` | The Unix socket |
-| A paired iPhone | Tailscale, port 37130, with its own device token ([Phone](/docs/phone/)) |
-
-- **Reconnecting.** Every event on `/v1/stream` has a number, and ttyld keeps the last 4,096. A client that drops (a phone in a tunnel, a Mac waking up) reconnects and gets only what it missed; after a ttyld restart it gets a fresh snapshot instead.
-- **Restarts.** When ttyld restarts, each mate picks its agent session back up where it left off.
-- **Staying awake.** While any mate is running, ttyld keeps the Mac from idle-sleeping, and lets go two minutes after the last one stops.
-
-Coming next, from the [session server spec](https://github.com/warpy-ai/ttyl/blob/main/docs/SESSION-SERVER.md): clients that know who else is attached, a versioned API that describes itself, terminals in a mate's session that any client can attach to and that survive a restart, and the desktop app attaching to ttyld on another machine.
-
 ## The API
 
 ttyld's HTTP API on its Unix socket is what the app, the CLI, `ttyl mcp` and a paired phone all use. Changes stream as events (`GET /v1/stream`). See `docs/SPEC.md` in the repository for every route.
