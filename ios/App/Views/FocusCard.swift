@@ -7,6 +7,9 @@ struct FocusCard: View {
     @EnvironmentObject var model: AppModel
     let mate: Mate
     var onOpen: () -> Void
+    /// While the keyboard is up the card sits on the input with less room,
+    /// so its text gets fewer lines.
+    var compact = false
     @State private var denying: Approval?
 
     var body: some View {
@@ -48,11 +51,11 @@ struct FocusCard: View {
         let who = a.mateId == mate.id ? "" : (model.board.mates[a.mateId].map { t("{name} asks: ", ["name": $0.label]) } ?? "")
         Text(who + (a.description.isEmpty ? t("Can I use {tool}?", ["tool": a.toolName]) : a.description))
             .font(.system(size: 20, weight: .bold))
-            .lineLimit(3)
+            .lineLimit(lines(3))
         if !a.inputPreview.isEmpty {
             Text(a.inputPreview)
                 .font(Theme.mono(13.5))
-                .lineLimit(4)
+                .lineLimit(lines(4))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
                 .background(Theme.deep, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -81,7 +84,7 @@ struct FocusCard: View {
         case .ask, .reply:
             Text(mate.helperAsk ?? mate.lastReply ?? mate.statusNote ?? t("Waiting for you"))
                 .font(.system(size: 17, weight: .semibold))
-                .lineLimit(5)
+                .lineLimit(lines(5))
             HStack(spacing: 8) {
                 Button("Settle") { model.settle(mate.id) }.buttonStyle(PillButtonStyle())
                 Button("Open", action: onOpen).buttonStyle(PillButtonStyle(primary: true))
@@ -89,7 +92,7 @@ struct FocusCard: View {
         case .working:
             Text(mate.statusNote ?? t("Working…"))
                 .font(.system(size: 17, weight: .semibold))
-                .lineLimit(3)
+                .lineLimit(lines(3))
             HStack(spacing: 8) {
                 Button("Stop") { model.stop(mate.id) }.buttonStyle(PillButtonStyle())
                 Button("Watch", action: onOpen).buttonStyle(PillButtonStyle(primary: true))
@@ -97,7 +100,7 @@ struct FocusCard: View {
         case .held:
             let q = mate.queued.first { $0.holdUntil != nil }
             Text(q?.text ?? t("Waiting for the usage limit"))
-                .font(.system(size: 17, weight: .semibold)).lineLimit(3)
+                .font(.system(size: 17, weight: .semibold)).lineLimit(lines(3))
             if let q, let at = q.holdUntil {
                 HStack(spacing: 8) {
                     Text(t("Sends at {time}", ["time": Theme.clock(at)])).font(Theme.mono(13)).foregroundStyle(Theme.ask)
@@ -109,7 +112,7 @@ struct FocusCard: View {
             Text(mate.lastReply ?? mate.statusNote ?? t("Nothing needs you"))
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.dim)
-                .lineLimit(4)
+                .lineLimit(lines(4))
             HStack(spacing: 8) {
                 if state == .later {
                     Button("Bring back") { model.bringBack(mate.id) }.buttonStyle(PillButtonStyle())
@@ -118,6 +121,8 @@ struct FocusCard: View {
             }
         }
     }
+
+    private func lines(_ n: Int) -> Int { compact ? min(n, 2) : n }
 
     private func borderColor(_ state: BubbleState) -> Color {
         switch state {
