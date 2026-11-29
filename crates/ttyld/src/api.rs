@@ -142,6 +142,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/cleanup", get(cleanup).post(sweep))
         .route("/v1/merges/{id}", post(answer_merge))
         .route("/v1/files/{id}", get(file))
+        .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
         .route(
             "/v1/uploads",
             // Base64 of the largest upload, with room to spare.
@@ -915,10 +916,24 @@ async fn integration_launch(
 
 async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResult<Response> {
     let (name, path) = core.file(&id)?;
-    let data = tokio::fs::read(&path).await?;
+    download(&name, &path).await
+}
+
+/// One of a message's attachments, so the phone can show what the owner
+/// attached on the Mac.
+async fn message_attachment(
+    State(core): State<Arc<Core>>,
+    Path((id, n)): Path<(String, usize)>,
+) -> ApiResult<Response> {
+    let (name, path) = core.message_attachment(&id, n)?;
+    download(&name, &path).await
+}
+
+async fn download(name: &str, path: &std::path::Path) -> ApiResult<Response> {
+    let data = tokio::fs::read(path).await?;
     let safe = name.replace(['"', '\\', '\r', '\n'], "_");
     Ok(Response::builder()
-        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CONTENT_TYPE, content_type(name))
         .header(
             header::CONTENT_DISPOSITION,
             format!("attachment; filename=\"{safe}\""),
@@ -1167,5 +1182,28 @@ async fn term_pump(mut socket: WebSocket, term: Arc<crate::terms::Term>) {
                 _ => {}
             },
         }
+    }
+}
+
+/// A downloaded file's media type, by its name, so a client can show it.
+fn content_type(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("heic") => "image/heic",
+        Some("svg") => "image/svg+xml",
+        Some("pdf") => "application/pdf",
+        Some("md" | "markdown") => "text/markdown; charset=utf-8",
+        Some("html" | "htm") => "text/html; charset=utf-8",
+        Some("json") => "application/json",
+        Some("csv") => "text/csv; charset=utf-8",
+        Some(
+            "txt" | "log" | "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "swift" | "go" | "rb"
+            | "sh" | "toml" | "yaml" | "yml" | "css" | "sql" | "c" | "h" | "cpp" | "java" | "kt",
+        ) => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
     }
 }

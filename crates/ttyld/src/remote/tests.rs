@@ -226,6 +226,9 @@ fn allowlist() {
     assert!(allowed(&Method::GET, "/v1/mates/m1/messages"));
     assert!(allowed(&Method::PATCH, "/v1/mates/m1"));
     assert!(allowed(&Method::DELETE, "/v1/pair"));
+    assert!(allowed(&Method::GET, "/v1/files/f1"));
+    assert!(allowed(&Method::GET, "/v1/messages/x1/attachments/0"));
+    assert!(!allowed(&Method::POST, "/v1/previews"));
     assert!(!allowed(&Method::DELETE, "/v1/mates/m1"));
     assert!(!allowed(&Method::POST, "/v1/mates"));
     assert!(!allowed(&Method::GET, "/v1/integrations/x/headers"));

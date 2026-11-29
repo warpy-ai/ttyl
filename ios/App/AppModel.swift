@@ -144,7 +144,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private static func describe(_ error: Error) -> String {
+    static func describe(_ error: Error) -> String {
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain {
             switch ns.code {
@@ -226,6 +226,27 @@ final class AppModel: ObservableObject {
 
     func sendNow(_ mateId: String, queued id: String) { act { try await $0.sendNow(mateId, queued: id) } }
     func unqueue(_ mateId: String, queued id: String) { act { try await $0.unqueue(mateId, queued: id) } }
+
+    // ---- files -------------------------------------------------------------
+
+    /// Downloads a sent file or an attachment once and keeps it in the
+    /// phone's caches, under its own name so Quick Look and Share see it.
+    func fetch(_ source: FileSource) async throws -> URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("files", isDirectory: true)
+            .appendingPathComponent(source.cacheKey, isDirectory: true)
+        let url = dir.appendingPathComponent(source.safeName)
+        if FileManager.default.fileExists(atPath: url.path) { return url }
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        let data: Data
+        switch source {
+        case .sent(let f): data = try await client.file(f.id)
+        case .attached(let messageId, let index, _): data = try await client.attachment(of: messageId, at: index)
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
 
     private func act(_ f: @escaping (Client) async throws -> Void) {
         guard let client else { return }

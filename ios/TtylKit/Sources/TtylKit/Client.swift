@@ -105,6 +105,16 @@ public final class Client: @unchecked Sendable {
     public func workspaces() async throws -> [Workspace] { try await get("/v1/workspaces") }
     public func usage() async throws -> Usage { try await get("/v1/usage") }
 
+    /// The bytes of a file a mate sent.
+    public func file(_ id: String) async throws -> Data {
+        try await raw("GET", "/v1/files/\(id)", timeout: 120)
+    }
+
+    /// The bytes of something the owner attached to a message on the Mac.
+    public func attachment(of messageId: String, at index: Int) async throws -> Data {
+        try await raw("GET", "/v1/messages/\(messageId)/attachments/\(index)", timeout: 120)
+    }
+
     // ---- acting ------------------------------------------------------------
 
     @discardableResult
@@ -156,13 +166,14 @@ public final class Client: @unchecked Sendable {
         return try Wire.decoder().decode(T.self, from: data)
     }
 
-    func raw(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) async throws -> Data {
+    func raw(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data? = nil,
+             timeout: TimeInterval = 20) async throws -> Data {
         guard let url = pairing.url(path, query: query) else {
             throw ClientError(status: 0, message: "Bad address for \(path)")
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 20
+        req.timeoutInterval = timeout
         req.setValue("Bearer \(pairing.token)", forHTTPHeaderField: "Authorization")
         if let body {
             req.httpBody = body
