@@ -306,6 +306,7 @@ button { font: inherit; color: inherit; }
 :root { --bar-w: 720px; }
 .bar-line { position: relative; }
 .bar-wrap {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -438,6 +439,14 @@ button { font: inherit; color: inherit; }
 .ask-strip .what { color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-strip .chip.answer.primary { background: var(--text); color: var(--glass); }
 .ask-strip .chip.answer.primary .key { background: transparent; color: inherit; opacity: 0.7; }
+/* Menus (/ commands, @ names, ⌘K, the inbox, stashed drafts) sit above
+   the bar without taking room: the cards under them stay where they are. */
+.bar-float {
+  position: absolute; left: 0; right: 0; bottom: 100%; z-index: 40;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  max-height: var(--bar-room, 60vh); pointer-events: none;
+}
+.bar-float > * { pointer-events: auto; flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 .popover {
   width: var(--bar-w);
   margin-bottom: 8px;
@@ -2182,7 +2191,7 @@ body { background: var(--window-bg); }
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center;
   padding: 0 8px 8px; background: var(--window-bg); animation: rise 160ms var(--ease); outline: none;
 }
-.window-sheet > .manage, .window-sheet > .onboarding { width: min(880px, 100%); }
+.window-sheet > .manage, .window-sheet > .onboarding { width: 100%; }
 .window-huddle { position: absolute; left: 50%; bottom: 92px; width: min(720px, calc(100vw - 16px)); transform: translateX(-50%); z-index: 8; }
 
 /* Cards: one header row (name, state, Stream and terminal tabs, actions).
