@@ -53,7 +53,7 @@ Digite com um parça chamado. Os parças também podem iniciar ajudantes sozinho
 
 ## Onde os ajudantes ficam {#where-helpers-live}
 
-Os ajudantes ficam com o pai pra não lotar sua mesa.
+Os ajudantes ficam com o pai pra não lotar a janela.
 
 - Eles são numerados a partir de `10` e não contam nos seus nove parças. Não aparecem na fileira do workspace, na paleta nem no `@all`.
 - Até quatro ajudantes abertos por parça, e um ajudante não pode iniciar outro.

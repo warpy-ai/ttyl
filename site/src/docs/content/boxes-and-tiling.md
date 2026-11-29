@@ -1,13 +1,13 @@
 ---
-title: Boxes and tiling
-description: Every open mate gets a box. Boxes tile themselves above the bar, never overlap, and you only ever nudge them.
+title: Sessions and tiling
+description: Every open mate is a session in the window, with its conversation, terminals and Neovim in tabs. Sessions tile themselves side by side, never overlap, and you only ever nudge them.
 ---
 
-## The box
+## The session
 
-Each open mate has a solid box with a hairline in its tint along the top.
+Each open mate is a session in the [window](/docs/desktop/), a solid panel tiled beside the others.
 
-- **Header**: the mate's glyph, `#3 research`, its status in words (`running · reading 4 files`), pull request chips, then minimize, focus, expand and close. The header is the drag handle.
+- **Header**: the mate's glyph and agent, `#3 research`, its status in words (`running · reading 4 files`), pull request chips, then the tab strip, and open in editor, stop, minimize, focus, expand and close. The header is the drag handle.
 - **Messages**: yours right-aligned in a bubble; the mate's as plain text with Markdown, so long answers read like notes. Replies stream in word by word. Code blocks are highlighted, with a copy button.
 - **Status line**: while the mate works, an animated status at the foot of the conversation ("Analyzing · reading the tiling code · 42s"). A reply that took more than five seconds gets a quiet `Worked for 1m 04s`.
 - **Rail**: once there are three messages, a dash per message runs down the right edge instead of a scrollbar. Dashes grow as the pointer nears; click one to jump to that message.
@@ -15,64 +15,64 @@ Each open mate has a solid box with a hairline in its tint along the top.
 
 ### Developer-friendly text
 
-A mate's words are a developer's notes, so the box picks out what you'd want to click or read as code, even without backticks:
+A mate's words are a developer's notes, so the session picks out what you'd want to click or read as code, even without backticks:
 
 | Text | Shows as |
 | --- | --- |
 | `lib/ops`, `~/Library/Caches`, `CLAUDE.md` | Inline code (paths and file names) |
 | `--strict`, `mate_id`, `open()`, `core::helpers` | Inline code (flags, identifiers, calls) |
 | `#10` | Opens that helper's tab in the side panel |
-| `#3` | Opens that mate's box |
+| `#3` | Opens that mate's session |
 | `#880`, `owner/repo#880` | Opens on GitHub, in the repo of the PR the mate linked last |
 | `https://…` | Opens in the browser, shown short (`owner/repo#79`) |
 
 Every link shows where it goes on hover, and nothing opens without a click. Approval cards stay plain text.
 
+## Tabs: Stream, terminals and Neovim
+
+Under the header, a tab strip. **Stream**, the conversation, is always first. `+` (or [[⌘T]]) opens a **Terminal** in the mate's worktree, and also offers **Run a command…** (a dev server, a test run) and **Neovim…** on a file.
+
+- [[⌃Tab]] walks the tabs; [[⌘⇧W]] on a terminal tab closes it.
+- Terminals are run by `ttyld`, so they survive closing the window and replay their scrollback when you come back.
+- A mate can open tabs in its own session too, such as a dev server or a file in Neovim. Those never take the keyboard: the tab shows a blue dot until you look at it.
+- Neovim tabs know which mate they belong to, so [ttyl.nvim](/docs/neovim/)'s `ga` asks this session's mate about the lines you picked.
+
 ## Tiling
 
-Opening a box gives it a share of the screen; the others slide over to make room.
+Opening a session gives it a share of the window; the others slide over to make room. They share the space under the title bar and above the input bar, beside the [Inbox column](/docs/inbox/#the-inbox-column) while it shows.
 
-- A box gets a column of its own while one still fits at **320 pt** wide. After that it joins the column with the fewest boxes and they stack.
-- Hiding or closing a box gives its space back to its neighbours.
-- Boxes glide into place on a quick curve with a soft landing, and new ones pop in.
+- A session gets a column of its own while one still fits at **320 pt** wide. After that it joins the column with the fewest sessions and they stack.
+- Hiding or closing a session gives its space back to its neighbours.
+- Sessions glide into place on a quick curve with a soft landing, and new ones pop in.
 
-![Three mate boxes tiled in three equal columns above the input bar](/shots/guide/tiles-three.webp)
+![Three mate sessions tiled side by side above the input bar](/shots/guide/tiles-three.webp)
 
 ## Swap and resize
 
 | Input | Do |
 | --- | --- |
-| Drag a header onto a box | Swap their places. Let go anywhere else and it slides back. |
-| Drag the gap between boxes | Move the split. No box narrower than 320 pt or shorter than 200 pt. |
-| Drag a box's outer edge | Pull that side of the tiling area in or out, e.g. to keep a column free for your editor. Each screen remembers its own edges. |
-| [[⌥⌘A]] | Even out every share, give each screen its full area back, put an expanded box back. |
-| [[⌥⌘M]] | Hide every box. Press it again, with none showing, and the same boxes come back where they were. |
-| [[⌥⌘G]] | Gather the current workspace's open boxes on the bar's screen. Press it again to send each back to its screen. |
+| Drag a header onto a session | Swap their places. Let go anywhere else and it slides back. |
+| Drag the gap between sessions | Move the split. No session narrower than 320 pt or shorter than 200 pt. |
+| [[⌥⌘A]] | Even out every share and put an expanded session back. |
+| [[⌥⌘M]] | Hide every session. Press it again, with none showing, and the same sessions come back where they were. |
 
-![A mate box being dragged by its header over another box to swap them](/shots/guide/tiles-drag-swap.webp)
+![A mate session being dragged by its header over another to swap them](/shots/guide/tiles-drag-swap.webp)
 
-## Expand one box
+## Expand one session
 
-[[⌘⇧E]], a double-click on the header, or the expand button makes one box cover the whole tiling area. The others keep their places behind it. Again, or [[⌥⌘A]], puts it back. Want one mate right above the bar and nothing else? That's [focus mode](/docs/focus-mode/).
+[[⌘⇧E]], a double-click on the header, or the expand button makes one session cover the whole tiling area. The others keep their places behind it. Again, or [[⌥⌘A]], puts it back. Want one mate right above the bar and nothing else? That's [focus mode](/docs/focus-mode/).
 
-![One mate box expanded over the whole area above the input bar](/shots/guide/tiles-expanded.webp)
+![One mate session expanded over the whole area above the input bar](/shots/guide/tiles-expanded.webp)
 
 ## Keys
 
 | Keys | Do |
 | --- | --- |
-| [[⌘`]] | Focus the next open box. |
-| [[⌘W]] / [[⌘M]] | Hide the focused box. The mate keeps working. |
-| [[⌘⇧W]] or [[⌥]]-click `×` | Close the mate (asks once, then it saves its memory). |
-| [[⌘J]] | Move the keyboard into the addressed mate's box; arrows, Page Up/Down and Space scroll. Again to come back. |
+| [[⌘`]] | Focus the next open session. |
+| [[⌘W]] / [[⌘M]] | Hide the focused session. The mate keeps working. |
+| [[⌘T]] | A new terminal tab in the focused session. |
+| [[⌃Tab]] | The next tab. |
+| [[⌘⇧W]] or [[⌥]]-click `×` | Close the mate (asks once, then it saves its memory). On a terminal tab, [[⌘⇧W]] closes that tab. |
+| [[⌘J]] | Move the keyboard into the addressed mate's session; arrows, Page Up/Down and Space scroll. Again to come back. |
 | [[⌘L]] | Back to the input bar. |
 
-## Screens and desktops
-
-Boxes are ordinary windows. Each screen tiles its own boxes, and each box lives on one macOS desktop.
-
-- Drag a header to another screen and the box joins that screen's tiling.
-- Move a box to another desktop with Mission Control; it gives its space back where it was.
-- [[⌥Space]] (or clicking any box) brings every box on this desktop forward.
-- **Keep mates on top** in the menu bar menu makes boxes, the bar and its pill float over every app. Off by default.
-- Boxes reopen on the screen they were last on. An unplugged screen's boxes move to the bar's screen.

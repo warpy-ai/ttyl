@@ -26,7 +26,7 @@ O app de desktop só conversa com o `ttyld`, e só os agentes de código convers
 
 | Peça | Onde no repo | Faz |
 | --- | --- | --- |
-| App | `app/` (casca Tauri em `src-tauri`, interface React em `src`) | Barra de menus, barra de entrada, janelas, organização, voz, notificações. Não guarda credencial de agente nenhuma. |
+| App | `app/` (casca Tauri em `src-tauri`, interface React em `src`) | Barra de menus, a janela única (workspaces, sessões com abas de terminal, organização, barra de entrada), voz, notificações. Não guarda credencial de agente nenhuma. |
 | `ttyld` | `crates/ttyld` | O daemon: registro de parças, armazenamento de mensagens, destino, aprovações, agendador, plugins, integrações, acesso pelo celular, `ttyl mcp`. |
 | Worker | `channel/` | Um por parça. Roda o `query()` do Agent SDK com as ferramentas do parça, repassa aprovações, informa o status. |
 | `ttyl` | `crates/ttyld/src/bin/ttyl.rs` | A [CLI](/docs/cli/). |
@@ -53,7 +53,7 @@ Além das ferramentas do próprio Claude Code, cada parça ganha as do ttyl:
 | `start_helper`, `message_helper`, `close_helper` | [Ajudantes](/docs/helpers/). |
 | `handoff`, `request_merge` | O [time de código](/docs/coding-team/). |
 | `start_branch` | Uma branch em todos os repositórios em que o parça tem worktree. |
-| `show_box`, `read_box` | Abre uma janela na sua tela; lê a janela de outro parça. |
+| `show_box`, `read_box` | Abre a sessão de um parça na janela; lê a conversa de outro parça. |
 
 ## Motores {#engines}
 

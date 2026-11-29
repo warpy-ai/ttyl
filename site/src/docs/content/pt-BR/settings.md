@@ -3,7 +3,7 @@ title: Ajustes
 description: O painel de ajustes, as abas dele e os padrões com que o ttyl começa.
 ---
 
-Abra os ajustes com `/settings [aba]`, [[⌘K]] e o nome de uma aba, ou pelo menu da barra de menus. Eles abrem no painel acima da barra de entrada, com uma barra lateral de abas; [[Esc]] ou `×` fecha.
+Abra os ajustes com `/settings [aba]`, [[⌘K]] e o nome de uma aba, ou pelo menu da barra de menus. Eles abrem como uma folha dentro da janela, com uma barra lateral de abas; [[Esc]] ou `×` fecha.
 
 | Aba | O que tem |
 | --- | --- |
@@ -21,13 +21,12 @@ Abra os ajustes com `/settings [aba]`, [[⌘K]] e o nome de uma aba, ou pelo men
 
 | Ajuste | Padrão |
 | --- | --- |
-| Mostrar a barra de entrada | [[⌥Space]] |
+| Mostrar a janela | [[⌥Space]] |
 | Modo de voz | Desligado |
 | Segurar para falar | [[⌃⌥Space]] (segurando) |
 | Ler respostas em voz alta | Quando eu falar |
 | Vozes | Vozes do Mac, uma diferente por parça |
 | Notificações | Ligadas, menos quando a janela está visível |
-| Manter parças na frente | Desligado |
 | Máximo de parças abertos | 9 (ajudantes não contam) |
 | Permissões | Perguntar antes |
 | Touch ID pra Permitir | Por perfil, desligado |
