@@ -50,7 +50,7 @@ function Hero() {
             </h1>
             <p className="mt-7 max-w-[34rem] text-[18px] leading-7 text-pretty text-dim">
               {tx(
-                'ttyl keeps a crew of {mates} in one window on your Mac, side by side above one input bar. Each one is a real coding agent: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Give it a job, tuck it away, get on with your day. It pings you when it needs you.',
+                'ttyl keeps a crew of {mates} in one window on your Mac, side by side above one input bar. Each one is a real coding agent: Claude Code, Codex, Antigravity, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Give it a job, tuck it away, get on with your day. It pings you when it needs you.',
                 { mates: <span className="text-ink">{t('mates')}</span> },
               )}
             </p>
@@ -314,7 +314,7 @@ const FAQ: FaqItem[] = [
     id: 'claude',
     question: t('Which agents can a mate run on?'),
     answer:
-      t('Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code. Mix them freely: one mate on Claude, the next on Codex. Each agent runs on your own subscription, signed in once with its own CLI, and ttyl never sees or stores your credentials. Claude mates can also run on a Console API key.'),
+      t('Claude Code, Codex, Antigravity, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code. Mix them freely: one mate on Claude, the next on Codex. Each agent runs on your own subscription, signed in once with its own CLI, and ttyl never sees or stores your credentials. Claude mates can also run on a Console API key.'),
   },
   {
     id: 'local',
@@ -457,7 +457,7 @@ export function App() {
               {t('Not just Claude.')} <span className="text-faint">{t('Bring every agent you pay for.')}</span>
             </>
           }
-          lede={t('A mate can run Claude Code, Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code or Kimi Code. Mix them in one crew and @all of them at once. Each runs on your own subscription, signed in with its own CLI.')}
+          lede={t('A mate can run Claude Code, Codex, Antigravity, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code or Kimi Code. Mix them in one crew and @all of them at once. Each runs on your own subscription, signed in with its own CLI.')}
         >
           <AgentGrid />
         </Section>
