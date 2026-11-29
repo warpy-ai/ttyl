@@ -64,6 +64,8 @@ interface Props {
   /** The workspace new mates join. */
   workspace?: number
   setWorkspace?(n: number): void
+  /** Whether a mate's card is on screen: its own question shows there, so the strip stays away (the keys still answer). */
+  shows?(id: string): boolean
 }
 
 interface Option {
@@ -101,7 +103,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {} }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {}, shows = () => false }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -1193,7 +1195,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           onRemove={(q) => void queueAction(q, 'remove')}
         />
       )}
-      {ask && askMate && !options.length && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
+      {ask && askMate && !options.length && !shows(askMate.id) && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
       {stashOpen && stashList.length > 0 && !options.length && (
         <div className="popover stash-list glass" role="listbox" aria-label={t('Stashed drafts')} onMouseLeave={() => setStashOpen(false)}>
           {stashList.map((s) => (

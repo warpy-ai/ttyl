@@ -24,7 +24,9 @@ import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
 const TITLE_H = 56
-const BAR_ROOM = 84
+/** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
+const BAR_BOTTOM = 14
+const BAR_GAP = 10
 const MARGIN = 8
 /** The Inbox column's width (⌘B). */
 const INBOX_W = 248
@@ -95,12 +97,24 @@ export function Window({ shell, sheet }: Props) {
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
+  // The cards end above the input bar as tall as it is now: with a
+  // permission strip, a note or an error on top, the cards make room
+  // instead of hiding under it.
+  const barRef = useRef<HTMLDivElement>(null)
+  const [barH, setBarH] = useState(56)
+  useEffect(() => {
+    const el = barRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => setBarH(Math.round(el.getBoundingClientRect().height)))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
   const left = MARGIN + (inbox ? INBOX_W + MARGIN : 0)
   const area: Rect = {
     x: left,
     y: TITLE_H,
     w: Math.max(MIN_W, view.w - left - MARGIN),
-    h: Math.max(200, view.h - TITLE_H - BAR_ROOM),
+    h: Math.max(200, view.h - TITLE_H - BAR_BOTTOM - barH - BAR_GAP),
   }
   // Focus mode: the box attached above the bar, bar-wide.
   const panelW = Math.min(760, area.w)
@@ -257,8 +271,8 @@ export function Window({ shell, sheet }: Props) {
           <Huddle bridge={bridge} state={state} view={huddle} />
         </div>
       )}
-      <div className="window-bar">
-        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} />
+      <div className="window-bar" ref={barRef}>
+        <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} shows={(id) => here.includes(id) && (!focus || id === focus) && (!zoomed || id === zoomed)} />
       </div>
       {s.sheet && (
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>
