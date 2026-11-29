@@ -1537,20 +1537,6 @@ fn usage_line(u: &ttyl_api::api::UsageView) -> String {
     parts.join(" · ")
 }
 
-#[cfg(test)]
-mod tests {
-    use super::parse_mentions;
-
-    #[test]
-    fn mentions() {
-        assert_eq!(
-            parse_mentions("@2 @research hi there"),
-            (vec!["2".into(), "research".into()], "hi there".into())
-        );
-        assert_eq!(parse_mentions("hello @2"), (vec![], "hello @2".into()));
-    }
-}
-
 /// Runs one of a mate's own tools through its worker's socket
 /// (docs/MATE-CLI.md): exit 2 outside a mate, 1 when the tool refuses.
 async fn shell_tool(tool: &str, args: serde_json::Value) {
@@ -1586,5 +1572,19 @@ async fn shell_tool(tool: &str, args: serde_json::Value) {
             eprintln!("{e}");
             std::process::exit(1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_mentions;
+
+    #[test]
+    fn mentions() {
+        assert_eq!(
+            parse_mentions("@2 @research hi there"),
+            (vec!["2".into(), "research".into()], "hi there".into())
+        );
+        assert_eq!(parse_mentions("hello @2"), (vec![], "hello @2".into()));
     }
 }
