@@ -112,6 +112,35 @@ body {
     var(--wall-c);
 }
 
+/* The app's one window is "warm ink" (docs/DESIGN.md, "Surfaces"); the live
+   demo wears it so it looks like the app, while the page stays neutral. */
+.app-ink {
+  --win-bg: #ebe6e1;
+  --solid: #fcfaf8;
+  --glass: rgba(252, 250, 248, 0.9);
+  --edge: rgba(40, 20, 10, 0.08);
+  --text: #1c1714;
+  --text-dim: #62574f;
+  --text-faint: #8f837a;
+  --fill: rgba(40, 20, 10, 0.06);
+  --fill-strong: rgba(40, 20, 10, 0.1);
+  background: var(--win-bg);
+  color: var(--text);
+}
+@media (prefers-color-scheme: dark) {
+  .app-ink {
+    --win-bg: #16110f;
+    --solid: #221a17;
+    --glass: rgba(34, 26, 23, 0.9);
+    --edge: rgba(255, 220, 200, 0.09);
+    --text: #efe6df;
+    --text-dim: #a8988d;
+    --text-faint: #75675e;
+    --fill: rgba(255, 230, 215, 0.07);
+    --fill-strong: rgba(255, 230, 215, 0.12);
+  }
+}
+
 /* Status motion from DESIGN.md ("Status"). */
 @keyframes breathe { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
 @keyframes shake {

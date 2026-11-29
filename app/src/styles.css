@@ -155,7 +155,6 @@ button { font: inherit; color: inherit; }
 .ws-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1.5px var(--ask); }
 .ws-pop {
   position: fixed;
-  transform: translateY(-100%);
   display: flex;
   gap: 8px;
   padding: 8px;
@@ -164,7 +163,7 @@ button { font: inherit; color: inherit; }
   z-index: 10;
 }
 .menu-head { padding: 4px 10px 2px; font-size: 11px; color: var(--text-dim); }
-.menu.ws-rename { position: absolute; left: 0; bottom: calc(100% + 8px); }
+.menu.ws-rename { position: absolute; left: 0; top: calc(100% + 8px); }
 
 /* Pills: Setup's buttons and the coding team's tags build on these. */
 .pill {

@@ -300,14 +300,14 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           e.preventDefault()
           setHover(null)
           setMore(null)
-          // Above the icon, and kept on screen at the right edge.
+          // Under the icon (the row is in the title bar), kept on screen at the right edge.
           const r = e.currentTarget.getBoundingClientRect()
-          setMenu({ c, x: Math.min(e.clientX, innerWidth - 240), y: r.top - 6 })
+          setMenu({ c, x: Math.min(e.clientX, innerWidth - 240), y: r.bottom + 6 })
         }}
         onMouseEnter={(e) => {
-          // The label rises above the icon, clear of the bar.
+          // The label drops under the icon: the row is in the title bar.
           const r = e.currentTarget.getBoundingClientRect()
-          setHover({ c, x: r.left, y: r.top - 10 })
+          setHover({ c, x: r.left, y: r.bottom + 10 })
         }}
       >
         <Glyph slot={c.slot} />
@@ -376,7 +376,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                   onClick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect()
                     setMenu(null)
-                    setMore(more?.n === w.n ? null : { n: w.n, x: r.left, y: r.top - 10 })
+                    setMore(more?.n === w.n ? null : { n: w.n, x: r.left, y: r.bottom + 10 })
                   }}
                 >
                   +{hidden.length}
@@ -394,7 +394,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       )}
 
       {hover && !menu && (
-        <div className="dock-label glass" style={{ left: hover.x, top: hover.y, transform: 'translateY(-100%)' }}>
+        <div className="dock-label glass" style={{ left: hover.x, top: hover.y }}>
           {(() => {
             const c = state.mates.find((x) => x.id === hover.c.id) ?? hover.c
             return (
@@ -414,7 +414,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       )}
 
       {menu && (
-        <div className="menu glass" style={{ left: menu.x, bottom: innerHeight - menu.y + 4 }} role="menu">
+        <div className="menu glass" style={{ left: menu.x, top: menu.y }} role="menu">
           {menu.confirm ? (
             <>
               <div className="menu-note">
