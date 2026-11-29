@@ -4,12 +4,12 @@
 // desktop (drag a header to swap, drag a gap to resize, ⌘⇧E expand, ⌘⇧F
 // focus, ⌘M / ⌘W put away, ⌥⌘A arrange, ⌥⌘M minimize all, ⌘` cycle),
 // and the input bar runs along the bottom. Each box is a session with
-// terminal tabs; its tear-off button floats it as its own window. ⌘B
-// shows the Inbox as a column on the left (closed at first).
+// terminal tabs. ⌘B shows the Inbox as a column on the left (closed at
+// first). Settings and Setup open as a sheet over the sessions.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Bridge } from '../lib/bridge.ts'
-import { createStage, type StageState } from '../lib/stage.ts'
+import type { Shell, Show } from '../lib/bridge.ts'
+import { createStage, settingsSheet, type Sheet, type StageState } from '../lib/stage.ts'
 import { label, useDaemon, useTarget, type DaemonState } from '../lib/store.ts'
 import { GROUPS, groupMates, rowLine } from '../lib/inbox.ts'
 import { Glyph } from '../lib/glyphs.tsx'
@@ -18,6 +18,8 @@ import { useWindowShortcuts } from '../lib/shortcuts.ts'
 import { t } from '../lib/i18n/index.ts'
 import { Bar } from './Bar.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
+import { Manage } from './Manage.tsx'
+import { Onboarding } from './Onboarding.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
@@ -28,16 +30,23 @@ const MARGIN = 8
 const INBOX_W = 248
 
 interface Props {
-  bridge: Bridge
-  /** The session to show first (the shell's `mate`). */
-  initial?: string | null
+  shell: Shell
+  /** What to show first: a mate's session, or Setup on the first run. */
+  first: Show | null
 }
 
-export function Window({ bridge: outer, initial }: Props) {
-  const state = useDaemon(outer)
+/** The sheet `first` opens with, if any. */
+function firstSheet(first: Show | null): Sheet | null {
+  if (first?.kind === 'setup') return { kind: 'setup' }
+  if (first?.kind === 'settings') return settingsSheet(first.tab)
+  return null
+}
+
+export function Window({ shell, first }: Props) {
+  const state = useDaemon(shell)
   const mates = useRef(state.mates)
   mates.current = [...state.mates, ...state.helpers]
-  const stage = useMemo(() => createStage(outer, () => mates.current), [outer])
+  const stage = useMemo(() => createStage(shell, () => mates.current, firstSheet(first)), [shell])
   const bridge = stage.bridge
   const [s, setS] = useState<StageState>(stage.get())
   useEffect(() => stage.on(setS), [stage])
@@ -50,9 +59,9 @@ export function Window({ bridge: outer, initial }: Props) {
     const ids = target.flatMap((x) => (x.kind === 'mate' ? [x.id] : []))
     if (ids.length === 1 && !s.open.has(ids[0]!)) void bridge.openBox(ids[0]!, { focus: false })
   }, [target])
-  // The shell (menu bar, a notification) asked to show a mate here.
-  useEffect(() => outer.onFocusSession((id) => void bridge.openBox(id, { focus: true })), [outer, bridge])
-  useEffect(() => outer.onFocusBar(() => void bridge.focusBar()), [outer, bridge])
+  // The shell (menu bar, a notification, ⌥Space) asked to show something.
+  useEffect(() => shell.onShow(stage.show), [shell, stage])
+  const initial = first?.kind === 'mate' ? first.id : null
   useEffect(() => {
     if (initial) void bridge.openBox(initial, { focus: true })
   }, [initial, state.mates.length > 0])
@@ -167,7 +176,7 @@ export function Window({ bridge: outer, initial }: Props) {
               <path d="M4.2 1.5v9" />
             </svg>
           </button>
-          <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void outer.showManage().catch(() => {})}>
+          <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
             <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
               <circle cx="6" cy="6" r="1.8" />
               <path d="M6 1v1.4M6 9.6V11M1 6h1.4M9.6 6H11M2.5 2.5l1 1M8.5 8.5l1 1M9.5 2.5l-1 1M3.5 8.5l-1 1" strokeLinecap="round" />
@@ -216,13 +225,9 @@ export function Window({ bridge: outer, initial }: Props) {
               bridge={bridge}
               state={state}
               mate={mate}
-              focused={s.focused === id}
+              focused={s.focused === id && !s.sheet}
               expanded={id === zoomed}
               focusMode={id === focus}
-              onTearOff={() => {
-                void bridge.hideBox(id)
-                void outer.openBox(id, { focus: true }).catch(() => {})
-              }}
             />
           </div>
         )
@@ -256,6 +261,21 @@ export function Window({ bridge: outer, initial }: Props) {
       <div className="window-bar">
         <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} />
       </div>
+      {s.sheet && (
+        <div className="window-sheet" style={{ top: TITLE_H }}>
+          {s.sheet.kind === 'setup' ? (
+            <Onboarding bridge={bridge} />
+          ) : (
+            <Manage
+              bridge={bridge}
+              tab={s.sheet.tab}
+              setTab={(tab) => void bridge.showManage(tab)}
+              workspace={s.sheet.workspace}
+              setWorkspace={(n) => void bridge.showManage('workspaces', n)}
+            />
+          )}
+        </div>
+      )}
     </div>
   )
 }

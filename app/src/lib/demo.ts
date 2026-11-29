@@ -2,7 +2,7 @@
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
 import { createDemoTerms } from './demo-terms.ts'
-import type { Bridge, ManageTab } from './bridge.ts'
+import type { Shell } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
 import type { Target } from './routing.ts'
@@ -61,22 +61,6 @@ class Bus<T> {
     for (const l of [...this.ls]) l(v)
   }
 }
-
-export interface DemoWindows {
-  open: Map<string, { expanded: boolean; panel?: boolean }>
-  focused: string | null
-  huddle: boolean
-  manage: ManageTab | null
-  /** The workspace the settings panel shows. */
-  manageWorkspace: number | null
-  /** The input bar is open (closed, the ⌥Space pill shows). */
-  bar: boolean
-  /** Focus mode: the mate attached above the bar. */
-  focus: string | null
-}
-
-export const demoWindows = new Bus<DemoWindows>()
-const windows: DemoWindows = { open: new Map(), focused: null, huddle: false, manage: null, manageWorkspace: null, bar: true, focus: null }
 
 let seq = 0
 const id = (p: string) => `${p}_${(++seq).toString(36)}${Math.random().toString(36).slice(2, 6)}`
@@ -146,16 +130,14 @@ const SEARCH_SOURCES = [
   { title: 'The official guide', url: 'https://docs.github.com/en' },
 ]
 
-export function createDemoBridge(): Bridge {
+export function createDemoBridge(): Shell {
   const events = new Bus<StreamEvent>()
   const pluginsApi = createDemoPlugins((plugins) => events.emit({ type: 'plugins', plugins }))
   const skillsApi = createDemoSkills((skills) => events.emit({ type: 'skills', skills }), (s) => demoPluginView(s))
   const targets = new Bus<Target[]>()
-  const closeAsks = new Bus<string>()
   let voiceWords: string[] = ['Tauri', 'Supabase']
-  const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
-  const palettes = new Bus<null>()
-  const inboxes = new Bus<null>()
+  /** The sessions the window shows: their replies arrive read. */
+  let shown = new Set<string>()
   const mates = new Map<string, MateView>()
   const demoTerms = createDemoTerms((ev) => events.emit(ev))
   const messages = new Map<string, MessageView[]>()
@@ -844,7 +826,7 @@ export function createDemoBridge(): Bridge {
   const reply = (c: MateView, text: string, extra: Partial<MessageView> = {}) => {
     const m = msg(c.id, 'mate', text, 0, extra)
     messages.get(c.id)!.push(m)
-    c.unread += windows.open.has(c.id) ? 0 : 1
+    c.unread += shown.has(c.id) ? 0 : 1
     c.last_reply = text.split('\n').find((l) => l.trim())?.trim()
     // "Until it changes" ends with the next reply.
     if (c.later_until === 0) Object.assign(c, { later_until: undefined, back: true })
@@ -1568,8 +1550,6 @@ export function createDemoBridge(): Bridge {
     }
   }
 
-  const publish = () => demoWindows.emit({ ...windows, open: new Map(windows.open) })
-
   // Voice output, through the browser's own speech synthesis when it has one.
   const speechBus = new Bus<SpeechEvent>()
   let speechPrefs: SpeechPrefs = { ...DEFAULT_SPEECH }
@@ -1597,117 +1577,14 @@ export function createDemoBridge(): Bridge {
     },
     setTarget: (t) => targets.emit(t),
     onTarget: (cb) => targets.on(cb),
-    openBox: async (cid, opts) => {
-      // In focus mode, opening another mate moves the focus to it.
-      if (windows.focus && windows.focus !== cid) windows.focus = cid
-      // Boxes only show with the bar: opening one brings both back.
-      windows.bar = true
-      const prev = windows.open.get(cid)
-      windows.open.set(cid, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
-      if (opts?.focus !== false) windows.focused = cid
-      publish()
-    },
-    hideBox: async (cid) => {
-      if (windows.focus === cid) windows.focus = null
-      windows.open.delete(cid)
-      if (windows.focused === cid) windows.focused = null
-      publish()
-    },
-    toggleFocus: async (cid) => {
-      if (!windows.open.has(cid)) return
-      windows.focus = windows.focus === cid ? null : cid
-      if (windows.focus) {
-        windows.focused = cid
-        windows.bar = true
-      }
-      publish()
-    },
-    askClose: (cid) => closeAsks.emit(cid),
-    quote: (mateId, text, note) => quotes.emit({ mateId, text, ...(note !== undefined ? { note } : {}) }),
-    onQuote: (cb) => quotes.on(cb),
-    palette: () => palettes.emit(null),
-    onPalette: (cb) => palettes.on(() => cb()),
-    inbox: () => inboxes.emit(null),
-    onInbox: (cb) => inboxes.on(() => cb()),
-    onAskClose: (cb) => closeAsks.on(cb),
-    toggleExpand: async (cid) => {
-      windows.focus = null
-      const w = windows.open.get(cid)
-      if (w) w.expanded = !w.expanded
-      publish()
-    },
-    boxPanel: async (cid, open) => {
-      const w = windows.open.get(cid)
-      if (!w || !!w.panel === open) return
-      w.panel = open
-      publish()
-    },
-    startDrag: () => {},
-    // The demo desktop tiles the boxes itself (views/Desktop.tsx).
-    tileDrag: () => {},
-    tileResize: () => {},
-    tileRelease: () => {},
-    onTile: () => () => {},
-    onTileTarget: () => () => {},
-    showHuddle: async () => {
-      windows.huddle = true
-      publish()
-    },
-    hideHuddle: async () => {
-      windows.huddle = false
-      publish()
-    },
-    showBar: async () => {
-      windows.bar = true
-      publish()
-    },
-    hideBar: async () => {
-      windows.bar = false
-      publish()
-    },
-    focusBar: async () => {
-      if (!windows.bar) {
-        windows.bar = true
-        publish()
-      }
-      document.querySelector<HTMLTextAreaElement>('.bar textarea')?.focus()
-    },
-    setHitRegions: () => {},
-    arrangeBoxes: async () => {},
-    // One screen in the demo: nothing to gather, nowhere to drag the bar.
-    gatherBoxes: async () => {},
-    setWorkspace: () => {},
-    barDrag: () => {},
-    barHome: () => {},
-    minimizeAll: async () => {
-      windows.focus = null
-      windows.open.clear()
-      windows.focused = null
-      publish()
-    },
-    cycleBoxes: async () => {
-      const ids = [...windows.open.keys()]
-      if (!ids.length) return
-      windows.focused = ids[(ids.indexOf(windows.focused ?? '') + 1) % ids.length]!
-      publish()
-    },
+    onShow: () => () => {},
+    windowShows: (ids) => void (shown = new Set(ids)),
     openFile: async () => {},
     openTerminal: async () => {},
     openMateFolder: async () => {},
     onFocusChange: () => () => {},
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},
-    showManage: async (tab, workspace) => {
-      windows.manage = workspace ? 'workspaces' : (tab ?? windows.manage ?? 'routines')
-      windows.manageWorkspace = workspace ?? windows.manageWorkspace
-      windows.bar = true
-      publish()
-    },
-    hideManage: async () => {
-      windows.manage = null
-      publish()
-    },
-    onManage: (cb) => demoWindows.on((w) => w.manage && cb(w.manage, w.manageWorkspace ?? undefined)),
     openUrl: async (url) => {
       // The demo has no browser sign-in; the connect call simulates one.
       if (!url.startsWith('https://example.com/')) window.open(url, '_blank', 'noopener')
@@ -1791,9 +1668,6 @@ export function createDemoBridge(): Bridge {
     setLanguage: async () => {},
     termAttach: (tid, onData) => demoTerms.attach(tid, onData),
     termWrite: (tid, data) => demoTerms.write(tid, data),
-    showWindow: async () => {},
-    onFocusSession: () => () => {},
-    onFocusBar: () => () => {},
     ...demoSetup(voice),
   }
 }
@@ -1818,7 +1692,7 @@ function demoAgent(id: string, installed: CheckState, signed_in: CheckState, met
  * sign-in start missing, and each fix lands a moment later.
  */
 function demoSetup(voice: Bus<VoiceEvent>): Pick<
-  Bridge,
+  Shell,
   | 'setupStatus'
   | 'tailscaleStatus'
   | 'setupRun'
@@ -1826,8 +1700,6 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
   | 'requestPermission'
   | 'openPermissionSettings'
   | 'setupFinish'
-  | 'showOnboarding'
-  | 'hideOnboarding'
 > {
   const status: SetupStatus = {
     tools: [
@@ -1909,7 +1781,5 @@ function demoSetup(voice: Bus<VoiceEvent>): Pick<
     },
     openPermissionSettings: async () => {},
     setupFinish: async () => {},
-    showOnboarding: async () => {},
-    hideOnboarding: async () => {},
   }
 }

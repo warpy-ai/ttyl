@@ -3,7 +3,6 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { useHitRegions } from '../lib/hit.ts'
 import { boxShortcut } from '../lib/shortcuts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
@@ -62,8 +61,6 @@ interface Props {
   state: DaemonState
   target: Target[]
   setTarget(t: Target[]): void
-  /** Drawn beside the bar, on its right: the workspaces. */
-  aside?: React.ReactNode
   /** The workspace new mates join. */
   workspace?: number
   setWorkspace?(n: number): void
@@ -104,7 +101,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
   )
 }
 
-export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, setWorkspace = () => {} }: Props) {
+export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorkspace = () => {} }: Props) {
   // ---- drafts: one per mate, kept across restarts (docs/DESIGN.md, "Drafts") ----
   const key = draftKey(target)
   const lastKey = useRef(key)
@@ -122,16 +119,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   const [active, setActive] = useState(0)
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
-  const root = useRef<HTMLDivElement>(null)
   const open = state.mates
-  useHitRegions(
-    bridge,
-    root,
-    '.bar, .bar-grip, .inbox, .ib-count, .stash-count, .usage-meter, .notes-strip, .drag-ghost, .popover, .ask-strip, .queue-strip, .attach-strip, .bar-error, .review, .voice-note, .ws-num, .ws-more, .dock-icon, .ws-pop, .dock-label, .menu, .new-ws, .cmd-note, .model-menu',
-  )
-
-  // ⌥⌘G gathers the boxes of the workspace showing here.
-  useEffect(() => bridge.setWorkspace(workspace), [bridge, workspace])
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld ----
   const [attached, setAttached] = useState<Pending[]>(() => firstDraft.current?.attached ?? [])
@@ -747,19 +735,6 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
 
   useEffect(() => setActive(0), [options.length])
 
-  // ⌥Space (or ⌘1–9 from a box) brings the bar forward: put the caret in
-  // the field so you can type straight away.
-  // The window got the keyboard: the field takes it, unless a click just put
-  // it somewhere else in the bar (the New workspace form, a menu's search).
-  useEffect(
-    () =>
-      bridge.onFocusChange((f) => {
-        const at = document.activeElement
-        if (f && (!at || at === document.body)) input.current?.focus()
-      }),
-    [bridge],
-  )
-
   useEffect(() => {
     const t = input.current
     if (!t) return
@@ -851,9 +826,9 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         workspaceSettings: (n) => void bridge.showManage('workspaces', n),
         arrange: () => void bridge.arrangeBoxes(),
         minimizeAll: () => void bridge.minimizeAll(),
-        gather: () => void bridge.gatherBoxes(),
         cycle: () => void bridge.cycleBoxes(),
         settings: (t) => void bridge.showManage(t, t === 'workspaces' ? workspace : undefined),
+        setup: () => void bridge.showOnboarding(),
         command: (name) => {
           setText(`/${name} `)
           focus()
@@ -1085,7 +1060,7 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       e.preventDefault()
       if (text) setText('')
       else if (target.length) setTarget([])
-      else bridge.hideBar()
+      else void bridge.hideHuddle()
       return
     }
     if (e.key === 'Backspace' && !text && target.length) {
@@ -1120,7 +1095,6 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
   return (
     <div
       className="bar-wrap"
-      ref={root}
       // A click on the bar while another app is in front brings ttyl
       // forward and gives the bar the keyboard, so you can type at once.
       onMouseDownCapture={() => {
@@ -1255,19 +1229,6 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
       )}
       <div className="bar-line">
       <div
-        className="bar-grip"
-        role="separator"
-        aria-label={t('Move the bar')}
-        title={t("Drag to move the bar to any screen. Double-click to send it back to the Dock's screen.")}
-        onMouseDown={(e) => {
-          if (e.button !== 0) return
-          e.preventDefault()
-          bridge.barDrag()
-        }}
-        onMouseUp={() => bridge.tileRelease()}
-        onDoubleClick={(e) => (e.preventDefault(), bridge.barHome())}
-      />
-      <div
         className={`bar glass${dropOver ? ' drop-over' : ''}`}
         // In a browser (the demo), files arrive as HTML drops instead.
         onDragOver={(e) => {
@@ -1401,7 +1362,6 @@ export function Bar({ bridge, state, target, setTarget, aside, workspace = 1, se
         </button>
         {pending && <div key={pending.id} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
       </div>
-      {aside}
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
       {!state.connected && <div className="dim" style={{ fontSize: 12, paddingTop: 4 }}>{t("Can't reach ttyld. Is it running?")}</div>}

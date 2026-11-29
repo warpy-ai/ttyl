@@ -19,10 +19,9 @@ export function boxShortcut(e: Pick<KeyboardEvent, 'metaKey' | 'altKey' | 'shift
   return null
 }
 
-/** Shortcuts that work from any ttyl window (docs/DESIGN.md, "Shortcuts"). */
-export function useWindowShortcuts(bridge: Bridge, on = true) {
+/** The window's shortcuts (docs/DESIGN.md, "Shortcuts"). */
+export function useWindowShortcuts(bridge: Bridge) {
   useEffect(() => {
-    if (!on) return
     /** ⌘1–9 switches the input to mate N and shows its box; ⌘0 opens the inbox. */
     async function switchTo(n: number) {
       if (n === 0) return bridge.inbox()
@@ -46,9 +45,6 @@ export function useWindowShortcuts(bridge: Bridge, on = true) {
       } else if (e.altKey && e.code === 'KeyM') {
         e.preventDefault()
         bridge.minimizeAll()
-      } else if (e.altKey && !e.shiftKey && e.code === 'KeyG') {
-        e.preventDefault()
-        bridge.gatherBoxes()
       } else if (e.altKey && e.code === 'KeyV' && bridge.demo) {
         // In the app ⌥⌘V is a global shortcut owned by the shell.
         e.preventDefault()
@@ -71,5 +67,5 @@ export function useWindowShortcuts(bridge: Bridge, on = true) {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [bridge, on])
+  }, [bridge])
 }

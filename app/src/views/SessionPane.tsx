@@ -73,11 +73,9 @@ interface Props {
   expanded: boolean
   /** Focus mode (⌘⇧F). */
   focusMode: boolean
-  /** Opens the session as its own floating window. */
-  onTearOff(): void
 }
 
-export function SessionPane({ bridge, state, mate, focused, expanded, focusMode, onTearOff }: Props) {
+export function SessionPane({ bridge, state, mate, focused, expanded, focusMode }: Props) {
   const terms = useTerms(bridge, mate.id)
   const [tab, setTab] = useState<SessionTab>('stream')
   // Tabs a mate opened that you haven't looked at yet.
@@ -220,7 +218,7 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode,
       focused={focused}
       expanded={expanded}
       focusMode={focusMode}
-      pane={{ tabs, body, stream: tab === 'stream', onTearOff }}
+      pane={{ tabs, body, stream: tab === 'stream' }}
     />
   )
 }

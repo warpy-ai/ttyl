@@ -1,11 +1,10 @@
-// The floating app's window manager, inside one window (views/Window.tsx).
-// Every command the shell runs on separate macOS windows (open, hide,
-// expand, focus mode, side panel, arrange, minimize all, cycle, huddle)
-// runs here on tiles instead, so boxes, the bar and the workspaces row keep
-// working exactly as on the desktop. Tiles are kept per workspace, like
-// Rex tabs: switching workspace swaps the whole set.
+// The one window's manager (views/Window.tsx): which sessions show as
+// tiles (open, hide, expand, focus mode, side panel, arrange, minimize all,
+// cycle), the huddle, and the Settings or Setup sheet over them. It wraps
+// the shell into the Bridge everything inside the window uses, and runs
+// what the shell asks to show (lib/bridge.ts, `Show`).
 
-import type { Bridge } from './bridge.ts'
+import type { Bridge, ManageTab, Shell, Show } from './bridge.ts'
 import type { MateView } from './types.ts'
 
 type Listener<T> = (v: T) => void
@@ -33,6 +32,31 @@ export interface StageState {
   minimized: string[]
   /** ⌥⌘A asks the tiling to start over. */
   arranged: number
+  /** Settings or Setup, over the sessions. */
+  sheet: Sheet | null
+}
+
+export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { kind: 'setup' }
+
+/**
+ * A settings tab by name, from the menu bar menu or a command
+ * (`workspace:N` opens one workspace's settings). Old names still land on
+ * the tab that took them over.
+ */
+export function settingsSheet(name: string, workspace = 1): Sheet {
+  const n = name.startsWith('workspace:') ? Number(name.slice(10)) : NaN
+  if (n >= 1 && n <= 9) return { kind: 'settings', tab: 'workspaces', workspace: n }
+  const tab: ManageTab =
+    name === 'workspaces' || name === 'team'
+      ? 'workspaces'
+      : name === 'apps' || name === 'integrations'
+        ? 'apps'
+        : name === 'skills' || name === 'plugins'
+          ? 'skills'
+          : name === 'profiles' || name === 'voice' || name === 'phone' || name === 'about'
+            ? name
+            : 'routines'
+  return { kind: 'settings', tab, workspace }
 }
 
 export interface Stage {
@@ -41,6 +65,8 @@ export interface Stage {
   /** The bridge for everything inside the window. */
   bridge: Bridge
   setWorkspace(n: number): void
+  /** Runs what the shell asked to show. */
+  show(what: Show): void
   /** The workspace a mate lives in (helpers: their parent's). */
   workspaceOf(id: string): number | null
 }
@@ -61,11 +87,8 @@ function load(): Saved | null {
   }
 }
 
-/**
- * `mates()` reads the live mate list (store.ts); `outer` is the shell's
- * bridge, used for the rest and for tearing a box off into its own window.
- */
-export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
+/** `mates()` reads the live mate list (store.ts). */
+export function createStage(outer: Shell, mates: () => MateView[], first: Sheet | null = null): Stage {
   const saved = load()
   const s: StageState = {
     open: new Map((saved?.open ?? []).map(([id, expanded]) => [id, { expanded }])),
@@ -75,16 +98,20 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
     workspace: saved?.workspace ?? 1,
     minimized: [],
     arranged: 0,
+    sheet: first,
   }
   const bus = new Bus<StageState>()
   const palettes = new Bus<null>()
   const inboxes = new Bus<null>()
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const closeAsks = new Bus<string>()
+  /** Tells the shell what is on screen (for its notification rules). */
+  const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace }))
     } catch {}
+    report()
     bus.emit({ ...s, open: new Map(s.open) })
   }
 
@@ -111,10 +138,7 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
     openBox: async (raw, opts) => {
       const id = topOf(raw)
       const ws = workspaceOf(id)
-      if (ws != null && ws !== s.workspace) {
-        s.workspace = ws
-        outer.setWorkspace(ws)
-      }
+      if (ws != null && ws !== s.workspace) s.workspace = ws
       if (s.focus && s.focus !== id) s.focus = id
       const prev = s.open.get(id)
       s.open.set(id, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
@@ -146,13 +170,6 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
       if (s.focus) s.focused = id
       publish()
     },
-    // The window tiles the boxes itself (views/Window.tsx).
-    startDrag: () => {},
-    tileDrag: () => {},
-    tileResize: () => {},
-    tileRelease: () => {},
-    onTile: () => () => {},
-    onTileTarget: () => () => {},
     showHuddle: async () => {
       s.huddle = true
       publish()
@@ -161,14 +178,7 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
       s.huddle = false
       publish()
     },
-    // The bar is part of the window: it never hides, and has no hit regions.
-    showBar: focusBar,
-    hideBar: async () => {
-      s.huddle = false
-      publish()
-    },
     focusBar,
-    setHitRegions: () => {},
     arrangeBoxes: async () => {
       s.arranged++
       for (const w of s.open.values()) w.expanded = false
@@ -190,23 +200,17 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
       }
       publish()
     },
-    // One window: nothing to gather.
-    gatherBoxes: async () => {},
     setWorkspace: (n) => {
       if (s.workspace === n) return
       s.workspace = n
-      outer.setWorkspace(n)
       publish()
     },
-    barDrag: () => {},
-    barHome: () => {},
     cycleBoxes: async () => {
       const ids = [...s.open.keys()]
       if (!ids.length) return
       s.focused = ids[(ids.indexOf(s.focused ?? '') + 1) % ids.length]!
       publish()
     },
-    // These stay inside the window instead of reaching the floating bar.
     palette: () => (palettes.emit(null), void focusBar()),
     onPalette: (cb) => palettes.on(() => cb()),
     inbox: () => inboxes.emit(null),
@@ -215,15 +219,60 @@ export function createStage(outer: Bridge, mates: () => MateView[]): Stage {
     onQuote: (cb) => quotes.on(cb),
     askClose: (id) => closeAsks.emit(id),
     onAskClose: (cb) => closeAsks.on(cb),
-    // The window takes its own focus; boxes inside follow `focused`.
-    onFocusChange: () => () => {},
+    showManage: async (tab, workspace) => {
+      const prev = s.sheet?.kind === 'settings' ? s.sheet : null
+      s.sheet = {
+        kind: 'settings',
+        tab: workspace ? 'workspaces' : (tab ?? prev?.tab ?? 'routines'),
+        workspace: workspace ?? prev?.workspace ?? s.workspace,
+      }
+      publish()
+    },
+    hideManage: async () => {
+      if (s.sheet?.kind !== 'settings') return
+      s.sheet = null
+      publish()
+      void focusBar()
+    },
+    showOnboarding: async () => {
+      s.sheet = { kind: 'setup' }
+      publish()
+    },
+    hideOnboarding: async () => {
+      if (s.sheet?.kind !== 'setup') return
+      s.sheet = null
+      publish()
+      void focusBar()
+    },
   }
 
+  const show = (what: Show) => {
+    if (what.kind === 'mate') {
+      // A mate you asked to see comes out from under a sheet.
+      if (what.focus) s.sheet = null
+      void bridge.openBox(what.id, { focus: what.focus })
+    }
+    else if (what.kind === 'bar') {
+      s.sheet = null
+      publish()
+      void focusBar()
+    }
+    else if (what.kind === 'huddle') void bridge.showHuddle()
+    else if (what.kind === 'arrange') void bridge.arrangeBoxes()
+    else if (what.kind === 'setup') void bridge.showOnboarding()
+    else {
+      s.sheet = settingsSheet(what.tab, s.workspace)
+      publish()
+    }
+  }
+
+  report()
   return {
     get: () => ({ ...s, open: new Map(s.open) }),
     on: (cb) => bus.on(cb),
     bridge,
     setWorkspace: (n) => bridge.setWorkspace(n),
+    show,
     workspaceOf,
   }
 }

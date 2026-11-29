@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Bridge } from './bridge.ts'
+import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { SubagentDetail, ApprovalView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
 import { t } from './i18n/index.ts'
@@ -18,7 +18,7 @@ export interface DaemonState {
 }
 
 /** Live view of every open mate and pending approval. */
-export function useDaemon(bridge: Bridge): DaemonState {
+export function useDaemon(bridge: Shell): DaemonState {
   const [mates, setMates] = useState<Map<string, MateView>>(new Map())
   const [approvals, setApprovals] = useState<Map<string, ApprovalView>>(new Map())
   const [merges, setMerges] = useState<Map<string, MergeView>>(new Map())
@@ -114,7 +114,7 @@ export function useDaemon(bridge: Bridge): DaemonState {
 }
 
 /** One mate's conversation, kept current. */
-export function useMessages(bridge: Bridge, mateId: string): MessageView[] {
+export function useMessages(bridge: Shell, mateId: string): MessageView[] {
   const [messages, setMessages] = useState<MessageView[]>([])
   useEffect(() => {
     if (!mateId) {
@@ -146,7 +146,7 @@ export function useMessages(bridge: Bridge, mateId: string): MessageView[] {
 }
 
 /** A mate's subagents with their transcripts, oldest first, kept current. */
-export function useSubagents(bridge: Bridge, mateId: string): SubagentDetail[] {
+export function useSubagents(bridge: Shell, mateId: string): SubagentDetail[] {
   const [agents, setAgents] = useState<SubagentDetail[]>([])
   useEffect(() => {
     if (!mateId) {
@@ -189,7 +189,7 @@ export function mergeSubagent(list: SubagentDetail[], ev: Extract<StreamEvent, {
 }
 
 /** A mate's recent turns, live: steps and the text being written. Oldest first. */
-export function useTurns(bridge: Bridge, mateId: string): TurnView[] {
+export function useTurns(bridge: Shell, mateId: string): TurnView[] {
   const [turns, setTurns] = useState<TurnView[]>([])
   useEffect(() => {
     if (!mateId) {
@@ -237,7 +237,7 @@ export function mergeTurn(list: TurnView[], ev: Extract<StreamEvent, { type: 'tu
 }
 
 /** The sticky target, shared by every window. */
-export function useTarget(bridge: Bridge): [Target[], (t: Target[]) => void] {
+export function useTarget(bridge: Shell): [Target[], (t: Target[]) => void] {
   const [target, setLocal] = useState<Target[]>([])
   const ref = useRef(target)
   ref.current = target
@@ -264,18 +264,4 @@ export function ago(ms: number): string {
   const h = Math.round(m / 60)
   if (h < 24) return `${h} h`
   return `${Math.round(h / 24)} d`
-}
-
-/**
- * The workspace you are in: the one you last picked, following the mate
- * you target. New mates join it.
- */
-export function useActiveWorkspace(state: DaemonState, target: Target[]): [number, (n: number) => void] {
-  const [picked, setPicked] = useState(1)
-  const first = target.find((t) => t.kind === 'mate')
-  const targetedWs = first && first.kind === 'mate' ? state.mates.find((c) => c.id === first.id)?.workspace : undefined
-  useEffect(() => {
-    if (targetedWs) setPicked(targetedWs)
-  }, [targetedWs])
-  return [picked, setPicked]
 }
