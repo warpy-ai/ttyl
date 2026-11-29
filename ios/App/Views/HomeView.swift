@@ -10,6 +10,8 @@ struct HomeView: View {
     @State private var showSettings = false
     @State private var draft = ""
     @FocusState private var typing: Bool
+    @State private var showInbox = false
+    @State private var inboxDrag: CGFloat = 0
 
     private var mates: [Mate] { model.board.byPriority }
     private var focused: Mate? {
@@ -19,7 +21,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $model.path) {
             VStack(spacing: 0) {
-                TopBar(onHost: { showSettings = true })
+                TopBar(onHost: { showSettings = true }, onInbox: openInbox)
                 if mates.isEmpty {
                     EmptyHome(onStart: { showNewMate = true })
                 } else {
@@ -60,6 +62,8 @@ struct HomeView: View {
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.9), value: typing)
             .background(Theme.bg)
+            .overlay(alignment: .leading) { edgeSwipe }
+            .overlay { inbox }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { id in
                 MateScreen(mateId: id)
@@ -71,9 +75,76 @@ struct HomeView: View {
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { focusedId = nil }
             }
         }
+        .onChange(of: model.path.count) { _, n in
+            if n > 0 { showInbox = false }
+        }
         .sheet(isPresented: $showNewMate) { NewMateSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showWorkspaces) { WorkspacesView() }
+    }
+
+    private func openInbox() {
+        typing = false
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) { showInbox = true }
+    }
+
+    private func closeInbox() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
+            showInbox = false
+            inboxDrag = 0
+        }
+    }
+
+    /// A thin strip on the left edge: swipe right to pull the inbox out.
+    private var edgeSwipe: some View {
+        Color.clear
+            .frame(width: 18)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 12).onEnded { v in
+                if v.translation.width > 50 { openInbox() }
+            })
+            .accessibilityHidden(true)
+    }
+
+    /// The inbox drawer over a dimmed home. Tap outside or swipe left to close.
+    @ViewBuilder
+    private var inbox: some View {
+        GeometryReader { geo in
+            let width = min(320, geo.size.width * 0.84)
+            ZStack(alignment: .leading) {
+                if showInbox {
+                    Color.black.opacity(0.45 * Double(1 + min(0, inboxDrag) / width))
+                        .ignoresSafeArea()
+                        .onTapGesture(perform: closeInbox)
+                        .transition(.opacity)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityLabel("Close inbox")
+                    InboxSidebar(onPick: { m in
+                        closeInbox()
+                        model.path.append(m.id)
+                    })
+                    .padding(.top, 8)
+                    .frame(width: width)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(Theme.surface.ignoresSafeArea())
+                    .overlay(alignment: .trailing) {
+                        Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1).ignoresSafeArea()
+                    }
+                    .offset(x: min(0, inboxDrag))
+                    .gesture(DragGesture(minimumDistance: 10)
+                        .onChanged { inboxDrag = $0.translation.width }
+                        .onEnded { v in
+                            if v.translation.width < -width / 3 || v.predictedEndTranslation.width < -width / 2 {
+                                closeInbox()
+                            } else {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { inboxDrag = 0 }
+                            }
+                        })
+                    .transition(.move(edge: .leading))
+                    .accessibilityAddTraits(.isModal)
+                }
+            }
+        }
     }
 }
 
@@ -81,9 +152,32 @@ struct HomeView: View {
 struct TopBar: View {
     @EnvironmentObject var model: AppModel
     var onHost: () -> Void
+    var onInbox: () -> Void
 
     var body: some View {
-        HStack {
+        HStack(spacing: 8) {
+            Button(action: onInbox) {
+                Image(systemName: "sidebar.left")
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(width: 34, height: 34)
+                    .background(Theme.surface, in: Circle())
+                    .overlay(Circle().stroke(Color.white.opacity(0.1)))
+                    .overlay(alignment: .topTrailing) {
+                        let n = model.board.needsYouCount
+                        if n > 0 {
+                            Text(verbatim: "\(n)")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(Theme.bg)
+                                .frame(minWidth: 16, minHeight: 16)
+                                .background(Theme.ask, in: Capsule())
+                                .offset(x: 4, y: -4)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(t("Inbox, {n} need you", ["n": model.board.needsYouCount]))
             Button(action: onHost) {
                 HStack(spacing: 8) {
                     Circle().fill(dot).frame(width: 8, height: 8)
