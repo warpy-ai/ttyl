@@ -1912,6 +1912,16 @@ impl Core {
                 artifact: None,
             });
         }
+        // Publishing takes the lock itself.
+        if let ChannelFrame::Artifact {
+            req,
+            path,
+            title,
+            data_b64,
+        } = frame
+        {
+            return self.on_artifact(mate_id, conn, req, &path, title.as_deref(), &data_b64);
+        }
         if let ChannelFrame::ReadBox { req, mate, limit } = frame {
             let inner = self.lock();
             let current = inner

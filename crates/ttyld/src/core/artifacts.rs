@@ -7,6 +7,7 @@
 use super::*;
 use sha2::{Digest, Sha256};
 use ttyl_api::api::{ArtifactVersion, ArtifactView};
+use ttyl_api::channel::ArtifactAck;
 
 /// Largest version a mate may publish.
 pub const MAX_ARTIFACT_BYTES: usize = 25 * 1024 * 1024;
@@ -236,6 +237,52 @@ impl Core {
         });
         self.emit_artifact(&inner, &id)?;
         Ok((id, n))
+    }
+
+    /// The `artifact` tool: publishes the file the channel read and acks
+    /// with the version. `None` when `conn` is no longer the mate's channel.
+    pub(super) fn on_artifact(
+        &self,
+        mate_id: &str,
+        conn: u64,
+        req: u64,
+        path: &str,
+        title: Option<&str>,
+        data_b64: &str,
+    ) -> Option<DaemonFrame> {
+        {
+            let mut inner = self.lock();
+            let l = inner
+                .live
+                .get_mut(mate_id)
+                .filter(|l| l.channel.as_ref().map(|c| c.0) == Some(conn))?;
+            l.last_activity_at = now_ms();
+            l.nudged = false;
+            self.resolve_in_terminal(&mut inner, mate_id);
+            self.refresh(&mut inner, mate_id, false);
+        }
+        let published = base64::engine::general_purpose::STANDARD
+            .decode(data_b64)
+            .map_err(|_| CoreError::BadRequest("file data is not valid base64".into()))
+            .and_then(|bytes| self.publish_artifact(mate_id, Path::new(path), &bytes, title))
+            .and_then(|(id, version)| {
+                let title = self.artifact(&id)?.title;
+                Ok(ArtifactAck { id, version, title })
+            });
+        Some(match published {
+            Ok(a) => DaemonFrame::Ack {
+                req,
+                ok: true,
+                error: None,
+                artifact: Some(a),
+            },
+            Err(e) => DaemonFrame::Ack {
+                req,
+                ok: false,
+                error: Some(e.to_string()),
+                artifact: None,
+            },
+        })
     }
 
     /// One artifact and the versions it keeps.
