@@ -1,5 +1,5 @@
 // The inbox (docs/DESIGN.md, "Inbox"): t3code's email-style groups, as a
-// stack above the input bar (⌘0) and an island over the pill. ttyld works
+// stack above the input bar (⌘0) and the window's ⌘B column. ttyld works
 // out each mate's group (`attention`); `attentionOf` mirrors its rule so a
 // row moves the moment you read a reply, before the next event arrives.
 
@@ -103,7 +103,7 @@ export function backgroundNote(names: string[], workspace?: number, number?: num
   return `↗ ${on}${where}${key}`
 }
 
-/** How many need you, for the count chip and the pill. */
+/** How many need you, for the count chip. */
 export function needsYouCount(mates: MateView[], now: number): number {
   return mates.filter((m) => !m.parent && attentionOf(m, now) === 'needs_you').length
 }

@@ -33,9 +33,10 @@ export interface PaletteHooks {
   workspaceSettings(n: number): void
   arrange(): void
   minimizeAll(): void
-  gather(): void
   cycle(): void
   settings(tab: SettingsTab): void
+  /** Setup, as on the first run. */
+  setup(): void
   /** Puts `/name ` in the field, for the command's arguments. */
   command(name: string): void
 }
@@ -105,8 +106,8 @@ export function paletteActions(
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
   out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: '⌥⌘A', run: h.arrange })
   out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: '⌥⌘M', run: h.minimizeAll })
-  out.push({ id: 'gather', group: 'Windows', label: t("Gather workspace {n}'s boxes at the bar", { n: o.active }), hint: t('press again to send them back'), keys: '⌥⌘G', run: h.gather })
   out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: '⌘`', run: h.cycle })
+  out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
   for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })
   for (const c of o.commands)
     out.push({ id: `cmd:${c.name}`, group: 'Commands', label: `/${c.name}`, hint: c.description, run: () => h.command(c.name) })

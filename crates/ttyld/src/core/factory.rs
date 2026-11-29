@@ -279,26 +279,31 @@ pub(super) fn git_in(dir: &Path, args: &[&str]) -> std::io::Result<std::process:
 }
 
 /// Gives a mate a detached worktree of each of its profile's repositories,
-/// once. The mate fetches and branches itself (see the eng persona).
+/// once, all repositories at the same time. The mate fetches and branches
+/// itself (see the eng persona).
 pub fn ensure_worktrees(spec: &LaunchSpec) {
-    for repo in &spec.repos {
-        let dest = worktree_path(&spec.workspace, &spec.repos, repo);
-        if dest.exists() {
-            continue;
+    std::thread::scope(|s| {
+        for repo in &spec.repos {
+            let dest = worktree_path(&spec.workspace, &spec.repos, repo);
+            if dest.exists() {
+                continue;
+            }
+            s.spawn(move || {
+                match git_in(
+                    repo,
+                    &["worktree", "add", "--detach", &dest.display().to_string()],
+                ) {
+                    Ok(out) if out.status.success() => super::set::init_submodules(&dest),
+                    Ok(out) => tracing::warn!(
+                        "git worktree add for {} failed: {}",
+                        spec.mate_id,
+                        String::from_utf8_lossy(&out.stderr).trim()
+                    ),
+                    Err(e) => tracing::warn!("could not run git for {}: {e}", spec.mate_id),
+                }
+            });
         }
-        match git_in(
-            repo,
-            &["worktree", "add", "--detach", &dest.display().to_string()],
-        ) {
-            Ok(out) if out.status.success() => super::set::init_submodules(&dest),
-            Ok(out) => tracing::warn!(
-                "git worktree add for {} failed: {}",
-                spec.mate_id,
-                String::from_utf8_lossy(&out.stderr).trim()
-            ),
-            Err(e) => tracing::warn!("could not run git for {}: {e}", spec.mate_id),
-        }
-    }
+    });
 }
 
 /// Removes a closed mate's worktrees when nothing would be lost: no

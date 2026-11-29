@@ -1,17 +1,18 @@
 /* Tokens from docs/DESIGN.md ("Visual language"). */
 :root {
-  --glass: rgba(250, 250, 252, 0.9);
-  --glass-idle: rgba(250, 250, 252, 0.84);
+  /* Warm ink: warm neutrals instead of blue-grays, all opaque. */
+  --glass: rgba(252, 250, 248, 0.9);
+  --glass-idle: rgba(252, 250, 248, 0.84);
   /* Mate boxes are solid: nothing shows through them. */
-  --solid: rgb(250, 250, 252);
+  --solid: rgb(252, 250, 248);
   --code-glass: rgba(255, 255, 255, 0.38);
-  --edge: rgba(0, 0, 0, 0.08);
-  --shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
-  --text: #17171a;
-  --text-dim: #5b5b66;
-  --fill: rgba(0, 0, 0, 0.08);
-  --fill-soft: rgba(0, 0, 0, 0.06);
-  --ring: rgba(23, 23, 26, 0.8);
+  --edge: rgba(40, 20, 10, 0.08);
+  --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
+  --text: #1c1714;
+  --text-dim: #62574f;
+  --fill: rgba(40, 20, 10, 0.08);
+  --fill-soft: rgba(40, 20, 10, 0.06);
+  --ring: rgba(28, 23, 20, 0.8);
   --ask: #ffb020;
   --error: #ff5a5f;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
@@ -25,17 +26,17 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --glass: rgba(22, 22, 26, 0.88);
-    --glass-idle: rgba(22, 22, 26, 0.82);
-    --solid: rgb(22, 22, 26);
+    --glass: rgba(34, 26, 23, 0.9);
+    --glass-idle: rgba(34, 26, 23, 0.84);
+    --solid: rgb(34, 26, 23);
     --code-glass: rgba(0, 0, 0, 0.28);
-    --edge: rgba(255, 255, 255, 0.1);
-    --shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
-    --text: #f2f2f5;
-    --text-dim: #a3a3ad;
-    --fill: rgba(255, 255, 255, 0.08);
-    --fill-soft: rgba(255, 255, 255, 0.06);
-    --ring: rgba(255, 255, 255, 0.8);
+    --edge: rgba(255, 220, 200, 0.09);
+    --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+    --text: #efe6df;
+    --text-dim: #a8988d;
+    --fill: rgba(255, 235, 220, 0.08);
+    --fill-soft: rgba(255, 235, 220, 0.06);
+    --ring: rgba(255, 240, 230, 0.8);
     --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
     --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
   }
@@ -154,7 +155,6 @@ button { font: inherit; color: inherit; }
 .ws-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1.5px var(--ask); }
 .ws-pop {
   position: fixed;
-  transform: translateY(-100%);
   display: flex;
   gap: 8px;
   padding: 8px;
@@ -163,11 +163,9 @@ button { font: inherit; color: inherit; }
   z-index: 10;
 }
 .menu-head { padding: 4px 10px 2px; font-size: 11px; color: var(--text-dim); }
-.menu.ws-rename { position: absolute; left: 0; bottom: calc(100% + 8px); }
+.menu.ws-rename { position: absolute; left: 0; top: calc(100% + 8px); }
 
-/* ---- the closed bar's pill ------------------------------------------ */
-
-.pill-wrap { height: 100%; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; }
+/* Pills: Setup's buttons and the coding team's tags build on these. */
 .pill {
   display: inline-flex;
   align-items: center;
@@ -183,22 +181,6 @@ button { font: inherit; color: inherit; }
   animation: drop-in 220ms var(--ease);
 }
 .pill:hover { color: var(--text); }
-.pill kbd {
-  display: grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  border-radius: 5px;
-  background: var(--fill);
-  color: var(--text);
-  font: 600 12px/1 var(--font);
-}
-.pill-dots { display: inline-flex; gap: 3px; margin-left: 2px; }
-.pill-dot { width: 6px; height: 6px; border-radius: 3px; background: var(--text-dim); opacity: 0.45; }
-.pill-dot.running { background: var(--ring); opacity: 1; }
-.pill-dot.ask { background: var(--ask); opacity: 1; }
-.pill-dot.error { background: var(--error); opacity: 1; }
-.pill-dot.stalled { background: none; box-shadow: inset 0 0 0 1px var(--text-dim); opacity: 1; }
 
 /* ---- mate icons ------------------------------------------------------ */
 
@@ -320,38 +302,9 @@ button { font: inherit; color: inherit; }
 
 /* ---- input bar ----------------------------------------------------- */
 
-/* The bar's width; the panel above it (settings, setup, focus mode) and
-   the huddle are as wide. Mirrors BAR_W in app/src-tauri/src/windows.rs. */
+/* The bar's width; the huddle and focus mode's box are as wide. */
 :root { --bar-w: 720px; }
 .bar-line { position: relative; }
-/* The grip left of the bar: drag it to another screen (bar_drag in
-   windows.rs), double-click to follow the Dock again. */
-.bar-grip {
-  position: absolute;
-  left: -18px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: grab;
-}
-.bar-grip::before {
-  content: '';
-  width: 4px;
-  height: 24px;
-  border-radius: 2px;
-  background: var(--text-dim);
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.bar-line:hover .bar-grip::before { opacity: 0.45; }
-.bar-grip:hover::before { opacity: 0.9; }
-.bar-grip:active { cursor: grabbing; }
-@media (prefers-reduced-motion: reduce) { .bar-grip::before { transition: none; } }
-
 .bar-wrap {
   height: 100%;
   display: flex;
@@ -519,10 +472,7 @@ button { font: inherit; color: inherit; }
 }
 /* Opaque, not glass: the desktop never shows through a box. */
 .box.glass { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
-/* The settings and setup panels are opaque too. A backdrop blur in these big
-   transparent windows is redrawn by WebKit whenever the window changes
-   level or focus (other apps coming and going), which showed as the
-   background flickering in opacity. */
+/* The Settings and Setup sheets are opaque too. */
 .manage.glass, .onboarding.glass { background: var(--solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .box.focused { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
 .box .hairline { height: 2px; flex: none; }
@@ -803,39 +753,6 @@ button { font: inherit; color: inherit; }
   *, *::before, *::after { animation-duration: 120ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; }
   .ring-running { animation: none !important; }
   .ring-ask { animation: none !important; opacity: 1; }
-}
-
-/* ---- demo desktop -------------------------------------------------- */
-
-html[data-view='demo'] body {
-  background:
-    radial-gradient(1200px 700px at 75% 20%, #3d5a80 0%, transparent 60%),
-    radial-gradient(900px 600px at 10% 90%, #8a5a83 0%, transparent 60%),
-    linear-gradient(160deg, #1d2b44, #2b1f35);
-}
-@media (prefers-color-scheme: light) {
-  html[data-view='demo'] body {
-    background:
-      radial-gradient(1200px 700px at 75% 20%, #b9d4f1 0%, transparent 60%),
-      radial-gradient(900px 600px at 10% 90%, #f1c9dc 0%, transparent 60%),
-      linear-gradient(160deg, #e8eef7, #f4ecf2);
-  }
-}
-.desktop { position: relative; width: 100%; height: 100%; }
-.menubar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 24px;
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  padding: 0 14px;
-  font-size: 13px;
-  background: var(--glass-idle);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
 }
 
 /* ---- routines and profiles panel ---------------------------------- */
@@ -1463,31 +1380,10 @@ html[data-view='demo'] body {
 
 /* ---- tiling -------------------------------------------------------- */
 
-/* The splits between tiled boxes: a thin strip along each inner edge. */
-.tile-edge { position: absolute; z-index: 20; display: grid; place-items: center; }
-.tile-edge.left, .tile-edge.right { top: 16px; bottom: 16px; width: 12px; cursor: col-resize; }
-.tile-edge.top, .tile-edge.bottom { left: 16px; right: 16px; height: 12px; cursor: row-resize; }
-/* A pill shows where to grab. */
-.tile-edge::before {
-  content: '';
-  border-radius: 2px;
-  background: var(--text-dim);
-  opacity: 0;
-  transition: opacity 120ms var(--ease);
-}
-.tile-edge.left::before, .tile-edge.right::before { width: 3px; height: 44px; }
-.tile-edge.top::before, .tile-edge.bottom::before { width: 44px; height: 3px; }
-.tile-edge:hover::before, .tile-edge:active::before { opacity: 0.8; }
-.tile-edge.left { left: 0; }
-.tile-edge.right { right: 0; }
-.tile-edge.top { top: 0; }
-.tile-edge.bottom { bottom: 0; }
 /* A box another is being dragged over: dropping swaps the two. */
-.box.drop-target,
 .tile-drop > .box {
   box-shadow: inset 0 0 0 2px var(--text-dim), var(--shadow);
 }
-.box.drop-target::after,
 .tile-drop > .box::after {
   content: 'Drop to swap';
   z-index: 30;
@@ -1502,7 +1398,7 @@ html[data-view='demo'] body {
   pointer-events: none;
   border-radius: inherit;
 }
-/* The demo desktop's splitters sit in the gaps between boxes. */
+/* The splitters sit in the gaps between tiles. */
 .tile-split { position: absolute; z-index: 4; display: grid; place-items: center; }
 .tile-split.col { cursor: col-resize; }
 .tile-split.row { cursor: row-resize; }
@@ -1516,32 +1412,6 @@ html[data-view='demo'] body {
 .tile-split.col::before { width: 3px; height: 40px; }
 .tile-split.row::before { width: 40px; height: 3px; }
 .tile-split:hover::before, .tile-split.active::before { opacity: 0.8; }
-/* Boxes glide to new places on Hyprland's curve, and a new one pops in. */
-.tile {
-  --slide: cubic-bezier(0.05, 0.9, 0.1, 1.05);
-  transition: left 380ms var(--slide), top 380ms var(--slide), width 380ms var(--slide), height 380ms var(--slide);
-  animation: tile-pop 380ms var(--slide);
-}
-@keyframes tile-pop { from { transform: scale(0.85); } }
-.tile.still { transition: none; }
-@media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
-
-/* The macOS Dock, faked in the browser demo. */
-.mac-dock {
-  position: absolute;
-  left: 50%;
-  bottom: 6px;
-  transform: translateX(-50%);
-  display: flex;
-  gap: 10px;
-  padding: 8px 12px;
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(24px);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-}
-.mac-dock span { width: 48px; height: 48px; border-radius: 12px; opacity: 0.9; }
-
 /* ---- workspace settings (in the panel) ------------------------------- */
 
 .workspace-settings .field { display: flex; flex-direction: column; gap: 4px; }
@@ -1921,7 +1791,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .phone-code { letter-spacing: 0.12em; font-size: 14px; color: var(--text); }
 
 /* ---- Subagents: footer chips and the side panel (docs/DESIGN.md, "Helpers and side panels") ---- */
-/* The panel lives in the box's own window, so the two are one surface. */
+/* The panel lives inside the box's tile, so the two are one surface. */
 .box-row { flex: 1; min-height: 0; display: flex; }
 .box-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sub-strip { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 8px; border-top: 1px solid var(--edge); }
@@ -2066,7 +1936,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .pr-hint { font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { .pr-light.running, .pr-ready.running .pr-light { animation: none; } }
 
-/* ---- inbox stack (⌘0) and pill island: docs/DESIGN.md "Inbox" ---- */
+/* ---- inbox stack (⌘0): docs/DESIGN.md "Inbox" ---- */
 :root { --later: #7d6740; }
 @media (prefers-color-scheme: dark) { :root { --later: #d8c29a; } }
 .inbox {
@@ -2145,19 +2015,6 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
   display: grid; place-items: center; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
 }
 .ws.small .dock-icon .later-badge { width: 10px; height: 10px; top: -3px; left: -3px; }
-.pill-dot.later { background: none; box-shadow: inset 0 0 0 1px var(--later); opacity: 1; }
-
-/* Pill island: hover the pill while the bar is closed. */
-.pill-wrap { flex-direction: column; align-items: center; justify-content: flex-end; gap: 8px; }
-.island {
-  width: 400px; border-radius: 18px; padding: 6px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
-  animation: rise 160ms var(--ease);
-}
-.island .ib-row { grid-template-columns: 24px 1fr auto; padding: 5px 6px; }
-.island .ib-icon { width: 22px; height: 22px; border-radius: 6px; }
-.island .ib-line { color: var(--text); }
-.island-foot { display: flex; justify-content: space-between; padding: 6px 8px 2px; font-size: 10.5px; color: var(--text-dim); border-top: 1px solid var(--edge); margin-top: 2px; }
 
 /* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
 :root { --link: #2f6bd3; }
@@ -2265,3 +2122,108 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .workspace-settings .kept-list li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
 .workspace-settings .kept-list .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-settings .kept-list .dim { flex: none; }
+
+/* ---- the one window (views/Window.tsx) ----------------------------- */
+
+body { background: var(--window-bg); }
+:root { --window-bg: #ebe6e1; }
+@media (prefers-color-scheme: dark) { :root { --window-bg: #16110f; } }
+.window { position: relative; height: 100%; overflow: hidden; }
+.window-title { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
+.window-lights { width: 104px; height: 100%; flex: none; }
+.window-ws { min-width: 0; display: flex; align-items: center; }
+.window-ws .ws-strip { position: relative; left: 0; bottom: auto; }
+/* Workspace tabs: a name, then its mates' icons with their status and emoji. */
+.ws-row.tabs { background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; min-height: 0; padding: 0; gap: 4px; flex-wrap: nowrap; border-radius: 0; }
+.ws-row.tabs .ws { min-height: 38px; padding: 0 12px; gap: 10px; border-radius: 10px; }
+.ws-row.tabs .dock-icon .badge.emoji { top: -5px; right: -6px; width: 15px; height: 15px; font-size: 10px; line-height: 15px; }
+.ws-row.tabs .ws:not(.active):hover { background: var(--fill-soft); }
+.ws-row.tabs .ws-glow { border-radius: 10px; background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge), 0 1px 2px rgba(0, 0, 0, 0.12); }
+.ws-row.tabs .ws-num { width: auto; height: 38px; margin-right: 4px; font: 500 13px var(--font); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.ws-row.tabs .dock-icon .num { display: none; }
+.ws-row.tabs .ws.small .dock-icon .badge.emoji { display: block; top: -5px; right: -5px; width: 14px; height: 14px; font-size: 9px; line-height: 14px; }
+.window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
+.window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }
+.window .dim { color: var(--text-dim); }
+.window-empty { position: absolute; left: 0; right: 0; display: grid; place-content: center; text-align: center; font-size: 13px; gap: 4px; pointer-events: none; }
+.window-empty .head { font-weight: 600; }
+.window-inbox {
+  position: absolute; z-index: 4; box-sizing: border-box; overflow-y: auto; border-radius: 14px; background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--edge); padding: 6px; scrollbar-width: none; animation: rise 180ms var(--ease);
+}
+.window-inbox::-webkit-scrollbar { display: none; }
+.window-inbox-head { font-size: 11px; font-weight: 600; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; padding: 10px 8px 4px; }
+.window-inbox-row {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px;
+  background: none; color: var(--text); text-align: left; cursor: default;
+}
+.window-inbox-row:hover { background: var(--fill-soft); }
+.window-inbox-row.on { background: var(--fill); }
+.window-inbox-row .who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.window-inbox-row .name { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.window-inbox-row .name .ws-tag { font-size: 10px; font-weight: 500; color: var(--text-dim); margin-left: 4px; }
+.window-inbox-row .line { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--fill); }
+.status-dot.running { background: #3fb950; }
+.status-dot.stalled { background: #d29922; }
+.status-dot.ask { background: var(--ask); }
+.status-dot.error { background: var(--error); }
+.window-bar { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; z-index: 9; }
+.window-bar .bar { max-width: calc(100vw - 16px); }
+/* Tiles here glide into place: quick, no overshoot. */
+.window .tile {
+  transition: left 200ms var(--ease), top 200ms var(--ease), width 200ms var(--ease), height 200ms var(--ease);
+  animation: window-tile-in 160ms var(--ease);
+}
+.window .tile.still { transition: none; }
+@keyframes window-tile-in { from { opacity: 0; transform: scale(0.98); } }
+@media (prefers-reduced-motion: reduce) { .window .tile { transition: none; animation: none; } }
+.window-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center;
+  padding: 0 8px 8px; background: var(--window-bg); animation: rise 160ms var(--ease); outline: none;
+}
+.window-sheet > .manage, .window-sheet > .onboarding { width: min(880px, 100%); }
+.window-huddle { position: absolute; left: 50%; bottom: 92px; width: min(720px, calc(100vw - 16px)); transform: translateX(-50%); z-index: 8; }
+
+/* Cards: one header row (name, state, Stream and terminal tabs, actions).
+   The focused card wears its mate's tint on its edge; the others show
+   their actions only under the pointer. */
+.box.pane { border-radius: 12px; box-shadow: inset 0 0 0 1px var(--edge); }
+.box.pane.focused {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mate) 55%, transparent), 0 0 0 3px color-mix(in srgb, var(--mate) 14%, transparent), var(--shadow);
+}
+.box.pane .hairline { display: none; }
+.box.pane .box-header { height: 40px; border-bottom: 1px solid var(--edge); }
+.box.pane:not(.focused):not(:hover) .box-header > .icon-btn { display: none; }
+.box-header .session-tabs { flex: none; padding: 2px; gap: 1px; border: 0; border-radius: 7px; background: var(--fill-soft); }
+.box-header .session-tab > button, .box-header button.session-tab { height: 20px; padding: 0 7px; font-size: 11.5px; }
+.box-header .session-tab.on { background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge); }
+.box-header .session-add .icon-btn { width: 20px; height: 20px; }
+
+.session-tabs { display: flex; align-items: center; gap: 2px; padding: 0 8px 6px; flex: none; position: relative; border-bottom: 1px solid var(--edge); }
+.session-tab { display: inline-flex; align-items: center; border-radius: 6px; color: var(--text-dim); }
+.session-tab > button, button.session-tab {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px;
+  background: none; color: inherit; font: 500 12px/1 var(--font); cursor: default; white-space: nowrap;
+}
+.session-tab .mono { font-family: var(--mono); font-size: 11.5px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.session-tab:hover { color: var(--text); background: var(--fill-soft); }
+.session-tab.on { color: var(--text); background: var(--fill); }
+.session-tab.exited .mono { text-decoration: line-through; opacity: 0.7; }
+.session-tab .tab-x { width: 18px; height: 18px; padding: 0; justify-content: center; opacity: 0; font-size: 14px; }
+.session-tab:hover .tab-x, .session-tab.on .tab-x { opacity: 0.7; }
+.session-tab .tab-x:hover { opacity: 1; background: var(--fill); }
+.tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
+.tab-dot.ask { background: var(--ask); }
+.session-add { position: relative; }
+.session-add .icon-btn { font-size: 15px; line-height: 1; }
+.menu.session-menu { position: absolute; top: 26px; left: 0; z-index: 20; }
+.menu.session-menu button { display: flex; align-items: center; gap: 8px; }
+.menu.session-menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.session-ask input { height: 22px; width: 220px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font-size: 12px; }
+.session-body { flex: 1; min-height: 0; display: flex; position: relative; }
+.term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px 10px; display: flex; }
+.term-host { flex: 1; min-width: 0; min-height: 0; }
+.term-host .xterm { height: 100%; }
+.term-host .xterm-viewport { background: transparent !important; scrollbar-width: thin; }
+.term-exited { position: absolute; right: 12px; bottom: 10px; font-size: 11px; color: var(--text-dim); background: var(--fill); padding: 3px 8px; border-radius: 6px; }

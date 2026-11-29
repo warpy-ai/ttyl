@@ -82,7 +82,7 @@ export function Manage({
 
   return (
     <div className="manage glass" role="dialog" aria-label={t('Settings')}>
-      <header onMouseDown={(e) => !(e.target as HTMLElement).closest('button') && bridge.startDrag()}>
+      <header>
         <span className="manage-title">{TABS.find((t) => t.tab === tab)?.label}</span>
         <button className="icon" aria-label={t('Close')} title={t('Close (Esc)')} onClick={() => bridge.hideManage()}>
           ×

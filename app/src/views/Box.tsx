@@ -17,7 +17,6 @@ import { latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
-import { noEdges, type Edge, type TileInfo } from '../lib/tiling.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { agentOf } from '../lib/agents.ts'
 import { statusLabel } from '../lib/status.ts'
@@ -33,9 +32,21 @@ interface Props {
   state: DaemonState
   mateId: string
   focused: boolean
-  expanded?: boolean
-  /** Focus mode, in the demo (the app's shell says so in the tile info). */
-  focusMode?: boolean
+  /** Expanded over the other tiles (⌘⇧E). */
+  expanded: boolean
+  /** Focus mode (⌘⇧F): attached above the input bar. */
+  focusMode: boolean
+  pane: PaneProps
+}
+
+/** A box as a session pane in the one window (views/Window.tsx). */
+export interface PaneProps {
+  /** The session's tab strip, under the header. */
+  tabs: React.ReactNode
+  /** The terminal tabs' content, kept mounted while the stream shows. */
+  body: React.ReactNode | null
+  /** The stream tab is showing. */
+  stream: boolean
 }
 
 /** The first line of the card is written by ttyl from the tool category,
@@ -325,7 +336,7 @@ export function railSections(messages: MessageView[], max = 40) {
     }))
 }
 
-export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Props) {
+export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const messages = useMessages(bridge, mateId)
   // Subagents: chips in the footer, and the side panel with tabs.
@@ -421,30 +432,16 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
     setSubActive(helperAsk.mate_id)
   }, [helperAsk?.id])
   const panelOpen = subActive != null
-  const [tile, setTile] = useState<TileInfo>({ edges: noEdges, zoomed: false })
-  const [dropTarget, setDropTarget] = useState(false)
   // Expanded over the other boxes (the app's shell says; the demo passes it).
-  const zoomed = tile.zoomed || !!expanded
+  const zoomed = expanded
   // Attached above the input bar (⌘⇧F).
-  const attached = !!tile.focus || !!focusMode
-  useEffect(() => bridge.onTile(setTile), [bridge])
+  const attached = focusMode
   // The box's place grows by the panel's width while it is open. The shell
   // ignores a repeat, and a box that was hidden and shown again gets its
   // room back here.
   useEffect(() => {
     void bridge.boxPanel(mateId, panelOpen).catch(() => {})
-  }, [bridge, mateId, panelOpen, tile])
-  useEffect(() => bridge.onTileTarget(setDropTarget), [bridge])
-  // The shell follows the pointer once a drag starts; tell it when the
-  // button goes up (it also watches the button itself).
-  const gesture = useRef(false)
-  useEffect(() => {
-    const up = () => {
-      if (gesture.current) (gesture.current = false), bridge.tileRelease()
-    }
-    window.addEventListener('mouseup', up)
-    return () => window.removeEventListener('mouseup', up)
-  }, [bridge])
+  }, [bridge, mateId, panelOpen])
   // The message being read aloud from this box, if any.
   const [reading, setReading] = useState<string | null>(null)
   useEffect(
@@ -567,6 +564,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // In the one window every pane listens: only the focused one answers.
+      if (!focused) return
       if (e.key === 'Escape' && closing) return setClosing(false)
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
       if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.defaultPrevented && !typingIn(e.target)) {
@@ -679,7 +678,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
 
   return (
     <div
-      className={`box glass${focused ? ' focused' : ''}${dropTarget ? ' drop-target' : ''}`}
+      className={`box glass pane${focused ? ' focused' : ''}`}
+      style={{ '--mate': tintVar(mate.slot) } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       data-expanded={zoomed ? 'true' : undefined}
@@ -688,20 +688,6 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
       <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
       <div className="box-main">
-      {(Object.keys(tile.edges) as Edge[])
-        .filter((edge) => tile.edges[edge])
-        .map((edge) => (
-          <div
-            key={edge}
-            className={`tile-edge ${edge}`}
-            title={t('Drag to resize')}
-            onMouseDown={(e) => {
-              e.preventDefault()
-              gesture.current = true
-              bridge.tileResize(edge)
-            }}
-          />
-        ))}
       <div
         className="box-header"
         onMouseDown={(e) => {
@@ -709,10 +695,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           // Attached to the bar in focus mode: it stays put.
           if (attached) return
           // A double-click on the name renames; anywhere else it expands.
-          if (e.detail === 2) return (e.target as HTMLElement).closest('.title') ? undefined : bridge.toggleExpand(mateId)
-          // Drag onto another box to swap places.
-          gesture.current = true
-          bridge.tileDrag()
+          // (The window drags the tile by its header: views/Window.tsx.)
+          if (e.detail === 2 && !(e.target as HTMLElement).closest('.title')) void bridge.toggleExpand(mateId)
         }}
       >
         <Glyph slot={mate.slot} size={18} />
@@ -793,6 +777,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
             </button>
           </span>
         )}
+        {pane.tabs}
         <button
           className="icon-btn"
           title={t("Open this mate's worktrees in your editor. ⌥-click: show its folder in Finder.")}
@@ -842,6 +827,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
       </div>
+      {pane.body}
+
+      <div className="box-stream" style={{ display: pane.stream ? 'contents' : 'none' }}>
 
       <div className="box-body">
       {quote && !noting && (
@@ -980,6 +968,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode }: Pro
       ))}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
       <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
+      </div>
       </div>
       {subActive && (
         <div

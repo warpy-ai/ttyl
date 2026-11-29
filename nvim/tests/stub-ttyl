@@ -1,0 +1,13 @@
+#!/bin/sh
+# A stand-in for `ttyl` so the plugin tests run without ttyld.
+# Records its arguments and stdin, then answers like the real CLI.
+log=${TTYL_STUB_LOG:-/dev/null}
+printf '%s\n' "$*" >> "$log"
+case "$1" in
+  status) echo '[{"id":"c_1","number":2,"name":"eng","status":"running","note":null,"unread":0,"workspace":1}]' ;;
+  ask)
+    cat >> "$log"
+    printf '%s\n' '{"mate":{"id":"c_1","number":2,"name":"eng"},"msg_id":"m_1","options":["Fix it"],"reply":"The prefix only allows a space.\nUse [\\s(\\[] instead."}' ;;
+  log) echo 'you: hi'; echo 'eng: hello' ;;
+  *) echo "unknown $1" >&2; exit 2 ;;
+esac

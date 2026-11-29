@@ -160,10 +160,9 @@ const PT_BR: &[(&str, &str)] = &[
         "{name} precisa de um sim: {tool}",
     ),
     ("New mate", "Novo parça"),
-    ("Show input bar", "Mostrar a barra"),
+    ("Open ttyl window", "Abrir a janela do ttyl"),
     ("Take a snapshot (both ⇧)", "Tirar uma captura (os dois ⇧)"),
     ("Arrange boxes", "Organizar janelas"),
-    ("Keep mates on top", "Manter parças na frente"),
     ("Workspaces…", "Workspaces…"),
     ("Team stand-up", "Daily do time"),
     ("Skills…", "Skills…"),
@@ -197,8 +196,6 @@ const PT_BR: &[(&str, &str)] = &[
     ("About ttyl", "Sobre o ttyl"),
     ("Quit ttyl", "Sair do ttyl"),
     // ---- windows, dialogs and test notifications (app/src-tauri)
-    ("ttyl settings", "Ajustes do ttyl"),
-    ("Set up ttyl", "Configurar o ttyl"),
     ("Choose a folder", "Escolha uma pasta"),
     ("Choose a file", "Escolha um arquivo"),
     (

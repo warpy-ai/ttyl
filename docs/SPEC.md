@@ -50,7 +50,7 @@ The desktop app only ever talks to `ttyld`, and only Claude Code, or the Agent S
 ```mermaid
 flowchart TB
   subgraph mac["Your Mac"]
-    app["ttyl desktop app (Tauri)<br/>Menu bar icon, mate dock, floating boxes,<br/>input bar, voice capture and transcription<br/>Holds no Claude credentials"]
+    app["ttyl desktop app (Tauri)<br/>Menu bar icon, the one window:<br/>workspaces, mate boxes, input bar, voice capture and transcription<br/>Holds no Claude credentials"]
     gw["ttyld daemon (Rust, launchd)<br/>mate registry, message store, routing,<br/>approvals, audit, scheduler"]
     ch["ttyl-channel (Bun, MCP)<br/>One per mate: events in,<br/>reply tools out, approvals relayed"]
     cc["Claude Code session, one per mate<br/>Unmodified binary in its profile folder<br/>Signed in by you through /login"]
@@ -95,15 +95,15 @@ The desktop app is a Tauri 2 app (Rust shell, TypeScript and React UI) that only
 
 | Surface | What it is | Behavior |
 | --- | --- | --- |
-| Menu bar icon | A chat icon in the macOS menu bar | Visible whenever the menu bar is. Click toggles the input bar and the active chat box. Right-click opens a menu: new mate, voice mode, profiles, routines, settings, quit. Shows a badge when any mate is in `ask` or `error`. |
-| Workspaces | Mate icons gathered into numbered workspace boxes, beside the input bar on its right | Each icon shows the mate's number, name on hover, and a status indicator. Click opens or focuses its box; a workspace's number shows just its mates' boxes. Right-click: rename, minimize, move to workspace, close. Part of the bar's window, click-through except what it draws. |
-| Pill | A small `⌥ space` pill where the bar sits (above the macOS Dock by default) while the bar is closed | One dot per mate for its status. Click opens the bar. |
-| Panel | One large surface directly above the input bar, as wide as it | Settings, setup and focus mode (one mate's box attached above the bar, the others tucked away). |
-| Chat box | A semi-transparent, borderless, rounded window showing one mate's conversation | Opens attached above the input bar. Detaches from the bar as soon as a conversation starts and can then be dragged anywhere and resized. Minimize sends it back into the dock with a short animation toward its icon. Several boxes can be open at once. |
-| Input bar | A single text field anchored at the bottom center of the screen | Shows the current target as chips (`#2 research`, `all`). Holds the mic button and voice mode. One input bar, shared by every mate. |
+| Menu bar icon | The ttyl crescent in the macOS menu bar | Visible whenever the menu bar is. Click toggles the window. Right-click opens a menu: new mate, open the window, settings sections, setup, voice, quit; each opens the window on what it names. Shows a badge when any mate is in `ask` or `error`. |
+| Window | The one ttyl window (`main`), opened at launch | Everything below lives in it. Closing it hides it; ttyl keeps running in the menu bar. |
+| Workspaces | Mate icons gathered into numbered workspace boxes, in the window's title bar | Each icon shows the mate's number, name on hover, and a status indicator. Click opens or focuses its box; a workspace's number shows just its mates' boxes. Right-click: rename, minimize, move to workspace, close. |
+| Chat box | A tile in the window showing one mate's session: its conversation, then its terminals as tabs | Boxes tile side by side and never overlap; drag a header to swap, a gap to resize. Several boxes can be open at once. |
+| Sheet | Settings or Setup, over the boxes under the title bar | Opens from the title bar, the palette or the menu bar menu (Setup on the first run). Esc closes it. |
+| Input bar | A single text field along the bottom of the window | Shows the current target as chips (`#2 research`, `all`). Holds the mic button and voice mode. One input bar, shared by every mate. Focus mode (⌘⇧F) attaches one mate's box above it and tucks the others away. |
 | Approval card | An inline card inside the mate's box | Shows tool name, description and arguments as plain text, with Allow and Deny. The mate's icon shows `ask` until it is answered. |
 
-Box positions, sizes and open or minimized state are saved per mate, so the desktop looks the same after a restart.
+Which boxes are open, and the workspace showing, are saved, so the window looks the same after a restart.
 
 ### Talking to mates
 
@@ -121,12 +121,12 @@ Leading mentions and leading names are stripped from the text the mate receives;
 
 | Shortcut | Action |
 | --- | --- |
-| Global hotkey (default `⌥Space`) | Show the input bar with the caret in it, from anywhere; again to hide it |
-| `⌘L` | From any ttyl window (a box, the dock, the huddle): back to the input bar |
-| `⌘K` | From any ttyl window: the command palette over the input bar (mates, workspaces, boxes, settings and every / command) |
+| Global hotkey (default `⌥Space`) | Bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it |
+| `⌘L` | From a box or the huddle: back to the input bar |
+| `⌘K` | The command palette over the input bar (mates, workspaces, boxes, settings and every / command) |
 | `⌘J` | Toggle the keyboard between the input bar and the addressed mate's box, so arrows, Page Up/Down and Space scroll its messages |
-| `⌘1` to `⌘9` | From any ttyl window: switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
-| `⌘0` | From any ttyl window: the inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate |
+| `⌘1` to `⌘9` | Switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
+| `⌘0` | The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate |
 | `⌘⏎` | With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again. On an empty field it allows an approval or a merge, as before |
 | `⌘N` | New conversation (clear the target) |
 | `⌘.` | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |

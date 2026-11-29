@@ -405,6 +405,25 @@ export type StreamEvent =
   | { type: 'alert'; alert: AlertView }
   /** Phone access changed. */
   | { type: 'remote'; remote: RemoteView }
+  /** A session terminal opened, or its program exited (`exited` set). */
+  | { type: 'term'; term: TermView }
+  | { type: 'term_closed'; id: string; mate_id: string }
+
+/** A terminal a mate session owns, run by ttyld (`GET /v1/mates/{id}/terms`). */
+export interface TermView {
+  id: string
+  mate_id: string
+  kind: 'shell' | 'run' | 'nvim'
+  /** The tab's label: Terminal, the command, or the file in nvim. */
+  title: string
+  command: string[]
+  cwd: string
+  /** `owner`, or the id of the mate that opened it. */
+  opened_by: string
+  created_at: number
+  /** The exit code once the program ended. */
+  exited?: number
+}
 
 export type AlertKind =
   | 'reply'

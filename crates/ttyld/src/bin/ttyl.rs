@@ -28,7 +28,56 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Cmd {
     /// List open mates.
-    Ls,
+    Ls {
+        /// Print them as JSON, for scripts and editor plugins.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Who is doing what, in one line per mate. `--line` fits it all on
+    /// one line for a statusline; `--json` is for editor plugins.
+    Status {
+        #[arg(long)]
+        json: bool,
+        #[arg(long, conflicts_with = "json")]
+        line: bool,
+    },
+    /// Ask one mate (#3, a name, or a new name) about some code and,
+    /// with `--wait`, print its reply. The code comes from `--file`
+    /// (optionally cut to `--lines 42-51`) or from stdin with `--stdin`.
+    Ask {
+        /// #3, 3, a mate's name, or a name for a new mate.
+        target: String,
+        /// The question; may be empty when you only send code.
+        text: Vec<String>,
+        /// Quote this file (all of it, or --lines of it).
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// 42, 42-51 or 42:51 (1-based, inclusive). With --file it cuts
+        /// those lines out; with --stdin it only says where they came from.
+        #[arg(long)]
+        lines: Option<String>,
+        /// Read the code from stdin (an editor selection, a log).
+        #[arg(long)]
+        stdin: bool,
+        /// Show --file as this path in the quote (e.g. relative to the repo).
+        #[arg(long)]
+        name: Option<String>,
+        /// Code fence language; guessed from the file name otherwise.
+        #[arg(long)]
+        lang: Option<String>,
+        /// Take it in while the mate works, instead of after its turn.
+        #[arg(long)]
+        steer: bool,
+        /// Wait for the mate's reply and print it.
+        #[arg(long)]
+        wait: bool,
+        /// Give up waiting after this many seconds.
+        #[arg(long, default_value_t = 900)]
+        timeout: u64,
+        /// Print the result as JSON: {mate, msg_id, reply}.
+        #[arg(long)]
+        json: bool,
+    },
     /// Start a mate.
     New {
         #[arg(long)]
@@ -42,8 +91,21 @@ enum Cmd {
         #[arg(required = true, trailing_var_arg = true)]
         text: Vec<String>,
     },
+    /// A mate's session terminals: list, or `open`/`close`.
+    Term {
+        #[command(subcommand)]
+        cmd: TermCmd,
+    },
     /// Show a mate's conversation.
-    Log { target: String },
+    Log {
+        target: String,
+        /// Only the last N messages.
+        #[arg(long)]
+        last: Option<usize>,
+        /// Print the messages as JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// List pending approvals.
     Approvals,
     /// Allow a pending tool call.
@@ -104,6 +166,25 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<PluginCmd>,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum TermCmd {
+    /// List a mate's terminals.
+    Ls { mate: String },
+    /// Open one in the mate's folder: a shell, `--run "bun dev"`, or
+    /// `--nvim [files]`.
+    Open {
+        mate: String,
+        #[arg(long, conflicts_with = "nvim")]
+        run: Option<String>,
+        #[arg(long, num_args = 0.., value_name = "FILES")]
+        nvim: Option<Vec<String>>,
+        #[arg(long)]
+        title: Option<String>,
+    },
+    /// Close a terminal and stop its program.
+    Close { id: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -297,6 +378,288 @@ fn routine_line(r: &RoutineView) -> String {
     )
 }
 
+/// `ttyl status`: one line per mate, one line for a statusline, or JSON.
+async fn status(client: &Client, json: bool, one_line: bool) -> anyhow::Result<()> {
+    let all: Vec<MateView> = client.get("/v1/mates").await?;
+    if json {
+        let rows: Vec<serde_json::Value> = all
+            .iter()
+            .map(|c| {
+                serde_json::json!({
+                    "id": c.id,
+                    "number": c.number,
+                    "name": c.name,
+                    "status": c.status.as_str(),
+                    "note": c.status_note,
+                    "unread": c.unread,
+                    "workspace": c.workspace,
+                })
+            })
+            .collect();
+        println!("{}", serde_json::to_string(&rows)?);
+    } else if one_line {
+        let parts: Vec<String> = all
+            .iter()
+            .map(|c| {
+                format!(
+                    "{} {}:{}",
+                    c.number,
+                    c.name.as_deref().unwrap_or("mate"),
+                    c.status.as_str()
+                )
+            })
+            .collect();
+        println!("{}", parts.join(" · "));
+    } else if all.is_empty() {
+        println!("No mates open.");
+    } else {
+        for c in &all {
+            println!("{}", line(c));
+        }
+    }
+    Ok(())
+}
+
+/// `ttyl term ls|open|close`.
+async fn term_cmd(client: &Client, cmd: TermCmd) -> anyhow::Result<()> {
+    use ttyl_api::api::{OpenTerm, TermView};
+    let show = |t: &TermView| {
+        format!(
+            "{}  {:<6} {:<24} {}{}",
+            t.id,
+            t.kind,
+            t.title,
+            t.cwd,
+            t.exited
+                .map(|c| format!("  (exited {c})"))
+                .unwrap_or_default()
+        )
+    };
+    match cmd {
+        TermCmd::Ls { mate } => {
+            let c = resolve(client, &mate).await?;
+            let all: Vec<TermView> = client.get(&format!("/v1/mates/{}/terms", c.id)).await?;
+            if all.is_empty() {
+                println!("#{} has no terminals open.", c.number);
+            }
+            for t in &all {
+                println!("{}", show(t));
+            }
+        }
+        TermCmd::Open {
+            mate,
+            run,
+            nvim,
+            title,
+        } => {
+            let c = resolve(client, &mate).await?;
+            let (kind, command) = match (run, nvim) {
+                (Some(r), _) => ("run", Some(r)),
+                (None, Some(files)) => ("nvim", Some(files.join(" ")).filter(|f| !f.is_empty())),
+                (None, None) => ("shell", None),
+            };
+            let t: TermView = client
+                .post(
+                    &format!("/v1/mates/{}/terms", c.id),
+                    &OpenTerm {
+                        kind: Some(kind.into()),
+                        command,
+                        title,
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            println!("{}", show(&t));
+        }
+        TermCmd::Close { id } => {
+            client
+                .raw(Method::DELETE, &format!("/v1/terms/{id}"), None::<&()>)
+                .await?;
+            println!("Closed {id}.");
+        }
+    }
+    Ok(())
+}
+
+/// Everything `ttyl ask` was given.
+struct Ask {
+    target: String,
+    question: String,
+    file: Option<PathBuf>,
+    lines: Option<String>,
+    stdin: bool,
+    name: Option<String>,
+    lang: Option<String>,
+    steer: bool,
+    wait: bool,
+    timeout: u64,
+    json: bool,
+}
+
+/// `ttyl ask`: quote the code, send it to one mate, and with `--wait`
+/// print the reply to that message.
+async fn ask_mate(client: &Client, a: Ask) -> anyhow::Result<()> {
+    use std::io::Read;
+    use ttyld::quote;
+
+    if a.stdin && a.file.is_some() {
+        anyhow::bail!("use --file or --stdin, not both");
+    }
+    let mut code = String::new();
+    let mut lines = None;
+    let shown = a
+        .name
+        .clone()
+        .or_else(|| a.file.as_ref().map(|f| f.display().to_string()));
+    if let Some(file) = &a.file {
+        let text = std::fs::read_to_string(file)
+            .map_err(|e| anyhow::anyhow!("can't read {}: {e}", file.display()))?;
+        code = match &a.lines {
+            Some(l) => {
+                let l = quote::Lines::parse(l).map_err(anyhow::Error::msg)?;
+                lines = Some(l);
+                quote::slice(&text, l).map_err(anyhow::Error::msg)?
+            }
+            None => text,
+        };
+    } else if a.stdin {
+        std::io::stdin().read_to_string(&mut code)?;
+        if let Some(l) = &a.lines {
+            lines = Some(quote::Lines::parse(l).map_err(anyhow::Error::msg)?);
+        }
+    } else if a.lines.is_some() {
+        anyhow::bail!("--lines needs --file or --stdin");
+    }
+    let text = quote::message(
+        &a.question,
+        &code,
+        &quote::Source {
+            path: shown.as_deref(),
+            lines,
+            lang: a.lang.as_deref(),
+        },
+    );
+    if text.trim().is_empty() {
+        anyhow::bail!("nothing to ask: give a question, --file or --stdin");
+    }
+
+    let open: Vec<MateView> = client.get("/v1/mates").await?;
+    let t = a.target.trim_start_matches(['#', '@']).to_ascii_lowercase();
+    let found = open
+        .iter()
+        .find(|c| c.number.to_string() == t || c.name.as_deref() == Some(&t) || c.id == t);
+    let mut targets = Targets::default();
+    let mut new_name = None;
+    match found {
+        Some(c) => targets.ids.push(c.id.clone()),
+        None if !t.is_empty()
+            && t.chars()
+                .all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_')
+            && !t.chars().all(|ch| ch.is_ascii_digit()) =>
+        {
+            new_name = Some(t.clone())
+        }
+        None => anyhow::bail!("no open mate matches `{}`", a.target),
+    }
+
+    // Listen before sending, so a fast reply can't slip past.
+    let mut events = if a.wait {
+        Some(client.stream().await?)
+    } else {
+        None
+    };
+    let r: SendResult = client
+        .post(
+            "/v1/messages",
+            &SendMessage {
+                targets,
+                text,
+                new_name,
+                new_workspace: None,
+                new_model: None,
+                attachments: Vec::new(),
+                steer: a.steer,
+                at_reset: false,
+            },
+        )
+        .await?;
+    let d = r
+        .deliveries
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("ttyld didn't deliver the message"))?
+        .clone();
+    let mates: Vec<MateView> = client.get("/v1/mates").await?;
+    let mate = mates.iter().find(|c| c.id == d.mate_id);
+    let who = serde_json::json!({
+        "id": d.mate_id,
+        "number": mate.map(|c| c.number),
+        "name": mate.and_then(|c| c.name.clone()),
+    });
+
+    let mut reply: Option<MessageView> = None;
+    if let Some(events) = events.as_mut() {
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(a.timeout);
+        let mut told_ask = false;
+        loop {
+            let ev = match tokio::time::timeout_at(deadline, events.next()).await {
+                Err(_) => anyhow::bail!(
+                    "no reply after {}s; see `ttyl log {}`",
+                    a.timeout,
+                    d.mate_id
+                ),
+                Ok(None) => anyhow::bail!("ttyld closed the stream before the mate answered"),
+                Ok(Some(ev)) => ev?,
+            };
+            match ev {
+                StreamEvent::Message { message }
+                    if message.mate_id == d.mate_id
+                        && message.role == Role::Mate
+                        && message.reply_to.as_deref() == Some(d.msg_id.as_str()) =>
+                {
+                    reply = Some(message);
+                    break;
+                }
+                StreamEvent::Mate { mate } if mate.id == d.mate_id => {
+                    match mate.status {
+                        ttyl_api::Status::Error => anyhow::bail!(
+                            "#{} stopped with an error: {}",
+                            mate.number,
+                            mate.status_note.unwrap_or_default()
+                        ),
+                        ttyl_api::Status::Ask if !told_ask && !a.json => {
+                            told_ask = true;
+                            eprintln!("#{} is asking you something; answer it in ttyl (or `ttyl approvals`).", mate.number);
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if a.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "mate": who,
+                "msg_id": d.msg_id,
+                "reply": reply.as_ref().map(|m| &m.text),
+                "options": reply.as_ref().map(|m| &m.options),
+            })
+        );
+    } else if let Some(m) = reply {
+        println!("{}", m.text);
+        for o in m.options {
+            println!("  · {o}");
+        }
+    } else {
+        let n = mate.map(|c| format!("#{}", c.number)).unwrap_or_default();
+        println!("Sent to {n}.");
+    }
+    Ok(())
+}
+
 fn line(c: &MateView) -> String {
     format!(
         "#{:<2} {:<16} {:<8} {}{}",
@@ -341,8 +704,12 @@ async fn main() -> anyhow::Result<()> {
         Cmd::Mcp { allow_approvals } => {
             ttyld::mcp::serve_stdio(ttyld::mcp::Server::new(client, allow_approvals)).await?
         }
-        Cmd::Ls => {
+        Cmd::Ls { json } => {
             let all: Vec<MateView> = client.get("/v1/mates").await?;
+            if json {
+                println!("{}", serde_json::to_string(&all)?);
+                return Ok(());
+            }
             if all.is_empty() {
                 println!("No mates open.");
             }
@@ -400,10 +767,48 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             println!("Sent to {} mate(s).", r.deliveries.len());
         }
-        Cmd::Log { target } => {
+        Cmd::Status { json, line } => status(&client, json, line).await?,
+        Cmd::Term { cmd } => term_cmd(&client, cmd).await?,
+        Cmd::Ask {
+            target,
+            text,
+            file,
+            lines,
+            stdin,
+            name,
+            lang,
+            steer,
+            wait,
+            timeout,
+            json,
+        } => {
+            let ask = Ask {
+                target,
+                question: text.join(" "),
+                file,
+                lines,
+                stdin,
+                name,
+                lang,
+                steer,
+                wait,
+                timeout,
+                json,
+            };
+            ask_mate(&client, ask).await?
+        }
+        Cmd::Log { target, last, json } => {
             let c = resolve(&client, &target).await?;
-            let msgs: Vec<MessageView> =
+            let mut msgs: Vec<MessageView> =
                 client.get(&format!("/v1/mates/{}/messages", c.id)).await?;
+            if let Some(n) = last {
+                let skip = msgs.len().saturating_sub(n);
+                msgs.drain(..skip);
+            }
+            if json {
+                println!("{}", serde_json::to_string(&msgs)?);
+                msgs.clear();
+            }
             for m in msgs {
                 let who = match m.role {
                     Role::User => "you",
@@ -905,6 +1310,18 @@ async fn main() -> anyhow::Result<()> {
                     }
                     StreamEvent::ShowBox { mate_id, by } => {
                         println!("[{by}] shows {mate_id}'s box")
+                    }
+                    StreamEvent::Term { term } => println!(
+                        "[{}] terminal {} {}{}",
+                        term.mate_id,
+                        term.id,
+                        term.title,
+                        term.exited
+                            .map(|c| format!(" (exited {c})"))
+                            .unwrap_or_default()
+                    ),
+                    StreamEvent::TermClosed { id, mate_id } => {
+                        println!("[{mate_id}] terminal {id} closed")
                     }
                     StreamEvent::Integration { integration } => {
                         println!(

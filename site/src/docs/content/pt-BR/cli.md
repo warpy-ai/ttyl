@@ -26,7 +26,24 @@ ttyl close research                       # salva a memória, depois encerra a s
 ttyl closed                               # fechados nos últimos 30 dias
 ttyl reopen <id>
 ttyl watch                                # mostra eventos ao vivo
+ttyl status                               # quem está fazendo o quê
+ttyl status --line                        # uma linha só, pra statusline
+ttyl ls --json                            # pra scripts e plugins de editor
+ttyl log research --last 5 --json
 ```
+
+## Perguntando sobre código {#asking-about-code}
+
+`ttyl ask` manda pra um parça um trecho de código com a sua pergunta e, com `--wait`, imprime a resposta àquela mensagem. É o que o [plugin do Neovim](/docs/neovim/) usa, e funciona em qualquer shell.
+
+```sh
+ttyl ask eng --file src/refs.ts --lines 42-51 --wait "por que isso ignora refs entre parênteses?"
+git diff | ttyl ask review --stdin --lang diff --wait "tem algo arriscado aqui?"
+bun test 2>&1 | ttyl ask eng --stdin --wait "por que isso falhou?"
+ttyl ask 3 --wait --json "status?"        # {mate, msg_id, reply, options}
+```
+
+O alvo é um número, um nome ou um nome novo (aí um parça novo começa). `--steer` deixa um parça ocupado receber no meio do turno. `--timeout` (segundos, padrão 900) limita a espera.
 
 ## Aprovações {#approvals}
 

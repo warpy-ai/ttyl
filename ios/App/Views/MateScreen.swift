@@ -259,26 +259,37 @@ struct MessageRow: View {
     var body: some View {
         switch message.role {
         case .user:
-            HStack {
-                Spacer(minLength: 60)
-                Text(message.text)
-                    .font(.system(size: 15))
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(Theme.raised, in: UnevenRoundedRectangle(
-                        topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18))
-                    .textSelection(.enabled)
+            VStack(alignment: .trailing, spacing: 6) {
+                if !message.attachments.isEmpty {
+                    AttachmentStrip(message: message)
+                        .padding(.leading, 60)
+                }
+                if !message.text.isEmpty {
+                    HStack {
+                        Spacer(minLength: 60)
+                        Text(message.text)
+                            .font(.system(size: 15))
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .background(Theme.raised, in: UnevenRoundedRectangle(
+                                topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18))
+                            .textSelection(.enabled)
+                    }
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         case .mate:
             VStack(alignment: .leading, spacing: 4) {
                 if let from = message.from {
                     Text(t("from {name}", ["name": from])).font(.system(size: 12)).foregroundStyle(Theme.faint)
                 }
-                Text(Self.markdown(message.text))
-                    .font(.system(size: 15))
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let file = message.file {
+                    // A sent file's text is just its name, which the card shows.
+                    FileCard(source: .sent(file))
+                } else {
+                    MarkdownView(message.text)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         case .system:
             Text(message.text)
                 .font(.system(size: 12.5))
@@ -286,12 +297,6 @@ struct MessageRow: View {
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
         }
-    }
-
-    static func markdown(_ s: String) -> AttributedString {
-        (try? AttributedString(
-            markdown: s,
-            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
     }
 }
 

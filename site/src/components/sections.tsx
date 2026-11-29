@@ -89,7 +89,7 @@ export function StatusKit() {
             <div className="text-dim">{c.note}</div>
           </motion.div>
         </AnimatePresence>
-        <p className="absolute right-5 bottom-4 left-5 text-[12px] text-white/70">{t('Hover or tap an icon. They sit beside the input bar.')}</p>
+        <p className="absolute right-5 bottom-4 left-5 text-[12px] text-white/70">{t('Hover or tap an icon. They sit in the window\'s title bar.')}</p>
       </Panel>
       <div className="flex flex-col divide-y divide-line rounded-2xl border border-line">
         {(Object.keys(STATUS_COPY) as Status[]).map((s, i) => (
@@ -612,7 +612,7 @@ export function Anywhere() {
 
 export function Architecture() {
   const steps = [
-    { name: t('ttyl app'), what: t('Menu bar, input bar, workspaces, boxes, voice. Holds no agent credentials.') },
+    { name: t('ttyl app'), what: t('Menu bar and one window: workspaces, sessions with terminal tabs, the input bar, voice. Holds no agent credentials.') },
     { name: t('ttyl session server'), what: t('A small Rust daemon that owns every mate. The app, the CLI and your paired iPhone attach and detach; nothing stops when they go.') },
     { name: t('mate channel'), what: t('One MCP channel per mate: messages in, replies and approvals out.') },
     { name: t('Your coding agents'), what: t('Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more: the unmodified CLIs, one session per mate, each signed in by you.') },

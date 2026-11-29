@@ -124,15 +124,10 @@ impl Core {
             }
         };
         // Starting can run git (worktrees), so not under the lock.
-        let Some(me) = self.me.get().and_then(|w| w.upgrade()) else {
-            return;
-        };
-        let id = id.to_owned();
-        std::thread::spawn(move || {
-            if let Err(e) = me.start_session(&spec) {
-                me.mark_dead(&id, format!("could not wake the session: {e:#}"));
-            }
-        });
+        if let Some(l) = inner.live.get_mut(id) {
+            l.starting = true;
+        }
+        self.start_later(spec, "could not wake the session");
     }
 
     /// Wakes sleeping mates that have messages due (a held message whose

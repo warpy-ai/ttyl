@@ -3,11 +3,11 @@ title: Workspaces
 description: A workspace is a set of mates working on the same thing, with its own folder, git worktrees, environment variables and a note every mate reads first.
 ---
 
-## Beside the bar
+## In the title bar
 
-Workspaces sit on the right of the input bar, numbered `1`–`9`. Each shows up to three mate icons, then `+N` for the rest. A hidden mate that needs you turns its workspace's `+N` amber.
+Workspaces sit in the window's title bar, numbered `1`–`9`, in one capsule like tabs. The current one shows its mates' icons full size; the others show theirs small and dimmed. When the row runs out of room, icons fold into `+N`, and a hidden mate that needs you turns its workspace's `+N` amber.
 
-![Two workspaces beside the input bar, with a hover label reading #2 code, running, analyzing](/shots/guide/workspaces-row.webp)
+![The workspace row in the title bar, with a hover label under it reading #2 code, running, analyzing](/shots/guide/workspaces-row.webp)
 
 New mates start in the workspace you're in: the one you last picked, or the one holding the mate you're talking to. `@name:2` starts a mate in workspace 2.
 
@@ -15,24 +15,24 @@ To talk to a whole workspace, start with `@workspace:2` (or the workspace's name
 
 ## Switch workspace
 
-Click a workspace's number: its mates' boxes open and tile, and every other box tucks away. The other mates keep working.
+Click a workspace's name: its mates' sessions open and tile, and every other session tucks away. The other mates keep working.
 
 ```text
 /workspace 2              switch to workspace 2
 /workspace settings 2     open its settings
 ```
 
-![Workspace 2 shown: its one mate box fills the area above the bar](/shots/guide/workspace-switch.webp)
+![Workspace 2 shown: its mates' sessions fill the window above the bar](/shots/guide/workspace-switch.webp)
 
 ## Move mates around
 
-Right-click a mate's icon and pick **Move to workspace**: any other workspace, or a new one. Moving a mate into a workspace with a different folder, repositories or variables restarts it there, with its recent conversation.
+Right-click a mate's icon in the title bar and pick **Move to workspace**: any other workspace, or a new one. Moving a mate into a workspace with a different folder, repositories or variables restarts it there, with its recent conversation.
 
 ![A mate's right-click menu: Rename, Minimize, Move to workspace, New workspace, Close mate](/shots/guide/workspace-move-menu.webp)
 
 ## Create a workspace
 
-Type `/workspace create [name]`, or use `+` in workspace settings. The form opens above the bar.
+Type `/workspace create [name]`, or use `+` in workspace settings. The form opens in the window, above the bar.
 
 | Field | What it does |
 | --- | --- |
@@ -63,18 +63,18 @@ STRIPE_KEY=sk_test_...   # comments are fine
 
 ## Workspace settings
 
-Right-click a workspace's number, or **Workspaces…** in the menu bar menu. Its settings open in the panel above the bar, with a tab per workspace and the same fields as the form.
+Right-click a workspace's name, or **Workspaces…** in the menu bar menu. Its settings open in the Settings sheet, with a tab per workspace and the same fields as the form.
 
 - **Folder** empty: each mate works in its own folder.
 - **Environment** values are write-only: a saved one shows as dots, typing replaces it, `×` removes it. They're stored in `<data>/workspaces/<n>.env` with mode `0600`, never in the database.
 - **Remove** moves the workspace's mates to workspace 1. Workspace 1 always exists.
 - **Cleanup** shows what ttyl tidied last. Once a day it removes the worktrees closed mates left behind (their submodule checkouts go with them) and deletes the branches they cut once every commit on them is pushed. Anything with uncommitted or unpushed work is kept and listed here instead. **Clean up now** runs it at once. Open mates are never touched.
 
-![The workspace settings panel above the input bar](/shots/guide/workspace-settings.webp)
+![The workspace settings in the Settings sheet](/shots/guide/workspace-settings.webp)
 
 ## A coding team per workspace
 
-The **Coding team** section of a workspace's settings sets up [pm, eng and review](/docs/coding-team/) there. They work in the workspace's repositories, show up beside the bar with its other mates, and keep their runs and weekday triage to this workspace. Another workspace can have a team of its own.
+The **Coding team** section of a workspace's settings sets up [pm, eng and review](/docs/coding-team/) there. They work in the workspace's repositories, show up in the title bar with its other mates, and keep their runs and weekday triage to this workspace. Another workspace can have a team of its own.
 
 ## What saving does
 

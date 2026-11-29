@@ -185,6 +185,24 @@ function setup(
 }
 
 describe('turns', () => {
+  test('warm starts the session before any message, and the first message runs in it', async () => {
+    const { worker, runs, hub } = setup(async () => 'ok')
+    worker.warm()
+    worker.warm()
+    expect(runs).toHaveLength(1)
+    worker.deliver('hello', meta('m_1'))
+    await worker.idle()
+    expect(runs).toHaveLength(1)
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'ok', msg_id: 'm_1' }])
+  })
+
+  test('warming a profile with no key waits for a message to say so', async () => {
+    const { worker, runs, hub } = setup(async () => 'ok', { ok: false, why: 'no key' })
+    worker.warm()
+    expect(runs).toHaveLength(0)
+    expect(hub.requests).toEqual([])
+  })
+
   test('attached images reach the model as images, after the text', async () => {
     const { worker, inputs, home } = setup(async () => 'looks fine')
     const png = join(home, 'shot.png')

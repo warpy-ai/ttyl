@@ -1962,6 +1962,11 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     let id_of = |role: usize| view.roles[role].mate.clone().unwrap();
     let eng = f.core.get(&id_of(1)).unwrap();
     let review = f.core.get(&id_of(2)).unwrap();
+    // Sessions (and their worktrees) start behind the answer.
+    for m in [&eng, &review] {
+        f.core
+            .wait_started(&m.id, std::time::Duration::from_secs(10));
+    }
     let wt_eng = profiles.join("eng/workspaces").join(&eng.id).join("app");
     let wt_review = profiles
         .join("review/workspaces")
@@ -2752,6 +2757,25 @@ async fn attachments_reach_the_session_by_path() {
     assert!(matches!(
         f.core.preview(&folder.display().to_string()),
         Err(CoreError::BadRequest(_))
+    ));
+
+    // The phone can fetch what was attached by its place in the list, but
+    // not a folder or a place past the end.
+    let id = &log[0].id;
+    let (name, path) = f.core.message_attachment(id, 0).unwrap();
+    assert_eq!(name, "Screen Shot.png");
+    assert_eq!(path.display().to_string(), shot.path);
+    assert!(matches!(
+        f.core.message_attachment(id, 1),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(matches!(
+        f.core.message_attachment(id, 2),
+        Err(CoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        f.core.message_attachment("nope", 0),
+        Err(CoreError::NotFound(_))
     ));
 
     // An attachment alone is a message; a relative path is not allowed.
@@ -3587,6 +3611,64 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     assert_eq!(got.last().unwrap().0, "one more thing");
 }
 
+/// An engine whose start waits for the test to open its gate, and which
+/// reports the session gone until it has started.
+struct Gated {
+    gate: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    started: std::sync::atomic::AtomicBool,
+}
+
+impl crate::engine::Engine for Gated {
+    fn start(&self, _spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        let _ = self
+            .gate
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(10));
+        self.started
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        Some(self.started.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+#[tokio::test]
+async fn a_new_mate_shows_while_its_session_starts() {
+    let dir = tempfile::tempdir().unwrap();
+    let (open, gate) = std::sync::mpsc::channel();
+    let engine = Arc::new(Gated {
+        gate: std::sync::Mutex::new(gate),
+        started: Default::default(),
+    });
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: dir.path().join("profiles"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        engine.clone(),
+        crate::db::open_memory().unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    // Created, and a message queued for it, before its session is up.
+    let sent = core.send(to(&[], "hello")).unwrap();
+    assert!(!engine.started.load(std::sync::atomic::Ordering::SeqCst));
+    let id = sent.created[0].clone();
+    assert_eq!(core.get(&id).unwrap().status, Status::Running);
+    // The watchdog doesn't take a session that is still starting for dead.
+    core.tick();
+    assert_eq!(core.get(&id).unwrap().status, Status::Running);
+    open.send(()).unwrap();
+    core.wait_started(&id, std::time::Duration::from_secs(10));
+    assert!(engine.started.load(std::sync::atomic::Ordering::SeqCst));
+    let (_conn, mut rx) = connect(&core, &id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "hello");
+}
+
 #[tokio::test]
 async fn a_busy_mate_never_sleeps() {
     let f = fixture();
@@ -3990,4 +4072,83 @@ fn the_locale_is_validated_and_stored() {
         })
         .unwrap();
     assert_eq!(stored, "en");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_terminals_over_the_socket() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message as WsMessage;
+    let f = fixture();
+    let mate = f.core.create(CreateMate::default()).unwrap();
+    let socket = f._dir.path().join("t.sock");
+    let core = f.core.clone();
+    let sock = socket.clone();
+    tokio::spawn(async move { crate::serve_socket(core, &sock).await });
+    for _ in 0..100 {
+        if socket.exists() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let client = ttyl_client::Client::new(&socket);
+    let term: ttyl_api::api::TermView = client
+        .post(
+            &format!("/v1/mates/{}/terms", mate.id),
+            &ttyl_api::api::OpenTerm::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(term.kind, "shell");
+    let listed: Vec<ttyl_api::api::TermView> = client
+        .get(&format!("/v1/mates/{}/terms", mate.id))
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+
+    let mut ws = client
+        .ws(&format!("/v1/terms/{}/io", term.id))
+        .await
+        .unwrap();
+    ws.send(WsMessage::Text("echo ws-$((6*7)) $TTYL_MATE\n".into()))
+        .await
+        .unwrap();
+    let mut seen = String::new();
+    let want = format!("ws-42 {}", mate.id);
+    let read = async {
+        while let Some(Ok(m)) = ws.next().await {
+            if let WsMessage::Binary(b) = m {
+                seen.push_str(&String::from_utf8_lossy(&b));
+                if seen.contains(&want) {
+                    return;
+                }
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), read)
+        .await
+        .unwrap_or_else(|_| panic!("no echo in: {seen}"));
+
+    // A second client attaching later gets the scrollback first.
+    let mut late = client
+        .ws(&format!("/v1/terms/{}/io", term.id))
+        .await
+        .unwrap();
+    match tokio::time::timeout(std::time::Duration::from_secs(5), late.next()).await {
+        Ok(Some(Ok(WsMessage::Binary(b)))) => {
+            assert!(String::from_utf8_lossy(&b).contains(&want))
+        }
+        other => panic!("no scrollback: {other:?}"),
+    }
+
+    let _: () = client
+        .request(
+            hyper::Method::POST,
+            &format!("/v1/terms/{}/resize", term.id),
+            Some(&ttyl_api::api::ResizeTerm { cols: 90, rows: 20 }),
+        )
+        .await
+        .unwrap();
+    // Closing the mate closes its terminals.
+    f.core.close(&mate.id).unwrap();
+    assert!(f.core.terms.list(&mate.id).is_empty());
 }

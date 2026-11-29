@@ -1,0 +1,453 @@
+import SwiftUI
+import QuickLook
+import UIKit
+import TtylKit
+
+/// Where a file in a conversation comes from on the Mac.
+enum FileSource: Hashable, Identifiable {
+    /// A file a mate sent (`send_file`).
+    case sent(FileRef)
+    /// Something the owner attached to a message on the Mac.
+    case attached(messageId: String, index: Int, Attachment)
+
+    var id: String { cacheKey }
+
+    var name: String {
+        switch self {
+        case .sent(let f): return f.name
+        case .attached(_, _, let a): return a.name
+        }
+    }
+
+    var size: Int64 {
+        switch self {
+        case .sent(let f): return f.size
+        case .attached(_, _, let a): return a.size
+        }
+    }
+
+    var kind: FileKind { FileKind(name: name) }
+
+    var cacheKey: String {
+        switch self {
+        case .sent(let f): return "f-" + f.id
+        case .attached(let m, let i, _): return "a-\(m)-\(i)"
+        }
+    }
+
+    /// The name as a safe single path component.
+    var safeName: String {
+        let n = (name as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+        return n.isEmpty || n == "." || n == ".." ? "file" : n
+    }
+}
+
+// ---- in the conversation ------------------------------------------------------
+
+/// A file in the conversation: a card to tap, or the picture itself.
+struct FileCard: View {
+    @EnvironmentObject var model: AppModel
+    let source: FileSource
+    @State private var open: FileSource?
+
+    var body: some View {
+        Group {
+            if source.kind == .image {
+                ImageThumb(source: source, maxHeight: 260) { open = source }
+            } else {
+                Button { open = source } label: { card }
+                    .buttonStyle(.plain)
+            }
+        }
+        .sheet(item: $open) { s in FileSheet(source: s) }
+    }
+
+    private var card: some View {
+        HStack(spacing: 12) {
+            Image(systemName: source.kind.symbol)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.text)
+                .frame(width: 40, height: 40)
+                .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: source.name)
+                    .font(.system(size: 15, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(verbatim: FileKind.size(source.size) + " · " + Self.kindLabel(source))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.faint)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.faint)
+        }
+        .padding(10)
+        .contentShape(Rectangle())
+        .card(14)
+        .frame(maxWidth: 360, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: source.name))
+        .accessibilityHint("Opens the file")
+    }
+
+    static func kindLabel(_ s: FileSource) -> String {
+        let ext = (s.name as NSString).pathExtension.uppercased()
+        switch s.kind {
+        case .markdown: return t("Document")
+        case .pdf: return "PDF"
+        default: return ext.isEmpty ? t("File") : ext
+        }
+    }
+}
+
+/// An image file, loaded from the Mac and shown in the conversation.
+struct ImageThumb: View {
+    @EnvironmentObject var model: AppModel
+    let source: FileSource
+    var maxHeight: CGFloat = 260
+    var square = false
+    var onTap: () -> Void
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Button(action: onTap) {
+            Group {
+                if let image {
+                    if square {
+                        Color.clear.overlay(Image(uiImage: image).resizable().scaledToFill())
+                    } else {
+                        Image(uiImage: image).resizable().scaledToFit()
+                    }
+                } else {
+                    ZStack {
+                        Theme.surface
+                        if failed {
+                            Image(systemName: "photo").foregroundStyle(Theme.faint)
+                        } else {
+                            ProgressView()
+                        }
+                    }
+                    .frame(width: square ? nil : 200, height: square ? nil : 150)
+                }
+            }
+            .frame(maxWidth: square ? nil : 300, maxHeight: square ? nil : maxHeight, alignment: .leading)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.line))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: source.name))
+        .accessibilityHint("Opens the image")
+        .task(id: source) {
+            guard image == nil else { return }
+            do {
+                let url = try await model.fetch(source)
+                image = await Task.detached { UIImage(contentsOfFile: url.path)?.preparingThumbnail(of: CGSize(width: 900, height: 900)) }.value
+                failed = image == nil
+            } catch {
+                failed = true
+            }
+        }
+    }
+}
+
+/// What the owner attached on the Mac, above their message: pictures as
+/// small squares, everything else as cards.
+struct AttachmentStrip: View {
+    let message: Message
+    @State private var open: FileSource?
+
+    var body: some View {
+        let all = message.attachments.enumerated().map {
+            FileSource.attached(messageId: message.id, index: $0.offset, $0.element)
+        }
+        let images = all.filter { $0.kind == .image }
+        VStack(alignment: .trailing, spacing: 6) {
+            if !images.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(images) { s in
+                            ImageThumb(source: s, square: true) { open = s }
+                                .frame(width: 92, height: 92)
+                        }
+                    }
+                }
+                .defaultScrollAnchor(.trailing)
+            }
+            ForEach(all.filter { $0.kind != .image }) { s in
+                if case .attached(_, _, let a) = s, a.kind == .folder {
+                    Label { Text(verbatim: a.name) } icon: { Image(systemName: "folder") }
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(Theme.dim)
+                        .padding(.horizontal, 10).frame(minHeight: 32)
+                        .background(Theme.surface, in: Capsule())
+                } else {
+                    FileCard(source: s)
+                }
+            }
+        }
+        .sheet(item: $open) { s in FileSheet(source: s) }
+    }
+}
+
+// ---- the viewer ----------------------------------------------------------------
+
+/// Loads a file from the Mac, then shows it full screen.
+struct FileSheet: View {
+    @EnvironmentObject var model: AppModel
+    let source: FileSource
+    @State private var url: URL?
+    @State private var error: String?
+
+    var body: some View {
+        Group {
+            if let url {
+                FileViewer(name: source.name, url: url)
+            } else {
+                NavigationStack {
+                    VStack(spacing: 12) {
+                        if let error {
+                            Image(systemName: "exclamationmark.triangle").font(.system(size: 28)).foregroundStyle(Theme.errorText)
+                            Text(verbatim: error).multilineTextAlignment(.center).foregroundStyle(Theme.dim)
+                            Button("Try again") { Task { await load() } }.buttonStyle(ChipStyle())
+                        } else {
+                            ProgressView()
+                            Text(verbatim: t("Getting {name} from your Mac…", ["name": source.name]))
+                                .font(.system(size: 14)).foregroundStyle(Theme.dim)
+                                .multilineTextAlignment(.center)
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Theme.bg)
+                    .navigationTitle(Text(verbatim: source.name))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton() } }
+                }
+            }
+        }
+        .task { await load() }
+    }
+
+    private func load() async {
+        error = nil
+        do { url = try await model.fetch(source) } catch { self.error = AppModel.describe(error) }
+    }
+}
+
+/// Shows a file by its name and local copy: a zoomable picture, rendered
+/// markdown, text or code, or Quick Look for anything else (PDF, Office,
+/// audio, video). Knows nothing about messages, so other places (artifacts)
+/// can show files with it too.
+struct FileViewer: View {
+    let name: String
+    let url: URL
+    @State private var source = false
+
+    var body: some View {
+        let kind = FileKind(name: name)
+        NavigationStack {
+            content(kind)
+                .background(Theme.bg)
+                .navigationTitle(Text(verbatim: name))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Theme.bg, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { CloseButton() }
+                    ToolbarItemGroup(placement: .primaryAction) {
+                        if kind == .markdown {
+                            Button {
+                                source.toggle()
+                            } label: {
+                                Image(systemName: source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                            }
+                            .accessibilityLabel(source ? t("Show formatted") : t("Show source"))
+                        }
+                        ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+                            .accessibilityLabel("Share")
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ kind: FileKind) -> some View {
+        switch kind {
+        case .image:
+            if let image = UIImage(contentsOfFile: url.path) {
+                ZoomableImage(image: image).ignoresSafeArea(edges: .bottom)
+            } else {
+                QuickLookView(url: url)
+            }
+        case .markdown where !source:
+            if let text = Self.text(url) {
+                ScrollView {
+                    MarkdownView(text, size: 16)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 18)
+                }
+            } else {
+                QuickLookView(url: url)
+            }
+        case .markdown, .text:
+            if let text = Self.text(url) {
+                TextFileView(text: text)
+            } else {
+                QuickLookView(url: url)
+            }
+        case .pdf, .other:
+            QuickLookView(url: url)
+        }
+    }
+
+    /// The file as text, if it is text and not huge.
+    static func text(_ url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url), data.count <= 4 * 1024 * 1024 else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+}
+
+struct CloseButton: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        Button { dismiss() } label: {
+            Image(systemName: "xmark").font(.system(size: 15, weight: .semibold))
+        }
+        .accessibilityLabel("Close")
+    }
+}
+
+/// Text or code with line numbers; wraps by default, or scrolls sideways.
+struct TextFileView: View {
+    let text: String
+    @State private var wrap = true
+
+    var body: some View {
+        let lines = text.components(separatedBy: "\n")
+        let gutter = String(lines.count).count
+        ScrollView(wrap ? .vertical : [.vertical, .horizontal]) {
+            LazyVStack(alignment: .leading, spacing: 1) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(verbatim: String(i + 1).leftPad(gutter))
+                            .foregroundStyle(Theme.held)
+                        Text(verbatim: line.isEmpty ? " " : line)
+                            .foregroundStyle(Theme.text)
+                            .fixedSize(horizontal: !wrap, vertical: true)
+                    }
+                    .font(Theme.mono(12.5))
+                }
+            }
+            .textSelection(.enabled)
+            .padding(14)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Button { wrap.toggle() } label: {
+                Image(systemName: wrap ? "arrow.left.and.right.text.vertical" : "text.alignleft")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44)
+                    .background(Theme.raised, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .padding(16)
+            .accessibilityLabel(wrap ? t("Don't wrap lines") : t("Wrap lines"))
+        }
+    }
+}
+
+private extension String {
+    func leftPad(_ n: Int) -> String {
+        count >= n ? self : String(repeating: " ", count: n - count) + self
+    }
+}
+
+/// A picture you can pinch, pan and double-tap to zoom.
+struct ZoomableImage: UIViewRepresentable {
+    let image: UIImage
+
+    func makeUIView(context: Context) -> UIScrollView {
+        let scroll = UIScrollView()
+        scroll.delegate = context.coordinator
+        scroll.minimumZoomScale = 1
+        scroll.maximumZoomScale = 6
+        scroll.showsVerticalScrollIndicator = false
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.backgroundColor = .black
+        scroll.contentInsetAdjustmentBehavior = .never
+        let view = UIImageView(image: image)
+        view.contentMode = .scaleAspectFit
+        view.isUserInteractionEnabled = true
+        view.accessibilityLabel = nil
+        scroll.addSubview(view)
+        context.coordinator.imageView = view
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.doubleTap(_:)))
+        tap.numberOfTapsRequired = 2
+        scroll.addGestureRecognizer(tap)
+        return scroll
+    }
+
+    func updateUIView(_ scroll: UIScrollView, context: Context) {
+        DispatchQueue.main.async { context.coordinator.layout(scroll) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        weak var imageView: UIImageView?
+        private var lastSize: CGSize = .zero
+
+        func layout(_ scroll: UIScrollView) {
+            guard let view = imageView, scroll.bounds.size != lastSize, scroll.bounds.width > 0 else { return }
+            lastSize = scroll.bounds.size
+            scroll.zoomScale = 1
+            view.frame = CGRect(origin: .zero, size: scroll.bounds.size)
+            scroll.contentSize = scroll.bounds.size
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
+
+        @objc func doubleTap(_ g: UITapGestureRecognizer) {
+            guard let scroll = g.view as? UIScrollView else { return }
+            if scroll.zoomScale > 1 {
+                scroll.setZoomScale(1, animated: true)
+            } else {
+                let p = g.location(in: imageView)
+                let w = scroll.bounds.width / 3, h = scroll.bounds.height / 3
+                scroll.zoom(to: CGRect(x: p.x - w / 2, y: p.y - h / 2, width: w, height: h), animated: true)
+            }
+        }
+    }
+}
+
+/// Quick Look for files the app doesn't draw itself.
+struct QuickLookView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let c = QLPreviewController()
+        c.dataSource = context.coordinator
+        return c
+    }
+
+    func updateUIViewController(_ c: QLPreviewController, context: Context) {
+        if context.coordinator.url != url {
+            context.coordinator.url = url
+            c.reloadData()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        var url: URL
+        init(url: URL) { self.url = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem {
+            url as NSURL
+        }
+    }
+}

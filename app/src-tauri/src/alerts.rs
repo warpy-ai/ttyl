@@ -52,7 +52,7 @@ pub fn show(
 ) -> bool {
     let alerts = app.state::<Alerts>();
     let prefs = alerts.prefs();
-    let visible = mate_id.is_some_and(|id| windows::box_visible(app, id));
+    let visible = mate_id.is_some_and(|id| windows::shows_mate(app, id));
     if !alerts
         .gate
         .lock()
@@ -75,7 +75,7 @@ pub fn show(
     n.show().is_ok()
 }
 
-/// Clicking a mate's notification opens its box.
+/// Clicking a mate's notification opens its session in the window.
 pub fn handle_clicks(app: &AppHandle) {
     let handle = app.clone();
     let _ = app.notification().on_action(move |a| {
@@ -87,15 +87,11 @@ pub fn handle_clicks(app: &AppHandle) {
             .and_then(|n| n.extra().get("mate_id"))
             .and_then(|v| v.as_str())
             .map(str::to_owned);
-        let app = handle.clone();
-        tauri::async_runtime::spawn(async move {
-            match id {
-                Some(id) => {
-                    let _ = windows::open_box(app, id, true, false).await;
-                }
-                None => windows::show_bar_now(&app),
-            }
-        });
+        let what = match id {
+            Some(id) => windows::Show::Mate { id, focus: true },
+            None => windows::Show::Bar,
+        };
+        windows::show(&handle, what);
     });
 }
 

@@ -141,6 +141,16 @@
         }
       }
     },
+    "Close": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechar"
+          }
+        }
+      }
+    },
     "Close inbox": {
       "localizations": {
         "pt-BR": {
@@ -181,6 +191,16 @@
         }
       }
     },
+    "Copy code": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar código"
+          }
+        }
+      }
+    },
     "Deny": {
       "localizations": {
         "pt-BR": {
@@ -207,6 +227,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Negar…"
+          }
+        }
+      }
+    },
+    "Document": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Documento"
+          }
+        }
+      }
+    },
+    "Don't wrap lines": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não quebrar linhas"
           }
         }
       }
@@ -251,12 +291,32 @@
         }
       }
     },
+    "File": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivo"
+          }
+        }
+      }
+    },
     "Floating bubbles": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Bolhas flutuantes"
+          }
+        }
+      }
+    },
+    "Getting {name} from your Mac…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscando {name} no seu Mac…"
           }
         }
       }
@@ -401,6 +461,16 @@
         }
       }
     },
+    "Not connected to your Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem conexão com o seu Mac."
+          }
+        }
+      }
+    },
     "Note for {name}": {
       "localizations": {
         "pt-BR": {
@@ -477,6 +547,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre o PR como rascunho"
+          }
+        }
+      }
+    },
+    "Opens the file": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre o arquivo"
+          }
+        }
+      }
+    },
+    "Opens the image": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre a imagem"
           }
         }
       }
@@ -617,6 +707,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resolvidos"
+          }
+        }
+      }
+    },
+    "Share": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compartilhar"
+          }
+        }
+      }
+    },
+    "Show formatted": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar formatado"
+          }
+        }
+      }
+    },
+    "Show source": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar código-fonte"
           }
         }
       }
@@ -767,6 +887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toque e segure pra negar com uma nota"
+          }
+        }
+      }
+    },
+    "Try again": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar de novo"
           }
         }
       }
@@ -957,6 +1087,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Workspaces"
+          }
+        }
+      }
+    },
+    "Wrap lines": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quebrar linhas"
           }
         }
       }

@@ -1,5 +1,4 @@
-// Tiling for mate boxes, for the browser demo. The app does this in the
-// shell (app/src-tauri/src/tiling.rs); the rules are the same:
+// Tiling for the sessions in the one window (views/Window.tsx):
 //
 // - Every open box has a place. Boxes sit in columns side by side, each
 //   column holding one or more boxes stacked top to bottom.
@@ -18,14 +17,6 @@ export interface Rect {
 export type Edge = 'left' | 'right' | 'top' | 'bottom'
 export type Edges = Record<Edge, boolean>
 
-/** What the shell tells a box about its place. */
-export interface TileInfo {
-  edges: Edges
-  zoomed: boolean
-  /** Attached above the input bar in focus mode (⌘⇧F). */
-  focus?: boolean
-}
-
 export const GAP = 8
 export const MIN_W = 320
 /** How much wider a box gets with its side panel open. */
@@ -41,7 +32,7 @@ interface Column {
   cells: Cell[]
 }
 
-export const noEdges: Edges = { left: false, right: false, top: false, bottom: false }
+const noEdges: Edges = { left: false, right: false, top: false, bottom: false }
 
 function split(start: number, total: number, weights: number[]): [number, number][] {
   const n = weights.length

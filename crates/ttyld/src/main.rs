@@ -150,6 +150,7 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "ttyld=info".into()),
         )
         .init();
+    ttyld::api::note_build();
     let args = Args::parse();
     if let Some(cmd) = &args.cmd {
         let socket = args.socket.clone().unwrap_or_else(|| {
@@ -178,6 +179,7 @@ async fn main() -> anyhow::Result<()> {
     }
     let data_dir = args.data_dir.unwrap_or_else(paths::data_dir);
     let socket = args.socket.unwrap_or_else(|| data_dir.join("ttyld.sock"));
+    ttyld::terms::set_socket(&socket);
     let profiles_dir = args.profiles_dir.unwrap_or_else(paths::profiles_dir);
     migrate::data_dir(&data_dir, DB_FILE);
     migrate::profiles(&profiles_dir, "ttyl.json");

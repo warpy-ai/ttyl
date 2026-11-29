@@ -1,0 +1,278 @@
+// The one window's manager (views/Window.tsx): which sessions show as
+// tiles (open, hide, expand, focus mode, side panel, arrange, minimize all,
+// cycle), the huddle, and the Settings or Setup sheet over them. It wraps
+// the shell into the Bridge everything inside the window uses, and runs
+// what the shell asks to show (lib/bridge.ts, `Show`).
+
+import type { Bridge, ManageTab, Shell, Show } from './bridge.ts'
+import type { MateView } from './types.ts'
+
+type Listener<T> = (v: T) => void
+class Bus<T> {
+  private ls = new Set<Listener<T>>()
+  on(l: Listener<T>) {
+    this.ls.add(l)
+    return () => void this.ls.delete(l)
+  }
+  emit(v: T) {
+    for (const l of [...this.ls]) l(v)
+  }
+}
+
+export interface StageState {
+  /** Open boxes by mate id, in the order they opened. */
+  open: Map<string, { expanded: boolean; panel?: boolean }>
+  focused: string | null
+  /** Focus mode (⌘⇧F): this box attached above the bar. */
+  focus: string | null
+  huddle: boolean
+  /** The workspace the window shows. */
+  workspace: number
+  /** Boxes put away by ⌥⌘M, to bring back with the next ⌥⌘M. */
+  minimized: string[]
+  /** ⌥⌘A asks the tiling to start over. */
+  arranged: number
+  /** Settings or Setup, over the sessions. */
+  sheet: Sheet | null
+}
+
+export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { kind: 'setup' }
+
+/**
+ * A settings tab by name, from the menu bar menu or a command
+ * (`workspace:N` opens one workspace's settings). Old names still land on
+ * the tab that took them over.
+ */
+export function settingsSheet(name: string, workspace = 1): Sheet {
+  const n = name.startsWith('workspace:') ? Number(name.slice(10)) : NaN
+  if (n >= 1 && n <= 9) return { kind: 'settings', tab: 'workspaces', workspace: n }
+  const tab: ManageTab =
+    name === 'workspaces' || name === 'team'
+      ? 'workspaces'
+      : name === 'apps' || name === 'integrations'
+        ? 'apps'
+        : name === 'skills' || name === 'plugins'
+          ? 'skills'
+          : name === 'profiles' || name === 'voice' || name === 'phone' || name === 'about'
+            ? name
+            : 'routines'
+  return { kind: 'settings', tab, workspace }
+}
+
+export interface Stage {
+  get(): StageState
+  on(cb: (s: StageState) => void): () => void
+  /** The bridge for everything inside the window. */
+  bridge: Bridge
+  setWorkspace(n: number): void
+  /** Runs what the shell asked to show. */
+  show(what: Show): void
+  /** The workspace a mate lives in (helpers: their parent's). */
+  workspaceOf(id: string): number | null
+}
+
+const SAVE_KEY = 'ttyl.window.stage'
+
+interface Saved {
+  open: [string, boolean][]
+  workspace: number
+}
+
+function load(): Saved | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY)
+    return raw ? (JSON.parse(raw) as Saved) : null
+  } catch {
+    return null
+  }
+}
+
+/** `mates()` reads the live mate list (store.ts). */
+export function createStage(outer: Shell, mates: () => MateView[], first: Sheet | null = null): Stage {
+  const saved = load()
+  const s: StageState = {
+    open: new Map((saved?.open ?? []).map(([id, expanded]) => [id, { expanded }])),
+    focused: null,
+    focus: null,
+    huddle: false,
+    workspace: saved?.workspace ?? 1,
+    minimized: [],
+    arranged: 0,
+    sheet: first,
+  }
+  const bus = new Bus<StageState>()
+  const palettes = new Bus<null>()
+  const inboxes = new Bus<null>()
+  const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
+  const closeAsks = new Bus<string>()
+  /** Tells the shell what is on screen (for its notification rules). */
+  const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
+  const publish = () => {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace }))
+    } catch {}
+    report()
+    bus.emit({ ...s, open: new Map(s.open) })
+  }
+
+  const workspaceOf = (id: string): number | null => {
+    const all = mates()
+    const m = all.find((x) => x.id === id)
+    if (!m) return null
+    const top = m.parent ? all.find((x) => x.id === m.parent) : m
+    return (top ?? m).workspace ?? 1
+  }
+  /** Helpers open in their parent's side panel, not as their own tile. */
+  const topOf = (id: string): string => {
+    const all = mates()
+    const m = all.find((x) => x.id === id)
+    return m?.parent && all.some((x) => x.id === m.parent) ? m.parent : id
+  }
+
+  const focusBar = async () => {
+    document.querySelector<HTMLElement>('.window-bar .bar textarea, .window-bar .bar input')?.focus()
+  }
+
+  const bridge: Bridge = {
+    ...outer,
+    openBox: async (raw, opts) => {
+      const id = topOf(raw)
+      const ws = workspaceOf(id)
+      if (ws != null && ws !== s.workspace) s.workspace = ws
+      if (s.focus && s.focus !== id) s.focus = id
+      const prev = s.open.get(id)
+      s.open.set(id, { ...prev, expanded: opts?.expand ? !prev?.expanded : (prev?.expanded ?? false) })
+      if (opts?.focus !== false) s.focused = id
+      publish()
+    },
+    hideBox: async (id) => {
+      if (s.focus === id) s.focus = null
+      s.open.delete(id)
+      if (s.focused === id) s.focused = [...s.open.keys()].pop() ?? null
+      publish()
+    },
+    toggleExpand: async (id) => {
+      s.focus = null
+      const w = s.open.get(id)
+      if (w) w.expanded = !w.expanded
+      for (const [other, ow] of s.open) if (other !== id) ow.expanded = false
+      publish()
+    },
+    boxPanel: async (id, open) => {
+      const w = s.open.get(id)
+      if (!w || !!w.panel === open) return
+      w.panel = open
+      publish()
+    },
+    toggleFocus: async (id) => {
+      if (!s.open.has(id)) return
+      s.focus = s.focus === id ? null : id
+      if (s.focus) s.focused = id
+      publish()
+    },
+    showHuddle: async () => {
+      s.huddle = true
+      publish()
+    },
+    hideHuddle: async () => {
+      s.huddle = false
+      publish()
+    },
+    focusBar,
+    arrangeBoxes: async () => {
+      s.arranged++
+      for (const w of s.open.values()) w.expanded = false
+      s.focus = null
+      publish()
+    },
+    // ⌥⌘M: put every box away; again, bring them back.
+    minimizeAll: async () => {
+      const here = [...s.open.keys()]
+      if (here.length) {
+        s.minimized = here
+        for (const id of here) s.open.delete(id)
+        s.focus = null
+        s.focused = null
+      } else {
+        for (const id of s.minimized) s.open.set(id, { expanded: false })
+        s.focused = s.minimized.at(-1) ?? s.focused
+        s.minimized = []
+      }
+      publish()
+    },
+    setWorkspace: (n) => {
+      if (s.workspace === n) return
+      s.workspace = n
+      publish()
+    },
+    cycleBoxes: async () => {
+      const ids = [...s.open.keys()]
+      if (!ids.length) return
+      s.focused = ids[(ids.indexOf(s.focused ?? '') + 1) % ids.length]!
+      publish()
+    },
+    palette: () => (palettes.emit(null), void focusBar()),
+    onPalette: (cb) => palettes.on(() => cb()),
+    inbox: () => inboxes.emit(null),
+    onInbox: (cb) => inboxes.on(() => cb()),
+    quote: (mateId, text, note) => quotes.emit({ mateId, text, ...(note !== undefined ? { note } : {}) }),
+    onQuote: (cb) => quotes.on(cb),
+    askClose: (id) => closeAsks.emit(id),
+    onAskClose: (cb) => closeAsks.on(cb),
+    showManage: async (tab, workspace) => {
+      const prev = s.sheet?.kind === 'settings' ? s.sheet : null
+      s.sheet = {
+        kind: 'settings',
+        tab: workspace ? 'workspaces' : (tab ?? prev?.tab ?? 'routines'),
+        workspace: workspace ?? prev?.workspace ?? s.workspace,
+      }
+      publish()
+    },
+    hideManage: async () => {
+      if (s.sheet?.kind !== 'settings') return
+      s.sheet = null
+      publish()
+      void focusBar()
+    },
+    showOnboarding: async () => {
+      s.sheet = { kind: 'setup' }
+      publish()
+    },
+    hideOnboarding: async () => {
+      if (s.sheet?.kind !== 'setup') return
+      s.sheet = null
+      publish()
+      void focusBar()
+    },
+  }
+
+  const show = (what: Show) => {
+    if (what.kind === 'mate') {
+      // A mate you asked to see comes out from under a sheet.
+      if (what.focus) s.sheet = null
+      void bridge.openBox(what.id, { focus: what.focus })
+    }
+    else if (what.kind === 'bar') {
+      s.sheet = null
+      publish()
+      void focusBar()
+    }
+    else if (what.kind === 'huddle') void bridge.showHuddle()
+    else if (what.kind === 'arrange') void bridge.arrangeBoxes()
+    else if (what.kind === 'setup') void bridge.showOnboarding()
+    else {
+      s.sheet = settingsSheet(what.tab, s.workspace)
+      publish()
+    }
+  }
+
+  report()
+  return {
+    get: () => ({ ...s, open: new Map(s.open) }),
+    on: (cb) => bus.on(cb),
+    bridge,
+    setWorkspace: (n) => bridge.setWorkspace(n),
+    show,
+    workspaceOf,
+  }
+}

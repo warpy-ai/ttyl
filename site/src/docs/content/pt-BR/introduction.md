@@ -3,7 +3,7 @@ title: Introdução
 description: O ttyl coloca uma turma de agentes de código no seu Mac (Claude Code, Codex, Gemini CLI, Cursor, OpenCode e outros), cada um um "parça" com quem você fala por uma barra só, digitando ou por voz.
 ---
 
-ttyl (*talk to you later*, "falo com você depois") é um app de desktop para macOS. Cada conversa é um **parça**: uma sessão de verdade de um agente de código rodando na sua máquina, com a própria janela na tela, o próprio status e o próprio número. Você fala com um parça, com vários ou com todos pela barra de entrada na parte de baixo da tela, e eles seguem trabalhando enquanto você faz outra coisa.
+ttyl (*talk to you later*, "falo com você depois") é um app de desktop para macOS: uma janela só, tipo um multiplexador de terminal onde cada sessão é um parça. Cada conversa é um **parça**: uma sessão de verdade de um agente de código rodando na sua máquina, com a própria sessão na janela, o próprio status e o próprio número. Você fala com um parça, com vários ou com todos pela barra de entrada na parte de baixo da janela, e eles seguem trabalhando enquanto você faz outra coisa.
 
 Um parça pode rodar em qualquer agente de código que você já assina, e a mesma turma pode misturar vários:
 
@@ -48,9 +48,9 @@ Os parças Claude rodam pelo Claude Agent SDK oficial, usando o binário `claude
 ## As peças {#the-pieces}
 
 - **[Barra de entrada](/docs/input-bar/)**: um campo só pra todos os parças. `@nome`, `⌘1`–`⌘9`, `@all` ou um `nome,` no começo decidem quem escuta.
-- **[Janelas](/docs/boxes-and-tiling/)**: uma por parça aberto. Elas se organizam sozinhas acima da barra e nunca se sobrepõem.
-- **[Workspaces](/docs/workspaces/)**: grupos numerados de parças ao lado da barra, cada um com a própria pasta, worktrees do git, ambiente e uma nota de contexto.
-- **[Caixa de entrada](/docs/inbox/)**: [[⌘0]] separa cada parça em *Precisa de você*, *Trabalhando*, *Depois* e *Resolvidos*.
+- **[Sessões](/docs/boxes-and-tiling/)**: uma por parça aberto, com a conversa, os terminais e o Neovim em abas. Elas se organizam sozinhas lado a lado e nunca se sobrepõem.
+- **[Workspaces](/docs/workspaces/)**: grupos numerados de parças na barra de título, cada um com a própria pasta, worktrees do git, ambiente e uma nota de contexto.
+- **[Caixa de entrada](/docs/inbox/)**: [[⌘B]] ou [[⌘0]] separa cada parça em *Precisa de você*, *Trabalhando*, *Depois* e *Resolvidos*.
 - **[Ajudantes](/docs/helpers/)**: parças que outros parças iniciam pra uma parte do trabalho, mostrados num painel lateral.
 - **[Perfis](/docs/profiles/)**: a pasta onde um parça roda: persona, memória, skills, conectores e permissões como arquivos comuns.
 - **[Plugins](/docs/plugins/)**, **[integrações](/docs/integrations/)** e **[rotinas](/docs/routines/)**: o que os parças podem usar, e quando rodam sem você.

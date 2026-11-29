@@ -3,13 +3,13 @@ title: Quick start
 description: Start a mate, talk to two at once, answer an approval and put work off until later, in about five minutes.
 ---
 
-## Open the bar
+## Open the window
 
-Press [[⌥Space]] from any app. The input bar appears at the bottom centre of the screen, above the Dock, with the caret in it. Press it again (or [[Esc]] on an empty bar) to hide it; a small pill stays above the Dock.
+Press [[⌥Space]] from any app. The ttyl window comes forward with the caret in the input bar along its bottom. Press it again to put the window away; ttyl keeps running in the menu bar.
 
 ## Start a mate
 
-Type a message and press [[⏎]]. With nobody addressed, a new mate starts, opens a box above the bar and answers there.
+Type a message and press [[⏎]]. With nobody addressed, a new mate starts, opens its session in the window and answers there.
 
 ```text
 what changed in the last 10 commits of ~/code/api?

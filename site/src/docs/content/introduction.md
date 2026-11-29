@@ -3,7 +3,7 @@ title: Introduction
 description: ttyl puts a crew of coding agents on your Mac (Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more), each one a "mate" you can talk to from a single input bar, by typing or by voice.
 ---
 
-ttyl (*talk to you later*) is a desktop app for macOS. Every conversation is a **mate**: a real coding agent session running on your own machine, with its own box on screen, its own status and its own number. You talk to one mate, several, or all of them from one input bar at the bottom of the screen, and they keep working while you do something else.
+ttyl (*talk to you later*) is a desktop app for macOS: one window, like a terminal multiplexer where every session is a mate. Every conversation is a **mate**: a real coding agent session running on your own machine, with its own session in the window, its own status and its own number. You talk to one mate, several, or all of them from one input bar along the bottom of the window, and they keep working while you do something else.
 
 A mate can run on any of the coding agents you already pay for, and one crew can mix them:
 
@@ -48,9 +48,9 @@ Claude mates run through the official Claude Agent SDK, driving the `claude` bin
 ## The pieces
 
 - **[Input bar](/docs/input-bar/)**: one field for every mate. `@name`, `⌘1`–`⌘9`, `@all` or a leading `name,` decide who hears you.
-- **[Boxes](/docs/boxes-and-tiling/)**: one per open mate. They tile themselves above the bar and never overlap.
-- **[Workspaces](/docs/workspaces/)**: numbered groups of mates beside the bar, each with its own folder, git worktrees, environment and a context note.
-- **[Inbox](/docs/inbox/)**: [[⌘0]] sorts every mate into *Needs you*, *Working*, *Later* and *Settled*.
+- **[Sessions](/docs/boxes-and-tiling/)**: one per open mate, with its conversation, terminals and Neovim in tabs. They tile themselves side by side and never overlap.
+- **[Workspaces](/docs/workspaces/)**: numbered groups of mates in the title bar, each with its own folder, git worktrees, environment and a context note.
+- **[Inbox](/docs/inbox/)**: [[⌘B]] or [[⌘0]] sorts every mate into *Needs you*, *Working*, *Later* and *Settled*.
 - **[Helpers](/docs/helpers/)**: mates that other mates start for part of their work, shown in a side panel.
 - **[Profiles](/docs/profiles/)**: the folder a mate runs in: persona, memory, skills, connectors and permissions as plain files.
 - **[Plugins](/docs/plugins/)**, **[integrations](/docs/integrations/)** and **[routines](/docs/routines/)**: what mates can use, and when they run without you.

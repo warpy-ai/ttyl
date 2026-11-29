@@ -2,11 +2,10 @@ import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import type { Bridge, ManageTab } from './bridge.ts'
+import type { Shell, Show } from './bridge.ts'
 import type { SpeechEvent } from './speech.ts'
 import type { StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
-import type { TileInfo } from './tiling.ts'
 import type { VoiceEvent } from './voice.ts'
 
 function sub<T>(event: string, cb: (payload: T) => void): () => void {
@@ -22,7 +21,7 @@ function sub<T>(event: string, cb: (payload: T) => void): () => void {
   }
 }
 
-export function createTauriBridge(): Bridge {
+export function createTauriBridge(): Shell {
   return {
     demo: false,
     api: (method, path, body) => invoke('api', { method, path, body: body ?? null }),
@@ -30,51 +29,8 @@ export function createTauriBridge(): Bridge {
     onConnection: (cb) => sub<boolean>('ttyl://connection', cb),
     setTarget: (targets) => void emit('ttyl://target', targets),
     onTarget: (cb) => sub<Target[]>('ttyl://target', cb),
-    openBox: (id, opts) =>
-      invoke('open_box', { id, focus: opts?.focus ?? true, expand: opts?.expand ?? false }),
-    hideBox: (id) => invoke('hide_box', { id }),
-    toggleExpand: (id) => invoke('toggle_expand', { id }),
-    boxPanel: (id, open) => invoke('box_panel', { id, open }),
-    askClose: (id) => void emit('ttyl://ask-close', id),
-    quote: (mateId, text, note) => {
-      void emit('ttyl://quote', { mateId, text, ...(note !== undefined ? { note } : {}) })
-      void invoke('show_bar')
-    },
-    onQuote: (cb) => sub<{ mateId: string; text: string; note?: string }>('ttyl://quote', cb),
-    palette: () => {
-      void emit('ttyl://palette', null)
-      void invoke('show_bar')
-    },
-    onPalette: (cb) => sub<null>('ttyl://palette', () => cb()),
-    inbox: () => {
-      void emit('ttyl://inbox', null)
-      void invoke('show_bar')
-    },
-    onInbox: (cb) => sub<null>('ttyl://inbox', () => cb()),
-    onAskClose: (cb) => sub<string>('ttyl://ask-close', cb),
-    toggleFocus: (id) => invoke('toggle_focus', { id }),
-    startDrag: () => void getCurrentWindow().startDragging(),
-    tileDrag: () => void invoke('tile_drag'),
-    tileResize: (edge) => void invoke('tile_resize', { edge }),
-    tileRelease: () => void invoke('tile_release'),
-    onTile: (cb) => {
-      invoke<TileInfo>('tile_info').then(cb, () => {})
-      return sub<TileInfo>('ttyl://tile', cb)
-    },
-    onTileTarget: (cb) => sub<boolean>('ttyl://tile-target', cb),
-    showHuddle: () => invoke('show_huddle'),
-    hideHuddle: () => invoke('hide_huddle'),
-    showBar: () => invoke('show_bar'),
-    hideBar: () => invoke('hide_bar'),
-    focusBar: () => invoke('show_bar'),
-    setHitRegions: (rects) => void invoke('set_hit_regions', { rects }),
-    arrangeBoxes: () => invoke('arrange_boxes'),
-    minimizeAll: () => invoke('minimize_boxes'),
-    gatherBoxes: () => invoke('gather_boxes'),
-    setWorkspace: (workspace) => void invoke('set_workspace', { workspace }),
-    barDrag: () => void invoke('bar_drag'),
-    barHome: () => void invoke('bar_home'),
-    cycleBoxes: () => invoke('cycle_boxes'),
+    onShow: (cb) => sub<Show>('ttyl://show', cb),
+    windowShows: (mates, huddle) => void invoke('window_shows', { mates, huddle }).catch(() => {}),
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
     openTerminal: (mateId) => invoke('open_terminal', { id: mateId }),
     openMateFolder: (mateId, editor) => invoke('open_mate_folder', { id: mateId, editor }),
@@ -102,13 +58,6 @@ export function createTauriBridge(): Bridge {
         .then((u) => (off = u))
       return () => off?.()
     },
-    showManage: (tab, workspace) =>
-      invoke('show_manage', { tab: workspace ? `workspace:${workspace}` : (tab ?? null) }),
-    hideManage: () => invoke('hide_manage'),
-    onManage: (cb) =>
-      sub<string>('ttyl://manage', (t) =>
-        t.startsWith('workspace:') ? cb('workspaces', Number(t.slice(10))) : cb(t as ManageTab),
-      ),
     openUrl: (url) => invoke('open_url', { url }),
     // pbcopy in the shell: the webview's clipboard API needs focus and a gesture it may not have.
     copyText: (text) => invoke('copy_text', { text }),
@@ -145,8 +94,27 @@ export function createTauriBridge(): Bridge {
     permissionStatus: (id) => invoke('permission_status', { id }),
     requestPermission: (id) => invoke('request_permission', { id }),
     openPermissionSettings: (id) => invoke('open_permission_settings', { id }),
+    setupNeeded: () => invoke('setup_needed'),
     setupFinish: () => invoke('setup_finish'),
-    showOnboarding: () => invoke('show_onboarding'),
-    hideOnboarding: () => invoke('hide_onboarding'),
+    termAttach: (id, onData) => {
+      let dead = false
+      let off: (() => void) | null = null
+      listen<{ id: string; data: string; closed: boolean }>('ttyl://term', (e) => {
+        if (e.payload.id !== id || dead) return
+        if (e.payload.closed) return onData(null)
+        onData(Uint8Array.from(atob(e.payload.data), (c) => c.charCodeAt(0)))
+      }).then((u) => {
+        if (dead) return u()
+        off = u
+        // Listening first, so the scrollback that arrives first isn't missed.
+        invoke('term_attach', { id }).catch(() => onData(null))
+      })
+      return () => {
+        dead = true
+        off?.()
+        void invoke('term_detach', { id }).catch(() => {})
+      }
+    },
+    termWrite: (id, data) => void invoke('term_write', { id, data }).catch(() => {}),
   }
 }
