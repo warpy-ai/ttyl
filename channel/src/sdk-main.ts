@@ -44,7 +44,9 @@ function claudePath(): string | undefined {
   return c.includes('/') ? c : (Bun.which(c) ?? undefined)
 }
 
-const log = (msg: string) => console.error(`ttyl-sdk: ${msg}`)
+// Milliseconds since the worker started, so ttyld.log shows where a slow
+// start went.
+const log = (msg: string) => console.error(`ttyl-sdk +${Math.round(performance.now())}ms: ${msg}`)
 
 /** The owner's language, from the env file ttyld wrote for this mate. */
 const locale = (() => {

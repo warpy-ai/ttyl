@@ -150,6 +150,7 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_else(|_| "ttyld=info".into()),
         )
         .init();
+    ttyld::api::note_build();
     let args = Args::parse();
     if let Some(cmd) = &args.cmd {
         let socket = args.socket.clone().unwrap_or_else(|| {

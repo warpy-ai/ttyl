@@ -440,6 +440,8 @@ export function createWorker(o: WorkerOptions): Worker {
     return result
   }
 
+  /** When the latest message went to Claude Code, to time its init. */
+  let fedAt = 0
   async function* prompts(): AsyncGenerator<SDKUserMessage> {
     while (!closed) {
       const next = inbox.shift()
@@ -461,6 +463,7 @@ export function createWorker(o: WorkerOptions): Worker {
       next.pending = new Set([next.uuid])
       reportQueue()
       await refreshServers()
+      fedAt = Date.now()
       const done = new Promise<void>((r) => (turnDone = r))
       // The owner's slash command goes to Claude Code as typed, so it runs
       // the command; an unanswered turn still gets its reply (finishTurn).
@@ -701,7 +704,6 @@ export function createWorker(o: WorkerOptions): Worker {
   }
 
   async function run(auth: Auth) {
-    const began = Date.now()
     const q = o.sdk.query({ prompt: prompts(), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
     interruptible = typeof (q as Query).interrupt === 'function' ? (q as Query) : null
@@ -724,8 +726,9 @@ export function createWorker(o: WorkerOptions): Worker {
         // What it ran and changed, for a later switch to another agent.
         record(o.home, sdkToolLines(m))
         if (m.type === 'system' && m.subtype === 'init') {
-          // Claude Code reports init with the first message it reads.
-          log(`session init ${Date.now() - began} ms after the query started`)
+          // Claude Code reports init only once it reads the first message,
+          // so time it from that message, not from a warm start.
+          log(`session init ${Date.now() - fedAt} ms after the first message`)
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
           const names = m.slash_commands ?? []
           const changed = JSON.stringify(listed) !== JSON.stringify(names)

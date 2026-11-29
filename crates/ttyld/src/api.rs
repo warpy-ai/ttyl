@@ -569,13 +569,34 @@ async fn run_routine(
     Ok(Json(view))
 }
 
+/// This binary's path and its modified time (unix seconds) when ttyld
+/// started, so the app can see a rebuild that kept the API unchanged.
+static BUILD: std::sync::OnceLock<(String, Option<u64>)> = std::sync::OnceLock::new();
+
+/// Records which binary is running. Call once at startup, before a
+/// rebuild can replace the file.
+pub fn note_build() {
+    BUILD.get_or_init(|| {
+        let exe = std::env::current_exe().unwrap_or_default();
+        let built = std::fs::metadata(&exe)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        (exe.display().to_string(), built)
+    });
+}
+
 /// Which build this is, so the app can spot a ttyld older than itself.
 async fn version() -> impl IntoResponse {
+    let (exe, built) = BUILD.get().cloned().unwrap_or_default();
     Json(serde_json::json!({
         "api": ttyl_api::API_LEVEL,
         "schema": ttyl_api::API_SCHEMA,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
+        "exe": exe,
+        "built": built,
     }))
 }
 

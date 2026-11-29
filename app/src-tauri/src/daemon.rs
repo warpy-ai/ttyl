@@ -339,12 +339,35 @@ struct Version {
     #[serde(default)]
     version: Option<String>,
     pid: Option<u32>,
+    /// The running binary's path and its modified time when it started;
+    /// absent from ttylds before they reported it.
+    #[serde(default)]
+    exe: Option<String>,
+    #[serde(default)]
+    built: Option<u64>,
 }
 
-/// Whether a ttyld speaks exactly the app's protocol: its level is not
-/// below the app's and it was built from the same wire types.
+/// Whether a ttyld speaks exactly the app's protocol (its level is not
+/// below the app's and it was built from the same wire types) and its
+/// binary hasn't been rebuilt since it started.
 fn current(v: &Version) -> bool {
-    v.api >= ttyl_api::API_LEVEL && v.schema.as_deref() == Some(ttyl_api::API_SCHEMA)
+    v.api >= ttyl_api::API_LEVEL
+        && v.schema.as_deref() == Some(ttyl_api::API_SCHEMA)
+        && !rebuilt(v)
+}
+
+/// Whether the file the ttyld runs from is newer than when it started, as
+/// after `bun tauri dev` rebuilds it under a launchd-owned ttyld. One that
+/// doesn't report its binary predates this check, so it's older than the app.
+fn rebuilt(v: &Version) -> bool {
+    let (Some(exe), Some(built)) = (v.exe.as_deref(), v.built) else {
+        return true;
+    };
+    std::fs::metadata(exe)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .is_some_and(|d| d.as_secs() > built)
 }
 
 /// Set once the app has replaced a ttyld, so one that still doesn't match
