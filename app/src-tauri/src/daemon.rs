@@ -351,9 +351,7 @@ struct Version {
 /// below the app's and it was built from the same wire types) and its
 /// binary hasn't been rebuilt since it started.
 fn current(v: &Version) -> bool {
-    v.api >= ttyl_api::API_LEVEL
-        && v.schema.as_deref() == Some(ttyl_api::API_SCHEMA)
-        && !rebuilt(v)
+    v.api >= ttyl_api::API_LEVEL && v.schema.as_deref() == Some(ttyl_api::API_SCHEMA) && !rebuilt(v)
 }
 
 /// Whether the file the ttyld runs from is newer than when it started, as
