@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var showNewMate = false
     @State private var showSettings = false
     @State private var draft = ""
+    @FocusState private var typing: Bool
 
     private var mates: [Mate] { model.board.byPriority }
     private var focused: Mate? {
@@ -22,20 +23,29 @@ struct HomeView: View {
                 if mates.isEmpty {
                     EmptyHome(onStart: { showNewMate = true })
                 } else {
+                    // The honeycomb takes whatever room is left, so the card
+                    // and the input stay together at the bottom and ride up
+                    // with the keyboard.
                     HoneycombView(
                         mates: mates, focusedId: $focusedId,
                         onOpen: { model.path.append($0.id) },
                         onPinchOut: { showWorkspaces = true })
-                        .frame(height: 330)
-                    Text("Drag to look around · pinch out for workspaces")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.faint)
-                        .padding(.bottom, 10)
-                    if let m = focused {
-                        FocusCard(mate: m, onOpen: { model.path.append(m.id) })
-                            .padding(.horizontal, 16)
+                        .frame(minHeight: 0, maxHeight: .infinity)
+                        .clipped()
+                    VStack(spacing: 10) {
+                        if !typing {
+                            Text("Drag to look around · pinch out for workspaces")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.faint)
+                                .lineLimit(1)
+                                .transition(.opacity)
+                        }
+                        if let m = focused {
+                            FocusCard(mate: m, onOpen: { model.path.append(m.id) }, compact: typing)
+                                .padding(.horizontal, 16)
+                        }
                     }
-                    Spacer(minLength: 8)
+                    .layoutPriority(1)
                 }
                 InputBar(
                     text: $draft,
@@ -44,8 +54,11 @@ struct HomeView: View {
                         if let m = focused { model.send(draft, to: m.id) } else { showNewMate = true }
                         draft = ""
                     },
-                    onNew: { showNewMate = true })
+                    onNew: { showNewMate = true },
+                    focused: $typing)
+                    .layoutPriority(1)
             }
+            .animation(.spring(response: 0.35, dampingFraction: 0.9), value: typing)
             .background(Theme.bg)
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { id in
@@ -147,9 +160,10 @@ struct InputBar: View {
     var placeholder: String
     var onSend: () -> Void
     var onNew: () -> Void
+    var focused: FocusState<Bool>.Binding
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .bottom, spacing: 10) {
             Button(action: onNew) {
                 Image(systemName: "plus")
                     .font(.system(size: 18, weight: .semibold))
@@ -166,6 +180,7 @@ struct InputBar: View {
                 .padding(.vertical, 13)
                 .background(Theme.surface, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).stroke(Color.white.opacity(0.1)))
+                .focused(focused)
                 .submitLabel(.send)
                 .onSubmit(onSend)
             if !text.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -181,8 +196,8 @@ struct InputBar: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
     }
 }
 
