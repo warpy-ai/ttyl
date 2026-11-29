@@ -101,9 +101,10 @@ Recommended: **a tool plus a file, with the file as the source.**
 For agents without ttyl's tools:
 
 - **Codex and ACP mates get `ttyl mcp`.** ACP's `session/new` takes
-  `mcpServers` (ttyl passes an empty list today) and Codex reads MCP servers
-  from its config, which the app server accepts as overrides (to confirm). Passing the existing `ttyl mcp` stdio server (with an
-  `artifact` tool added) gives every agent the same tool. This also gives them
+  `mcpServers` (ttyl passes an empty list today), and Codex's `thread/start`
+  takes `config: { mcp_servers: { … } }`. Both work (see "Agent check").
+  Passing the existing `ttyl mcp` stdio server (with an `artifact` tool
+  added) gives every agent the same tool. This also gives them
   `send_file`, which they lack today.
 - **Fallback folder:** each mate gets its own folder in ttyld's data dir,
   `data_dir/mates/<mate id>/artifacts/`, passed to the agent as an extra
@@ -233,14 +234,52 @@ Grants are per artifact and shown on the card (for example "can message #3").
 Also later: the person edits a `doc` in place or comments on a line, and the
 mate wakes with "Lucas edited the plan (v4)" plus the diff.
 
+## Agent check
+
+Run on 2026-11-29 with `scripts/artifact-probe/`. Each probe starts the agent
+the way ttyl does, hands it a stand-in `ttyl` MCP server with an `artifact`
+tool, and asks it to write `plan.md` into a folder outside its working
+directory and then call `artifact` on it. The Codex probe declines file
+approvals, so a write only lands if the sandbox already allows it. The ACP
+probe allows every prompt and records which ones were asked.
+
+| Agent | Write outside the working dir | MCP `artifact` call |
+| --- | --- | --- |
+| Codex 0.172.0, folder in `writableRoots` | Written, no approval asked | Called, after one `mcpServer/elicitation/request` |
+| Codex 0.172.0, folder not listed | Blocked: it asked, was declined, the file was never written | Called anyway, on the missing file |
+| cursor-agent 2025.09.18 (ACP) | Written, no approval asked | Called, after one `session/request_permission` |
+| opencode 1.1.32 (ACP) | Not tested: API key expired | Not tested |
+
+What this settles and what it doesn't:
+
+- **Codex:** the fallback folder works by adding it to `writableRoots`, which
+  ttyl already sends (today holding the profile dir). MCP servers go in
+  `thread/start`'s `config`. ttyl's Codex adapter doesn't answer
+  `mcpServer/elicitation/request` today (it replies "method not found"), so
+  that handler is phase 1 work, or no MCP tool call from Codex can be approved.
+- **ACP has no "extra writable directory" in the protocol.** Each agent
+  sandboxes its own way; cursor-agent didn't restrict writes at all. Run the
+  probe for every ACP agent ttyl lists before calling it supported. Gemini,
+  Copilot, Goose, Qwen, Kimi and opencode are still unchecked.
+- **ttyld must check the file.** Without the folder, Codex still called
+  `artifact` on a path it failed to write. The tool answers with an error
+  when the file is missing.
+- **Seen in passing:** an ACP agent whose key has expired ends the turn with
+  an empty reply, so a ttyl mate would answer with nothing. Not an artifact
+  issue.
+
+To rerun: `PROBE_ROOT=/tmp/probe node scripts/artifact-probe/acp-probe.mjs
+cursor-agent acp`, or `node scripts/artifact-probe/codex-probe.mjs <codex
+binary> roots|noroots`.
+
 ## Phases
 
 1. **Docs you can open, from every agent.** The `artifact` tool for Claude
    mates, and `ttyl mcp` passed to Codex and ACP mates so they get the same
-   `artifact` (and `send_file`) tool. The phase starts by confirming that
-   Codex's app server takes MCP servers as overrides and that the Codex and
-   ACP sandboxes can write to the `$TTYL_ARTIFACTS` folder, then ships that
-   fallback folder too. Storage, versions, API and stream event; chat card and
+   `artifact` (and `send_file`) tool, plus the `$TTYL_ARTIFACTS` fallback
+   folder (in Codex's `writableRoots`). The Codex adapter answers
+   `mcpServer/elicitation/request`, and ttyld rejects an `artifact` call
+   whose file doesn't exist. Storage, versions, API and stream event; chat card and
    side-panel tab on the Mac for `doc`, `code`, `table`, `image`, SVG as image;
    phone card and native viewer for the same kinds (on top of the files
    thread's viewer); export. When to make one is said once, in the tool
