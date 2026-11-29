@@ -142,6 +142,9 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/cleanup", get(cleanup).post(sweep))
         .route("/v1/merges/{id}", post(answer_merge))
         .route("/v1/files/{id}", get(file))
+        .route("/v1/artifacts", get(artifacts))
+        .route("/v1/artifacts/{id}", get(artifact).delete(delete_artifact))
+        .route("/v1/artifacts/{id}/v/{n}/raw", get(artifact_raw))
         .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
         .route(
             "/v1/uploads",
@@ -919,6 +922,56 @@ async fn file(State(core): State<Arc<Core>>, Path(id): Path<String>) -> ApiResul
     download(&name, &path).await
 }
 
+#[derive(Debug, Deserialize)]
+struct ArtifactsQuery {
+    workspace: Option<u32>,
+    mate: Option<String>,
+}
+
+async fn artifacts(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<ArtifactsQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.artifacts(q.workspace, q.mate.as_deref())?))
+}
+
+async fn artifact(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.artifact(&id)?))
+}
+
+async fn delete_artifact(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    core.delete_artifact(&id)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A version's bytes, to show in place. A mate wrote them, so a page or an
+/// SVG opened directly runs sandboxed, with no script and its own origin.
+async fn artifact_raw(
+    State(core): State<Arc<Core>>,
+    Path((id, n)): Path<(String, u32)>,
+) -> ApiResult<Response> {
+    let (name, path) = core.artifact_file(&id, n)?;
+    let data = tokio::fs::read(path).await?;
+    // Every artifact that isn't a known image is text.
+    let ct = match content_type(&name) {
+        "application/octet-stream" => "text/plain; charset=utf-8",
+        t => t,
+    };
+    Ok(Response::builder()
+        .header(header::CONTENT_TYPE, ct)
+        .header(header::X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(header::CONTENT_SECURITY_POLICY, "sandbox")
+        .header(header::CONTENT_DISPOSITION, "inline")
+        .body(Body::from(data))
+        .unwrap())
+}
+
 /// One of a message's attachments, so the phone can show what the owner
 /// attached on the Mac.
 async fn message_attachment(
@@ -1200,6 +1253,7 @@ fn content_type(name: &str) -> &'static str {
         Some("html" | "htm") => "text/html; charset=utf-8",
         Some("json") => "application/json",
         Some("csv") => "text/csv; charset=utf-8",
+        Some("tsv") => "text/tab-separated-values; charset=utf-8",
         Some(
             "txt" | "log" | "rs" | "ts" | "tsx" | "js" | "jsx" | "py" | "swift" | "go" | "rb"
             | "sh" | "toml" | "yaml" | "yml" | "css" | "sql" | "c" | "h" | "cpp" | "java" | "kt",

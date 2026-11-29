@@ -246,6 +246,61 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
     }
 
+    /// Artifacts, most recently updated first, from one workspace or one
+    /// mate when given.
+    pub fn artifacts(
+        &self,
+        workspace: Option<u32>,
+        mate_id: Option<&str>,
+    ) -> Result<Vec<ArtifactView>> {
+        let inner = self.lock();
+        Ok(views(
+            &inner.db,
+            "WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR mate_id = ?2)
+             ORDER BY updated_at DESC",
+            params![workspace, mate_id],
+        )?)
+    }
+
+    /// The file holding version `n`, and the name it was published from.
+    pub fn artifact_file(&self, id: &str, n: u32) -> Result<(String, PathBuf)> {
+        let inner = self.lock();
+        let (source, path): (String, String) = inner
+            .db
+            .query_row(
+                "SELECT a.source_path, v.path FROM artifacts a
+                 JOIN artifact_versions v ON v.artifact_id = a.id
+                 WHERE a.id = ?1 AND v.n = ?2",
+                params![id, n],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound("no such artifact version".into()))?;
+        let name = Path::new(&source)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok((name, PathBuf::from(path)))
+    }
+
+    /// Deletes an artifact and every version's file. The messages that
+    /// announced it stay, without it.
+    pub fn delete_artifact(&self, id: &str) -> Result<()> {
+        {
+            let inner = self.lock();
+            let tx = inner.db.unchecked_transaction()?;
+            if tx.execute("DELETE FROM artifacts WHERE id = ?1", [id])? == 0 {
+                return Err(CoreError::NotFound("no such artifact".into()));
+            }
+            tx.execute("DELETE FROM artifact_versions WHERE artifact_id = ?1", [id])?;
+            tx.commit()?;
+        }
+        match std::fs::remove_dir_all(self.cfg.data_dir.join("artifacts").join(id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
     fn emit_artifact(&self, inner: &Inner, id: &str) -> Result<()> {
         if let Some(artifact) = views(&inner.db, "WHERE id = ?1", [id])?.pop() {
             self.emit(StreamEvent::Artifact { artifact });

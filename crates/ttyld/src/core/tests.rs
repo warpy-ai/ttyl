@@ -4489,3 +4489,129 @@ async fn artifacts_take_text_and_images_only() {
         Err(CoreError::BadRequest(_))
     ));
 }
+
+async fn api(
+    core: &Arc<Core>,
+    method: &str,
+    uri: &str,
+) -> (axum::http::StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    use tower::ServiceExt;
+    let req = axum::http::Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(axum::body::Body::empty())
+        .unwrap();
+    let res = crate::api::router(core.clone()).oneshot(req).await.unwrap();
+    let (parts, body) = res.into_parts();
+    let body = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+    (parts.status, parts.headers, body.to_vec())
+}
+
+async fn api_json<T: serde::de::DeserializeOwned>(core: &Arc<Core>, uri: &str) -> T {
+    let (status, _, body) = api(core, "GET", uri).await;
+    assert_eq!(status, 200, "{uri}: {}", String::from_utf8_lossy(&body));
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+async fn artifact_routes_list_read_and_delete() {
+    let f = fixture();
+    let (a, b) = (new(&f.core), new(&f.core));
+    f.core
+        .patch(
+            &b.id,
+            PatchMate {
+                workspace: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let plan = Path::new("/work/plan.md");
+    let (doc, _) = f.core.publish_artifact(&a.id, plan, b"# v1", None).unwrap();
+    f.core.publish_artifact(&a.id, plan, b"# v2", None).unwrap();
+    let (code, _) = f
+        .core
+        .publish_artifact(&a.id, Path::new("/work/main.rs"), b"fn main() {}", None)
+        .unwrap();
+    let (svg, _) = f
+        .core
+        .publish_artifact(&b.id, Path::new("/web/logo.svg"), b"<svg/>", None)
+        .unwrap();
+
+    let ids = |list: Vec<ArtifactView>| list.into_iter().map(|a| a.id).collect::<HashSet<_>>();
+    let set = |want: &[&String]| want.iter().map(|s| s.to_string()).collect::<HashSet<_>>();
+    assert_eq!(
+        ids(api_json(&f.core, "/v1/artifacts").await),
+        set(&[&doc, &code, &svg])
+    );
+    assert_eq!(
+        ids(api_json(&f.core, &format!("/v1/artifacts?mate={}", a.id)).await),
+        set(&[&doc, &code])
+    );
+    assert_eq!(
+        ids(api_json(&f.core, "/v1/artifacts?workspace=2").await),
+        set(&[&svg])
+    );
+    assert_eq!(
+        ids(api_json(&f.core, &format!("/v1/artifacts?workspace=2&mate={}", a.id)).await),
+        set(&[])
+    );
+
+    let view: ArtifactView = api_json(&f.core, &format!("/v1/artifacts/{doc}")).await;
+    assert_eq!((view.title.as_str(), view.latest), ("Plan", 2));
+
+    for (id, n, body, ct) in [
+        (&doc, 1, &b"# v1"[..], "text/markdown; charset=utf-8"),
+        (&doc, 2, &b"# v2"[..], "text/markdown; charset=utf-8"),
+        (&code, 1, &b"fn main() {}"[..], "text/plain; charset=utf-8"),
+        (&svg, 1, &b"<svg/>"[..], "image/svg+xml"),
+    ] {
+        let (status, headers, got) =
+            api(&f.core, "GET", &format!("/v1/artifacts/{id}/v/{n}/raw")).await;
+        assert_eq!(status, 200);
+        assert_eq!(got, body);
+        assert_eq!(headers["content-type"], ct);
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["content-security-policy"], "sandbox");
+        assert_eq!(headers["content-disposition"], "inline");
+    }
+    let (status, _, _) = api(&f.core, "GET", &format!("/v1/artifacts/{doc}/v/3/raw")).await;
+    assert_eq!(status, 404);
+
+    let log: serde_json::Value = api_json(&f.core, &format!("/v1/mates/{}/messages", a.id)).await;
+    assert_eq!(
+        log[0]["artifact"],
+        serde_json::json!({ "id": doc, "title": "Plan", "kind": "doc", "version": 1 })
+    );
+
+    let (status, _, _) = api(&f.core, "DELETE", &format!("/v1/artifacts/{doc}")).await;
+    assert_eq!(status, 204);
+    for uri in [
+        format!("/v1/artifacts/{doc}"),
+        format!("/v1/artifacts/{doc}/v/2/raw"),
+    ] {
+        assert_eq!(api(&f.core, "GET", &uri).await.0, 404, "{uri}");
+    }
+    assert_eq!(
+        api(&f.core, "DELETE", &format!("/v1/artifacts/{doc}"))
+            .await
+            .0,
+        404
+    );
+    assert!(!f
+        .core
+        .config()
+        .data_dir
+        .join("artifacts")
+        .join(&doc)
+        .exists());
+    let log = f.core.messages(&a.id, None, 10).unwrap();
+    let texts: Vec<_> = log
+        .iter()
+        .map(|m| (m.text.as_str(), m.artifact.is_some()))
+        .collect();
+    assert_eq!(
+        texts,
+        vec![("Plan", false), ("Plan", false), ("Main", true)]
+    );
+}
