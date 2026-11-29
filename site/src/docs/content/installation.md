@@ -68,7 +68,7 @@ First-run setup can run these installers for you in a visible Terminal window, s
 
 ## First-run setup
 
-The first launch opens setup in the panel above the input bar. Every step can be revisited, and nothing blocks you: an unmet requirement turns **Continue** into **Continue anyway**.
+The first launch opens setup as a sheet inside the ttyl window. Every step can be revisited, and nothing blocks you: an unmet requirement turns **Continue** into **Continue anyway**.
 
 1. **Tools.** Claude Code, Bun, the background service (`ai.warpy.ttyl.ttyld`, a launch agent) and the speech model (optional, about 140 MB). Each row shows its version and one action.
 2. **Permissions.** Notifications, Automation for Terminal, Microphone (optional) and Input Monitoring (optional). Each row says why ttyl wants it.

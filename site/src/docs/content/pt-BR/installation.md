@@ -68,7 +68,7 @@ A configuração inicial pode rodar esses instaladores pra você numa janela vis
 
 ## Configuração inicial {#first-run-setup}
 
-A primeira abertura mostra a configuração no painel acima da barra de entrada. Dá pra voltar a qualquer passo, e nada te trava: um requisito que falta transforma **Continuar** em **Continuar assim mesmo**.
+A primeira abertura mostra a configuração como uma folha dentro da janela do ttyl. Dá pra voltar a qualquer passo, e nada te trava: um requisito que falta transforma **Continuar** em **Continuar assim mesmo**.
 
 1. **Ferramentas.** Claude Code, Bun, o serviço em segundo plano (`ai.warpy.ttyl.ttyld`, um launch agent) e o modelo de fala (opcional, uns 140 MB). Cada linha mostra a versão e uma ação.
 2. **Permissões.** Notificações, Automação pro Terminal, Microfone (opcional) e Monitoramento de Entrada (opcional). Cada linha diz por que o ttyl quer aquilo.

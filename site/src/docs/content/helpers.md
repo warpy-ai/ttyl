@@ -53,7 +53,7 @@ Type it with one mate addressed. Mates can also start helpers themselves (`start
 
 ## Where helpers live
 
-Helpers stay with their parent so they don't crowd your desktop.
+Helpers stay with their parent so they don't crowd the window.
 
 - They're numbered from `10` and don't count against your nine mates. They aren't in the workspace row, the palette or `@all`.
 - Up to four open helpers per mate, and a helper can't start its own.

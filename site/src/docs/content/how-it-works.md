@@ -26,7 +26,7 @@ The desktop app only ever talks to `ttyld`, and only the coding agents talk to t
 
 | Piece | Where in the repo | Does |
 | --- | --- | --- |
-| App | `app/` (Tauri shell in `src-tauri`, React UI in `src`) | Menu bar, input bar, boxes, tiling, voice, notifications. Holds no agent credentials. |
+| App | `app/` (Tauri shell in `src-tauri`, React UI in `src`) | Menu bar, the one window (workspaces, sessions with terminal tabs, tiling, input bar), voice, notifications. Holds no agent credentials. |
 | `ttyld` | `crates/ttyld` | The daemon: mate registry, message store, routing, approvals, scheduler, plugins, integrations, phone access, `ttyl mcp`. |
 | Worker | `channel/` | One per mate. Runs the Agent SDK `query()` with the mate tools, relays approvals, reports status. |
 | `ttyl` | `crates/ttyld/src/bin/ttyl.rs` | The [CLI](/docs/cli/). |
@@ -53,7 +53,7 @@ Beside Claude Code's own tools, each mate gets ttyl's:
 | `start_helper`, `message_helper`, `close_helper` | [Helpers](/docs/helpers/). |
 | `handoff`, `request_merge` | The [coding team](/docs/coding-team/). |
 | `start_branch` | One branch across every repository the mate has a worktree of. |
-| `show_box`, `read_box` | Open a box on your screen; read another mate's box. |
+| `show_box`, `read_box` | Open a mate's session in the window; read another mate's conversation. |
 
 ## Engines
 

@@ -50,7 +50,7 @@ function Hero() {
             </h1>
             <p className="mt-7 max-w-[34rem] text-[18px] leading-7 text-pretty text-dim">
               {tx(
-                'ttyl parks a crew of {mates} beside one input bar on your Mac. Each one is a real coding agent: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Give it a job, minimise it, get on with your day. It pings you when it needs you.',
+                'ttyl keeps a crew of {mates} in one window on your Mac, side by side above one input bar. Each one is a real coding agent: Claude Code, Codex, Gemini CLI, Cursor, OpenCode and more, on your own subscriptions. Give it a job, tuck it away, get on with your day. It pings you when it needs you.',
                 { mates: <span className="text-ink">{t('mates')}</span> },
               )}
             </p>
@@ -222,7 +222,7 @@ function Numbers() {
 }
 
 const SHOTS = [
-  { src: '/shots/guide/layout-desktop.webp', title: t('The desktop'), note: t('Boxes tiled side by side, the input bar at the bottom, mates in workspaces beside it.') },
+  { src: '/shots/guide/layout-desktop.webp', title: t('The window'), note: t('Workspaces in the title bar, the Inbox on the left, sessions side by side, one input bar along the bottom.') },
   { src: '/shots/m2-huddle.webp', title: t('An @all huddle'), note: t('One panel for everyone’s answer.') },
   { src: '/shots/m4-open-mic.webp', title: t('Open mic'), note: t('Unaddressed speech waits in a tray instead of becoming work.') },
   { src: '/shots/m4-push-to-talk.webp', title: t('Push-to-talk'), note: t('Hold ⌃⌥Space, talk, let go. It sends 600 ms later.') },
@@ -230,7 +230,7 @@ const SHOTS = [
   { src: '/shots/m6-profile-modes.webp', title: t('Profiles'), note: t('Your own plan or an API key, per profile.') },
   { src: '/shots/integrations-dark.webp', title: t('Integrations'), note: t('Linear, Slack, Gmail, Drive and Jira.') },
   { src: '/shots/onboarding-tools.webp', title: t('First run'), note: t('Setup checks your tools and installs them in plain sight.') },
-  { src: '/shots/m2-desktop-light.webp', title: t('Light, too'), note: t('Smoked glass follows the system appearance.') },
+  { src: '/shots/m2-desktop-light.webp', title: t('Light, too'), note: t('Warm ink follows the system appearance.') },
 ]
 
 function Gallery() {
@@ -308,7 +308,7 @@ const FAQ: FaqItem[] = [
     id: 'what',
     question: t('What is a mate, exactly?'),
     answer:
-      t('One conversation, running as one coding agent session on your Mac: Claude Code by default, or Codex, Gemini CLI, Cursor, OpenCode and others. It has a name, a number, an original glyph and a tint, and its icon sits beside the input bar until you close it.'),
+      t('One conversation, running as one coding agent session on your Mac: Claude Code by default, or Codex, Gemini CLI, Cursor, OpenCode and others. It has a name, a number, an original glyph and a tint, a session in the ttyl window with its terminals in tabs, and an icon in the title bar until you close it.'),
   },
   {
     id: 'claude',
@@ -444,7 +444,7 @@ export function App() {
               {t('See who needs you.')} <span className="text-faint">{t('Ignore the rest.')}</span>
             </>
           }
-          lede={t('Every mate sits beside the input bar, grouped into numbered workspaces. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses.')}
+          lede={t('Every mate sits in the title bar, grouped into numbered workspaces. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses.')}
         >
           <StatusKit />
         </Section>

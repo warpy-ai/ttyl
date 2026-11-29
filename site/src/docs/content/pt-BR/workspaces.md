@@ -3,11 +3,11 @@ title: Workspaces
 description: Um workspace é um grupo de parças trabalhando na mesma coisa, com pasta própria, worktrees do git, variáveis de ambiente e uma nota que todo parça lê primeiro.
 ---
 
-## Ao lado da barra {#beside-the-bar}
+## Na barra de título {#in-the-title-bar}
 
-Os workspaces ficam à direita da barra de entrada, numerados de `1` a `9`. Cada um mostra até três ícones de parça, depois `+N` pro resto. Um parça escondido que precisa de você deixa o `+N` do workspace dele em âmbar.
+Os workspaces ficam na barra de título da janela, numerados de `1` a `9`, numa cápsula tipo abas. O atual mostra os ícones dos parças em tamanho cheio; os outros mostram menores e apagados. Quando falta espaço na fileira, os ícones se dobram num `+N`, e um parça escondido que precisa de você deixa o `+N` do workspace dele em âmbar.
 
-![Dois workspaces ao lado da barra de entrada, com uma etiqueta ao passar o mouse: #2 code, rodando, analisando](/shots/guide/workspaces-row.webp)
+![A fileira de workspaces na barra de título, com uma etiqueta embaixo ao passar o mouse: #2 code, rodando, analisando](/shots/guide/workspaces-row.webp)
 
 Os parças novos começam no workspace em que você está: o último que você escolheu, ou o do parça com quem você está falando. `@nome:2` inicia um parça no workspace 2.
 
@@ -15,24 +15,24 @@ Pra falar com um workspace inteiro, comece com `@workspace:2` (ou o nome do work
 
 ## Trocar de workspace {#switch-workspace}
 
-Clique no número de um workspace: as janelas dos parças dele abrem e se organizam, e todas as outras se guardam. Os outros parças seguem trabalhando.
+Clique no nome de um workspace: as sessões dos parças dele abrem e se organizam, e todas as outras se guardam. Os outros parças seguem trabalhando.
 
 ```text
 /workspace 2              troca pro workspace 2
 /workspace settings 2     abre os ajustes dele
 ```
 
-![O workspace 2 aberto: a única janela de parça dele ocupa a área acima da barra](/shots/guide/workspace-switch.webp)
+![O workspace 2 aberto: as sessões dos parças dele ocupam a janela acima da barra](/shots/guide/workspace-switch.webp)
 
 ## Mova parças de lugar {#move-mates-around}
 
-Clique com o botão direito no ícone de um parça e escolha **Mover pro workspace**: qualquer outro workspace, ou um novo. Mover um parça pra um workspace com outra pasta, outros repositórios ou outras variáveis reinicia ele lá, com a conversa recente.
+Clique com o botão direito no ícone de um parça na barra de título e escolha **Mover pro workspace**: qualquer outro workspace, ou um novo. Mover um parça pra um workspace com outra pasta, outros repositórios ou outras variáveis reinicia ele lá, com a conversa recente.
 
 ![O menu de clique direito de um parça: Renomear, Minimizar, Mover pro workspace, Workspace novo, Fechar parça](/shots/guide/workspace-move-menu.webp)
 
 ## Crie um workspace {#create-a-workspace}
 
-Digite `/workspace create [nome]`, ou use o `+` nos ajustes de workspace. O formulário abre acima da barra.
+Digite `/workspace create [nome]`, ou use o `+` nos ajustes de workspace. O formulário abre na janela, acima da barra.
 
 | Campo | O que faz |
 | --- | --- |
@@ -63,18 +63,18 @@ STRIPE_KEY=sk_test_...   # comentários tudo bem
 
 ## Ajustes do workspace {#workspace-settings}
 
-Clique com o botão direito no número de um workspace, ou em **Workspaces…** no menu da barra de menus. Os ajustes abrem no painel acima da barra, com uma aba por workspace e os mesmos campos do formulário.
+Clique com o botão direito no nome de um workspace, ou em **Workspaces…** no menu da barra de menus. Os ajustes abrem na folha de Ajustes, com uma aba por workspace e os mesmos campos do formulário.
 
 - **Pasta** vazia: cada parça trabalha na própria pasta.
 - Os valores de **Ambiente** são só de escrita: um salvo aparece como bolinhas, digitar substitui, `×` remove. Eles ficam em `<data>/workspaces/<n>.env` com modo `0600`, nunca no banco de dados.
 - **Remover** move os parças do workspace pro workspace 1. O workspace 1 sempre existe.
 - **Limpeza** mostra o que o ttyl arrumou por último. Uma vez por dia ele remove as worktrees que parças fechados deixaram (os checkouts de submódulos vão junto) e apaga as branches que eles criaram quando todo commit nelas já foi enviado. Qualquer coisa com trabalho sem commit ou sem push fica guardada e listada aqui. **Limpar agora** roda na hora. Parças abertos nunca são tocados.
 
-![O painel de ajustes do workspace acima da barra de entrada](/shots/guide/workspace-settings.webp)
+![Os ajustes do workspace na folha de Ajustes](/shots/guide/workspace-settings.webp)
 
 ## Um time de código por workspace {#a-coding-team-per-workspace}
 
-A seção **Time de código** nos ajustes de um workspace monta o [pm, o eng e o review](/docs/coding-team/) ali. Eles trabalham nos repositórios do workspace, aparecem ao lado da barra com os outros parças dele, e mantêm as execuções e a triagem dos dias úteis nesse workspace. Outro workspace pode ter um time só dele.
+A seção **Time de código** nos ajustes de um workspace monta o [pm, o eng e o review](/docs/coding-team/) ali. Eles trabalham nos repositórios do workspace, aparecem na barra de título com os outros parças dele, e mantêm as execuções e a triagem dos dias úteis nesse workspace. Outro workspace pode ter um time só dele.
 
 ## O que salvar faz {#what-saving-does}
 

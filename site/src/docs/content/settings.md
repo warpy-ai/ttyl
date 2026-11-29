@@ -3,7 +3,7 @@ title: Settings
 description: The settings panel, its tabs, and the defaults ttyl starts with.
 ---
 
-Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu bar menu. It opens in the panel above the input bar, with a sidebar of tabs; [[Esc]] or `×` closes it.
+Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu bar menu. It opens as a sheet inside the window, with a sidebar of tabs; [[Esc]] or `×` closes it.
 
 | Tab | What's there |
 | --- | --- |
@@ -21,13 +21,12 @@ Open settings with `/settings [tab]`, [[⌘K]] then a tab's name, or the menu ba
 
 | Setting | Default |
 | --- | --- |
-| Show the input bar | [[⌥Space]] |
+| Show the window | [[⌥Space]] |
 | Voice mode | Off |
 | Push-to-talk | [[⌃⌥Space]] (hold) |
 | Speak replies | When I talk |
 | Voices | Mac voices, a different one per mate |
 | Notifications | On, except when the box is visible |
-| Keep mates on top | Off |
 | Max open mates | 9 (helpers don't count) |
 | Permissions | Ask first |
 | Touch ID for Allow | Per profile, off |

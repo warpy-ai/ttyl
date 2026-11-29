@@ -38,6 +38,7 @@ type Scene = {
   sentTo: string
   work: { state: string; label: string }
   reply: ReactNode
+  done: string // the mate's note once it replied
   target: number[] // crew indexes that run
 }
 
@@ -61,6 +62,7 @@ const SCENES: Scene[] = [
         </ol>
       </>
     ),
+    done: t('Tauri 2.12: faster cold starts'),
     target: [0],
   },
   {
@@ -71,6 +73,7 @@ const SCENES: Scene[] = [
     sentTo: t('all 5'),
     work: { state: 'thinking', label: '' },
     reply: null,
+    done: '',
     target: [0, 1, 3],
   },
   {
@@ -81,6 +84,7 @@ const SCENES: Scene[] = [
     sentTo: '#2 code',
     work: { state: 'analyzing', label: t('running 212 tests') },
     reply: <>{t('All 212 tests pass. The flaky one behaved itself for once.')}</>,
+    done: t('All 212 tests pass'),
     target: [1],
   },
 ]
@@ -288,7 +292,6 @@ function Session({
   return (
     <div
       className={cn('flex h-full flex-col overflow-hidden rounded-2xl bg-[var(--solid)]', focused ? 'glass-shadow' : 'shadow-[inset_0_0_0_1px_var(--edge)]')}
-      style={{ borderTop: `2px solid ${tintVar(clippy.slot)}` }}
     >
       <div className="flex h-9 items-center gap-1.5 px-3">
         <Glyph slot={clippy.slot} size={15} className="shrink-0" />
@@ -492,6 +495,7 @@ export function LiveDesktop() {
     if (sent && s.target.includes(i)) {
       status = replied && s.key !== 'all' ? 'waiting' : 'running'
       if (status === 'running' && s.work.label) note = s.work.label
+      if (status === 'waiting' && s.done) note = s.done
     }
     if (s.key === 'all' && sent && i === 0 && clock >= tl.sent + 900) status = 'waiting'
     if (s.key === 'all' && sent && i === 1 && clock >= tl.sent + 1600) status = 'waiting'

@@ -1,76 +1,76 @@
 ---
-title: A mesa
-description: A barra de entrada, a fileira de workspaces ao lado, as janelas dos parças acima, a pílula quando a barra está escondida, e o ícone na barra de menus.
+title: A janela
+description: A janela única do ttyl. Workspaces na barra de título, as sessões dos parças lado a lado, a coluna da Caixa de entrada à esquerda, a barra de entrada embaixo, e o ícone na barra de menus.
 ---
 
-O ttyl não tem janela principal. Tudo fica na tela onde está o seu Dock, em três camadas: a barra de entrada embaixo, os seus parças ao lado dela, e as janelas deles acima.
+O ttyl vive numa janela comum do macOS, tipo um multiplexador de terminal onde cada parça é uma sessão. Os seus [workspaces](/docs/workspaces/) ficam na barra de título, as sessões dos parças se organizam embaixo deles, e a barra de entrada corre ao longo da parte de baixo.
 
-![Duas janelas de parça lado a lado acima da barra de entrada, com dois workspaces de ícones ao lado da barra](/shots/guide/layout-desktop.webp "Janelas organizadas acima da barra; workspaces 1 e 2 à direita.")
+![A janela do ttyl: workspaces na barra de título, três sessões de parças lado a lado, a barra de entrada embaixo](/shots/guide/layout-desktop.webp "Workspaces em cima, sessões no meio, uma barra de entrada embaixo.")
 
-## A barra de entrada {#the-input-bar}
+A janela abre quando o app inicia. [[⌥Space]], um clique no ícone da barra de menus, [[⌘Tab]] ou o ícone no Dock trazem ela pra frente com a barra de entrada pronta; [[⌥Space]] de novo, com ela no teclado, guarda a janela. Fechar só esconde: o ttyl continua rodando na barra de menus, e toda notificação ou pedido de parça abre a janela no que ele cita.
 
-720 px de largura, centralizada, logo acima do Dock. Ela segue o Dock de tela em tela; com o Dock escondido, abre na tela embaixo do ponteiro. Arraste a alça à esquerda dela pra colocar em qualquer outra tela; ela fica lá enquanto aquela tela estiver conectada, e um clique duplo na alça manda de volta pra tela do Dock.
+## A barra de título {#the-title-bar}
 
-A barra é uma janela comum: traga outro app pra frente e ela vai pra trás, igual às janelas dos parças. [[⌥Space]], [[⌘Tab]] ou o ícone do ttyl no Dock trazem ela de volta pra frente. Da esquerda pra direita:
+- **Workspaces**: uma cápsula com os seus [workspaces](/docs/workspaces/), numerados de `1` a `9`, cada um com os ícones dos parças. O atual mostra ícones em tamanho cheio; os outros ficam menores e apagados.
+- Botão da **Caixa de entrada** (ou [[⌘B]]): mostra a [coluna da Caixa de entrada](/docs/inbox/#the-inbox-column) à esquerda.
+- **Claro / escuro**: segue o sistema até você escolher um.
 
-1. **Fichas de destino**: pra quem vai a próxima mensagem (`#3 research`, `all` ou `novo`).
-2. **O campo**: até seis linhas, depois rola.
-3. **Parar** `■`: enquanto um parça chamado está trabalhando.
-4. **Seletor de modelo**: modelo, esforço e permissões do parça chamado.
-5. **Microfone**: mostra o modo de [voz](/docs/voice/).
-
-Veja [barra de entrada](/docs/input-bar/) pra tudo que o campo faz.
-
-## A fileira de workspaces {#the-workspace-row}
-
-À direita da barra, uma cápsula de vidro guarda os seus [workspaces](/docs/workspaces/), numerados de `1` a `9`. Cada um mostra os ícones dos parças com o número e um anel de status. O workspace atual mostra ícones em tamanho cheio; os outros ficam menores e apagados. Passe o mouse num ícone pra ver `#3 research · rodando · 2 min` e a nota atual do parça.
+Passe o mouse num ícone pra ver `#3 research · rodando · 2 min` e a nota atual do parça.
 
 | Entrada | Resultado |
 | --- | --- |
-| Clicar num ícone | Abre ou foca a janela, chama aquele parça, troca pro workspace dele. |
-| [[⌘]]-clique | Põe o parça num grupo (ou tira dele). |
-| Clique duplo | Expande a janela dele por cima das outras. |
+| Clicar num ícone | Abre ou foca a sessão do parça, chama ele, torna o workspace dele o atual. |
+| [[⌘]]-clique | Põe o parça num destino em grupo (ou tira). |
+| Clique duplo | Expande a sessão por cima das outras. |
 | Clique direito | Renomear · Minimizar · Mover pro workspace · Fechar parça. |
-| Arrastar pra barra | Anexa a janela do parça [como contexto](/docs/input-bar/#give-a-mate-another-mates-work). |
+| Arrastar pra barra | Anexa a sessão do parça [como contexto](/docs/input-bar/#give-a-mate-another-mates-work). |
+
+## Sessões {#sessions}
+
+Cada parça aberto é uma sessão, lado a lado com as outras: um cabeçalho com glifo, número, nome e status, depois uma fileira de abas. **Stream** (a conversa) vem sempre primeiro; os terminais do parça, um comando rodando e o Neovim ficam do lado. Veja [Sessões e organização](/docs/boxes-and-tiling/).
+
+## A barra de entrada {#the-input-bar}
+
+Centralizada na parte de baixo da janela. Da esquerda pra direita:
+
+1. **`2 precisam de você ⌘0`**: aparece quando tem parça precisando de você, e abre a [pilha da caixa de entrada](/docs/inbox/#open-the-stack).
+2. **Fichas de destino**: pra quem vai a próxima mensagem (`#3 research`, `all` ou `novo`).
+3. **O campo**: até seis linhas, depois rola.
+4. **Parar** `■`: enquanto um parça chamado está trabalhando.
+5. **Uso**: quanto da janela do seu plano já foi usado, depois que passa da metade.
+6. **Seletor de modelo**: agente, modelo, esforço e permissões do parça chamado.
+7. **Microfone**: mostra o modo de [voz](/docs/voice/).
+
+Veja [barra de entrada](/docs/input-bar/) pra tudo que o campo faz.
 
 ## Status de relance {#status-at-a-glance}
 
-| Status | Anel | Ponto na pílula |
-| --- | --- | --- |
-| rodando | Gira na cor do parça | Azul |
-| esperando | Parado | Cinza clarinho |
-| perguntando | Pulsa em âmbar, selo `?` | Âmbar |
-| travado | Vazado | Anel vazado |
-| erro | Selo vermelho, uma tremida | Vermelho |
-| Depois | Meia-lua cor de areia no ícone | Anel cor de areia |
+| Status | Anel |
+| --- | --- |
+| `running` | A borda do ícone enche e esvazia, no sentido horário |
+| `waiting` | Parado; um ponto na cor do parça pra resposta não lida |
+| `ask` | Respira em âmbar, selo `?` |
+| `stalled` | Tracejado |
+| `error` | Selo `!` vermelho, uma tremida |
+| Depois | Meia-lua cor de areia no ícone |
 
-O status nunca depende só de cor: cada estado também tem forma ou movimento próprios. Um parça pode pôr um emoji de selo no ícone (um por vez, nunca por cima de um erro), que some no próximo status.
+O status nunca depende só da cor: cada estado também tem forma ou movimento próprios. Um parça pode pôr um emoji de selo no ícone (um por vez, nunca por cima de um erro), que some com o próximo status.
 
-## A pílula {#the-pill}
+## Folhas {#sheets}
 
-Esconda a barra ([[⌥Space]], ou [[Esc]] com a barra vazia) e uma pílula pequena fica onde ela estava: uma tecla `⌥`, a palavra `space` e um ponto por parça.
-
-![A pílula ⌥ space acima do Dock do macOS com cinco pontos de status](/shots/guide/pill.webp)
-
-- As janelas e a roda se escondem com a barra e voltam pro lugar quando ela abre.
-- Clique na pílula pra abrir a barra. Ela nunca rouba o foco do app em que você está.
-- Quando algo precisa de você, passar o mouse nela faz crescer a [ilha](/docs/inbox/#the-island).
-
-## O painel {#the-panel}
-
-Ajustes, configuração inicial, o formulário de workspace e o [modo foco](/docs/focus-mode/) abrem todos no mesmo lugar: um painel logo acima da barra, da largura dela. [[Esc]] ou `×` fecha.
+Ajustes e a configuração inicial abrem como uma folha dentro da janela, por cima das sessões. [[Esc]] ou `×` fecha, e a barra de entrada volta a ficar com o teclado.
 
 ## O ícone na barra de menus {#the-menu-bar-icon}
 
-Uma meia-lua com uma estrela. Clique pra mostrar ou esconder a barra. Clique direito (ou [[⌥]]-clique) pro menu:
+Uma meia-lua com uma estrela. Clique pra mostrar ou esconder a janela. Clique direito (ou [[⌥]]-clique) pro menu:
 
 ```text
 Novo parça                   ⌘N
-Mostrar a barra              ⌥Space
+Abrir a janela do ttyl       ⌥Space
+Tirar um print (os dois ⇧)
 Organizar janelas            ⌥⌘A
-Manter parças na frente
-Workspaces…  Time…  Daily do time
-Plugins…  Rotinas…  Perfis…  Apps…  Celular…
+Workspaces…  Daily do time
+Skills…  Rotinas…  Perfis…  Apps…  Celular…
 Reabrir ›                    parças fechados nos últimos 30 dias
 Voz: Desligado ›             Desligado · Segurar para falar (⌃⌥Space) · Microfone aberto ⌥⌘V
 Ler respostas em voz alta ›  Desligado · Quando eu falar · Curto · Toda resposta · Parar de falar
@@ -79,4 +79,4 @@ Configuração…  Sobre o ttyl
 Sair do ttyl                 ⌘Q
 ```
 
-O selo dele conta os parças perguntando (âmbar) ou com erro (vermelho).
+Cada item abre a janela no que ele cita. O selo do ícone conta os parças em `ask` (âmbar) ou `error` (vermelho).

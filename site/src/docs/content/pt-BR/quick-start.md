@@ -3,13 +3,13 @@ title: Primeiros passos
 description: Inicie um parça, fale com dois ao mesmo tempo, responda uma aprovação e deixe trabalho pra depois, em uns cinco minutos.
 ---
 
-## Abra a barra {#open-the-bar}
+## Abra a janela {#open-the-window}
 
-Aperte [[⌥Space]] em qualquer app. A barra de entrada aparece embaixo, no centro da tela, acima do Dock, com o cursor nela. Aperte de novo (ou [[Esc]] com a barra vazia) pra esconder; uma pílula pequena fica acima do Dock.
+Aperte [[⌥Space]] em qualquer app. A janela do ttyl vem pra frente com o cursor na barra de entrada, embaixo. Aperte de novo pra guardar a janela; o ttyl segue rodando na barra de menus.
 
 ## Inicie um parça {#start-a-mate}
 
-Digite uma mensagem e aperte [[⏎]]. Sem ninguém chamado, um parça novo começa, abre uma janela acima da barra e responde ali.
+Digite uma mensagem e aperte [[⏎]]. Sem ninguém chamado, um parça novo começa, abre a sessão dele na janela e responde ali.
 
 ```text
 o que mudou nos últimos 10 commits de ~/code/api?
