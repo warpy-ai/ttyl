@@ -679,6 +679,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   return (
     <div
       className={`box glass pane${focused ? ' focused' : ''}`}
+      style={{ '--mate': tintVar(mate.slot) } as React.CSSProperties}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       data-expanded={zoomed ? 'true' : undefined}
@@ -776,6 +777,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             </button>
           </span>
         )}
+        {pane.tabs}
         <button
           className="icon-btn"
           title={t("Open this mate's worktrees in your editor. ⌥-click: show its folder in Finder.")}
@@ -825,7 +827,6 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
       </div>
-      {pane.tabs}
       {pane.body}
 
       <div className="box-stream" style={{ display: pane.stream ? 'contents' : 'none' }}>
