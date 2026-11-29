@@ -55,7 +55,7 @@ export function createAcp(o: AcpOptions): Backend {
   let currentMode: string | null = null
   /** The persona still has to go with the next message. */
   let introduce = false
-  let turn: { texts: string[]; stopped: boolean } | null = null
+  let turn: { texts: string[]; acted: boolean; stopped: boolean } | null = null
   const live: LiveSink = o.live ?? { step() {}, draft() {} }
   const chunks = chunkedDraft(live)
   /** Tool calls already shown, by id. */
@@ -65,6 +65,7 @@ export function createAcp(o: AcpOptions): Backend {
     const u = p?.update
     if (!turn || !u) return
     if (u.sessionUpdate === 'tool_call') {
+      turn.acted = true
       const line = acpToolLine(u)
       if (line) record(o.home, [line])
       chunks.settle()
@@ -182,13 +183,17 @@ export function createAcp(o: AcpOptions): Backend {
     async turn(input): Promise<TurnResult> {
       const sessionId = await begin()
       await applyMode(sessionId)
-      turn = { texts: [], stopped: false }
+      turn = { texts: [], acted: false, stopped: false }
       shown.clear()
       const t = turn
       try {
         const r = await o.rpc.request('session/prompt', { sessionId, prompt: prompt(input) })
         const text = t.texts.filter((x) => x.trim()).at(-1) ?? null
         if (r?.stopReason === 'refusal') return { text: null, error: `${o.agent.label} refused this` }
+        // Some agents (opencode with an expired key) end the turn with no output and no error.
+        if (!text && !t.acted && !t.stopped && r?.stopReason === 'end_turn') {
+          return { text: null, error: `${o.agent.label} ended its turn without replying. Its sign-in or API key may have expired: run \`${o.agent.login}\` in Terminal, then send this again.` }
+        }
         return { text, error: null }
       } finally {
         // The last text is the reply, which lands as a message of its own.
