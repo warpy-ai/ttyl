@@ -54,6 +54,12 @@ export function Window({ shell, sheet }: Props) {
   }, [target])
   // The shell (menu bar, a notification, ⌥Space) asked to show something.
   useEffect(() => shell.onShow(stage.show), [shell, stage])
+  // A sheet takes the keyboard from the input bar under it.
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const sheetKind = s.sheet?.kind ?? null
+  useEffect(() => {
+    if (sheetKind) sheetRef.current?.focus()
+  }, [sheetKind])
   // The first run opens on Setup.
   useEffect(() => {
     shell.setupNeeded().then((yes) => yes && void bridge.showOnboarding(), () => {})
@@ -255,7 +261,7 @@ export function Window({ shell, sheet }: Props) {
         <Bar bridge={bridge} state={state} target={target} setTarget={setTarget} workspace={s.workspace} setWorkspace={stage.setWorkspace} />
       </div>
       {s.sheet && (
-        <div className="window-sheet" style={{ top: TITLE_H }}>
+        <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>
           {s.sheet.kind === 'setup' ? (
             <Onboarding bridge={bridge} />
           ) : (
