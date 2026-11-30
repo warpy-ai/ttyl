@@ -173,6 +173,9 @@ public enum Markdown {
 /// How the phone shows a file, by its name.
 public enum FileKind: Equatable, Sendable {
     case image, markdown, text, pdf, other
+    /// HTML, Mermaid, CSV or TSV, and SVG: drawn by the phone, with their
+    /// source a tap away.
+    case page, diagram, table, svg
 
     public init(name: String) {
         let ext = (name as NSString).pathExtension.lowercased()
@@ -181,13 +184,20 @@ public enum FileKind: Equatable, Sendable {
             self = .image
         case "md", "markdown", "mdx":
             self = .markdown
+        case "html", "htm":
+            self = .page
+        case "mmd", "mermaid":
+            self = .diagram
+        case "csv", "tsv":
+            self = .table
+        case "svg":
+            self = .svg
         case "pdf":
             self = .pdf
-        case "txt", "log", "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "xml", "ini", "env",
+        case "txt", "log", "json", "jsonl", "yaml", "yml", "toml", "xml", "ini", "env",
              "rs", "swift", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rb", "go", "java", "kt",
              "c", "h", "cc", "cpp", "hpp", "m", "cs", "php", "sh", "bash", "zsh", "fish", "sql",
-             "css", "scss", "html", "htm", "vue", "svelte", "lua", "diff", "patch", "graphql", "proto",
-             "mmd", "mermaid":
+             "css", "scss", "vue", "svelte", "lua", "diff", "patch", "graphql", "proto":
             self = .text
         default:
             self = name.hasPrefix(".") || ext.isEmpty ? .text : .other
@@ -202,6 +212,18 @@ public enum FileKind: Equatable, Sendable {
         case .text: return "chevron.left.forwardslash.chevron.right"
         case .pdf: return "doc.text"
         case .other: return "doc"
+        case .page: return "macwindow"
+        case .diagram: return "point.3.connected.trianglepath.dotted"
+        case .table: return "tablecells"
+        case .svg: return "photo"
+        }
+    }
+
+    /// Whether the viewer can flip between the drawn file and its source.
+    public var hasSource: Bool {
+        switch self {
+        case .markdown, .page, .diagram, .table, .svg: return true
+        case .image, .text, .pdf, .other: return false
         }
     }
 
