@@ -135,9 +135,12 @@ pub fn run() {
 
             build_tray(app.handle())?;
 
+            // A dev copy on its own ttyld leaves the hotkeys and the
+            // snapshot keys to the installed app.
+            let installed = !daemon::own_socket();
             use tauri_plugin_global_shortcut::GlobalShortcutExt;
-            for (shortcut, label) in [(toggle, "⌥Space"), (ptt, "⌃⌥Space"), (open_mic, "⌥⌘V")]
-            {
+            let shortcuts = [(toggle, "⌥Space"), (ptt, "⌃⌥Space"), (open_mic, "⌥⌘V")];
+            for (shortcut, label) in shortcuts.into_iter().filter(|_| installed) {
                 if let Err(e) = app.global_shortcut().register(shortcut) {
                     eprintln!("ttyl: could not register {label}: {e}");
                 }
@@ -147,7 +150,9 @@ pub fn run() {
             // The window opens at launch (on Setup the first time).
             windows::open(app.handle());
             windows::watch_activation(app.handle());
-            snapshot::spawn_watch(app.handle().clone());
+            if installed {
+                snapshot::spawn_watch(app.handle().clone());
+            }
             Ok(())
         })
         .on_window_event(windows::on_window_event)

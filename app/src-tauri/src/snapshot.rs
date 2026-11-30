@@ -20,6 +20,9 @@ static TAKING: AtomicBool = AtomicBool::new(false);
 
 /// Where snapshots are saved before they are sent.
 fn folder() -> PathBuf {
+    if std::env::var_os("TTYL_APP_DATA_DIR").is_some() {
+        return crate::daemon::data_dir().join("snapshots");
+    }
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);

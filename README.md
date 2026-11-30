@@ -107,6 +107,8 @@ bun run tauri dev                # the real app (macOS): builds ttyld, then star
 
 `bun run tauri dev` builds `ttyld` first and points the app at it, so there is nothing else to start. If the app logs `can't reach ttyld`, check `~/Library/Application Support/ttyl/ttyld.log`, or run `cargo run -p ttyld` in another terminal to see the daemon's own output.
 
+`bun run tauri:sandbox` runs a dev copy beside your own ttyl without touching it: its own ttyld, data, profiles and WebKit storage in a temp folder, the identifier `ai.warpy.ttyl.sandbox`, the dev server on port 1421 (`TTYL_VITE_PORT`), and no launch agent or global hotkeys. Quitting it stops its ttyld. `scripts/sandbox-app.sh` explains the variables behind it.
+
 The app puts the dock in the top-left corner, the input bar at the bottom (⌥Space shows and hides it), and a chat box per mate. Type `@` to pick a mate, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target a mate, ⌘0 targets all, ⌘N starts fresh.
 
 On first launch a setup window walks through the tools (installs run visibly in Terminal), the ttyld launch agent, macOS permissions, Claude Code sign-in or an API key, and a first mate. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?view=onboarding`.

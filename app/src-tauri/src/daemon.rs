@@ -16,14 +16,21 @@ use ttyl_desk::alerts::AlertKind;
 
 use crate::{alerts, speech, windows};
 
+/// The app's own data folder; `TTYL_APP_DATA_DIR` moves it, so a dev copy
+/// (scripts/sandbox-app.sh) leaves the installed app's folder alone.
 pub fn data_dir() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    data_dir_from(|k| std::env::var_os(k))
+}
+
+fn data_dir_from(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    if let Some(dir) = var("TTYL_APP_DATA_DIR") {
+        return PathBuf::from(dir);
+    }
+    let home = var("HOME").map(PathBuf::from).unwrap_or_default();
     if cfg!(target_os = "macos") {
         home.join("Library/Application Support/ttyl")
     } else {
-        std::env::var_os("XDG_DATA_HOME")
+        var("XDG_DATA_HOME")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".local/share"))
             .join("ttyl")
@@ -34,6 +41,14 @@ pub fn socket_path() -> PathBuf {
     std::env::var_os("TTYL_SOCKET")
         .map(PathBuf::from)
         .unwrap_or_else(|| data_dir().join("ttyld.sock"))
+}
+
+/// Whether the app was pointed at a ttyld of its own with `TTYL_SOCKET`, as
+/// a dev copy is. It then uses only that ttyld (never launchd's, never one
+/// it starts or replaces) and leaves the installed app's launch agent and
+/// global hotkeys alone.
+pub fn own_socket() -> bool {
+    std::env::var_os("TTYL_SOCKET").is_some()
 }
 
 pub struct Daemon {
@@ -325,6 +340,9 @@ pub async fn open_mate_folder(
 /// older than this app (still running from before an update or a rebuild),
 /// whose missing endpoints would make parts of the app fail.
 async fn ensure_running(client: &Client) {
+    if own_socket() {
+        return;
+    }
     if client
         .raw(Method::GET, "/v1/health", None::<&()>)
         .await
@@ -722,5 +740,34 @@ fn paint_title(app: &AppHandle) {
     };
     if let Some(tray) = app.tray_by_id(crate::TRAY_ID) {
         let _ = tray.set_title(title.as_deref());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn data_dir_follows_the_override() {
+        let dir = data_dir_from(|k| match k {
+            "TTYL_APP_DATA_DIR" => Some(OsString::from("/tmp/ttyl-sandbox/app")),
+            "HOME" => Some(OsString::from("/Users/someone")),
+            _ => None,
+        });
+        assert_eq!(dir, PathBuf::from("/tmp/ttyl-sandbox/app"));
+    }
+
+    #[test]
+    fn data_dir_defaults_to_the_installed_apps_folder() {
+        let dir = data_dir_from(|k| (k == "HOME").then(|| OsString::from("/Users/someone")));
+        if cfg!(target_os = "macos") {
+            assert_eq!(
+                dir,
+                PathBuf::from("/Users/someone/Library/Application Support/ttyl")
+            );
+        } else {
+            assert_eq!(dir, PathBuf::from("/Users/someone/.local/share/ttyl"));
+        }
     }
 }
