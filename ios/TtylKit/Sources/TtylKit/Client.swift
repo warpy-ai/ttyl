@@ -115,6 +115,20 @@ public final class Client: @unchecked Sendable {
         try await raw("GET", "/v1/messages/\(messageId)/attachments/\(index)", timeout: 120)
     }
 
+    /// A mate's artifacts, each at its newest.
+    public func artifacts(of mateId: String) async throws -> [ArtifactView] {
+        try await get("/v1/artifacts", query: [URLQueryItem(name: "mate", value: mateId)])
+    }
+
+    public func artifact(_ id: String) async throws -> ArtifactView {
+        try await get("/v1/artifacts/\(id)")
+    }
+
+    /// The bytes of one version of an artifact.
+    public func artifact(_ id: String, version: Int) async throws -> Data {
+        try await raw("GET", "/v1/artifacts/\(id)/v/\(version)/raw", timeout: 120)
+    }
+
     // ---- acting ------------------------------------------------------------
 
     @discardableResult

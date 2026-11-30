@@ -179,6 +179,9 @@ public struct ArtifactView: Codable, Equatable, Sendable, Identifiable {
     public var workspaceId: Int
     public var title: String
     public var kind: ArtifactKind
+    /// The published file's name, e.g. `meal-plan.md`: what a saved copy is
+    /// called, and its extension picks how it's shown.
+    public var name: String
     /// The newest version's number.
     public var latest: Int
     public var createdAt: Int64
@@ -188,9 +191,9 @@ public struct ArtifactView: Codable, Equatable, Sendable, Identifiable {
     public var versions: [ArtifactVersion]
 
     public init(id: String, mateId: String, workspaceId: Int, title: String, kind: ArtifactKind,
-                latest: Int, createdAt: Int64, updatedAt: Int64, versions: [ArtifactVersion]) {
+                name: String, latest: Int, createdAt: Int64, updatedAt: Int64, versions: [ArtifactVersion]) {
         self.id = id; self.mateId = mateId; self.workspaceId = workspaceId; self.title = title
-        self.kind = kind; self.latest = latest; self.createdAt = createdAt
+        self.kind = kind; self.name = name; self.latest = latest; self.createdAt = createdAt
         self.updatedAt = updatedAt; self.versions = versions
     }
 }
