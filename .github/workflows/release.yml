@@ -58,6 +58,9 @@ jobs:
             target: x86_64-apple-darwin
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
+    # The Intel build has taken 20 minutes. The cap stops a hung step at an
+    # hour instead of GitHub's default of six, billed at the macOS rate.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -130,6 +133,8 @@ jobs:
       # installer art without downloading the build.
       - name: DMG preview
         continue-on-error: true
+        # Finder scripting can wait forever on an automation prompt.
+        timeout-minutes: 5
         run: |
           mkdir -p dist/preview
           dmg=$(ls dist/release/*.dmg | head -n 1)
