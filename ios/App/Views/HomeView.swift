@@ -32,6 +32,8 @@ struct HomeView: View {
                 FloatingBar(onWorkspaces: { showWorkspaces = true }, onNew: { showNewMate = true })
                     .padding(.bottom, 8)
             }
+            // Connecting fades into the queue, whose comb then unfolds from the middle.
+            .animation(Motion.fade, value: mates.isEmpty)
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
