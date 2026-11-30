@@ -52,7 +52,7 @@ public struct MergeCard: Codable, Equatable, Sendable, Identifiable {
     public var pending: Bool { state == .open || state == .merging }
 
     /// The set's open pull requests that are not green yet.
-    public var notGreen: [SetPr] { set.filter { ($0.state == "open" || $0.state == "draft") && $0.green != true } }
+    public var notGreen: [SetPr] { self.set.filter { ($0.state == "open" || $0.state == "draft") && $0.green != true } }
 
     public init(id: String, mateId: String, repo: String, number: Int, url: String, summary: String,
                 state: State = .open, note: String? = nil, createdAt: Int64 = 0, resolvedAt: Int64? = nil,
@@ -78,7 +78,7 @@ public struct MergeCard: Codable, Equatable, Sendable, Identifiable {
         note = try c.decodeIfPresent(String.self, forKey: .note)
         createdAt = try c.decodeIfPresent(Int64.self, forKey: .createdAt) ?? 0
         resolvedAt = try c.decodeIfPresent(Int64.self, forKey: .resolvedAt)
-        set = try c.decodeIfPresent([SetPr].self, forKey: .set) ?? []
+        self.set = try c.decodeIfPresent([SetPr].self, forKey: .set) ?? []
         waiting = try c.decodeIfPresent(Bool.self, forKey: .waiting) ?? false
     }
 }
