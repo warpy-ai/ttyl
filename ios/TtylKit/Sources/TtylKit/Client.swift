@@ -129,6 +129,12 @@ public final class Client: @unchecked Sendable {
         try await raw("GET", "/v1/artifacts/\(id)/v/\(version)/raw", timeout: 120)
     }
 
+    /// What changed from one version of a text artifact to another.
+    public func changes(_ id: String, from: Int, to: Int) async throws -> ArtifactChanges {
+        try await get("/v1/artifacts/\(id)/changes",
+                      query: [URLQueryItem(name: "from", value: String(from)), URLQueryItem(name: "to", value: String(to))])
+    }
+
     // ---- acting ------------------------------------------------------------
 
     @discardableResult
@@ -161,6 +167,13 @@ public final class Client: @unchecked Sendable {
 
     public func unqueue(_ mateId: String, queued msgId: String) async throws {
         _ = try await raw("DELETE", "/v1/mates/\(mateId)/queue/\(msgId)")
+    }
+
+    /// Publishes an older version's bytes again as the newest. Nothing
+    /// changes when they equal the latest's. Answers with the artifact after.
+    public func restore(_ id: String, version: Int) async throws -> ArtifactView {
+        let body = try JSONSerialization.data(withJSONObject: ["version": version])
+        return try Wire.decoder().decode(ArtifactView.self, from: try await raw("POST", "/v1/artifacts/\(id)/restore", body: body))
     }
 
     // ---- the live stream ---------------------------------------------------
