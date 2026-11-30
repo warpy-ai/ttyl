@@ -90,8 +90,8 @@ enum Theme {
     }
 }
 
-/// How home, the asks and a conversation move: every timing, and what
-/// Reduce Motion gets instead (a short cross-fade, never a move or a scale).
+/// The springs and transitions of home, the asks and a conversation, and
+/// what Reduce Motion gets in place of a move or a scale: a short cross-fade.
 enum Motion {
     /// The comb: unfolding as home opens, and bringing a bubble to the middle.
     static let comb = Animation.spring(response: 0.45, dampingFraction: 0.85)
