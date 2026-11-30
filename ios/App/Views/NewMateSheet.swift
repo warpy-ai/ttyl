@@ -10,6 +10,11 @@ struct NewMateSheet: View {
     @State private var agent: Agent = .claude
     @FocusState private var focused: Bool
 
+    /// Opened from a workspace's +, it starts there.
+    init(initialWorkspace: Int? = nil) {
+        _workspace = State(initialValue: initialWorkspace)
+    }
+
     enum Agent: String, CaseIterable, Identifiable {
         case claude = "Claude", codex = "Codex"
         var id: String { rawValue }

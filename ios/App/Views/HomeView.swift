@@ -12,6 +12,8 @@ struct HomeView: View {
     @FocusState private var typing: Bool
     @State private var showInbox = false
     @State private var inboxDrag: CGFloat = 0
+    /// Where a mate's screen zooms out of (iOS 18 and later).
+    @Namespace private var zoom
 
     private var mates: [Mate] { model.board.byPriority }
     private var focused: Mate? {
@@ -44,7 +46,12 @@ struct HomeView: View {
                         }
                         if let m = focused {
                             FocusCard(mate: m, onOpen: { model.path.append(m.id) }, compact: typing)
+                                .zoomSource(id: m.id, in: zoom)
                                 .padding(.horizontal, 16)
+                                .id(m.id)
+                                .transition(.asymmetric(
+                                    insertion: .scale(scale: 0.96).combined(with: .opacity),
+                                    removal: .opacity))
                         }
                     }
                     .layoutPriority(1)
@@ -61,12 +68,14 @@ struct HomeView: View {
                     .layoutPriority(1)
             }
             .animation(.spring(response: 0.35, dampingFraction: 0.9), value: typing)
+            .animation(Motion.smooth, value: focused?.id)
             .background(Theme.bg)
             .overlay(alignment: .leading) { edgeSwipe }
             .overlay { inbox }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: String.self) { id in
                 MateScreen(mateId: id)
+                    .zoomDestination(id: id, in: zoom)
             }
         }
         .onChange(of: mates.first?.id) { _, _ in
@@ -148,61 +157,61 @@ struct HomeView: View {
     }
 }
 
-/// The Mac's name and connection, and the usage ring.
+/// The glass navbar: the inbox with its count, the Mac and its
+/// connection, and how much of the usage window is gone.
 struct TopBar: View {
     @EnvironmentObject var model: AppModel
     var onHost: () -> Void
     var onInbox: () -> Void
 
     var body: some View {
+        let n = model.board.needsYouCount
         HStack(spacing: 8) {
             Button(action: onInbox) {
-                Image(systemName: "sidebar.left")
-                    .font(.system(size: 16, weight: .medium))
-                    .frame(width: 34, height: 34)
-                    .background(Theme.surface, in: Circle())
-                    .overlay(Circle().stroke(Color.white.opacity(0.1)))
+                GlassIcon(systemName: "sidebar.left", weight: .medium)
                     .overlay(alignment: .topTrailing) {
-                        let n = model.board.needsYouCount
                         if n > 0 {
                             Text(verbatim: "\(n)")
-                                .font(.system(size: 10, weight: .bold))
+                                .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(Theme.bg)
-                                .frame(minWidth: 16, minHeight: 16)
+                                .contentTransition(.numericText(value: Double(n)))
+                                .padding(.horizontal, 5)
+                                .frame(minWidth: 19, minHeight: 19)
                                 .background(Theme.ask, in: Capsule())
-                                .offset(x: 4, y: -4)
+                                .overlay(Capsule().stroke(Theme.bg, lineWidth: 2))
+                                .offset(x: 5, y: -4)
+                                .transition(.scale.combined(with: .opacity))
                         }
                     }
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    .animation(Motion.bouncy, value: n)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(t("Inbox, {n} need you", ["n": model.board.needsYouCount]))
+            .buttonStyle(PressStyle())
+            .accessibilityLabel(t("Inbox, {n} need you", ["n": n]))
             Button(action: onHost) {
                 HStack(spacing: 8) {
                     Circle().fill(dot).frame(width: 8, height: 8)
+                        .animation(Motion.smooth, value: dot)
                     Text(model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
                 }
-                .padding(.horizontal, 12)
-                .frame(minHeight: 34)
-                .background(Theme.surface, in: Capsule())
-                .overlay(Capsule().stroke(Color.white.opacity(0.1)))
+                .padding(.horizontal, 16)
+                .frame(height: 44)
+                .glassCapsule()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressStyle())
             .accessibilityLabel(t("Settings, {status}", ["status": status]))
             Spacer()
             UsageRing(usage: model.board.usage)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
         .overlay(alignment: .bottom) {
             if case .offline(let why?) = model.connection {
                 Text(why)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.errorText)
-                    .padding(.top, 50)
+                    .padding(.top, 54)
                     .padding(.horizontal, 20)
                     .multilineTextAlignment(.center)
             }
@@ -226,23 +235,31 @@ struct TopBar: View {
     }
 }
 
+/// The usage capsule: a ring and the percentage, which rolls as it changes.
 struct UsageRing: View {
     let usage: Usage
 
     var body: some View {
         if let w = usage.headline, let used = w.used {
             let color: Color = w.status == .limited ? Theme.error : (used >= 70 ? Theme.ask : Theme.dim)
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 ZStack {
                     Circle().stroke(Color.white.opacity(0.14), lineWidth: 2.5)
                     Circle().trim(from: 0, to: min(1, used / 100))
                         .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
-                .frame(width: 18, height: 18)
-                Text(verbatim: "\(Int(used))%").font(Theme.mono(13, .medium)).foregroundStyle(color)
+                .frame(width: 17, height: 17)
+                Text(verbatim: "\(Int(used))%")
+                    .font(Theme.mono(13, .semibold))
+                    .foregroundStyle(color)
+                    .contentTransition(.numericText(value: used))
             }
-            .frame(minHeight: 44)
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .glassCapsule()
+            .animation(Motion.smooth, value: used)
+            .accessibilityElement(children: .ignore)
             .accessibilityLabel(t("Usage {n} percent", ["n": Int(used)]) + (w.resetsAt.map { t(", resets {time}", ["time": Theme.clock($0)]) } ?? ""))
         }
     }
@@ -255,40 +272,23 @@ struct InputBar: View {
     var onSend: () -> Void
     var onNew: () -> Void
     var focused: FocusState<Bool>.Binding
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            Button(action: onNew) {
-                Image(systemName: "plus")
-                    .font(.system(size: 18, weight: .semibold))
-                    .frame(width: 46, height: 46)
-                    .background(Theme.surface, in: Circle())
-                    .overlay(Circle().stroke(Color.white.opacity(0.1)))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New mate")
-            TextField(placeholder, text: $text, axis: .vertical)
-                .lineLimit(1...4)
-                .font(.system(size: 15))
-                .padding(.horizontal, 18)
-                .padding(.vertical, 13)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).stroke(Color.white.opacity(0.1)))
-                .focused(focused)
-                .submitLabel(.send)
-                .onSubmit(onSend)
-            if !text.trimmingCharacters(in: .whitespaces).isEmpty {
-                Button(action: onSend) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Theme.bg)
-                        .frame(width: 46, height: 46)
-                        .background(Theme.text, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Send")
+        let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
+        HStack(alignment: .bottom, spacing: 8) {
+            Button(action: onNew) { GlassIcon(systemName: "plus", size: 48) }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel("New mate")
+            ComposerField(text: $text, placeholder: placeholder, lines: 4, focused: focused, onSubmit: onSend)
+            if !empty {
+                Button(action: onSend) { SendIcon() }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel("Send")
+                    .transition(.scale.combined(with: .opacity))
             }
         }
+        .animation(Motion.pick(Motion.snappy, reduce: reduceMotion), value: empty)
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 8)

@@ -414,9 +414,11 @@ public struct PatchMate: Encodable, Equatable, Sendable {
     public var read: Bool?
     public var workspace: Int?
     public var later: LaterChoice?
+    /// A new name; `""` clears it.
+    public var name: String?
 
-    public init(read: Bool? = nil, workspace: Int? = nil, later: LaterChoice? = nil) {
-        self.read = read; self.workspace = workspace; self.later = later
+    public init(read: Bool? = nil, workspace: Int? = nil, later: LaterChoice? = nil, name: String? = nil) {
+        self.read = read; self.workspace = workspace; self.later = later; self.name = name
     }
 }
 
