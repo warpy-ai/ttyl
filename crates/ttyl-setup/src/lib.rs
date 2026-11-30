@@ -22,8 +22,6 @@ pub use coding::*;
 
 /// The launchd label for ttyld.
 pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
-/// The label the agent had before the rename to ttyl; removed on install.
-const OLD_AGENT_LABEL: &str = "ai.warpy.clippy.clippyd";
 
 /// Where to look besides `PATH`: the native Claude Code installer, Bun's
 /// installer, Homebrew on Apple silicon and Intel, then the system.
@@ -515,13 +513,6 @@ pub fn install_agent(env: &Env, program: &Path, log: &Path) -> Result<(), String
     let service = format!("{domain}/{AGENT_LABEL}");
     // Unload any older copy first; this fails harmlessly when none is loaded.
     let _ = launchctl(env, &["bootout", &service]);
-    // And the agent from before the rename, so two daemons never run.
-    let _ = launchctl(env, &["bootout", &format!("{domain}/{OLD_AGENT_LABEL}")]);
-    let _ = std::fs::remove_file(
-        env.home
-            .join("Library/LaunchAgents")
-            .join(format!("{OLD_AGENT_LABEL}.plist")),
-    );
     let plist_s = plist.display().to_string();
     let out = launchctl(env, &["bootstrap", &domain, &plist_s]).ok_or("launchctl didn't answer")?;
     if !out.success {

@@ -9,7 +9,7 @@ import { AiStatus } from '@/components/rare/ai-status.tsx'
 import { AgentIcon } from '@/components/agents.tsx'
 import { Glyph, tintVar } from '@/lib/glyphs.tsx'
 import { cn } from '@/lib/utils.ts'
-import { Chip, CREW, Kbd, MicIcon, Reply, StatusRing, statusWord, You, type Clippy, type Status } from './desk.tsx'
+import { Chip, CREW, Kbd, MicIcon, Reply, StatusRing, statusWord, You, type Mate, type Status } from './desk.tsx'
 import { t, tx } from '@/i18n.ts'
 
 // Two layouts: the full window, and a narrower one for phones that drops the
@@ -111,8 +111,8 @@ function timeline(scene: Scene) {
 }
 
 /** A mate icon in the title bar's workspace row. */
-function MateIcon({ clippy, number, size, active, dim }: { clippy: Clippy; number: number; size: number; active?: boolean; dim?: boolean }) {
-  const { slot, status, unread, name } = clippy
+function MateIcon({ mate, number, size, active, dim }: { mate: Mate; number: number; size: number; active?: boolean; dim?: boolean }) {
+  const { slot, status, unread, name } = mate
   return (
     <span
       role="img"
@@ -137,7 +137,7 @@ function MateIcon({ clippy, number, size, active, dim }: { clippy: Clippy; numbe
   )
 }
 
-function TitleBar({ crew, focus, compact }: { crew: Clippy[]; focus: number | null; compact: boolean }) {
+function TitleBar({ crew, focus, compact }: { crew: Mate[]; focus: number | null; compact: boolean }) {
   return (
     <div className="flex items-center gap-3 px-3.5" style={{ height: TITLE_H }}>
       <span className="flex gap-1.5" aria-hidden>
@@ -161,7 +161,7 @@ function TitleBar({ crew, focus, compact }: { crew: Clippy[]; focus: number | nu
             >
               <span className={cn('text-[12.5px] font-medium', current ? 'text-ink' : 'text-dim')}>{ws.name}</span>
               {ws.mates.map((i) => (
-                <MateIcon key={i} clippy={crew[i]!} number={i + 1} size={current ? 30 : 22} dim={!current} active={i === focus} />
+                <MateIcon key={i} mate={crew[i]!} number={i + 1} size={current ? 30 : 22} dim={!current} active={i === focus} />
               ))}
             </div>
           )
@@ -182,7 +182,7 @@ function TitleBar({ crew, focus, compact }: { crew: Clippy[]; focus: number | nu
 }
 
 // The Inbox column: Needs you, Working, Later, Settled (docs/DESIGN.md, "Inbox").
-function group(c: Clippy): 'needs' | 'working' | 'settled' {
+function group(c: Mate): 'needs' | 'working' | 'settled' {
   if (c.status === 'ask' || c.status === 'error' || (c.status === 'waiting' && c.unread)) return 'needs'
   if (c.status === 'running' || c.status === 'stalled') return 'working'
   return 'settled'
@@ -196,7 +196,7 @@ const DOT: Record<Status, string> = {
   error: 'bg-err',
 }
 
-function InboxColumn({ crew, height }: { crew: Clippy[]; height: number }) {
+function InboxColumn({ crew, height }: { crew: Mate[]; height: number }) {
   const groups: { key: 'needs' | 'working' | 'later' | 'settled'; label: string }[] = [
     { key: 'needs', label: t('Needs you') },
     { key: 'working', label: t('Working') },
@@ -271,7 +271,7 @@ function TabIcon({ kind }: { kind: Tab['kind'] }) {
 
 /** A mate session: header, tab strip, then the Stream. */
 function Session({
-  clippy,
+  mate,
   number,
   statusText,
   tabs,
@@ -280,7 +280,7 @@ function Session({
   children,
   footer,
 }: {
-  clippy: Clippy
+  mate: Mate
   number: number
   statusText: string
   tabs: Tab[]
@@ -294,10 +294,10 @@ function Session({
       className={cn('flex h-full flex-col overflow-hidden rounded-2xl bg-[var(--solid)]', focused ? 'glass-shadow' : 'shadow-[inset_0_0_0_1px_var(--edge)]')}
     >
       <div className="flex h-9 items-center gap-1.5 px-3">
-        <Glyph slot={clippy.slot} size={15} className="shrink-0" />
-        <AgentIcon id={AGENT[clippy.slot] ?? 'claude'} className="size-3.5 shrink-0" />
+        <Glyph slot={mate.slot} size={15} className="shrink-0" />
+        <AgentIcon id={AGENT[mate.slot] ?? 'claude'} className="size-3.5 shrink-0" />
         <span className="font-mono text-[12.5px] font-medium text-ink">#{number}</span>
-        <span className="text-[12.5px] font-semibold text-ink">{clippy.name}</span>
+        <span className="text-[12.5px] font-semibold text-ink">{mate.name}</span>
         <span className="min-w-0 truncate text-[11.5px] text-dim">{statusText}</span>
         <span className="ml-auto flex shrink-0 items-center gap-2.5 text-faint" aria-hidden>
           {pr && (
@@ -489,7 +489,7 @@ export function LiveDesktop() {
   const replied = clock >= tl.replied
 
   // statuses follow the scene
-  const crew: Clippy[] = CREW.map((c, i) => {
+  const crew: Mate[] = CREW.map((c, i) => {
     let status: Status = c.status
     let note = c.note
     if (sent && s.target.includes(i)) {
@@ -523,7 +523,7 @@ export function LiveDesktop() {
   const stream = (k: string) => {
     if (k === 'inbox')
       return (
-        <Session clippy={crew[2]!} number={3} statusText={`${t('ask')} · ${t('needs approval')}`} tabs={[{ label: 'Stream', kind: 'stream' }]} footer={<Approval />}>
+        <Session mate={crew[2]!} number={3} statusText={`${t('ask')} · ${t('needs approval')}`} tabs={[{ label: 'Stream', kind: 'stream' }]} footer={<Approval />}>
           <You>{t('push the receipts branch so I can open a PR')}</You>
           <Reply>{t('Rebased on main, tests pass. Pushing now.')}</Reply>
         </Session>
@@ -544,7 +544,7 @@ export function LiveDesktop() {
           ]
     return (
       <Session
-        clippy={c}
+        mate={c}
         number={idx + 1}
         statusText={live && sent && !replied ? `${t('running')} · ${s.work.label}` : statusWord(c.status)}
         tabs={tabs}

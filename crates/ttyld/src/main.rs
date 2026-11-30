@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use ttyld::core::{Config, Core};
 use ttyld::engine::{CommandEngine, Engine, ManualEngine, ModeEngine, TmuxEngine};
 use ttyld::integrations::{self, Integrations, IntegrationsConfig};
-use ttyld::{db, hub, migrate, paths, secrets};
+use ttyld::{db, hub, paths, secrets};
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum EngineKind {
@@ -194,19 +194,10 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    // Installs from before the rename to ttyl move to the new names once.
-    if args.data_dir.is_none() {
-        migrate::move_dir(&migrate::old_data_dir(&paths::home()), &paths::data_dir());
-    }
-    if args.profiles_dir.is_none() {
-        migrate::move_dir(&paths::home().join("Clippy"), &paths::home().join("ttyl"));
-    }
     let data_dir = args.data_dir.unwrap_or_else(paths::data_dir);
     let socket = args.socket.unwrap_or_else(|| data_dir.join("ttyld.sock"));
     ttyld::terms::set_socket(&socket);
     let profiles_dir = args.profiles_dir.unwrap_or_else(paths::profiles_dir);
-    migrate::data_dir(&data_dir, DB_FILE);
-    migrate::profiles(&profiles_dir, "ttyl.json");
     let channel_command: Vec<String> = args
         .channel_command
         .unwrap_or_else(|| default_bun_command("index.js", "index.ts", "bun ttyl-channel"))

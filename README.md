@@ -107,13 +107,11 @@ bun run tauri dev                # the real app (macOS): builds ttyld, then star
 
 `bun run tauri dev` builds `ttyld` first and points the app at it, so there is nothing else to start. If the app logs `can't reach ttyld`, check `~/Library/Application Support/ttyl/ttyld.log`, or run `cargo run -p ttyld` in another terminal to see the daemon's own output.
 
-Installs from before the rename to ttyl move over on the first start: the data folder, `~/Clippy/profiles` (now `~/ttyl/profiles`), saved keys in the Keychain and the old launch agent (replaced the next time setup installs it).
-
 The app puts the dock in the top-left corner, the input bar at the bottom (⌥Space shows and hides it), and a chat box per mate. Type `@` to pick a mate, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target a mate, ⌘0 targets all, ⌘N starts fresh.
 
 On first launch a setup window walks through the tools (installs run visibly in Terminal), the ttyld launch agent, macOS permissions, Claude Code sign-in or an API key, and a first mate. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?view=onboarding`.
 
-To start over as a new user, `scripts/reset-local.sh` lists everything ttyl (and Clippy before it) left on this Mac: the data folder, `~/ttyl`, the launch agent, web view storage, Keychain items, privacy permissions and a mounted installer. Add `--yes` to remove it all; `--builds` also drops the build caches and `--claude` Claude Code's history of mates. The repo and your Claude Code sign-in stay.
+To start over as a new user, `scripts/reset-local.sh` lists everything ttyl left on this Mac: the data folder, `~/ttyl`, the launch agent, web view storage, Keychain items, privacy permissions and a mounted installer. Add `--yes` to remove it all; `--builds` also drops the build caches and `--claude` Claude Code's history of mates. The repo and your Claude Code sign-in stay.
 
 Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) downloads the first time you use it. Hold ⌃⌥Space or the mic button to talk, and release to send after a short pause (Esc cancels). ⌥⌘V, or ⌥-click on the mic, toggles open mic: say a mate's name ("research, check my PRs") and it goes there, follow-ups within 20 seconds go to the same mate, and anything unaddressed waits in a tray above the bar. In the browser demo the mic is simulated.
 

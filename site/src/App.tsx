@@ -73,7 +73,7 @@ function Hero() {
             <Sticker className="top-2 left-4" delay={0.15} rotate={-2}>
               <div className="glass glass-shadow grid grid-cols-3 gap-2 rounded-2xl p-3">
                 {CREW.map((c, i) => (
-                  <DockIcon key={c.slot} clippy={c} number={i + 1} />
+                  <DockIcon key={c.slot} mate={c} number={i + 1} />
                 ))}
               </div>
             </Sticker>
