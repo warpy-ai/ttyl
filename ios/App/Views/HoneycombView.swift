@@ -18,6 +18,9 @@ struct HoneycombView: View {
     @State private var drag: CGSize = .zero
     /// Off while another screen covers home, so the halos stop drawing.
     @State private var onScreen = true
+    /// Turns on as the comb first shows, so it unfolds once rather than on
+    /// every frame of the timeline.
+    @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Prefs.floating) private var animated = true
 
@@ -61,7 +64,8 @@ struct HoneycombView: View {
                     ghosts(cells, in: geo.size)
                     halos(placed, time: time)
                     ForEach(placed) { p in
-                        Bubble(p: p, centered: p.index == centerIndex, spin: spin(p, time), onOpen: onOpen)
+                        Bubble(p: p, centered: p.index == centerIndex, spin: spin(p, time),
+                               appeared: appeared, reduce: reduceMotion, onOpen: onOpen)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -75,7 +79,10 @@ struct HoneycombView: View {
         .frame(height: Self.height)
         .clipped()
         .sensoryFeedback(.selection, trigger: centerIndex)
-        .onAppear { onScreen = true }
+        .onAppear {
+            onScreen = true
+            appeared = true
+        }
         .onDisappear { onScreen = false }
         .onChange(of: mates.first?.id) { _, _ in
             // Something new is most urgent: bring it to the middle.
@@ -153,6 +160,10 @@ struct HoneycombView: View {
         }
         .layerEffect(ShaderLibrary.dither(.float(cell)),
                      maxSampleOffset: CGSize(width: CGFloat(cell), height: CGFloat(cell)))
+        // The halos come up after the last ring of bubbles.
+        .opacity(appeared ? 1 : 0)
+        .animation(Motion.unfold(ring: Honeycomb.ring(max(placed.count - 1, 0)) + 1, reduce: reduceMotion),
+                   value: appeared)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -195,6 +206,8 @@ struct HoneycombView: View {
         let p: Placed
         let centered: Bool
         let spin: Double
+        let appeared: Bool
+        let reduce: Bool
         var onOpen: (Mate) -> Void
 
         var body: some View {
@@ -226,6 +239,9 @@ struct HoneycombView: View {
                         .opacity(p.opacity)
                 }
             }
+            .scaleEffect(Motion.unfoldScale(appeared, reduce: reduce))
+            .opacity(appeared ? 1 : 0)
+            .animation(Motion.unfold(ring: Honeycomb.ring(p.index), reduce: reduce), value: appeared)
             .position(p.point)
             .zIndex(centered ? 1 : 0)
             .onTapGesture { onOpen(p.mate) }

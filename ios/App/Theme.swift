@@ -93,12 +93,25 @@ enum Theme {
 /// How home, the asks and a conversation move: every timing, and what
 /// Reduce Motion gets instead (a short cross-fade, never a move or a scale).
 enum Motion {
-    /// The comb: bringing a bubble to the middle.
+    /// The comb: unfolding as home opens, and bringing a bubble to the middle.
     static let comb = Animation.spring(response: 0.45, dampingFraction: 0.85)
     /// Rows, cards and asks coming to rest.
     static let settle = Animation.spring(response: 0.35, dampingFraction: 0.9)
     /// A cross-fade, and the stand-in for every move under Reduce Motion.
     static let fade = Animation.easeInOut(duration: 0.2)
+    /// How much later each ring of the comb starts than the one inside it.
+    static let ringDelay = 0.03
+
+    /// Ring `ring` of the comb as home opens, from the middle out.
+    static func unfold(ring: Int, reduce: Bool) -> Animation {
+        reduce ? fade : comb.delay(Double(ring) * ringDelay)
+    }
+
+    /// A bubble's scale as home opens: it grows from small, unless Reduce
+    /// Motion is on.
+    static func unfoldScale(_ shown: Bool, reduce: Bool) -> CGFloat {
+        shown || reduce ? 1 : 0.4
+    }
 
     /// In and out along `edge`.
     static func slide(_ edge: Edge, reduce: Bool) -> AnyTransition {
