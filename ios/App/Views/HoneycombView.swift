@@ -200,7 +200,9 @@ struct HoneycombView: View {
         time * 2 * .pi / 1.4 + Double(p.index) * 1.7
     }
 
-    /// One mate's bubble, with its helpers and its number.
+    /// One mate's bubble, with its helpers and its number. It counts its own
+    /// crashes, so it shakes when its mate turns red, not when home opens on
+    /// one that already was.
     private struct Bubble: View {
         @EnvironmentObject var model: AppModel
         let p: Placed
@@ -209,6 +211,7 @@ struct HoneycombView: View {
         let appeared: Bool
         let reduce: Bool
         var onOpen: (Mate) -> Void
+        @State private var shakes = 0
 
         var body: some View {
             let helpers = model.board.helpers(of: p.mate.id)
@@ -242,8 +245,16 @@ struct HoneycombView: View {
             .scaleEffect(Motion.unfoldScale(appeared, reduce: reduce))
             .opacity(appeared ? 1 : 0)
             .animation(Motion.unfold(ring: Honeycomb.ring(p.index), reduce: reduce), value: appeared)
+            .keyframeAnimator(initialValue: CGFloat(0), trigger: shakes) { content, x in
+                content.offset(x: x)
+            } keyframes: { _ in
+                Motion.shake(reduce: reduce)
+            }
             .position(p.point)
             .zIndex(centered ? 1 : 0)
+            .onChange(of: p.state == .error) { _, crashed in
+                if crashed { shakes += 1 }
+            }
             .onTapGesture { onOpen(p.mate) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))

@@ -311,6 +311,12 @@ struct QueueRow: View {
                             .font(.system(size: Theme.Size.callout))
                             .foregroundStyle(Theme.dim)
                             .lineLimit(1)
+                        if state == .error, let step = crashStep {
+                            Text(t("Stopped at {step}", ["step": step]))
+                                .font(Theme.mono(12))
+                                .foregroundStyle(Theme.dim)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 6)
                     pill(state)
@@ -365,6 +371,15 @@ struct QueueRow: View {
         case .later: return mate.lastReply ?? mate.statusNote ?? t("Later")
         case .settled: return mate.lastReply ?? mate.statusNote ?? t("Nothing needs you")
         }
+    }
+
+    /// The step a crashed mate died on: the last tool call of its turn, if
+    /// that turn was still running or ended within 30 s of the crash, so an
+    /// old turn never shows.
+    private var crashStep: String? {
+        guard let turn = model.board.turns[mate.id] else { return nil }
+        if let end = turn.endedAt, abs(end - mate.statusSince) > 30_000 { return nil }
+        return turn.entries.last { $0.kind == .tool }?.text
     }
 
     private func pill(_ state: BubbleState) -> some View {

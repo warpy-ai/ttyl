@@ -113,6 +113,15 @@ enum Motion {
         shown || reduce ? 1 : 0.4
     }
 
+    /// A crashed bubble's shake: twice each way, 8 pt, 0.3 s in all. Under
+    /// Reduce Motion it holds still.
+    static func shake(reduce: Bool) -> some Keyframes<CGFloat> {
+        let d: CGFloat = reduce ? 0 : 8
+        return KeyframeTrack {
+            for x in [d, -d, d, -d, 0] { LinearKeyframe(x, duration: 0.06, timingCurve: .easeInOut) }
+        }
+    }
+
     /// In and out along `edge`.
     static func slide(_ edge: Edge, reduce: Bool) -> AnyTransition {
         reduce ? crossFade : .opacity.combined(with: .move(edge: edge))
