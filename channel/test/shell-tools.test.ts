@@ -17,6 +17,9 @@ function fakeHub(fail?: string) {
       if (fail) throw new Error(fail)
       if (req.type === 'read_box') return 'owner: fix it\n#2 eng: on it'
     },
+    async publish() {
+      throw new Error('not used')
+    },
     send() {},
   }
   return { hub, sent }

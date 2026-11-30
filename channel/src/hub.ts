@@ -4,6 +4,7 @@
 import type { ChannelEnv } from './env.ts'
 import {
   PROTOCOL_VERSION,
+  type ArtifactAck,
   type ChannelFrame,
   type DaemonFrame,
   type EventMeta,
@@ -21,8 +22,14 @@ export interface HubHandlers {
   log?(msg: string): void
 }
 
+/** What an ack or answer carries back to the tool. */
+interface Reply {
+  text?: string
+  artifact?: ArtifactAck
+}
+
 interface Pending {
-  resolve(text?: string): void
+  resolve(reply: Reply): void
   reject(err: Error): void
   timer: ReturnType<typeof setTimeout>
 }
@@ -65,10 +72,21 @@ export class HubClient {
    * Sends a frame that ttyld acknowledges; rejects with its error. Resolves
    * with the text of an `answer` (read_box), otherwise with nothing.
    */
-  request(req: Request): Promise<string | void> {
+  async request(req: Request): Promise<string | void> {
+    return (await this.ask(req)).text
+  }
+
+  /** Sends an artifact; resolves with the version ttyld published. */
+  async publish(req: Extract<Request, { type: 'artifact' }>): Promise<ArtifactAck> {
+    const { artifact } = await this.ask(req)
+    if (!artifact) throw new Error('ttyld did not say which version it published')
+    return artifact
+  }
+
+  private ask(req: Request): Promise<Reply> {
     const n = this.nextReq++
     const frame = { ...req, req: n } as ChannelFrame
-    return new Promise<string | void>((resolve, reject) => {
+    return new Promise<Reply>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(n)
         reject(new Error('the ttyl app did not answer; it may not be running'))
@@ -160,7 +178,7 @@ export class HubClient {
         if (!p) return
         this.pending.delete(frame.req)
         clearTimeout(p.timer)
-        if (frame.ok) p.resolve()
+        if (frame.ok) p.resolve({ artifact: frame.artifact })
         else p.reject(new Error(frame.error ?? 'refused'))
         return
       }
@@ -169,7 +187,7 @@ export class HubClient {
         if (!p) return
         this.pending.delete(frame.req)
         clearTimeout(p.timer)
-        p.resolve(frame.text)
+        p.resolve({ text: frame.text })
         return
       }
       case 'event':

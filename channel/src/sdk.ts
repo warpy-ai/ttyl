@@ -37,6 +37,7 @@ import {
 import { record, sdkToolLines } from './journal.ts'
 import { searchTracker } from './search.ts'
 import { activitySender, activityTracker } from './activity.ts'
+import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
 import { ArgsSchemas, TOOLS, callTool, instructionsFor, type Hub } from './tools.ts'
 
@@ -323,7 +324,7 @@ export interface Worker {
 }
 
 /** Variables the SDK may see. Everything else, plan tokens included, stays out. */
-const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'TERM']
+const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'TERM', 'TTYL_ARTIFACTS']
 
 export function sdkEnv(
   base: Record<string, string | undefined>,
@@ -389,6 +390,10 @@ export function createWorker(o: WorkerOptions): Worker {
     async request(req) {
       await gate
       return o.hub.request(req)
+    },
+    async publish(req) {
+      await gate
+      return o.hub.publish(req)
     },
     send: (f) => o.hub.send(f),
   }
@@ -529,13 +534,18 @@ export function createWorker(o: WorkerOptions): Worker {
     ttylServer = o.sdk.createSdkMcpServer({ name: 'ttyl', version: '0.1.0', tools, alwaysLoad: true })
     const plugins = o.plugins?.() ?? []
     pluginsJson = JSON.stringify(plugins)
+    const env = sdkEnv(o.baseEnv ?? process.env, auth, o.home)
     return {
       cwd: o.workspace,
       additionalDirectories: [o.profileDir, ...(o.addDirs ?? [])],
       // `project` loads the profile's CLAUDE.md (persona and memory index).
       settingSources: ['project'],
       ...(existsSync(settings) ? { settings } : {}),
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: instructionsFor(o.locale) },
+      systemPrompt: {
+        type: 'preset',
+        preset: 'claude_code',
+        append: [instructionsFor(o.locale), ...artifactsRule(env.TTYL_ARTIFACTS)].join(' '),
+      },
       mcpServers: { ...outside, ttyl: ttylServer },
       ...(plugins.length
         ? { plugins: plugins.map((p): SdkPluginConfig => ({ type: 'local', path: p.path })) }
@@ -575,7 +585,7 @@ export function createWorker(o: WorkerOptions): Worker {
         ],
       },
       agentProgressSummaries: true,
-      env: sdkEnv(o.baseEnv ?? process.env, auth, o.home),
+      env,
       ...(o.claudePath && (auth.kind === 'plan' || !hasBundledCli())
         ? { pathToClaudeCodeExecutable: o.claudePath }
         : {}),

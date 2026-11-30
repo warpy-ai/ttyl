@@ -142,6 +142,9 @@ struct Live {
     subagents: Vec<ttyl_api::api::SubagentDetail>,
     /// Its running turn and the last few finished ones (core/activity.rs).
     turns: Vec<ttyl_api::api::TurnView>,
+    /// A turn ended since its artifacts folder was last published
+    /// (core/artifacts.rs).
+    turn_ended: bool,
     /// Inbox state (core/attention.rs).
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
@@ -178,6 +181,7 @@ impl Live {
             commands: Vec::new(),
             subagents: Vec::new(),
             turns: Vec::new(),
+            turn_ended: false,
             inbox: attention::Inbox::default(),
             asleep: None,
             starting: false,
@@ -227,6 +231,9 @@ pub struct Core {
     usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
     /// Session terminals (shells, runs, nvim) by id.
     pub terms: crate::terms::Terms,
+    /// Each artifacts-folder file's size and mtime when last looked at
+    /// (core/artifacts.rs).
+    artifact_files: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
 }
 
 impl Core {
@@ -271,6 +278,7 @@ impl Core {
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
             terms: crate::terms::Terms::default(),
+            artifact_files: Mutex::new(HashMap::new()),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -797,10 +805,16 @@ impl Core {
         // In the owner's directories, or in a worktree each
         // (core/workspaces.rs `layout`).
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
+        let artifacts = self.artifact_folder(&rec.id)?;
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
-            add_dirs: layout.add_dirs,
+            add_dirs: layout
+                .add_dirs
+                .into_iter()
+                .chain([artifacts.clone()])
+                .collect(),
+            artifacts,
             repos: layout.repos,
             shared: layout.shared,
             owner_dir: layout.owner_dir,
@@ -1798,6 +1812,7 @@ impl Core {
         self.subagents_lost(&mut inner, mate_id);
         if closing {
             drop(inner);
+            self.publish_artifact_folder(mate_id);
             self.finish_close(mate_id);
             return;
         }
@@ -1808,6 +1823,8 @@ impl Core {
             [mate_id],
         );
         self.refresh(&mut inner, mate_id, false);
+        drop(inner);
+        self.publish_artifact_folder(mate_id);
     }
 
     /// Handles one frame from an authenticated channel. Returns the ack to
@@ -1878,6 +1895,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1908,7 +1926,18 @@ impl Core {
                 req,
                 ok: result.is_ok(),
                 error: result.err(),
+                artifact: None,
             });
+        }
+        // Publishing takes the lock itself.
+        if let ChannelFrame::Artifact {
+            req,
+            path,
+            title,
+            data_b64,
+        } = frame
+        {
+            return self.on_artifact(mate_id, conn, req, &path, title.as_deref(), &data_b64);
         }
         if let ChannelFrame::ReadBox { req, mate, limit } = frame {
             let inner = self.lock();
@@ -1926,6 +1955,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1962,6 +1992,7 @@ impl Core {
             }
             let out = match frame {
                 ChannelFrame::Hello { .. }
+                | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::StartHelper { .. }
@@ -2119,6 +2150,7 @@ impl Core {
             self.refresh(&mut inner, mate_id, false);
             out
         };
+        self.publish_artifact_folder(mate_id);
         let closing_reply = {
             let inner = self.lock();
             inner.live.get(mate_id).is_some_and(|l| l.closing)
@@ -2130,6 +2162,7 @@ impl Core {
             req,
             ok: result.is_ok(),
             error: result.err(),
+            artifact: None,
         })
     }
 
