@@ -174,6 +174,35 @@ CREATE TABLE IF NOT EXISTS handoffs (
 );
 CREATE INDEX IF NOT EXISTS handoffs_run ON handoffs(run, created_at);
 
+-- Each piece of a mate's work (core/sessions.rs). `state` is a
+-- `SessionState`. `native_id` is the agent's own session or thread id, and
+-- `cwd` the folder it ran in, which a resume needs.
+CREATE TABLE IF NOT EXISTS sessions (
+    id          TEXT PRIMARY KEY,
+    workspace   INTEGER NOT NULL,
+    mate_id     TEXT,
+    run_id      TEXT,
+    title       TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    agent       TEXT NOT NULL,
+    native_id   TEXT,
+    cwd         TEXT,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_mate ON sessions(mate_id, updated_at);
+CREATE INDEX IF NOT EXISTS sessions_workspace ON sessions(workspace, updated_at);
+
+-- One piece of work across mates: a chain of handoffs. Its id is the
+-- `run` its handoffs and messages carry.
+CREATE TABLE IF NOT EXISTS runs (
+    id          TEXT PRIMARY KEY,
+    workspace   INTEGER NOT NULL,
+    title       TEXT NOT NULL,
+    state       TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS merges (
     id           TEXT PRIMARY KEY,
     mate_id      TEXT NOT NULL,
@@ -256,6 +285,10 @@ const MIGRATIONS: &[&str] = &[
     // The artifact version a mate's message announced (core/artifacts.rs).
     "ALTER TABLE messages ADD COLUMN artifact_id TEXT",
     "ALTER TABLE messages ADD COLUMN artifact_version INTEGER",
+    // Sessions (core/sessions.rs): the one each message was said in, and
+    // each mate's current one.
+    "ALTER TABLE messages ADD COLUMN session_id TEXT",
+    "ALTER TABLE mates ADD COLUMN session_id TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
@@ -270,5 +303,5 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
             }
         }
     }
-    Ok(())
+    crate::core::sessions::backfill(conn)
 }

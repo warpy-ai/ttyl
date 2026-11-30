@@ -567,6 +567,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Message { message } => on_message(app, daemon, message),
         // Handoffs show in the boxes and the stand-up; replies notify.
         StreamEvent::Handoff { .. } => {}
+        // Nothing on the Mac lists sessions yet.
+        StreamEvent::Session { .. } => {}
         // Workspace settings and artifacts only matter to the pages, which get every event.
         StreamEvent::Workspace { .. }
         | StreamEvent::WorkspaceRemoved { .. }

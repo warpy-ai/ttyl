@@ -39,9 +39,11 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/reopen", post(reopen))
         .route("/v1/mates/{id}/set", get(mate_set))
         .route("/v1/mates/{id}/branch", post(start_branch))
+        .route("/v1/mates/{id}/sessions", get(mate_sessions))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
+        .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
         .route(
             "/v1/workspaces/{n}/team",
             get(team)
@@ -494,6 +496,25 @@ async fn messages(
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.messages(
         &id,
+        page.before,
+        page.limit.unwrap_or(100),
+    )?))
+}
+
+async fn mate_sessions(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.mate_sessions(&id)?))
+}
+
+async fn workspace_sessions(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Query(page): Query<Page>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.workspace_sessions(
+        n,
         page.before,
         page.limit.unwrap_or(100),
     )?))

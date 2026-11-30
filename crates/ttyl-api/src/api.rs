@@ -241,6 +241,56 @@ pub struct ClosedMate {
     pub last_message: Option<String>,
 }
 
+/// Where a session or a run stands (docs/PROJECTS.md, "Session").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    /// Its mate is working in it.
+    Active,
+    /// Set aside to come back to.
+    Waiting,
+    Done,
+    Archived,
+}
+
+impl SessionState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Waiting => "waiting",
+            Self::Done => "done",
+            Self::Archived => "archived",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "active" => Self::Active,
+            "waiting" => Self::Waiting,
+            "archived" => Self::Archived,
+            _ => Self::Done,
+        }
+    }
+}
+
+/// One piece of a mate's work (`GET /v1/mates/{id}/sessions`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionView {
+    pub id: String,
+    /// The owner's first chat message in it, cut at 60 characters; "New
+    /// session" until then.
+    pub title: String,
+    pub state: SessionState,
+    /// The agent it runs on: `claude`, `codex`, or another agent's id.
+    pub agent: String,
+    pub mate_id: Option<String>,
+    /// The run of handoffs it belongs to.
+    pub run_id: Option<String>,
+    /// When its last message came, or when it started (Unix ms).
+    pub updated_at: i64,
+    /// Its newest message the box shows, cut at 120 characters.
+    pub last_message: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
     pub x: f64,
@@ -1169,6 +1219,11 @@ pub enum StreamEvent {
     },
     MateClosed {
         id: String,
+    },
+    /// A session started, or its title, state, agent or workspace changed.
+    /// A new message in it sends only `message`.
+    Session {
+        session: SessionView,
     },
     Message {
         message: MessageView,

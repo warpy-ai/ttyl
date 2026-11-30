@@ -2194,6 +2194,13 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
         [],
     )
     .unwrap();
+    db.execute(
+        "INSERT INTO mates (id, number, name, profile, slot, secret, created_at)
+         VALUES ('c_pm', 1, 'pm', 'pm', 0, 'x', 0)",
+        [],
+    )
+    .unwrap();
+    sessions::backfill(&db).unwrap();
     let core = Core::new(
         Config {
             data_dir: dir.path().join("data"),
@@ -2205,6 +2212,12 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
     )
     .unwrap();
     assert!(core.workspace(4).unwrap().team);
+    // The team's mates move in with their sessions.
+    assert_eq!(core.get("c_pm").unwrap().workspace, 4);
+    assert_eq!(
+        core.workspace_sessions(4, None, 10).unwrap(),
+        core.mate_sessions("c_pm").unwrap()
+    );
     assert_eq!(core.routines().unwrap()[0].workspace, Some(4));
     assert_eq!(core.team(4).unwrap().routine_id.as_deref(), Some("r1"));
     let cfg = std::fs::read_to_string(profiles.join("pm/ttyl.json")).unwrap();
@@ -4938,4 +4951,304 @@ async fn a_deleted_folder_artifact_stays_deleted() {
         .unwrap();
     f.core.delete_artifact(&other).unwrap();
     assert!(elsewhere.exists());
+}
+
+/// Every row a query returns, its columns joined with ` | `.
+fn table(db: &Connection, sql: &str) -> Vec<String> {
+    use rusqlite::types::Value;
+    let mut stmt = db.prepare(sql).unwrap();
+    let n = stmt.column_count();
+    stmt.query_map([], |r| {
+        let cols = (0..n)
+            .map(|i| {
+                Ok(match r.get::<_, Value>(i)? {
+                    Value::Null => "NULL".into(),
+                    Value::Integer(v) => v.to_string(),
+                    Value::Real(v) => v.to_string(),
+                    Value::Text(t) => t,
+                    Value::Blob(b) => format!("{b:?}"),
+                })
+            })
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(cols.join(" | "))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+#[test]
+fn mates_from_before_sessions_get_one_session_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mate.db");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("../../tests/fixtures/pre_sessions.sql"))
+        .unwrap();
+    old.execute_batch(
+        "INSERT INTO mates (id, number, profile, slot, secret, created_at, closed_at,
+                            workspace, model)
+         VALUES ('c_pm', 1, 'pm', 0, 'x', 100, NULL, 2, NULL),
+                ('c_eng', 2, 'eng', 1, 'x', 200, NULL, 2, 'codex/gpt-5.5'),
+                ('c_old', 3, 'default', 2, 'x', 300, 900, 1, 'sonnet');
+         INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at)
+         VALUES ('m1', 1, 'c_pm', 'user', 'system', 'Your previous session ended.', 110),
+                ('m2', 2, 'c_pm', 'user', 'chat', '  ', 120),
+                ('m3', 3, 'c_pm', 'user', 'chat',
+                 'Plan the
+                  login page for the new onboarding flow, with SSO and passkeys', 130),
+                ('m4', 4, 'c_pm', 'mate', 'chat', 'On it.', 140),
+                ('m5', 5, 'c_eng', 'user', 'handoff', 'Build the login page', 210),
+                ('m6', 6, 'c_eng', 'mate', 'chat', 'Built it.', 220),
+                ('m7', 7, 'c_pm', 'user', 'handoff', 'Review the login page', 230),
+                ('m8', 8, 'c_old', 'user', 'chat', 'Summarize my inbox', 310),
+                ('m9', 9, 'c_old', 'mate', 'chat', 'Three emails.', 320),
+                ('m10', 10, 'c_pm', 'user', 'chat', 'Looks good', 400);
+         INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id,
+                               created_at)
+         VALUES ('h2', 'r_1', 'c_eng', '#2 eng', 'c_pm', '#1 pm', 'Review the login page',
+                 'm7', 230),
+                ('h1', 'r_1', 'c_pm', '#1 pm', 'c_eng', '#2 eng', 'Build the login page',
+                 'm5', 210);",
+    )
+    .unwrap();
+    drop(old);
+
+    let db = crate::db::open(&path).unwrap();
+    // Open mates' sessions are active, the closed one's done. The title is
+    // the first owner chat message with words in it, on one line.
+    assert_eq!(
+        table(
+            &db,
+            "SELECT m.id, s.state, s.title, s.agent, s.workspace, s.created_at, s.updated_at,
+                    s.run_id, s.native_id
+             FROM mates m JOIN sessions s ON s.id = m.session_id AND s.mate_id = m.id
+             ORDER BY m.number"
+        ),
+        [
+            "c_pm | active | Plan the login page for the new onboarding flow, with SSO a… \
+             | claude | 2 | 100 | 400 | NULL | NULL",
+            "c_eng | active | Untitled | codex | 2 | 200 | 220 | NULL | NULL",
+            "c_old | done | Summarize my inbox | claude | 1 | 300 | 320 | NULL | NULL",
+        ]
+    );
+    assert_eq!(table(&db, "SELECT COUNT(*) FROM sessions"), ["3"]);
+    assert_eq!(
+        table(
+            &db,
+            "SELECT COUNT(*) FROM messages m JOIN mates c ON c.id = m.mate_id
+             WHERE m.session_id = c.session_id"
+        ),
+        ["10"]
+    );
+    // The run takes its sender's workspace and its first handoff's task.
+    assert_eq!(
+        table(
+            &db,
+            "SELECT id, workspace, title, state, created_at FROM runs"
+        ),
+        ["r_1 | 2 | Build the login page | done | 210"]
+    );
+
+    let everything = |db: &Connection| {
+        [
+            "SELECT * FROM sessions ORDER BY id",
+            "SELECT * FROM runs ORDER BY id",
+            "SELECT id, session_id FROM mates ORDER BY id",
+            "SELECT id, session_id FROM messages ORDER BY id",
+        ]
+        .map(|q| table(db, q))
+    };
+    let first = everything(&db);
+    drop(db);
+    assert_eq!(everything(&crate::db::open(&path).unwrap()), first);
+}
+
+/// The sessions published on the stream since the last call.
+fn published_sessions(
+    rx: &mut tokio::sync::broadcast::Receiver<StreamEvent>,
+) -> Vec<ttyl_api::api::SessionView> {
+    let mut out = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let StreamEvent::Session { session } = ev {
+            out.push(session);
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_new_mate_works_in_one_session_the_owner_names() {
+    let f = fixture();
+    let (_, mut rx) = f.core.subscribe();
+    let a = f
+        .core
+        .create(CreateMate {
+            workspace: Some(3),
+            model: Some("codex".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let started = f.core.mate_sessions(&a.id).unwrap();
+    assert_eq!(started.len(), 1);
+    let s = &started[0];
+    assert_eq!(s.title, "New session");
+    assert_eq!(s.state, SessionState::Active);
+    assert_eq!(s.agent, "codex");
+    assert_eq!(s.mate_id.as_deref(), Some(a.id.as_str()));
+    assert_eq!(s.run_id, None);
+    assert_eq!(s.last_message, None);
+    assert_eq!(published_sessions(&mut rx), started);
+
+    f.core
+        .send(to(&[&a.id], "Fix the flaky\n  login test, it fails on CI"))
+        .unwrap();
+    f.core.send(to(&[&a.id], "And the signup one")).unwrap();
+    let named = f.core.mate_sessions(&a.id).unwrap();
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0].id, s.id);
+    assert_eq!(named[0].title, "Fix the flaky login test, it fails on CI");
+    assert_eq!(named[0].last_message.as_deref(), Some("And the signup one"));
+    assert!(named[0].updated_at >= s.updated_at);
+    // Only naming it is published; each message is its own event.
+    let titles: Vec<String> = published_sessions(&mut rx)
+        .into_iter()
+        .map(|s| s.title)
+        .collect();
+    assert_eq!(titles, ["Fix the flaky login test, it fails on CI"]);
+    {
+        let inner = f.core.lock();
+        assert_eq!(
+            table(
+                &inner.db,
+                &format!(
+                    "SELECT session_id, COUNT(*) FROM messages WHERE mate_id = '{}'
+                     GROUP BY session_id",
+                    a.id
+                )
+            ),
+            [format!("{} | 2", s.id)]
+        );
+    }
+
+    // It's listed in its mate's workspace, and goes along when the mate
+    // moves.
+    assert_eq!(f.core.workspace_sessions(3, None, 10).unwrap(), named);
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(4),
+                model: Some("opus".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(f.core.workspace_sessions(3, None, 10).unwrap().is_empty());
+    let moved = f.core.workspace_sessions(4, None, 10).unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].agent, "claude");
+
+    f.core.close(&a.id).unwrap();
+    assert_eq!(
+        f.core.mate_sessions(&a.id).unwrap()[0].state,
+        SessionState::Done
+    );
+    f.core.reopen(&a.id).unwrap();
+    let back = f.core.mate_sessions(&a.id).unwrap();
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].state, SessionState::Active);
+    assert_eq!(back[0].title, "Fix the flaky login test, it fails on CI");
+}
+
+#[tokio::test]
+async fn sessions_page_newest_first() {
+    let f = fixture();
+    let ids: Vec<String> = (0..3).map(|_| new(&f.core).id).collect();
+    for (i, id) in ids.iter().enumerate() {
+        f.core
+            .lock()
+            .db
+            .execute(
+                "UPDATE sessions SET updated_at = ?2 WHERE mate_id = ?1",
+                params![id, 1_000 + i as i64],
+            )
+            .unwrap();
+    }
+    let page = |before| {
+        f.core
+            .workspace_sessions(1, before, 2)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.mate_id.unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(page(None), [ids[2].clone(), ids[1].clone()]);
+    assert_eq!(page(Some(1_001)), [ids[0].clone()]);
+    assert!(matches!(
+        f.core.mate_sessions("c_nobody"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_handoff_gives_its_run_a_row() {
+    let f = fixture();
+    let pm = f
+        .core
+        .create(CreateMate {
+            name: Some("pm".into()),
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    let eng = f
+        .core
+        .create(CreateMate {
+            name: Some("eng".into()),
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-42: CSV export").unwrap();
+    handoff(&f.core, &eng.id, ec, "pm", "Review LIN-42").unwrap();
+    let run = f.core.runs(10, false, None).unwrap()[0].id.clone();
+    let inner = f.core.lock();
+    assert_eq!(
+        table(&inner.db, "SELECT id, workspace, title, state FROM runs"),
+        [format!("{run} | 2 | LIN-42: CSV export | active")]
+    );
+}
+
+#[tokio::test]
+async fn session_routes_return_what_the_core_has() {
+    use ttyl_api::api::SessionView;
+    let f = fixture();
+    let a = new(&f.core);
+    let b = f
+        .core
+        .create(CreateMate {
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    f.core
+        .send(to(&[&a.id], "Draft the release notes"))
+        .unwrap();
+
+    let mine: Vec<SessionView> = api_json(&f.core, &format!("/v1/mates/{}/sessions", a.id)).await;
+    assert_eq!(mine, f.core.mate_sessions(&a.id).unwrap());
+    assert_eq!(mine[0].title, "Draft the release notes");
+    let two: Vec<SessionView> = api_json(&f.core, "/v1/workspaces/2/sessions?limit=5").await;
+    assert_eq!(two, f.core.workspace_sessions(2, None, 5).unwrap());
+    assert_eq!(two[0].mate_id.as_deref(), Some(b.id.as_str()));
+    let older: Vec<SessionView> = api_json(
+        &f.core,
+        &format!("/v1/workspaces/1/sessions?before={}", mine[0].updated_at),
+    )
+    .await;
+    assert!(older.is_empty());
+    let (status, _, _) = api(&f.core, "GET", "/v1/mates/c_nobody/sessions").await;
+    assert_eq!(status, 404);
 }
