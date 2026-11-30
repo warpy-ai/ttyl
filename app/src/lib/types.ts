@@ -124,6 +124,14 @@ export interface ArtifactView {
   versions: { n: number; size: number; created_at: number }[]
 }
 
+/** What changed between two versions of a text artifact (`GET /v1/artifacts/{id}/changes?from=&to=`). */
+export interface ArtifactChanges {
+  from: number
+  to: number
+  /** A unified diff, its files named `a/v<from>` and `b/v<to>`. Empty when the two are the same. */
+  diff: string
+}
+
 export interface MessageView {
   /** What you attached to it. */
   attachments?: Attachment[]

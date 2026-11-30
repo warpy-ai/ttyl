@@ -170,6 +170,19 @@ impl Core {
         bytes: &[u8],
         title: Option<&str>,
     ) -> Result<(String, u32)> {
+        self.publish_version(mate_id, source_path, bytes, title, None)
+    }
+
+    /// [`Self::publish_artifact`], announcing the new version as "Restored
+    /// v<n> as v<m>" when `restored` is version n's bytes.
+    fn publish_version(
+        &self,
+        mate_id: &str,
+        source_path: &Path,
+        bytes: &[u8],
+        title: Option<&str>,
+        restored: Option<u32>,
+    ) -> Result<(String, u32)> {
         if bytes.len() > MAX_ARTIFACT_BYTES {
             return Err(CoreError::BadRequest(
                 "artifacts are limited to 25 MB".into(),
@@ -265,7 +278,7 @@ impl Core {
                 mate_id,
                 Role::Mate,
                 EventKind::Chat,
-                &title,
+                &restored.map_or_else(|| title.clone(), |v| format!("Restored v{v} as v{n}")),
                 None,
                 None,
                 None,
@@ -407,6 +420,67 @@ impl Core {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         Ok((name, PathBuf::from(path)))
+    }
+
+    /// Publishes version `n`'s bytes as the artifact's next version, from
+    /// the mate's side like any other. When they equal the latest's, nothing
+    /// changes. Returns the artifact as it is after.
+    pub fn restore_artifact(&self, id: &str, n: u32) -> Result<ArtifactView> {
+        let (mate_id, source, path): (String, String, String) = self
+            .lock()
+            .db
+            .query_row(
+                "SELECT a.mate_id, a.source_path, v.path FROM artifacts a
+                 JOIN artifact_versions v ON v.artifact_id = a.id
+                 WHERE a.id = ?1 AND v.n = ?2",
+                params![id, n],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound("no such artifact version".into()))?;
+        let bytes = std::fs::read(path)?;
+        self.publish_version(&mate_id, Path::new(&source), &bytes, None, Some(n))?;
+        self.artifact(id)
+    }
+
+    /// A unified diff from version `from` to version `to` of a text
+    /// artifact, its files named `a/v<from>` and `b/v<to>`. Empty when
+    /// they're equal.
+    pub fn artifact_changes(&self, id: &str, from: u32, to: u32) -> Result<String> {
+        if self.artifact(id)?.kind == ArtifactKind::Image {
+            return Err(CoreError::BadRequest(
+                "an image has no text to compare".into(),
+            ));
+        }
+        let (_, old) = self.artifact_file(id, from)?;
+        let (_, new) = self.artifact_file(id, to)?;
+        let dir = old.parent().unwrap_or(Path::new("/"));
+        let out = factory::git_in(
+            dir,
+            &[
+                "diff",
+                "--no-index",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--",
+                &old.to_string_lossy(),
+                &new.to_string_lossy(),
+            ],
+        )?;
+        // 1 means they differ.
+        if !matches!(out.status.code(), Some(0 | 1)) {
+            return Err(CoreError::Internal(anyhow::anyhow!(
+                "git diff failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )));
+        }
+        let diff = String::from_utf8_lossy(&out.stdout);
+        // git's header names the files where ttyld keeps them.
+        Ok(match diff.find("\n@@") {
+            Some(at) => format!("--- a/v{from}\n+++ b/v{to}{}", &diff[at..]),
+            None => String::new(),
+        })
     }
 
     /// Deletes an artifact and every version's file, and its source when

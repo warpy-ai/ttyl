@@ -232,6 +232,12 @@ fn allowlist() {
     assert!(allowed(&Method::GET, "/v1/artifacts?workspace=2&mate=c1"));
     assert!(allowed(&Method::GET, "/v1/artifacts/a1"));
     assert!(allowed(&Method::GET, "/v1/artifacts/a1/v/3/raw"));
+    assert!(allowed(
+        &Method::GET,
+        "/v1/artifacts/a1/changes?from=1&to=2"
+    ));
+    assert!(allowed(&Method::POST, "/v1/artifacts/a1/restore"));
+    assert!(!allowed(&Method::POST, "/v1/artifacts/a1/changes"));
     assert!(!allowed(&Method::DELETE, "/v1/artifacts/a1"));
     assert!(!allowed(&Method::GET, "/v1/artifacts/a1/v/3"));
     assert!(!allowed(&Method::POST, "/v1/previews"));

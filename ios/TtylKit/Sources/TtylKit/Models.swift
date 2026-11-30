@@ -198,6 +198,20 @@ public struct ArtifactView: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// What changed between two versions of a text artifact
+/// (`GET /v1/artifacts/{id}/changes?from=&to=`).
+public struct ArtifactChanges: Codable, Equatable, Sendable {
+    public var from: Int
+    public var to: Int
+    /// A unified diff, its files named `a/v<from>` and `b/v<to>`. Empty when
+    /// the two are the same.
+    public var diff: String
+
+    public init(from: Int, to: Int, diff: String) {
+        self.from = from; self.to = to; self.diff = diff
+    }
+}
+
 public enum AttachmentKind: String, Codable, Sendable {
     case image, file, folder
 

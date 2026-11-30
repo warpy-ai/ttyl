@@ -12,10 +12,10 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
-    AnswerApproval, AnswerMerge, CloneRepo, ConnectIntegration, CreateMate, CreateProfile,
-    CreateRoutine, ErrorBody, IntegrationApp, IssueState, LocaleView, MergeAction, PatchMate,
-    PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale, PutRemote,
-    RemoteView, SendMessage,
+    AnswerApproval, AnswerMerge, ArtifactChanges, CloneRepo, ConnectIntegration, CreateMate,
+    CreateProfile, CreateRoutine, ErrorBody, IntegrationApp, IssueState, LocaleView, MergeAction,
+    PatchMate, PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale,
+    PutRemote, RemoteView, RestoreArtifact, SendMessage,
 };
 
 use crate::core::{Core, CoreError};
@@ -147,6 +147,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/artifacts", get(artifacts))
         .route("/v1/artifacts/{id}", get(artifact).delete(delete_artifact))
         .route("/v1/artifacts/{id}/v/{n}/raw", get(artifact_raw))
+        .route("/v1/artifacts/{id}/restore", post(restore_artifact))
+        .route("/v1/artifacts/{id}/changes", get(artifact_changes))
         .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
         .route(
             "/v1/uploads",
@@ -980,6 +982,35 @@ async fn delete_artifact(
 ) -> ApiResult<impl IntoResponse> {
     core.delete_artifact(&id)?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn restore_artifact(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<RestoreArtifact>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.restore_artifact(&id, body.version)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct ChangesQuery {
+    from: u32,
+    to: u32,
+}
+
+/// JSON, not plain text, so both apps read it with the decoder they use for
+/// every other route.
+async fn artifact_changes(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Query(q): Query<ChangesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    let diff = core.artifact_changes(&id, q.from, q.to)?;
+    Ok(Json(ArtifactChanges {
+        from: q.from,
+        to: q.to,
+        diff,
+    }))
 }
 
 /// A version's bytes, to show in place. A mate wrote them, so a page or an

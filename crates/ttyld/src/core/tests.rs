@@ -2,7 +2,8 @@ use super::artifacts::MAX_ARTIFACT_BYTES;
 use super::*;
 use crate::engine::ManualEngine;
 use ttyl_api::api::{
-    ArtifactView, MergeState, PrState, PutWorkspace, SearchSource, SearchStatus, Targets,
+    ArtifactChanges, ArtifactView, MergeState, PrState, PutWorkspace, SearchSource, SearchStatus,
+    Targets,
 };
 
 struct Fixture {
@@ -4656,16 +4657,155 @@ async fn the_artifact_tool_publishes_and_acks_the_version() {
     assert_eq!(f.core.artifacts(None, Some(&a.id)).unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn restoring_a_version_publishes_its_bytes_as_the_next() {
+    let f = fixture();
+    let a = new(&f.core);
+    let path = Path::new("/work/meal-plan.md");
+    let (id, _) = f
+        .core
+        .publish_artifact(&a.id, path, b"Tuesday: soup\n", None)
+        .unwrap();
+    f.core
+        .publish_artifact(&a.id, path, b"Tuesday: tacos\n", None)
+        .unwrap();
+    let (_, mut stream) = f.core.subscribe();
+
+    let view = f.core.restore_artifact(&id, 1).unwrap();
+    assert_eq!(view.latest, 3);
+    let (_, v3) = f.core.artifact_file(&id, 3).unwrap();
+    assert_eq!(std::fs::read(v3).unwrap(), b"Tuesday: soup\n");
+    let last = f.core.messages(&a.id, None, 10).unwrap().pop().unwrap();
+    assert_eq!(
+        (last.role, last.text.as_str()),
+        (Role::Mate, "Restored v1 as v3")
+    );
+    assert_eq!(last.artifact.unwrap().version, 3);
+    let (msgs, arts) = artifact_events(&mut stream);
+    assert_eq!(msgs.len(), 1);
+    assert_eq!(arts.last().unwrap().latest, 3);
+
+    // v1 is now the latest's bytes, so restoring it again adds nothing.
+    assert_eq!(f.core.restore_artifact(&id, 1).unwrap().latest, 3);
+    assert_eq!(f.core.messages(&a.id, None, 10).unwrap().len(), 3);
+    assert_eq!(artifact_events(&mut stream).0.len(), 0);
+
+    for (id, n) in [(id.as_str(), 9), ("a_nothing", 1)] {
+        assert!(matches!(
+            f.core.restore_artifact(id, n),
+            Err(CoreError::NotFound(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn changes_are_a_diff_of_two_text_versions() {
+    let f = fixture();
+    let a = new(&f.core);
+    let path = Path::new("/work/meal-plan.md");
+    let (id, _) = f
+        .core
+        .publish_artifact(&a.id, path, b"Monday: rice\nTuesday: soup\n", None)
+        .unwrap();
+    f.core
+        .publish_artifact(&a.id, path, b"Monday: rice\nTuesday: tacos\n", None)
+        .unwrap();
+    assert_eq!(
+        f.core.artifact_changes(&id, 1, 2).unwrap(),
+        "--- a/v1\n+++ b/v2\n@@ -1,2 +1,2 @@\n Monday: rice\n-Tuesday: soup\n+Tuesday: tacos\n"
+    );
+    assert_eq!(f.core.artifact_changes(&id, 2, 2).unwrap(), "");
+    assert!(matches!(
+        f.core.artifact_changes(&id, 1, 7),
+        Err(CoreError::NotFound(_))
+    ));
+
+    let (img, _) = f
+        .core
+        .publish_artifact(&a.id, Path::new("/w/logo.svg"), b"<svg/>", None)
+        .unwrap();
+    f.core
+        .publish_artifact(&a.id, Path::new("/w/logo.svg"), b"<svg></svg>", None)
+        .unwrap();
+    assert!(matches!(
+        f.core.artifact_changes(&img, 1, 2),
+        Err(CoreError::BadRequest(_))
+    ));
+}
+
+#[tokio::test]
+async fn restore_and_changes_routes() {
+    let f = fixture();
+    let a = new(&f.core);
+    let path = Path::new("/work/plan.md");
+    let (doc, _) = f
+        .core
+        .publish_artifact(&a.id, path, b"one\n", None)
+        .unwrap();
+    f.core
+        .publish_artifact(&a.id, path, b"two\n", None)
+        .unwrap();
+    let (png, _) = f
+        .core
+        .publish_artifact(&a.id, Path::new("/w/c.png"), b"\x89PNG", None)
+        .unwrap();
+
+    let (status, _, body) = api_with(
+        &f.core,
+        "POST",
+        &format!("/v1/artifacts/{doc}/restore"),
+        r#"{"version":1}"#,
+    )
+    .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let view: ArtifactView = serde_json::from_slice(&body).unwrap();
+    assert_eq!(view.latest, 3);
+    for (uri, body) in [
+        (format!("/v1/artifacts/{doc}/restore"), r#"{"version":8}"#),
+        ("/v1/artifacts/a_none/restore".into(), r#"{"version":1}"#),
+    ] {
+        assert_eq!(api_with(&f.core, "POST", &uri, body).await.0, 404, "{uri}");
+    }
+
+    let changes: ArtifactChanges =
+        api_json(&f.core, &format!("/v1/artifacts/{doc}/changes?from=2&to=3")).await;
+    assert_eq!(
+        changes,
+        ArtifactChanges {
+            from: 2,
+            to: 3,
+            diff: "--- a/v2\n+++ b/v3\n@@ -1 +1 @@\n-two\n+one\n".into(),
+        }
+    );
+    for (uri, want) in [
+        (format!("/v1/artifacts/{png}/changes?from=1&to=1"), 400),
+        (format!("/v1/artifacts/{doc}/changes?from=1&to=9"), 404),
+        (format!("/v1/artifacts/{doc}/changes?from=1"), 400),
+    ] {
+        assert_eq!(api(&f.core, "GET", &uri).await.0, want, "{uri}");
+    }
+}
+
 async fn api(
     core: &Arc<Core>,
     method: &str,
     uri: &str,
 ) -> (axum::http::StatusCode, axum::http::HeaderMap, Vec<u8>) {
+    api_with(core, method, uri, "").await
+}
+
+async fn api_with(
+    core: &Arc<Core>,
+    method: &str,
+    uri: &str,
+    json: &str,
+) -> (axum::http::StatusCode, axum::http::HeaderMap, Vec<u8>) {
     use tower::ServiceExt;
     let req = axum::http::Request::builder()
         .method(method)
         .uri(uri)
-        .body(axum::body::Body::empty())
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(json.to_owned()))
         .unwrap();
     let res = crate::api::router(core.clone()).oneshot(req).await.unwrap();
     let (parts, body) = res.into_parts();
