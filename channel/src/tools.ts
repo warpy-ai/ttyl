@@ -7,9 +7,8 @@ import { basename, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { ArtifactAck, ChannelFrame, Request } from './protocol.ts'
 
-export const INSTRUCTIONS = [
-  'Messages from the ttyl app arrive as <channel source="ttyl" mate_id="..." msg_id="..." kind="...">.',
-  'Answer with the reply tool, passing msg_id. The person reads replies in a small box, so keep them short.',
+/** How to use the mate tools, for every agent; how a reply goes out differs (INSTRUCTIONS, agent-env.ts). */
+export const TOOL_RULES = [
   'kind="routine" is a scheduled task: do it, then reply with the result. kind="system" comes from ttyl itself.',
   'If group is set, the same message went to every mate listed in recipients: answer only your part,',
   'or call pass with the msg_id when you have nothing to add.',
@@ -34,6 +33,12 @@ export const INSTRUCTIONS = [
   '"- " bullets. Refer to pull requests and issues as #123 or owner/repo#123 and to mates and helpers as #10:',
   'the box makes those clickable. Give numbers exactly (tsc errors 1 -> 0, 1789/1789 tests). No headings in short',
   'replies, no filler, no restating what the person said.',
+].join(' ')
+
+export const INSTRUCTIONS = [
+  'Messages from the ttyl app arrive as <channel source="ttyl" mate_id="..." msg_id="..." kind="...">.',
+  'Answer with the reply tool, passing msg_id. The person reads replies in a small box, so keep them short.',
+  TOOL_RULES,
 ].join(' ')
 
 const LANGUAGES: Record<string, string> = { 'pt-BR': 'Brazilian Portuguese' }

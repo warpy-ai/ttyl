@@ -19,7 +19,8 @@ import type { Server } from 'node:net'
 import { createSdkMcpServer, query, tool } from '@anthropic-ai/claude-agent-sdk'
 import { readEnvFile } from './env.ts'
 import { HubClient } from './hub.ts'
-import { loadMcpServers } from './mcp-config.ts'
+import { loadMcpServers, ttylCommand, type McpServer } from './mcp-config.ts'
+import { toolsSocket } from './relay.ts'
 import { createAcp } from './acp.ts'
 import { agentEnv, agentInstructions, agentNotices, findCommand, VERSION } from './agent-env.ts'
 import { parseModel, type AgentSpec } from './agents.ts'
@@ -101,18 +102,26 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   // `ttyl handoff` and friends from the agent's shell (docs/MATE-CLI.md).
   // One socket per worker: during a restart two workers for one mate can
   // overlap, and closing a server deletes its socket file.
-  const toolsSocket = join(dirname(envFile), `tools-${process.pid}.sock`)
+  const shellSocket = join(dirname(envFile), `tools-${process.pid}.sock`)
   removeStaleSockets(dirname(envFile))
-  serveShellTools(toolsSocket, hub, cwd, log)
+  serveShellTools(shellSocket, hub, cwd, log)
     .then((s) => (shellTools = s))
     .catch((e) => log(`shell tools off: ${e}`))
+  // The agent starts ttyl's stdio server, which reaches the mate tools
+  // this worker serves (src/relay.ts).
+  const socket = toolsSocket()
+  const ttyl = ttylCommand(process.env.TTYL_MCP_CONFIG)
+  const ttylServer: Record<string, McpServer> = ttyl ? { ttyl: { type: 'stdio', ...ttyl, env: { TTYL_TOOLS: socket } } } : {}
+  if (!ttyl) log('no ttyl server in the MCP config: the agent gets no mate tools')
+  const artifacts = process.env.TTYL_ARTIFACTS
   return createTurnWorker({
     hub,
     log,
+    tools: { socket, workspace: cwd },
     backend(ask, live) {
       const command = findCommand(agent.command, process.env)
       if (!command) throw new Error(`${agent.label} isn't installed: ttyl couldn't find \`${agent.command}\`.`)
-      const env: Record<string, string> = { ...agentEnv(process.env), TTYL_TOOLS_SOCKET: toolsSocket }
+      const env: Record<string, string> = { ...agentEnv(process.env), TTYL_TOOLS_SOCKET: shellSocket }
       // The `ttyl` beside ttyld comes first, so `ttyl handoff` works without the CLI installed.
       if (process.env.TTYL_CLI_DIR) env.PATH = [process.env.TTYL_CLI_DIR, env.PATH].join(delimiter)
       // Retries and quota errors go to the box too, so a long wait isn't silent.
@@ -121,9 +130,17 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
         for (const notice of agentNotices(agent, text)) live.step({ kind: 'error', text: notice })
       }
       const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log: stderr }), { jsonrpc: agent.protocol === 'acp', log })
-      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log }
+      // Read at each start, like the Claude worker, so a new connector is there.
+      const mcpServers = { ...loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log), ...ttylServer }
+      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers }
       return agent.protocol === 'codex'
-        ? createCodex({ ...common, writableRoots: [profileDir, ...addDirs], ...(model ? { model } : {}) })
+        ? createCodex({
+            ...common,
+            writableRoots: [profileDir, ...addDirs],
+            ...(model ? { model } : {}),
+            // A Codex config that inherits only core variables would hide it from the shell.
+            ...(artifacts ? { shellEnv: { TTYL_ARTIFACTS: artifacts } } : {}),
+          })
         : createAcp({ ...common, agent })
     },
   })
