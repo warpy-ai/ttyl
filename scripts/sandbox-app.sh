@@ -49,7 +49,8 @@ echo "$ttyld_pid" >"$dir/ttyld.pid"
 
 stop() {
   # SIGTERM: ttyld can hang on SIGINT.
-  kill -TERM "$ttyld_pid" 2>/dev/null && wait "$ttyld_pid" 2>/dev/null
+  kill -TERM "$ttyld_pid" 2>/dev/null || true
+  wait "$ttyld_pid" 2>/dev/null || true
   echo "ttyl sandbox: stopped ttyld $ttyld_pid; logs in $dir"
 }
 trap stop EXIT
