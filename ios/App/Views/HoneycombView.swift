@@ -79,10 +79,9 @@ struct HoneycombView: View {
         .frame(height: Self.height)
         .clipped()
         .sensoryFeedback(.selection, trigger: centerIndex)
-        .onAppear {
-            onScreen = true
-            appeared = true
-        }
+        .onAppear { onScreen = true }
+        // After home's first draw, so the unfold plays rather than hiding in it.
+        .task { appeared = true }
         .onDisappear { onScreen = false }
         .onChange(of: mates.first?.id) { _, _ in
             // Something new is most urgent: bring it to the middle.
@@ -160,8 +159,10 @@ struct HoneycombView: View {
         }
         .layerEffect(ShaderLibrary.dither(.float(cell)),
                      maxSampleOffset: CGSize(width: CGFloat(cell), height: CGFloat(cell)))
-        // The halos come up after the last ring of bubbles.
-        .opacity(appeared ? 1 : 0)
+        // The halos come up after the last ring of bubbles. They start at
+        // 0.001, not 0, so the dither shader is built in home's first draw:
+        // built mid-unfold, it stalled the comb for about 140 ms.
+        .opacity(appeared ? 1 : 0.001)
         .animation(Motion.unfold(ring: Honeycomb.ring(max(placed.count - 1, 0)) + 1, reduce: reduceMotion),
                    value: appeared)
         .allowsHitTesting(false)
