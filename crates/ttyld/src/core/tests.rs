@@ -3816,6 +3816,9 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     let (conn, _rx) = connect(&core, &a.id);
     core.send(to(&[&a.id], "hi")).unwrap();
     reply(&core, &a.id, conn, "hello");
+    // The first start runs on its own thread: count only once it's done,
+    // or a slow runner counts it again as the wake below.
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
     let starts = engine.starts.lock().unwrap().len();
 
     // Not idle long enough yet.
