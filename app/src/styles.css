@@ -876,6 +876,13 @@ button { font: inherit; color: inherit; }
 .switch input:checked + span { background: var(--text); }
 .switch input:checked + span::after { transform: translateX(12px); background: var(--glass); }
 .switch input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* Manage's Artifacts (views/Artifacts.tsx). */
+.artifacts-filter { display: flex; align-items: center; gap: 8px; }
+.artifacts-filter .apps-search { flex: 1; min-width: 0; padding: 7px 10px; }
+.artifacts-filter .who { font-weight: 600; }
+.artifacts .line1 svg { flex: none; align-self: center; color: var(--text-dim); }
+.artifacts .line3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.artifact-viewer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: var(--fill-soft); }
 .routine-form label { display: flex; flex-direction: column; gap: 4px; }
 .routine-form label > span { font-size: 12px; font-weight: 600; color: var(--text-dim); }
 .routine-form small, .manage-body > small { font-size: 12px; }

@@ -380,6 +380,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     setArtTabs((tabs) => ({ ...tabs, [a.id]: openAt(a.version, artifacts.get(a.id)?.latest) }))
     showSub(artifactTabId(a.id))
   }
+  // Manage's Artifacts asked this box to show one.
+  useEffect(() => bridge.onOpenArtifact(mateId, openArtifact), [bridge, mateId])
   // A new version moves a tab that was on the latest; one on an older version stays.
   useEffect(() => {
     setArtTabs((tabs) => {
