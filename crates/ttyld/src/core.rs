@@ -13,8 +13,8 @@ use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
     ApprovalView, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind, ClosedMate,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
-    Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult, StreamEvent,
-    WindowState, EFFORT_LEVELS,
+    Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult, SessionState,
+    StreamEvent, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
@@ -686,11 +686,12 @@ impl Core {
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;
             }
+            let session = sessions::start(&inner.db, &rec)?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
-                                    agent_type)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                                    agent_type, session_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
                 params![
                     rec.id,
                     rec.number,
@@ -704,9 +705,11 @@ impl Core {
                     rec.effort,
                     rec.permission_mode.as_str(),
                     rec.parent,
-                    rec.agent_type
+                    rec.agent_type,
+                    session
                 ],
             )?;
+            self.publish_session(&inner, &rec.id)?;
             Self::audit(&inner, "mate_start", Some(&rec.id), &rec.profile);
             let spec = self.prepare_launch(&inner, &rec)?;
             let mut live = Live::new(rec.clone(), now);
@@ -973,6 +976,7 @@ impl Core {
                     params![id, ws],
                 )?;
                 inner.live.get_mut(id).unwrap().rec.workspace = ws;
+                self.follow(&inner, id, sessions::Follow::Workspace(ws))?;
                 Self::audit(&inner, "mate_workspace", Some(id), &ws.to_string());
                 // Another folder, repository or variables: the session
                 // restarts there with the recent conversation, like a
@@ -1004,6 +1008,8 @@ impl Core {
                     "UPDATE mates SET model = ?2 WHERE id = ?1",
                     params![id, model],
                 )?;
+                let agent = crate::agents::agent_of(model.as_deref()).id;
+                self.follow(&inner, id, sessions::Follow::Agent(agent))?;
                 let l = inner.live.get_mut(id).unwrap();
                 l.rec.model = model.clone();
                 let idle = l.derived.status == Status::Waiting;
@@ -1126,6 +1132,7 @@ impl Core {
                 "UPDATE mates SET closed_at = ?2 WHERE id = ?1",
                 params![id, now],
             )?;
+            self.follow(&inner, id, sessions::Follow::State(SessionState::Done))?;
             inner.db.execute(
                 "UPDATE approvals SET resolved_at = ?2, behavior = 'deny'
                  WHERE mate_id = ?1 AND resolved_at IS NULL",
@@ -1303,6 +1310,7 @@ impl Core {
             inner
                 .db
                 .execute("UPDATE mates SET closed_at = NULL WHERE id = ?1", [id])?;
+            self.follow(&inner, id, sessions::Follow::State(SessionState::Active))?;
             rec.number = pick_number(&inner, now)?;
             let used: HashSet<u32> = inner.live.values().map(|l| l.rec.slot).collect();
             if used.contains(&rec.slot) {
@@ -1407,6 +1415,7 @@ impl Core {
                 self.emit(StreamEvent::Message {
                     message: msg.clone(),
                 });
+                self.name_session(&inner, &id, &text)?;
                 self.apply_rename(&mut inner, &id, Some(name));
                 let view = Self::view(&inner, inner.live.get(&id).unwrap());
                 self.emit(StreamEvent::Mate { mate: view });
@@ -1531,6 +1540,9 @@ impl Core {
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
+        if matches!(kind, EventKind::Chat) {
+            self.name_session(inner, id, text)?;
+        }
         if hold_until.is_none() {
             self.wake(inner, id);
         }
@@ -2903,8 +2915,9 @@ fn insert_message(
     };
     inner.db.execute(
         "INSERT INTO messages (id, seq, mate_id, role, kind, text, grp, recipients, reply_to,
-                               created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                               created_at, session_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
+                 (SELECT session_id FROM mates WHERE id = ?3))",
         params![
             msg.id,
             inner.seq,
@@ -2918,6 +2931,7 @@ fn insert_message(
             msg.created_at
         ],
     )?;
+    sessions::touch(&inner.db, mate_id, msg.created_at)?;
     Ok(msg)
 }
 

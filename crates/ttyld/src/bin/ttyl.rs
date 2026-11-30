@@ -1334,6 +1334,13 @@ async fn main() -> anyhow::Result<()> {
                         println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
                     }
                     StreamEvent::MateClosed { id } => println!("closed {id}"),
+                    StreamEvent::Session { session: s } => println!(
+                        "[{}] session {} {}: {}",
+                        s.mate_id.as_deref().unwrap_or("-"),
+                        s.id,
+                        s.state.as_str(),
+                        s.title
+                    ),
                     StreamEvent::Message { message } => {
                         println!("[{}] {:?}: {}", message.mate_id, message.role, message.text)
                     }

@@ -221,6 +221,12 @@ pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
                                      AND o.name = mates.name AND o.id != mates.id)",
                 [n],
             );
+            let _ = db.execute(
+                "UPDATE sessions SET workspace = ?1
+                 WHERE workspace != ?1
+                   AND id IN (SELECT session_id FROM mates WHERE closed_at IS NULL AND workspace = ?1)",
+                [n],
+            );
             tracing::info!("moved the coding team for {repo} to workspace {n}");
         }
         None => {
@@ -581,6 +587,7 @@ impl Core {
             return Some(Err("that mate just closed".into()));
         };
         let from_label = inner.live.get(from).map(Live::label).unwrap_or_default();
+        let from_workspace = inner.live.get(from).map_or(1, |l| l.rec.workspace);
         let run = current_run(&inner, from).unwrap_or_else(|| new_id("r"));
         let task = truncate(task, MAX_TASK_CHARS);
         let content = match context.map(str::trim).filter(|c| !c.is_empty()) {
@@ -622,6 +629,7 @@ impl Core {
                     h.created_at
                 ],
             )?;
+            sessions::note_run(&inner.db, &run, from_workspace, &task, now)?;
             // Handing off answers what the sender was working on.
             mark_answered(&mut inner, from, None, now)?;
             let mut note = insert_message(

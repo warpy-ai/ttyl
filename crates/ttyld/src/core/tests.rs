@@ -2194,6 +2194,13 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
         [],
     )
     .unwrap();
+    db.execute(
+        "INSERT INTO mates (id, number, name, profile, slot, secret, created_at)
+         VALUES ('c_pm', 1, 'pm', 'pm', 0, 'x', 0)",
+        [],
+    )
+    .unwrap();
+    sessions::backfill(&db).unwrap();
     let core = Core::new(
         Config {
             data_dir: dir.path().join("data"),
@@ -2205,6 +2212,12 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
     )
     .unwrap();
     assert!(core.workspace(4).unwrap().team);
+    // The team's mates move in with their sessions.
+    assert_eq!(core.get("c_pm").unwrap().workspace, 4);
+    assert_eq!(
+        core.workspace_sessions(4, None, 10).unwrap(),
+        core.mate_sessions("c_pm").unwrap()
+    );
     assert_eq!(core.routines().unwrap()[0].workspace, Some(4));
     assert_eq!(core.team(4).unwrap().routine_id.as_deref(), Some("r1"));
     let cfg = std::fs::read_to_string(profiles.join("pm/ttyl.json")).unwrap();
@@ -5048,4 +5061,162 @@ fn mates_from_before_sessions_get_one_session_each() {
     let first = everything(&db);
     drop(db);
     assert_eq!(everything(&crate::db::open(&path).unwrap()), first);
+}
+
+/// The sessions published on the stream since the last call.
+fn published_sessions(
+    rx: &mut tokio::sync::broadcast::Receiver<StreamEvent>,
+) -> Vec<ttyl_api::api::SessionView> {
+    let mut out = Vec::new();
+    while let Ok(ev) = rx.try_recv() {
+        if let StreamEvent::Session { session } = ev {
+            out.push(session);
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_new_mate_works_in_one_session_the_owner_names() {
+    let f = fixture();
+    let (_, mut rx) = f.core.subscribe();
+    let a = f
+        .core
+        .create(CreateMate {
+            workspace: Some(3),
+            model: Some("codex".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let started = f.core.mate_sessions(&a.id).unwrap();
+    assert_eq!(started.len(), 1);
+    let s = &started[0];
+    assert_eq!(s.title, "New session");
+    assert_eq!(s.state, SessionState::Active);
+    assert_eq!(s.agent, "codex");
+    assert_eq!(s.mate_id.as_deref(), Some(a.id.as_str()));
+    assert_eq!(s.run_id, None);
+    assert_eq!(s.last_message, None);
+    assert_eq!(published_sessions(&mut rx), started);
+
+    f.core
+        .send(to(&[&a.id], "Fix the flaky\n  login test, it fails on CI"))
+        .unwrap();
+    f.core.send(to(&[&a.id], "And the signup one")).unwrap();
+    let named = f.core.mate_sessions(&a.id).unwrap();
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0].id, s.id);
+    assert_eq!(named[0].title, "Fix the flaky login test, it fails on CI");
+    assert_eq!(named[0].last_message.as_deref(), Some("And the signup one"));
+    assert!(named[0].updated_at >= s.updated_at);
+    // Only naming it is published; each message is its own event.
+    let titles: Vec<String> = published_sessions(&mut rx)
+        .into_iter()
+        .map(|s| s.title)
+        .collect();
+    assert_eq!(titles, ["Fix the flaky login test, it fails on CI"]);
+    {
+        let inner = f.core.lock();
+        assert_eq!(
+            table(
+                &inner.db,
+                &format!(
+                    "SELECT session_id, COUNT(*) FROM messages WHERE mate_id = '{}'
+                     GROUP BY session_id",
+                    a.id
+                )
+            ),
+            [format!("{} | 2", s.id)]
+        );
+    }
+
+    // It's listed in its mate's workspace, and goes along when the mate
+    // moves.
+    assert_eq!(f.core.workspace_sessions(3, None, 10).unwrap(), named);
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(4),
+                model: Some("opus".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(f.core.workspace_sessions(3, None, 10).unwrap().is_empty());
+    let moved = f.core.workspace_sessions(4, None, 10).unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].agent, "claude");
+
+    f.core.close(&a.id).unwrap();
+    assert_eq!(
+        f.core.mate_sessions(&a.id).unwrap()[0].state,
+        SessionState::Done
+    );
+    f.core.reopen(&a.id).unwrap();
+    let back = f.core.mate_sessions(&a.id).unwrap();
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0].state, SessionState::Active);
+    assert_eq!(back[0].title, "Fix the flaky login test, it fails on CI");
+}
+
+#[tokio::test]
+async fn sessions_page_newest_first() {
+    let f = fixture();
+    let ids: Vec<String> = (0..3).map(|_| new(&f.core).id).collect();
+    for (i, id) in ids.iter().enumerate() {
+        f.core
+            .lock()
+            .db
+            .execute(
+                "UPDATE sessions SET updated_at = ?2 WHERE mate_id = ?1",
+                params![id, 1_000 + i as i64],
+            )
+            .unwrap();
+    }
+    let page = |before| {
+        f.core
+            .workspace_sessions(1, before, 2)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.mate_id.unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(page(None), [ids[2].clone(), ids[1].clone()]);
+    assert_eq!(page(Some(1_001)), [ids[0].clone()]);
+    assert!(matches!(
+        f.core.mate_sessions("c_nobody"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_handoff_gives_its_run_a_row() {
+    let f = fixture();
+    let pm = f
+        .core
+        .create(CreateMate {
+            name: Some("pm".into()),
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    let eng = f
+        .core
+        .create(CreateMate {
+            name: Some("eng".into()),
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-42: CSV export").unwrap();
+    handoff(&f.core, &eng.id, ec, "pm", "Review LIN-42").unwrap();
+    let run = f.core.runs(10, false, None).unwrap()[0].id.clone();
+    let inner = f.core.lock();
+    assert_eq!(
+        table(&inner.db, "SELECT id, workspace, title, state FROM runs"),
+        [format!("{run} | 2 | LIN-42: CSV export | active")]
+    );
 }
