@@ -110,7 +110,7 @@ describe('agents', () => {
 
   test('permission modes map to Codex policies, never full access', () => {
     expect(codexPolicy('ask', []).approvalPolicy).toBe('untrusted')
-    expect(codexPolicy('plan', []).sandboxPolicy).toEqual({ type: 'readOnly' })
+    expect(codexPolicy('plan', []).sandboxPolicy).toEqual({ type: 'readOnly', networkAccess: false })
     for (const m of ['ask', 'accept_edits', 'plan', 'auto'] as const) expect(JSON.stringify(codexPolicy(m, []))).not.toContain('danger')
   })
 

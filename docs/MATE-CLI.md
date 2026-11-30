@@ -64,9 +64,15 @@ Running `ttyl handoff` is a shell command, so in `ask` mode the agent asks befor
 
 ### Codex's sandbox
 
-Measured on 2026-11-29 with codex-cli 0.160.0 (`codex sandbox -P :workspace`). A command in Codex's workspace sandbox gets `EPERM` when it connects to a Unix socket outside the workspace. With `--allow-unix-socket <the mate's folder>`, the same connection goes through. Codex's permission profiles have the matching setting, `network.allow_unix_sockets`.
+Measured on 2026-11-29 with codex-cli 0.160.0 (`codex sandbox -P :workspace`). A command in Codex's workspace sandbox gets `EPERM` when it connects to a Unix socket outside the workspace. With `--allow-unix-socket <the mate's folder>`, the same connection goes through. Codex's permission profiles have the matching setting, `network.unix_sockets`, but it works only through Codex's network proxy.
 
-So Codex can use the shell commands, as long as the worker allows that one folder when it starts the thread. It shouldn't turn on `dangerously_allow_all_unix_sockets`, because that would also let any command reach ttyld's owner socket. Whether `codex app-server` takes this setting through `thread/start` or only through a permission profile in `config.toml` is the open part. Until that's wired, `ttyl handoff` fails inside Codex with "can't reach this mate's worker", and Codex mates keep handing off by asking the owner.
+So Codex can use the shell commands, as long as the worker allows that one folder when it starts the thread. It shouldn't turn on `dangerously_allow_all_unix_sockets`, because that would also let any command reach ttyld's owner socket.
+
+`codex app-server` 0.160.0 has no socket field on `thread/start`, `thread/resume` or `turn/start`. The setting goes in the thread's `config` overrides. `channel/src/codex.ts` sends `features.network_proxy = { enabled = true, unix_sockets = { "<the mate's folder>" = "allow" } }` and `sandbox_workspace_write.network_access = true`, and each turn's sandbox has `networkAccess: true`. The proxy allows no host, so a command that fetches a URL fails with "domain is not on the allowlist".
+
+Codex starts the proxy with the thread, and only when the thread's network is on. If a thread starts with the network off and a later turn sets `networkAccess: true`, there is no proxy, and every socket and every host is open. So a thread with a tools socket always starts as `workspace-write`, even in `plan` mode, and each turn then sets the mode's sandbox. For a Codex older than 0.160.0 the worker leaves all of it out, because without the proxy the same settings would open every socket.
+
+Measured on 2026-11-30 with the worker's own requests against a real codex 0.160.0 app-server and a local mock of the model. A command reached a socket in the mate's folder, got `EPERM` on a socket one folder up, and was refused example.com, in `auto` and `plan` mode.
 
 ## Not changing
 
@@ -80,7 +86,7 @@ A mate's shell can already run `ttyl send @2 "…"` against the owner socket, an
 
 ## Phases
 
-0. **Sandbox check (done).** Codex refuses the socket by default and allows it with `allow_unix_sockets` (see above). What's left is passing that setting through `codex app-server` for the mate's folder.
+0. **Sandbox check (done).** Codex refuses the socket by default and allows it through its network proxy (see above). The worker passes that setting through `codex app-server` for the mate's folder.
 1. **Worker socket (S).** Add `tools.sock` to the worker, keep `TTYL_TOOLS_SOCKET` in `agentEnv`, with a test that sends a handoff line and sees the frame on a fake hub.
 2. **CLI commands (S).** Add `ttyl handoff | read-box | show-box`, with the exit codes above.
 3. **Instructions and allowlist (S).** Add the block to `agentInstructions`, and pre-approve the three commands per agent where it's supported.

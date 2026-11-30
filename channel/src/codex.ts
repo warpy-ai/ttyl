@@ -3,7 +3,7 @@
 // Codex signs in with the owner's own `codex login`; ttyl never sees it.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { chunkedDraft, type LiveSink } from './activity.ts'
 import { codexItemLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
@@ -28,6 +28,8 @@ export interface CodexOptions {
   mcpServers?: Record<string, McpServer>
   /** Variables its shell commands must see whatever the owner's Codex config inherits. */
   shellEnv?: Record<string, string>
+  /** The worker's socket for `ttyl handoff` and friends (src/shell-tools.ts). */
+  toolsSocket?: string
   /** Keeps the thread id, so a restart resumes the conversation. */
   home: string
   version: string
@@ -40,12 +42,33 @@ export function codexEffort(e: string | null): string | undefined {
   return e === 'max' ? 'xhigh' : e
 }
 
-/** ttyl's permission modes as Codex's approval policy and sandbox. Full access is never asked for. */
-export function codexPolicy(mode: PermissionMode, writableRoots: string[]) {
-  const write = { type: 'workspaceWrite', writableRoots, networkAccess: false }
+/**
+ * The first Codex whose network proxy was measured to hold a command to the
+ * tools socket's folder (docs/MATE-CLI.md). On a Codex without that proxy,
+ * turning the network on would open every socket, ttyld's owner socket included.
+ */
+const PROXY_SINCE = [0, 160, 0]
+
+/** Whether Codex's user agent (`ttyl/0.160.0 (Mac OS …)`) names PROXY_SINCE or later. */
+function hasSocketProxy(userAgent: unknown): boolean {
+  const v = /\/(\d+)\.(\d+)\.(\d+)/.exec(typeof userAgent === 'string' ? userAgent : '')?.slice(1).map(Number)
+  if (!v) return false
+  const i = v.findIndex((n, k) => n !== PROXY_SINCE[k])
+  return i < 0 || v[i] > PROXY_SINCE[i]
+}
+
+/**
+ * ttyl's permission modes as Codex's approval policy and sandbox. Full access
+ * is never asked for. A tools socket turns the network on, because Codex
+ * lets a command reach a Unix socket only through its network proxy, and
+ * that proxy (codexConfig) allows the socket's folder and no host.
+ */
+export function codexPolicy(mode: PermissionMode, writableRoots: string[], toolsSocket?: string) {
+  const networkAccess = !!toolsSocket
+  const write = { type: 'workspaceWrite', writableRoots, networkAccess }
   switch (mode) {
     case 'plan':
-      return { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
+      return { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly', networkAccess } }
     case 'accept_edits':
     case 'auto':
       return { approvalPolicy: 'on-request', sandboxPolicy: write }
@@ -55,11 +78,14 @@ export function codexPolicy(mode: PermissionMode, writableRoots: string[]) {
 }
 
 /**
- * The thread's config overrides: the MCP servers in Codex's own shape and
- * the shell variables. ttyl's own tools run without asking, as they do for
- * Claude mates; Codex has no SSE transport, so an SSE server is left out.
+ * The thread's config overrides: the MCP servers in Codex's own shape, the
+ * shell variables, and the proxy that lets commands reach the tools socket.
+ * ttyl's own tools run without asking, as they do for Claude mates; Codex
+ * has no SSE transport, so an SSE server is left out. The proxy allows the
+ * socket's folder and nothing else, because allowing every socket would let
+ * a command reach ttyld's owner socket.
  */
-function codexConfig(servers: Record<string, McpServer>, shellEnv: Record<string, string> = {}, log: (m: string) => void = () => {}) {
+function codexConfig(servers: Record<string, McpServer>, shellEnv: Record<string, string> = {}, toolsSocket?: string, log: (m: string) => void = () => {}) {
   const mcp: Record<string, unknown> = {}
   for (const [name, s] of Object.entries(servers)) {
     if (s.type === 'stdio') {
@@ -73,6 +99,12 @@ function codexConfig(servers: Record<string, McpServer>, shellEnv: Record<string
   return {
     mcp_servers: mcp,
     ...(Object.keys(shellEnv).length ? { shell_environment_policy: { set: shellEnv } } : {}),
+    ...(toolsSocket
+      ? {
+          'sandbox_workspace_write.network_access': true,
+          'features.network_proxy': { enabled: true, unix_sockets: { [dirname(toolsSocket)]: 'allow' } },
+        }
+      : {}),
   }
 }
 
@@ -110,6 +142,8 @@ export function createCodex(o: CodexOptions): Backend {
   let effort: string | null = null
   let mode: PermissionMode = 'ask'
   let thread: Promise<string> | null = null
+  /** The tools socket, once this Codex is known to proxy it (hasSocketProxy). */
+  let socket: string | undefined
   /** The running turn: its id once Codex gives it, and how it ends. */
   let turn: { id: string | null; texts: string[]; done(r: TurnResult): void } | null = null
   /** turn/completed can come before turn/start answers. */
@@ -199,14 +233,19 @@ export function createCodex(o: CodexOptions): Backend {
   })
 
   async function start(): Promise<string> {
-    await o.rpc.request('initialize', { clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version } })
+    const init = await o.rpc.request('initialize', { clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version } })
     o.rpc.notify('initialized')
-    const policy = codexPolicy(mode, o.writableRoots)
+    socket = o.toolsSocket && hasSocketProxy(init?.userAgent) ? o.toolsSocket : undefined
+    if (o.toolsSocket && !socket) log(`\`ttyl handoff\` is off in this Codex's shell: it needs Codex ${PROXY_SINCE.join('.')} or later (${init?.userAgent})`)
+    const policy = codexPolicy(mode, o.writableRoots, socket)
     const base = {
       cwd: o.cwd,
       approvalPolicy: policy.approvalPolicy,
-      sandbox: mode === 'plan' ? 'read-only' : 'workspace-write',
-      config: codexConfig(o.mcpServers ?? {}, o.shellEnv, log),
+      // Codex starts the proxy only for a thread that starts with the network on.
+      // A turn that turns it on later gets no proxy, and every socket and host.
+      // So with a socket the thread starts writable, and each turn sets the mode's sandbox.
+      sandbox: mode === 'plan' && !socket ? 'read-only' : 'workspace-write',
+      config: codexConfig(o.mcpServers ?? {}, o.shellEnv, socket, log),
       ...(o.model ? { model: o.model } : {}),
     }
     const saved = existsSync(threadFile) ? readFileSync(threadFile, 'utf8').trim() : ''
@@ -246,7 +285,7 @@ export function createCodex(o: CodexOptions): Backend {
     async turn(input) {
       const threadId = await begin()
       const done = new Promise<TurnResult>((resolve) => (turn = { id: null, texts: [], done: resolve }))
-      const policy = codexPolicy(mode, o.writableRoots)
+      const policy = codexPolicy(mode, o.writableRoots, socket)
       const r = await o.rpc.request('turn/start', {
         threadId,
         input: inputs(input),
