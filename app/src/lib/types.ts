@@ -114,6 +114,8 @@ export interface ArtifactView {
   workspace_id: number
   title: string
   kind: ArtifactKind
+  /** The file it was published from, e.g. `meal-plan.md`. */
+  name: string
   /** The newest version's number. */
   latest: number
   created_at: number
