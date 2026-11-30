@@ -228,6 +228,8 @@ export function Window({ shell, sheet }: Props) {
             style={{ position: 'absolute', ...at, width: place.w, height: place.h, zIndex: g || id === zoomed ? 6 : s.focused === id ? 3 : 2 }}
             onMouseDownCapture={(e) => {
               if (s.focused !== id) void bridge.openBox(id, { focus: true })
+              // Clicking a box addresses the input to its mate, as ⌘1–9 does.
+              if (target.length !== 1 || target[0]!.kind !== 'mate' || target[0]!.id !== id) setTarget([{ kind: 'mate', id }])
               const el = e.target as HTMLElement
               if (id !== zoomed && id !== focus && el.closest('.box-header') && !el.closest('button, input') && e.detail < 2) {
                 gesture.current = { kind: 'drag', id, dx: e.clientX - place.x, dy: e.clientY - place.y, x: place.x, y: place.y, moved: false }
