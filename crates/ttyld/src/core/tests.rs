@@ -4564,6 +4564,8 @@ async fn artifacts_take_text_and_images_only() {
         ("p.html", ArtifactKind::Page),
         ("d.markdown", ArtifactKind::Doc),
         ("logo.svg", ArtifactKind::Image),
+        ("flow.mmd", ArtifactKind::Diagram),
+        ("Flow.MERMAID", ArtifactKind::Diagram),
         ("Makefile", ArtifactKind::Code),
         ("main.rs", ArtifactKind::Code),
     ] {

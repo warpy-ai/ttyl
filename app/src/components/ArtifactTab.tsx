@@ -4,7 +4,7 @@
 // page and code show as text, SVG loads as an image.
 
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import { AppWindow, FileCode, FileText, ImageIcon, Table } from 'lucide-react'
+import { AppWindow, FileCode, FileText, ImageIcon, Network, Table } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ArtifactKind, ArtifactView } from '../lib/types.ts'
 import { available, extOf, hasSource, imageType, openAt, parseTable, type ArtifactTab as Tab } from '../lib/artifacts.ts'
@@ -13,7 +13,7 @@ import { ago } from '../lib/store.ts'
 import { CodeBlock, GLASS, Reply } from './Reply.tsx'
 import { t } from '../lib/i18n/index.ts'
 
-const GLYPHS = { doc: FileText, code: FileCode, table: Table, image: ImageIcon, page: AppWindow }
+const GLYPHS = { doc: FileText, code: FileCode, table: Table, image: ImageIcon, page: AppWindow, diagram: Network }
 
 /** What kind of artifact it is, as a small icon. */
 export function ArtifactGlyph({ kind, size = 14 }: { kind: ArtifactKind; size?: number }) {
@@ -192,7 +192,7 @@ function Version({ a, bytes, source }: { a: ArtifactView; bytes: Uint8Array; sou
     )
   }
   const ext = extOf(a.name)
-  const language = a.kind === 'page' ? 'markup' : a.kind === 'doc' ? 'markdown' : a.kind === 'table' ? 'text' : prismLanguage(ext || 'text')
+  const language = a.kind === 'page' ? 'markup' : a.kind === 'doc' ? 'markdown' : a.kind === 'table' || a.kind === 'diagram' ? 'text' : prismLanguage(ext || 'text')
   return (
     <Suspense fallback={<pre className="mono">{text}</pre>}>
       <CodeBlock className="reply-code" code={text} language={language} filename={a.name} palette="github" showLineNumbers style={GLASS} />

@@ -186,7 +186,8 @@ public enum FileKind: Equatable, Sendable {
         case "txt", "log", "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "xml", "ini", "env",
              "rs", "swift", "ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "rb", "go", "java", "kt",
              "c", "h", "cc", "cpp", "hpp", "m", "cs", "php", "sh", "bash", "zsh", "fish", "sql",
-             "css", "scss", "html", "htm", "vue", "svelte", "lua", "diff", "patch", "graphql", "proto":
+             "css", "scss", "html", "htm", "vue", "svelte", "lua", "diff", "patch", "graphql", "proto",
+             "mmd", "mermaid":
             self = .text
         default:
             self = name.hasPrefix(".") || ext.isEmpty ? .text : .other

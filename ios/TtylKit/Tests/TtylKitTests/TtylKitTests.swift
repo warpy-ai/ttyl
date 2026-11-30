@@ -63,6 +63,8 @@ final class WireTests: XCTestCase {
         XCTAssertEqual(m.artifact, ArtifactRef(id: "a1", title: "Sales", kind: .code, version: 2))
         let plain = try Wire.decoder().decode(Message.self, from: Data(#"{"id":"y","mate_id":"m1","text":"hi"}"#.utf8))
         XCTAssertNil(plain.artifact)
+        let diagram = try Wire.decoder().decode(ArtifactRef.self, from: Data(#"{"id":"a2","title":"Tea","kind":"diagram","version":1}"#.utf8))
+        XCTAssertEqual(diagram.kind, .diagram)
     }
 
     func testEncodesRequestsInSnakeCase() throws {

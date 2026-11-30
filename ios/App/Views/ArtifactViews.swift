@@ -13,6 +13,7 @@ extension ArtifactKind {
         case .table: return "tablecells"
         case .image: return "photo"
         case .page: return "macwindow"
+        case .diagram: return "point.3.connected.trianglepath.dotted"
         }
     }
 }

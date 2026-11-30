@@ -33,6 +33,7 @@ fn kind_of(path: &Path, ext: &str, bytes: &[u8]) -> Result<ArtifactKind> {
         "md" | "markdown" => ArtifactKind::Doc,
         "csv" | "tsv" => ArtifactKind::Table,
         "html" | "htm" => ArtifactKind::Page,
+        "mmd" | "mermaid" => ArtifactKind::Diagram,
         _ => ArtifactKind::Code,
     };
     if std::str::from_utf8(bytes).is_err() || bytes.contains(&0) {
