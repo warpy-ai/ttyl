@@ -70,7 +70,33 @@ export function imageType(name: string): string {
 
 /** Kinds whose tab can show the rendered version or its text. */
 export function hasSource(kind: ArtifactKind, name: string): boolean {
-  return kind === 'doc' || kind === 'table' || (kind === 'image' && extOf(name) === 'svg')
+  return kind === 'doc' || kind === 'table' || framed(kind) || (kind === 'image' && extOf(name) === 'svg')
+}
+
+/** Kinds that render in the sandboxed frame (docs/ARTIFACTS.md, "isolated frame"). */
+export function framed(kind: ArtifactKind): boolean {
+  return kind === 'page' || kind === 'diagram'
+}
+
+/** What the frame loads: the app's `ttyl-artifact` scheme (app/src-tauri/src/artifact_scheme.rs). */
+export function frameUrl(id: string, version: number): string {
+  return `ttyl-artifact://${id}/${version}`
+}
+
+/** Taller than any page should be; a bigger height is ignored. */
+export const MAX_FRAME_HEIGHT = 50_000
+
+/**
+ * The height a message asks the frame to be, or null when the message is
+ * anything else: from another window, another kind, or not a sane height.
+ * The frame can only ever resize itself.
+ */
+export function frameHeight(e: { source: unknown; data: unknown }, frame: unknown): number | null {
+  if (!frame || e.source !== frame) return null
+  const d = e.data as { kind?: unknown; height?: unknown } | null
+  if (typeof d !== 'object' || d === null || d.kind !== 'height') return null
+  const h = d.height
+  return typeof h === 'number' && Number.isFinite(h) && h >= 0 && h <= MAX_FRAME_HEIGHT ? Math.ceil(h) : null
 }
 
 /** Rows of a CSV (or, with `\t`, TSV) file. Quoted fields may hold the separator, quotes and new lines. */
