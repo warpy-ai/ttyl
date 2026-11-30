@@ -1,9 +1,11 @@
 import SwiftUI
 import TtylKit
 
-/// Home: the floating honeycomb, and the focused mate's card below it.
+/// Home: by default a live feed of every mate (HomeFeed); the honeycomb
+/// with the focused mate's card is one tap away and remembered.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("home.honeycomb") private var honeycomb = false
     @State private var focusedId: String?
     @State private var showWorkspaces = false
     @State private var showNewMate = false
@@ -23,10 +25,21 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $model.path) {
             VStack(spacing: 0) {
-                TopBar(onHost: { showSettings = true }, onInbox: openInbox)
                 if mates.isEmpty {
+                    TopBar(onHost: { showSettings = true }, onInbox: openInbox)
                     EmptyHome(onStart: { showNewMate = true })
+                } else if !honeycomb {
+                    HomeFeed(
+                        zoom: zoom,
+                        onOpen: { model.path.append($0.parent ?? $0.id) },
+                        onHost: { showSettings = true },
+                        onInbox: openInbox,
+                        onWorkspaces: { showWorkspaces = true },
+                        onHoneycomb: { switchView(true) })
+                        .frame(minHeight: 0, maxHeight: .infinity)
+                        .transition(.opacity)
                 } else {
+                    TopBar(onHost: { showSettings = true }, onInbox: openInbox, onFeed: { switchView(false) })
                     // The honeycomb takes whatever room is left, so the card
                     // and the input stay together at the bottom and ride up
                     // with the keyboard.
@@ -36,6 +49,7 @@ struct HomeView: View {
                         onPinchOut: { showWorkspaces = true })
                         .frame(minHeight: 0, maxHeight: .infinity)
                         .clipped()
+                        .transition(.opacity)
                     VStack(spacing: 10) {
                         if !typing {
                             Text("Drag to look around · pinch out for workspaces")
@@ -58,9 +72,15 @@ struct HomeView: View {
                 }
                 InputBar(
                     text: $draft,
-                    placeholder: focused.map { t("Message {name}…", ["name": $0.label]) } ?? t("Ask a new mate anything…"),
+                    placeholder: inputTarget.map { t("Message {name}…", ["name": $0.label]) } ?? t("Ask a new mate anything…"),
                     onSend: {
-                        if let m = focused { model.send(draft, to: m.id) } else { showNewMate = true }
+                        if let m = inputTarget {
+                            model.send(draft, to: m.id)
+                        } else if !mates.isEmpty {
+                            model.startMate(draft, workspace: nil, model: nil, watch: true)
+                        } else {
+                            showNewMate = true
+                        }
                         draft = ""
                     },
                     onNew: { showNewMate = true },
@@ -90,6 +110,15 @@ struct HomeView: View {
         .sheet(isPresented: $showNewMate) { NewMateSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showWorkspaces) { WorkspacesView() }
+    }
+
+    /// In the feed the input starts a new mate; in the honeycomb it talks
+    /// to the focused one.
+    private var inputTarget: Mate? { honeycomb ? focused : nil }
+
+    private func switchView(_ toHoneycomb: Bool) {
+        withAnimation(Motion.smooth) { honeycomb = toHoneycomb }
+        Haptic.tap()
     }
 
     private func openInbox() {
@@ -163,6 +192,8 @@ struct TopBar: View {
     @EnvironmentObject var model: AppModel
     var onHost: () -> Void
     var onInbox: () -> Void
+    /// Back to the feed, when the honeycomb is showing.
+    var onFeed: (() -> Void)?
 
     var body: some View {
         let n = model.board.needsYouCount
@@ -203,6 +234,11 @@ struct TopBar: View {
             .accessibilityLabel(t("Settings, {status}", ["status": status]))
             Spacer()
             UsageRing(usage: model.board.usage)
+            if let onFeed {
+                Button(action: onFeed) { GlassIcon(systemName: "list.bullet", weight: .medium) }
+                    .buttonStyle(PressStyle())
+                    .accessibilityLabel("Feed")
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)

@@ -125,6 +125,8 @@ struct MateTile: View {
     let state: BubbleState
     var size: CGFloat = 40
     var round = false
+    /// The status dot; off where a ring already says it.
+    var dot = true
 
     var body: some View {
         let tint = Theme.tint(slot: mate.slot)
@@ -140,7 +142,7 @@ struct MateTile: View {
         .saturation(state == .held ? 0 : 1)
         .opacity(state.dim ? 0.6 : 1)
         .overlay(alignment: .bottomTrailing) {
-            if let c = Theme.dot(state) {
+            if dot, let c = Theme.dot(state) {
                 let d = max(8, size * 0.26)
                 Circle().fill(c)
                     .frame(width: d, height: d)
