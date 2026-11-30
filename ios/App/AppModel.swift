@@ -59,6 +59,12 @@ final class AppModel: ObservableObject {
 
     private var client: Client?
     private var streamTask: Task<Void, Never>?
+    /// The stream's socket while it's open.
+    private var socket: URLSessionWebSocketTask?
+    /// The socket was dropped on purpose (it stopped answering): reconnect
+    /// at once, without showing an error.
+    private var dropped = false
+    private var backoff: Double = 1
     private var toastTask: Task<Void, Never>?
     /// When the app went to the background (Unix ms).
     private var awaySince: Int64?
@@ -156,23 +162,32 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if Demo.isOn { return }
         #endif
-        if case .live = connection { return }
+        // iOS drops sockets while the app sleeps, and one can still look
+        // live: check it answers rather than trust it.
+        if case .live = connection, let ws = socket {
+            Task { if await !Self.answers(ws, within: 3) { drop(ws) } }
+            return
+        }
         start()
     }
 
     private func runStream() async {
-        var backoff: Double = 1
+        backoff = 1
+        dropped = false
         while !Task.isCancelled {
             connection = .connecting
             do {
                 try await streamOnce()
-                backoff = 1
             } catch let e as ClientError where e.isUnpaired {
                 forget()
                 show(t("This phone was removed on the Mac. Pair it again."))
                 return
             } catch {
                 if Task.isCancelled { return }
+                if dropped {
+                    dropped = false
+                    continue
+                }
                 connection = .offline(Self.describe(error))
             }
             try? await Task.sleep(for: .seconds(backoff))
@@ -180,18 +195,42 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Closes a socket that stopped answering, so the stream reconnects
+    /// and catches up on what it missed.
+    private func drop(_ ws: URLSessionWebSocketTask) {
+        guard socket === ws else { return }
+        dropped = true
+        ws.cancel(with: .goingAway, reason: nil)
+    }
+
+    /// Whether the socket answers a ping in time. A dead one can sit
+    /// silent for minutes without failing.
+    private static func answers(_ ws: URLSessionWebSocketTask, within seconds: Double) async -> Bool {
+        await withCheckedContinuation { k in
+            let once = Once(k)
+            ws.sendPing { error in once.resume(error == nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { once.resume(false) }
+        }
+    }
+
     private func streamOnce() async throws {
         guard let client, let req = client.streamRequest(resume: board.resume) else { return }
         let ws = URLSession.shared.webSocketTask(with: req)
+        socket = ws
         ws.resume()
-        let pinger = Task {
+        let pinger = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(20))
-                ws.sendPing { _ in }
+                if Task.isCancelled { return }
+                if await !Self.answers(ws, within: 10) {
+                    self?.drop(ws)
+                    return
+                }
             }
         }
         defer {
             pinger.cancel()
+            if socket === ws { socket = nil }
             ws.cancel(with: .goingAway, reason: nil)
         }
         while !Task.isCancelled {
@@ -205,7 +244,10 @@ final class AppModel: ObservableObject {
                 throw error
             }
             guard case .string(let text) = msg, let frame = StreamFrame.parse(text) else { continue }
-            if case .hello = frame.event { connection = .live }
+            if case .hello = frame.event {
+                connection = .live
+                backoff = 1
+            }
             let alerts = board.apply(frame)
             if case .snapshot = frame.event {
                 refreshExtras()
@@ -295,10 +337,20 @@ final class AppModel: ObservableObject {
             return
         }
         #endif
-        act {
-            try await $0.answer(approval: approval.id, behavior)
+        act { client in
+            do {
+                try await client.answer(approval: approval.id, behavior)
+            } catch let e as ClientError where e.status == 404 {
+                // Answered already (here, on the Mac, or in its terminal).
+                self.board.approvals[approval.id] = nil
+                self.show(t("That ask was already answered."))
+                return
+            }
+            // The Mac took it. Clear it now: the stream's word on it can be
+            // lost with a socket that died in the background.
+            self.board.approvals[approval.id] = nil
             if let note, !note.trimmingCharacters(in: .whitespaces).isEmpty {
-                try await $0.send(SendMessage(to: [approval.mateId], text: note))
+                try await client.send(SendMessage(to: [approval.mateId], text: note))
             }
         }
         UINotificationFeedbackGenerator().notificationOccurred(behavior == .allow ? .success : .warning)
@@ -384,5 +436,21 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(for: .seconds(4))
             if !Task.isCancelled { toast = nil }
         }
+    }
+}
+
+/// Resumes a continuation once, from whichever side gets there first.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var k: CheckedContinuation<Bool, Never>?
+
+    init(_ k: CheckedContinuation<Bool, Never>) { self.k = k }
+
+    func resume(_ value: Bool) {
+        lock.lock()
+        let k = self.k
+        self.k = nil
+        lock.unlock()
+        k?.resume(returning: value)
     }
 }
