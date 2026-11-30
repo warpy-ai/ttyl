@@ -5,7 +5,9 @@ import TtylKit
 /// A made-up Mac for the Simulator and screenshots: launch with `-demo`
 /// (and `-demoBriefing` for the line about time away, `-demoPublishEvery 15`
 /// for a new version of the release notes every 15 seconds, `-demoProbe` for
-/// the escape probe page). Debug builds only; nothing here talks to a Mac.
+/// the escape probe page, `-demoConnectFor 3` for three seconds of the
+/// connecting screen first, `-demoCrashAfter 5` for #2 to crash five seconds
+/// after the board shows). Debug builds only; nothing here talks to a Mac.
 enum Demo {
     static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     static var briefing: Bool { ProcessInfo.processInfo.arguments.contains("-demoBriefing") }
@@ -199,6 +201,26 @@ enum Demo {
             }
         }
         return ArtifactChanges(from: from, to: to, diff: lines.joined(separator: "\n") + "\n")
+    }
+
+    /// #2 crashes, the way the stream would say it: its turn ends on the step
+    /// it died on.
+    static func crashed(_ board: Board) -> Board {
+        var b = board
+        guard var m = b.mates["m2"] else { return b }
+        let at = now()
+        m.status = .error
+        m.statusNote = "Stopped: exit 1"
+        m.statusSince = at
+        m.attention = .needsYou
+        b.mates[m.id] = m
+        if var turn = b.turns[m.id] {
+            turn.entries.append(TurnEntry(kind: .tool, text: "Bash swift test", at: at - 4_000))
+            turn.draft = nil
+            turn.endedAt = at
+            b.turns[m.id] = turn
+        }
+        return b
     }
 
     /// What answering does to the made-up board: the ask goes, the mate runs.

@@ -77,9 +77,24 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if Demo.isOn {
             pairing = Demo.pairing
-            board = Demo.board()
-            connection = .live
-            if Demo.briefing { briefing = Briefing(board: board, since: Demo.now() - 50 * 60_000) }
+            // `-demoConnectFor <seconds>`: the connecting screen that long, then the board.
+            let connectFor = UserDefaults.standard.double(forKey: "demoConnectFor")
+            // `-demoCrashAfter <seconds>`: #2 crashes that long after the board shows.
+            let crashAfter = UserDefaults.standard.double(forKey: "demoCrashAfter")
+            if connectFor > 0 { connection = .connecting } else { showDemoBoard() }
+            if connectFor > 0 || crashAfter > 0 {
+                Task { [weak self] in
+                    if connectFor > 0 {
+                        try? await Task.sleep(for: .seconds(connectFor))
+                        self?.showDemoBoard()
+                    }
+                    if crashAfter > 0 {
+                        try? await Task.sleep(for: .seconds(crashAfter))
+                        guard let self else { return }
+                        self.board = Demo.crashed(self.board)
+                    }
+                }
+            }
             // `-demoPublishEvery <seconds>`: the demo artifact gets a new version that often.
             let every = UserDefaults.standard.double(forKey: "demoPublishEvery")
             if every > 0 {
@@ -99,6 +114,14 @@ final class AppModel: ObservableObject {
             start()
         }
     }
+
+    #if DEBUG
+    private func showDemoBoard() {
+        board = Demo.board()
+        connection = .live
+        if Demo.briefing { briefing = Briefing(board: board, since: Demo.now() - 50 * 60_000) }
+    }
+    #endif
 
     // ---- pairing -----------------------------------------------------------
 
