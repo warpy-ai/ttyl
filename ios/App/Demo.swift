@@ -1,0 +1,107 @@
+#if DEBUG
+import Foundation
+import TtylKit
+
+/// A made-up Mac for the Simulator and screenshots: launch with `-demo`
+/// (and `-demoBriefing` for the line about time away). Debug builds only;
+/// nothing here reaches a network.
+enum Demo {
+    static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
+    static var briefing: Bool { ProcessInfo.processInfo.arguments.contains("-demoBriefing") }
+
+    static let pairing = Pairing(address: "studio-mac.example.ts.net", port: 37130,
+                                 token: "demo", deviceId: "demo", macName: "studio-mac")
+
+    static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    static func board() -> Board {
+        let now = now()
+        let min: Int64 = 60_000
+        var b = Board()
+        b.host = "studio-mac"
+        let mates = [
+            Mate(id: "m3", number: 3, name: "auth-refactor", slot: 0, status: .ask,
+                 statusNote: "wants to run the ttyld tests", workspace: 1, model: "opus",
+                 statusSince: now - 2 * min, attention: .needsYou),
+            Mate(id: "m5", number: 5, name: "pricing-page", slot: 3, status: .waiting, unread: 1,
+                 workspace: 2, model: "codex", statusSince: now - 6 * min, attention: .needsYou,
+                 lastReply: "The pricing page is live on the preview. Open a PR?"),
+            Mate(id: "m7", number: 7, name: "flaky-ci", slot: 6, status: .error,
+                 statusNote: "Stopped: exit 137, out of memory", workspace: 1,
+                 statusSince: now - 11 * min, attention: .needsYou),
+            Mate(id: "m2", number: 2, name: "ios-home", slot: 1, status: .running,
+                 statusNote: "Editing HomeView.swift", workspace: 1, model: "opus",
+                 statusSince: now - 4 * min, attention: .working),
+            Mate(id: "m1", number: 1, name: "triage", slot: 4, status: .running,
+                 statusNote: "Reading 14 issues", workspace: 2, statusSince: now - 12 * min,
+                 attention: .working, helperAsk: "wants to fetch a page"),
+            Mate(id: "h1", number: 8, slot: 4, status: .ask, statusNote: "Checks the changelog",
+                 workspace: 2, statusSince: now - 3 * min, parent: "m1", attention: .needsYou),
+            Mate(id: "m4", number: 4, name: "release-notes", slot: 2, status: .waiting,
+                 workspace: 1, statusSince: now - 18 * min, attention: .settled,
+                 lastReply: "Drafted the v0.9 notes in docs/RELEASE.md.", settledSince: now - 15 * min),
+            Mate(id: "m6", number: 6, name: "deps-bump", slot: 5, status: .waiting,
+                 workspace: 2, statusSince: now - 40 * min, attention: .later,
+                 laterUntil: now + 3 * 60 * min),
+        ]
+        b.mates = Dictionary(uniqueKeysWithValues: mates.map { ($0.id, $0) })
+        b.approvals = [
+            "a1": Approval(id: "a1", mateId: "m3", toolName: "Bash",
+                           description: "Run the ttyld test suite",
+                           inputPreview: "cargo test -p ttyld --all-features", createdAt: now - 2 * min),
+            "a2": Approval(id: "a2", mateId: "h1", toolName: "WebFetch",
+                           description: "Read the changelog",
+                           inputPreview: "https://github.com/tokio-rs/axum/blob/main/CHANGELOG.md",
+                           createdAt: now - 3 * min),
+        ]
+        b.usage = Usage(windows: [
+            UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min),
+        ])
+        b.workspaces = [1: Workspace(n: 1, name: "ttyl"), 2: Workspace(n: 2, name: "site")]
+        b.messages = [
+            "m3": [
+                Message(id: "x1", mateId: "m3", role: .user, text: "Move token refresh into the session store", createdAt: now - 30 * min),
+                Message(id: "x2", mateId: "m3", role: .mate, text: "The token refresh change touches the session store, so I'm running the whole ttyld suite before I push the branch.", createdAt: now - 3 * min),
+            ],
+            "m5": [
+                Message(id: "y1", mateId: "m5", role: .user, text: "Make the pricing page match the new tiers", createdAt: now - 12 * min),
+                Message(id: "y2", mateId: "m5", role: .mate, text: "The pricing page is live on the preview at `:4321/pricing`. Three tiers, and the annual toggle starts on yearly.\n\nOpen a PR?", createdAt: now - 6 * min, options: ["Open PR", "Not yet", "Show the diff"]),
+            ],
+            "m2": [
+                Message(id: "z1", mateId: "m2", role: .user, text: "Rebuild the home screen as a queue under the honeycomb", createdAt: now - 5 * min),
+            ],
+        ]
+        b.turns = [
+            "m5": Turn(id: "y1", startedAt: now - 10 * min, entries: [
+                TurnEntry(kind: .tool, text: "Read site/src/pages/pricing.astro", at: now - 10 * min),
+                TurnEntry(kind: .tool, text: "Edit site/src/pages/pricing.astro", at: now - 9 * min),
+                TurnEntry(kind: .tool, text: "Bash bun run build", at: now - 7 * min),
+            ], endedAt: now - 6 * min - 48_000),
+            "m2": Turn(id: "z1", startedAt: now - 4 * min, entries: [
+                TurnEntry(kind: .tool, text: "Read App/Views/HomeView.swift", at: now - 4 * min),
+                TurnEntry(kind: .text, text: "The inbox grouping moves into the home list.", at: now - 3 * min),
+                TurnEntry(kind: .tool, text: "Edit App/Views/HomeView.swift", at: now - 2 * min),
+                TurnEntry(kind: .tool, text: "Edit App/Theme.swift", at: now - min),
+            ], draft: TurnDraft(kind: .text, text: "Now the review screen. It takes the asks in order and")),
+        ]
+        return b
+    }
+
+    /// What answering does to the made-up board: the ask goes, the mate runs.
+    static func answered(_ board: Board, _ a: Approval, _ behavior: Behavior) -> Board {
+        var b = board
+        b.approvals[a.id] = nil
+        if var m = b.mates[a.mateId] {
+            m.status = behavior == .allow ? .running : .waiting
+            m.attention = .working
+            m.statusSince = now()
+            b.mates[m.id] = m
+            if let p = m.parent, var parent = b.mates[p] {
+                parent.helperAsk = nil
+                b.mates[p] = parent
+            }
+        }
+        return b
+    }
+}
+#endif

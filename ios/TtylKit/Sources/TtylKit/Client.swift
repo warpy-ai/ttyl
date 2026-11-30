@@ -101,11 +101,6 @@ public final class Client: @unchecked Sendable {
         try await get("/v1/mates/\(mateId)/messages", query: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
-    /// The mate's running turn and its last few finished ones, oldest first.
-    public func turns(of mateId: String) async throws -> [Turn] {
-        try await get("/v1/mates/\(mateId)/turns")
-    }
-
     public func approvals() async throws -> [Approval] { try await get("/v1/approvals") }
     public func workspaces() async throws -> [Workspace] { try await get("/v1/workspaces") }
     public func usage() async throws -> Usage { try await get("/v1/usage") }
@@ -131,15 +126,6 @@ public final class Client: @unchecked Sendable {
     public func answer(approval id: String, _ behavior: Behavior) async throws {
         let body = try JSONSerialization.data(withJSONObject: ["behavior": behavior.rawValue])
         _ = try await raw("POST", "/v1/approvals/\(id)", body: body)
-    }
-
-    /// Open merge cards and the ones answered in the last day.
-    public func merges() async throws -> [MergeCard] {
-        try await get("/v1/merges")
-    }
-
-    public func answer(merge id: String, _ a: AnswerMerge) async throws {
-        _ = try await raw("POST", "/v1/merges/\(id)", body: try Wire.encoder().encode(a))
     }
 
     public func stop(_ mateId: String) async throws {

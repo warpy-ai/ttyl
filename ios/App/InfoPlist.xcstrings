@@ -20,26 +20,6 @@
           }
         }
       }
-    },
-    "NSMicrophoneUsageDescription": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O ttyl escuta enquanto você segura o microfone, pra você falar com seus parças."
-          }
-        }
-      }
-    },
-    "NSSpeechRecognitionUsageDescription": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O ttyl transforma o que você fala em mensagem, aqui no iPhone."
-          }
-        }
-      }
     }
   },
   "version": "1.0"

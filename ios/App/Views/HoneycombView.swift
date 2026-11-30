@@ -1,118 +1,289 @@
 import SwiftUI
 import TtylKit
 
-/// The watch-style honeycomb. Drag to look around; when you let go, the
-/// nearest bubble snaps to the middle and becomes the focused mate. Bubbles
-/// near the middle are big, the ones at the edges small and faint, and every
-/// bubble floats a little on its own loop.
+/// The overview at the top of home: every mate in a honeycomb, the most
+/// urgent in the middle. Each bubble carries its number, and how it's doing
+/// shows as a dithered halo (Dither.metal): amber and breathing for an ask,
+/// a turning blue arc while it works, red for a crash, a soft glow for a
+/// reply. Drag to look around (the nearest bubble snaps to the middle), tap
+/// a bubble to open it, pinch out for workspaces. The list below it does the
+/// ranking, so nothing here has to be found by dragging.
 struct HoneycombView: View {
     @EnvironmentObject var model: AppModel
     let mates: [Mate]
-    @Binding var focusedId: String?
     var onOpen: (Mate) -> Void
     var onPinchOut: () -> Void = {}
 
+    @State private var centerId: String?
     @State private var drag: CGSize = .zero
+    /// Off while another screen covers home, so the halos stop drawing.
+    @State private var onScreen = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(Prefs.floating) private var floating = true
+    @AppStorage(Prefs.floating) private var animated = true
 
-    private let spacing: CGFloat = 68
-    private let base: CGFloat = 60
-    private let falloff: Double = 210
+    static let height: CGFloat = 220
+    private let spacing: Double = 64
+    private let base: CGFloat = 46
+    private let falloff: Double = 172
+    /// The dither cell, in points.
+    private let cell: Float = 3
 
-    private var focusIndex: Int {
-        focusedId.flatMap { id in mates.firstIndex { $0.id == id } } ?? 0
+    /// Only asks and working mates move; with none of them the comb holds still.
+    private var animate: Bool {
+        animated && !reduceMotion && onScreen && mates.contains {
+            let s = model.board.bubble(of: $0)
+            return s == .ask || s == .working
+        }
+    }
+
+    private var centerIndex: Int {
+        centerId.flatMap { id in mates.firstIndex { $0.id == id } } ?? 0
+    }
+
+    private struct Placed: Identifiable {
+        let mate: Mate
+        let index: Int
+        let point: CGPoint
+        let scale: Double
+        let opacity: Double
+        let diameter: CGFloat
+        let state: BubbleState
+        var id: String { mate.id }
     }
 
     var body: some View {
-        let cells = Honeycomb.cells(mates.count)
+        let cells = Honeycomb.cells(Self.filled(mates.count))
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate)) { ctx in
-                let t = ctx.date.timeIntervalSinceReferenceDate
+                let time = animate ? ctx.date.timeIntervalSinceReferenceDate : 0
+                let placed = place(cells, in: geo.size)
                 ZStack {
-                    ForEach(Array(mates.enumerated()), id: \.element.id) { i, m in
-                        cell(i, m, cells: cells, size: geo.size, time: t)
-                    }
+                    ghosts(cells, in: geo.size)
+                    halos(placed, time: time)
+                    ForEach(placed) { p in bubble(p, time: time) }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
             .contentShape(Rectangle())
-            .gesture(dragGesture(cells: cells))
-            .simultaneousGesture(
-                MagnifyGesture().onEnded { v in
-                    if v.magnification < 0.8 { onPinchOut() }
-                })
+            .gesture(dragGesture(cells))
+            .simultaneousGesture(MagnifyGesture().onEnded { v in
+                if v.magnification < 0.8 { onPinchOut() }
+            })
         }
+        .frame(height: Self.height)
         .clipped()
-        .sensoryFeedback(.selection, trigger: focusIndex)
+        .sensoryFeedback(.selection, trigger: centerIndex)
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
+        .onChange(of: mates.first?.id) { _, _ in
+            // Something new is most urgent: bring it to the middle.
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { centerId = nil }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your mates")
     }
 
-    private var animate: Bool { floating && !reduceMotion }
+    /// Cells up to the end of the last ring, so the comb keeps its shape and
+    /// the empty places show as dashed outlines.
+    static func filled(_ n: Int) -> Int {
+        var total = 1, ring = 0
+        while total < n { ring += 1; total += 6 * ring }
+        return max(total, 7)
+    }
 
-    private func layout(_ i: Int, cells: [(q: Int, r: Int)]) -> CGPoint {
-        let c = cells[i]
-        let f = cells[min(focusIndex, cells.count - 1)]
-        let p = Honeycomb.point(q: c.q, r: c.r, spacing: Double(spacing))
-        let fp = Honeycomb.point(q: f.q, r: f.r, spacing: Double(spacing))
+    // ---- layout ------------------------------------------------------------
+
+    private func offset(_ i: Int, _ cells: [(q: Int, r: Int)]) -> CGPoint {
+        let c = cells[i], f = cells[min(centerIndex, cells.count - 1)]
+        let p = Honeycomb.point(q: c.q, r: c.r, spacing: spacing)
+        let fp = Honeycomb.point(q: f.q, r: f.r, spacing: spacing)
         return CGPoint(x: CGFloat(p.x - fp.x) + drag.width, y: CGFloat(p.y - fp.y) + drag.height)
     }
 
-    @ViewBuilder
-    private func cell(_ i: Int, _ m: Mate, cells: [(q: Int, r: Int)], size: CGSize, time: Double) -> some View {
-        let at = layout(i, cells: cells)
-        let lens = Honeycomb.lens(distance: Double(hypot(at.x, at.y)), falloff: falloff)
-        let state = model.board.bubble(of: m)
-        let isFocus = i == focusIndex
-        let d = base * CGFloat(lens.scale) * (isFocus ? 1.12 : 1)
-        let wobble = animate && state.floats
-            ? Honeycomb.float(index: i, time: time, amplitude: 1.2 + 1.6 * lens.scale)
-            : (dx: 0.0, dy: 0.0)
-        let helpers = model.board.helpers(of: m.id)
-        ZStack {
-            MateBubble(mate: m, state: state, size: d, badge: d > 38)
-            ForEach(Array(helpers.prefix(4).enumerated()), id: \.element.id) { j, h in
-                let o = Honeycomb.satellite(index: j, radius: Double(d) * 0.62)
-                HelperDot(state: model.board.bubble(of: h), size: max(7, d * 0.2))
-                    .offset(x: CGFloat(o.dx), y: CGFloat(o.dy))
-            }
+    private func place(_ cells: [(q: Int, r: Int)], in size: CGSize) -> [Placed] {
+        mates.enumerated().map { i, m in
+            let at = offset(i, cells)
+            let lens = Honeycomb.lens(distance: Double(hypot(at.x, at.y)), falloff: falloff)
+            return Placed(
+                mate: m, index: i,
+                point: CGPoint(x: size.width / 2 + at.x, y: size.height / 2 + at.y),
+                scale: lens.scale, opacity: lens.opacity,
+                diameter: base * CGFloat(lens.scale) * (i == centerIndex ? 1.1 : 1),
+                state: model.board.bubble(of: m))
         }
-        .opacity(lens.opacity)
-        .position(x: size.width / 2 + at.x + CGFloat(wobble.dx), y: size.height / 2 + at.y + CGFloat(wobble.dy))
-        .zIndex(isFocus ? 1 : 0)
-        .onTapGesture {
-            if isFocus {
-                onOpen(m)
-            } else {
-                withAnimation(.spring(response: 0.4, dampingFraction: 0.82)) { focusedId = m.id }
-            }
-        }
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Open") { onOpen(m) }
     }
 
-    private func dragGesture(cells: [(q: Int, r: Int)]) -> some Gesture {
-        DragGesture(minimumDistance: 4)
+    // ---- drawing -----------------------------------------------------------
+
+    private func ghosts(_ cells: [(q: Int, r: Int)], in size: CGSize) -> some View {
+        ForEach(mates.count..<cells.count, id: \.self) { i in
+            let at = offset(i, cells)
+            let lens = Honeycomb.lens(distance: Double(hypot(at.x, at.y)), falloff: falloff)
+            let d = base * CGFloat(lens.scale) * 0.82
+            Circle()
+                .stroke(Theme.edge, style: StrokeStyle(lineWidth: 1.2, dash: [3, 4]))
+                .frame(width: d, height: d)
+                .opacity(lens.opacity)
+                .position(x: size.width / 2 + at.x, y: size.height / 2 + at.y)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Soft glows, turned into dither cells by the shader.
+    private func halos(_ placed: [Placed], time: Double) -> some View {
+        Canvas { ctx, _ in
+            for p in placed {
+                let r = p.diameter / 2
+                switch p.state {
+                case .ask:
+                    let reach = r * (1.85 + 0.2 * sin(time * 2 * .pi / 1.6))
+                    glow(&ctx, p.point, r, reach, Theme.ask, 0.82 * p.opacity)
+                case .error:
+                    glow(&ctx, p.point, r, r * 1.7, Theme.error, 0.75 * p.opacity)
+                case .reply:
+                    glow(&ctx, p.point, r, r * 1.35, Theme.dim, 0.5 * p.opacity)
+                case .working:
+                    arc(&ctx, p.point, r, angle: spin(p, time), Theme.running, 0.8 * p.opacity)
+                case .settled, .later, .held:
+                    break
+                }
+            }
+        }
+        .layerEffect(ShaderLibrary.dither(.float(cell)),
+                     maxSampleOffset: CGSize(width: CGFloat(cell), height: CGFloat(cell)))
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func glow(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ reach: CGFloat, _ color: Color, _ amp: Double) {
+        let k = r / reach
+        let rect = CGRect(x: c.x - reach, y: c.y - reach, width: reach * 2, height: reach * 2)
+        ctx.fill(Path(ellipseIn: rect), with: .radialGradient(
+            Gradient(stops: [
+                .init(color: color.opacity(amp), location: 0),
+                .init(color: color.opacity(amp), location: k),
+                .init(color: color.opacity(amp * 0.22), location: k + (1 - k) * 0.45),
+                .init(color: color.opacity(0), location: 1),
+            ]),
+            center: c, startRadius: 0, endRadius: reach))
+    }
+
+    /// A comet that circles a working mate: a run of short arcs, brightest
+    /// at the head, fading over the last third of a turn.
+    private func arc(_ ctx: inout GraphicsContext, _ c: CGPoint, _ r: CGFloat, angle: Double, _ color: Color, _ amp: Double) {
+        let segments = 14
+        let span = 2 * Double.pi / 3
+        for k in 0..<segments {
+            let f = Double(k + 1) / Double(segments)
+            let end = angle - span * Double(segments - k - 1) / Double(segments)
+            var seg = Path()
+            seg.addArc(center: c, radius: r * 1.3, startAngle: .radians(end - span / Double(segments)),
+                       endAngle: .radians(end), clockwise: false)
+            ctx.stroke(seg, with: .color(color.opacity(amp * f * f)), lineWidth: r * 0.3)
+        }
+    }
+
+    private func spin(_ p: Placed, _ time: Double) -> Double {
+        time * 2 * .pi / 1.4 + Double(p.index) * 1.7
+    }
+
+    private func bubble(_ p: Placed, time: Double) -> some View {
+        let helpers = model.board.helpers(of: p.mate.id)
+        return ZStack {
+            // Opaque underneath, so a faded bubble never shows the dither through it.
+            Circle().fill(Theme.bg)
+            ZStack {
+                MateBubble(mate: p.mate, state: p.state, size: p.diameter, badge: false, spin: spin(p, time))
+                ForEach(Array(helpers.prefix(4).enumerated()), id: \.element.id) { j, h in
+                    let o = Honeycomb.satellite(index: j, radius: Double(p.diameter) * 0.62)
+                    HelperDot(state: model.board.bubble(of: h), size: max(7, p.diameter * 0.2))
+                        .offset(x: CGFloat(o.dx), y: CGFloat(o.dy))
+                }
+            }
+            .opacity(p.opacity)
+        }
+        .frame(width: p.diameter, height: p.diameter)
+        .overlay(alignment: .top) {
+            if p.scale > 0.6 {
+                // On a plate of the background, so it reads over the dither.
+                Text(verbatim: "#\(p.mate.number)")
+                    .font(Theme.mono(9 + 3 * p.scale, .medium))
+                    .foregroundStyle(p.index == centerIndex ? Theme.text : Theme.dim)
+                    .padding(.horizontal, 4)
+                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .fixedSize()
+                    .offset(y: p.diameter + 3)
+                    .opacity(p.opacity)
+            }
+        }
+        .position(p.point)
+        .zIndex(p.index == centerIndex ? 1 : 0)
+        .onTapGesture { onOpen(p.mate) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onOpen(p.mate) }
+    }
+
+    // ---- gestures ----------------------------------------------------------
+
+    private func dragGesture(_ cells: [(q: Int, r: Int)]) -> some Gesture {
+        DragGesture(minimumDistance: 6)
             .onChanged { v in drag = v.translation }
             .onEnded { v in
-                guard !cells.isEmpty else { drag = .zero; return }
-                let f = cells[min(focusIndex, cells.count - 1)]
-                let fp = Honeycomb.point(q: f.q, r: f.r, spacing: Double(spacing))
+                guard !mates.isEmpty else { drag = .zero; return }
+                let used = Array(cells.prefix(mates.count))
+                let f = used[min(centerIndex, used.count - 1)]
+                let fp = Honeycomb.point(q: f.q, r: f.r, spacing: spacing)
                 let tx = fp.x - Double(v.predictedEndTranslation.width)
                 let ty = fp.y - Double(v.predictedEndTranslation.height)
-                let i = Honeycomb.nearest(to: tx, ty, cells: cells, spacing: Double(spacing)) ?? focusIndex
+                let i = Honeycomb.nearest(to: tx, ty, cells: used, spacing: spacing) ?? centerIndex
                 // Keep the bubble where the finger left it, then glide it home.
-                let np = Honeycomb.point(q: cells[i].q, r: cells[i].r, spacing: Double(spacing))
+                let np = Honeycomb.point(q: used[i].q, r: used[i].r, spacing: spacing)
                 let carry = CGSize(width: v.translation.width - CGFloat(fp.x - np.x),
                                    height: v.translation.height - CGFloat(fp.y - np.y))
-                var t = Transaction()
-                t.disablesAnimations = true
-                withTransaction(t) {
-                    focusedId = mates[i].id
+                var tr = Transaction()
+                tr.disablesAnimations = true
+                withTransaction(tr) {
+                    centerId = mates[i].id
                     drag = carry
                 }
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { drag = .zero }
             }
+    }
+}
+
+/// Seven dots that fold from a honeycomb into a turning ring while the phone
+/// reaches the Mac (the comb's own shape instead of a spinner).
+struct ConnectingDots: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let slots = [0, 3, 6, 1, 4, 2, 5]
+
+    var body: some View {
+        let hex = Honeycomb.cells(7).map { Honeycomb.point(q: $0.q, r: $0.r, spacing: 20) }
+        Group {
+            if reduceMotion {
+                dots(hex: hex, ring: false)
+            } else {
+                PhaseAnimator([false, true]) { ring in
+                    dots(hex: hex, ring: ring)
+                        .rotationEffect(.degrees(ring ? 180 : 0))
+                } animation: { _ in .easeInOut(duration: 1.2) }
+            }
+        }
+        .frame(width: 96, height: 96)
+        .accessibilityHidden(true)
+    }
+
+    private func dots(hex: [(x: Double, y: Double)], ring: Bool) -> some View {
+        ZStack {
+            ForEach(0..<7, id: \.self) { i in
+                let a = Double(i) / 7 * 2 * .pi - .pi / 2
+                Circle()
+                    .fill(Theme.tint(slot: slots[i]))
+                    .frame(width: ring ? 8 : 11, height: ring ? 8 : 11)
+                    .offset(x: ring ? 34 * cos(a) : hex[i].x, y: ring ? 34 * sin(a) : hex[i].y)
+            }
+        }
     }
 }

@@ -45,6 +45,9 @@ jobs:
           if [ -z "$xcode" ]; then echo "::error::No Xcode 26 on this runner"; ls /Applications; exit 1; fi
           sudo xcode-select -s "$xcode"
           xcodebuild -version
+          # Xcode 26 ships the Metal compiler separately, and the honeycomb's
+          # dither shader (ios/App/Dither.metal) needs it. A no-op when present.
+          xcodebuild -downloadComponent MetalToolchain
 
       - name: Check the secrets
         env:

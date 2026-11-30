@@ -1,269 +1,169 @@
 import SwiftUI
 import TtylKit
 
-/// Home: by default a live feed of every mate (HomeFeed); the honeycomb
-/// with the focused mate's card is one tap away and remembered.
+/// Home: the honeycomb as an overview, then the queue. What needs you comes
+/// first, with its decision a tap away; then what's working, put off, and
+/// done. Typing happens inside a mate, never here.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
-    @AppStorage("home.honeycomb") private var honeycomb = false
-    @ObservedObject private var shortcuts = ShortcutInbox.shared
-    @State private var newMateTask = ""
-    @State private var focusedId: String?
     @State private var showWorkspaces = false
     @State private var showNewMate = false
     @State private var showSettings = false
-    @State private var draft = ""
-    @FocusState private var typing: Bool
-    @State private var showInbox = false
-    @State private var inboxDrag: CGFloat = 0
-    /// Where a mate's screen zooms out of (iOS 18 and later).
-    @Namespace private var zoom
+    @State private var showAllDone = false
 
     private var mates: [Mate] { model.board.byPriority }
-    private var focused: Mate? {
-        focusedId.flatMap { model.board.mates[$0] } ?? mates.first
-    }
 
     var body: some View {
         NavigationStack(path: $model.path) {
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
                 if mates.isEmpty {
-                    TopBar(onHost: { showSettings = true }, onInbox: openInbox)
-                    EmptyHome(onStart: { showNewMate = true })
-                } else if !honeycomb {
-                    HomeFeed(
-                        zoom: zoom,
-                        onOpen: { model.path.append($0.parent ?? $0.id) },
-                        onHost: { showSettings = true },
-                        onInbox: openInbox,
-                        onWorkspaces: { showWorkspaces = true },
-                        onHoneycomb: { switchView(true) })
-                        .frame(minHeight: 0, maxHeight: .infinity)
-                        .transition(.opacity)
-                } else {
-                    TopBar(onHost: { showSettings = true }, onInbox: openInbox, onFeed: { switchView(false) })
-                    // The honeycomb takes whatever room is left, so the card
-                    // and the input stay together at the bottom and ride up
-                    // with the keyboard.
-                    HoneycombView(
-                        mates: mates, focusedId: $focusedId,
-                        onOpen: { model.path.append($0.id) },
-                        onPinchOut: { showWorkspaces = true })
-                        .frame(minHeight: 0, maxHeight: .infinity)
-                        .clipped()
-                        .transition(.opacity)
-                    VStack(spacing: 10) {
-                        if !typing {
-                            Text("Drag to look around · pinch out for workspaces")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.faint)
-                                .lineLimit(1)
-                                .transition(.opacity)
-                        }
-                        if let m = focused {
-                            FocusCard(mate: m, onOpen: { model.path.append(m.id) }, compact: typing, showMerge: true)
-                                .zoomSource(id: m.id, in: zoom)
-                                .padding(.horizontal, 16)
-                                .id(m.id)
-                                .transition(.asymmetric(
-                                    insertion: .scale(scale: 0.96).combined(with: .opacity),
-                                    removal: .opacity))
+                    VStack(spacing: 0) {
+                        TopBar(onHost: { showSettings = true })
+                        if model.connection == .connecting && model.board.host.isEmpty {
+                            Connecting(name: model.pairing?.macName ?? "Mac")
+                        } else {
+                            EmptyHome(onStart: { showNewMate = true })
                         }
                     }
-                    .layoutPriority(1)
+                } else {
+                    queue
                 }
-                InputBar(
-                    text: $draft,
-                    placeholder: inputTarget.map { t("Message {name}…", ["name": $0.label]) } ?? t("Ask a new mate anything…"),
-                    onSend: {
-                        if let m = inputTarget {
-                            model.send(draft, to: m.id)
-                        } else if !mates.isEmpty {
-                            model.startMate(draft, workspace: nil, model: nil, watch: true)
-                        } else {
-                            showNewMate = true
-                        }
-                        draft = ""
-                    },
-                    onNew: { showNewMate = true },
-                    focused: $typing)
-                    .layoutPriority(1)
+                FloatingBar(onWorkspaces: { showWorkspaces = true }, onNew: { showNewMate = true })
+                    .padding(.bottom, 8)
             }
-            .animation(.spring(response: 0.35, dampingFraction: 0.9), value: typing)
-            .animation(Motion.smooth, value: focused?.id)
-            .background(Theme.bg)
-            .overlay(alignment: .leading) { edgeSwipe }
-            .overlay { inbox }
+            .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
-            .navigationDestination(for: String.self) { id in
-                MateScreen(mateId: id)
-                    .zoomDestination(id: id, in: zoom)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .mate(let id): MateScreen(mateId: id)
+                case .review(let id): ReviewView(mateId: id)
+                }
             }
         }
-        .onChange(of: mates.first?.id) { _, _ in
-            // Something new needs you: bring it to the middle.
-            if model.path.isEmpty {
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { focusedId = nil }
-            }
-        }
-        .onChange(of: model.path.count) { _, n in
-            if n > 0 { showInbox = false }
-        }
-        .onChange(of: shortcuts.newMate) { _, text in
-            // "Ask ttyl" from Siri, Shortcuts or the Action button.
-            guard let text else { return }
-            shortcuts.newMate = nil
-            model.path = []
-            newMateTask = text
-            showNewMate = true
-        }
-        .sheet(isPresented: $showNewMate, onDismiss: { newMateTask = "" }) {
-            NewMateSheet(initialTask: newMateTask).presentationDetents([.large])
-        }
+        .sheet(isPresented: $showNewMate) { NewMateSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showWorkspaces) { WorkspacesView() }
     }
 
-    /// In the feed the input starts a new mate; in the honeycomb it talks
-    /// to the focused one.
-    private var inputTarget: Mate? { honeycomb ? focused : nil }
-
-    private func switchView(_ toHoneycomb: Bool) {
-        withAnimation(Motion.smooth) { honeycomb = toHoneycomb }
-        Haptic.tap()
-    }
-
-    private func openInbox() {
-        typing = false
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) { showInbox = true }
-    }
-
-    private func closeInbox() {
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.88)) {
-            showInbox = false
-            inboxDrag = 0
-        }
-    }
-
-    /// A thin strip on the left edge: swipe right to pull the inbox out.
-    private var edgeSwipe: some View {
-        Color.clear
-            .frame(width: 18)
-            .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 12).onEnded { v in
-                if v.translation.width > 50 { openInbox() }
-            })
-            .accessibilityHidden(true)
-    }
-
-    /// The inbox drawer over a dimmed home. Tap outside or swipe left to close.
-    @ViewBuilder
-    private var inbox: some View {
-        GeometryReader { geo in
-            let width = min(320, geo.size.width * 0.84)
-            ZStack(alignment: .leading) {
-                if showInbox {
-                    Color.black.opacity(0.45 * Double(1 + min(0, inboxDrag) / width))
-                        .ignoresSafeArea()
-                        .onTapGesture(perform: closeInbox)
-                        .transition(.opacity)
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityLabel("Close inbox")
-                    InboxSidebar(onPick: { m in
-                        closeInbox()
-                        model.path.append(m.id)
+    private var queue: some View {
+        let board = model.board
+        let needs = mates.filter { board.priority(of: $0) <= 2 }
+        let working = mates.filter { board.priority(of: $0) == 3 }
+        let later = mates.filter { board.priority(of: $0) == 5 }
+        let done = mates.filter { board.priority(of: $0) == 4 }
+        let manyWorkspaces = Set(mates.map(\.workspace)).count > 1
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                TopBar(onHost: { showSettings = true })
+                HoneycombView(mates: mates, onOpen: open, onPinchOut: { showWorkspaces = true })
+                    .padding(.horizontal, -16)
+                if let b = model.briefing {
+                    BriefingCard(briefing: b, onReview: review, onDismiss: {
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { model.dismissBriefing() }
                     })
-                    .padding(.top, 8)
-                    .frame(width: width)
-                    .frame(maxHeight: .infinity, alignment: .top)
-                    .background(Theme.surface.ignoresSafeArea())
-                    .overlay(alignment: .trailing) {
-                        Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1).ignoresSafeArea()
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+                CountHeader(needs: needs, working: working.count)
+                if !needs.isEmpty {
+                    group(needs, manyWorkspaces: manyWorkspaces)
+                }
+                if !working.isEmpty {
+                    SectionLabel(title: t("Working"), count: working.count)
+                    group(working, manyWorkspaces: manyWorkspaces)
+                }
+                if !later.isEmpty {
+                    SectionLabel(title: t("Later"), count: later.count)
+                    group(later, manyWorkspaces: manyWorkspaces)
+                }
+                if !done.isEmpty {
+                    SectionLabel(title: t("Done"), count: done.count)
+                    group(showAllDone ? done : Array(done.prefix(4)), manyWorkspaces: manyWorkspaces)
+                    if done.count > 4 && !showAllDone {
+                        Button(t("Show all {n}", ["n": done.count])) {
+                            withAnimation { showAllDone = true }
+                        }
+                        .buttonStyle(ChipStyle())
                     }
-                    .offset(x: min(0, inboxDrag))
-                    .gesture(DragGesture(minimumDistance: 10)
-                        .onChanged { inboxDrag = $0.translation.width }
-                        .onEnded { v in
-                            if v.translation.width < -width / 3 || v.predictedEndTranslation.width < -width / 2 {
-                                closeInbox()
-                            } else {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) { inboxDrag = 0 }
-                            }
-                        })
-                    .transition(.move(edge: .leading))
-                    .accessibilityAddTraits(.isModal)
                 }
             }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 96)
+            .animation(.spring(response: 0.4, dampingFraction: 0.86), value: mates.map(\.id))
         }
+        .scrollIndicators(.hidden)
+        .overlay(alignment: .top) {
+            // Keeps the scrolled list out from under the status bar.
+            Color.clear.frame(height: 0).background(Theme.bg.opacity(0.96), ignoresSafeAreaEdges: .top)
+        }
+    }
+
+    private func group(_ list: [Mate], manyWorkspaces: Bool) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
+                if i > 0 { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 60) }
+                QueueRow(mate: m, showWorkspace: manyWorkspaces, onOpen: { open(m) })
+                    .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .trailing).combined(with: .opacity)))
+            }
+        }
+        .card(18)
+    }
+
+    /// An ask opens on its review screen; everything else on the conversation.
+    private func open(_ m: Mate) {
+        if model.board.approvalIncludingHelpers(for: m.id) != nil {
+            model.path.append(.review(m.id))
+        } else {
+            model.path.append(.mate(m.id))
+        }
+    }
+
+    private func review() {
+        guard let first = model.board.approvals.values.min(by: { $0.createdAt < $1.createdAt }) else { return }
+        let top = model.board.mates[first.mateId]?.parent ?? first.mateId
+        model.path.append(.review(top))
     }
 }
 
-/// The glass navbar: the inbox with its count, the Mac and its
-/// connection, and how much of the usage window is gone.
+// ---- top bar ----------------------------------------------------------------
+
+/// The Mac's name and connection (opens Settings), and the usage ring.
 struct TopBar: View {
     @EnvironmentObject var model: AppModel
     var onHost: () -> Void
-    var onInbox: () -> Void
-    /// Back to the feed, when the honeycomb is showing.
-    var onFeed: (() -> Void)?
 
     var body: some View {
-        let n = model.board.needsYouCount
-        HStack(spacing: 8) {
-            Button(action: onInbox) {
-                GlassIcon(systemName: "sidebar.left", weight: .medium)
-                    .overlay(alignment: .topTrailing) {
-                        if n > 0 {
-                            Text(verbatim: "\(n)")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(Theme.bg)
-                                .contentTransition(.numericText(value: Double(n)))
-                                .padding(.horizontal, 5)
-                                .frame(minWidth: 19, minHeight: 19)
-                                .background(Theme.ask, in: Capsule())
-                                .overlay(Capsule().stroke(Theme.bg, lineWidth: 2))
-                                .offset(x: 5, y: -4)
-                                .transition(.scale.combined(with: .opacity))
-                        }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button(action: onHost) {
+                    HStack(spacing: 7) {
+                        Circle().fill(dot).frame(width: 7, height: 7)
+                        Text(verbatim: model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
+                            .font(.system(size: 13, weight: .medium))
+                            .lineLimit(1)
                     }
-                    .animation(Motion.bouncy, value: n)
-            }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel(t("Inbox, {n} need you", ["n": n]))
-            Button(action: onHost) {
-                HStack(spacing: 8) {
-                    Circle().fill(dot).frame(width: 8, height: 8)
-                        .animation(Motion.smooth, value: dot)
-                    Text(model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
-                        .font(.system(size: 14, weight: .semibold))
-                        .lineLimit(1)
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(Theme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.edge))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 44)
-                .glassCapsule()
+                .buttonStyle(.plain)
+                .accessibilityLabel(t("Settings, {status}", ["status": status]))
+                Spacer()
+                UsageRing(usage: model.board.usage)
             }
-            .buttonStyle(PressStyle())
-            .accessibilityLabel(t("Settings, {status}", ["status": status]))
-            Spacer()
-            UsageRing(usage: model.board.usage)
-            if let onFeed {
-                Button(action: onFeed) { GlassIcon(systemName: "list.bullet", weight: .medium) }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel("Feed")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .overlay(alignment: .bottom) {
             if case .offline(let why?) = model.connection {
                 Text(why)
-                    .font(.system(size: 12))
+                    .font(.system(size: Theme.Size.callout))
                     .foregroundStyle(Theme.errorText)
-                    .padding(.top, 54)
-                    .padding(.horizontal, 20)
-                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Theme.error.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
         }
+        .padding(.top, 4)
     }
 
     private var dot: Color {
@@ -283,107 +183,361 @@ struct TopBar: View {
     }
 }
 
-/// The usage capsule: a ring and the percentage, which rolls as it changes.
 struct UsageRing: View {
     let usage: Usage
 
     var body: some View {
         if let w = usage.headline, let used = w.used {
             let color: Color = w.status == .limited ? Theme.error : (used >= 70 ? Theme.ask : Theme.dim)
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 ZStack {
-                    Circle().stroke(Color.white.opacity(0.14), lineWidth: 2.5)
+                    Circle().stroke(Theme.edge, lineWidth: 2.5)
                     Circle().trim(from: 0, to: min(1, used / 100))
                         .stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
-                .frame(width: 17, height: 17)
-                Text(verbatim: "\(Int(used))%")
-                    .font(Theme.mono(13, .semibold))
-                    .foregroundStyle(color)
-                    .contentTransition(.numericText(value: used))
+                .frame(width: 16, height: 16)
+                Text(verbatim: "\(Int(used))%").font(Theme.mono(13, .medium)).foregroundStyle(color)
             }
-            .padding(.horizontal, 14)
-            .frame(height: 44)
-            .glassCapsule()
-            .animation(Motion.smooth, value: used)
+            .frame(minHeight: 44)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(t("Usage {n} percent", ["n": Int(used)]) + (w.resetsAt.map { t(", resets {time}", ["time": Theme.clock($0)]) } ?? ""))
         }
     }
 }
 
-/// The input at the bottom: a message to the focused mate, and + for a new one.
-struct InputBar: View {
-    @Binding var text: String
-    var placeholder: String
-    var onSend: () -> Void
-    var onNew: () -> Void
-    var focused: FocusState<Bool>.Binding
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @StateObject private var voice = Voice()
+// ---- the count and the queue ------------------------------------------------
+
+/// "3 need you", in big numerals, with what kind under it.
+struct CountHeader: View {
+    @EnvironmentObject var model: AppModel
+    let needs: [Mate]
+    let working: Int
 
     var body: some View {
-        let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
-        HStack(alignment: .bottom, spacing: 8) {
-            Button(action: onNew) { GlassIcon(systemName: "plus", size: 48) }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel("New mate")
-            ComposerField(text: $text, placeholder: placeholder, lines: 4, focused: focused, onSubmit: onSend)
-            if !empty && !voice.listening {
-                Button {
-                    onSend()
-                } label: { SendIcon() }
-                    .buttonStyle(PressStyle())
-                    .accessibilityLabel("Send")
-                    .transition(.scale.combined(with: .opacity))
-            } else {
-                MicButton(voice: voice)
-                    .transition(.scale.combined(with: .opacity))
+        let board = model.board
+        let asks = needs.filter { board.bubble(of: $0) == .ask }.count
+        let crashes = needs.filter { board.bubble(of: $0) == .error }.count
+        let replies = needs.count - asks - crashes
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if needs.isEmpty {
+                    Text("Nothing needs you")
+                        .font(.system(size: 22, weight: .semibold))
+                } else {
+                    Text(verbatim: "\(needs.count)")
+                        .font(Theme.mono(34, .medium))
+                        .contentTransition(.numericText())
+                    Text(needs.count == 1 ? t("needs you") : t("need you"))
+                        .font(.system(size: 22, weight: .semibold))
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .tracking(-0.3)
+            let summary = summary(asks: asks, replies: replies, crashes: crashes)
+            if !summary.isEmpty {
+                Text(verbatim: summary)
+                    .font(.system(size: Theme.Size.callout))
+                    .foregroundStyle(Theme.dim)
             }
         }
-        .modifier(Dictation(voice: voice, text: $text))
-        .animation(Motion.pick(Motion.snappy, reduce: reduceMotion), value: empty)
-        .animation(Motion.pick(Motion.snappy, reduce: reduceMotion), value: voice.listening)
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 4)
+        .padding(.top, 2)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: needs.count)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func summary(asks: Int, replies: Int, crashes: Int) -> String {
+        if needs.isEmpty {
+            return working == 0 ? "" : (working == 1 ? t("1 working") : t("{n} working", ["n": working]))
+        }
+        var parts: [String] = []
+        if asks > 0 { parts.append(asks == 1 ? t("1 ask") : t("{n} asks", ["n": asks])) }
+        if replies > 0 { parts.append(replies == 1 ? t("1 reply") : t("{n} replies", ["n": replies])) }
+        if crashes > 0 { parts.append(crashes == 1 ? t("1 crash") : t("{n} crashes", ["n": crashes])) }
+        return parts.joined(separator: " · ")
     }
 }
 
-/// Home before the first mate: an empty honeycomb and a big +.
+struct SectionLabel: View {
+    let title: String
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title.uppercased())
+            Text(verbatim: "\(count)").font(Theme.mono(11, .medium))
+        }
+        .font(.system(size: 11, weight: .semibold))
+        .tracking(0.8)
+        .foregroundStyle(Theme.faint)
+        .padding(.horizontal, 4)
+        .padding(.top, 8)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// One mate in the queue: its tile, name, what it wants or is doing, and a
+/// pill. A crash gets Open and Restart right in the row; hold for the rest.
+struct QueueRow: View {
+    @EnvironmentObject var model: AppModel
+    let mate: Mate
+    let showWorkspace: Bool
+    var onOpen: () -> Void
+
+    var body: some View {
+        let state = model.board.bubble(of: mate)
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: onOpen) {
+                HStack(spacing: 12) {
+                    GlyphTile(slot: mate.slot, size: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
+                            if let name = mate.name {
+                                Text(verbatim: name).font(.system(size: Theme.Size.body, weight: .semibold)).lineLimit(1)
+                            }
+                            if showWorkspace {
+                                Text(verbatim: "ws\(mate.workspace)").font(Theme.mono(11)).foregroundStyle(Theme.faint)
+                            }
+                        }
+                        note(state)
+                            .font(.system(size: Theme.Size.callout))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    pill(state)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if state == .error {
+                HStack(spacing: 8) {
+                    Button("Open", action: onOpen).buttonStyle(ChipStyle())
+                    Button("Restart") { model.restart(mate.id) }.buttonStyle(ChipStyle(selected: true))
+                }
+                .padding(.leading, 46)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .opacity(state.dim ? 0.8 : 1)
+        .contextMenu {
+            if mate.status == .running {
+                Button("Stop", systemImage: "stop.fill") { model.stop(mate.id) }
+            }
+            if state == .later {
+                Button("Bring back", systemImage: "sun.max") { model.bringBack(mate.id) }
+            } else {
+                Button("Later", systemImage: "moon") { model.later(mate.id) }
+            }
+            Button("Settle", systemImage: "checkmark") { model.settle(mate.id) }
+            Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func note(_ state: BubbleState) -> some View {
+        if state == .ask, let a = model.board.approvalIncludingHelpers(for: mate.id), !a.inputPreview.isEmpty {
+            Text(verbatim: firstLine(a.inputPreview)).font(Theme.mono(12.5))
+        } else {
+            Text(verbatim: noteText(state))
+        }
+    }
+
+    private func noteText(_ state: BubbleState) -> String {
+        switch state {
+        case .ask:
+            if let a = model.board.approvalIncludingHelpers(for: mate.id) { return ReviewView.askLine(a) }
+            return mate.helperAsk ?? mate.statusNote ?? t("Waiting for you")
+        case .error: return mate.statusNote ?? t("Stopped unexpectedly")
+        case .reply: return mate.lastReply ?? mate.statusNote ?? t("Waiting for you")
+        case .working: return mate.statusNote ?? t("Working…")
+        case .held: return t("Waiting for the usage limit")
+        case .later: return mate.lastReply ?? mate.statusNote ?? t("Later")
+        case .settled: return mate.lastReply ?? mate.statusNote ?? t("Nothing needs you")
+        }
+    }
+
+    private func pill(_ state: BubbleState) -> some View {
+        switch state {
+        case .ask: return StatusPill(text: t("Ask"), kind: .ask)
+        case .error: return StatusPill(text: t("Crashed"), kind: .error)
+        case .reply: return StatusPill(text: t("Reply"), kind: .reply)
+        case .working: return StatusPill(text: Theme.ago(mate.statusSince), kind: .running)
+        case .held:
+            let at = mate.queued.first { $0.holdUntil != nil }?.holdUntil
+            return StatusPill(text: at.map { Theme.clock($0) } ?? t("Held"), kind: .quiet)
+        case .later: return StatusPill(text: mate.laterUntil.map { Theme.clock($0) } ?? t("Later"), kind: .quiet)
+        case .settled: return StatusPill(text: Theme.ago(mate.settledSince ?? mate.statusSince), kind: .quiet)
+        }
+    }
+
+    private func firstLine(_ s: String) -> String {
+        s.split(separator: "\n", omittingEmptySubsequences: true).first.map(String.init) ?? s
+    }
+}
+
+// ---- briefing ----------------------------------------------------------------
+
+/// What happened while the phone was away, in one paragraph. Mate numbers
+/// carry their tint.
+struct BriefingCard: View {
+    @EnvironmentObject var model: AppModel
+    let briefing: Briefing
+    var onReview: () -> Void
+    var onDismiss: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(t("While you were away · since {time}", ["time": Theme.clock(briefing.since)]).uppercased())
+                    .font(.system(size: 10.5, weight: .semibold)).tracking(0.8)
+                    .foregroundStyle(Theme.faint)
+                Spacer()
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
+            .padding(.trailing, -8)
+            .padding(.top, -6)
+            Text(text)
+                .font(.system(size: Theme.Size.body))
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+            if !model.board.approvals.isEmpty {
+                Button(t("Go through {n}", ["n": model.board.approvals.count]), action: onReview)
+                    .buttonStyle(PillButtonStyle(primary: true, height: 42))
+            }
+        }
+        .padding(16)
+        .card(20)
+    }
+
+    private var text: AttributedString {
+        func names(_ ms: [Mate]) -> String { ms.map { "#\($0.number)" }.joined(separator: ", ") }
+        var parts: [String] = []
+        if !briefing.asked.isEmpty { parts.append(t("{names} asked", ["names": names(briefing.asked)])) }
+        if !briefing.replied.isEmpty { parts.append(t("{names} replied", ["names": names(briefing.replied)])) }
+        if !briefing.crashed.isEmpty { parts.append(t("{names} crashed", ["names": names(briefing.crashed)])) }
+        if !briefing.finished.isEmpty { parts.append(t("{names} finished", ["names": names(briefing.finished)])) }
+        if briefing.working > 0 {
+            parts.append(briefing.working == 1 ? t("1 still working") : t("{n} still working", ["n": briefing.working]))
+        }
+        var s = AttributedString(parts.joined(separator: ". ") + ".")
+        let all = briefing.asked + briefing.replied + briefing.crashed + briefing.finished
+        for m in all {
+            var search = s.startIndex..<s.endIndex
+            while let r = s[search].range(of: "#\(m.number)") {
+                s[r].foregroundColor = Theme.tint(slot: m.slot)
+                s[r].font = Theme.mono(14, .medium)
+                search = r.upperBound..<s.endIndex
+            }
+        }
+        return s
+    }
+}
+
+// ---- floating bar -------------------------------------------------------------
+
+/// Workspaces and a new mate, floating over the bottom of home.
+struct FloatingBar: View {
+    var onWorkspaces: () -> Void
+    var onNew: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onWorkspaces) {
+                Label("Workspaces", systemImage: "square.grid.2x2")
+                    .font(.system(size: 14, weight: .medium))
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+            }
+            .buttonStyle(.plain)
+            Button(action: onNew) {
+                Label("New mate", systemImage: "plus")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.bg)
+                    .padding(.horizontal, 16)
+                    .frame(height: 44)
+                    .background(Theme.text, in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .foregroundStyle(Theme.text)
+        .padding(4)
+        .background(.ultraThinMaterial, in: Capsule())
+        .background(Theme.surface.opacity(0.7), in: Capsule())
+        .overlay(Capsule().stroke(Theme.edge))
+        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+    }
+}
+
+// ---- empty and connecting ------------------------------------------------------
+
+/// Home before the first mate: an empty comb and a big +.
 struct EmptyHome: View {
     var onStart: () -> Void
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             ZStack {
                 ForEach(Array(Honeycomb.cells(19).enumerated().dropFirst()), id: \.offset) { _, c in
-                    let p = Honeycomb.point(q: c.q, r: c.r, spacing: 68)
-                    let lens = Honeycomb.lens(distance: hypot(p.x, p.y), falloff: 210)
+                    let p = Honeycomb.point(q: c.q, r: c.r, spacing: 64)
+                    let lens = Honeycomb.lens(distance: hypot(p.x, p.y), falloff: 200)
                     Circle()
-                        .stroke(Color.white.opacity(0.14 * lens.opacity), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
-                        .frame(width: 60 * lens.scale, height: 60 * lens.scale)
+                        .stroke(Theme.edge, style: StrokeStyle(lineWidth: 1.5, dash: [3, 4]))
+                        .frame(width: 46 * lens.scale, height: 46 * lens.scale)
+                        .opacity(lens.opacity)
                         .offset(x: CGFloat(p.x), y: CGFloat(p.y))
                 }
                 Button(action: onStart) {
                     Image(systemName: "plus")
-                        .font(.system(size: 28, weight: .medium))
-                        .frame(width: 84, height: 84)
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 76, height: 76)
                         .background(Theme.surface, in: Circle())
-                        .overlay(Circle().stroke(Color.white.opacity(0.3), lineWidth: 1.5))
+                        .overlay(Circle().stroke(Theme.edge, lineWidth: 1.5))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Start a mate")
             }
-            .frame(height: 330)
-            Text("No mates yet").font(.system(size: 24, weight: .bold))
-            Text("Start one here and it runs on your Mac. Each mate becomes a bubble, and the ones that need you float to the middle.")
-                .font(.system(size: 15))
+            .frame(height: 300)
+            Text("No mates yet").font(.system(size: 24, weight: .semibold))
+            Text("Start one here and it runs on your Mac. Each mate joins the honeycomb, and the ones that need you go to the top of the list.")
+                .font(.system(size: Theme.Size.body))
                 .foregroundStyle(Theme.dim)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 32)
             Spacer()
         }
+    }
+}
+
+/// Reaching the Mac for the first time since launch.
+struct Connecting: View {
+    let name: String
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Spacer()
+            ConnectingDots()
+            Text(t("Connecting to {name}", ["name": name]))
+                .font(.system(size: Theme.Size.body))
+                .foregroundStyle(Theme.dim)
+            Spacer()
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
     }
 }

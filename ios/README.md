@@ -1,14 +1,22 @@
 # ttyl for iPhone
 
 The phone companion to ttyl. Your mates keep running on the Mac; the phone
-watches them over your own Tailscale network and answers for you. Design:
-the "ttyl for iPhone" canvas (floating honeycomb home).
+watches them over your own Tailscale network and answers for you.
+
+Home is a queue under a honeycomb. The honeycomb is an overview of every
+mate, most urgent in the middle, each with a dithered halo for its state
+(`App/Dither.metal`: amber for an ask, a turning blue arc while it works, red
+for a crash). Under it, what needs you comes first, then what's working, put
+off and done. An ask opens on its own review screen with a sticky Deny /
+Allow bar. Colours are the desktop's warm ink and warm paper tokens
+(docs/DESIGN.md) and follow the system appearance.
 
 - `TtylKit/` is the core, Foundation only: the session server's types, the
   live stream reducer, the honeycomb layout and the clip glyphs. `swift test`
   runs its tests on any Mac.
-- `App/` is the SwiftUI app: home honeycomb, a mate's conversation and
-  helpers, approvals, workspaces, new mate, pairing and settings.
+- `App/` is the SwiftUI app: home, the review screen for asks, a mate's
+  conversation with its live steps and helpers, workspaces, new mate,
+  pairing and settings.
 
 ## Run it
 
@@ -21,6 +29,10 @@ open ttyl.xcodeproj
 
 Pick an iPhone simulator and run. To run on your own iPhone, set your team
 in the target's Signing settings (or `DEVELOPMENT_TEAM` in `project.yml`).
+
+Without a Mac to pair with, a Debug build has a made-up one: add `-demo` to
+the scheme's launch arguments (and `-demoBriefing` for the "while you were
+away" line). It never touches the network.
 
 CI builds the app for the Simulator on every pull request and uploads it
 as the `ttyl-simulator` artifact. Unzip it and drag `ttyl.app` onto a

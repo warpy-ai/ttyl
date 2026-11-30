@@ -36,9 +36,8 @@ public enum StreamEvent: Equatable, Sendable {
     case workspace(Workspace)
     case workspaceRemoved(n: Int)
     case alert(Alert)
-    case turn(TurnEvent)
-    /// A merge card opened, changed or was answered.
-    case merge(MergeCard)
+    /// A mate's turn moved on: new steps, the draft, or its end.
+    case turn(TurnUpdate)
     case other(String)
 }
 
@@ -55,7 +54,7 @@ public struct StreamFrame: Equatable, Sendable {
 extension StreamFrame: Decodable {
     enum Key: String, CodingKey {
         case type, seq, mates, approvals, mate, id, mateId, message, approval
-        case usage, workspace, n, alert, artifact, merge
+        case usage, workspace, n, alert, artifact
     }
 
     public init(from decoder: Decoder) throws {
@@ -96,9 +95,7 @@ extension StreamFrame: Decodable {
         case "alert":
             event = .alert(try c.decode(Alert.self, forKey: .alert))
         case "turn":
-            event = .turn(try TurnEvent(from: decoder))
-        case "merge":
-            event = .merge(try c.decode(MergeCard.self, forKey: .merge))
+            event = .turn(try TurnUpdate(from: decoder))
         default:
             event = .other(type)
         }

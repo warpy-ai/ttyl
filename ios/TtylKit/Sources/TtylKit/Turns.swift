@@ -1,0 +1,149 @@
+import Foundation
+
+// A mate's live turn (crates/ttyl-api/src/api.rs, `StreamEvent::Turn`): the
+// steps it takes and the text it is writing right now. The stream sends the
+// new steps as they happen; the phone keeps the latest turn per mate.
+
+public enum TurnEntryKind: String, Codable, Sendable {
+    case text, tool, error, thinking
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = TurnEntryKind(rawValue: raw) ?? .text
+    }
+}
+
+/// One step: a tool call (`Bash bun test`), text between tools, an error or
+/// a line of thinking.
+public struct TurnEntry: Codable, Equatable, Sendable {
+    public var kind: TurnEntryKind
+    public var text: String
+    /// Unix milliseconds.
+    public var at: Int64
+
+    public init(kind: TurnEntryKind, text: String, at: Int64) {
+        self.kind = kind; self.text = text; self.at = at
+    }
+}
+
+/// The text or thinking being written right now.
+public struct TurnDraft: Codable, Equatable, Sendable {
+    public var kind: TurnEntryKind
+    public var text: String
+
+    public init(kind: TurnEntryKind, text: String) {
+        self.kind = kind; self.text = text
+    }
+}
+
+/// A mate's current turn, or its last one once it ended.
+public struct Turn: Equatable, Sendable {
+    /// The owner message the turn answers.
+    public var id: String
+    public var startedAt: Int64
+    public var entries: [TurnEntry]
+    public var draft: TurnDraft?
+    public var endedAt: Int64?
+
+    /// Steps kept per turn; older ones drop off the front.
+    public static let keep = 80
+
+    public init(id: String, startedAt: Int64, entries: [TurnEntry] = [],
+                draft: TurnDraft? = nil, endedAt: Int64? = nil) {
+        self.id = id; self.startedAt = startedAt; self.entries = entries
+        self.draft = draft; self.endedAt = endedAt
+    }
+
+    public var isRunning: Bool { endedAt == nil }
+    /// Tool calls, for "Worked for 1m 04s · 12 steps".
+    public var steps: Int { entries.filter { $0.kind == .tool }.count }
+}
+
+/// One `turn` frame. `draft` tells keep (absent), clear (null) and set apart.
+public struct TurnUpdate: Decodable, Equatable, Sendable {
+    public enum DraftChange: Equatable, Sendable {
+        case keep, clear, set(TurnDraft)
+    }
+
+    public var mateId: String
+    public var turn: String
+    public var startedAt: Int64
+    public var entries: [TurnEntry]
+    public var draft: DraftChange
+    public var endedAt: Int64?
+
+    enum CodingKeys: String, CodingKey { case mateId, turn, startedAt, entries, draft, endedAt }
+
+    public init(mateId: String, turn: String, startedAt: Int64, entries: [TurnEntry] = [],
+                draft: DraftChange = .keep, endedAt: Int64? = nil) {
+        self.mateId = mateId; self.turn = turn; self.startedAt = startedAt
+        self.entries = entries; self.draft = draft; self.endedAt = endedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mateId = try c.decode(String.self, forKey: .mateId)
+        turn = try c.decode(String.self, forKey: .turn)
+        startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt) ?? 0
+        entries = (try? c.decodeIfPresent([TurnEntry].self, forKey: .entries)) ?? []
+        endedAt = try c.decodeIfPresent(Int64.self, forKey: .endedAt)
+        if !c.contains(.draft) {
+            draft = .keep
+        } else if try c.decodeNil(forKey: .draft) {
+            draft = .clear
+        } else if let d = try? c.decode(TurnDraft.self, forKey: .draft) {
+            draft = .set(d)
+        } else {
+            draft = .keep
+        }
+    }
+}
+
+extension Turn {
+    /// Folds a frame in: the same turn grows, a new one replaces it.
+    public mutating func apply(_ u: TurnUpdate) {
+        if u.turn != id {
+            self = Turn(id: u.turn, startedAt: u.startedAt)
+        }
+        entries.append(contentsOf: u.entries)
+        if entries.count > Turn.keep { entries.removeFirst(entries.count - Turn.keep) }
+        switch u.draft {
+        case .keep: break
+        case .clear: draft = nil
+        case .set(let d): draft = d
+        }
+        if let e = u.endedAt {
+            endedAt = e
+            draft = nil
+        }
+    }
+}
+
+/// What an approval is for, from the tool's name. The first line of an ask
+/// is written from this, never from model text (as on the desktop,
+/// app/src/views/Box.tsx `askLine`).
+public enum AskKind: Equatable, Sendable {
+    case command
+    case edit
+    case internet
+    /// An MCP server, by its name.
+    case connector(String)
+    case tool(String)
+
+    public init(tool: String) {
+        let x = tool.lowercased()
+        if x == "bash" {
+            self = .command
+        } else if ["write", "edit", "multiedit", "notebookedit"].contains(x) {
+            self = .edit
+        } else if x == "webfetch" || x == "websearch" {
+            self = .internet
+        } else if x.hasPrefix("mcp__") {
+            let parts = x.components(separatedBy: "__")
+            let server = parts.count > 1 && !parts[1].isEmpty ? parts[1] : "connector"
+            self = .connector(server.prefix(1).uppercased() + server.dropFirst())
+        } else {
+            self = .tool(tool)
+        }
+    }
+}

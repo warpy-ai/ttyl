@@ -14,7 +14,6 @@ struct TtylApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
-                .preferredColorScheme(.dark)
                 .tint(Theme.text)
                 .onAppear { Notifications.shared.model = model }
                 // Scanning the Mac's QR code with the Camera app opens this.
@@ -23,7 +22,11 @@ struct TtylApp: App {
                 }
         }
         .onChange(of: phase) { _, now in
-            if now == .active { model.wake() }
+            switch now {
+            case .active: model.wake()
+            case .background: model.wentAway()
+            default: break
+            }
         }
     }
 }
@@ -62,8 +65,9 @@ struct Toast: View {
             .foregroundStyle(Theme.text)
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
-            .background(Theme.raised, in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.1)))
+            .background(Theme.surface, in: Capsule())
+            .overlay(Capsule().stroke(Theme.edge))
+            .shadow(color: .black.opacity(0.15), radius: 14, y: 6)
             .padding(.horizontal, 16)
     }
 }

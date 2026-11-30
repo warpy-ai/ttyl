@@ -301,6 +301,10 @@ public struct UsageWindow: Codable, Equatable, Sendable {
     /// Percent used, 0 to 100.
     public var used: Double?
     public var resetsAt: Int64?
+
+    public init(kind: String, status: LimitStatus, used: Double? = nil, resetsAt: Int64? = nil) {
+        self.kind = kind; self.status = status; self.used = used; self.resetsAt = resetsAt
+    }
 }
 
 public struct Usage: Codable, Equatable, Sendable {
@@ -414,11 +418,9 @@ public struct PatchMate: Encodable, Equatable, Sendable {
     public var read: Bool?
     public var workspace: Int?
     public var later: LaterChoice?
-    /// A new name; `""` clears it.
-    public var name: String?
 
-    public init(read: Bool? = nil, workspace: Int? = nil, later: LaterChoice? = nil, name: String? = nil) {
-        self.read = read; self.workspace = workspace; self.later = later; self.name = name
+    public init(read: Bool? = nil, workspace: Int? = nil, later: LaterChoice? = nil) {
+        self.read = read; self.workspace = workspace; self.later = later
     }
 }
 

@@ -11,6 +11,26 @@
         }
       }
     },
+    "1 ask": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 pergunta"
+          }
+        }
+      }
+    },
+    "1 crash": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 falha"
+          }
+        }
+      }
+    },
     "1 earlier step": {
       "localizations": {
         "pt-BR": {
@@ -21,22 +41,42 @@
         }
       }
     },
-    "1 needs you": {
+    "1 mate working": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 precisa de você"
+            "value": "1 parça trabalhando"
           }
         }
       }
     },
-    "1 step": {
+    "1 more needs you": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "1 passo"
+            "value": "Mais 1 precisa de você"
+          }
+        }
+      }
+    },
+    "1 reply": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 resposta"
+          }
+        }
+      }
+    },
+    "1 still working": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 ainda trabalhando"
           }
         }
       }
@@ -101,22 +141,32 @@
         }
       }
     },
-    "All quiet": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tudo tranquilo"
-          }
-        }
-      }
-    },
     "Allow": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Permitir"
+          }
+        }
+      }
+    },
+    "Allowed {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permitido pro {name}"
+          }
+        }
+      }
+    },
+    "Animated honeycomb": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colmeia animada"
           }
         }
       }
@@ -131,12 +181,22 @@
         }
       }
     },
-    "Ask a new mate anything…": {
+    "Ask": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pergunte qualquer coisa pra um parça novo…"
+            "value": "Pergunta"
+          }
+        }
+      }
+    },
+    "Ask {i} of {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pergunta {i} de {n}"
           }
         }
       }
@@ -157,16 +217,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Trazer de volta"
-          }
-        }
-      }
-    },
-    "Can I use {tool}?": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Posso usar {tool}?"
           }
         }
       }
@@ -201,16 +251,6 @@
         }
       }
     },
-    "Close inbox": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fechar a caixa de entrada"
-          }
-        }
-      }
-    },
     "Connect to your Mac": {
       "localizations": {
         "pt-BR": {
@@ -227,6 +267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conectado pelo Tailscale"
+          }
+        }
+      }
+    },
+    "Connecting to {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectando ao {name}"
           }
         }
       }
@@ -251,22 +301,22 @@
         }
       }
     },
-    "Decline": {
+    "Crashed": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recusar"
+            "value": "Falhou"
           }
         }
       }
     },
-    "Decline the merge": {
+    "Denied {name}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recusar o merge"
+            "value": "Negado pro {name}"
           }
         }
       }
@@ -281,22 +331,32 @@
         }
       }
     },
-    "Deny with a note (optional)": {
+    "Deny with a note": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Negar com uma nota (opcional)"
+            "value": "Negar com uma nota"
           }
         }
       }
     },
-    "Deny…": {
+    "Details": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Negar…"
+            "value": "Detalhes"
+          }
+        }
+      }
+    },
+    "Dismiss": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dispensar"
           }
         }
       }
@@ -331,16 +391,6 @@
         }
       }
     },
-    "Drag to look around · pinch out for workspaces": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Arraste pra olhar em volta · abra os dedos pros workspaces"
-          }
-        }
-      }
-    },
     "Drop here for a new workspace {n}": {
       "localizations": {
         "pt-BR": {
@@ -361,12 +411,12 @@
         }
       }
     },
-    "Feed": {
+    "Explain first": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Feed"
+            "value": "Explica antes"
           }
         }
       }
@@ -381,16 +431,6 @@
         }
       }
     },
-    "Floating bubbles": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bolhas flutuantes"
-          }
-        }
-      }
-    },
     "Getting {name} from your Mac…": {
       "localizations": {
         "pt-BR": {
@@ -401,22 +441,52 @@
         }
       }
     },
-    "Hide {name}": {
+    "Go through {n}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esconder {name}"
+            "value": "Revisar {n}"
           }
         }
       }
     },
-    "Hold to allow": {
+    "Halos breathe and turn. Off with Reduce Motion.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segure pra permitir"
+            "value": "Os halos respiram e giram. Desliga com Reduzir Movimento."
+          }
+        }
+      }
+    },
+    "Held": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na espera"
+          }
+        }
+      }
+    },
+    "Hide the steps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esconder os passos"
+          }
+        }
+      }
+    },
+    "Hold a mate and drag it to another workspace. Pinch in to go back.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segure um parça e arraste pra outro workspace. Junte os dedos pra voltar."
           }
         }
       }
@@ -431,16 +501,6 @@
         }
       }
     },
-    "Honeycomb": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Colmeia"
-          }
-        }
-      }
-    },
     "In the background it joins the honeycomb and taps you when it needs you.": {
       "localizations": {
         "pt-BR": {
@@ -451,32 +511,12 @@
         }
       }
     },
-    "Inbox, {n} need you": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Caixa de entrada, {n} precisam de você"
-          }
-        }
-      }
-    },
     "Later": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Depois"
-          }
-        }
-      }
-    },
-    "Leave it empty to go back to its number.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deixe vazio pra voltar ao número."
           }
         }
       }
@@ -521,66 +561,6 @@
         }
       }
     },
-    "Merge": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer merge"
-          }
-        }
-      }
-    },
-    "Merge all now": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer merge de todos agora"
-          }
-        }
-      }
-    },
-    "Merge all once they're green": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer merge de todos quando ficarem verdes"
-          }
-        }
-      }
-    },
-    "Merge the green ones now": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer merge dos verdes agora"
-          }
-        }
-      }
-    },
-    "Merges by itself once every pull request is green.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Faz o merge sozinho quando todos os pull requests ficarem verdes."
-          }
-        }
-      }
-    },
-    "Merging…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazendo merge…"
-          }
-        }
-      }
-    },
     "Message {name}…": {
       "localizations": {
         "pt-BR": {
@@ -601,52 +581,12 @@
         }
       }
     },
-    "Move to": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mover pra"
-          }
-        }
-      }
-    },
-    "Name": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nome"
-          }
-        }
-      }
-    },
-    "Needs you": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Precisa de você"
-          }
-        }
-      }
-    },
     "New mate": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Parça novo"
-          }
-        }
-      }
-    },
-    "New mate in {name}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parça novo em {name}"
           }
         }
       }
@@ -661,6 +601,16 @@
         }
       }
     },
+    "No more asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem mais perguntas"
+          }
+        }
+      }
+    },
     "Not connected to your Mac.": {
       "localizations": {
         "pt-BR": {
@@ -671,12 +621,12 @@
         }
       }
     },
-    "Note for the mate": {
+    "Not on this branch": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nota pro parça"
+            "value": "Não nessa branch"
           }
         }
       }
@@ -687,6 +637,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nota pro {name}"
+          }
+        }
+      }
+    },
+    "Note for {name} (optional)": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota pro {name} (opcional)"
           }
         }
       }
@@ -751,12 +711,12 @@
         }
       }
     },
-    "Open the PR as a draft instead": {
+    "Open the conversation": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abre o PR como rascunho"
+            "value": "Abrir a conversa"
           }
         }
       }
@@ -811,32 +771,12 @@
         }
       }
     },
-    "QUIET · {n}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QUIETOS · {n}"
-          }
-        }
-      }
-    },
     "Quiet hours": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Horário de silêncio"
-          }
-        }
-      }
-    },
-    "Ready to merge": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pronto pro merge"
           }
         }
       }
@@ -851,32 +791,12 @@
         }
       }
     },
-    "Rename": {
+    "Reply": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renomear"
-          }
-        }
-      }
-    },
-    "Rename mate": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renomear parça"
-          }
-        }
-      }
-    },
-    "Rename…": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renomear…"
+            "value": "Resposta"
           }
         }
       }
@@ -921,6 +841,16 @@
         }
       }
     },
+    "Send to {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mandar pro {name}"
+          }
+        }
+      }
+    },
     "Sends at {time}": {
       "localizations": {
         "pt-BR": {
@@ -961,22 +891,22 @@
         }
       }
     },
-    "Settled": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Resolvidos"
-          }
-        }
-      }
-    },
     "Share": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Compartilhar"
+          }
+        }
+      }
+    },
+    "Show all {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar todos os {n}"
           }
         }
       }
@@ -1001,16 +931,6 @@
         }
       }
     },
-    "Show {name}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mostrar {name}"
-          }
-        }
-      }
-    },
     "Signed in to the same account as the Mac": {
       "localizations": {
         "pt-BR": {
@@ -1021,12 +941,12 @@
         }
       }
     },
-    "Some pull requests aren't green yet": {
+    "Skip the integration tests, they need Docker": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alguns pull requests ainda não estão verdes"
+            "value": "Pula os testes de integração, eles precisam do Docker"
           }
         }
       }
@@ -1071,12 +991,12 @@
         }
       }
     },
-    "Start one here and it runs on your Mac. Each mate becomes a bubble, and the ones that need you float to the middle.": {
+    "Start one here and it runs on your Mac. Each mate joins the honeycomb, and the ones that need you go to the top of the list.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Inicie um aqui e ele roda no seu Mac. Cada parça vira uma bolha, e os que precisam de você flutuam pro meio."
+            "value": "Inicie um aqui e ele roda no seu Mac. Cada parça entra na colmeia, e os que precisam de você vão pro topo da lista."
           }
         }
       }
@@ -1091,12 +1011,12 @@
         }
       }
     },
-    "Stop listening": {
+    "Stop here": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parar de ouvir"
+            "value": "Para por aqui"
           }
         }
       }
@@ -1117,16 +1037,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parou do nada"
-          }
-        }
-      }
-    },
-    "Talk": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Falar"
           }
         }
       }
@@ -1181,12 +1091,12 @@
         }
       }
     },
-    "Touch and hold to deny with a note": {
+    "Tool": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque e segure pra negar com uma nota"
+            "value": "Ferramenta"
           }
         }
       }
@@ -1197,6 +1107,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tentar de novo"
+          }
+        }
+      }
+    },
+    "Try another way": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tenta de outro jeito"
           }
         }
       }
@@ -1227,16 +1147,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ligue o Tailscale neste celular"
-          }
-        }
-      }
-    },
-    "Turns off with Reduce Motion": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Desliga com Reduzir Movimento"
           }
         }
       }
@@ -1281,16 +1191,6 @@
         }
       }
     },
-    "Until {time}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Até {time}"
-          }
-        }
-      }
-    },
     "Usage {n} percent": {
       "localizations": {
         "pt-BR": {
@@ -1307,6 +1207,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "WORKSPACE"
+          }
+        }
+      }
+    },
+    "Waiting": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando"
           }
         }
       }
@@ -1331,22 +1241,42 @@
         }
       }
     },
+    "Wants to edit a file outside its workspace": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quer editar um arquivo fora do workspace"
+          }
+        }
+      }
+    },
+    "Wants to run a command": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quer rodar um comando"
+          }
+        }
+      }
+    },
+    "Wants to send data to the internet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quer mandar dados pra internet"
+          }
+        }
+      }
+    },
     "Wants to use {tool}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Quer usar {tool}"
-          }
-        }
-      }
-    },
-    "Watch": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acompanhar"
           }
         }
       }
@@ -1361,12 +1291,22 @@
         }
       }
     },
-    "Worked for {time} · 1 step": {
+    "While you were away · since {time}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trabalhou por {time} · 1 passo"
+            "value": "Enquanto você estava fora · desde {time}"
+          }
+        }
+      }
+    },
+    "Why it wants this": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por que ele quer isso"
           }
         }
       }
@@ -1391,16 +1331,6 @@
         }
       }
     },
-    "Working · {time}": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trabalhando · {time}"
-          }
-        }
-      }
-    },
     "Working…": {
       "localizations": {
         "pt-BR": {
@@ -1411,12 +1341,12 @@
         }
       }
     },
-    "Workspace {n}": {
+    "Workspace": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Workspace {n}"
+            "value": "Workspace"
           }
         }
       }
@@ -1521,6 +1451,16 @@
         }
       }
     },
+    "for {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pro {name}"
+          }
+        }
+      }
+    },
     "from {name}": {
       "localizations": {
         "pt-BR": {
@@ -1531,12 +1471,12 @@
         }
       }
     },
-    "held": {
+    "helper": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "em espera"
+            "value": "ajudante"
           }
         }
       }
@@ -1547,6 +1487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "depois"
+          }
+        }
+      }
+    },
+    "need you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "precisam de você"
           }
         }
       }
@@ -1701,32 +1651,62 @@
         }
       }
     },
-    "{i} OF {n}": {
+    "{names} asked": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{i} DE {n}"
+            "value": "Pergunta: {names}"
           }
         }
       }
     },
-    "{name} asks: ": {
+    "{names} crashed": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{name} pergunta: "
+            "value": "Falha: {names}"
           }
         }
       }
     },
-    "{name} wants to use {tool}": {
+    "{names} finished": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{name} quer usar {tool}"
+            "value": "Concluído: {names}"
+          }
+        }
+      }
+    },
+    "{names} replied": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resposta: {names}"
+          }
+        }
+      }
+    },
+    "{n} asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} perguntas"
+          }
+        }
+      }
+    },
+    "{n} crashes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} falhas"
           }
         }
       }
@@ -1741,22 +1721,42 @@
         }
       }
     },
-    "{n} need you": {
+    "{n} mates working": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{n} precisam de você"
+            "value": "{n} parças trabalhando"
           }
         }
       }
     },
-    "{n} steps": {
+    "{n} more need you": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "{n} passos"
+            "value": "Mais {n} precisam de você"
+          }
+        }
+      }
+    },
+    "{n} replies": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} respostas"
+          }
+        }
+      }
+    },
+    "{n} still working": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} ainda trabalhando"
           }
         }
       }

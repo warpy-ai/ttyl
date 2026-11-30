@@ -10,10 +10,8 @@ public struct Board: Equatable, Sendable {
     public var messages: [String: [Message]] = [:]
     public var usage = Usage()
     public var workspaces: [Int: Workspace] = [:]
-    /// Each mate's recent turns, oldest first; the last may be running.
-    public var turns: [String: [Turn]] = [:]
-    /// Merge cards by id: open ones and those answered lately.
-    public var merges: [String: MergeCard] = [:]
+    /// Each mate's latest turn, as far as the stream has shown it.
+    public var turns: [String: Turn] = [:]
     /// Where to resume after a reconnect.
     public var resume: Resume?
 
@@ -37,14 +35,12 @@ public struct Board: Equatable, Sendable {
             approvals = Dictionary(aps.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             messages = messages.filter { mates[$0.key] != nil }
             turns = turns.filter { mates[$0.key] != nil }
-            merges = merges.filter { mates[$0.value.mateId] != nil }
         case .mate(let m):
             mates[m.id] = m
         case .mateClosed(let id):
             mates[id] = nil
             messages[id] = nil
             turns[id] = nil
-            merges = merges.filter { $0.value.mateId != id }
             approvals = approvals.filter { $0.value.mateId != id }
         case .message(let m):
             // Only conversations the phone has loaded; the rest load on open.
@@ -70,10 +66,10 @@ public struct Board: Equatable, Sendable {
             workspaces[n] = nil
         case .alert(let a):
             return [a]
-        case .turn(let ev):
-            turns[ev.mateId] = Turns.merge(turns[ev.mateId] ?? [], ev)
-        case .merge(let m):
-            merges[m.id] = m
+        case .turn(let u):
+            var t = turns[u.mateId] ?? Turn(id: u.turn, startedAt: u.startedAt)
+            t.apply(u)
+            turns[u.mateId] = t
         case .artifact, .other:
             break
         }
@@ -86,35 +82,6 @@ public struct Board: Equatable, Sendable {
         var byId = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         for m in messages[mateId] ?? [] where byId[m.id] == nil { byId[m.id] = m }
         messages[mateId] = byId.values.sorted { $0.createdAt < $1.createdAt }
-    }
-
-    /// Sets a mate's turns from `GET /v1/mates/:id/turns`, keeping steps
-    /// the stream delivered while it loaded.
-    public mutating func load(turns loaded: [Turn], for mateId: String) {
-        var list = loaded
-        for t in turns[mateId] ?? [] {
-            list = Turns.merge(list, TurnEvent(
-                mateId: mateId, turn: t.turn, startedAt: t.startedAt, entries: t.entries,
-                draft: t.draft.map { TurnEvent.DraftChange.set($0) } ?? TurnEvent.DraftChange.keep,
-                endedAt: t.endedAt))
-        }
-        turns[mateId] = list
-    }
-
-    /// Sets the merge cards from `GET /v1/merges`.
-    public mutating func load(merges loaded: [MergeCard]) {
-        merges = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
-    }
-
-    /// The mate's newest merge card still waiting on the owner, or merging.
-    public func merge(for mateId: String) -> MergeCard? {
-        merges.values.filter { $0.mateId == mateId && $0.pending }.max { $0.createdAt < $1.createdAt }
-    }
-
-    /// The mate's running turn, if it is in one.
-    public func liveTurn(of mateId: String) -> Turn? {
-        guard let t = turns[mateId]?.last, t.running else { return nil }
-        return t
     }
 
     // ---- views of the board ----------------------------------------------

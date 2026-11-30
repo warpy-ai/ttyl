@@ -1,28 +1,65 @@
 import SwiftUI
+import UIKit
 import TtylKit
 
-/// The desktop app's dark tokens (docs/DESIGN.md).
+/// The desktop's tokens (docs/DESIGN.md): warm ink in dark, warm paper in
+/// light, following the system appearance. Surfaces stay quiet; colour is
+/// for status and for a mate's own tint.
 enum Theme {
-    static let bg = Color(hex: 0x121215)
-    static let deep = Color(hex: 0x0B0B0D)
-    static let surface = Color(hex: 0x1C1C21)
-    static let raised = Color(hex: 0x26262C)
-    static let text = Color(hex: 0xF2F2F5)
-    static let dim = Color(hex: 0xA3A3AD)
-    static let faint = Color(hex: 0x8A8A95)
-    static let ask = Color(hex: 0xFFB020)
-    static let error = Color(hex: 0xFF6B6F)
-    static let errorText = Color(hex: 0xFF8F8F)
-    static let running = Color(hex: 0x6CB4FF)
-    static let ok = Color(hex: 0x5FD3A7)
-    static let held = Color(hex: 0x4A4A52)
-    static let line = Color.white.opacity(0.07)
+    // ---- surfaces and text ---------------------------------------------------
+
+    /// The window behind everything.
+    static let bg = dynamic(dark: 0x16110F, light: 0xF2EEEA)
+    /// Cards, rows, sheets.
+    static let surface = dynamic(dark: 0x221A17, light: 0xFCFAF8)
+    /// Your own messages, selected chips, the secondary button.
+    static let raised = dynamic(dark: 0x2E2522, light: 0xE9E3DD)
+    /// Code and command previews.
+    static let deep = dynamic(dark: 0x0F0B0A, light: 0xEDE7E1)
+    static let text = dynamic(dark: 0xEFE6DF, light: 0x1C1714)
+    /// Meta, timestamps, secondary lines (4.5:1 on `surface`).
+    static let dim = dynamic(dark: 0xA8988D, light: 0x62574F)
+    /// Section labels and hints.
+    static let faint = dynamic(dark: 0x948379, light: 0x786C63)
+    /// The hairline around surfaces.
+    static let edge = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 1, green: 0.86, blue: 0.78, alpha: 0.09)
+        : UIColor(red: 0.16, green: 0.08, blue: 0.04, alpha: 0.09) })
+    /// Dividers.
+    static let line = edge
+
+    // ---- status ------------------------------------------------------------
+
+    static let ask = dynamic(dark: 0xFFB020, light: 0xA86400)
+    static let error = dynamic(dark: 0xFF6B6F, light: 0xC2413B)
+    static let errorText = dynamic(dark: 0xFF8F8F, light: 0xB3372F)
+    static let running = dynamic(dark: 0x6CB4FF, light: 0x1F6FD1)
+    static let ok = dynamic(dark: 0x5FD3A7, light: 0x16845C)
+    static let held = dynamic(dark: 0x5A4E48, light: 0xB5AAA1)
+
+    // ---- type --------------------------------------------------------------
+
+    /// Five sizes; hierarchy comes from weight and space.
+    enum Size {
+        static let title: CGFloat = 30
+        static let headline: CGFloat = 17
+        static let body: CGFloat = 15
+        static let callout: CGFloat = 13
+        static let caption: CGFloat = 11.5
+    }
 
     static func mono(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
         .system(size: size, weight: weight, design: .monospaced)
     }
 
-    static func tint(slot: Int) -> Color { Color(hex: Glyph.tint(slot: slot)) }
+    // ---- tints -------------------------------------------------------------
+
+    private static let tints: [Color] = (0..<9).map { dynamic(dark: Glyph.tints[$0], light: Glyph.lightTints[$0]) }
+
+    /// A mate's tint: its glyph, its tile, its number in a briefing. Never status.
+    static func tint(slot: Int) -> Color { tints[((slot % 9) + 9) % 9] }
+
+    // ---- time --------------------------------------------------------------
 
     /// `20:30` for a Unix-ms time.
     static func clock(_ ms: Int64) -> String {
@@ -39,6 +76,25 @@ enum Theme {
         if s < 86400 { return "\(Int(s / 3600))h" }
         return "\(Int(s / 86400))d"
     }
+
+    /// `1m 04s`, `12s`, `2h 05m`.
+    static func duration(_ ms: Int64) -> String {
+        let s = max(0, Int(ms / 1000))
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return String(format: "%dm %02ds", s / 60, s % 60) }
+        return String(format: "%dh %02dm", s / 3600, (s % 3600) / 60)
+    }
+
+    static func dynamic(dark: UInt32, light: UInt32) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
+    }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32, alpha: CGFloat = 1) {
+        self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                  blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
+    }
 }
 
 extension Color {
@@ -53,39 +109,50 @@ extension Color {
 }
 
 extension View {
-    /// A rounded surface card.
-    func card(_ radius: CGFloat = 20, border: Color = .white.opacity(0.06)) -> some View {
+    /// A surface card with a hairline edge.
+    func card(_ radius: CGFloat = 18, border: Color = Theme.edge) -> some View {
         background(Theme.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(border))
     }
 }
 
-/// Big primary and secondary buttons.
+/// The big buttons: ink for the one primary action, a quiet surface for the
+/// rest. `destructive` colours the label, never the fill.
 struct PillButtonStyle: ButtonStyle {
     var primary = false
+    var destructive = false
     var height: CGFloat = 48
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 16, weight: .semibold))
             .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(primary ? Theme.bg : Theme.text)
-            .background(primary ? Theme.text : Theme.raised,
+            .foregroundStyle(primary ? Theme.bg : (destructive ? Theme.errorText : Theme.text))
+            .background(primary ? Theme.text : Theme.surface,
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay {
+                if !primary {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.edge)
+                }
+            }
             .opacity(configuration.isPressed ? 0.7 : 1)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: configuration.isPressed)
     }
 }
 
-/// Small rounded chips (Later, Settle, options).
+/// Small rounded chips (Later, Settle, answers, reasons).
 struct ChipStyle: ButtonStyle {
+    var selected = false
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(Theme.text)
+            .foregroundStyle(selected ? Theme.bg : Theme.text)
             .padding(.horizontal, 12)
             .frame(minHeight: 32)
-            .background(Theme.surface, in: Capsule())
-            .overlay(Capsule().stroke(Color.white.opacity(0.1)))
+            .background(selected ? Theme.text : Theme.surface, in: Capsule())
+            .overlay { if !selected { Capsule().stroke(Theme.edge) } }
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

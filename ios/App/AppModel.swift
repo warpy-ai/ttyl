@@ -2,6 +2,39 @@ import SwiftUI
 import UIKit
 import TtylKit
 
+/// Where home can take you.
+enum Route: Hashable {
+    /// A mate's conversation.
+    case mate(String)
+    /// The asks waiting, starting with this mate's.
+    case review(String)
+}
+
+/// What changed while the phone was put away, for the line at the top of
+/// home. Built from the board, so it needs nothing new from the Mac.
+struct Briefing: Equatable {
+    var since: Int64
+    var asked: [Mate]
+    var replied: [Mate]
+    var crashed: [Mate]
+    var finished: [Mate]
+    var working: Int
+
+    /// Away this long before home says what happened.
+    static let minimumAway: Int64 = 10 * 60_000
+
+    init?(board: Board, since: Int64) {
+        let fresh = board.byPriority.filter { $0.statusSince >= since }
+        self.since = since
+        asked = fresh.filter { board.priority(of: $0) == 0 }
+        crashed = fresh.filter { board.priority(of: $0) == 1 }
+        replied = fresh.filter { board.priority(of: $0) == 2 }
+        finished = fresh.filter { board.priority(of: $0) == 4 }
+        working = board.byPriority.filter { board.priority(of: $0) == 3 }.count
+        if asked.isEmpty && crashed.isEmpty && replied.isEmpty && finished.isEmpty { return nil }
+    }
+}
+
 /// The phone's state: the paired Mac, the live board, and every action.
 @MainActor
 final class AppModel: ObservableObject {
@@ -14,8 +47,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var pairing: Pairing?
     @Published private(set) var board = Board()
     @Published private(set) var connection: Connection = .offline(nil)
-    /// Mates opened from the home screen, by id.
-    @Published var path: [String] = []
+    /// Screens opened from home.
+    @Published var path: [Route] = []
+    /// What happened while the phone was away, until dismissed.
+    @Published var briefing: Briefing?
     /// The conversation on screen, so its alerts stay quiet.
     @Published var viewing: String?
     @Published var toast: String?
@@ -25,8 +60,23 @@ final class AppModel: ObservableObject {
     private var client: Client?
     private var streamTask: Task<Void, Never>?
     private var toastTask: Task<Void, Never>?
+    /// When the app went to the background (Unix ms).
+    private var awaySince: Int64?
+    /// Back from a long absence: rebuild the briefing from the snapshot that
+    /// follows (if it comes within a minute; a later one is a new story).
+    private var briefingSince: Int64?
+    private var briefingDeadline: Int64 = 0
 
     init() {
+        #if DEBUG
+        if Demo.isOn {
+            pairing = Demo.pairing
+            board = Demo.board()
+            connection = .live
+            if Demo.briefing { briefing = Briefing(board: board, since: Demo.now() - 50 * 60_000) }
+            return
+        }
+        #endif
         if let p = Keychain.load() {
             pairing = p
             start()
@@ -70,9 +120,31 @@ final class AppModel: ObservableObject {
         streamTask = Task { [weak self] in await self?.runStream() }
     }
 
-    /// Back in the foreground: reconnect now instead of waiting out a backoff.
+    func dismissBriefing() {
+        briefing = nil
+        briefingSince = nil
+    }
+
+    /// Into the background: remember when, for the briefing.
+    func wentAway() {
+        awaySince = Self.nowMs()
+    }
+
+    /// Back in the foreground: say what happened if it was a while, and
+    /// reconnect now instead of waiting out a backoff.
     func wake() {
+        if let since = awaySince {
+            awaySince = nil
+            if Self.nowMs() - since >= Briefing.minimumAway {
+                briefing = Briefing(board: board, since: since)
+                briefingSince = since
+                briefingDeadline = Self.nowMs() + 60_000
+            }
+        }
         guard pairing != nil else { return }
+        #if DEBUG
+        if Demo.isOn { return }
+        #endif
         if case .live = connection { return }
         start()
     }
@@ -124,7 +196,13 @@ final class AppModel: ObservableObject {
             guard case .string(let text) = msg, let frame = StreamFrame.parse(text) else { continue }
             if case .hello = frame.event { connection = .live }
             let alerts = board.apply(frame)
-            if case .snapshot = frame.event { refreshExtras() }
+            if case .snapshot = frame.event {
+                refreshExtras()
+                if let since = briefingSince {
+                    briefingSince = nil
+                    if Self.nowMs() < briefingDeadline { briefing = Briefing(board: board, since: since) }
+                }
+            }
             for a in alerts { Notifications.shared.post(a, viewing: viewing) }
         }
     }
@@ -138,15 +216,13 @@ final class AppModel: ObservableObject {
                 for w in ws { board.workspaces[w.n] = w }
             }
             if let u = try? await client.usage() { board.usage = u }
-            if let ms = try? await client.merges() { board.load(merges: ms) }
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
             }
-            if let id = viewing, let ts = try? await client.turns(of: id) {
-                board.load(turns: ts, for: id)
-            }
         }
     }
+
+    static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     static func describe(_ error: Error) -> String {
         let ns = error as NSError
@@ -179,11 +255,6 @@ final class AppModel: ObservableObject {
             } catch {
                 show(error)
             }
-            // Its live steps. A Mac from before live turns has no route for
-            // them, so this fails quietly.
-            if let ts = try? await client.turns(of: mateId) {
-                board.load(turns: ts, for: mateId)
-            }
         }
     }
 
@@ -192,20 +263,26 @@ final class AppModel: ObservableObject {
     }
 
     func answer(_ approval: Approval, _ behavior: Behavior, note: String? = nil) {
+        #if DEBUG
+        if Demo.isOn {
+            board = Demo.answered(board, approval, behavior)
+            UINotificationFeedbackGenerator().notificationOccurred(behavior == .allow ? .success : .warning)
+            return
+        }
+        #endif
         act {
             try await $0.answer(approval: approval.id, behavior)
             if let note, !note.trimmingCharacters(in: .whitespaces).isEmpty {
                 try await $0.send(SendMessage(to: [approval.mateId], text: note))
             }
         }
-        if behavior == .allow { Haptic.success() } else { Haptic.warn() }
+        UINotificationFeedbackGenerator().notificationOccurred(behavior == .allow ? .success : .warning)
     }
 
     func send(_ text: String, to mateId: String, atReset: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         act { try await $0.send(SendMessage(to: [mateId], text: t, atReset: atReset)) }
-        Haptic.send()
     }
 
     /// Starts a mate. With `watch`, opens it once it exists.
@@ -215,16 +292,11 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 let r = try await client.send(SendMessage(newMate: t, workspace: workspace, model: model))
-                if watch, let id = r.created.first { path.append(id) }
+                if watch, let id = r.created.first { path.append(.mate(id)) }
             } catch {
                 show(error)
             }
         }
-    }
-
-    func answerMerge(_ card: MergeCard, _ a: AnswerMerge) {
-        act { try await $0.answer(merge: card.id, a) }
-        if a.action == .merge { Haptic.success() } else { Haptic.warn() }
     }
 
     func stop(_ mateId: String) { act { try await $0.stop(mateId) } }
@@ -233,17 +305,10 @@ final class AppModel: ObservableObject {
     func later(_ mateId: String) { act { try await $0.patch(mateId, PatchMate(later: .changes)) } }
     func bringBack(_ mateId: String) { act { try await $0.patch(mateId, PatchMate(later: .off)) } }
 
-    /// Renames a mate; an empty name goes back to its number.
-    func rename(_ mateId: String, to name: String) {
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        act { try await $0.patch(mateId, PatchMate(name: n)) }
-        Haptic.success()
-    }
-
     func move(_ mateId: String, to workspace: Int) {
         guard board.mates[mateId]?.workspace != workspace else { return }
         act { try await $0.patch(mateId, PatchMate(workspace: workspace)) }
-        Haptic.tap()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
     func sendNow(_ mateId: String, queued id: String) { act { try await $0.sendNow(mateId, queued: id) } }
