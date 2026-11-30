@@ -10,7 +10,8 @@
 //!
 //! It fails when the migration takes over 2 seconds. With
 //! `TTYL_PERF_BASELINE_US` set to the median trunk printed, it also fails
-//! when the median read is more than 10% slower than that.
+//! when the median read is more than 10% slower than that. Copy this file
+//! and `fixtures/` into a checkout of trunk to get that number.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -155,8 +156,13 @@ async fn migration_and_message_reads() {
     for id in &ids {
         core.messages(id, None, PAGE).unwrap();
     }
-    let mut samples = Vec::with_capacity(ROUNDS * MATES);
-    for _ in 0..ROUNDS {
+    // More rounds (`TTYL_PERF_ROUNDS`) give a profiler time to sample.
+    let rounds = std::env::var("TTYL_PERF_ROUNDS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(ROUNDS);
+    let mut samples = Vec::with_capacity(rounds * MATES);
+    for _ in 0..rounds {
         for id in &ids {
             let t = Instant::now();
             let page = core.messages(id, None, PAGE).unwrap();
