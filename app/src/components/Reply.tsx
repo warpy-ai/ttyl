@@ -11,10 +11,10 @@ import { guessLanguage, languageName, prismLanguage } from '../lib/markdown.ts'
 
 // Highlighting is the heaviest part of the UI, and most replies have no code,
 // so it and the extra grammars load the first time one does.
-const CodeBlock = lazy(() => import('../lib/prism-langs.ts').then((m) => m.ready).then(() => import('./rare/code-block.tsx')))
+export const CodeBlock = lazy(() => import('../lib/prism-langs.ts').then((m) => m.ready).then(() => import('./rare/code-block.tsx')))
 
 // Smoked glass instead of the component's solid card (docs/DESIGN.md).
-const GLASS = { '--cb-bg': 'var(--code-glass)' } as CSSProperties
+export const GLASS = { '--cb-bg': 'var(--code-glass)' } as CSSProperties
 
 /** `fresh` replies animate in; `accent` is the mate's tint; `refs` makes
  * links and #N references clickable (lib/refs.ts). `github` is text written
