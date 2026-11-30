@@ -29,7 +29,7 @@ impl Core {
             Some(id),
             &format!("{from} → {to}"),
         );
-        self.restart_with(id, Some(&brief))
+        self.restart_with(id, |_, _| Ok(Context::Replay { brief: Some(brief) }))
     }
 }
 

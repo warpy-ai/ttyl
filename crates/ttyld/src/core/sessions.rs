@@ -1,7 +1,9 @@
 //! Sessions: each piece of a mate's work, saved so it can be listed and
-//! later cleared and resumed (docs/PROJECTS.md, "Session"). For now every
-//! mate has exactly one, `mates.session_id`, and every message carries the
-//! session it was said in. Runs group the sessions of one chain of
+//! later cleared and resumed (docs/PROJECTS.md, "Session"). A mate works in
+//! one current session, `mates.session_id`, and every message carries the
+//! session it was said in. Clearing the mate sets its session aside as
+//! `waiting` and starts a new one; resuming brings a waiting one back
+//! ([`Core::switch_session`]). Runs group the sessions of one chain of
 //! handoffs. A run's id is the `run` its handoffs and messages carry.
 
 use super::*;
@@ -42,8 +44,20 @@ fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
     })
 }
 
-/// A new mate's first session. The caller makes it the mate's current one.
-pub(super) fn start(db: &Connection, mate: &Record) -> rusqlite::Result<String> {
+/// The file in the worker's SDK folder that holds the agent's own id for
+/// the conversation it resumes after a restart: Claude's session
+/// (channel/src/sdk.ts), Codex's thread (codex.ts) or an ACP agent's
+/// session (acp.ts).
+pub(super) fn resume_file(agent: &str) -> String {
+    match agent {
+        "claude" => "session".into(),
+        "codex" => "codex-thread".into(),
+        acp => format!("acp-{acp}-session"),
+    }
+}
+
+/// A new session of the mate's. The caller makes it the mate's current one.
+pub(super) fn start(db: &Connection, mate: &Record, at: i64) -> rusqlite::Result<String> {
     let id = new_id("se");
     db.execute(
         "INSERT INTO sessions (id, workspace, mate_id, title, state, agent, created_at,
@@ -56,7 +70,7 @@ pub(super) fn start(db: &Connection, mate: &Record) -> rusqlite::Result<String> 
             NEW_TITLE,
             SessionState::Active.as_str(),
             crate::agents::agent_of(mate.model.as_deref()).id,
-            mate.created_at
+            at
         ],
     )?;
     Ok(id)
@@ -105,6 +119,141 @@ pub(super) enum Follow {
 }
 
 impl Core {
+    /// Sets the mate's current session aside as `waiting`, with the agent's
+    /// own id for it, and moves the mate to session `to`, or to a new one.
+    /// The worker restarts. On the same agent, in the same folder, it
+    /// resumes `to`'s own conversation; otherwise it gets `to`'s last
+    /// messages, and the switch-agent brief when `to` ran on another agent.
+    pub fn switch_session(&self, mate_id: &str, to: Option<&str>) -> Result<SessionView> {
+        if let Some(to) = to {
+            let inner = self.lock();
+            open_live(&inner, mate_id)?;
+            let row: Option<(Option<String>, bool)> = inner
+                .db
+                .query_row(
+                    "SELECT mate_id, id IS (SELECT session_id FROM mates WHERE id = ?2)
+                     FROM sessions WHERE id = ?1",
+                    params![to, mate_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            match row {
+                Some((Some(m), current)) if m == mate_id => {
+                    if current {
+                        return Err(CoreError::Conflict(
+                            "that is already its current session".into(),
+                        ));
+                    }
+                }
+                _ => {
+                    return Err(CoreError::NotFound(format!(
+                        "`{mate_id}` has no session `{to}`"
+                    )))
+                }
+            }
+        }
+        self.restart_with(mate_id, |inner, spec| self.swap(inner, mate_id, to, spec))?;
+        let inner = self.lock();
+        let current = inner.db.query_row(
+            &format!("{SELECT_SESSIONS} WHERE s.id = (SELECT session_id FROM mates WHERE id = ?1)"),
+            [mate_id],
+            row_to_session,
+        )?;
+        Ok(current)
+    }
+
+    /// [`Core::switch_session`] while the worker is stopped: steps 1 to 3
+    /// of docs/PROJECTS-PHASE-2.md, "The data shape".
+    fn swap(
+        &self,
+        inner: &mut Inner,
+        mate_id: &str,
+        to: Option<&str>,
+        spec: &crate::engine::LaunchSpec,
+    ) -> Result<Context> {
+        let rec = open_live(inner, mate_id)?.rec.clone();
+        let agent = crate::agents::agent_of(rec.model.as_deref()).id;
+        let file = spec.sdk_home.join(resume_file(agent));
+        let native = std::fs::read_to_string(&file)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty());
+        let cwd = spec.cwd.display().to_string();
+        let now = now_ms();
+        let tx = inner.db.unchecked_transaction()?;
+        let saved: String = tx.query_row(
+            "UPDATE sessions SET state = ?2, agent = ?3, native_id = ?4, cwd = ?5
+             WHERE id = (SELECT session_id FROM mates WHERE id = ?1)
+             RETURNING id",
+            params![mate_id, SessionState::Waiting.as_str(), agent, native, cwd],
+            |r| r.get(0),
+        )?;
+        let (next, context) = match to {
+            None => (start(&tx, &rec, now)?, Context::Native),
+            Some(to) => {
+                let (was_on, id, ran_in): (String, Option<String>, Option<String>) = tx.query_row(
+                    "SELECT agent, native_id, cwd FROM sessions WHERE id = ?1",
+                    [to],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )?;
+                tx.execute(
+                    "UPDATE sessions SET state = ?2, agent = ?3 WHERE id = ?1",
+                    params![to, SessionState::Active.as_str(), agent],
+                )?;
+                let context = match id {
+                    Some(id) if was_on == agent && ran_in.as_deref() == Some(cwd.as_str()) => {
+                        std::fs::create_dir_all(&spec.sdk_home)?;
+                        std::fs::write(&file, &id)?;
+                        Context::Native
+                    }
+                    _ if was_on != agent => {
+                        let label = |a: &str| {
+                            crate::agents::by_id(a).map_or(a.to_owned(), |x| x.label.into())
+                        };
+                        Context::Replay {
+                            brief: Some(super::switch::brief(
+                                &label(&was_on),
+                                &label(agent),
+                                spec,
+                                &Self::prs_of(inner, mate_id),
+                            )),
+                        }
+                    }
+                    _ => Context::Replay { brief: None },
+                };
+                (to.to_owned(), context)
+            }
+        };
+        if matches!(context, Context::Replay { .. }) || to.is_none() {
+            match std::fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        tx.execute(
+            "UPDATE mates SET session_id = ?2 WHERE id = ?1",
+            params![mate_id, next],
+        )?;
+        // What the owner sent that the old session never got goes to the new one.
+        tx.execute(
+            "UPDATE messages SET session_id = ?2
+             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL",
+            params![mate_id, next],
+        )?;
+        tx.commit()?;
+        Self::audit(
+            inner,
+            "session_switch",
+            Some(mate_id),
+            &format!("{saved} → {next}"),
+        );
+        self.publish_session_id(inner, &saved)?;
+        self.publish_session(inner, mate_id)?;
+        let view = Self::view(inner, open_live(inner, mate_id)?);
+        self.emit(StreamEvent::Mate { mate: view });
+        Ok(context)
+    }
+
     /// A mate's sessions, open or closed, newest first
     /// (`GET /v1/mates/{id}/sessions`).
     pub fn mate_sessions(&self, mate_id: &str) -> Result<Vec<SessionView>> {
@@ -150,13 +299,27 @@ impl Core {
 
     /// Sends the mate's current session on the stream.
     pub(super) fn publish_session(&self, inner: &Inner, mate_id: &str) -> rusqlite::Result<()> {
+        let id: Option<String> = inner
+            .db
+            .query_row(
+                "SELECT session_id FROM mates WHERE id = ?1",
+                [mate_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        match id {
+            Some(id) => self.publish_session_id(inner, &id),
+            None => Ok(()),
+        }
+    }
+
+    fn publish_session_id(&self, inner: &Inner, id: &str) -> rusqlite::Result<()> {
         let session = inner
             .db
             .query_row(
-                &format!(
-                    "{SELECT_SESSIONS} WHERE s.id = (SELECT session_id FROM mates WHERE id = ?1)"
-                ),
-                [mate_id],
+                &format!("{SELECT_SESSIONS} WHERE s.id = ?1"),
+                [id],
                 row_to_session,
             )
             .optional()?;

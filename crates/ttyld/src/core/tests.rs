@@ -5394,3 +5394,241 @@ async fn session_routes_return_what_the_core_has() {
     let (status, _, _) = api(&f.core, "GET", "/v1/mates/c_nobody/sessions").await;
     assert_eq!(status, 404);
 }
+
+/// The worker's resume file for an agent, as the worker reads it.
+fn resume_file(f: &Fixture, mate: &str, name: &str) -> PathBuf {
+    f._dir
+        .path()
+        .join("data/mates")
+        .join(mate)
+        .join("sdk")
+        .join(name)
+}
+
+/// Saves a conversation id the way the worker does.
+fn worker_saves(f: &Fixture, mate: &str, name: &str, id: &str) {
+    let p = resume_file(f, mate, name);
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, id).unwrap();
+}
+
+/// What a newly connected worker hears from ttyld before any owner message.
+fn notes_on_connect(f: &Fixture, mate: &str) -> Vec<String> {
+    let (_c, mut rx) = connect(&f.core, mate);
+    events(&mut rx)
+        .into_iter()
+        .filter(|(_, m)| m.kind == EventKind::System)
+        .map(|(c, _)| c)
+        .collect()
+}
+
+async fn post(f: &Fixture, uri: &str) -> ttyl_api::api::SessionView {
+    let (status, _, body) = api(&f.core, "POST", uri).await;
+    assert_eq!(status, 200, "{uri}: {}", String::from_utf8_lossy(&body));
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test]
+async fn clearing_saves_the_session_and_resuming_brings_its_conversation_back() {
+    for (model, file) in [
+        ("opus", "session"),
+        ("codex", "codex-thread"),
+        ("opencode", "acp-opencode-session"),
+    ] {
+        let f = fixture();
+        let a = f
+            .core
+            .create(CreateMate {
+                model: Some(model.into()),
+                ..Default::default()
+            })
+            .unwrap();
+        let (_c, _rx) = connect(&f.core, &a.id);
+        f.core.send(to(&[&a.id], "The code word is otter")).unwrap();
+        worker_saves(&f, &a.id, file, "native-otter");
+        let first = f.core.mate_sessions(&a.id).unwrap().remove(0);
+
+        // Clear: a new current session, the old one waiting. The new
+        // worker starts fresh, with no replay of the old conversation.
+        let fresh = post(&f, &format!("/v1/mates/{}/clear", a.id)).await;
+        assert_ne!(fresh.id, first.id, "{model}");
+        assert_eq!(fresh.state, SessionState::Active);
+        assert_eq!(fresh.title, "New session");
+        assert!(!resume_file(&f, &a.id, file).exists(), "{model}");
+        assert!(notes_on_connect(&f, &a.id).is_empty(), "{model}");
+        let listed = f.core.mate_sessions(&a.id).unwrap();
+        let saved = listed.iter().find(|s| s.id == first.id).unwrap();
+        assert_eq!(saved.state, SessionState::Waiting);
+        assert_eq!(saved.title, "The code word is otter");
+        let mate = f.core.get(&a.id).unwrap();
+        assert_eq!(mate.session.as_deref(), Some(fresh.id.as_str()));
+
+        f.core.send(to(&[&a.id], "What is the code word?")).unwrap();
+        worker_saves(&f, &a.id, file, "native-fresh");
+        // Each message keeps the session it was said in: the box draws
+        // its divider there.
+        let said: Vec<Option<String>> = f
+            .core
+            .messages(&a.id, None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|m| m.session)
+            .collect();
+        assert_eq!(
+            said,
+            [Some(first.id.clone()), Some(fresh.id.clone())],
+            "{model}"
+        );
+
+        // Resume: the worker resumes the first conversation natively.
+        let back = post(
+            &f,
+            &format!("/v1/mates/{}/sessions/{}/resume", a.id, first.id),
+        )
+        .await;
+        assert_eq!(back.id, first.id);
+        assert_eq!(back.state, SessionState::Active);
+        assert_eq!(
+            std::fs::read_to_string(resume_file(&f, &a.id, file)).unwrap(),
+            "native-otter",
+            "{model}"
+        );
+        assert!(notes_on_connect(&f, &a.id).is_empty(), "{model}");
+        let states: Vec<(String, SessionState)> = f
+            .core
+            .mate_sessions(&a.id)
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.id, s.state))
+            .collect();
+        assert!(states.contains(&(first.id.clone(), SessionState::Active)));
+        assert!(states.contains(&(fresh.id.clone(), SessionState::Waiting)));
+
+        // And back again: the second conversation was saved too.
+        post(
+            &f,
+            &format!("/v1/mates/{}/sessions/{}/resume", a.id, fresh.id),
+        )
+        .await;
+        assert_eq!(
+            std::fs::read_to_string(resume_file(&f, &a.id, file)).unwrap(),
+            "native-fresh",
+            "{model}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn resuming_a_session_from_another_agent_sends_the_brief() {
+    let f = fixture();
+    let a = f
+        .core
+        .create(CreateMate {
+            model: Some("codex".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let (_c, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "The code word is otter")).unwrap();
+    worker_saves(&f, &a.id, "codex-thread", "thread-otter");
+    let first = f.core.mate_sessions(&a.id).unwrap().remove(0);
+    f.core.switch_session(&a.id, None).unwrap();
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                model: Some("opus".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let _ = notes_on_connect(&f, &a.id);
+
+    let back = f.core.switch_session(&a.id, Some(&first.id)).unwrap();
+    assert_eq!(back.agent, "claude");
+    assert!(!resume_file(&f, &a.id, "session").exists());
+    let notes = notes_on_connect(&f, &a.id);
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("Owner: The code word is otter")),
+        "the session's messages: {notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.starts_with("The owner moved you from Codex to Claude Code.")),
+        "the brief: {notes:?}"
+    );
+}
+
+#[tokio::test]
+async fn clear_from_any_surface_and_bad_resumes() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "Draft the notes")).unwrap();
+    let _ = events(&mut rx);
+    let first = f.core.mate_sessions(&a.id).unwrap().remove(0);
+
+    // `/clear` typed anywhere clears; the agent never sees it.
+    let sent = f.core.send(to(&[&a.id], "/clear")).unwrap();
+    assert!(sent.deliveries.is_empty());
+    assert_eq!(f.core.mate_sessions(&a.id).unwrap().len(), 2);
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    assert!(events(&mut rx).is_empty());
+
+    let current = f.core.get(&a.id).unwrap().session.unwrap();
+    let uri = |m: &str, s: &str| format!("/v1/mates/{m}/sessions/{s}/resume");
+    assert_eq!(api(&f.core, "POST", &uri(&a.id, &current)).await.0, 409);
+    assert_eq!(api(&f.core, "POST", &uri(&b.id, &first.id)).await.0, 404);
+    assert_eq!(api(&f.core, "POST", &uri(&a.id, "se_nope")).await.0, 404);
+    assert_eq!(
+        api(&f.core, "POST", "/v1/mates/c_nobody/clear").await.0,
+        404
+    );
+}
+
+#[tokio::test]
+async fn the_sweep_keeps_a_closed_mates_worktree_while_a_session_waits() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    let root = tempfile::tempdir().unwrap();
+    let repo = root.path().join("api");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["commit", "-q", "--allow-empty", "-m", "x"]);
+    f.core
+        .put_workspace(
+            1,
+            ttyl_api::api::PutWorkspace {
+                sources: Some(vec![ttyl_api::api::WorkspaceSource {
+                    kind: ttyl_api::api::SourceKind::Folder,
+                    path: root.path().display().to_string(),
+                    excluded: vec![],
+                }]),
+                worktrees: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    // Each starts again in its worktree; a sets a session aside.
+    f.core.restart(&b.id).unwrap();
+    f.core.switch_session(&a.id, None).unwrap();
+    let tree = |m: &str| PathBuf::from(&f.core.mate_set(m).unwrap().repos[0].path);
+    let (a_tree, b_tree) = (tree(&a.id), tree(&b.id));
+    assert!(a_tree.exists() && b_tree.exists());
+    for m in [&a.id, &b.id] {
+        let mut inner = f.core.lock();
+        inner.live.remove(m.as_str());
+        inner
+            .db
+            .execute("UPDATE mates SET closed_at = 1 WHERE id = ?1", [m])
+            .unwrap();
+    }
+    let v = f.core.sweep();
+    assert!(a_tree.exists(), "a waiting session keeps it: {v:?}");
+    assert!(!b_tree.exists(), "{v:?}");
+}
