@@ -42,6 +42,20 @@ export function available(tab: ArtifactTab, latest: number): number | null {
   return !tab.follow && latest > tab.version ? latest : null
 }
 
+/** Whether the tab offers to restore the version it shows: any but the latest. */
+export function canRestore(tab: ArtifactTab, latest: number): boolean {
+  return tab.version < latest
+}
+
+/**
+ * The tab once a restore answered with the artifact's new view: on the
+ * latest, saying "Updated to v<n>" when the restore made a new version
+ * (restoring bytes equal to the latest makes none).
+ */
+export function afterRestore(a: ArtifactView, before: number): ArtifactTab {
+  return { version: a.latest, follow: true, moved: a.latest > before }
+}
+
 /** Keeps the newest view of each artifact; a stale one (an older latest) is ignored. */
 export function mergeArtifact(all: Map<string, ArtifactView>, a: ArtifactView): Map<string, ArtifactView> {
   const had = all.get(a.id)
@@ -71,6 +85,28 @@ export function imageType(name: string): string {
 /** Kinds whose tab can show the rendered version or its text. */
 export function hasSource(kind: ArtifactKind, name: string): boolean {
   return kind === 'doc' || kind === 'table' || framed(kind) || (kind === 'image' && extOf(name) === 'svg')
+}
+
+/** What a tab shows of a version: rendered, its text, or what changed since the version before. */
+export type ArtifactPane = 'preview' | 'source' | 'changes'
+
+/**
+ * The version that `version`'s changes are measured from: the one kept
+ * before it. Null for the first, and for an image, which has no text to
+ * compare (docs/ARTIFACTS-PHASE-2.md, B3). An SVG is an image too.
+ */
+export function changesFrom(a: Pick<ArtifactView, 'kind' | 'versions'>, version: number): number | null {
+  if (a.kind === 'image') return null
+  let before: number | null = null
+  for (const v of a.versions) if (v.n < version) before = v.n
+  return before
+}
+
+/** The panes a tab offers for a version, the first one shown by default. */
+export function panes(a: Pick<ArtifactView, 'kind' | 'name' | 'versions'>, version: number): ArtifactPane[] {
+  const out: ArtifactPane[] = hasSource(a.kind, a.name) ? ['preview', 'source'] : a.kind === 'image' ? ['preview'] : ['source']
+  if (changesFrom(a, version) !== null) out.push('changes')
+  return out
 }
 
 /** Kinds that render in the sandboxed frame (docs/ARTIFACTS.md, "isolated frame"). */
