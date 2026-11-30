@@ -646,6 +646,24 @@ pub struct ArtifactVersion {
     pub created_at: i64,
 }
 
+/// `POST /v1/artifacts/{id}/restore`: publish version `version`'s bytes as
+/// the newest. Answers the [`ArtifactView`] after.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RestoreArtifact {
+    pub version: u32,
+}
+
+/// `GET /v1/artifacts/{id}/changes?from=&to=`: what changed between two
+/// versions of a text artifact.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactChanges {
+    pub from: u32,
+    pub to: u32,
+    /// A unified diff, its files named `a/v<from>` and `b/v<to>`. Empty
+    /// when the two are the same.
+    pub diff: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApprovalView {
     pub id: String,
