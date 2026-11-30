@@ -1,7 +1,9 @@
 import SwiftUI
 import TtylKit
 
-/// One mate's conversation, with its helpers as tabs under the header.
+/// One mate's conversation, with its helpers as tabs under the header. While
+/// it works, its steps stream in as quiet mono lines; when the turn ends they
+/// fold into one line you can open again.
 struct MateScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -22,11 +24,11 @@ struct MateScreen: View {
             VStack(spacing: 0) {
                 header(mate)
                 if !helpers.isEmpty { tabs(mate, helpers) }
-                Divider().overlay(Theme.line)
+                Rectangle().fill(Theme.line).frame(height: 1)
                 conversation(shown)
                 footer(shown)
             }
-            .background(Theme.bg)
+            .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .onAppear { model.open(shownId) }
             .onChange(of: shownId) { old, new in
@@ -41,7 +43,7 @@ struct MateScreen: View {
                 Button("Back") { dismiss() }.buttonStyle(ChipStyle())
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Theme.bg)
+            .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
         }
     }
@@ -49,42 +51,48 @@ struct MateScreen: View {
     // ---- header and tabs ---------------------------------------------------
 
     private func header(_ mate: Mate) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.system(size: 19, weight: .semibold))
+                Image(systemName: "chevron.left").font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.text)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
-            MateBubble(mate: mate, state: model.board.bubble(of: mate), size: 38, badge: false)
+            GlyphTile(slot: mate.slot, size: 32)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 5) {
-                    Text(mate.label).font(.system(size: 16, weight: .semibold))
-                    Text(verbatim: "#\(mate.number)").font(Theme.mono(13)).foregroundStyle(Theme.faint)
+                    Text(verbatim: "#\(mate.number)").font(Theme.mono(13, .medium)).foregroundStyle(Theme.dim)
+                    if let name = mate.name {
+                        Text(verbatim: name).font(.system(size: 16, weight: .semibold)).lineLimit(1)
+                    }
                 }
                 Text(statusLine(mate)).font(.system(size: 12.5)).foregroundStyle(statusColor(mate)).lineLimit(1)
             }
             Spacer()
             if mate.status == .running {
                 Button { model.stop(mate.id) } label: {
-                    RoundedRectangle(cornerRadius: 3).fill(Theme.text).frame(width: 12, height: 12)
-                        .frame(width: 44, height: 44).background(Theme.surface, in: Circle())
+                    RoundedRectangle(cornerRadius: 3).fill(Theme.text).frame(width: 11, height: 11)
+                        .frame(width: 36, height: 36)
+                        .background(Theme.surface, in: Circle())
+                        .overlay(Circle().stroke(Theme.edge))
+                        .frame(width: 44, height: 44)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(t("Stop {name}", ["name": mate.label]))
-            } else {
-                Menu {
-                    Button("Later", systemImage: "moon") { model.later(mate.id) }
-                    Button("Settle", systemImage: "checkmark") { model.settle(mate.id) }
-                    Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
-                } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 18, weight: .semibold))
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("More")
             }
+            Menu {
+                Button("Later", systemImage: "moon") { model.later(mate.id) }
+                Button("Settle", systemImage: "checkmark") { model.settle(mate.id) }
+                Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
+            } label: {
+                Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("More")
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 6)
         .padding(.top, 4)
         .padding(.bottom, 8)
     }
@@ -108,7 +116,7 @@ struct MateScreen: View {
                     Circle().fill(state == .ask ? Theme.ask : (state == .working ? Theme.running : Theme.faint))
                         .frame(width: 7, height: 7)
                 }
-                Text(title).lineLimit(1)
+                Text(verbatim: title).lineLimit(1)
             }
             .font(.system(size: 14, weight: on ? .semibold : .medium))
             .foregroundStyle(on ? Theme.text : Theme.dim)
@@ -148,19 +156,31 @@ struct MateScreen: View {
     private func conversation(_ m: Mate) -> some View {
         let messages = model.board.messages[m.id] ?? []
         let approval = model.board.approval(for: m.id)
+        let turn = model.board.turns[m.id]
+        // A finished turn folds in just above the reply it led to.
+        let anchor = turn.flatMap { t in
+            t.isRunning ? nil : messages.first { $0.role == .mate && $0.createdAt >= t.startedAt }?.id
+        }
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
-                    if messages.isEmpty {
+                    if messages.isEmpty && turn == nil {
                         ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    ForEach(messages) { msg in MessageRow(message: msg) }
+                    ForEach(messages) { msg in
+                        if msg.id == anchor, let turn { TurnSteps(turn: turn) }
+                        MessageRow(message: msg)
+                    }
+                    if let turn, turn.isRunning || anchor == nil, turn.entries.count > 0 || turn.draft != nil {
+                        TurnSteps(turn: turn)
+                    }
                     if let last = messages.last(where: { $0.role == .mate }), !last.options.isEmpty,
                        last.id == messages.last?.id {
                         FlowChips(options: last.options) { model.send($0, to: m.id) }
                     }
                     if let a = approval {
-                        ApprovalInline(approval: a, onDenyNote: { denying = a })
+                        ApprovalInline(approval: a, onDenyNote: { denying = a },
+                                       onReview: { model.path.append(.review(m.parent ?? m.id)) })
                     }
                     Color.clear.frame(height: 1).id("end")
                 }
@@ -169,6 +189,9 @@ struct MateScreen: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { _, _ in
+                withAnimation { proxy.scrollTo("end", anchor: .bottom) }
+            }
+            .onChange(of: turn?.entries.count) { _, _ in
                 withAnimation { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: approval?.id) { _, _ in
@@ -182,25 +205,23 @@ struct MateScreen: View {
 
     private func footer(_ m: Mate) -> some View {
         let limited = model.board.usage.limitedUntil
+        let empty = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         return VStack(spacing: 8) {
             ForEach(m.queued) { q in
                 HStack(spacing: 10) {
                     Text(q.holdUntil.map { t("at {time}", ["time": Theme.clock($0)]) } ?? t("queued"))
                         .font(Theme.mono(12)).foregroundStyle(Theme.ask)
-                    Text(q.text).font(.system(size: 14)).lineLimit(1)
+                    Text(verbatim: q.text).font(.system(size: 14)).lineLimit(1)
                     Spacer(minLength: 4)
                     Button("Send now") { model.sendNow(m.id, queued: q.id) }
-                        .font(.system(size: 13, weight: .medium))
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 10).frame(height: 32)
-                        .background(Theme.raised, in: RoundedRectangle(cornerRadius: 8))
+                        .buttonStyle(ChipStyle())
                     Button { model.unqueue(m.id, queued: q.id) } label: {
                         Image(systemName: "xmark").foregroundStyle(Theme.dim).frame(width: 32, height: 32)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove queued message")
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.horizontal, 12).padding(.vertical, 6)
                 .card(14)
             }
             if !m.isHelper {
@@ -219,37 +240,112 @@ struct MateScreen: View {
                         }
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.errorText)
-                        .padding(.horizontal, 12).frame(height: 46)
-                        .background(Theme.error.opacity(0.14), in: Capsule())
-                        .overlay(Capsule().stroke(Theme.error.opacity(0.4)))
+                        .padding(.horizontal, 12).frame(height: 44)
+                        .background(Theme.error.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
                 TextField(m.isHelper ? t("Note for {name}", ["name": m.statusNote ?? m.label]) : t("Message {name}…", ["name": m.label]),
                           text: $draft, axis: .vertical)
                     .lineLimit(1...6)
-                    .font(.system(size: 15))
-                    .padding(.horizontal, 16).padding(.vertical, 13)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).stroke(Color.white.opacity(0.1)))
+                    .font(.system(size: Theme.Size.body))
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.edge))
                 Button {
                     model.send(draft, to: m.id, atReset: atReset && limited != nil)
                     draft = ""
                 } label: {
-                    Image(systemName: "arrow.up").font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(Theme.bg)
-                        .frame(width: 46, height: 46)
-                        .background(Theme.text, in: Circle())
+                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
+                        .foregroundStyle(empty ? Theme.faint : Theme.bg)
+                        .frame(width: 44, height: 44)
+                        .background(empty ? Theme.raised : Theme.text, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(empty)
                 .accessibilityLabel("Send")
             }
         }
         .padding(.horizontal, 12)
         .padding(.top, 8)
         .padding(.bottom, 8)
-        .overlay(alignment: .top) { Divider().overlay(Theme.line) }
+        .background(Theme.bg)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+    }
+}
+
+/// A mate's turn: tool calls as quiet mono lines, the text between them,
+/// and the words it's writing right now. Folded once the turn is over.
+struct TurnSteps: View {
+    let turn: Turn
+    @State private var open = false
+    private let recent = 6
+
+    var body: some View {
+        if turn.isRunning || open {
+            VStack(alignment: .leading, spacing: 6) {
+                let hidden = open ? 0 : max(0, turn.entries.count - recent)
+                if hidden > 0 {
+                    Button(hidden == 1 ? t("1 earlier step") : t("{n} earlier steps", ["n": hidden])) {
+                        withAnimation(.easeOut(duration: 0.2)) { open = true }
+                    }
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(Theme.faint)
+                    .buttonStyle(.plain)
+                }
+                ForEach(Array(turn.entries.dropFirst(hidden).enumerated()), id: \.offset) { _, e in
+                    line(e)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+                if let d = turn.draft, !d.text.isEmpty {
+                    if d.kind == .thinking {
+                        Text(verbatim: d.text).italic().lineLimit(2)
+                            .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                    } else {
+                        (Text(verbatim: d.text) + Text(verbatim: " ▍").foregroundColor(Theme.dim))
+                            .font(.system(size: Theme.Size.body))
+                    }
+                }
+                if !turn.isRunning {
+                    Button(t("Hide the steps")) { withAnimation(.easeOut(duration: 0.2)) { open = false } }
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.faint)
+                        .buttonStyle(.plain)
+                }
+            }
+            .animation(.easeOut(duration: 0.12), value: turn.entries.count)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Button {
+                withAnimation(.easeOut(duration: 0.2)) { open = true }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(t("Worked for {time} · {n} steps", [
+                        "time": Theme.duration((turn.endedAt ?? turn.startedAt) - turn.startedAt),
+                        "n": turn.steps,
+                    ]))
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                }
+                .font(.system(size: 12.5))
+                .foregroundStyle(Theme.faint)
+                .frame(minHeight: 32)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func line(_ e: TurnEntry) -> some View {
+        switch e.kind {
+        case .tool:
+            Text(verbatim: e.text).font(Theme.mono(12)).foregroundStyle(Theme.dim).lineLimit(2)
+        case .error:
+            Text(verbatim: e.text).font(Theme.mono(12)).foregroundStyle(Theme.errorText).lineLimit(3)
+        case .thinking:
+            Text(verbatim: e.text).italic().font(.system(size: 13)).foregroundStyle(Theme.faint).lineLimit(2)
+        case .text:
+            Text(verbatim: e.text).font(.system(size: 13.5)).foregroundStyle(Theme.dim).lineLimit(4)
+        }
     }
 }
 
@@ -268,7 +364,7 @@ struct MessageRow: View {
                     HStack {
                         Spacer(minLength: 60)
                         Text(message.text)
-                            .font(.system(size: 15))
+                            .font(.system(size: Theme.Size.body))
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .background(Theme.raised, in: UnevenRoundedRectangle(
                                 topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18))
@@ -300,34 +396,45 @@ struct MessageRow: View {
     }
 }
 
-/// An approval at the end of the conversation.
+/// An ask at the end of the conversation: short, with the full review a tap away.
 struct ApprovalInline: View {
     @EnvironmentObject var model: AppModel
     let approval: Approval
     var onDenyNote: () -> Void
+    var onReview: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("?").font(.system(size: 13, weight: .bold)).foregroundStyle(Theme.bg)
-                    .frame(width: 22, height: 22).background(Theme.ask, in: Circle())
-                Text(t("Wants to use {tool}", ["tool": approval.toolName])).font(.system(size: 15, weight: .semibold))
+                Circle().fill(Theme.ask).frame(width: 8, height: 8)
+                Text(ReviewView.title(approval)).font(.system(size: Theme.Size.body, weight: .semibold))
+                Spacer()
+                Button("Details", action: onReview)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.dim)
+                    .buttonStyle(.plain)
+                    .frame(minHeight: 32)
             }
             if !approval.inputPreview.isEmpty {
-                Text(approval.inputPreview).font(Theme.mono(13)).lineLimit(6)
+                Text(verbatim: approval.inputPreview).font(Theme.mono(13)).lineLimit(4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(10)
-                    .background(Theme.deep, in: RoundedRectangle(cornerRadius: 10))
+                    .background(Theme.deep, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             HStack(spacing: 8) {
-                Button("Deny…", action: onDenyNote).buttonStyle(PillButtonStyle(height: 42))
-                Button("Deny") { model.answer(approval, .deny) }.buttonStyle(PillButtonStyle(height: 42))
+                Button(action: onDenyNote) {
+                    Image(systemName: "square.and.pencil").font(.system(size: 15, weight: .medium))
+                }
+                .buttonStyle(PillButtonStyle(height: 42))
+                .frame(width: 50)
+                .accessibilityLabel("Deny with a note")
+                Button("Deny") { model.answer(approval, .deny) }.buttonStyle(PillButtonStyle(destructive: true, height: 42))
                 Button("Allow") { model.answer(approval, .allow) }.buttonStyle(PillButtonStyle(primary: true, height: 42))
             }
         }
         .padding(14)
-        .background(Theme.ask.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.ask.opacity(0.35)))
+        .background(Theme.ask.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
     }
 }
 
@@ -337,11 +444,9 @@ struct FlowChips: View {
     var onPick: (String) -> Void
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(options, id: \.self) { o in
-                    Button(o) { onPick(o) }.buttonStyle(ChipStyle())
-                }
+        FlowLayout(spacing: 8) {
+            ForEach(options, id: \.self) { o in
+                Button(o) { onPick(o) }.buttonStyle(ChipStyle())
             }
         }
     }

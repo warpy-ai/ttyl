@@ -33,7 +33,7 @@ struct NewMateSheet: View {
                 .font(.system(size: 16))
                 .padding(16)
                 .background(Theme.bg, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.white.opacity(0.1)))
+                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.edge))
                 .focused($focused)
             section(t("WORKSPACE")) {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -95,7 +95,7 @@ struct NewMateSheet: View {
                 .padding(.horizontal, 16)
                 .frame(minHeight: 44)
                 .background(on ? Theme.text : Theme.bg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Color.white.opacity(on ? 0 : 0.1)))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(on ? Color.clear : Theme.edge))
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? .isSelected : [])

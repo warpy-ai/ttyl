@@ -252,3 +252,61 @@ final class BubbleTests: XCTestCase {
         XCTAssertEqual(b.bubble(of: parent), .ask)
     }
 }
+
+final class TurnTests: XCTestCase {
+    func testDecodesTurnFrames() {
+        let f = StreamFrame.parse(#"{"seq":12,"type":"turn","mate_id":"m1","turn":"u1","started_at":100,"entries":[{"kind":"tool","text":"Bash bun test","at":101},{"kind":"plan","text":"?","at":102}],"draft":{"kind":"text","text":"Tests pa"}}"#)
+        guard case .turn(let u)? = f?.event else { return XCTFail("not a turn") }
+        XCTAssertEqual(u.mateId, "m1")
+        XCTAssertEqual(u.entries.map(\.kind), [.tool, .text])
+        XCTAssertEqual(u.draft, .set(TurnDraft(kind: .text, text: "Tests pa")))
+
+        let cleared = StreamFrame.parse(#"{"seq":13,"type":"turn","mate_id":"m1","turn":"u1","started_at":100,"draft":null}"#)
+        guard case .turn(let c)? = cleared?.event else { return XCTFail("not a turn") }
+        XCTAssertEqual(c.draft, .clear)
+
+        let kept = StreamFrame.parse(#"{"seq":14,"type":"turn","mate_id":"m1","turn":"u1","started_at":100,"ended_at":190}"#)
+        guard case .turn(let k)? = kept?.event else { return XCTFail("not a turn") }
+        XCTAssertEqual(k.draft, .keep)
+        XCTAssertEqual(k.endedAt, 190)
+    }
+
+    func testBoardKeepsTheLatestTurn() {
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))
+        let step = TurnEntry(kind: .tool, text: "Edit a.swift", at: 2)
+        b.apply(StreamFrame(seq: 1, event: .turn(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, entries: [step], draft: .set(TurnDraft(kind: .text, text: "Do"))))))
+        b.apply(StreamFrame(seq: 2, event: .turn(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, entries: [step]))))
+        XCTAssertEqual(b.turns["m1"]?.steps, 2)
+        XCTAssertEqual(b.turns["m1"]?.draft?.text, "Do")
+        XCTAssertEqual(b.turns["m1"]?.isRunning, true)
+
+        b.apply(StreamFrame(seq: 3, event: .turn(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, endedAt: 9))))
+        XCTAssertEqual(b.turns["m1"]?.isRunning, false)
+        XCTAssertNil(b.turns["m1"]?.draft)
+
+        // The next turn replaces the last one.
+        b.apply(StreamFrame(seq: 4, event: .turn(TurnUpdate(mateId: "m1", turn: "u2", startedAt: 20))))
+        XCTAssertEqual(b.turns["m1"]?.id, "u2")
+        XCTAssertEqual(b.turns["m1"]?.entries, [])
+
+        b.apply(StreamFrame(seq: 5, event: .mateClosed(id: "m1")))
+        XCTAssertNil(b.turns["m1"])
+    }
+
+    func testTurnKeepsTheNewestSteps() {
+        var t = Turn(id: "u", startedAt: 0)
+        let many = (0..<(Turn.keep + 5)).map { TurnEntry(kind: .tool, text: "s\($0)", at: Int64($0)) }
+        t.apply(TurnUpdate(mateId: "m", turn: "u", startedAt: 0, entries: many))
+        XCTAssertEqual(t.entries.count, Turn.keep)
+        XCTAssertEqual(t.entries.first?.text, "s5")
+    }
+
+    func testAskKinds() {
+        XCTAssertEqual(AskKind(tool: "Bash"), .command)
+        XCTAssertEqual(AskKind(tool: "MultiEdit"), .edit)
+        XCTAssertEqual(AskKind(tool: "WebFetch"), .internet)
+        XCTAssertEqual(AskKind(tool: "mcp__github__create_pr"), .connector("Github"))
+        XCTAssertEqual(AskKind(tool: "Task"), .tool("Task"))
+    }
+}

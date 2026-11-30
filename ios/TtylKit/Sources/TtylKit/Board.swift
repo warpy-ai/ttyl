@@ -10,6 +10,8 @@ public struct Board: Equatable, Sendable {
     public var messages: [String: [Message]] = [:]
     public var usage = Usage()
     public var workspaces: [Int: Workspace] = [:]
+    /// Each mate's latest turn, as far as the stream has shown it.
+    public var turns: [String: Turn] = [:]
     /// Where to resume after a reconnect.
     public var resume: Resume?
 
@@ -32,11 +34,13 @@ public struct Board: Equatable, Sendable {
             mates = Dictionary(ms.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             approvals = Dictionary(aps.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             messages = messages.filter { mates[$0.key] != nil }
+            turns = turns.filter { mates[$0.key] != nil }
         case .mate(let m):
             mates[m.id] = m
         case .mateClosed(let id):
             mates[id] = nil
             messages[id] = nil
+            turns[id] = nil
             approvals = approvals.filter { $0.value.mateId != id }
         case .message(let m):
             // Only conversations the phone has loaded; the rest load on open.
@@ -62,6 +66,10 @@ public struct Board: Equatable, Sendable {
             workspaces[n] = nil
         case .alert(let a):
             return [a]
+        case .turn(let u):
+            var t = turns[u.mateId] ?? Turn(id: u.turn, startedAt: u.startedAt)
+            t.apply(u)
+            turns[u.mateId] = t
         case .artifact, .other:
             break
         }

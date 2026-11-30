@@ -40,6 +40,12 @@ public enum Glyph {
         0x4FCFD6, 0xFF8F6B, 0xB4D660, 0xD8C29A,
     ]
 
+    /// The same tints for light mode (docs/DESIGN.md, "Mate identity").
+    public static let lightTints: [UInt32] = [
+        0x1F6FD1, 0x16845C, 0x9A6410, 0xB23A66, 0x6446C8,
+        0x0E7E86, 0xB44A26, 0x5D7A10, 0x7D6740,
+    ]
+
     public static func shapes(slot: Int) -> [Shape] { all[((slot % 9) + 9) % 9] }
     public static func tint(slot: Int) -> UInt32 { tints[((slot % 9) + 9) % 9] }
 }

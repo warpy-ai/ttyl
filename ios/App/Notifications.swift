@@ -83,7 +83,13 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
                     model.answer(a, action == "allow" ? .allow : .deny)
                 }
             default:
-                if let mate { model.path = [mate] }
+                guard let mate else { break }
+                // An ask opens on its review screen; everything else on the conversation.
+                if let about, model.board.approvals[about] != nil {
+                    model.path = [.review(mate)]
+                } else {
+                    model.path = [.mate(mate)]
+                }
             }
         }
     }

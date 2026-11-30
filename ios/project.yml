@@ -55,7 +55,6 @@ targets:
         # Only Apple's own encryption (HTTPS, Keychain), which is exempt, so
         # TestFlight and the App Store skip the export compliance question.
         ITSAppUsesNonExemptEncryption: false
-        UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: ttyl scans the pairing code shown on your Mac.

@@ -69,11 +69,11 @@ struct WorkspacesView: View {
 
     private func dropZone<C: View>(n: Int, @ViewBuilder _ content: () -> C) -> some View {
         content()
-            .background(target == n ? Theme.running.opacity(0.08) : Color.white.opacity(0.025),
+            .background(target == n ? Theme.running.opacity(0.08) : Theme.surface,
                         in: RoundedRectangle(cornerRadius: 28, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .stroke(target == n ? Theme.running : Color.white.opacity(0.06),
+                    .stroke(target == n ? Theme.running : Theme.edge,
                             style: StrokeStyle(lineWidth: 1.5, dash: target == n ? [5, 4] : [])))
             .dropDestination(for: String.self) { ids, _ in
                 for id in ids { model.move(id, to: n) }

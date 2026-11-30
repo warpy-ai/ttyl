@@ -26,6 +26,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .listRowBackground(Theme.surface)
                 Section("Notify me when") {
                     Toggle("A mate asks or needs approval", isOn: $asks)
                     Toggle("A mate replies", isOn: $replies)
@@ -38,6 +39,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                .listRowBackground(Theme.surface)
                 Section {
                     Toggle(isOn: .constant(false)) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -51,20 +53,23 @@ struct SettingsView: View {
                 } footer: {
                     Text("Notifications show while ttyl is open or was used recently. Notifications that reach a closed app need push, which is coming next.")
                 }
+                .listRowBackground(Theme.surface)
                 Section("Home") {
                     Toggle(isOn: $floating) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Floating bubbles")
-                            Text("Turns off with Reduce Motion").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                            Text("Animated honeycomb")
+                            Text("Halos breathe and turn. Off with Reduce Motion.").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
                         }
                     }
                 }
+                .listRowBackground(Theme.surface)
                 Section {
                     Button("Unpair this phone", role: .destructive) { confirmUnpair = true }
                 } footer: {
                     Text(t("ttyl {version} · protocol {n}", ["version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "", "n": 2]))
                         .font(Theme.mono(12))
                 }
+                .listRowBackground(Theme.surface)
             }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
