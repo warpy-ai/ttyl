@@ -32,13 +32,26 @@ export interface AcpOptions {
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 const MAX_IMAGE = 5 * 1024 * 1024
 
-/** The agent's session mode closest to ttyl's permission mode, if it offers one. */
-export function pickMode(mode: PermissionMode, available: { id: string; name?: string }[]): string | null {
+/** Modes that only read or answer: Cursor's "ask" is Q&A with no edits, not ttyl's ask-before-acting. */
+const READ_ONLY = /plan|^ask$/i
+
+/**
+ * The agent's session mode closest to ttyl's permission mode, if it offers
+ * one. `started` is the mode the session came up in: the agent's usual
+ * working mode (Cursor's "agent", OpenCode's "build") unless it is a
+ * read-only one, so leaving plan always lands somewhere that can edit.
+ */
+export function pickMode(mode: PermissionMode, available: { id: string; name?: string }[], started?: string | null): string | null {
   const find = (re: RegExp) => available.find((m) => re.test(m.id) || re.test(m.name ?? ''))?.id ?? null
+  const working =
+    find(/^(default|normal)$/i) ??
+    (started && available.some((m) => m.id === started) && !READ_ONLY.test(started) ? started : null) ??
+    available.find((m) => !READ_ONLY.test(m.id))?.id ??
+    null
   if (mode === 'plan') return find(/plan/i)
-  if (mode === 'accept_edits') return find(/accept|auto.?edit/i)
-  if (mode === 'auto') return find(/^auto$|auto.?(mode|approve)/i) ?? find(/accept|auto.?edit/i)
-  return find(/^default$|^ask$|^normal$/i)
+  if (mode === 'accept_edits') return find(/accept|auto.?edit/i) ?? working
+  if (mode === 'auto') return find(/^auto$|auto.?(mode|approve)/i) ?? find(/accept|auto.?edit/i) ?? working
+  return working
 }
 
 type Pair = { name: string; value: string }
@@ -78,6 +91,8 @@ export function createAcp(o: AcpOptions): Backend {
   let images = false
   let modes: { id: string; name?: string }[] = []
   let currentMode: string | null = null
+  /** The mode the session came up in. */
+  let startedMode: string | null = null
   /** The persona still has to go with the next message. */
   let introduce = false
   let turn: { texts: string[]; acted: boolean; stopped: boolean } | null = null
@@ -141,6 +156,7 @@ export function createAcp(o: AcpOptions): Backend {
         const r = await o.rpc.request('session/load', { sessionId: saved, cwd: o.cwd, mcpServers })
         modes = r?.modes?.availableModes ?? []
         currentMode = r?.modes?.currentModeId ?? null
+        startedMode = currentMode
         return saved
       } catch (e) {
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
@@ -163,13 +179,14 @@ export function createAcp(o: AcpOptions): Backend {
     }
     modes = r?.modes?.availableModes ?? []
     currentMode = r?.modes?.currentModeId ?? null
+    startedMode = currentMode
     introduce = !!o.instructions && !append
     writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
     return r.sessionId
   }
 
   async function applyMode(sessionId: string) {
-    const want = pickMode(mode, modes)
+    const want = pickMode(mode, modes, startedMode)
     if (!want || want === currentMode) return
     try {
       await o.rpc.request('session/set_mode', { sessionId, modeId: want })
