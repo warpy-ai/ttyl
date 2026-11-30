@@ -11,7 +11,7 @@ The window opens at launch. [[⌥Space]], a click on the menu bar icon, [[⌘Tab
 
 ## The title bar
 
-- **Workspaces**: one capsule holding your [workspaces](/docs/workspaces/), numbered `1`–`9`, each with its mates' icons. The current one shows full-size icons; the others are smaller and dimmed.
+- **Workspaces**: one capsule holding your [workspaces](/docs/workspaces/), numbered from `1` with no cap, each with its mates' icons; those that don't fit fold into `…`. The current one shows full-size icons; the others are smaller and dimmed.
 - **Inbox** button (or [[⌘B]]): shows the [Inbox column](/docs/inbox/#the-inbox-column) on the left.
 - **Light / dark**: follows the system until you pick one.
 

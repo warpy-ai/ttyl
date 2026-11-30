@@ -47,9 +47,9 @@ export function workspaceSlug(name: string): string {
   return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
 }
 
-/** Workspace `n` from `2` or a workspace's name, else null. */
+/** Workspace `n` from `2` (or `12`: no cap) or a workspace's name, else null. */
 export function workspaceByRef(ref: string, workspaces: { n: number; name: string | null }[] = []): number | null {
-  if (/^[1-9]$/.test(ref)) return Number(ref)
+  if (/^[1-9]\d*$/.test(ref)) return Number(ref)
   const slug = workspaceSlug(ref)
   if (!slug) return null
   return workspaces.find((w) => w.name && workspaceSlug(w.name) === slug)?.n ?? null
@@ -106,7 +106,7 @@ function dedupe(targets: Target[]): Target[] {
 
 /** `@2 @research @all @pam:2 @workspace:2` at the start of the message. */
 function mentions(input: string, open: MateView[], workspaces: RouteOptions['workspaces'], active?: number): Route | null {
-  const re = /^@([A-Za-z0-9-]+)(?::([1-9]))?(?![\w:])\s*/
+  const re = /^@([A-Za-z0-9-]+)(?::([1-9]\d*))?(?![\w:])\s*/
   const wsRe = /^@workspace:([A-Za-z0-9][A-Za-z0-9-]*)(?![\w:])\s*/i
   let rest = input.replace(/^\s+/, '')
   const targets: Target[] = []

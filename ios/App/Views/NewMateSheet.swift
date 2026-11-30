@@ -49,10 +49,9 @@ struct NewMateSheet: View {
                                 workspace = g.workspace.n
                             }
                         }
-                        if groups.count < 9 {
-                            let next = (groups.map(\.workspace.n).max() ?? 0) + 1
-                            choice("+ \(next)", on: picked == next) { workspace = next }
-                        }
+                        // No cap on workspaces: ttyld makes this one when the mate starts in it.
+                        let next = (groups.map(\.workspace.n).max() ?? 0) + 1
+                        choice("+ \(next)", on: picked == next) { workspace = next }
                     }
                 }
             }

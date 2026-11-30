@@ -26,7 +26,7 @@ export interface CommandContext {
 }
 
 /** A form the bar shows above the input while a command needs details. */
-export type CommandForm = { kind: 'workspace'; n: number; name?: string }
+export type CommandForm = { kind: 'workspace'; name?: string }
 
 /** What the bar shows once a command ran: a note, or an error. */
 export type CommandResult = { note?: string; error?: string } | void

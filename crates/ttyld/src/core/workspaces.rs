@@ -1,5 +1,6 @@
-//! Workspaces: numbered groups of mates, and where they work (docs/SPEC.md,
-//! "Workspaces"). A workspace points its mates at one or more of the
+//! Workspaces: the owner's projects, as many as they like, each a numbered
+//! group of mates and where they work (docs/SPEC.md, "Workspaces"). A
+//! workspace points its mates at one or more of the
 //! owner's directories, and they work right there: the session starts in
 //! the first, the others are added beside it. Each mate can instead get its
 //! own git worktree of every repository (`worktrees`), which the coding
@@ -8,9 +9,10 @@
 //!
 //! Settings live in the `workspaces` table; variable values live in a
 //! `0600` file per workspace in the data folder, never in SQLite and never
-//! in an API response.
+//! in an API response. ttyld picks new numbers (`POST /v1/workspaces`) and
+//! never hands out one that was used before.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use ttyl_api::api::{
@@ -24,6 +26,8 @@ const MAX_NAME: usize = 24;
 pub(crate) const MAX_DIRS: usize = 8;
 const MAX_SOURCES: usize = 8;
 const MAX_ENV: usize = 32;
+/// The highest workspace number ever used, in `meta`.
+const SEQ_KEY: &str = "workspace_seq";
 
 /// A workspace's stored settings.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -172,16 +176,6 @@ impl Settings {
             owner_dir,
         }
     }
-}
-
-/// Whether the owner created this workspace (it has a settings row, even
-/// an empty one), so it shows with no mates in it.
-fn created(db: &Connection, n: u32) -> bool {
-    db.query_row("SELECT 1 FROM workspaces WHERE n = ?1", [n], |_| Ok(()))
-        .optional()
-        .ok()
-        .flatten()
-        .is_some()
 }
 
 /// Whether the coding team is set up in workspace `n` (core/factory.rs).
@@ -388,21 +382,40 @@ impl Core {
         }
     }
 
-    /// Workspaces with mates or settings, in number order.
+    /// Every workspace, in number order: those the owner made (they have
+    /// a settings row) and any an open mate is in.
     pub fn workspaces(&self) -> Vec<WorkspaceView> {
         let inner = self.lock();
-        (1..=MAX_WORKSPACES)
+        let mut ns: BTreeSet<u32> = rows(&inner.db).into_iter().collect();
+        ns.extend(
+            inner
+                .live
+                .values()
+                .filter(|l| !l.closing)
+                .map(|l| l.rec.workspace),
+        );
+        ns.into_iter()
             .map(|n| self.workspace_view(&inner, n))
-            .filter(|w| {
-                created(&inner.db, w.n)
-                    || !w.mates.is_empty()
-                    || w.name.is_some()
-                    || !w.dirs.is_empty()
-                    || !w.sources.is_empty()
-                    || !w.context.is_empty()
-                    || !w.env_keys.is_empty()
-            })
             .collect()
+    }
+
+    /// Makes a workspace on a number never used before, with these
+    /// settings (`POST /v1/workspaces`).
+    pub fn create_workspace(self: &Arc<Self>, req: PutWorkspace) -> Result<WorkspaceUpdate> {
+        let n = {
+            let inner = self.lock();
+            let n = next_number(&inner.db)?;
+            ensure(&inner.db, n)?;
+            n
+        };
+        let out = self.put_workspace(n, req);
+        if out.is_err() {
+            // Settings it can't take leave no empty workspace behind; the
+            // number stays used.
+            let inner = self.lock();
+            let _ = inner.db.execute("DELETE FROM workspaces WHERE n = ?1", [n]);
+        }
+        out
     }
 
     pub fn workspace(&self, n: u32) -> Result<WorkspaceView> {
@@ -548,6 +561,7 @@ impl Core {
                     now_ms()
                 ],
             )?;
+            note_number(&inner.db, n)?;
             Self::audit(&inner, "workspace", None, &n.to_string());
             let ids: Vec<(String, Status)> = inner
                 .live
@@ -701,13 +715,72 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
 }
 
 pub(crate) fn check_n(n: u32) -> Result<()> {
-    if (1..=MAX_WORKSPACES).contains(&n) {
+    if n >= 1 {
         Ok(())
     } else {
-        Err(CoreError::NotFound(format!(
-            "workspaces are numbered 1 to {MAX_WORKSPACES}"
-        )))
+        Err(CoreError::NotFound("workspaces are numbered from 1".into()))
     }
+}
+
+/// Makes workspace `n` if it has no settings row yet, so it stays listed
+/// once its mates leave, and remembers its number.
+pub(crate) fn ensure(db: &Connection, n: u32) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT OR IGNORE INTO workspaces (n, updated_at) VALUES (?1, ?2)",
+        params![n, now_ms()],
+    )?;
+    note_number(db, n)
+}
+
+/// Raises the highest number ever used to `n`.
+pub(crate) fn note_number(db: &Connection, n: u32) -> rusqlite::Result<()> {
+    db.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE
+             SET value = MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER))",
+        params![SEQ_KEY, n.to_string()],
+    )?;
+    Ok(())
+}
+
+/// The next workspace number: one past every number ever used, by a
+/// workspace, a mate (closed ones too, since reopening one brings its
+/// workspace back), a routine or an artifact, so a removed workspace's
+/// number never comes back as a different one.
+pub(crate) fn next_number(db: &Connection) -> rusqlite::Result<u32> {
+    let max: i64 = db.query_row(
+        "SELECT MAX(
+             COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = ?1), 0),
+             COALESCE((SELECT MAX(n) FROM workspaces), 0),
+             COALESCE((SELECT MAX(workspace) FROM mates), 0),
+             COALESCE((SELECT MAX(workspace) FROM routines), 0),
+             COALESCE((SELECT MAX(workspace_id) FROM artifacts), 0))",
+        [SEQ_KEY],
+        |r| r.get(0),
+    )?;
+    Ok(u32::try_from(max + 1).unwrap_or(u32::MAX))
+}
+
+/// Workspaces with a settings row, in number order.
+pub(crate) fn rows(db: &Connection) -> Vec<u32> {
+    let Ok(mut stmt) = db.prepare("SELECT n FROM workspaces ORDER BY n") else {
+        return Vec::new();
+    };
+    stmt.query_map([], |r| r.get::<_, u32>(0))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+}
+
+/// Every workspace number something refers to: settings rows and every
+/// mate's, open or closed, in number order.
+pub(crate) fn known(db: &Connection) -> Vec<u32> {
+    let mut ns: BTreeSet<u32> = rows(db).into_iter().collect();
+    if let Ok(mut stmt) = db.prepare("SELECT DISTINCT workspace FROM mates") {
+        if let Ok(found) = stmt.query_map([], |r| r.get::<_, u32>(0)) {
+            ns.extend(found.flatten());
+        }
+    }
+    ns.into_iter().collect()
 }
 
 /// An existing folder, by absolute path (`~/` is the home folder).

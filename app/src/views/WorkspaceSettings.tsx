@@ -83,7 +83,8 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
     .sort()
   const members = mates.filter((c) => (c.workspace ?? 1) === workspace).sort((a, b) => a.number - b.number)
   const tabs = [...new Set([...list.map((w) => w.n), workspace])].sort((a, b) => a - b)
-  const next = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n) => !tabs.includes(n))
+  // A draft tab for a new workspace; saving it asks ttyld for the number.
+  const next = Math.max(0, ...tabs) + 1
 
   async function save() {
     if (!draft) return
@@ -108,15 +109,19 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
         body.dirs = [draft.dir.trim(), ...(await resolveRepos(bridge, draft.repos, setNote))].filter(Boolean)
         body.sources = sourcesOf(draft.repos)
       }
-      const out = await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace}`, body)
+      // A new one gets the number ttyld picks, never one used before.
+      const out = fresh
+        ? await bridge.api<WorkspaceUpdate>('POST', '/v1/workspaces', body)
+        : await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${workspace}`, body)
       setList((xs) => [...xs.filter((w) => w.n !== out.workspace.n), out.workspace].sort((a, b) => a.n - b.n))
       setDraft(toDraft(out.workspace))
+      if (out.workspace.n !== workspace) setWorkspace(out.workspace.n)
       setRows([])
       const name = (id: string) => {
         const c = mates.find((m) => m.id === id)
         return c ? label(c) : id
       }
-      const parts = [fresh ? t('Workspace {n} created.', { n: workspace }) : t('Saved.')]
+      const parts = [fresh ? t('Workspace {n} created.', { n: out.workspace.n }) : t('Saved.')]
       if (out.restarted.length) parts.push(t('Restarted {names} so the change applies.', { names: out.restarted.map(name).join(', ') }))
       if (out.pending.length)
         parts.push(
@@ -161,11 +166,9 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
             </button>
           )
         })}
-        {next && (
-          <button className="add" title={t('Settings for a new workspace; move mates into it from their icon')} onClick={() => setWorkspace(next)}>
-            +
-          </button>
-        )}
+        <button className="add" title={t('Settings for a new workspace; move mates into it from their icon')} onClick={() => setWorkspace(next)}>
+          +
+        </button>
       </div>
 
       <div className="ws-members">

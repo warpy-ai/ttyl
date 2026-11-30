@@ -115,7 +115,7 @@ Mate icons live in the window's title bar. They are gathered by **workspace**: a
 
 The row never runs off the window. When it doesn't fit in the title bar it steps down: other workspaces' icons go to 20 px, then the current one's to 28 px, then the other workspaces show only their number and a `+N`, and last the current one folds its last icons into `+N`. If numbers alone still don't fit, it wraps to a second line above. A `+N` whose hidden mates are in `ask` or `error` is amber.
 
-Workspaces are numbered 1 to 9. A workspace exists while it has a mate or once it is created (`/workspace create`, or the + tab in its settings), so an empty one shows as just its number. Mates start in the workspace you are in (the one you last picked, or the one holding the mate you target), or in the one a mention names: `@pam:2` starts `pam` in workspace 2. Workspace 1 always exists; removing another (`/workspace remove 2`, or Remove in its settings) moves its mates to 1 and deletes its settings and variables.
+Workspaces are the owner's projects, numbered from 1 with no cap: ttyld picks each new one's number and never reuses one. A workspace exists while it has a mate or once it is created (`/workspace create`, or the + tab in its settings), so an empty one shows as just its number. When the row runs out of room even with numbers alone, the workspaces that don't fit fold into "…": the current one stays, then those whose mates need you, then those with mates; "…" turns amber when a folded one needs you, and ⌘K finds any workspace by number or name. Mates start in the workspace you are in (the one you last picked, or the one holding the mate you target), or in the one a mention names: `@pam:2` starts `pam` in workspace 2. Workspace 1 always exists; removing another (`/workspace remove 2`, or Remove in its settings) moves its mates to 1 and deletes its settings and variables.
 
 **An icon** shows the clip glyph in its tint on a `glass` tile, the number in the bottom-left corner (mono, 10 px) and the status ring or badge.
 
@@ -332,7 +332,7 @@ Type to filter: every word has to match, and labels that start with what you typ
 
 | Command | Does |
 | --- | --- |
-| `/workspace create [name]` | Opens a form above the bar with every workspace setting (name, folder, repositories, environment as `KEY=value` lines, context). ⌘⏎ creates it on the next free number and makes it the current workspace. |
+| `/workspace create [name]` | Opens a form above the bar with every workspace setting (name, folder, repositories, environment as `KEY=value` lines, context). ⌘⏎ creates it on the number ttyld picks and makes it the current workspace. |
 | `/workspace remove <n>` | Removes workspace n; its mates move to 1. |
 | `/workspace <n>` · `/workspace settings [n]` | Switches to workspace n · opens its settings. |
 | `/model opus\|sonnet\|haiku\|default` | Same as the model picker. |

@@ -221,8 +221,8 @@ enum PluginCmd {
 
 #[derive(Debug, Subcommand)]
 enum TeamCmd {
-    /// Set the team up in a workspace (1-9): pm, eng and review work in
-    /// its repositories.
+    /// Set the team up in a workspace (its number): pm, eng and review work
+    /// in its repositories.
     Setup { workspace: u32 },
     /// Take the team out of a workspace.
     Off { workspace: u32 },

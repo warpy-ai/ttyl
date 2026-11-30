@@ -243,7 +243,7 @@ async fn mates_start_in_workspace_one_and_can_move() {
         .unwrap();
     assert_eq!(moved.workspace, 3);
     assert_eq!(f.core.get(&a.id).unwrap().workspace, 3);
-    // Out of range lands on the nearest workspace.
+    // Workspaces have no cap: moving to a number nobody used makes it.
     let moved = f
         .core
         .patch(
@@ -254,7 +254,17 @@ async fn mates_start_in_workspace_one_and_can_move() {
             },
         )
         .unwrap();
-    assert_eq!(moved.workspace, super::MAX_WORKSPACES);
+    assert_eq!(moved.workspace, 40);
+    assert!(f.core.workspaces().iter().any(|w| w.n == 40));
+    // There is no workspace 0.
+    let zero = f.core.patch(
+        &a.id,
+        PatchMate {
+            workspace: Some(0),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(zero, Err(CoreError::NotFound(_))));
 }
 
 #[tokio::test]
@@ -275,8 +285,18 @@ async fn a_mate_can_start_in_a_workspace_on_a_model_and_switch() {
         ..Default::default()
     });
     assert!(matches!(bad, Err(CoreError::BadRequest(_))));
+    // Any number past 9 works, and makes that workspace.
+    let twelve = f
+        .core
+        .create(CreateMate {
+            workspace: Some(12),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(twelve.workspace, 12);
+    assert!(f.core.workspaces().iter().any(|w| w.n == 12));
     let out = f.core.create(CreateMate {
-        workspace: Some(12),
+        workspace: Some(0),
         ..Default::default()
     });
     assert!(matches!(out, Err(CoreError::NotFound(_))));
@@ -340,6 +360,64 @@ async fn an_empty_workspace_shows_and_removing_one_moves_its_mates() {
         f.core.remove_workspace(1),
         Err(CoreError::BadRequest(_))
     ));
+}
+
+#[tokio::test]
+async fn ttyld_picks_workspace_numbers_and_never_reuses_one() {
+    let f = fixture();
+    let name = |s: &str| ttyl_api::api::PutWorkspace {
+        name: Some(s.into()),
+        ..Default::default()
+    };
+    // Twelve projects, numbered in order, past the old cap of nine.
+    let mut made = Vec::new();
+    for i in 1..=12 {
+        let w = f.core.create_workspace(name(&format!("p{i}"))).unwrap();
+        made.push(w.workspace.n);
+    }
+    assert_eq!(made, (1..=12).collect::<Vec<_>>());
+    assert_eq!(f.core.workspaces().len(), 12);
+    assert_eq!(f.core.workspace(11).unwrap().name.as_deref(), Some("p11"));
+
+    // A removed number doesn't come back, even when it was the highest.
+    f.core.remove_workspace(12).unwrap();
+    f.core.remove_workspace(10).unwrap();
+    assert_eq!(
+        f.core.create_workspace(name("next")).unwrap().workspace.n,
+        13
+    );
+
+    // Numbers a mate or PUT used count as taken too.
+    let a = new(&f.core);
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(30),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    f.core.put_workspace(40, name("forty")).unwrap();
+    assert_eq!(
+        f.core.create_workspace(name("after")).unwrap().workspace.n,
+        41
+    );
+
+    // Settings it can't take leave no workspace behind, and burn the number.
+    let bad = ttyl_api::api::PutWorkspace {
+        dirs: Some(vec!["/no/such/folder/here".into()]),
+        ..Default::default()
+    };
+    assert!(matches!(
+        f.core.create_workspace(bad),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(!f.core.workspaces().iter().any(|w| w.n == 42));
+    assert_eq!(
+        f.core.create_workspace(name("last")).unwrap().workspace.n,
+        43
+    );
 }
 
 #[tokio::test]
@@ -2227,7 +2305,8 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
             Err(CoreError::BadRequest(_))
         ));
     }
-    assert!(f.core.workspace(10).is_err());
+    assert!(f.core.workspace(0).is_err());
+    assert!(f.core.workspace(10).is_ok());
     let listed = f.core.workspaces();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].mates, vec![a.id.clone()]);

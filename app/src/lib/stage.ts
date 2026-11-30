@@ -45,7 +45,7 @@ export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { 
  */
 export function settingsSheet(name: string, workspace = 1): Sheet {
   const n = name.startsWith('workspace:') ? Number(name.slice(10)) : NaN
-  if (n >= 1 && n <= 9) return { kind: 'settings', tab: 'workspaces', workspace: n }
+  if (Number.isInteger(n) && n >= 1) return { kind: 'settings', tab: 'workspaces', workspace: n }
   const tab: ManageTab =
     name === 'workspaces' || name === 'team'
       ? 'workspaces'

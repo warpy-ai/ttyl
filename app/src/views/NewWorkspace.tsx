@@ -29,7 +29,7 @@ export async function resolveRepos(bridge: Bridge, repos: RepoChoice[], progress
   return out
 }
 
-export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bridge; n: number; name?: string; onDone(created: number | null): void }) {
+export function NewWorkspace({ bridge, name: initial, onDone }: { bridge: Bridge; name?: string; onDone(created: number | null): void }) {
   const [name, setName] = useState(initial ?? '')
   const [dir, setDir] = useState('')
   const [repos, setRepos] = useState<RepoChoice[]>([])
@@ -46,15 +46,17 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   const fromSource = repos.some((r) => r.kind === 'source' && (r.found?.repos ?? []).some((x) => !r.excluded.includes(x.path)))
   const teamReady = repos.some((r) => r.kind !== 'source') || fromSource || !!info?.git
 
-  // Set once the workspace exists, so a retry only sets the team up.
-  const [created, setCreated] = useState(false)
+  // The number ttyld picked, once the workspace exists, so a retry only
+  // sets the team up.
+  const [created, setCreated] = useState<number | null>(null)
 
   async function create() {
     if (busy) return
     const vars = rowsToEnv(env)
     if (vars.error) return setError(vars.error)
     setError(null)
-    if (!created) {
+    let n = created
+    if (n == null) {
       setBusy(t('Creating…'))
       try {
         const paths = await resolveRepos(bridge, repos, setBusy)
@@ -68,8 +70,10 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
           context,
           ...(Object.keys(vars.env).length ? { env: vars.env } : {}),
         }
-        await bridge.api<WorkspaceUpdate>('PUT', `/v1/workspaces/${n}`, body)
-        setCreated(true)
+        // ttyld picks the number, never one used before.
+        const out = await bridge.api<WorkspaceUpdate>('POST', '/v1/workspaces', body)
+        n = out.workspace.n
+        setCreated(n)
       } catch (e) {
         setBusy(null)
         return setError(String((e as Error).message ?? e))
@@ -92,7 +96,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
   return (
     <form
       className="new-ws glass"
-      aria-label={t('New workspace {n}', { n })}
+      aria-label={t('New workspace')}
       onSubmit={(e) => {
         e.preventDefault()
         void create()
@@ -100,7 +104,7 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !e.defaultPrevented) {
           e.preventDefault()
-          onDone(created ? n : null)
+          onDone(created)
         }
         if (e.key === 'Enter' && e.metaKey) {
           e.preventDefault()
@@ -109,14 +113,14 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
       }}
     >
       <header>
-        <span className="mono num">{n}</span>
+        {created != null && <span className="mono num">{created}</span>}
         <b>{t('New workspace')}</b>
         <span className="dim">{t('⌘⏎ to create · Esc to cancel')}</span>
       </header>
       <div className="grid">
         <label>
           <span>{t('Name')}</span>
-          <input autoFocus value={name} maxLength={24} placeholder={t('Workspace {n}', { n })} onChange={(e) => setName(e.target.value)} />
+          <input autoFocus value={name} maxLength={24} placeholder={dir.split('/').filter(Boolean).pop() ?? ''} onChange={(e) => setName(e.target.value)} />
         </label>
         <div className="field">
           <span>{t('Directory')}</span>
@@ -151,11 +155,11 @@ export function NewWorkspace({ bridge, n, name: initial, onDone }: { bridge: Bri
             <small className="dim">{teamReady ? t('pm, eng and review start in this workspace') : t('pm, eng and review, once there is a repository')}</small>
           </span>
         </label>
-        <button type="button" className="btn" onClick={() => onDone(created ? n : null)}>
+        <button type="button" className="btn" onClick={() => onDone(created)}>
           {t('Cancel')}
         </button>
         <button type="submit" className="btn primary" disabled={!!busy}>
-          {busy ?? (created ? t('Set up the team') : t('Create workspace'))}
+          {busy ?? (created != null ? t('Set up the team') : t('Create workspace'))}
         </button>
       </footer>
     </form>

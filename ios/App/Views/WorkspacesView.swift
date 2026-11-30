@@ -39,17 +39,16 @@ struct WorkspacesView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 22) {
                     ForEach(groups) { g in section(g.workspace, g.mates) }
-                    if next <= 9 {
-                        Text(t("Drop here for a new workspace {n}", ["n": next]))
-                            .font(.system(size: 13)).foregroundStyle(Theme.faint)
-                            .frame(maxWidth: .infinity, minHeight: 64)
-                            .background(target == next ? Theme.running.opacity(0.08) : Color.clear,
-                                        in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
-                                .stroke(target == next ? Theme.running : Color.white.opacity(0.08),
-                                        style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
-                            .modifier(DropTarget(n: next, target: $target))
-                    }
+                    // No cap on workspaces: dropping a mate here makes the next one.
+                    Text(t("Drop here for a new workspace {n}", ["n": next]))
+                        .font(.system(size: 13)).foregroundStyle(Theme.faint)
+                        .frame(maxWidth: .infinity, minHeight: 64)
+                        .background(target == next ? Theme.running.opacity(0.08) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
+                            .stroke(target == next ? Theme.running : Color.white.opacity(0.08),
+                                    style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
+                        .modifier(DropTarget(n: next, target: $target))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
