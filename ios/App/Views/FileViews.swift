@@ -9,6 +9,8 @@ enum FileSource: Hashable, Identifiable {
     case sent(FileRef)
     /// Something the owner attached to a message on the Mac.
     case attached(messageId: String, index: Int, Attachment)
+    /// One version of an artifact a mate published.
+    case artifact(id: String, version: Int, name: String)
 
     var id: String { cacheKey }
 
@@ -16,6 +18,7 @@ enum FileSource: Hashable, Identifiable {
         switch self {
         case .sent(let f): return f.name
         case .attached(_, _, let a): return a.name
+        case .artifact(_, _, let name): return name
         }
     }
 
@@ -23,6 +26,7 @@ enum FileSource: Hashable, Identifiable {
         switch self {
         case .sent(let f): return f.size
         case .attached(_, _, let a): return a.size
+        case .artifact: return 0
         }
     }
 
@@ -32,6 +36,8 @@ enum FileSource: Hashable, Identifiable {
         switch self {
         case .sent(let f): return "f-" + f.id
         case .attached(let m, let i, _): return "a-\(m)-\(i)"
+        // A version never changes once published.
+        case .artifact(let id, let n, _): return "r-\(id)-\(n)"
         }
     }
 
@@ -241,18 +247,21 @@ struct FileSheet: View {
 /// Shows a file by its name and local copy: a zoomable picture, rendered
 /// markdown, text or code, or Quick Look for anything else (PDF, Office,
 /// audio, video). Knows nothing about messages, so other places (artifacts)
-/// can show files with it too.
-struct FileViewer: View {
+/// can show files with it too: `bar` sits under the title.
+struct FileViewer<Bar: View>: View {
     let name: String
     let url: URL
+    var title: String?
+    @ViewBuilder var bar: () -> Bar
     @State private var source = false
 
     var body: some View {
         let kind = FileKind(name: name)
         NavigationStack {
             content(kind)
+                .safeAreaInset(edge: .top, spacing: 0) { bar() }
                 .background(Theme.bg)
-                .navigationTitle(Text(verbatim: name))
+                .navigationTitle(Text(verbatim: title ?? name))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbarBackground(Theme.bg, for: .navigationBar)
                 .toolbar {
@@ -307,6 +316,12 @@ struct FileViewer: View {
     static func text(_ url: URL) -> String? {
         guard let data = try? Data(contentsOf: url), data.count <= 4 * 1024 * 1024 else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+}
+
+extension FileViewer where Bar == EmptyView {
+    init(name: String, url: URL) {
+        self.init(name: name, url: url, bar: { EmptyView() })
     }
 }
 

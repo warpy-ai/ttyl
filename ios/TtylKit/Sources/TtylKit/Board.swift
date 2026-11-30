@@ -12,6 +12,8 @@ public struct Board: Equatable, Sendable {
     public var workspaces: [Int: Workspace] = [:]
     /// Each mate's latest turn, as far as the stream has shown it.
     public var turns: [String: Turn] = [:]
+    /// Artifacts of the conversations the phone opened, each at its newest.
+    public var artifacts: [String: ArtifactView] = [:]
     /// Where to resume after a reconnect.
     public var resume: Resume?
 
@@ -35,12 +37,14 @@ public struct Board: Equatable, Sendable {
             approvals = Dictionary(aps.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             messages = messages.filter { mates[$0.key] != nil }
             turns = turns.filter { mates[$0.key] != nil }
+            artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
         case .mate(let m):
             mates[m.id] = m
         case .mateClosed(let id):
             mates[id] = nil
             messages[id] = nil
             turns[id] = nil
+            artifacts = artifacts.filter { $0.value.mateId != id }
             approvals = approvals.filter { $0.value.mateId != id }
         case .message(let m):
             // Only conversations the phone has loaded; the rest load on open.
@@ -70,7 +74,9 @@ public struct Board: Equatable, Sendable {
             var t = turns[u.mateId] ?? Turn(id: u.turn, startedAt: u.startedAt)
             t.apply(u)
             turns[u.mateId] = t
-        case .artifact, .other:
+        case .artifact(let a):
+            merge(artifact: a)
+        case .other:
             break
         }
         return []

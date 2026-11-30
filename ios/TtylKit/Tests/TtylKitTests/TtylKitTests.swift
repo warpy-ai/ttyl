@@ -45,10 +45,11 @@ final class WireTests: XCTestCase {
         let alert = StreamFrame.parse(#"{"seq":9,"type":"alert","alert":{"id":"al","kind":"approval","mate_id":"m1","title":"inbox needs a yes","body":"Bash","at":3}}"#)
         if case .alert(let a)? = alert?.event { XCTAssertEqual(a.kind, .approval) } else { XCTFail() }
 
-        let artifact = StreamFrame.parse(#"{"seq":11,"type":"artifact","artifact":{"id":"a1","mate_id":"m1","workspace_id":2,"title":"Meal plan","kind":"doc","latest":3,"created_at":1,"updated_at":4,"versions":[{"n":1,"size":8,"created_at":1},{"n":3,"size":9,"created_at":4}]}}"#)
+        let artifact = StreamFrame.parse(#"{"seq":11,"type":"artifact","artifact":{"id":"a1","mate_id":"m1","workspace_id":2,"title":"Meal plan","kind":"doc","name":"meal-plan.md","latest":3,"created_at":1,"updated_at":4,"versions":[{"n":1,"size":8,"created_at":1},{"n":3,"size":9,"created_at":4}]}}"#)
         if case .artifact(let a)? = artifact?.event {
             XCTAssertEqual(a.workspaceId, 2)
             XCTAssertEqual(a.kind, .doc)
+            XCTAssertEqual(a.name, "meal-plan.md")
             XCTAssertEqual(a.versions.map(\.n), [1, 3])
         } else { XCTFail("not an artifact") }
 
@@ -292,6 +293,50 @@ final class TurnTests: XCTestCase {
 
         b.apply(StreamFrame(seq: 5, event: .mateClosed(id: "m1")))
         XCTAssertNil(b.turns["m1"])
+    }
+
+    func testBoardKeepsTheNewestArtifact() {
+        func view(_ latest: Int, title: String = "Meal plan", mate: String = "m1") -> ArtifactView {
+            ArtifactView(id: "a1", mateId: mate, workspaceId: 1, title: title, kind: .doc, name: "meal-plan.md",
+                         latest: latest, createdAt: 1, updatedAt: Int64(latest), versions: [])
+        }
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .snapshot(mates: [Mate(id: "m1", number: 1)], approvals: [])))
+        b.merge(artifact: view(2))
+        b.apply(StreamFrame(seq: 1, event: .artifact(view(3))))
+        XCTAssertEqual(b.artifacts["a1"]?.latest, 3)
+
+        // A list that loaded before v3 was published doesn't take it back.
+        b.merge(artifact: view(2))
+        XCTAssertEqual(b.artifacts["a1"]?.latest, 3)
+
+        // The same version with a new title replaces it.
+        b.apply(StreamFrame(seq: 2, event: .artifact(view(3, title: "Meals"))))
+        XCTAssertEqual(b.artifacts["a1"]?.title, "Meals")
+
+        b.apply(StreamFrame(seq: 3, event: .mateClosed(id: "m1")))
+        XCTAssertNil(b.artifacts["a1"])
+    }
+
+    func testAViewerOnTheLatestMovesToANewVersion() {
+        let shown = ArtifactShown.open(at: 2, latest: 2)
+        XCTAssertTrue(shown.follow)
+        XCTAssertEqual(shown.onLatest(2), shown)
+        let moved = shown.onLatest(3)
+        XCTAssertEqual(moved, ArtifactShown(version: 3, follow: true, moved: true))
+        XCTAssertNil(moved.available(3))
+    }
+
+    func testAViewerOnAnOlderVersionStaysAndOffersTheLatest() {
+        // Opened from an older card, or picked from the menu.
+        let shown = ArtifactShown.open(at: 1, latest: 2)
+        XCTAssertFalse(shown.follow)
+        XCTAssertEqual(shown.available(2), 2)
+        let after = shown.onLatest(3)
+        XCTAssertEqual(after, shown)
+        XCTAssertEqual(after.available(3), 3)
+        // Not known yet: taken as the latest.
+        XCTAssertTrue(ArtifactShown.open(at: 4).follow)
     }
 
     func testTurnKeepsTheNewestSteps() {
