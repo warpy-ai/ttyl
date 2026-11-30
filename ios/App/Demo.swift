@@ -4,8 +4,8 @@ import TtylKit
 
 /// A made-up Mac for the Simulator and screenshots: launch with `-demo`
 /// (and `-demoBriefing` for the line about time away, `-demoPublishEvery 15`
-/// for a new version of the release notes every 15 seconds). Debug builds only;
-/// nothing here reaches a network.
+/// for a new version of the release notes every 15 seconds, `-demoProbe` for
+/// the escape probe page). Debug builds only; nothing here talks to a Mac.
 enum Demo {
     static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     static var briefing: Bool { ProcessInfo.processInfo.arguments.contains("-demoBriefing") }
@@ -66,6 +66,7 @@ enum Demo {
             ],
             "m5": [
                 Message(id: "y1", mateId: "m5", role: .user, text: "Make the pricing page match the new tiers", createdAt: now - 12 * min),
+            ] + extras.map { extraMessage($0, at: now - 9 * min) } + [
                 Message(id: "y2", mateId: "m5", role: .mate, text: "The pricing page is live on the preview at `:4321/pricing`. Three tiers, and the annual toggle starts on yearly.\n\nOpen a PR?", createdAt: now - 6 * min, options: ["Open PR", "Not yet", "Show the diff"]),
             ],
             "m4": [
@@ -81,6 +82,7 @@ enum Demo {
             ],
         ]
         b.artifacts = [notes.id: notesView(latest: 3, at: now - 18 * min)]
+        for e in extras { b.artifacts[e.ref.id] = extraView(e, at: now - 9 * min) }
         b.turns = [
             "m5": Turn(id: "y1", startedAt: now - 10 * min, entries: [
                 TurnEntry(kind: .tool, text: "Read site/src/pages/pricing.astro", at: now - 10 * min),
@@ -118,6 +120,7 @@ enum Demo {
     }
 
     static func artifactBytes(_ id: String, version n: Int) -> Data {
+        if let e = extras.first(where: { $0.ref.id == id }) { return Data(e.body.utf8) }
         let lines = [
             "- **iPhone app.** A queue home under the honeycomb, and asks you answer in one tap.",
             "- **Projects.** No cap on projects; ttyld picks the workspace numbers.",
