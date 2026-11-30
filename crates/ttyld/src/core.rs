@@ -3427,6 +3427,7 @@ mod pr_sets;
 mod profiles;
 mod prs;
 mod routines;
+pub(crate) mod sessions;
 mod set;
 mod skills;
 mod sleep;

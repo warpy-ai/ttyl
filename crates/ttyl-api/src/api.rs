@@ -241,6 +241,37 @@ pub struct ClosedMate {
     pub last_message: Option<String>,
 }
 
+/// Where a session or a run stands (docs/PROJECTS.md, "Session").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionState {
+    /// Its mate is working in it.
+    Active,
+    /// Set aside to come back to.
+    Waiting,
+    Done,
+    Archived,
+}
+
+impl SessionState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Waiting => "waiting",
+            Self::Done => "done",
+            Self::Archived => "archived",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "active" => Self::Active,
+            "waiting" => Self::Waiting,
+            "archived" => Self::Archived,
+            _ => Self::Done,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowState {
     pub x: f64,

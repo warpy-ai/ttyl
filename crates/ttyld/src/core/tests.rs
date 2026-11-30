@@ -4939,3 +4939,113 @@ async fn a_deleted_folder_artifact_stays_deleted() {
     f.core.delete_artifact(&other).unwrap();
     assert!(elsewhere.exists());
 }
+
+/// Every row a query returns, its columns joined with ` | `.
+fn table(db: &Connection, sql: &str) -> Vec<String> {
+    use rusqlite::types::Value;
+    let mut stmt = db.prepare(sql).unwrap();
+    let n = stmt.column_count();
+    stmt.query_map([], |r| {
+        let cols = (0..n)
+            .map(|i| {
+                Ok(match r.get::<_, Value>(i)? {
+                    Value::Null => "NULL".into(),
+                    Value::Integer(v) => v.to_string(),
+                    Value::Real(v) => v.to_string(),
+                    Value::Text(t) => t,
+                    Value::Blob(b) => format!("{b:?}"),
+                })
+            })
+            .collect::<rusqlite::Result<Vec<String>>>()?;
+        Ok(cols.join(" | "))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+#[test]
+fn mates_from_before_sessions_get_one_session_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mate.db");
+    let old = Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("../../tests/fixtures/pre_sessions.sql"))
+        .unwrap();
+    old.execute_batch(
+        "INSERT INTO mates (id, number, profile, slot, secret, created_at, closed_at,
+                            workspace, model)
+         VALUES ('c_pm', 1, 'pm', 0, 'x', 100, NULL, 2, NULL),
+                ('c_eng', 2, 'eng', 1, 'x', 200, NULL, 2, 'codex/gpt-5.5'),
+                ('c_old', 3, 'default', 2, 'x', 300, 900, 1, 'sonnet');
+         INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at)
+         VALUES ('m1', 1, 'c_pm', 'user', 'system', 'Your previous session ended.', 110),
+                ('m2', 2, 'c_pm', 'user', 'chat', '  ', 120),
+                ('m3', 3, 'c_pm', 'user', 'chat',
+                 'Plan the
+                  login page for the new onboarding flow, with SSO and passkeys', 130),
+                ('m4', 4, 'c_pm', 'mate', 'chat', 'On it.', 140),
+                ('m5', 5, 'c_eng', 'user', 'handoff', 'Build the login page', 210),
+                ('m6', 6, 'c_eng', 'mate', 'chat', 'Built it.', 220),
+                ('m7', 7, 'c_pm', 'user', 'handoff', 'Review the login page', 230),
+                ('m8', 8, 'c_old', 'user', 'chat', 'Summarize my inbox', 310),
+                ('m9', 9, 'c_old', 'mate', 'chat', 'Three emails.', 320),
+                ('m10', 10, 'c_pm', 'user', 'chat', 'Looks good', 400);
+         INSERT INTO handoffs (id, run, from_id, from_label, to_id, to_label, task, msg_id,
+                               created_at)
+         VALUES ('h2', 'r_1', 'c_eng', '#2 eng', 'c_pm', '#1 pm', 'Review the login page',
+                 'm7', 230),
+                ('h1', 'r_1', 'c_pm', '#1 pm', 'c_eng', '#2 eng', 'Build the login page',
+                 'm5', 210);",
+    )
+    .unwrap();
+    drop(old);
+
+    let db = crate::db::open(&path).unwrap();
+    // Open mates' sessions are active, the closed one's done. The title is
+    // the first owner chat message with words in it, on one line.
+    assert_eq!(
+        table(
+            &db,
+            "SELECT m.id, s.state, s.title, s.agent, s.workspace, s.created_at, s.updated_at,
+                    s.run_id, s.native_id
+             FROM mates m JOIN sessions s ON s.id = m.session_id AND s.mate_id = m.id
+             ORDER BY m.number"
+        ),
+        [
+            "c_pm | active | Plan the login page for the new onboarding flow, with SSO a… \
+             | claude | 2 | 100 | 400 | NULL | NULL",
+            "c_eng | active | Untitled | codex | 2 | 200 | 220 | NULL | NULL",
+            "c_old | done | Summarize my inbox | claude | 1 | 300 | 320 | NULL | NULL",
+        ]
+    );
+    assert_eq!(table(&db, "SELECT COUNT(*) FROM sessions"), ["3"]);
+    assert_eq!(
+        table(
+            &db,
+            "SELECT COUNT(*) FROM messages m JOIN mates c ON c.id = m.mate_id
+             WHERE m.session_id = c.session_id"
+        ),
+        ["10"]
+    );
+    // The run takes its sender's workspace and its first handoff's task.
+    assert_eq!(
+        table(
+            &db,
+            "SELECT id, workspace, title, state, created_at FROM runs"
+        ),
+        ["r_1 | 2 | Build the login page | done | 210"]
+    );
+
+    let everything = |db: &Connection| {
+        [
+            "SELECT * FROM sessions ORDER BY id",
+            "SELECT * FROM runs ORDER BY id",
+            "SELECT id, session_id FROM mates ORDER BY id",
+            "SELECT id, session_id FROM messages ORDER BY id",
+        ]
+        .map(|q| table(db, q))
+    };
+    let first = everything(&db);
+    drop(db);
+    assert_eq!(everything(&crate::db::open(&path).unwrap()), first);
+}
