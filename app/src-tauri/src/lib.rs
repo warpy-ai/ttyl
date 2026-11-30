@@ -73,6 +73,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             daemon::api,
             daemon::open_file,
+            daemon::artifact_bytes,
+            daemon::artifact_file,
             daemon::open_terminal,
             daemon::open_mate_folder,
             daemon::open_url,

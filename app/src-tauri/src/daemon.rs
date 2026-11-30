@@ -144,27 +144,98 @@ pub async fn open_file(
         .raw(Method::GET, &format!("/v1/files/{id}"), None::<&()>)
         .await
         .map_err(|e| e.to_string())?;
-    let name = std::path::Path::new(&name)
+    open_copy(&bytes, &name, &id, reveal)
+}
+
+/// Writes `bytes` to ~/Downloads as `name` and opens it, or shows it in
+/// Finder. A copy already there with the same bytes is reused.
+fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(), String> {
+    let name = std::path::Path::new(name)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| id.clone());
+        .unwrap_or_else(|| fallback.to_string());
     let dir = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default()
         .join("Downloads");
     let mut path = dir.join(&name);
     let mut n = 1;
-    while path.exists() {
+    while path.exists() && std::fs::read(&path).ok().as_deref() != Some(bytes) {
         path = dir.join(format!("{n} {name}"));
         n += 1;
     }
-    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    if !path.exists() {
+        std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    }
     let mut cmd = std::process::Command::new("open");
     if reveal {
         cmd.arg("-R");
     }
     cmd.arg(&path).spawn().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+async fn artifact_raw(daemon: &Daemon, id: &str, version: u32) -> Result<Vec<u8>, String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err("bad artifact id".into());
+    }
+    let bytes = daemon
+        .client
+        .raw(
+            Method::GET,
+            &format!("/v1/artifacts/{id}/v/{version}/raw"),
+            None::<&()>,
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(bytes.to_vec())
+}
+
+/// One version of an artifact, as bytes, for its side-panel tab.
+#[tauri::command]
+pub async fn artifact_bytes(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    id: String,
+    version: u32,
+) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(
+        artifact_raw(&daemon, &id, version).await?,
+    ))
+}
+
+/// What the artifact tab does with a version: `copy` puts its text on the
+/// clipboard, `save` asks where to save it (false when cancelled), `open`
+/// and `reveal` save a copy to ~/Downloads and open it or show it in Finder.
+#[tauri::command]
+pub async fn artifact_file(
+    app: AppHandle,
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    id: String,
+    version: u32,
+    name: String,
+    action: String,
+) -> Result<bool, String> {
+    let bytes = artifact_raw(&daemon, &id, version).await?;
+    match action.as_str() {
+        "copy" => crate::folders::pbcopy(&bytes)?,
+        "open" | "reveal" => open_copy(&bytes, &name, &id, action == "reveal")?,
+        "save" => {
+            use tauri_plugin_dialog::DialogExt;
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            app.dialog()
+                .file()
+                .set_file_name(&name)
+                .save_file(move |picked| {
+                    let _ = tx.send(picked.and_then(|p| p.into_path().ok()));
+                });
+            let Some(path) = rx.await.map_err(|e| e.to_string())? else {
+                return Ok(false);
+            };
+            std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
+        }
+        _ => return Err(format!("unknown action {action}")),
+    }
+    Ok(true)
 }
 
 /// Opens an https URL (an integration sign-in or a provider's console) in

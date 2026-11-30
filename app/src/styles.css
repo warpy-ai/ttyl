@@ -656,9 +656,11 @@ button { font: inherit; color: inherit; }
 }
 .msg code { font: 13px var(--mono); background: var(--fill-soft); padding: 0 3px; border-radius: 4px; }
 /* Rare UI's code block in a reply: the app's .msg rules stay off its insides. */
-.msg .reply-code { margin: 6px 0; white-space: normal; border-radius: 10px; }
-.msg .reply-code pre { margin: 0; padding: 0; border-radius: 0; background: none; font: 12.5px/20px var(--mono); }
-.msg .reply-code [data-slot='code-block-header'] { height: 30px; }
+.msg .reply-code, .art-body .reply-code { margin: 6px 0; white-space: normal; border-radius: 10px; }
+.msg .reply-code pre, .art-body .reply-code pre { margin: 0; padding: 0; border-radius: 0; background: none; font: 12.5px/20px var(--mono); }
+.msg .reply-code [data-slot='code-block-header'], .art-body .reply-code [data-slot='code-block-header'] { height: 30px; }
+/* Prism marks Markdown tables `.token.table`, which Tailwind's `table` utility turns into display: table. */
+.token.table { display: inline; }
 .file-chip {
   display: inline-flex;
   gap: 8px;
@@ -669,6 +671,15 @@ button { font: inherit; color: inherit; }
   border: 0;
   font-size: 13px;
 }
+/* An artifact a mate published: opens in the side panel (components/ArtifactTab.tsx). */
+.art-card {
+  display: inline-flex; gap: 8px; align-items: center; max-width: 100%;
+  padding: 8px 12px; border-radius: 10px; border: 1px solid var(--edge);
+  background: var(--fill-soft); color: var(--text); font-size: 13px; text-align: left;
+}
+.art-card:hover { background: var(--fill); }
+.art-card-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-glyph { flex: none; color: var(--text-dim); }
 .answers { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip.answer { border: 0; padding: 0 10px; cursor: default; }
 .chip.answer:hover { background: var(--edge); }
@@ -1921,6 +1932,11 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .pr-check { display: flex; align-items: center; gap: 8px; border: 0; background: none; padding: 2px 0; font-size: 12px; color: var(--text); text-align: left; min-width: 0; }
 .pr-check:not(:disabled):hover .pr-check-name { text-decoration: underline; }
 .pr-check-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 11px; }
+.art-meta { align-items: center; padding-bottom: 6px; }
+.art-version { height: 22px; font-size: 12px; }
+.art-note { color: var(--text); }
+.sub-meta .link.art-newer { color: var(--text); font-weight: 600; }
+.art-image { max-width: 100%; height: auto; align-self: flex-start; border-radius: 6px; background: var(--fill-soft); }
 .pr-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pr-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; }
 .pr-btn:hover:not(:disabled) { background: var(--fill); }

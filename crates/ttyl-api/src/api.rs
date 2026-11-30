@@ -627,6 +627,9 @@ pub struct ArtifactView {
     pub workspace_id: u32,
     pub title: String,
     pub kind: ArtifactKind,
+    /// The name of the file it was published from, e.g. `meal-plan.md`:
+    /// what saving a copy calls it, and its extension picks the highlighting.
+    pub name: String,
     /// The newest version's number.
     pub latest: u32,
     pub created_at: i64,

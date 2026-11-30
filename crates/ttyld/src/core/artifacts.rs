@@ -476,7 +476,8 @@ fn views(
 ) -> rusqlite::Result<Vec<ArtifactView>> {
     let mut out: Vec<ArtifactView> = db
         .prepare(&format!(
-            "SELECT id, mate_id, workspace_id, title, kind, latest, created_at, updated_at
+            "SELECT id, mate_id, workspace_id, title, kind, latest, created_at, updated_at,
+                    source_path
              FROM artifacts {filter}"
         ))?
         .query_map(args, |r| {
@@ -486,6 +487,10 @@ fn views(
                 workspace_id: r.get(2)?,
                 title: r.get(3)?,
                 kind: ArtifactKind::parse(&r.get::<_, String>(4)?),
+                name: Path::new(&r.get::<_, String>(8)?)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
                 latest: r.get(5)?,
                 created_at: r.get(6)?,
                 updated_at: r.get(7)?,

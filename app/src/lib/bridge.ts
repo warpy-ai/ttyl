@@ -56,6 +56,13 @@ export interface Shell {
   windowShows(mates: string[], huddle: boolean): void
 
   openFile(id: string, name: string, reveal?: boolean): Promise<void>
+  /** One artifact version's bytes (`GET /v1/artifacts/{id}/v/{version}/raw`). */
+  artifactBytes(id: string, version: number): Promise<Uint8Array>
+  /**
+   * Copies one artifact version's text, saves it where you pick (false when
+   * you cancel), or saves a copy to Downloads and opens it or shows it in Finder.
+   */
+  artifactFile(id: string, version: number, name: string, action: 'copy' | 'save' | 'open' | 'reveal'): Promise<boolean>
   openTerminal(mateId: string): Promise<void>
   /** The mate's folder of worktrees in Finder, or (`editor`) the whole set in the editor. */
   openMateFolder(mateId: string, editor: boolean): Promise<void>

@@ -1235,6 +1235,24 @@ const ptBR: Record<string, string> = {
   'a file, or empty for the folder': 'um arquivo, ou vazio para a pasta',
   'Command to run': 'Comando para rodar',
   'File to open in Neovim': 'Arquivo para abrir no Neovim',
+  // components/ArtifactTab.tsx, components/Subagents.tsx, views/Box.tsx (artifacts)
+  'Loading…': 'Carregando…',
+  'Version': 'Versão',
+  'v{n} (latest) · {when}': 'v{n} (a mais nova) · {when}',
+  'v{n} · {when}': 'v{n} · {when}',
+  'Updated to v{n}': 'Atualizado pra v{n}',
+  'v{n} available': 'v{n} disponível',
+  'Copy': 'Copiar',
+  'Save as…': 'Salvar como…',
+  'Open in app': 'Abrir no app',
+  'Open in the default app': 'Abrir no app padrão',
+  'Show in Finder': 'Mostrar no Finder',
+  'Preview': 'Prévia',
+  'Source': 'Código',
+  'Artifact': 'Artefato',
+  'Artifact {name}': 'Artefato {name}',
+  'Open it beside the chat': 'Abrir ao lado da conversa',
+  'v{n} is newer': 'a v{n} é mais nova',
 }
 
 export default ptBR

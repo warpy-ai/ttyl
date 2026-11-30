@@ -1,0 +1,207 @@
+// An artifact in the side panel (docs/ARTIFACTS-PHASE-1.md, A5): one
+// version at a time, drawn with the renderers replies use. A mate wrote
+// it, so nothing in it runs: Markdown goes through the reply renderer, a
+// page and code show as text, SVG loads as an image.
+
+import { Suspense, useEffect, useMemo, useState } from 'react'
+import { AppWindow, FileCode, FileText, ImageIcon, Table } from 'lucide-react'
+import type { Bridge } from '../lib/bridge.ts'
+import type { ArtifactKind, ArtifactView } from '../lib/types.ts'
+import { available, extOf, hasSource, imageType, openAt, parseTable, type ArtifactTab as Tab } from '../lib/artifacts.ts'
+import { prismLanguage } from '../lib/markdown.ts'
+import { ago } from '../lib/store.ts'
+import { CodeBlock, GLASS, Reply } from './Reply.tsx'
+import { t } from '../lib/i18n/index.ts'
+
+const GLYPHS = { doc: FileText, code: FileCode, table: Table, image: ImageIcon, page: AppWindow }
+
+/** What kind of artifact it is, as a small icon. */
+export function ArtifactGlyph({ kind, size = 14 }: { kind: ArtifactKind; size?: number }) {
+  const Icon = GLYPHS[kind]
+  return <Icon className="art-glyph" size={size} strokeWidth={1.75} aria-hidden />
+}
+
+type Loaded = { version: number; bytes: Uint8Array } | { version: number; error: string }
+
+export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; id: string; view?: ArtifactView; tab: Tab; onTab(next: Tab): void }) {
+  // The box keeps every artifact of its mate; one it doesn't know yet is read here.
+  const [own, setOwn] = useState<ArtifactView | { error: string } | null>(null)
+  useEffect(() => {
+    if (view) return
+    let live = true
+    bridge
+      .api<ArtifactView>('GET', `/v1/artifacts/${id}`)
+      .then((a) => live && setOwn(a))
+      .catch((e) => live && setOwn({ error: String((e as Error).message ?? e) }))
+    return () => {
+      live = false
+    }
+  }, [bridge, id, !view])
+  const a = view ?? (own && 'id' in own ? own : undefined)
+
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  useEffect(() => {
+    let live = true
+    bridge
+      .artifactBytes(id, tab.version)
+      .then((bytes) => live && setLoaded({ version: tab.version, bytes }))
+      .catch((e) => live && setLoaded({ version: tab.version, error: String((e as Error).message ?? e) }))
+    return () => {
+      live = false
+    }
+  }, [bridge, id, tab.version])
+
+  // "Updated to v<n>" for a moment after the tab moved on its own.
+  useEffect(() => {
+    if (!tab.moved) return
+    const h = setTimeout(() => onTab({ ...tab, moved: false }), 2500)
+    return () => clearTimeout(h)
+  }, [tab.moved, tab.version])
+
+  const [source, setSource] = useState(false)
+  const [done, setDone] = useState<string | null>(null)
+  const [actError, setActError] = useState<string | null>(null)
+
+  if (!a) {
+    return (
+      <div className="sub-body">
+        {own && 'error' in own ? <div className="sub-error">{own.error}</div> : <div className="sub-live">{t('Loading…')}</div>}
+      </div>
+    )
+  }
+
+  const newer = available(tab, a.latest)
+  const toggles = hasSource(a.kind, a.name)
+  const raster = a.kind === 'image' && extOf(a.name) !== 'svg'
+  const act = async (action: 'copy' | 'save' | 'open' | 'reveal') => {
+    setActError(null)
+    try {
+      const ok = await bridge.artifactFile(id, tab.version, a.name, action)
+      if (ok && action === 'copy') {
+        setDone(t('Copied'))
+        setTimeout(() => setDone(null), 2000)
+      }
+    } catch (e) {
+      setActError(String((e as Error).message ?? e))
+    }
+  }
+
+  return (
+    <>
+      <div className="sub-meta art-meta">
+        <select
+          className="art-version"
+          value={tab.version}
+          aria-label={t('Version')}
+          onChange={(e) => {
+            const n = Number(e.target.value)
+            onTab(openAt(n, a.latest))
+          }}
+        >
+          {[...a.versions].reverse().map((v) => (
+            <option key={v.n} value={v.n}>
+              {v.n === a.latest ? t('v{n} (latest) · {when}', { n: v.n, when: ago(v.created_at) }) : t('v{n} · {when}', { n: v.n, when: ago(v.created_at) })}
+            </option>
+          ))}
+        </select>
+        {tab.moved ? (
+          <span className="art-note">{t('Updated to v{n}', { n: tab.version })}</span>
+        ) : newer ? (
+          <button className="link art-newer" onClick={() => onTab(openAt(newer, a.latest))}>
+            {t('v{n} available', { n: newer })}
+          </button>
+        ) : null}
+        <span style={{ flex: 1 }} />
+        {!raster && (
+          <button className="link" onClick={() => void act('copy')}>
+            {done ?? t('Copy')}
+          </button>
+        )}
+        <button className="link" onClick={() => void act('save')}>
+          {t('Save as…')}
+        </button>
+        <button className="link" title={t('Open in the default app')} onClick={() => void act('open')}>
+          {t('Open in app')}
+        </button>
+        <button className="link" onClick={() => void act('reveal')}>
+          {t('Show in Finder')}
+        </button>
+      </div>
+      {toggles && (
+        <div className="pr-views" role="tablist">
+          {(
+            [
+              [false, t('Preview')],
+              [true, t('Source')],
+            ] as const
+          ).map(([v, word]) => (
+            <button key={word} role="tab" aria-selected={source === v} className={`pr-view${source === v ? ' on' : ''}`} onClick={() => setSource(v)}>
+              {word}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="sub-body art-body">
+        {actError && <div className="sub-error">{actError}</div>}
+        {!loaded || loaded.version !== tab.version ? (
+          <div className="sub-live">{t('Loading…')}</div>
+        ) : 'error' in loaded ? (
+          <div className="sub-error">{loaded.error}</div>
+        ) : (
+          <Version a={a} bytes={loaded.bytes} source={toggles && source} />
+        )}
+      </div>
+    </>
+  )
+}
+
+/** One version's content, rendered or as its source. */
+function Version({ a, bytes, source }: { a: ArtifactView; bytes: Uint8Array; source: boolean }) {
+  const image = a.kind === 'image' && !source
+  // A data: URL, which the app's content policy allows for images (a blob: URL it doesn't).
+  const url = useMemo(() => (image ? dataUrl(bytes, imageType(a.name)) : null), [image, bytes, a.name])
+  const text = useMemo(() => (image ? '' : new TextDecoder().decode(bytes)), [image, bytes])
+
+  if (url) return <img className="art-image" src={url} alt={a.title} />
+  if (a.kind === 'doc' && !source) return <Reply text={text} fresh={false} className="sub-reply" />
+  if (a.kind === 'table' && !source) {
+    const [head = [], ...rows] = parseTable(text, extOf(a.name) === 'tsv' ? '\t' : ',')
+    return (
+      <div className="md">
+        <div className="md-table">
+          <table>
+            <thead>
+              <tr>
+                {head.map((c, i) => (
+                  <th key={i}>{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={i}>
+                  {r.map((c, j) => (
+                    <td key={j}>{c}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )
+  }
+  const ext = extOf(a.name)
+  const language = a.kind === 'page' ? 'markup' : a.kind === 'doc' ? 'markdown' : a.kind === 'table' ? 'text' : prismLanguage(ext || 'text')
+  return (
+    <Suspense fallback={<pre className="mono">{text}</pre>}>
+      <CodeBlock className="reply-code" code={text} language={language} filename={a.name} palette="github" showLineNumbers style={GLASS} />
+    </Suspense>
+  )
+}
+
+function dataUrl(bytes: Uint8Array, type: string): string {
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return `data:${type};base64,${btoa(bin)}`
+}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { SubagentDetail, ApprovalView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
+import type { SubagentDetail, ApprovalView, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
+import { mergeArtifact } from './artifacts.ts'
 import { t } from './i18n/index.ts'
 
 export interface DaemonState {
@@ -176,6 +177,28 @@ export function useSubagents(bridge: Shell, mateId: string): SubagentDetail[] {
     }
   }, [bridge, mateId])
   return agents
+}
+
+/** A mate's artifacts by id, each at its newest version, kept current. */
+export function useArtifacts(bridge: Shell, mateId: string): Map<string, ArtifactView> {
+  const [all, setAll] = useState<Map<string, ArtifactView>>(new Map())
+  useEffect(() => {
+    setAll(new Map())
+    if (!mateId) return
+    let live = true
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'artifact' && ev.artifact.mate_id === mateId) setAll((m) => mergeArtifact(m, ev.artifact))
+    })
+    bridge
+      .api<ArtifactView[]>('GET', `/v1/artifacts?mate=${encodeURIComponent(mateId)}`)
+      .catch(() => [] as ArtifactView[])
+      .then((list) => live && setAll((m) => list.reduce(mergeArtifact, m)))
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, mateId])
+  return all
 }
 
 /** Folds one `agent` event into the list: the new summary, and new lines added. */

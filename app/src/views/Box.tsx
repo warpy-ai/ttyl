@@ -6,10 +6,12 @@ import { Thumb } from '../components/Thumb.tsx'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
-import { label, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
+import { label, useArtifacts, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
+import { artifactTabId, onLatest, openAt, parseArtifactTab, type ArtifactTab } from '../lib/artifacts.ts'
+import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, MateView, MessageView, TurnView, WorkspaceView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactRef, MateView, MessageView, TurnView, WorkspaceView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
@@ -146,8 +148,13 @@ function Message({
   bridge,
   refs,
   turn,
+  latest,
+  onArtifact,
 }: {
   bridge: Bridge
+  /** For an artifact message: the artifact's newest version, when known. */
+  latest?: number
+  onArtifact(a: ArtifactRef): void
   /** Resolves links and #N references in the mate's words. */
   refs: Refs
   /** For a reply: the finished turn behind it, which its "Worked for" line unfolds. */
@@ -216,7 +223,14 @@ function Message({
         {m.role === 'user' && m.from && <div className="to">{t('from {name}', { name: m.from })}</div>}
         {m.role === 'user' && m.recipients && <div className="to">{t('to {names}', { names: m.recipients })}</div>}
         {m.role === 'user' && m.routine && <div className="to">{t('routine')}</div>}
-        {m.file ? (
+        {m.artifact ? (
+          <button className="art-card" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
+            <ArtifactGlyph kind={m.artifact.kind} />
+            <span className="art-card-title">{m.artifact.title}</span>
+            <span className="dim mono">v{m.artifact.version}</span>
+            {latest != null && latest > m.artifact.version && <span className="dim">{t('v{n} is newer', { n: latest })}</span>}
+          </button>
+        ) : m.file ? (
           <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title={t('Click to open, ⌥-click to show in Finder')}>
             <span>📄</span>
             {m.file.name}
@@ -348,6 +362,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const github = useWorkspaceGithub(bridge, mate?.workspace)
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
+  // The mate's artifacts at their newest, and what each open artifact tab shows.
+  const artifacts = useArtifacts(bridge, mateId)
+  const [artTabs, setArtTabs] = useState<Record<string, ArtifactTab>>({})
   const openSub = (id: string) => {
     if (subActive === id) return setSubActive(null)
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
@@ -358,6 +375,23 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     setSubTabs((t) => (t.includes(id) ? t : [...t, id]))
     setSubActive(id)
   }
+  // A card opens its artifact's tab at the card's version.
+  const openArtifact = (a: ArtifactRef) => {
+    setArtTabs((tabs) => ({ ...tabs, [a.id]: openAt(a.version, artifacts.get(a.id)?.latest) }))
+    showSub(artifactTabId(a.id))
+  }
+  // A new version moves a tab that was on the latest; one on an older version stays.
+  useEffect(() => {
+    setArtTabs((tabs) => {
+      let changed = false
+      const next: Record<string, ArtifactTab> = {}
+      for (const [id, tab] of Object.entries(tabs)) {
+        next[id] = onLatest(tab, artifacts.get(id)?.latest ?? tab.version)
+        changed ||= next[id] !== tab
+      }
+      return changed ? next : tabs
+    })
+  }, [artifacts])
   // The divider between the conversation and the side panel.
   const row = useRef<HTMLDivElement>(null)
   const [panelW, setPanelW] = useState(savedPanelWidth)
@@ -417,7 +451,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const helperIds = helpers.map((h) => h.id).join(' ')
   useEffect(() => {
     const known = new Set([...subagents.map((a) => a.id), ...helpers.map((h) => h.id)])
-    const keep = (t: string) => known.has(t) || parsePullTab(t) != null
+    const keep = (t: string) => known.has(t) || parsePullTab(t) != null || parseArtifactTab(t) != null
     if (subTabs.some((t) => !keep(t))) {
       const rest = subTabs.filter(keep)
       setSubTabs(rest)
@@ -896,6 +930,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             bridge={bridge}
             refs={refs}
             turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
+            latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
+            onArtifact={openArtifact}
           />
         ))}
         {live && (
@@ -1001,6 +1037,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               keys={!approval}
               onDeny={() => document.getElementById(`helper-note-${a.mate_id}`)?.focus()}
             />}
+          artifacts={artifacts}
+          artTabs={artTabs}
+          onArtTab={(id, tab) => setArtTabs((tabs) => ({ ...tabs, [id]: tab }))}
           tabs={subTabs}
           active={subActive}
           onPick={setSubActive}

@@ -4425,6 +4425,7 @@ async fn publishing_again_makes_the_next_version() {
     let view = f.core.artifact(&id).unwrap();
     assert_eq!(view.title, "Meal plan");
     assert_eq!(view.kind, ArtifactKind::Doc);
+    assert_eq!(view.name, "meal-plan.md");
     assert_eq!(view.mate_id, a.id);
     assert_eq!(view.workspace_id, 1);
     assert_eq!(view.latest, 2);

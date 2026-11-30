@@ -9,12 +9,14 @@ import { useEffect, useRef, useState, type ReactNode, type UIEvent } from 'react
 import type { Bridge } from '../lib/bridge.ts'
 import { agentOf, modelLabel } from '../lib/agents.ts'
 import { label, useMessages } from '../lib/store.ts'
-import type { ApprovalView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
+import type { ApprovalView, ArtifactKind, ArtifactView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
 import { AgentIcon } from './AgentIcon.tsx'
 import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
 import { isIssue, onIssueMarked, parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
+import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
+import { parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
 import { t, tn } from '../lib/i18n/index.ts'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
@@ -157,7 +159,17 @@ function IssueGlyph() {
   )
 }
 
-function tabOf(id: string, agents: SubagentDetail[], helpers: MateView[]): { name: string; title: string; icon: string; dot: SubagentStatus | 'ask' | null } | null {
+function tabOf(
+  id: string,
+  agents: SubagentDetail[],
+  helpers: MateView[],
+  artifacts: Map<string, ArtifactView>,
+): { name: string; title: string; icon: string; kind?: ArtifactKind; dot: SubagentStatus | 'ask' | null } | null {
+  const art = parseArtifactTab(id)
+  if (art) {
+    const a = artifacts.get(art)
+    return { name: a?.title ?? t('Artifact'), title: a?.title ?? t('Artifact'), icon: 'artifact', kind: a?.kind ?? 'doc', dot: null }
+  }
   const pr = parsePullTab(id)
   if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: isIssue(`${pr.repo}#${pr.n}`) ? 'issue' : 'pr', dot: null }
   const h = helpers.find((x) => x.id === id)
@@ -182,7 +194,14 @@ export function SubagentPanel({
   onClose,
   width,
   refs,
+  artifacts,
+  artTabs,
+  onArtTab,
 }: {
+  /** The mate's artifacts at their newest, and what each artifact tab shows. */
+  artifacts: Map<string, ArtifactView>
+  artTabs: Record<string, ArtTab>
+  onArtTab(id: string, tab: ArtTab): void
   /** Set by the divider beside it. */
   width: number
   /** Links and #N references in the helper's words. */
@@ -206,10 +225,12 @@ export function SubagentPanel({
   const [, bump] = useState(0)
   useEffect(() => onIssueMarked(() => bump((x) => x + 1)), [])
   const pull = parsePullTab(active)
+  const art = parseArtifactTab(active)
+  const artTab = art ? artTabs[art] : undefined
   const helper = helpers.find((x) => x.id === active)
   const a = agents.find((x) => x.id === active)
-  if (!a && !helper && !pull) return null
-  const running = pull ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  if (!a && !helper && !pull && !artTab) return null
+  const running = pull || artTab ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
@@ -217,16 +238,16 @@ export function SubagentPanel({
     <aside
       className="sub-panel"
       style={{ width }}
-      aria-label={pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
+      aria-label={artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className="sub-tabs">
         {tabs.map((id) => {
-          const tab = tabOf(id, agents, helpers)
+          const tab = tabOf(id, agents, helpers, artifacts)
           if (!tab) return null
           return (
             <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
               <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
-                {tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
+                {tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
                 <span className="sub-name">{tab.name}</span>
                 {tab.dot && <Dot status={tab.dot} />}
               </button>
@@ -252,7 +273,9 @@ export function SubagentPanel({
           </svg>
         </button>
       </div>
-      {pull ? (
+      {art && artTab ? (
+        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} />
+      ) : pull ? (
         <PullTab key={active} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />
       ) : helper ? (
         <HelperBody
