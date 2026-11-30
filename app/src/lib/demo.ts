@@ -345,7 +345,7 @@ export function createDemoBridge(): Shell {
       { reply_to: asked.id },
     ),
   )
-  // Artifacts the research mate published: a plan with two versions and a list.
+  // Artifacts the research mate published: a plan with two versions, a list and an icon.
   const plans = [
     '# Meal plan\n\n| Day | Dinner |\n| --- | --- |\n| Mon | Lentil soup |\n| Tue | Tacos |\n| Wed | Pasta |\n',
     '# Meal plan\n\nLess cooking midweek, as you asked.\n\n| Day | Dinner |\n| --- | --- |\n| Mon | Lentil soup |\n| Tue | Leftover soup |\n| Wed | Pasta |\n\n- [ ] Buy lentils\n- [ ] Buy pasta\n',
@@ -353,6 +353,7 @@ export function createDemoBridge(): Shell {
   publish('c_demo1', 'meal-plan.md', 'Meal plan', 'doc', plans[0]!, 600_000)
   publish('c_demo1', 'meal-plan.md', 'Meal plan', 'doc', plans[1]!, 500_000)
   publish('c_demo1', 'shopping.csv', 'Shopping list', 'table', 'item,qty,where\nLentils,500 g,Market\n"Pasta, penne",1 kg,Market\nTortillas,12,Corner shop\n', 400_000)
+  publish('c_demo1', 'tray-icon.svg', 'Tray icon', 'image', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="96" height="96"><rect x="4" y="8" width="24" height="16" rx="4" fill="none" stroke="#e8a33d" stroke-width="2"/><circle cx="16" cy="16" r="3" fill="#e8a33d"/></svg>\n', 300_000)
   // A helper the research mate started, on Codex, still working.
   {
     const h = newMate(10, 'tray-repro', 'running', 'building the repro app')
