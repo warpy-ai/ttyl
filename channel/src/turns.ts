@@ -196,7 +196,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         // The steps fold away before the reply lands, so its text isn't shown twice.
         live.end()
         denyAll()
-        if (turn.stopped || turn.replied || closed) continue
+        if (turn.stopped || closed || (turn.replied && !result.error)) continue
         const body = result.error ? `Something went wrong: ${result.error}` : result.text?.trim()
         if (body) {
           const msgId = turn.steered?.at(-1)?.msgId ?? turn.msgId

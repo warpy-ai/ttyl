@@ -564,6 +564,35 @@ describe('the ttyl server an agent starts', () => {
     expect(hub.replies()).toEqual(['Here is the plan.'])
   })
 
+  test('a turn that fails after replying through the tool still says what went wrong', async () => {
+    const workspace = realpathSync(home())
+    const socket = toolsSocket()
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        out.send({ id: m.id, result: { turn: { id: 't1' } } })
+        void (async () => {
+          const client = new Client({ name: 'codex', version: '0' })
+          await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dir, '../src/index.ts')], cwd: workspace, env: { PATH: process.env.PATH!, TTYL_TOOLS: socket } }))
+          await client.callTool({ name: 'reply', arguments: { text: 'Starting on it.', msg_id: '1' } })
+          await client.close()
+          out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'failed', error: { message: 'usage limit reached' } } } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      tools: { socket, workspace },
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: workspace, writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('make a meal plan', meta('1'))
+    await w.idle()
+    w.close()
+    expect(hub.replies()).toEqual(['Starting on it.', 'Something went wrong: usage limit reached'])
+  })
+
   test('a tool call waits while an approval is open, so ttyld keeps the card', async () => {
     const workspace = realpathSync(home())
     const socket = toolsSocket()
