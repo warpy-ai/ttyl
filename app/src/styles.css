@@ -1945,6 +1945,10 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .sub-meta .link.art-newer { color: var(--text); font-weight: 600; }
 .art-image { max-width: 100%; height: auto; align-self: flex-start; border-radius: 6px; background: var(--fill-soft); }
 .art-frame { flex: none; display: block; width: 100%; border: 0; border-radius: 6px; background: transparent; }
+.art-changes-head { flex: none; font-size: 12px; color: var(--text-dim); }
+.art-diff { flex: none; border-radius: 6px; overflow-x: auto; background: var(--fill-soft); }
+.art-diff .pr-line { cursor: text; }
+.art-diff .pr-line:hover { box-shadow: none; }
 .pr-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pr-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; }
 .pr-btn:hover:not(:disabled) { background: var(--fill); }

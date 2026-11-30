@@ -68,6 +68,15 @@ describe('diffs', () => {
     expect(rows[5]).toEqual({ t: 'ctx', text: 'ctx2', old: 12, new: 13 })
     expect(rows[6]).toEqual({ t: 'note', text: 'No newline at end of file' })
   })
+  it('skips the file headers and the trailing new line', () => {
+    const rows = diffRows('--- a/v1\n+++ b/v2\n@@ -1,2 +1,2 @@\n-Tuesday: soup\n+Tuesday: tacos\n Wednesday: pasta\n')
+    expect(rows).toEqual([
+      { t: 'hunk', text: '@@ -1,2 +1,2 @@' },
+      { t: 'del', text: 'Tuesday: soup', old: 1 },
+      { t: 'add', text: 'Tuesday: tacos', new: 1 },
+      { t: 'ctx', text: 'Wednesday: pasta', old: 2, new: 2 },
+    ])
+  })
   it('writes line notes as one message', () => {
     expect(
       notesMessage('o/r', 7, [

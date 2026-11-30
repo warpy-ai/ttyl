@@ -128,24 +128,26 @@ export type DiffRow =
   | { t: 'add' | 'del' | 'ctx'; text: string; old?: number; new?: number }
   | { t: 'note'; text: string }
 
-/** A unified diff's hunks as rows with old and new line numbers. */
+/** A unified diff's hunks as rows with old and new line numbers. File headers before the first hunk are skipped. */
 export function diffRows(patch: string): DiffRow[] {
   const rows: DiffRow[] = []
   let oldN = 0
   let newN = 0
-  for (const line of patch.split('\n')) {
+  for (const line of patch.replace(/\n$/, '').split('\n')) {
     const h = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/)
     if (h) {
       oldN = Number(h[1])
       newN = Number(h[2])
       rows.push({ t: 'hunk', text: line })
+    } else if (!rows.length) {
+      continue
     } else if (line.startsWith('\\')) {
       rows.push({ t: 'note', text: line.slice(1).trim() })
     } else if (line.startsWith('+')) {
       rows.push({ t: 'add', text: line.slice(1), new: newN++ })
     } else if (line.startsWith('-')) {
       rows.push({ t: 'del', text: line.slice(1), old: oldN++ })
-    } else if (rows.length) {
+    } else {
       rows.push({ t: 'ctx', text: line.startsWith(' ') ? line.slice(1) : line, old: oldN++, new: newN++ })
     }
   }
