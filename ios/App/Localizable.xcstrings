@@ -1051,6 +1051,16 @@
         }
       }
     },
+    "That ask was already answered.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essa pergunta já foi respondida."
+          }
+        }
+      }
+    },
     "The Mac forgets this phone. Pair again from Settings › Phone on the Mac.": {
       "localizations": {
         "pt-BR": {
