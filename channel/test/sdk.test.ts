@@ -34,6 +34,10 @@ class FakeHub implements Hub {
     else if (req.type === 'commands') this.commands.push(req.names)
     else this.requests.push(req)
   }
+  async publish(req: Extract<Request, { type: 'artifact' }>) {
+    this.requests.push(req)
+    return { id: 'a_1', version: 1, title: 'Untitled' }
+  }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
   }
@@ -525,6 +529,7 @@ describe('compliance', () => {
       'mcp__ttyl__pass',
       'mcp__ttyl__suggest_name',
       'mcp__ttyl__send_file',
+      'mcp__ttyl__artifact',
       'mcp__ttyl__notify',
       'mcp__ttyl__show_box',
       'mcp__ttyl__read_box',

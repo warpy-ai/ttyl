@@ -4490,6 +4490,52 @@ async fn artifacts_take_text_and_images_only() {
     ));
 }
 
+#[tokio::test]
+async fn the_artifact_tool_publishes_and_acks_the_version() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let publish = |req: u64, path: &str, bytes: &[u8]| match f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Artifact {
+            req,
+            path: path.into(),
+            title: None,
+            data_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        },
+    ) {
+        Some(DaemonFrame::Ack {
+            req: r,
+            ok,
+            error,
+            artifact,
+        }) if r == req => (ok, error, artifact),
+        other => panic!("not an ack for {req}: {other:?}"),
+    };
+    let (true, None, Some(v1)) = publish(1, "/work/meal-plan.md", b"# Monday") else {
+        panic!("v1 not published")
+    };
+    assert_eq!((v1.version, v1.title.as_str()), (1, "Meal plan"));
+    let (true, None, Some(v2)) = publish(2, "/work/meal-plan.md", b"# Monday\n# Tuesday") else {
+        panic!("v2 not published")
+    };
+    assert_eq!((v2.id.as_str(), v2.version), (v1.id.as_str(), 2));
+    assert_eq!(f.core.artifact(&v1.id).unwrap().latest, 2);
+    let log = f.core.messages(&a.id, None, 10).unwrap();
+    let refs: Vec<_> = log
+        .iter()
+        .filter_map(|m| m.artifact.as_ref().map(|r| (r.id.as_str(), r.version)))
+        .collect();
+    assert_eq!(refs, [(v1.id.as_str(), 1), (v1.id.as_str(), 2)]);
+
+    let (ok, error, artifact) = publish(3, "/work/report.pdf", b"%PDF-1.7\n\0\xe2");
+    assert!(!ok);
+    assert_eq!(artifact, None);
+    assert!(error.unwrap().contains("send_file"));
+    assert_eq!(f.core.artifacts(None, Some(&a.id)).unwrap().len(), 1);
+}
+
 async fn api(
     core: &Arc<Core>,
     method: &str,

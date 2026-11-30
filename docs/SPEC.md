@@ -193,6 +193,7 @@ When a mate changes to `waiting`, `ask` or `error` while its box is not visible,
 | --- | --- | --- |
 | `reply` | `text`, `msg_id`?, `options`?, `speak`? | Sends a message to the mate's box; notifies if the box is hidden. `options` are up to three suggested answers, shown as chips. `speak` is a short plain-text version for voice output |
 | `send_file` | `path` | Uploads a file from the mate's workspace to `ttyld` for the app to open or save |
+| `artifact` | `path`, `title`? | Publishes a text or image file from the mate's workspace as an artifact the app and the phone can open again (see [ARTIFACTS.md](ARTIFACTS.md)). Publishing the same path again makes its next version. Answers with the title, version and id |
 | `set_status` | `state`, `note`?, `emoji`? | Sets `working`, `blocked` or `done`, which drive `running`, `ask` and `waiting` on the icon. `emoji` is one emoji for the icon's corner badge until the next `set_status` (never shown over `error`) |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add; no message is shown |
 | `suggest_name` | `name` | Offers a one-time name suggestion in the box header |

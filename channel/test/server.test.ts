@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
+import { mkdtempSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { z } from 'zod'
 import { createChannelServer, cleanMeta, type Hub } from '../src/server.ts'
-import type { ChannelFrame, Request } from '../src/protocol.ts'
+import type { ArtifactAck, ChannelFrame, Request } from '../src/protocol.ts'
 import { isOneEmoji } from '../src/tools.ts'
 
 class FakeHub implements Hub {
@@ -19,6 +19,13 @@ class FakeHub implements Hub {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
     return req.type === 'read_box' ? this.answer : undefined
+  }
+  /** What ttyld acks an artifact with. */
+  published: ArtifactAck = { id: 'a_1', version: 1, title: 'Untitled' }
+  async publish(req: Extract<Request, { type: 'artifact' }>) {
+    this.requests.push(req)
+    if (this.failWith) throw new Error(this.failWith)
+    return this.published
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -75,7 +82,7 @@ describe('capabilities', () => {
   test('lists the eight tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['artifact', 'close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })
@@ -218,6 +225,46 @@ describe('tools', () => {
     const dir = await client.callTool({ name: 'send_file', arguments: { path: 'dir' } })
     expect(dir.isError).toBe(true)
     expect(hub.requests.length).toBe(1)
+  })
+
+  test('artifact publishes a workspace file by its resolved path and answers with the version', async () => {
+    mkdirSync(join(workspace, 'plans'))
+    writeFileSync(join(workspace, 'plans/meal-plan.md'), '# Monday')
+    hub.published = { id: 'a_9f2', version: 2, title: 'Meal plan' }
+    const r = await client.callTool({ name: 'artifact', arguments: { path: './plans/../plans/meal-plan.md', title: ' Meal plan ' } })
+    expect(r.isError).toBeFalsy()
+    expect(hub.requests).toEqual([
+      {
+        type: 'artifact',
+        path: realpathSync(join(workspace, 'plans/meal-plan.md')),
+        title: 'Meal plan',
+        data_b64: Buffer.from('# Monday').toString('base64'),
+      },
+    ])
+    const text = JSON.stringify(r.content)
+    expect(text).toContain('Meal plan (v2')
+    expect(text).toContain('a_9f2')
+  })
+
+  test('artifact refuses files outside the workspace and missing files', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'ttyl-out-'))
+    writeFileSync(join(outside, 'plan.md'), 'nope')
+    for (const path of [join(outside, 'plan.md'), '../' + outside.split('/').pop() + '/plan.md']) {
+      const r = await client.callTool({ name: 'artifact', arguments: { path } })
+      expect(r.isError).toBe(true)
+      expect(JSON.stringify(r.content)).toContain(realpathSync(workspace))
+    }
+    const missing = await client.callTool({ name: 'artifact', arguments: { path: 'missing.md' } })
+    expect(missing.isError).toBe(true)
+    expect(hub.requests).toEqual([])
+  })
+
+  test('ttyld refusing an artifact comes back as the tool error', async () => {
+    writeFileSync(join(workspace, 'report.txt'), 'x')
+    hub.failWith = "`report.pdf` isn't text or an image; send it with send_file instead"
+    const r = await client.callTool({ name: 'artifact', arguments: { path: 'report.txt' } })
+    expect(r.isError).toBe(true)
+    expect(JSON.stringify(r.content)).toContain('send it with send_file instead')
   })
 })
 

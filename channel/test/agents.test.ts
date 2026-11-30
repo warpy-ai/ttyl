@@ -17,6 +17,10 @@ class FakeHub implements Hub {
   async request(req: Request) {
     if (req.type !== 'queue') this.requests.push(req)
   }
+  async publish(req: Extract<Request, { type: 'artifact' }>) {
+    this.requests.push(req)
+    return { id: 'a_1', version: 1, title: 'Untitled' }
+  }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
   }

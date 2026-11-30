@@ -390,6 +390,10 @@ export function createWorker(o: WorkerOptions): Worker {
       await gate
       return o.hub.request(req)
     },
+    async publish(req) {
+      await gate
+      return o.hub.publish(req)
+    },
     send: (f) => o.hub.send(f),
   }
 

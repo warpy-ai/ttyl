@@ -1878,6 +1878,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1908,7 +1909,18 @@ impl Core {
                 req,
                 ok: result.is_ok(),
                 error: result.err(),
+                artifact: None,
             });
+        }
+        // Publishing takes the lock itself.
+        if let ChannelFrame::Artifact {
+            req,
+            path,
+            title,
+            data_b64,
+        } = frame
+        {
+            return self.on_artifact(mate_id, conn, req, &path, title.as_deref(), &data_b64);
         }
         if let ChannelFrame::ReadBox { req, mate, limit } = frame {
             let inner = self.lock();
@@ -1926,6 +1938,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1962,6 +1975,7 @@ impl Core {
             }
             let out = match frame {
                 ChannelFrame::Hello { .. }
+                | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::StartHelper { .. }
@@ -2130,6 +2144,7 @@ impl Core {
             req,
             ok: result.is_ok(),
             error: result.err(),
+            artifact: None,
         })
     }
 

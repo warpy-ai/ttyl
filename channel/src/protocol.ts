@@ -14,6 +14,7 @@ export type ChannelFrame =
   | { type: 'pass'; req: number; msg_id: string; reason?: string }
   | { type: 'suggest_name'; req: number; name: string }
   | { type: 'send_file'; req: number; name: string; data_b64: string }
+  | { type: 'artifact'; req: number; path: string; title?: string; data_b64: string }
   | { type: 'notify'; req: number; title?: string; body: string }
   | { type: 'show_box'; req: number; mate?: string }
   | { type: 'read_box'; req: number; mate: string; limit?: number }
@@ -58,6 +59,13 @@ export interface EventMeta {
   run?: string
 }
 
+/** The artifact version a publish made, or the latest one when the file had not changed. */
+export interface ArtifactAck {
+  id: string
+  version: number
+  title: string
+}
+
 export type DaemonFrame =
   | { type: 'welcome'; mate_id: string }
   | { type: 'event'; content: string; meta: EventMeta; attachments?: Attachment[] }
@@ -74,7 +82,8 @@ export type DaemonFrame =
   | { type: 'steer'; msg_id: string }
   /** Stop one of the mate's subagents (its task id). */
   | { type: 'stop_subagent'; task_id: string }
-  | { type: 'ack'; req: number; ok: boolean; error?: string }
+  /** `artifact` is set on the ack of an artifact publish. */
+  | { type: 'ack'; req: number; ok: boolean; error?: string; artifact?: ArtifactAck }
   /** A successful ack carrying text back to the tool (read_box). */
   | { type: 'answer'; req: number; text: string }
 
@@ -91,6 +100,8 @@ export type Request =
   | { type: 'pass'; msg_id: string; reason?: string }
   | { type: 'suggest_name'; name: string }
   | { type: 'send_file'; name: string; data_b64: string }
+  /** `path` is absolute and resolved: it names the artifact across versions. */
+  | { type: 'artifact'; path: string; title?: string; data_b64: string }
   | { type: 'notify'; title?: string; body: string }
   | { type: 'show_box'; mate?: string }
   | { type: 'read_box'; mate: string; limit?: number }
