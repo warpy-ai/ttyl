@@ -44,6 +44,7 @@ A mate can run on another coding agent instead of Claude Code. The model menu li
 | Model | Runs |
 | --- | --- |
 | `codex` / `codex/gpt-5.5` | Codex, on its default model or the one named |
+| `antigravity` | Antigravity (Google's `agy acp`) |
 | `gemini` | Gemini CLI |
 | `opencode`, `cursor`, `copilot`, `goose`, `qwen`, `kimi` | OpenCode, Cursor, GitHub Copilot, Goose, Qwen Code, Kimi Code |
 

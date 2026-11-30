@@ -44,6 +44,7 @@ Um parça pode rodar em outro agente de código no lugar do Claude Code. O menu 
 | Modelo | Roda |
 | --- | --- |
 | `codex` / `codex/gpt-5.5` | Codex, no modelo padrão dele ou no que você disser |
+| `antigravity` | Antigravity (o `agy acp` do Google) |
 | `gemini` | Gemini CLI |
 | `opencode`, `cursor`, `copilot`, `goose`, `qwen`, `kimi` | OpenCode, Cursor, GitHub Copilot, Goose, Qwen Code, Kimi Code |
 

@@ -11,6 +11,7 @@ A mate can run on any of the coding agents you already pay for, and one crew can
 | --- | --- | --- |
 | Claude Code (default) | Anthropic | `/model opus`, `sonnet`, `haiku` |
 | Codex | OpenAI | `/model codex` |
+| Antigravity | Google | `/model antigravity` |
 | Gemini CLI | Google | `/model gemini` |
 | Cursor | Anysphere | `/model cursor` |
 | OpenCode | SST | `/model opencode` |

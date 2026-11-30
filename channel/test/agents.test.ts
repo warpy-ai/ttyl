@@ -330,6 +330,41 @@ describe('acp', () => {
     expect(hub.replies().join('')).not.toContain('ended its turn without replying')
   })
 
+  test('antigravity: persona in the system prompt, its ttyl commands need no card, quota is said plainly', async () => {
+    const hub = new FakeHub()
+    let outcome = ''
+    const a = fakeAgent((m, out) => {
+      // As agy acp 1.5.20 answered initialize on 2026-11-29.
+      if (m.method === 'initialize')
+        return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          // The rawInput shape Antigravity sent for `ttyl read-box pm`.
+          const r = await out.ask('session/request_permission', {
+            sessionId: 's1',
+            toolCall: { toolCallId: 'x', title: 'Read pm box conversation', kind: 'execute', rawInput: { CommandLine: 'ttyl read-box pm', WaitMsBeforeAsync: 5000 } },
+            options: [{ optionId: 'ok', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }],
+          })
+          outcome = r.outcome.optionId
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'refusal' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('antigravity')!, ask, live, cwd: '/w', instructions: 'be witty', home: home(), version: '0' }),
+    })
+    w.deliver('is pm blocked?', meta('1'))
+    await w.idle()
+    expect(outcome).toBe('ok')
+    expect(hub.sent.filter((f) => f.type === 'permission_request')).toEqual([])
+    const created = a.seen.find((m) => m.method === 'session/new')
+    expect(created.params._meta).toEqual({ antigravity: { systemPrompt: { append: 'be witty' } } })
+    expect(a.seen.find((m) => m.method === 'session/prompt').params.prompt[0].text).toBe('is pm blocked?')
+    expect(hub.replies()).toEqual(['Something went wrong: Antigravity is out of quota for now; it resets on its own'])
+  })
+
   test('an agent that is not signed in says how to sign in', async () => {
     const hub = new FakeHub()
     const a = fakeAgent((m, out) => {

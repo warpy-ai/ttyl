@@ -166,6 +166,26 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<PluginCmd>,
     },
+    /// Inside a mate: hand the next step to another mate on the team.
+    Handoff {
+        /// The mate's name or number.
+        to: String,
+        /// The next step, in one line.
+        task: Vec<String>,
+        /// Details the next mate needs; `-` reads them from stdin.
+        #[arg(long)]
+        context: Option<String>,
+    },
+    /// Inside a mate: read the latest messages in another mate's box.
+    ReadBox {
+        mate: String,
+        /// How many messages (1 to 50, default 20).
+        #[arg(long)]
+        limit: Option<u32>,
+    },
+    /// Inside a mate: open a mate's box on the person's screen (your own
+    /// when no mate is given).
+    ShowBox { mate: Option<String> },
 }
 
 #[derive(Debug, Subcommand)]
@@ -700,6 +720,31 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let client = Client::new(cli.socket.unwrap_or_else(paths::socket_path));
     match cli.cmd {
+        Cmd::Handoff { to, task, context } => {
+            let context = match context.as_deref() {
+                Some("-") => Some(std::io::read_to_string(std::io::stdin())?),
+                _ => context,
+            };
+            let mut args = serde_json::json!({ "to": to, "task": task.join(" ") });
+            if let Some(c) = context {
+                args["context"] = c.into();
+            }
+            shell_tool("handoff", args).await
+        }
+        Cmd::ReadBox { mate, limit } => {
+            let mut args = serde_json::json!({ "mate": mate });
+            if let Some(n) = limit {
+                args["limit"] = n.into();
+            }
+            shell_tool("read_box", args).await
+        }
+        Cmd::ShowBox { mate } => {
+            let args = match mate {
+                Some(m) => serde_json::json!({ "mate": m }),
+                None => serde_json::json!({}),
+            };
+            shell_tool("show_box", args).await
+        }
         Cmd::Doctor => doctor(&client).await,
         Cmd::Mcp { allow_approvals } => {
             ttyld::mcp::serve_stdio(ttyld::mcp::Server::new(client, allow_approvals)).await?
@@ -1494,6 +1539,44 @@ fn usage_line(u: &ttyl_api::api::UsageView) -> String {
         parts.push(format!("limited until {t}"));
     }
     parts.join(" · ")
+}
+
+/// Runs one of a mate's own tools through its worker's socket
+/// (docs/MATE-CLI.md): exit 2 outside a mate, 1 when the tool refuses.
+async fn shell_tool(tool: &str, args: serde_json::Value) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let Some(path) = std::env::var_os("TTYL_TOOLS_SOCKET") else {
+        eprintln!(
+            "ttyl {}: only works inside a mate; to give a mate work, use ttyl send",
+            tool.replace('_', "-")
+        );
+        std::process::exit(2);
+    };
+    let result: anyhow::Result<serde_json::Value> = async {
+        let mut sock = tokio::net::UnixStream::connect(&path).await.map_err(|e| {
+            anyhow::anyhow!(
+                "can't reach this mate's worker at {}: {e}",
+                path.to_string_lossy()
+            )
+        })?;
+        let line = serde_json::json!({ "tool": tool, "args": args }).to_string() + "\n";
+        sock.write_all(line.as_bytes()).await?;
+        let mut answer = String::new();
+        BufReader::new(sock).read_line(&mut answer).await?;
+        Ok(serde_json::from_str(&answer)?)
+    }
+    .await;
+    match result {
+        Ok(v) if v["ok"] == true => println!("{}", v["text"].as_str().unwrap_or("")),
+        Ok(v) => {
+            eprintln!("{}", v["error"].as_str().unwrap_or("the worker refused"));
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    }
 }
 
 #[cfg(test)]

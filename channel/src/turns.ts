@@ -9,6 +9,7 @@ import type { Attachment, Behavior, Control, EventMeta, PermissionMode } from '.
 import { TRUSTED_SENDERS } from './protocol.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
 import type { Hub } from './tools.ts'
+import { isShellToolCommand } from './shell-tools.ts'
 
 /** What the agent wants to do, for the app's approval card. */
 export interface Ask {
@@ -101,6 +102,8 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
 
   const ask = (a: Ask): Promise<Behavior> => {
     if (closed || current?.stopped) return Promise.resolve('deny')
+    // ttyl's own tools need no card, as they don't for a Claude mate.
+    if (a.tool === 'Bash' && isShellToolCommand(a.input.command)) return Promise.resolve('allow')
     const id = requestId()
     const answer = new Promise<Behavior>((resolve) => approvals.set(id, resolve))
     o.hub.send({

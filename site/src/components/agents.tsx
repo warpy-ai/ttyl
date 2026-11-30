@@ -7,6 +7,7 @@ import { t, tx } from '@/i18n.ts'
 export const AGENTS = [
   { id: 'claude', name: 'Claude Code', maker: 'Anthropic', model: 'opus', login: 'claude auth login' },
   { id: 'codex', name: 'Codex', maker: 'OpenAI', model: 'codex', login: 'codex login' },
+  { id: 'antigravity', name: 'Antigravity', maker: 'Google', model: 'antigravity', login: 'agy acp --login' },
   { id: 'gemini', name: 'Gemini CLI', maker: 'Google', model: 'gemini', login: 'gemini' },
   { id: 'cursor', name: 'Cursor', maker: 'Anysphere', model: 'cursor', login: 'cursor-agent login' },
   { id: 'opencode', name: 'OpenCode', maker: 'SST', model: 'opencode', login: 'opencode auth login' },

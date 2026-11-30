@@ -196,6 +196,14 @@ impl CommandEngine {
     }
 }
 
+/// The folder holding the `ttyl` command next to this ttyld (the app's
+/// Contents/MacOS, or cargo's target dir), so the worker can put it on its
+/// agent's PATH for `ttyl handoff` (docs/MATE-CLI.md).
+fn cli_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    dir.join("ttyl").is_file().then_some(dir)
+}
+
 impl Engine for CommandEngine {
     fn start(&self, spec: &LaunchSpec) -> anyhow::Result<()> {
         std::fs::create_dir_all(&spec.workspace)?;
@@ -210,6 +218,7 @@ impl Engine for CommandEngine {
             .env("TTYL_MCP_CONFIG", &spec.mcp_config)
             .env("TTYL_PLUGINS", &spec.plugins_file)
             .env("TTYL_MODEL", spec.model.as_deref().unwrap_or(""))
+            .envs(cli_dir().map(|d| ("TTYL_CLI_DIR", d)))
             .env(
                 "TTYL_ADD_DIRS",
                 std::env::join_paths(&spec.add_dirs).unwrap_or_default(),

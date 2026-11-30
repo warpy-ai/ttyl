@@ -20,7 +20,8 @@ Optional: [Tailscale](https://tailscale.com) for [phone access](/docs/phone/).
 | --- | --- |
 | Claude Code | `claude auth login` |
 | Codex | `codex login` |
-| Gemini CLI | `gemini`, then pick a sign-in |
+| Antigravity | `agy acp --login` |
+| Gemini CLI | `gemini` with a Gemini API key (`GEMINI_API_KEY`) |
 | Cursor | `cursor-agent login` |
 | OpenCode | `opencode auth login` |
 | GitHub Copilot | `copilot`, then `/login` |

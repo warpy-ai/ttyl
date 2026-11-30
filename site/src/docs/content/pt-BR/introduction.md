@@ -11,6 +11,7 @@ Um parça pode rodar em qualquer agente de código que você já assina, e a mes
 | --- | --- | --- |
 | Claude Code (padrão) | Anthropic | `/model opus`, `sonnet`, `haiku` |
 | Codex | OpenAI | `/model codex` |
+| Antigravity | Google | `/model antigravity` |
 | Gemini CLI | Google | `/model gemini` |
 | Cursor | Anysphere | `/model cursor` |
 | OpenCode | SST | `/model opencode` |

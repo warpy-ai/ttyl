@@ -56,6 +56,17 @@ pub const CODING_AGENTS: &[CodingAgent] = &[
         npm: Some("@openai/codex"),
     },
     CodingAgent {
+        id: "antigravity",
+        label: "Antigravity",
+        maker: "Google",
+        command: "agy",
+        login: "agy acp --login",
+        // No Homebrew formula; Google's installer puts it in ~/.local/bin.
+        brew: "",
+        script: Some("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
+        npm: None,
+    },
+    CodingAgent {
         id: "gemini",
         label: "Gemini CLI",
         maker: "Google",
@@ -164,7 +175,7 @@ pub fn agent_install_command(a: &CodingAgent, has_brew: bool, has_npm: bool) -> 
         // Anthropic's native installer, as everywhere else in setup.
         return install_command("claude", has_brew).unwrap_or_default();
     }
-    if has_brew {
+    if has_brew && !a.brew.is_empty() {
         return format!("brew install {}", a.brew);
     }
     if let Some(s) = a.script {
