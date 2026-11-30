@@ -6,6 +6,8 @@ import TtylKit
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage("home.honeycomb") private var honeycomb = false
+    @ObservedObject private var shortcuts = ShortcutInbox.shared
+    @State private var newMateTask = ""
     @State private var focusedId: String?
     @State private var showWorkspaces = false
     @State private var showNewMate = false
@@ -107,7 +109,17 @@ struct HomeView: View {
         .onChange(of: model.path.count) { _, n in
             if n > 0 { showInbox = false }
         }
-        .sheet(isPresented: $showNewMate) { NewMateSheet().presentationDetents([.large]) }
+        .onChange(of: shortcuts.newMate) { _, text in
+            // "Ask ttyl" from Siri, Shortcuts or the Action button.
+            guard let text else { return }
+            shortcuts.newMate = nil
+            model.path = []
+            newMateTask = text
+            showNewMate = true
+        }
+        .sheet(isPresented: $showNewMate, onDismiss: { newMateTask = "" }) {
+            NewMateSheet(initialTask: newMateTask).presentationDetents([.large])
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showWorkspaces) { WorkspacesView() }
     }
