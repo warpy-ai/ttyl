@@ -7,8 +7,9 @@
 import { activitySender, liveTurn, type LiveSink } from './activity.ts'
 import type { Attachment, Behavior, Control, EventMeta, PermissionMode } from './protocol.ts'
 import { TRUSTED_SENDERS } from './protocol.ts'
+import { serveTools } from './relay.ts'
 import { channelTag, describeTool, preview, type Worker } from './sdk.ts'
-import type { Hub } from './tools.ts'
+import { callTool, type Hub } from './tools.ts'
 import { isShellToolCommand } from './shell-tools.ts'
 
 /** What the agent wants to do, for the app's approval card. */
@@ -51,6 +52,11 @@ export interface TurnWorkerOptions {
    * `live` shows the running turn in the mate's box (src/activity.ts).
    */
   backend(ask: (a: Ask) => Promise<Behavior>, live: LiveSink): Backend
+  /**
+   * Where to serve the mate tools to the agent's ttyl MCP server
+   * (src/relay.ts), and the workspace their paths are in.
+   */
+  tools?: { socket: string; workspace: string }
   log?(msg: string): void
   /** How often the draft may go out; for tests. */
   throttleMs?: number
@@ -62,6 +68,8 @@ interface Turn {
   meta: EventMeta
   attachments?: Attachment[]
   stopped?: boolean
+  /** It answered with the reply or pass tool, so its last message isn't sent too. */
+  replied?: boolean
   steered?: Turn[]
 }
 
@@ -88,6 +96,16 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   const log = (m: string) => o.log?.(m)
   const inbox: Turn[] = []
   const approvals = new Map<string, (b: Behavior) => void>()
+  // While an approval is open, mate tool calls wait: ttyld takes any other
+  // frame as a sign the prompt was answered elsewhere and closes its card.
+  let gate: Promise<void> = Promise.resolve()
+  let openGate: (() => void) | null = null
+  const answered = (id: string) => {
+    approvals.delete(id)
+    if (approvals.size) return
+    openGate?.()
+    openGate = null
+  }
   const idleWaiters: (() => void)[] = []
   let current: Turn | null = null
   let backend: Backend | null = null
@@ -99,6 +117,18 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   // The running turn, live in the box; never awaited.
   const live = liveTurn(activitySender(o.hub, log), Date.now, o.throttleMs)
   const sink: LiveSink = { step: (...e) => live.step(...e), draft: (d) => live.draft(d) }
+  const tools = o.tools && serveTools(o.tools.socket, mateTool(o.tools.workspace), log)
+
+  /** A mate tool call from the agent's ttyl server, made on this worker's hub. */
+  function mateTool(workspace: string) {
+    return async (name: string, args: unknown) => {
+      await gate
+      const turn = current
+      const text = await callTool(o.hub, workspace, name, args)
+      if ((name === 'reply' || name === 'pass') && turn) turn.replied = true
+      return text
+    }
+  }
 
   const ask = (a: Ask): Promise<Behavior> => {
     if (closed || current?.stopped) return Promise.resolve('deny')
@@ -106,6 +136,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     if (a.tool === 'Bash' && isShellToolCommand(a.input.command)) return Promise.resolve('allow')
     const id = requestId()
     const answer = new Promise<Behavior>((resolve) => approvals.set(id, resolve))
+    if (approvals.size === 1) gate = new Promise((r) => (openGate = r))
     o.hub.send({
       type: 'permission_request',
       request_id: id,
@@ -133,8 +164,10 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   }
 
   function denyAll() {
-    for (const [, resolve] of approvals) resolve('deny')
-    approvals.clear()
+    for (const [id, resolve] of approvals) {
+      resolve('deny')
+      answered(id)
+    }
   }
 
   function settle() {
@@ -163,7 +196,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         // The steps fold away before the reply lands, so its text isn't shown twice.
         live.end()
         denyAll()
-        if (turn.stopped || closed) continue
+        if (turn.stopped || turn.replied || closed) continue
         const body = result.error ? `Something went wrong: ${result.error}` : result.text?.trim()
         if (body) {
           const msgId = turn.steered?.at(-1)?.msgId ?? turn.msgId
@@ -251,7 +284,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     verdict(id, behavior) {
       const resolve = approvals.get(id)
       if (!resolve) return
-      approvals.delete(id)
+      answered(id)
       resolve(behavior)
     },
     idle() {
@@ -263,6 +296,7 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
       denyAll()
       backend?.close()
       backend = null
+      tools?.close()
     },
   }
 }

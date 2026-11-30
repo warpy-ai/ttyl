@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAcp, permissionOutcome, pickMode } from '../src/acp.ts'
@@ -7,6 +9,7 @@ import { agentEnv, agentInstructions } from '../src/agent-env.ts'
 import { agentById, parseModel } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
+import { toolsSocket } from '../src/relay.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 import type { Hub } from '../src/tools.ts'
 import { createTurnWorker } from '../src/turns.ts'
@@ -391,5 +394,85 @@ describe('acp', () => {
     await w.idle()
     expect(hub.replies()[0]).toContain('gemini')
     expect(hub.replies()[0]).toContain("isn't signed in")
+  })
+})
+
+describe('the ttyl server an agent starts', () => {
+  test('acts as this mate through the worker, and a reply through it is the only reply', async () => {
+    const workspace = realpathSync(home())
+    writeFileSync(join(workspace, 'plan.md'), '# Meal plan\n')
+    const socket = toolsSocket()
+    const hub = new FakeHub()
+    const calls: string[] = []
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        out.send({ id: m.id, result: { turn: { id: 't1' } } })
+        void (async () => {
+          // What Codex does with the ttyl entry: start it in the workspace, then call tools.
+          const client = new Client({ name: 'codex', version: '0' })
+          await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dir, '../src/index.ts')], cwd: workspace, env: { PATH: process.env.PATH!, TTYL_TOOLS: socket } }))
+          calls.push(...(await client.listTools()).tools.map((t) => t.name).filter((n) => n === 'artifact' || n === 'send_file'))
+          const r = await client.callTool({ name: 'artifact', arguments: { path: 'plan.md' } })
+          calls.push((r.content as any)[0].text)
+          await client.callTool({ name: 'reply', arguments: { text: 'Here is the plan.', msg_id: '1' } })
+          await client.close()
+          out.send({ method: 'item/completed', params: { threadId: 'th1', turnId: 't1', item: { type: 'agentMessage', id: 'a1', text: 'Here is the plan.' } } })
+          out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'completed' } } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      tools: { socket, workspace },
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: workspace, writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('make a meal plan', meta('1'))
+    await w.idle()
+    w.close()
+    expect(calls).toEqual(['send_file', 'artifact', 'Published Untitled (v1, artifact a_1). It\'s in the chat as a card the person can open on the Mac and phone.'])
+    const published = hub.requests.find((r) => r.type === 'artifact') as Extract<Request, { type: 'artifact' }>
+    expect(published.path).toBe(join(workspace, 'plan.md'))
+    expect(Buffer.from(published.data_b64, 'base64').toString()).toBe('# Meal plan\n')
+    expect(hub.replies()).toEqual(['Here is the plan.'])
+  })
+
+  test('a tool call waits while an approval is open, so ttyld keeps the card', async () => {
+    const workspace = realpathSync(home())
+    const socket = toolsSocket()
+    const hub = new FakeHub()
+    let client: Client | null = null
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          client = new Client({ name: 'agent', version: '0' })
+          await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dir, '../src/index.ts')], cwd: workspace, env: { PATH: process.env.PATH!, TTYL_TOOLS: socket } }))
+          // Two calls at once: a command that needs the person, and a mate tool.
+          const asked = out.ask('session/request_permission', { sessionId: 's1', toolCall: { toolCallId: 'x', title: 'Run tests', kind: 'execute' }, options: [{ optionId: 'ok', kind: 'allow_once' }] })
+          const status = client.callTool({ name: 'set_status', arguments: { state: 'working', note: 'running tests' } })
+          await Promise.all([asked, status])
+          await client.close()
+          out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'tests pass' } } } })
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      tools: { socket, workspace },
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask, live, cwd: workspace, instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('run the tests', meta('1'))
+    while (!hub.sent.length) await Bun.sleep(1)
+    await Bun.sleep(300)
+    expect(hub.requests.some((r) => r.type === 'set_status')).toBe(false)
+    w.verdict((hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>).request_id, 'allow')
+    await w.idle()
+    w.close()
+    expect(hub.requests.some((r) => r.type === 'set_status')).toBe(true)
+    expect(hub.replies()).toEqual(['tests pass'])
   })
 })
