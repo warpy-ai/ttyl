@@ -38,12 +38,6 @@ export function settingsLabel(model: string | null | undefined, effort?: string 
 }
 
 
-/** The lowest workspace number not in use. */
-export function nextWorkspace(used: number[]): number | null {
-  for (let n = 1; n <= 9; n++) if (!used.includes(n)) return n
-  return null
-}
-
 const workspace: SlashCommand = {
   name: 'workspace',
   description: t('Create, remove, open or switch workspaces'),
@@ -53,9 +47,8 @@ const workspace: SlashCommand = {
     const [verb = '', rest = ''] = args.split(/\s+/, 2)
     const out: ArgSuggestion[] = []
     const others = ctx.workspaces.filter((n) => n !== 1)
-    const free = nextWorkspace(ctx.workspaces)
     if (!args.includes(' ')) {
-      if (free) out.push({ value: 'create ', label: 'create', hint: t('new workspace {n}, with its settings', { n: free }) })
+      out.push({ value: 'create ', label: 'create', hint: t('a new workspace, with its settings') })
       for (const n of others) out.push({ value: `remove ${n}`, label: `remove ${n}`, hint: t('its mates move to 1') })
       out.push({ value: 'settings', label: 'settings', hint: t("workspace {n}'s settings", { n: ctx.active }) })
       for (const n of ctx.workspaces) if (n !== ctx.active) out.push({ value: String(n), label: String(n), hint: t('switch to it') })
@@ -69,9 +62,8 @@ const workspace: SlashCommand = {
     const [verb = '', ...rest] = args.split(/\s+/).filter(Boolean)
     const arg = rest.join(' ')
     if (!verb || verb === 'create' || verb === 'new' || verb === 'add') {
-      const n = nextWorkspace(ctx.workspaces)
-      if (!n) return { error: t('All 9 workspaces exist. Remove one first: /workspace remove <n>') }
-      ctx.openForm({ kind: 'workspace', n, name: arg || undefined })
+      // ttyld picks the number when the form saves.
+      ctx.openForm({ kind: 'workspace', name: arg || undefined })
       return
     }
     if (verb === 'remove' || verb === 'delete' || verb === 'rm') {
@@ -92,7 +84,7 @@ const workspace: SlashCommand = {
       return
     }
     const n = Number(verb)
-    if (n >= 1 && n <= 9) {
+    if (Number.isInteger(n) && n >= 1) {
       if (!ctx.workspaces.includes(n)) return { error: t("There's no workspace {n}. /workspace create makes one.", { n }) }
       ctx.setWorkspace(n)
       return { note: t('In workspace {n}: new mates start here.', { n }) }

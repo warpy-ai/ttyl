@@ -243,7 +243,7 @@ async fn mates_start_in_workspace_one_and_can_move() {
         .unwrap();
     assert_eq!(moved.workspace, 3);
     assert_eq!(f.core.get(&a.id).unwrap().workspace, 3);
-    // Out of range lands on the nearest workspace.
+    // Workspaces have no cap: moving to a number nobody used makes it.
     let moved = f
         .core
         .patch(
@@ -254,7 +254,17 @@ async fn mates_start_in_workspace_one_and_can_move() {
             },
         )
         .unwrap();
-    assert_eq!(moved.workspace, super::MAX_WORKSPACES);
+    assert_eq!(moved.workspace, 40);
+    assert!(f.core.workspaces().iter().any(|w| w.n == 40));
+    // There is no workspace 0.
+    let zero = f.core.patch(
+        &a.id,
+        PatchMate {
+            workspace: Some(0),
+            ..Default::default()
+        },
+    );
+    assert!(matches!(zero, Err(CoreError::NotFound(_))));
 }
 
 #[tokio::test]
@@ -275,8 +285,18 @@ async fn a_mate_can_start_in_a_workspace_on_a_model_and_switch() {
         ..Default::default()
     });
     assert!(matches!(bad, Err(CoreError::BadRequest(_))));
+    // Any number past 9 works, and makes that workspace.
+    let twelve = f
+        .core
+        .create(CreateMate {
+            workspace: Some(12),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(twelve.workspace, 12);
+    assert!(f.core.workspaces().iter().any(|w| w.n == 12));
     let out = f.core.create(CreateMate {
-        workspace: Some(12),
+        workspace: Some(0),
         ..Default::default()
     });
     assert!(matches!(out, Err(CoreError::NotFound(_))));
@@ -340,6 +360,64 @@ async fn an_empty_workspace_shows_and_removing_one_moves_its_mates() {
         f.core.remove_workspace(1),
         Err(CoreError::BadRequest(_))
     ));
+}
+
+#[tokio::test]
+async fn ttyld_picks_workspace_numbers_and_never_reuses_one() {
+    let f = fixture();
+    let name = |s: &str| ttyl_api::api::PutWorkspace {
+        name: Some(s.into()),
+        ..Default::default()
+    };
+    // Twelve projects, numbered in order, past the old cap of nine.
+    let mut made = Vec::new();
+    for i in 1..=12 {
+        let w = f.core.create_workspace(name(&format!("p{i}"))).unwrap();
+        made.push(w.workspace.n);
+    }
+    assert_eq!(made, (1..=12).collect::<Vec<_>>());
+    assert_eq!(f.core.workspaces().len(), 12);
+    assert_eq!(f.core.workspace(11).unwrap().name.as_deref(), Some("p11"));
+
+    // A removed number doesn't come back, even when it was the highest.
+    f.core.remove_workspace(12).unwrap();
+    f.core.remove_workspace(10).unwrap();
+    assert_eq!(
+        f.core.create_workspace(name("next")).unwrap().workspace.n,
+        13
+    );
+
+    // Numbers a mate or PUT used count as taken too.
+    let a = new(&f.core);
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(30),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    f.core.put_workspace(40, name("forty")).unwrap();
+    assert_eq!(
+        f.core.create_workspace(name("after")).unwrap().workspace.n,
+        41
+    );
+
+    // Settings it can't take leave no workspace behind, and burn the number.
+    let bad = ttyl_api::api::PutWorkspace {
+        dirs: Some(vec!["/no/such/folder/here".into()]),
+        ..Default::default()
+    };
+    assert!(matches!(
+        f.core.create_workspace(bad),
+        Err(CoreError::BadRequest(_))
+    ));
+    assert!(!f.core.workspaces().iter().any(|w| w.n == 42));
+    assert_eq!(
+        f.core.create_workspace(name("last")).unwrap().workspace.n,
+        43
+    );
 }
 
 #[tokio::test]
@@ -1081,6 +1159,24 @@ async fn env_file_and_mcp_config_are_private() {
     let mcp: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(dir.join("mcp.json")).unwrap()).unwrap();
     assert_eq!(mcp["mcpServers"]["ttyl"]["command"], "bun");
+}
+
+#[tokio::test]
+async fn each_session_gets_its_own_artifacts_folder_outside_the_workspace() {
+    let f = fixture();
+    let (a, b) = (new(&f.core), new(&f.core));
+    let spec = |id: &str| {
+        let rec = f.core.lock().live.get(id).unwrap().rec.clone();
+        f.core.prepare_launch(&f.core.lock(), &rec).unwrap()
+    };
+    let (sa, sb) = (spec(&a.id), spec(&b.id));
+    assert!(sa.artifacts.is_dir());
+    assert!(sa.add_dirs.contains(&sa.artifacts));
+    assert!(!sa.artifacts.starts_with(&sa.workspace));
+    assert!(!sa.artifacts.starts_with(&sa.cwd));
+    assert_ne!(sa.artifacts, sb.artifacts);
+    assert!(sb.add_dirs.contains(&sb.artifacts));
+    assert!(!sb.add_dirs.contains(&sa.artifacts));
 }
 
 #[tokio::test]
@@ -2209,7 +2305,8 @@ async fn a_workspace_gives_its_mates_a_folder_variables_and_context() {
             Err(CoreError::BadRequest(_))
         ));
     }
-    assert!(f.core.workspace(10).is_err());
+    assert!(f.core.workspace(0).is_err());
+    assert!(f.core.workspace(10).is_ok());
     let listed = f.core.workspaces();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].mates, vec![a.id.clone()]);
@@ -3719,6 +3816,9 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     let (conn, _rx) = connect(&core, &a.id);
     core.send(to(&[&a.id], "hi")).unwrap();
     reply(&core, &a.id, conn, "hello");
+    // The first start runs on its own thread: count only once it's done,
+    // or a slow runner counts it again as the wake below.
+    core.wait_started(&a.id, std::time::Duration::from_secs(10));
     let starts = engine.starts.lock().unwrap().len();
 
     // Not idle long enough yet.
@@ -4490,6 +4590,52 @@ async fn artifacts_take_text_and_images_only() {
     ));
 }
 
+#[tokio::test]
+async fn the_artifact_tool_publishes_and_acks_the_version() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let publish = |req: u64, path: &str, bytes: &[u8]| match f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Artifact {
+            req,
+            path: path.into(),
+            title: None,
+            data_b64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        },
+    ) {
+        Some(DaemonFrame::Ack {
+            req: r,
+            ok,
+            error,
+            artifact,
+        }) if r == req => (ok, error, artifact),
+        other => panic!("not an ack for {req}: {other:?}"),
+    };
+    let (true, None, Some(v1)) = publish(1, "/work/meal-plan.md", b"# Monday") else {
+        panic!("v1 not published")
+    };
+    assert_eq!((v1.version, v1.title.as_str()), (1, "Meal plan"));
+    let (true, None, Some(v2)) = publish(2, "/work/meal-plan.md", b"# Monday\n# Tuesday") else {
+        panic!("v2 not published")
+    };
+    assert_eq!((v2.id.as_str(), v2.version), (v1.id.as_str(), 2));
+    assert_eq!(f.core.artifact(&v1.id).unwrap().latest, 2);
+    let log = f.core.messages(&a.id, None, 10).unwrap();
+    let refs: Vec<_> = log
+        .iter()
+        .filter_map(|m| m.artifact.as_ref().map(|r| (r.id.as_str(), r.version)))
+        .collect();
+    assert_eq!(refs, [(v1.id.as_str(), 1), (v1.id.as_str(), 2)]);
+
+    let (ok, error, artifact) = publish(3, "/work/report.pdf", b"%PDF-1.7\n\0\xe2");
+    assert!(!ok);
+    assert_eq!(artifact, None);
+    assert!(error.unwrap().contains("send_file"));
+    assert_eq!(f.core.artifacts(None, Some(&a.id)).unwrap().len(), 1);
+}
+
 async fn api(
     core: &Arc<Core>,
     method: &str,
@@ -4614,4 +4760,177 @@ async fn artifact_routes_list_read_and_delete() {
         texts,
         vec![("Plan", false), ("Plan", false), ("Main", true)]
     );
+}
+
+/// Runs a turn of the mate's session to its end.
+fn run_turn(core: &Arc<Core>, id: &str, conn: u64, turn: &str) {
+    for done in [false, true] {
+        let ack = core.channel_frame(
+            id,
+            conn,
+            ChannelFrame::Activity {
+                req: 1,
+                turn: turn.into(),
+                entries: vec![],
+                draft: None,
+                done,
+            },
+        );
+        assert!(matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })));
+    }
+}
+
+/// The mate's box: each message's text and the artifact version it carries.
+fn box_log(core: &Core, id: &str) -> Vec<(String, Option<u32>)> {
+    core.messages(id, None, 50)
+        .unwrap()
+        .into_iter()
+        .map(|m| (m.text, m.artifact.map(|a| a.version)))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_artifacts_folder_is_published_when_a_turn_ends() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let plan = f.core.artifact_folder(&a.id).unwrap().join("meal-plan.md");
+    std::fs::write(&plan, "# Monday").unwrap();
+    assert!(f.core.artifacts(None, Some(&a.id)).unwrap().is_empty());
+
+    run_turn(&f.core, &a.id, conn, "m_1");
+    let list = f.core.artifacts(None, Some(&a.id)).unwrap();
+    assert_eq!(list.len(), 1);
+    let id = list[0].id.clone();
+    assert_eq!((list[0].title.as_str(), list[0].latest), ("Meal plan", 1));
+    assert_eq!(box_log(&f.core, &a.id), vec![("Meal plan".into(), Some(1))]);
+
+    // Untouched, it adds nothing.
+    run_turn(&f.core, &a.id, conn, "m_2");
+    assert_eq!(f.core.artifact(&id).unwrap().latest, 1);
+    assert_eq!(box_log(&f.core, &a.id).len(), 1);
+
+    std::fs::write(&plan, "# Monday\n# Tuesday").unwrap();
+    run_turn(&f.core, &a.id, conn, "m_3");
+    assert_eq!(f.core.artifacts(None, Some(&a.id)).unwrap().len(), 1);
+    assert_eq!(f.core.artifact(&id).unwrap().latest, 2);
+    assert_eq!(
+        box_log(&f.core, &a.id),
+        vec![("Meal plan".into(), Some(1)), ("Meal plan".into(), Some(2))]
+    );
+    let raw = |n| std::fs::read_to_string(f.core.artifact_file(&id, n).unwrap().1).unwrap();
+    assert_eq!(
+        (raw(1), raw(2)),
+        ("# Monday".into(), "# Monday\n# Tuesday".into())
+    );
+
+    // A turn the worker never finished ends when it goes away.
+    std::fs::write(&plan, "# Wednesday").unwrap();
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            req: 1,
+            turn: "m_4".into(),
+            entries: vec![],
+            draft: None,
+            done: false,
+        },
+    );
+    f.core.channel_closed(&a.id, conn);
+    assert_eq!(f.core.artifact(&id).unwrap().latest, 3);
+}
+
+#[tokio::test]
+async fn the_folder_publishes_its_own_files_in_write_order_and_skips_the_rest() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let dir = f.core.artifact_folder(&a.id).unwrap();
+    let at = |name: &str, secs: u64| {
+        let file = std::fs::File::options()
+            .write(true)
+            .open(dir.join(name))
+            .unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+            .unwrap();
+    };
+    std::fs::write(dir.join("tuesday.md"), "# Tuesday").unwrap();
+    std::fs::write(dir.join("monday.md"), "# Monday").unwrap();
+    at("tuesday.md", 1_000);
+    at("monday.md", 2_000);
+    std::fs::write(dir.join("chart.bin"), b"\x89PNG\0\x01").unwrap();
+    std::fs::File::create(dir.join("huge.txt"))
+        .unwrap()
+        .set_len(MAX_ARTIFACT_BYTES as u64 + 1)
+        .unwrap();
+    std::fs::write(dir.join(".draft.md"), "# draft").unwrap();
+    std::fs::create_dir(dir.join("old")).unwrap();
+    std::fs::write(dir.join("old/plan.md"), "# old").unwrap();
+    let outside = f.core.config().data_dir.join("secret.md");
+    std::fs::write(&outside, "# not mine").unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("link.md")).unwrap();
+
+    run_turn(&f.core, &a.id, conn, "m_1");
+    let published = vec![("Tuesday".into(), Some(1)), ("Monday".into(), Some(1))];
+    assert_eq!(box_log(&f.core, &a.id), published);
+    // What it refused isn't tried again, and never reaches the box.
+    run_turn(&f.core, &a.id, conn, "m_2");
+    assert_eq!(box_log(&f.core, &a.id), published);
+    assert_eq!(f.core.artifacts(None, Some(&a.id)).unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn each_mate_publishes_only_its_own_folder() {
+    let f = fixture();
+    let (a, b) = (new(&f.core), new(&f.core));
+    let (ca, _ra) = connect(&f.core, &a.id);
+    let (cb, _rb) = connect(&f.core, &b.id);
+    let (da, db) = (
+        f.core.artifact_folder(&a.id).unwrap(),
+        f.core.artifact_folder(&b.id).unwrap(),
+    );
+    assert_ne!(da, db);
+    std::fs::write(da.join("plan.md"), "a's plan").unwrap();
+    run_turn(&f.core, &b.id, cb, "m_1");
+    assert!(f.core.artifacts(None, Some(&b.id)).unwrap().is_empty());
+    run_turn(&f.core, &a.id, ca, "m_2");
+    assert_eq!(f.core.artifacts(None, Some(&a.id)).unwrap().len(), 1);
+
+    std::fs::write(db.join("plan.md"), "b's plan").unwrap();
+    run_turn(&f.core, &b.id, cb, "m_3");
+    let (la, lb) = (
+        f.core.artifacts(None, Some(&a.id)).unwrap(),
+        f.core.artifacts(None, Some(&b.id)).unwrap(),
+    );
+    assert_eq!((la.len(), lb.len()), (1, 1));
+    assert_ne!(la[0].id, lb[0].id);
+    assert_eq!(la[0].latest, 1);
+    assert_eq!(box_log(&f.core, &a.id).len(), 1);
+}
+
+#[tokio::test]
+async fn a_deleted_folder_artifact_stays_deleted() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let plan = f.core.artifact_folder(&a.id).unwrap().join("plan.md");
+    std::fs::write(&plan, "# plan").unwrap();
+    run_turn(&f.core, &a.id, conn, "m_1");
+    let id = f.core.artifacts(None, Some(&a.id)).unwrap()[0].id.clone();
+
+    f.core.delete_artifact(&id).unwrap();
+    assert!(!plan.exists());
+    run_turn(&f.core, &a.id, conn, "m_2");
+    assert!(f.core.artifacts(None, Some(&a.id)).unwrap().is_empty());
+
+    // A file published from elsewhere is the mate's own, and stays.
+    let elsewhere = f.core.config().data_dir.join("notes.md");
+    std::fs::write(&elsewhere, "# notes").unwrap();
+    let (other, _) = f
+        .core
+        .publish_artifact(&a.id, &elsewhere, b"# notes", None)
+        .unwrap();
+    f.core.delete_artifact(&other).unwrap();
+    assert!(elsewhere.exists());
 }

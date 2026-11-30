@@ -215,14 +215,20 @@ export function createDemoBridge(): Shell {
       team: teamWs.has(n),
     }
   }
+  // The highest workspace number ever used: as in ttyld, a removed one never comes back.
+  let wsSeq = 0
   const workspaceApi = (method: string, rid: string | undefined, body: unknown): unknown => {
+    if (!rid && method === 'POST') {
+      const used = [...mates.values()].map((c) => c.workspace ?? 1).concat([...wsSettings.keys()], [wsSeq])
+      return workspaceApi('PUT', String(Math.max(0, ...used) + 1), body)
+    }
     if (!rid) {
       const ns = new Set([...mates.values()].map((c) => c.workspace ?? 1).concat([...wsSettings.keys()]))
       return [...ns].sort((a, b) => a - b).map(wsView)
     }
     if (rid === 'detect') return demoDetect((body as { path: string }).path)
     const n = Number(rid)
-    if (!(n >= 1 && n <= 9)) throw new Error('workspaces are numbered 1 to 9')
+    if (!(Number.isInteger(n) && n >= 1)) throw new Error('workspaces are numbered from 1')
     if (method === 'GET') return wsView(n)
     if (method === 'DELETE') {
       if (n === 1) throw new Error("workspace 1 always stays: it's where new mates start")
@@ -253,6 +259,7 @@ export function createDemoBridge(): Shell {
       else st.env[k] = v
     }
     wsSettings.set(n, st)
+    wsSeq = Math.max(wsSeq, n)
     const workspace = wsView(n)
     events.emit({ type: 'workspace', workspace })
     const idle = workspace.mates.filter((id) => mates.get(id)?.status === 'waiting')
@@ -668,7 +675,7 @@ export function createDemoBridge(): Shell {
     }
   }
   const teamApi = (method: string, n: number, body?: unknown): FactoryView => {
-    if (!(n >= 1 && n <= 9)) throw new Error('workspaces are numbered 1 to 9')
+    if (!(Number.isInteger(n) && n >= 1)) throw new Error('workspaces are numbered from 1')
     if (method === 'GET') return factoryView(n)
     if (method === 'PATCH') {
       const issues = (body as { issues?: string }).issues
@@ -1263,7 +1270,11 @@ export function createDemoBridge(): Shell {
           permission_mode?: MateView['permission_mode']
           later?: LaterReq
         }
-        if (p.workspace !== undefined) c.workspace = Math.min(9, Math.max(1, p.workspace))
+        if (p.workspace !== undefined) {
+          if (!(Number.isInteger(p.workspace) && p.workspace >= 1)) throw new Error('workspaces are numbered from 1')
+          c.workspace = p.workspace
+          wsSeq = Math.max(wsSeq, p.workspace)
+        }
         if (p.model !== undefined) c.model = p.model.trim() || null
         if (p.effort !== undefined) c.effort = p.effort.trim() || null
         if (p.permission_mode !== undefined) c.permission_mode = p.permission_mode

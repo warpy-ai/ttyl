@@ -1,0 +1,420 @@
+# Projects, mates and sessions in ttyl
+
+Status: proposal with decisions made (see Decisions); nothing built yet.
+2026-11-30.
+
+## Goal
+
+ttyl should know the owner's projects and the work already done on them, in
+ttyl and in the other agents they use, and it should keep a small, steady team
+of mates on each project instead of a new mate per conversation.
+
+- **Projects without a cap.** Workspaces are ttyl's projects. There is one per
+  repository or folder the owner works on, and there is no upper limit.
+- **Work comes in from other agents.** Sessions the owner ran directly in Claude
+  Code, Codex, Gemini CLI or an ACP agent (Antigravity, OpenCode, Cursor and so
+  on) show up in their project's backlog, and continuing one resumes the real
+  session.
+- **Mates are persistent teammates.** A project has a few mates, each with a
+  role, its own memory and a journal of the sessions it worked on. A message to
+  the project goes to the mate whose role fits, and a mate takes on sessions
+  from the backlog. Importing 200 sessions gives a project 200 backlog entries,
+  not 200 mates.
+
+What prompted this: the owner asked how T3 Code finds and imports projects from
+other agents (research in [IMPORT.md](IMPORT.md)). Following that literally
+would turn every imported session into a mate, which doesn't fit how ttyl's
+mates are meant to work.
+
+## What ttyl has today
+
+- **A mate is a session.** SPEC.md, Concepts: "One live conversation, backed by
+  one Claude Code session". `POST /v1/mates` creates both. Closing a mate ends
+  its session, and reopening one (within 30 days, `REOPEN_WINDOW_MS`) keeps the
+  same mate id, queues the last 20 messages as context (`recent_transcript`,
+  `queue_history` in `crates/ttyld/src/core.rs`), and the worker also resumes
+  the native session from the mate's SDK folder.
+- **Resume files.** Each mate's SDK folder (`<data>/mates/<id>/sdk/`) holds:
+  - `session`: the Claude session id. `channel/src/sdk.ts` passes it as
+    `resume`. In plan mode Claude keeps transcripts in `~/.claude`; in key mode
+    it uses `sdk/config`.
+  - `codex-thread`: the Codex thread id, resumed with `thread/resume`
+    (`channel/src/codex.ts`).
+  - `acp-<agent>-session`: the ACP session id, loaded with `session/load` when
+    the agent advertises `loadSession` (`channel/src/acp.ts`).
+
+  A failed Claude resume has no fallback today: the query fails, and so does
+  every start after it.
+- **At most nine mates are open.** That's the dock size, and roughly what a
+  plan's limits allow (BEHAVIOR.md, "How many mates"). ⌘1–⌘9 address them.
+- **Workspaces are numbered 1 to 9** (`MAX_WORKSPACES`). A workspace has a name,
+  folders (`dirs`), sources, worktree settings, environment and context, and a
+  coding team can be set up in it.
+- **Memory belongs to the profile** (`<profile>/memory/`, indexed in
+  `CLAUDE.md`). Every mate in a profile shares it.
+- **Handoffs.** A mate passes the next step of a **run** to another mate with
+  `handoff(to, task, context)`. The rules: forward only, visible in both boxes
+  and in the huddle, 12 per run, 30 per mate per hour, and no ping-pong. Each
+  one is stored in `handoffs`. Since warpy-ai/ttyl#143, mates on any agent hand
+  off with `ttyl handoff | read-box | show-box` through a per-worker socket
+  ([MATE-CLI.md](MATE-CLI.md)), so ttyld can't tell the two apart.
+
+## How others do it
+
+### T3 Code
+
+T3 Code has threads but no persistent agents. It finds projects in two ways,
+detailed in [IMPORT.md](IMPORT.md):
+
+1. **It reads the agents' own session files** (Claude, Codex, Pi). It takes
+   each session's starting folder, resolves that folder to a git checkout from
+   the `.git` files (a linked worktree counts toward its main checkout), and
+   merges the results into candidate projects keyed by inode. Importing a
+   project copies its last 30 days of sessions in as threads, bound to their
+   native ids, so the next message resumes the real session.
+2. **For ACP agents it asks the agent.** It uses `session/list` scoped to one
+   project's folder, then `session/load` to replay a chosen session's history
+   into a new thread.
+
+### OpenBot
+
+OpenBot (`/Volumes/WD_2TB/reverse/openbot`) has persistent agents ("teammates")
+and no projects.
+
+- **An agent** has its own memory (`projection_agent_memories`). The
+  "essential" entries go into every turn within 8 KB; the rest can be searched.
+  It also has a main thread and side threads.
+- **Provider sessions are swapped underneath.** A session is resumed after an
+  idle unload. When the context passes 80%, the session is compacted, or a new
+  one starts with a 32,000-character transcript handoff.
+- **Channels** are shared chats with a **lead** agent and **tasks**, each with
+  one owner.
+  - **Routing:** a message goes to a task owner by fixed rules first: a
+    mention, a reply to a task, words like "continue" or "also", or a channel
+    with one member. Otherwise one tool-less model call on the lead's model
+    returns `{agentIds}`, `{taskId}` (continue that task) or `{idle}`. Any
+    failure goes to the lead, which posts "Assigned to X".
+  - **Delegation:** `channel_assign` (a child task the caller waits on),
+    `channel_transfer` (change the owner) and `channel_reply` (one answer).
+  - **Controls:** Stop, Resume, Reassign, Archive and Restore.
+- **Memory review** runs in the background after 20 turns or 15 idle minutes.
+  It's one tool-less call that returns add/update/forget. The only guard
+  against one context polluting an agent's memory is an "isolated" channel,
+  which redirects `remember` to channel memory.
+- **Agents are told not to create agents** unless none covers the work and the
+  user agrees.
+- **There's no import of outside sessions:** each CLI's history is left to that
+  CLI.
+
+### Measured on this Mac
+
+**ACP agents** (`initialize`, then `session/list` with no `cwd`):
+
+| Agent | `loadSession` | `sessionCapabilities` | Global `session/list` |
+| --- | --- | --- | --- |
+| Antigravity (`agy acp`) | yes | list, load, resume, close, additionalDirectories | works |
+| OpenCode (`opencode acp`) | yes | list, resume, fork | works |
+| Cursor (`cursor-agent acp`) | yes | list | works |
+| Gemini CLI (`gemini --experimental-acp`) | yes | none | not offered |
+
+Each listed session carries `sessionId`, `cwd`, `title` and `updatedAt`. ACP
+makes `cwd` an optional filter, so one call with no folder finds an agent's
+projects. T3 only ever asks per project.
+
+**Session stores:**
+- **Claude** (`~/.claude/projects/<slug>/<id>.jsonl`)
+  - Records carry `cwd`, which changes when the session moves between folders.
+    The first one is where the session started, and that's what a resume needs.
+    A later `relocated` record moves it.
+  - Titles are separate `custom-title` and `ai-title` records.
+  - `session-owner` records hold account ids. ttyl never reads them.
+  - ttyl's own plan-mode mates write here too, with a `cwd` under
+    `~/ttyl/profiles/<profile>/workspaces/<mate>`.
+- **Codex** (`~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`)
+  - The first record is `session_meta`, with `id`, `cwd`, `source`, `git` and
+    `originator`. That's "Codex Desktop", or "ttyl" for threads ttyl started.
+  - `state_5.sqlite` keeps thread titles and project roots. Chats started in
+    `~/Documents/Codex/<date>/...` take their project from there.
+- **Gemini CLI**
+  - `~/.gemini/projects.json` maps a folder to a short name.
+  - Sessions are `tmp/<name>/chats/session-*.jsonl`. The first record holds
+    `sessionId`, `startTime` and `lastUpdated`; messages are
+    `{id, timestamp, type, content}`.
+
+So every agent ttyl runs can be discovered: Claude, Codex and Gemini from their
+files, and the other ACP agents by asking them.
+
+## Proposal
+
+### The pieces
+
+| Thing | What it is |
+| --- | --- |
+| **Project** | Today's workspace, with no cap. It has folders, context, a **roster** of mates (its own, plus global mates invited in), a **lead**, a **backlog** of sessions and runs, and **project memory**. |
+| **Session** | A unit of work. It has: a title; a state (`backlog`, `active`, `waiting`, `done`, `archived`); an owner mate (can be empty); the agent and native ids it ran on; and its messages. It comes from: a message to the project, a mate clearing, an import, a routine, a handoff, or a GitHub event. |
+| **Run** | One piece of work that may span mates, such as an issue going through pm, eng and review. It groups sessions. A session started by the owner starts a run; an imported session is a run of one. |
+| **Mate** | A persistent teammate. It has: a name, a role (one or two lines on what it covers, which the router reads), an agent and model, a profile (persona, skills, connectors, permissions), **its own memory**, and a **journal**. It belongs to one project or is global. Its box shows its **current session**. |
+| **Lead** | One mate per project. It owns what fits nobody, and the router falls back to it. The first mate in a project is its lead until the owner picks another. |
+
+### Memory in three layers
+
+- **Owner memory.** Today's profile memory: who the owner is, their
+  preferences, corrections that apply everywhere. Every mate reads it.
+- **Project memory.** Facts about the project: where things live, how to run
+  it, decisions and their reasons. Every mate on the project reads and writes
+  it.
+- **Mate memory.** What this mate learned in its role (lessons, conventions it
+  follows), plus its journal: one line per session it worked on, with title,
+  outcome and date.
+
+Keeping project facts in project memory is what stops a mate's own memory from
+going bad. A mate that worked on billing and then on the login flow keeps two
+journal lines and two sets of project notes, not one muddled memory file.
+Mates still write memory when they learn something lasting, as BEHAVIOR.md
+says. The wrap-up turn that closing a mate gets today moves to the end of a
+session: write the journal line, and file anything lasting in the right layer.
+
+### The terminal model: clear and switch back
+
+A mate's box works like a terminal:
+- **Clear.** When the mate moves to new work, its box clears. A divider says
+  "saved as 'login fix'".
+  - The previous conversation isn't lost: it's a session in the mate's list and
+    in the project's backlog, with its messages kept.
+  - The mate starts a fresh native conversation: Claude without `resume`, Codex
+    `thread/start`, or ACP `session/new`.
+- **Switch back.** The owner can open any past session and load it. When a
+  request belongs to an earlier session, the mate switches back to it on its
+  own.
+  - It resumes that session's own native conversation: Claude `resume` (in the
+    folder the session ran in), Codex `thread/resume`, or ACP `session/load` /
+    `session/resume`.
+  - The worker gets a new frame naming the session to run. No new mate and no
+    new process are needed, except for Claude, whose query restarts with the
+    other `resume`.
+- **Different agent.** When a session was run on another agent (an imported
+  Codex session picked up by a Claude mate), there's no native resume. The mate
+  gets the brief that switching agents already builds: the recent messages, the
+  tool journal, git state, and linked pull requests.
+
+Each session keeps its own native conversation, so a mate never drags one
+enormous transcript around. Its continuity comes from its memory and journal.
+
+### Routing a message to the project
+
+1. **Fixed rules first.** These cover most messages, and nothing is guessed:
+   - a mention (`@eng`, `@eng:12`, `@all`)
+   - a reply inside a session
+   - the sticky target
+   - a project with one mate
+2. **Otherwise one quick, tool-less call** on the lead's agent: the official
+   Agent SDK for Claude, `codex app-server` for Codex, or the ACP agent's own
+   session. It sees the roster (names, roles), each mate's current session and
+   its last few session titles, and the message. It returns one of:
+   - mate M, continuing its current session
+   - mate M, **switching back to** session S
+   - mate M, clearing into a new session titled T
+   - a **new mate** (name, role), proposed to the owner
+3. **Any failure goes to the lead:** a timeout, an answer that can't be read,
+   or a mate or session that doesn't exist.
+
+The box shows what happened as a chip, for example "→ eng · ↩ resumed 'login
+fix'". One key undoes it (back to the input with the message), and one key
+reassigns it to another mate.
+
+**New mates are proposed, never created silently.** A proposal reads, for
+example: "new mate: billing (payments, Stripe webhooks)". ⏎ creates the mate
+and gives it the session; picking an existing mate instead is one key.
+
+### Handoff stays, built on sessions
+
+The new model still needs what handoff does: a mate, not the owner, moving work
+to another mate where the owner can see it. OpenBot's three verbs map onto
+ttyl like this:
+
+| OpenBot | ttyl |
+| --- | --- |
+| `channel_assign` (delegate and wait) | handoff, plus `read_box` when the sender wants to check progress |
+| `channel_transfer` (change the owner) | the owner's **reassign** (new) |
+| `channel_reply` (ask for one answer) | a possible later `consult` verb, not in these phases |
+
+Replacing handoff would throw away #143's shell commands for every agent, the
+run limits and the huddle stand-up, and gain nothing. What changes underneath:
+
+- **One way to assign work.** Owner messages go through the router, mate work
+  through handoff, and routines, GitHub events and imports through their own
+  paths. All of them end in the same step: give session S, or a new one, to
+  mate M. The session records who started it.
+- **A handoff reuses the receiver's session in that run.** If eng already has
+  a session in run R (review sending changes back), eng switches back to it
+  and continues its own conversation. Otherwise eng clears into a new session
+  titled from `task` and linked to R. The sender's session goes to `waiting`,
+  or `done` when its part is over.
+- **Any mate in the project's roster can hand off,** invited global mates
+  included, not only the coding team. The rules stay: forward only, visible,
+  the limits, and no ping-pong.
+- **Handing off to a mate that doesn't exist.** A coding-team role starts from
+  its profile, as today. Any other name becomes the router's "new mate?"
+  proposal.
+- **`read_box`** still reads a mate's current session as information, and can
+  take a session. **`show_box`** doesn't change.
+- **Codex's sandbox** refuses the tools socket until the mate's folder is
+  allowed with `allow_unix_sockets` (MATE-CLI.md). That gets wired in the
+  sessions phase.
+
+### Importing from other agents
+
+**The scan** runs in ttyld and covers every agent ttyl runs:
+- **Claude, Codex and Gemini:** from their session files.
+- **Antigravity, OpenCode, Cursor** and any other ACP agent that advertises
+  `session/list`: a global list, through a short-lived helper in the channel
+  (`ttyl-sdk` with an argument: `initialize`, then `session/list` with cursors).
+
+Each session's starting folder resolves to a project the way T3 does it:
+- **Git identity is read from the files, not from `git`:** the `.git` folder or
+  gitfile, `commondir`, and `config` for the origin.
+- **Linked worktrees** (`.claude/worktrees/*` among them) count toward their
+  main checkout.
+- **The key is the inode,** so two paths to the same folder are one project.
+- **Bounded reads:** each file is streamed from the top until a `cwd` turns up,
+  with a timeout per git file read.
+
+**Left out:**
+- `/`, the home folder, anything under `/tmp`, `/private/tmp` or `$TMPDIR`,
+  `~/Downloads`, and `~/Documents/Codex` (those chats take their project root
+  from Codex's database instead)
+- ttyl's data folder and the mates' folders (`~/ttyl/profiles/*/workspaces`)
+- Codex threads with `originator: "ttyl"`
+- any native id already in a mate's SDK folder or already imported
+
+**What the owner sees** is a list of candidate projects:
+- folder, repository, the agents whose sessions are there, the number of
+  sessions, and last activity
+- for each one, whether a project already covers its folder
+
+Projects that are new and active in the last 30 days are ticked by default.
+
+**Importing a candidate:**
+- **The project.** The import creates the project, or adds to the existing one.
+- **The sessions.** Its sessions from the last 30 days go into the backlog as
+  sessions with **no owner**, each one a run of one. Each keeps:
+  - its agent and native id
+  - the folder it ran in
+  - its title
+  - its history: the first user message plus the latest ones, 200 at most
+- **Where history comes from.**
+  - Claude, Codex and Gemini: the transcript files.
+  - Other ACP agents: `session/load`, whose replayed updates the helper
+    collects.
+- **No duplicates.** Importing again skips sessions that haven't changed, and
+  refreshes one that changed and that no mate has touched.
+
+**Picking up an imported session** goes through the router like any message:
+- A mate on the same agent resumes it natively.
+- Any other mate gets the brief.
+- **Claude sessions need care** before a native resume:
+  - The mate must run in the session's original folder.
+  - The profile must be in plan mode, since key mode can't see `~/.claude`.
+  - Otherwise, or when `~/.claude/projects/<slug>/<id>.jsonl` is gone, the mate
+    gets the brief.
+  - The Claude worker also learns to drop a session id it can't resume and
+    start fresh.
+
+**Proposed teams.** When a project's imported sessions fall into a few topics
+no mate covers, the import can propose a team, such as "3 roles: ui, daemon,
+docs". The owner accepts, edits or skips it.
+
+### Limits
+
+What's capped is **running sessions**, not mates or projects. Today's nine-open
+rule becomes about nine sessions running at once, for the plan's limits. A mate
+works one session at a time, queues the rest, and sleeps when idle, as it does
+now. Projects, mates and sessions can number in the hundreds.
+
+### Compliance
+
+- **Reading other agents' files.** Session transcripts are conversations, not
+  credentials, so rule 2 isn't touched. The scan reads only:
+  - Claude: `~/.claude/projects/**/*.jsonl`
+  - Codex: `~/.codex/sessions/`, `session_index.jsonl` and `state_5.sqlite`
+  - Gemini: `~/.gemini/projects.json` and `tmp/*/chats/`
+
+  It never reads:
+  - `.credentials.json`, the Keychain, or `session-owner` records
+  - `~/.codex/auth.json`
+  - `~/.gemini/google_accounts.json`
+- **The router call** runs through the official Agent SDK (the owner's own
+  `claude`, as the worker does), or through the lead's own agent. ttyl's code
+  never calls the Claude API with a subscription token (rule 4).
+- **Resuming** uses each agent's own resume through the same unmodified
+  binaries.
+
+## Phases
+
+1. **Projects without a cap.**
+   - The server picks workspace numbers and never reuses them. Clients stop
+     choosing them.
+   - `@name:N` takes any number.
+   - The workspace row scales past what fits, and ⌘K finds projects by name.
+2. **Sessions and runs.**
+   - `sessions` and `runs` tables, and `messages.session_id`. Today's mates
+     become a mate plus one session, and `handoffs.run` becomes a run.
+   - Clear and switch back, through a worker frame, for Claude, Codex and ACP
+     together.
+   - Handoff onto the same assign step.
+   - Codex `allow_unix_sockets`.
+   - Settling instead of closing.
+3. **Memory layers and journal.**
+   - Project and mate memory next to owner memory.
+   - The wrap-up at the end of a session.
+   - Global mates, and inviting them into projects.
+4. **Router and lead.**
+   - The fixed rules and the tool-less call.
+   - Chips with undo and reassign.
+   - Proposed mates.
+   - Owner reassign of a session or run.
+5. **Discovery and import.**
+   - The scan and the ACP helper.
+   - Candidate projects.
+   - Import into the backlog with history and native ids.
+   - Proposed teams.
+6. **Project UI.**
+   - A project view with the backlog and roster.
+   - A session switcher in the box.
+   - ⌘K entries, and a keyboard path for everything.
+   - iOS after the Mac.
+
+## Decisions
+
+Made by Lucas on 2026-11-30.
+
+1. **Workspaces are projects, with no cap.**
+2. **Where mates live: both.** A mate belongs to one project by default, and a
+   global mate (research, inbox and so on) can be invited into any project.
+3. **Routing: the router decides.** Fixed rules first, then one quick call. It
+   shows who got the message, and the owner can reassign.
+4. **New mates: the router proposes, the owner accepts** with one key, or picks
+   an existing mate instead.
+5. **Context: the terminal model.** Moving to new work clears the box and saves
+   the conversation as a session. Past sessions can be loaded or resumed, and a
+   mate switches back to one when a request belongs to it.
+6. **Handoff stays,** built on sessions and runs (above).
+7. **Imports fill the backlog.** No mate is created per imported session.
+
+## Open questions
+
+- **Where project and mate memory live on disk.**
+  - The leading option: project memory in `~/ttyl/projects/<n>/memory/`, and
+    mate memory in its profile folder under `mates/<name>/memory/`.
+  - Both should stay in the nightly memory commit.
+  - Neither should go in the owner's repository unless asked.
+- **What ⌘1–⌘9 address** once mates persist: the mates of the current project
+  in roster order, or the running sessions.
+- **The router's model and cost per message**, and when to skip the call. For
+  example, a project where one mate has been talking for the last few minutes.
+- **Claude sessions in worktree projects.** A native resume needs the session's
+  original folder, but in a project with worktrees on, mates run in their own
+  worktree. The likely answer: a session runs in the folder it started in,
+  and a new session follows the project's worktree setting.
+- **What "closing" a mate becomes:** probably archiving it from the roster,
+  with its memory and sessions kept.

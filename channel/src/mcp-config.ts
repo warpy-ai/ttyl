@@ -2,10 +2,15 @@
 // the profile's own connectors and its connected integrations. In API-key
 // mode the SDK takes static headers only, so each `headersHelper` is run
 // here (it asks ttyld for a fresh token) and its output becomes headers.
+// Claude takes this shape as it is; codex.ts and acp.ts each turn it into
+// their protocol's own.
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk'
+
+export type StdioServer = { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> }
+/** One MCP server for a mate's agent, its headers helper already run. */
+export type McpServer = StdioServer | { type: 'http' | 'sse'; url: string; headers?: Record<string, string> }
 
 export type HelperRunner = (command: string) => string
 
@@ -14,22 +19,33 @@ export const runHelper: HelperRunner = (command) =>
 
 type Raw = Record<string, unknown>
 
-export function loadMcpServers(
-  path: string | undefined,
-  run: HelperRunner = runHelper,
-  log: (m: string) => void = () => {},
-): Record<string, McpServerConfig> {
+function readServers(path: string | undefined, log: (m: string) => void): Record<string, Raw> {
   if (!path || !existsSync(path)) return {}
-  let servers: Record<string, Raw>
   try {
-    servers = (JSON.parse(readFileSync(path, 'utf8')).mcpServers ?? {}) as Record<string, Raw>
+    return (JSON.parse(readFileSync(path, 'utf8')).mcpServers ?? {}) as Record<string, Raw>
   } catch (e) {
     log(`ignoring ${path}: ${(e as Error).message}`)
     return {}
   }
-  const out: Record<string, McpServerConfig> = {}
+}
+
+/** The command that starts ttyl's own stdio server (src/index.ts), as ttyld wrote it. */
+export function ttylCommand(path: string | undefined): { command: string; args: string[] } | null {
+  const t = readServers(path, () => {}).ttyl
+  if (!t || typeof t.command !== 'string') return null
+  return { command: t.command, args: Array.isArray(t.args) ? (t.args as string[]) : [] }
+}
+
+export function loadMcpServers(
+  path: string | undefined,
+  run: HelperRunner = runHelper,
+  log: (m: string) => void = () => {},
+): Record<string, McpServer> {
+  const servers = readServers(path, log)
+  const out: Record<string, McpServer> = {}
   for (const [name, s] of Object.entries(servers)) {
-    // The worker serves its own mate tools in-process.
+    // The worker serves its own mate tools: in-process to Claude, through
+    // src/relay.ts to other agents.
     if (name === 'ttyl' || !s || typeof s !== 'object') continue
     const type = s.type
     if (type === 'http' || type === 'sse') {
@@ -43,7 +59,7 @@ export function loadMcpServers(
           continue
         }
       }
-      out[name] = { type, url: s.url, ...(Object.keys(headers).length ? { headers } : {}) } as McpServerConfig
+      out[name] = { type, url: s.url, ...(Object.keys(headers).length ? { headers } : {}) }
     } else if (typeof s.command === 'string') {
       out[name] = {
         type: 'stdio',

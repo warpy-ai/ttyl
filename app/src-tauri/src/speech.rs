@@ -475,31 +475,8 @@ fn key_service(p: Provider) -> String {
     format!("ttyl speech ({})", p.id())
 }
 
-/// Where keys were saved before the rename to ttyl.
-fn old_key_service(p: Provider) -> String {
-    format!("Clippy speech ({})", p.id())
-}
-
 fn key_get(p: Provider) -> Option<String> {
-    if let Some(key) = keychain_read("ttyl", &key_service(p)) {
-        return Some(key);
-    }
-    // Move a key saved under the old name, once.
-    let key = keychain_read("clippy", &old_key_service(p))?;
-    if key_set(p, &key).is_ok() {
-        let _ = Command::new("security")
-            .args([
-                "delete-generic-password",
-                "-a",
-                "clippy",
-                "-s",
-                &old_key_service(p),
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    Some(key)
+    keychain_read("ttyl", &key_service(p))
 }
 
 fn keychain_read(account: &str, service: &str) -> Option<String> {

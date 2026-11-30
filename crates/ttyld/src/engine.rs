@@ -44,8 +44,12 @@ pub struct LaunchSpec {
     /// The workspace's first directory, when it has one.
     pub owner_dir: Option<PathBuf>,
     /// Folders outside the workspace the session may also use: the git
-    /// folders behind those worktrees, where commits are written.
+    /// folders behind those worktrees, where commits are written, and
+    /// `artifacts`.
     pub add_dirs: Vec<PathBuf>,
+    /// The mate's own artifacts folder, outside the workspace
+    /// (`TTYL_ARTIFACTS`): ttyld publishes what's in it when a turn ends.
+    pub artifacts: PathBuf,
     /// The shared plugins' folders, loaded by every session.
     pub plugins: Vec<PathBuf>,
     /// `plugins.json`, which the SDK worker re-reads before each turn.
@@ -99,6 +103,8 @@ impl TmuxEngine {
             spec.cwd.display().to_string(),
             "-e".into(),
             format!("TTYL_ENV_FILE={}", spec.env_file.display()),
+            "-e".into(),
+            format!("TTYL_ARTIFACTS={}", spec.artifacts.display()),
         ];
         for (k, v) in &spec.env {
             cmd.push("-e".into());
@@ -223,6 +229,7 @@ impl Engine for CommandEngine {
                 "TTYL_ADD_DIRS",
                 std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
             )
+            .env("TTYL_ARTIFACTS", &spec.artifacts)
             .stdin(std::process::Stdio::null())
             .spawn()
             .with_context(|| format!("could not start {}", self.program))?;
@@ -368,14 +375,17 @@ mod tests {
             owner_dir: None,
             plugins: vec![],
             plugins_file: "/d/plugins.json".into(),
-            add_dirs: vec!["/r/app/.git".into()],
+            add_dirs: vec!["/r/app/.git".into(), "/d/c_abc/artifacts".into()],
+            artifacts: "/d/c_abc/artifacts".into(),
         };
         let cmd = e.command(&spec).join(" ");
         assert!(cmd.starts_with("tmux new-session -d -s ttyl-c_abc -c /p/default/workspaces/c_abc"));
         assert!(cmd.contains("-e API_BASE=http://localhost:3000 claude"));
         assert!(cmd.contains("claude --dangerously-load-development-channels server:ttyl"));
         assert!(cmd.contains("--mcp-config /d/c_abc/mcp.json"));
+        assert!(cmd.contains("-e TTYL_ARTIFACTS=/d/c_abc/artifacts"));
         assert!(cmd.contains("--add-dir /r/app/.git"));
+        assert!(cmd.contains("--add-dir /d/c_abc/artifacts"));
         assert!(cmd.contains("--model sonnet"));
         assert!(!cmd.contains("skip-permissions"));
     }
@@ -438,6 +448,7 @@ mod tests {
             plugins: vec![],
             plugins_file: "/d/plugins.json".into(),
             add_dirs: vec![],
+            artifacts: "/d/artifacts".into(),
         };
         e.start(&spec).unwrap();
         assert_eq!(e.alive("c_1"), Some(true));
@@ -459,6 +470,47 @@ mod tests {
                 "tmux stop c_old"
             ]
         );
+    }
+
+    #[test]
+    fn a_worker_is_told_its_artifacts_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let out = tmp.path().join("out");
+        let e = CommandEngine::new(
+            "/bin/sh".into(),
+            vec![
+                "-c".into(),
+                format!("printf %s \"$TTYL_ARTIFACTS\" > '{}'", out.display()),
+            ],
+        );
+        let d = tmp.path();
+        e.start(&LaunchSpec {
+            mate_id: "c_1".into(),
+            profile_dir: d.into(),
+            workspace: d.join("w"),
+            cwd: d.into(),
+            env: vec![],
+            model: None,
+            env_file: d.join("env"),
+            mcp_config: d.join("mcp.json"),
+            mode: ProfileMode::ApiKey,
+            sdk_home: d.join("sdk"),
+            repos: vec![],
+            shared: vec![],
+            owner_dir: None,
+            plugins: vec![],
+            plugins_file: d.join("plugins.json"),
+            add_dirs: vec![],
+            artifacts: "/d/c_1/artifacts".into(),
+        })
+        .unwrap();
+        for _ in 0..100 {
+            if e.alive("c_1") == Some(false) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(std::fs::read_to_string(out).unwrap(), "/d/c_1/artifacts");
     }
 
     #[test]

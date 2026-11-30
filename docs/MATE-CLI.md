@@ -1,6 +1,6 @@
 # Mate tools from the shell
 
-Status: draft spec, 2026-11-29. Phases 1 to 3 are built (`channel/src/shell-tools.ts`, `ttyl handoff | read-box | show-box`, the block in `agentInstructions`, the auto-allow in `channel/src/turns.ts`). Phases 0 and 4 aren't. The open decisions are at the end.
+Status: draft spec, 2026-11-29. Phases 1 to 3 are built (`channel/src/shell-tools.ts`, `ttyl handoff | read-box | show-box`, the block in `agentInstructions`, the auto-allow in `channel/src/turns.ts`). Phases 0 and 4 aren't. The open decisions are at the end. [PROJECTS.md](PROJECTS.md#handoff-stays-built-on-sessions) keeps handoff and moves it onto sessions and runs; the commands here stay the way every agent reaches it.
 
 ## Goal
 

@@ -59,6 +59,18 @@ pub enum ChannelFrame {
         /// File contents, base64 (standard alphabet, padded).
         data_b64: String,
     },
+    /// Publishes a file as the next version of the mate's artifact for its
+    /// path (docs/ARTIFACTS.md). Acked with [`ArtifactAck`].
+    Artifact {
+        req: u64,
+        /// The file's absolute, resolved path. It names the artifact, so
+        /// publishing the same path again makes its next version.
+        path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// File contents, base64 (standard alphabet, padded).
+        data_b64: String,
+    },
     /// Asks for a desktop notification outside a reply. Rate limited by
     /// `ttyld`; the ack says why when one is refused.
     Notify {
@@ -270,12 +282,24 @@ pub enum DaemonFrame {
         ok: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// What a [`ChannelFrame::Artifact`] published.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        artifact: Option<ArtifactAck>,
     },
     /// A successful ack that carries text back to the tool (`read_box`).
     Answer {
         req: u64,
         text: String,
     },
+}
+
+/// The artifact version a publish made, or the latest one when the file
+/// had not changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactAck {
+    pub id: String,
+    pub version: u32,
+    pub title: String,
 }
 
 /// Channel event meta. Claude Code only accepts string values and keys made
@@ -467,6 +491,48 @@ mod tests {
                 waiting: vec!["m2".into(), "m3".into()],
                 dropped: vec![]
             }
+        );
+    }
+
+    #[test]
+    fn artifact_frames_match_wire_format() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "artifact", "req": 9, "path": "/w/meal-plan.md", "data_b64": "aGk="
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Artifact {
+                req: 9,
+                path: "/w/meal-plan.md".into(),
+                title: None,
+                data_b64: "aGk=".into()
+            }
+        );
+        let published = DaemonFrame::Ack {
+            req: 9,
+            ok: true,
+            error: None,
+            artifact: Some(ArtifactAck {
+                id: "a1".into(),
+                version: 2,
+                title: "Meal plan".into(),
+            }),
+        };
+        assert_eq!(
+            serde_json::to_value(&published).unwrap(),
+            json!({"type": "ack", "req": 9, "ok": true,
+                   "artifact": {"id": "a1", "version": 2, "title": "Meal plan"}})
+        );
+        let plain = DaemonFrame::Ack {
+            req: 1,
+            ok: false,
+            error: Some("no".into()),
+            artifact: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&plain).unwrap(),
+            json!({"type": "ack", "req": 1, "ok": false, "error": "no"})
         );
     }
 

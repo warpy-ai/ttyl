@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { allCommands, matchCommands, parseCommand, passthrough, registerSource, type CommandContext } from './commands.ts'
-import { nextWorkspace, parseHelper } from './commands-builtin.ts'
+import { parseHelper } from './commands-builtin.ts'
 
 function ctx(over: Partial<CommandContext> = {}): CommandContext & { sent: string[]; forms: unknown[]; active: number } {
   const sent: string[] = []
@@ -49,13 +49,13 @@ describe('slash commands', () => {
     expect(await passthrough('x', '', 'p').run('', ctx({ targets: [] }))).toEqual({ error: expect.stringContaining('Pick a mate') })
   })
 
-  test('/workspace create opens the form on the next free number', async () => {
+  test('/workspace create opens the form; ttyld picks the number, with no cap', async () => {
     const ws = allCommands().find((c) => c.name === 'workspace')!
-    const c = ctx({ workspaces: [1, 2, 4] })
+    const c = ctx({ workspaces: [1, 2, 3, 4, 5, 6, 7, 8, 9] })
     await ws.run('create Heater', c)
-    expect(c.forms).toEqual([{ kind: 'workspace', n: 3, name: 'Heater' }])
-    expect(ws.complete!('re', c).map((s) => s.value)).toEqual(['remove 2', 'remove 4'])
-    expect(nextWorkspace([1, 2, 3, 4, 5, 6, 7, 8, 9])).toBeNull()
+    expect(c.forms).toEqual([{ kind: 'workspace', name: 'Heater' }])
+    expect(ws.complete!('cr', c).map((s) => s.value)).toEqual(['create '])
+    expect(ws.complete!('re', ctx({ workspaces: [1, 2, 4] })).map((s) => s.value)).toEqual(['remove 2', 'remove 4'])
   })
 
   test('/workspace N switches to an existing workspace only', async () => {
@@ -64,6 +64,9 @@ describe('slash commands', () => {
     expect(await ws.run('2', c)).toEqual({ note: expect.stringContaining('workspace 2') })
     expect(c.active).toBe(2)
     expect(await ws.run('7', c)).toEqual({ error: expect.stringContaining('no workspace 7') })
+    const many = ctx({ workspaces: [1, 12] })
+    expect(await ws.run('12', many)).toEqual({ note: expect.stringContaining('workspace 12') })
+    expect(many.active).toBe(12)
   })
 
   test('/helper takes a model first, then the task, and starts it on the addressed mate', async () => {

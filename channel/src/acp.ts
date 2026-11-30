@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import type { AgentSpec } from './agents.ts'
 import { chunkedDraft, type LiveSink } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
+import type { McpServer } from './mcp-config.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
@@ -20,6 +21,8 @@ export interface AcpOptions {
   cwd: string
   /** Persona and rules, sent ahead of the first message of a session. */
   instructions: string
+  /** The profile's MCP servers and ttyl's own (src/relay.ts). */
+  mcpServers?: Record<string, McpServer>
   /** Keeps the session id, so a restart resumes it where the agent can. */
   home: string
   version: string
@@ -29,13 +32,48 @@ export interface AcpOptions {
 const IMAGE_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }
 const MAX_IMAGE = 5 * 1024 * 1024
 
-/** The agent's session mode closest to ttyl's permission mode, if it offers one. */
-export function pickMode(mode: PermissionMode, available: { id: string; name?: string }[]): string | null {
+/** Modes that only read or answer: Cursor's "ask" is Q&A with no edits, not ttyl's ask-before-acting. */
+const READ_ONLY = /plan|^ask$/i
+
+/**
+ * The agent's session mode closest to ttyl's permission mode, if it offers
+ * one. `started` is the mode the session came up in: the agent's usual
+ * working mode (Cursor's "agent", OpenCode's "build") unless it is a
+ * read-only one, so leaving plan always lands somewhere that can edit.
+ */
+export function pickMode(mode: PermissionMode, available: { id: string; name?: string }[], started?: string | null): string | null {
   const find = (re: RegExp) => available.find((m) => re.test(m.id) || re.test(m.name ?? ''))?.id ?? null
+  const working =
+    find(/^(default|normal)$/i) ??
+    (started && available.some((m) => m.id === started) && !READ_ONLY.test(started) ? started : null) ??
+    available.find((m) => !READ_ONLY.test(m.id))?.id ??
+    null
   if (mode === 'plan') return find(/plan/i)
-  if (mode === 'accept_edits') return find(/accept|auto.?edit/i)
-  if (mode === 'auto') return find(/^auto$|auto.?(mode|approve)/i) ?? find(/accept|auto.?edit/i)
-  return find(/^default$|^ask$|^normal$/i)
+  if (mode === 'accept_edits') return find(/accept|auto.?edit/i) ?? working
+  if (mode === 'auto') return find(/^auto$|auto.?(mode|approve)/i) ?? find(/accept|auto.?edit/i) ?? working
+  return working
+}
+
+type Pair = { name: string; value: string }
+/** An MCP server as session/new and session/load take it. */
+type AcpMcpServer =
+  | { name: string; command: string; args: string[]; env: Pair[] }
+  | { type: 'http' | 'sse'; name: string; url: string; headers: Pair[] }
+
+const pairs = (r: Record<string, string> = {}) => Object.entries(r).map(([name, value]) => ({ name, value }))
+
+/**
+ * The MCP servers in the protocol's shape. Every agent takes stdio; one
+ * that doesn't say it takes HTTP or SSE gets those left out, since it would
+ * refuse the whole session over them.
+ */
+function acpMcpServers(servers: Record<string, McpServer>, caps: { http?: boolean; sse?: boolean } = {}, log: (m: string) => void = () => {}): AcpMcpServer[] {
+  return Object.entries(servers).flatMap(([name, s]): AcpMcpServer[] => {
+    if (s.type === 'stdio') return [{ name, command: s.command, args: s.args ?? [], env: pairs(s.env) }]
+    if (caps[s.type]) return [{ type: s.type, name, url: s.url, headers: pairs(s.headers) }]
+    log(`leaving out ${name}: the agent doesn't take ${s.type.toUpperCase()} MCP servers`)
+    return []
+  })
 }
 
 /** The option to pick for an allow or a deny: once, never "always". */
@@ -53,6 +91,8 @@ export function createAcp(o: AcpOptions): Backend {
   let images = false
   let modes: { id: string; name?: string }[] = []
   let currentMode: string | null = null
+  /** The mode the session came up in. */
+  let startedMode: string | null = null
   /** The persona still has to go with the next message. */
   let introduce = false
   let turn: { texts: string[]; acted: boolean; stopped: boolean } | null = null
@@ -109,12 +149,14 @@ export function createAcp(o: AcpOptions): Backend {
       clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version },
     })
     images = !!init?.agentCapabilities?.promptCapabilities?.image
+    const mcpServers = acpMcpServers(o.mcpServers ?? {}, init?.agentCapabilities?.mcpCapabilities, log)
     const saved = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
     if (saved && init?.agentCapabilities?.loadSession) {
       try {
-        const r = await o.rpc.request('session/load', { sessionId: saved, cwd: o.cwd, mcpServers: [] })
+        const r = await o.rpc.request('session/load', { sessionId: saved, cwd: o.cwd, mcpServers })
         modes = r?.modes?.availableModes ?? []
         currentMode = r?.modes?.currentModeId ?? null
+        startedMode = currentMode
         return saved
       } catch (e) {
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
@@ -127,7 +169,7 @@ export function createAcp(o: AcpOptions): Backend {
     try {
       r = await o.rpc.request('session/new', {
         cwd: o.cwd,
-        mcpServers: [],
+        mcpServers,
         ...(append ? { _meta: { antigravity: { systemPrompt: { append: o.instructions } } } } : {}),
       })
     } catch (e) {
@@ -137,13 +179,14 @@ export function createAcp(o: AcpOptions): Backend {
     }
     modes = r?.modes?.availableModes ?? []
     currentMode = r?.modes?.currentModeId ?? null
+    startedMode = currentMode
     introduce = !!o.instructions && !append
     writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
     return r.sessionId
   }
 
   async function applyMode(sessionId: string) {
-    const want = pickMode(mode, modes)
+    const want = pickMode(mode, modes, startedMode)
     if (!want || want === currentMode) return
     try {
       await o.rpc.request('session/set_mode', { sessionId, modeId: want })

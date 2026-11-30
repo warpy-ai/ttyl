@@ -198,7 +198,6 @@ CREATE TABLE IF NOT EXISTS audit_log (
 
 pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
-    crate::migrate::database(&conn)?;
     init(&conn)?;
     #[cfg(unix)]
     {

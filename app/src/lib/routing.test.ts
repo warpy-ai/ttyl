@@ -54,6 +54,12 @@ describe('mentions', () => {
     expect(r.text).toBe('watch the heater')
     const req = toRequest(r, 4)
     expect([req.new_name, req.new_workspace]).toEqual(['pam', 2])
+    // No cap: any number.
+    const far = route('@pam:12 watch the heater', open)
+    expect(far.targets).toEqual([{ kind: 'new', name: 'pam', workspace: 12 }])
+    expect(far.text).toBe('watch the heater')
+    // There's no workspace 0, so it stays text.
+    expect(route('@pam:0 hi', open).targets.some((t) => t.kind === 'new' && t.workspace === 0)).toBe(false)
   })
 
   test('@name:N reaches an open mate of that name wherever it is', () => {

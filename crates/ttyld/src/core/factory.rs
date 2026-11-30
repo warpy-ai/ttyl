@@ -165,8 +165,8 @@ pub fn is_role_profile(profiles_dir: &Path, name: &str) -> bool {
 
 /// Moves the coding team from before it belonged to a workspace (one team
 /// for the checkout in meta `factory_repo`) into the workspace that has
-/// that checkout, or a new workspace for it when none does and one is
-/// free. Runs once at startup, before the mates load.
+/// that checkout, or a new workspace for it when none does. Runs once at
+/// startup, before the mates load.
 pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
     let repo: Option<String> = db
         .query_row(
@@ -181,23 +181,15 @@ pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
         return;
     };
     let path = PathBuf::from(&repo);
-    let home = (1..=MAX_WORKSPACES)
+    let home = workspaces::known(db)
+        .into_iter()
         .find(|&n| {
             let s = workspaces::load(db, n);
             s.dirs.contains(&path) || s.all_repos().contains(&path)
         })
         .or_else(|| {
-            let used = |n: u32| -> bool {
-                db.query_row(
-                    "SELECT (SELECT COUNT(*) FROM workspaces WHERE n = ?1)
-                          + (SELECT COUNT(*) FROM mates WHERE workspace = ?1 AND closed_at IS NULL)",
-                    [n],
-                    |r| r.get::<_, i64>(0),
-                )
-                .map(|c| c > 0)
-                .unwrap_or(true)
-            };
-            let n = (2..=MAX_WORKSPACES).find(|&n| !used(n))?;
+            // A new workspace, never 1: that's where new mates start.
+            let n = workspaces::next_number(db).ok()?.max(2);
             let name: String = path
                 .file_name()
                 .map(|f| f.to_string_lossy().chars().take(24).collect())
@@ -208,6 +200,7 @@ pub(super) fn migrate_global_team(db: &Connection, profiles_dir: &Path) {
                 params![n, name, serde_json::json!([repo]).to_string(), now_ms()],
             )
             .ok()?;
+            workspaces::note_number(db, n).ok()?;
             Some(n)
         });
     match home {

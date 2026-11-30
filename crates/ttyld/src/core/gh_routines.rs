@@ -455,7 +455,7 @@ mod tests {
         assert_eq!(t.events, vec!["pr_merged", "comment"]);
         assert_eq!(t.to_string(), "github warpy-ai/ttyl pr_merged,comment");
         assert!(parse_trigger("0 8 * * *").is_none());
-        assert!(parse_trigger("github clippy pr_merged").unwrap().is_err());
+        assert!(parse_trigger("github ttyl pr_merged").unwrap().is_err());
         assert!(parse_trigger("github a/b pushed").unwrap().is_err());
         assert!(parse_trigger("github a/b").unwrap().is_err());
     }

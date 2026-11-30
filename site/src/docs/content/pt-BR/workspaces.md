@@ -5,7 +5,7 @@ description: Um workspace é um grupo de parças trabalhando na mesma coisa, com
 
 ## Na barra de título {#in-the-title-bar}
 
-Os workspaces ficam na barra de título da janela, numerados de `1` a `9`, numa cápsula tipo abas. O atual mostra os ícones dos parças em tamanho cheio; os outros mostram menores e apagados. Quando falta espaço na fileira, os ícones se dobram num `+N`, e um parça escondido que precisa de você deixa o `+N` do workspace dele em âmbar.
+Os workspaces são os seus projetos, quantos você quiser. Eles ficam na barra de título da janela, numerados a partir do `1`, numa cápsula tipo abas. O atual mostra os ícones dos parças em tamanho cheio; os outros mostram menores e apagados. Quando falta espaço na fileira, os ícones se dobram num `+N`, e um parça escondido que precisa de você deixa o `+N` do workspace dele em âmbar. Com mais workspaces do que cabem, o resto se dobra num `…` (em âmbar quando um deles precisa de você), e o [[⌘K]] acha qualquer workspace pelo número ou pelo nome.
 
 ![A fileira de workspaces na barra de título, com uma etiqueta embaixo ao passar o mouse: #2 code, rodando, analisando](/shots/guide/workspaces-row.webp)
 
@@ -42,7 +42,7 @@ Digite `/workspace create [nome]`, ou use o `+` nos ajustes de workspace. O form
 | **Ambiente** | Linhas de `KEY` / valor. |
 | **Contexto** | Markdown que todo parça daqui lê antes de qualquer coisa. |
 
-[[⌘⏎]] cria no próximo número livre e troca pra ele. [[Esc]] cancela.
+[[⌘⏎]] cria e troca pra ele. O ttyl escolhe o número, nunca um que já foi de um workspace removido. [[Esc]] cancela.
 
 ![O formulário de workspace novo: nome, pasta, a lista de repositórios, ambiente e contexto](/shots/guide/new-workspace.webp)
 

@@ -48,7 +48,8 @@ Limits: 25 MB per version, 50 versions (oldest pruned, v1 kept).
 
 A2, A4, A5 and A6 branch from A1 and don't share files, except that A2 and
 A4 both touch `sdk-main.ts` lightly; land A2 first. A3 needs A2's tool.
-A5 and A6 change interactions, so they wait for Lucas's review.
+A5 and A6 change interactions. Lucas reviewed them on 2026-11-30: A5
+(Mac) lands first, then A6 (iPhone) copies its decisions.
 
 ## A1. Storage, versions, API
 
@@ -117,52 +118,99 @@ A5 and A6 change interactions, so they wait for Lucas's review.
 ## A4. The fallback folder
 
 - [ ] Depends on: A1.
-- [ ] Edits: `crates/ttyld/src/engine.rs` (create
-  `data_dir/mates/<id>/artifacts/`, set `TTYL_ARTIFACTS`),
-  `core/activity.rs` (scan at turn end), `channel/src/sdk-main.ts` (add the
-  folder to Codex `writableRoots` and Claude `addDirs`).
-- [ ] Builds: at the end of every turn ttyld publishes each file in the
-  folder through `publish_artifact`; the sha256 check makes unchanged files
-  a no-op. The folder never lives in the workspace.
+- [ ] Edits: `crates/ttyld/src/engine.rs` (`LaunchSpec::artifacts`, set
+  `TTYL_ARTIFACTS`), `core.rs` (`prepare_launch` makes
+  `data_dir/mates/<id>/artifacts/` and adds it to `add_dirs`, which already
+  reaches Claude's `--add-dir` and `additionalDirectories` and Codex's
+  `writableRoots`), `core/activity.rs` and `core/artifacts.rs` (scan at
+  turn end, once the core lock is released), `channel/src/agent-env.ts`,
+  `sdk.ts`, `sdk-main.ts` (one sentence about the folder in the mate's
+  instructions, and `TTYL_ARTIFACTS` in the agent's shell).
+- [ ] Builds: at the end of every turn (the worker's done, a new turn over
+  an open one, or the worker going away) ttyld publishes each regular file
+  at the top of the folder, oldest first, through `publish_artifact`; the
+  sha256 check makes unchanged files a no-op. Dotfiles, folders and links
+  are skipped. A file is read again only when its size or mtime changes, so
+  one it refuses (binary, too big) is logged once and never reaches the
+  box. Deleting an artifact whose source is in the folder removes the file,
+  or the next turn would publish it again. The folder never lives in the
+  workspace.
 - [ ] You see: a mate whose MCP is broken can still make an artifact.
 - [ ] Unit: a Core test that writes a file in the folder, ends a turn, sees
-  v1, ends another turn untouched and still sees v1, edits it and sees v2.
+  v1, ends another turn untouched and still sees v1, edits it and sees v2;
+  others for the skipped files and write order, two mates' folders, and a
+  deleted artifact staying deleted.
 - [ ] Live: a Codex mate told to write `$TTYL_ARTIFACTS/plan.md` with its
   file tools gets an artifact message at the end of the turn.
 - [ ] Perf: n/a.
 
 ## A5. Mac: card and tab
 
-- [ ] Depends on: A1. Review-gated.
+- [ ] Depends on: A1. Reviewed; lands before A6.
 - [ ] Edits: `app/src/views/Box.tsx` (card in place of the file chip for
   artifact messages, `artifact:` tabs kept in the prune list),
   `app/src/components/Subagents.tsx` (`tabOf` and the content switch), a new
   `app/src/components/ArtifactTab.tsx`, store handling of
   `StreamEvent::Artifact`.
-- [ ] Builds: a card with kind glyph, title and `v<n>`; click opens tab
-  `artifact:<id>`. The tab shows the latest version (or the one picked from
-  a version menu) with the existing renderers: Markdown for `doc`,
-  `CodeBlock` for `code` and `page`, a table for `csv`/`tsv`, `<img>` for
-  images and SVG. Actions: copy, save as, open in the default app, reveal.
-  The card and tab update when a new version lands.
+- [ ] Builds:
+  - **The card replaces the file chip.** An artifact message shows one
+    card: kind glyph, title and `v<n>`. Each version's message has its own
+    card for that version. A card older than the latest says so ("v3 is
+    newer"). Clicking a card opens tab `artifact:<id>` at that card's
+    version.
+  - **The tab** shows one version with the existing renderers: Markdown for
+    `doc`, `CodeBlock` for `code` and `page`, a table for `csv`/`tsv`,
+    `<img>` for images and SVG. A version menu picks any kept version. A
+    preview/source toggle covers Markdown, CSV/TSV and SVG.
+  - **A new version while the tab is open.** If the tab shows the latest
+    version, it moves to the new one and says "Updated to v<n>" for a
+    moment. If the person picked an older version, the tab stays on it and
+    shows a "v<n> available" button that moves to the latest.
+  - **Actions:** copy, save as, open in the default app, reveal in Finder.
+    No delete or share in A5.
+- [ ] You see: the meal plan as a card in the chat; clicking it opens the
+  rendered plan beside the chat; asking for a change moves the tab to v2.
+- [ ] Unit: the store keeps the latest version per artifact from
+  `StreamEvent::Artifact`; the tab's choice between moving and offering the
+  button, for a tab on the latest version and for one on an older version.
 - [ ] Live: in the running app with a mate that published the meal plan,
-  click the card, see the rendered doc, publish v2, see the tab switch to v2.
+  click the card, see the rendered doc, publish v2, see the tab move to v2.
+  Pick v1 from the menu, publish v3, see the button and the tab stay on v1.
   Screenshots for each kind.
 - [ ] Perf: n/a.
 
+Compared with opencode, openbot and t3code (clones read on 2026-11-30):
+none of them keeps versions, so none has an answer for a new version
+arriving while one is open. t3code swaps the content silently, openbot
+shows a snapshot, opencode reloads open files on change. The card, the
+side-panel tab, the action set and the preview/source toggle match what
+openbot and t3code already do. Two ideas from them wait for later phases:
+an `html_preview` tool that returns a screenshot and console output so the
+mate checks a page before publishing it (openbot and t3code, for `page`),
+and comments on an artifact that reach the mate (opencode).
+
 ## A6. iPhone: card and viewer
 
-- [ ] Depends on: A1. Review-gated.
+- [ ] Depends on: A1 and A5's decisions. Reviewed; lands after A5.
 - [ ] Edits: `ios/App/Views/MateScreen.swift`, `FileViews.swift`
   (`FileSource.artifact`), `TtylKit/Client.swift`.
-- [ ] Builds: the same card; tapping opens `FileViewer` on the version's raw
-  bytes, with a version menu and the share sheet.
+- [ ] Builds: the same card and the same rules as A5 (one card per
+  version, "v<n> is newer", move or offer the button on a new version);
+  tapping opens `FileViewer` on the version's raw bytes, with a version
+  menu and the share sheet.
 - [ ] Live: in the simulator against a running ttyld, open the meal plan
   artifact, see v2 after it's published. Screenshot.
 - [ ] Perf: n/a.
 
 ## Still unproven
 
-- Whether the channel's stdio `ttyl` server works when Codex or an ACP agent
-  starts it, rather than Claude (A3's first step).
+- Settled in A3: Codex and cursor-agent start the stdio `ttyl` server in the
+  working directory with the env the config gives it, but as it was it
+  connected to the hub as the mate and took the worker's channel (one
+  channel per mate), so the mate went deaf. The worker now serves the tools
+  on a private socket and the stdio server only pipes to it
+  (`channel/src/relay.ts`).
+- ACP agents ask the person before every ttyl tool (cursor-agent asks for
+  `set_status`, `artifact`, `reply` and `suggest_name` alike); Codex is told
+  to run them without asking.
 - opencode, Gemini, Copilot, Goose, Qwen and Kimi as artifact makers.

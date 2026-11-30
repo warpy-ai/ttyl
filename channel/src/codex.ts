@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chunkedDraft, type LiveSink } from './activity.ts'
 import { codexItemLine, record } from './journal.ts'
+import type { McpServer } from './mcp-config.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
@@ -23,6 +24,10 @@ export interface CodexOptions {
   model?: string
   /** Persona and rules, from the profile's CLAUDE.md. */
   instructions: string
+  /** The profile's MCP servers and ttyl's own (src/relay.ts). */
+  mcpServers?: Record<string, McpServer>
+  /** Variables its shell commands must see whatever the owner's Codex config inherits. */
+  shellEnv?: Record<string, string>
   /** Keeps the thread id, so a restart resumes the conversation. */
   home: string
   version: string
@@ -46,6 +51,28 @@ export function codexPolicy(mode: PermissionMode, writableRoots: string[]) {
       return { approvalPolicy: 'on-request', sandboxPolicy: write }
     default:
       return { approvalPolicy: 'untrusted', sandboxPolicy: write }
+  }
+}
+
+/**
+ * The thread's config overrides: the MCP servers in Codex's own shape and
+ * the shell variables. ttyl's own tools run without asking, as they do for
+ * Claude mates; Codex has no SSE transport, so an SSE server is left out.
+ */
+function codexConfig(servers: Record<string, McpServer>, shellEnv: Record<string, string> = {}, log: (m: string) => void = () => {}) {
+  const mcp: Record<string, unknown> = {}
+  for (const [name, s] of Object.entries(servers)) {
+    if (s.type === 'stdio') {
+      mcp[name] = { command: s.command, args: s.args ?? [], env: s.env ?? {}, ...(name === 'ttyl' ? { default_tools_approval_mode: 'approve' } : {}) }
+    } else if (s.type === 'http') {
+      mcp[name] = { url: s.url, ...(s.headers ? { http_headers: s.headers } : {}) }
+    } else {
+      log(`leaving out ${name}: Codex can't connect to an SSE server`)
+    }
+  }
+  return {
+    mcp_servers: mcp,
+    ...(Object.keys(shellEnv).length ? { shell_environment_policy: { set: shellEnv } } : {}),
   }
 }
 
@@ -156,6 +183,20 @@ export function createCodex(o: CodexOptions): Backend {
   o.rpc.handle('item/fileChange/requestApproval', (p: any) =>
     command(p, 'Edit', p?.reason || 'Change files', p?.grantRoot ? { folder: p.grantRoot } : {}),
   )
+  // An MCP server's question. Codex asks this way before an MCP tool call;
+  // a form with fields or a link to open has nothing an approval can fill.
+  o.rpc.handle('mcpServer/elicitation/request', async (p: any) => {
+    const fields = Object.keys(p?.requestedSchema?.properties ?? {})
+    if (p?.mode !== 'form' || fields.length) {
+      log(`declined ${p?.serverName}'s ${p?.mode} request: ${p?.message}`)
+      return { action: 'decline', content: null, _meta: null }
+    }
+    const meta = p?._meta ?? {}
+    const tool = typeof meta.tool_name === 'string' ? `mcp__${p.serverName}__${meta.tool_name}` : `mcp__${p.serverName}`
+    const input = meta.tool_params && typeof meta.tool_params === 'object' ? meta.tool_params : {}
+    const b = await o.ask({ tool, description: p?.message ?? '', input })
+    return b === 'allow' ? { action: 'accept', content: {}, _meta: null } : { action: 'decline', content: null, _meta: null }
+  })
 
   async function start(): Promise<string> {
     await o.rpc.request('initialize', { clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version } })
@@ -165,6 +206,7 @@ export function createCodex(o: CodexOptions): Backend {
       cwd: o.cwd,
       approvalPolicy: policy.approvalPolicy,
       sandbox: mode === 'plan' ? 'read-only' : 'workspace-write',
+      config: codexConfig(o.mcpServers ?? {}, o.shellEnv, log),
       ...(o.model ? { model: o.model } : {}),
     }
     const saved = existsSync(threadFile) ? readFileSync(threadFile, 'utf8').trim() : ''

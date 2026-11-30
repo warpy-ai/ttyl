@@ -19,9 +19,6 @@ use ttyl_api::api::{
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
 
-/// Workspaces are numbered 1 to 9, like the ⌘N mate shortcuts.
-pub const MAX_WORKSPACES: u32 = 9;
-
 use crate::engine::{Engine, LaunchSpec};
 use crate::status::{self, Derived, Facts};
 use crate::util::{new_id, new_secret, now_ms, secrets_match, write_private};
@@ -142,6 +139,9 @@ struct Live {
     subagents: Vec<ttyl_api::api::SubagentDetail>,
     /// Its running turn and the last few finished ones (core/activity.rs).
     turns: Vec<ttyl_api::api::TurnView>,
+    /// A turn ended since its artifacts folder was last published
+    /// (core/artifacts.rs).
+    turn_ended: bool,
     /// Inbox state (core/attention.rs).
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
@@ -178,6 +178,7 @@ impl Live {
             commands: Vec::new(),
             subagents: Vec::new(),
             turns: Vec::new(),
+            turn_ended: false,
             inbox: attention::Inbox::default(),
             asleep: None,
             starting: false,
@@ -227,6 +228,9 @@ pub struct Core {
     usage: Mutex<HashMap<String, ttyl_api::api::UsageWindow>>,
     /// Session terminals (shells, runs, nvim) by id.
     pub terms: crate::terms::Terms,
+    /// Each artifacts-folder file's size and mtime when last looked at
+    /// (core/artifacts.rs).
+    artifact_files: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
 }
 
 impl Core {
@@ -271,6 +275,7 @@ impl Core {
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
             terms: crate::terms::Terms::default(),
+            artifact_files: Mutex::new(HashMap::new()),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -675,6 +680,12 @@ impl Core {
                 parent: helper.as_ref().map(|h| h.parent.clone()),
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
             };
+            // A number nobody has used yet (`new_workspace`, `@pam:12`)
+            // makes that workspace. Workspace 1 needs no row: it always
+            // exists.
+            if rec.workspace != 1 {
+                workspaces::ensure(&inner.db, rec.workspace)?;
+            }
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -797,10 +808,16 @@ impl Core {
         // In the owner's directories, or in a worktree each
         // (core/workspaces.rs `layout`).
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
+        let artifacts = self.artifact_folder(&rec.id)?;
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
-            add_dirs: layout.add_dirs,
+            add_dirs: layout
+                .add_dirs
+                .into_iter()
+                .chain([artifacts.clone()])
+                .collect(),
+            artifacts,
             repos: layout.repos,
             shared: layout.shared,
             owner_dir: layout.owner_dir,
@@ -938,7 +955,7 @@ impl Core {
             }
         }
         if let Some(ws) = req.workspace {
-            let ws = ws.clamp(1, MAX_WORKSPACES);
+            workspaces::check_n(ws)?;
             let from = inner.live.get(id).unwrap().rec.workspace;
             if ws != from {
                 if let Some(n) = inner.live.get(id).unwrap().rec.name.clone() {
@@ -948,6 +965,9 @@ impl Core {
                         )));
                     }
                 }
+                // Moving into a number nobody has used yet makes that
+                // workspace, as the phone's "drop here for a new one" does.
+                workspaces::ensure(&inner.db, ws)?;
                 inner.db.execute(
                     "UPDATE mates SET workspace = ?2 WHERE id = ?1",
                     params![id, ws],
@@ -1798,6 +1818,7 @@ impl Core {
         self.subagents_lost(&mut inner, mate_id);
         if closing {
             drop(inner);
+            self.publish_artifact_folder(mate_id);
             self.finish_close(mate_id);
             return;
         }
@@ -1808,6 +1829,8 @@ impl Core {
             [mate_id],
         );
         self.refresh(&mut inner, mate_id, false);
+        drop(inner);
+        self.publish_artifact_folder(mate_id);
     }
 
     /// Handles one frame from an authenticated channel. Returns the ack to
@@ -1878,6 +1901,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1908,7 +1932,18 @@ impl Core {
                 req,
                 ok: result.is_ok(),
                 error: result.err(),
+                artifact: None,
             });
+        }
+        // Publishing takes the lock itself.
+        if let ChannelFrame::Artifact {
+            req,
+            path,
+            title,
+            data_b64,
+        } = frame
+        {
+            return self.on_artifact(mate_id, conn, req, &path, title.as_deref(), &data_b64);
         }
         if let ChannelFrame::ReadBox { req, mate, limit } = frame {
             let inner = self.lock();
@@ -1926,6 +1961,7 @@ impl Core {
                     req,
                     ok: false,
                     error: Some(e),
+                    artifact: None,
                 },
             });
         }
@@ -1962,6 +1998,7 @@ impl Core {
             }
             let out = match frame {
                 ChannelFrame::Hello { .. }
+                | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::StartHelper { .. }
@@ -2119,6 +2156,7 @@ impl Core {
             self.refresh(&mut inner, mate_id, false);
             out
         };
+        self.publish_artifact_folder(mate_id);
         let closing_reply = {
             let inner = self.lock();
             inner.live.get(mate_id).is_some_and(|l| l.closing)
@@ -2130,6 +2168,7 @@ impl Core {
             req,
             ok: result.is_ok(),
             error: result.err(),
+            artifact: None,
         })
     }
 

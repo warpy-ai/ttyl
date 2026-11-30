@@ -3,7 +3,7 @@
 // Needs a built ttyld (cargo build -p ttyld); skipped without one.
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Subprocess } from 'bun'
@@ -173,6 +173,19 @@ run('ttyld + ttyl-channel', () => {
     await api('POST', `/v1/approvals/${pending[0]!.id}`, { behavior: 'allow' })
     const v = await until(() => verdicts.find((x) => x.request_id === 'kqzmx'))
     expect(v.behavior).toBe('allow')
+  })
+
+  test('publishing a file again makes the next version of its artifact', async () => {
+    const plan = join(dir, 'profiles/default/workspaces', mateId, 'meal-plan.md')
+    writeFileSync(plan, '# Monday')
+    const v1 = await client.callTool({ name: 'artifact', arguments: { path: 'meal-plan.md' } })
+    expect(JSON.stringify(v1.content)).toContain('Meal plan (v1')
+    writeFileSync(plan, '# Monday\n# Tuesday')
+    const v2 = await client.callTool({ name: 'artifact', arguments: { path: 'meal-plan.md' } })
+    expect(JSON.stringify(v2.content)).toContain('Meal plan (v2')
+    const list = await api<{ id: string; latest: number }[]>('GET', `/v1/artifacts?mate=${mateId}`)
+    expect(list.map((a) => a.latest)).toEqual([2])
+    expect(JSON.stringify(v2.content)).toContain(list[0]!.id)
   })
 
   test('a client with the wrong secret is refused', async () => {

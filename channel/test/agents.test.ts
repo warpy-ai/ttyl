@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAcp, permissionOutcome, pickMode } from '../src/acp.ts'
-import { agentEnv } from '../src/agent-env.ts'
+import { agentEnv, agentInstructions } from '../src/agent-env.ts'
 import { agentById, parseModel } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
+import type { McpServer } from '../src/mcp-config.ts'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
+import { toolsSocket } from '../src/relay.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 import type { Hub } from '../src/tools.ts'
 import { createTurnWorker } from '../src/turns.ts'
@@ -16,6 +20,10 @@ class FakeHub implements Hub {
   sent: ChannelFrame[] = []
   async request(req: Request) {
     if (req.type !== 'queue') this.requests.push(req)
+  }
+  async publish(req: Extract<Request, { type: 'artifact' }>) {
+    this.requests.push(req)
+    return { id: 'a_1', version: 1, title: 'Untitled' }
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -92,6 +100,14 @@ describe('agents', () => {
     expect(env.PATH.startsWith('/bin:')).toBe(true)
   })
 
+  test('another agent knows its artifacts folder, in its instructions and its shell', () => {
+    const dir = '/d/mates/c_1/artifacts'
+    expect(agentEnv({ PATH: '/bin', TTYL_ARTIFACTS: dir }).TTYL_ARTIFACTS).toBe(dir)
+    const profile = mkdtempSync(join(tmpdir(), 'ttyl-profile-'))
+    expect(agentInstructions(profile, undefined, dir)).toContain(`$TTYL_ARTIFACTS (${dir})`)
+    expect(agentInstructions(profile)).not.toContain('TTYL_ARTIFACTS')
+  })
+
   test('permission modes map to Codex policies, never full access', () => {
     expect(codexPolicy('ask', []).approvalPolicy).toBe('untrusted')
     expect(codexPolicy('plan', []).sandboxPolicy).toEqual({ type: 'readOnly' })
@@ -108,6 +124,23 @@ describe('agents', () => {
     expect(permissionOutcome('deny', opts)).toEqual({ outcome: { outcome: 'selected', optionId: 'c' } })
     expect(pickMode('plan', [{ id: 'default' }, { id: 'plan' }])).toBe('plan')
     expect(pickMode('accept_edits', [{ id: 'default' }, { id: 'acceptEdits' }])).toBe('acceptEdits')
+  })
+
+  test("each ACP agent's modes, as they list them, map to one that can do the work", () => {
+    // From session/new of each agent (cursor-agent, opencode, gemini, agy), 2026-11-30.
+    const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
+    const opencode = [{ id: 'build', name: 'build' }, { id: 'plan', name: 'plan' }]
+    const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
+    const agy = [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }]
+    const modes = (list: { id: string; name: string }[], started: string) =>
+      (['ask', 'accept_edits', 'auto', 'plan'] as const).map((m) => pickMode(m, list, started))
+    expect(modes(cursor, 'agent')).toEqual(['agent', 'agent', 'agent', 'plan'])
+    expect(modes(opencode, 'build')).toEqual(['build', 'build', 'build', 'plan'])
+    expect(modes(gemini, 'default')).toEqual(['default', 'autoEdit', 'autoEdit', 'plan'])
+    expect(modes(agy, 'default')).toEqual(['default', 'accept-edits', 'auto', 'plan'])
+    // A session loaded while in plan or Q&A still finds the working mode.
+    expect(pickMode('ask', cursor, 'ask')).toBe('agent')
+    expect(pickMode('ask', opencode, 'plan')).toBe('build')
   })
 })
 
@@ -379,5 +412,239 @@ describe('acp', () => {
     await w.idle()
     expect(hub.replies()[0]).toContain('gemini')
     expect(hub.replies()[0]).toContain("isn't signed in")
+  })
+})
+
+const servers: Record<string, McpServer> = {
+  ttyl: { type: 'stdio', command: 'bun', args: ['index.ts'], env: { TTYL_TOOLS: '/s/tools.sock' } },
+  linear: { type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer t' } },
+  old: { type: 'sse', url: 'https://old.example/sse' },
+}
+
+describe('mate tools for codex', () => {
+  test('a new thread and a resumed one get ttyl and the profile servers, ttyl without asking', async () => {
+    const dir = home()
+    for (const resume of [false, true]) {
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+        if (m.method === 'thread/start' || m.method === 'thread/resume') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      })
+      const codex = createCodex({ rpc: new Rpc(a.t), ask: async () => 'deny', cwd: '/w', writableRoots: [], instructions: '', home: dir, version: '0', mcpServers: servers })
+      codex.warm()
+      const method = resume ? 'thread/resume' : 'thread/start'
+      while (!a.seen.some((m) => m.method === method)) await Bun.sleep(1)
+      const config = a.seen.find((m) => m.method === method).params.config
+      expect(config.mcp_servers).toEqual({
+        ttyl: { command: 'bun', args: ['index.ts'], env: { TTYL_TOOLS: '/s/tools.sock' }, default_tools_approval_mode: 'approve' },
+        linear: { url: 'https://mcp.linear.app/mcp', http_headers: { Authorization: 'Bearer t' } },
+      })
+      expect(config.shell_environment_policy).toBeUndefined()
+    }
+  })
+
+  test('TTYL_ARTIFACTS reaches its shell whatever the owner inherits', async () => {
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+    })
+    const codex = createCodex({ rpc: new Rpc(a.t), ask: async () => 'deny', cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0', shellEnv: { TTYL_ARTIFACTS: '/d/artifacts' } })
+    codex.warm()
+    while (!a.seen.some((m) => m.method === 'thread/start')) await Bun.sleep(1)
+    expect(a.seen.find((m) => m.method === 'thread/start').params.config.shell_environment_policy).toEqual({ set: { TTYL_ARTIFACTS: '/d/artifacts' } })
+  })
+
+  test("an MCP tool call waits for the person's answer", async () => {
+    const answers: any[] = []
+    let turn = 0
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        const id = `t${++turn}`
+        out.send({ id: m.id, result: { turn: { id } } })
+        void (async () => {
+          const r = await out.ask('mcpServer/elicitation/request', {
+            threadId: 'th1',
+            turnId: id,
+            serverName: 'linear',
+            mode: 'form',
+            message: 'Allow the linear MCP server to run tool "create_issue"?',
+            requestedSchema: { type: 'object', properties: {} },
+            _meta: { codex_approval_kind: 'mcp_tool_call', tool_name: 'create_issue', tool_params: { title: 'Fix login' } },
+          })
+          answers.push(r)
+          out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id, status: 'completed' } } })
+        })()
+      }
+    })
+    const hub = new FakeHub()
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    for (const [n, verdict] of [[1, 'allow'], [2, 'deny']] as const) {
+      w.deliver('file it', meta(String(n)))
+      while (hub.sent.length < n) await Bun.sleep(1)
+      const req = hub.sent[n - 1] as Extract<ChannelFrame, { type: 'permission_request' }>
+      expect(req.tool_name).toBe('mcp__linear__create_issue')
+      expect(req.description).toBe('Allow the linear MCP server to run tool "create_issue"?')
+      expect(req.input_preview).toBe('{"title":"Fix login"}')
+      w.verdict(req.request_id, verdict)
+      await w.idle()
+    }
+    expect(answers.map((r) => r.action)).toEqual(['accept', 'decline'])
+  })
+
+  test('a form that wants fields is declined, since no approval can fill it', async () => {
+    let answer: any
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        out.send({ id: m.id, result: { turn: { id: 't1' } } })
+        void (async () => {
+          answer = await out.ask('mcpServer/elicitation/request', { threadId: 'th1', turnId: 't1', serverName: 'jira', mode: 'form', message: 'Which project?', requestedSchema: { type: 'object', properties: { project: { type: 'string' } } }, _meta: null })
+          out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'completed' } } })
+        })()
+      }
+    })
+    const hub = new FakeHub()
+    const w = createTurnWorker({
+      hub,
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: '/w', writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('go', meta('1'))
+    await w.idle()
+    expect(answer.action).toBe('decline')
+    expect(hub.sent).toEqual([])
+  })
+})
+
+describe('mate tools for ACP agents', () => {
+  test('a new session and a loaded one get ttyl and the servers the agent takes', async () => {
+    const dir = home()
+    for (const [load, caps] of [[false, {}], [true, { http: true }]] as const) {
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: caps } } })
+        if (m.method === 'session/new' || m.method === 'session/load') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      })
+      const acp = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask: async () => 'deny', cwd: '/w', instructions: '', home: dir, version: '0', mcpServers: servers })
+      acp.warm()
+      const method = load ? 'session/load' : 'session/new'
+      while (!a.seen.some((m) => m.method === method)) await Bun.sleep(1)
+      const sent = a.seen.find((m) => m.method === method).params.mcpServers
+      const ttyl = { name: 'ttyl', command: 'bun', args: ['index.ts'], env: [{ name: 'TTYL_TOOLS', value: '/s/tools.sock' }] }
+      const linear = { type: 'http', name: 'linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer t' }] }
+      expect(sent).toEqual(load ? [ttyl, linear] : [ttyl])
+    }
+  })
+})
+
+describe('the ttyl server an agent starts', () => {
+  test('acts as this mate through the worker, and a reply through it is the only reply', async () => {
+    const workspace = realpathSync(home())
+    writeFileSync(join(workspace, 'plan.md'), '# Meal plan\n')
+    const socket = toolsSocket()
+    const hub = new FakeHub()
+    const calls: string[] = []
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        out.send({ id: m.id, result: { turn: { id: 't1' } } })
+        void (async () => {
+          // What Codex does with the ttyl entry: start it in the workspace, then call tools.
+          const client = new Client({ name: 'codex', version: '0' })
+          await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dir, '../src/index.ts')], cwd: workspace, env: { PATH: process.env.PATH!, TTYL_TOOLS: socket } }))
+          calls.push(...(await client.listTools()).tools.map((t) => t.name).filter((n) => n === 'artifact' || n === 'send_file'))
+          const r = await client.callTool({ name: 'artifact', arguments: { path: 'plan.md' } })
+          calls.push((r.content as any)[0].text)
+          await client.callTool({ name: 'reply', arguments: { text: 'Here is the plan.', msg_id: '1' } })
+          await client.close()
+          out.send({ method: 'item/completed', params: { threadId: 'th1', turnId: 't1', item: { type: 'agentMessage', id: 'a1', text: 'Here is the plan.' } } })
+          out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'completed' } } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      tools: { socket, workspace },
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: workspace, writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('make a meal plan', meta('1'))
+    await w.idle()
+    w.close()
+    expect(calls).toEqual(['send_file', 'artifact', 'Published Untitled (v1, artifact a_1). It\'s in the chat as a card the person can open on the Mac and phone.'])
+    const published = hub.requests.find((r) => r.type === 'artifact') as Extract<Request, { type: 'artifact' }>
+    expect(published.path).toBe(join(workspace, 'plan.md'))
+    expect(Buffer.from(published.data_b64, 'base64').toString()).toBe('# Meal plan\n')
+    expect(hub.replies()).toEqual(['Here is the plan.'])
+  })
+
+  test('a turn that fails after replying through the tool still says what went wrong', async () => {
+    const workspace = realpathSync(home())
+    const socket = toolsSocket()
+    const hub = new FakeHub()
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        out.send({ id: m.id, result: { turn: { id: 't1' } } })
+        void (async () => {
+          const client = new Client({ name: 'codex', version: '0' })
+          await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dir, '../src/index.ts')], cwd: workspace, env: { PATH: process.env.PATH!, TTYL_TOOLS: socket } }))
+          await client.callTool({ name: 'reply', arguments: { text: 'Starting on it.', msg_id: '1' } })
+          await client.close()
+          out.send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'failed', error: { message: 'usage limit reached' } } } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      tools: { socket, workspace },
+      backend: (ask, live) => createCodex({ rpc: new Rpc(a.t), ask, live, cwd: workspace, writableRoots: [], instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('make a meal plan', meta('1'))
+    await w.idle()
+    w.close()
+    expect(hub.replies()).toEqual(['Starting on it.', 'Something went wrong: usage limit reached'])
+  })
+
+  test('a tool call waits while an approval is open, so ttyld keeps the card', async () => {
+    const workspace = realpathSync(home())
+    const socket = toolsSocket()
+    const hub = new FakeHub()
+    let client: Client | null = null
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId: 's1' } })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          client = new Client({ name: 'agent', version: '0' })
+          await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(import.meta.dir, '../src/index.ts')], cwd: workspace, env: { PATH: process.env.PATH!, TTYL_TOOLS: socket } }))
+          // Two calls at once: a command that needs the person, and a mate tool.
+          const asked = out.ask('session/request_permission', { sessionId: 's1', toolCall: { toolCallId: 'x', title: 'Run tests', kind: 'execute' }, options: [{ optionId: 'ok', kind: 'allow_once' }] })
+          const status = client.callTool({ name: 'set_status', arguments: { state: 'working', note: 'running tests' } })
+          await Promise.all([asked, status])
+          await client.close()
+          out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'tests pass' } } } })
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const w = createTurnWorker({
+      hub,
+      tools: { socket, workspace },
+      backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask, live, cwd: workspace, instructions: '', home: home(), version: '0' }),
+    })
+    w.deliver('run the tests', meta('1'))
+    while (!hub.sent.length) await Bun.sleep(1)
+    await Bun.sleep(300)
+    expect(hub.requests.some((r) => r.type === 'set_status')).toBe(false)
+    w.verdict((hub.sent[0] as Extract<ChannelFrame, { type: 'permission_request' }>).request_id, 'allow')
+    await w.idle()
+    w.close()
+    expect(hub.requests.some((r) => r.type === 'set_status')).toBe(true)
+    expect(hub.replies()).toEqual(['tests pass'])
   })
 })

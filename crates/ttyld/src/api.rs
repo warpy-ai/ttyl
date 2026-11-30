@@ -40,7 +40,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/set", get(mate_set))
         .route("/v1/mates/{id}/branch", post(start_branch))
         .route("/v1/closed", get(closed))
-        .route("/v1/workspaces", get(workspaces))
+        .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
         .route(
             "/v1/workspaces/{n}/team",
@@ -358,6 +358,17 @@ async fn workspace(
     Path(n): Path<u32>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.workspace(n)?))
+}
+
+/// Makes a workspace on a number ttyld picks, never one used before.
+async fn create_workspace(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::PutWorkspace>,
+) -> ApiResult<impl IntoResponse> {
+    let out = tokio::task::spawn_blocking(move || core.create_workspace(req))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok((StatusCode::CREATED, Json(out)))
 }
 
 async fn put_workspace(

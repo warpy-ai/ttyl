@@ -1,8 +1,9 @@
 // The workspaces: mate icons gathered into numbered boxes, beside the input
 // bar (docs/DESIGN.md, "Workspaces"). Each workspace shows up to three
 // icons, then "+N". Clicking a workspace's number shows its mates' boxes
-// and tucks the rest away. Lives in the bar's window, so its clickable
-// parts are reported with the bar's.
+// and tucks the rest away. There's no cap on workspaces: those that don't
+// fit fold into "…". Lives in the bar's window, so its clickable parts are
+// reported with the bar's.
 
 import { renameMate } from '../lib/names.ts'
 import { attentionOf } from '../lib/inbox.ts'
@@ -14,7 +15,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { ago, label, type DaemonState } from '../lib/store.ts'
-import type { MateView, WorkspaceView } from '../lib/types.ts'
+import type { MateView, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
@@ -106,6 +107,41 @@ export function fitWorkspaces(groups: { n: number; count: number; label?: number
   return new Map(boxes.map((b) => [b.n, { size: b.size, shown: b.size ? b.shown : 0 }]))
 }
 
+/** The "…" button's width with its gap, in px (styles.css, .ws-overflow). */
+export const OVERFLOW = 30
+
+/**
+ * Which workspaces the row shows when even the smallest plan doesn't fit
+ * them all: the current one, then those whose mates need you, then those
+ * with mates, then the rest, by number within each. The others fold into
+ * "…". Shown ones keep number order.
+ */
+export function foldWorkspaces(
+  groups: { n: number; count: number; needs?: boolean; label?: number }[],
+  active: number,
+  room: number,
+  style: RowStyle = 'expand',
+): { shown: number[]; folded: number[] } {
+  const plans = PLANS[style]
+  const [a, o] = plans[plans.length - 1]!
+  // At its smallest: the current workspace with one icon, the others as
+  // the last plan draws them.
+  const box = (g: (typeof groups)[number]) => {
+    const size = g.n === active ? a : o
+    return { size, shown: size ? Math.min(g.count, g.n === active ? 1 : g.count) : 0, count: g.count, label: g.label }
+  }
+  if (rowWidth(groups.map(box)) <= room) return { shown: groups.map((g) => g.n), folded: [] }
+  const rank = (g: (typeof groups)[number]) => (g.n === active ? 0 : g.needs ? 1 : g.count ? 2 : 3)
+  const kept: typeof groups = []
+  for (const g of [...groups].sort((x, y) => rank(x) - rank(y) || x.n - y.n)) {
+    // Strictly in that order: a narrower one later never jumps the queue.
+    if (kept.length && rowWidth([...kept, g].map(box)) + OVERFLOW > room) break
+    kept.push(g)
+  }
+  const keep = new Set(kept.map((g) => g.n))
+  return { shown: groups.filter((g) => keep.has(g.n)).map((g) => g.n), folded: groups.filter((g) => !keep.has(g.n)).map((g) => g.n) }
+}
+
 interface Props {
   bridge: Bridge
   state: DaemonState
@@ -139,23 +175,16 @@ export function workspacesOf(mates: MateView[], created: Iterable<number> = []):
   return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, mates]) => ({ n, mates }))
 }
 
-/** The lowest workspace number nobody uses, for "New workspace". */
-export function freeWorkspace(mates: MateView[], created: Iterable<number> = []): number {
-  const used = new Set([...mates.map((c) => c.workspace ?? 1), ...created])
-  let n = 1
-  while (used.has(n) && n < 9) n++
-  return n
-}
-
 export function Workspaces({ bridge, state, target, setTarget, active, setActive, rowStyle = 'expand', reserve = 16 }: Props) {
   const [hover, setHover] = useState<{ c: MateView; x: number; y: number } | null>(null)
   const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean } | null>(null)
   const [more, setMore] = useState<{ n: number; x: number; y: number } | null>(null)
+  // The workspaces folded into "…", listed under it.
+  const [overflow, setOverflow] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const list = useWorkspaceList(bridge)
   const groups = workspacesOf(state.mates, list.keys())
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
-  const free = freeWorkspace(state.mates, list.keys())
   // The current workspace's highlight slides to it (docs/DESIGN.md).
   const row = useRef<HTMLDivElement>(null)
   const [glow, setGlow] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -188,8 +217,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   })
 
   useEffect(() => {
-    if (!menu && !more) return
-    const close = () => (setMenu(null), setMore(null))
+    if (!menu && !more && !overflow) return
+    const close = () => (setMenu(null), setMore(null), setOverflow(null))
     // Enter confirms "Close mate"; any other key dismisses the menu.
     const onKey = (e: KeyboardEvent) => {
       if (menu?.confirm && e.key === 'Enter') return
@@ -201,7 +230,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       window.removeEventListener('blur', close)
       window.removeEventListener('keydown', onKey)
     }
-  }, [menu, more])
+  }, [menu, more, overflow])
 
   const targeted = (id: string) =>
     target.some((t) => t.kind === 'all' || (t.kind === 'mate' && t.id === id) || (t.kind === 'workspace' && t.ids.includes(id)))
@@ -228,7 +257,9 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     if (what === 'rename') setRenaming(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
     if (what.startsWith('move:')) {
-      const n = Number(what.slice(5))
+      // "New workspace": ttyld picks its number.
+      const n = what === 'move:new' ? await bridge.api<WorkspaceUpdate>('POST', '/v1/workspaces', {}).then((u) => u.workspace.n, () => null) : Number(what.slice(5))
+      if (n == null) return
       await bridge.api('PATCH', `/v1/mates/${c.id}`, { workspace: n }).catch(() => {})
       setActive(n)
     }
@@ -243,6 +274,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     setActive(w.n)
     setMenu(null)
     setMore(null)
+    setOverflow(null)
     for (const c of state.mates) if ((c.workspace ?? 1) !== w.n) await bridge.hideBox(c.id).catch(() => {})
     for (const c of w.mates) await bridge.openBox(c.id, { focus: false }).catch(() => {})
   }
@@ -330,20 +362,30 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const tabs = rowStyle === 'tabs'
   // A tab reads its workspace's name, else its folder, else its number.
   const nameOf = (n: number) => names.get(n) ?? list.get(n)?.dir?.split('/').filter(Boolean).pop() ?? t('Workspace {n}', { n })
+  const sized = groups.map((w) => ({
+    n: w.n,
+    count: w.mates.length,
+    needs: w.mates.some((c) => c.status === 'ask' || c.status === 'error'),
+    // A tab's name, or the digits a number has past the first.
+    label: tabs ? nameOf(w.n).length * 7.5 : (String(w.n).length - 1) * 8,
+  }))
+  const { shown, folded } = foldWorkspaces(sized, active, room, rowStyle)
+  const visible = groups.filter((w) => shown.includes(w.n))
   const fit = fitWorkspaces(
-    groups.map((w) => ({ n: w.n, count: w.mates.length, label: tabs ? nameOf(w.n).length * 7.5 : 0 })),
+    sized.filter((g) => shown.includes(g.n)),
     active,
-    room,
+    room - (folded.length ? OVERFLOW : 0),
     rowStyle,
   )
   const fitOf = (n: number): Fit => fit.get(n) ?? { size: BIG, shown: SHOWN_ALL }
   const shownOf = (n: number) => fitOf(n).shown
   const opened = more && groups.find((g) => g.n === more.n)
+  const foldedNeed = groups.some((w) => folded.includes(w.n) && w.mates.some((c) => c.status === 'ask' || c.status === 'error'))
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
       <div className={`ws-row ${rowStyle}`} ref={row} role="toolbar" aria-label={t('Workspaces')} style={{ maxWidth: room }}>
         {glow && <span className="ws-glow" aria-hidden style={{ transform: `translate(${glow.x}px, ${glow.y}px)`, width: glow.w, height: glow.h }} />}
-        {groups.map((w) => {
+        {visible.map((w) => {
           const hidden = w.mates.slice(shownOf(w.n))
           // A workspace whose hidden mates need you says so on its "+N".
           const needs = hidden.some((c) => c.status === 'ask' || c.status === 'error')
@@ -385,7 +427,34 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             </div>
           )
         })}
+        {folded.length > 0 && (
+          <button
+            className={`ws-overflow mono${foldedNeed ? ' needs' : ''}`}
+            aria-label={t('More workspaces')}
+            title={t('More workspaces')}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              setMenu(null)
+              setMore(null)
+              setOverflow(overflow ? null : { x: Math.min(r.left, innerWidth - 240), y: r.bottom + 10 })
+            }}
+          >
+            …
+          </button>
+        )}
       </div>
+
+      {overflow && folded.length > 0 && (
+        <div className="menu glass" style={{ left: overflow.x, top: overflow.y }} role="menu" aria-label={t('More workspaces')}>
+          {groups
+            .filter((w) => folded.includes(w.n))
+            .map((w) => (
+              <button key={w.n} onClick={() => void show(w)}>
+                <span className="mono">{w.n}</span> · {names.get(w.n) ?? (w.mates.map((c) => label(c)).join(', ') || nameOf(w.n))}
+              </button>
+            ))}
+        </div>
+      )}
 
       {opened && (
         <div className="ws-pop glass" style={{ left: more.x, top: more.y }} role="group" aria-label={t('More in workspace {n}', { n: opened.n })}>
@@ -438,7 +507,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                     <span className="mono">{w.n}</span> · {names.get(w.n) ?? (w.mates.map((c) => label(c)).join(', ') || t('empty'))}
                   </button>
                 ))}
-              {free !== (menu.c.workspace ?? 1) && <button onClick={() => act(`move:${free}`, menu.c)}>{t('New workspace')}</button>}
+              <button onClick={() => act('move:new', menu.c)}>{t('New workspace')}</button>
               <hr />
               <button onClick={() => act('close', menu.c)}>{t('Close mate…')}</button>
             </>

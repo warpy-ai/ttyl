@@ -5,7 +5,7 @@ description: A workspace is a set of mates working on the same thing, in one or 
 
 ## In the title bar
 
-Workspaces sit in the window's title bar, numbered `1`–`9`, in one capsule like tabs. The current one shows its mates' icons full size; the others show theirs small and dimmed. When the row runs out of room, icons fold into `+N`, and a hidden mate that needs you turns its workspace's `+N` amber.
+Workspaces are your projects, as many as you like. They sit in the window's title bar, numbered from `1`, in one capsule like tabs. The current one shows its mates' icons full size; the others show theirs small and dimmed. When the row runs out of room, icons fold into `+N`, and a hidden mate that needs you turns its workspace's `+N` amber. With more workspaces than fit, the rest fold into `…` (amber when one of them needs you), and [[⌘K]] finds any workspace by number or name.
 
 ![The workspace row in the title bar, with a hover label under it reading #2 code, running, analyzing](/shots/guide/workspaces-row.webp)
 
@@ -43,7 +43,7 @@ Type `/workspace create [name]`, or use `+` in workspace settings. The form open
 | **Environment** | `KEY` / value rows. |
 | **Context** | Markdown every mate here reads before anything else. |
 
-[[⌘⏎]] creates it on the next free number and switches to it. [[Esc]] cancels.
+[[⌘⏎]] creates it and switches to it. ttyl picks its number, never one a removed workspace had. [[Esc]] cancels.
 
 ![The New workspace form: name, folder, the repository list, environment and context](/shots/guide/new-workspace.webp)
 

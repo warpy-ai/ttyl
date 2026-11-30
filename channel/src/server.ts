@@ -11,7 +11,6 @@ import { INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
 
 export { INSTRUCTIONS, MAX_FILE_BYTES, workspaceFile, type Hub } from './tools.ts'
 
-
 const PermissionRequestSchema = z.object({
   method: z.literal('notifications/claude/channel/permission_request'),
   params: z.object({
@@ -41,6 +40,22 @@ export interface ChannelServer {
   verdict(requestId: string, behavior: Behavior): Promise<void>
 }
 
+/** Runs one mate tool and returns its answer; throws to report an error. */
+export type CallTool = (name: string, args: unknown) => Promise<string>
+
+/** Lists the mate tools on an MCP server and answers their calls with `call`. */
+export function addTools(server: Server, call: CallTool): void {
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS] }))
+  server.setRequestHandler(CallToolRequestSchema, async (req) => {
+    try {
+      const text = await call(req.params.name, req.params.arguments ?? {})
+      return { content: [{ type: 'text', text }] }
+    } catch (e) {
+      return { content: [{ type: 'text', text: (e as Error).message }], isError: true }
+    }
+  })
+}
+
 export function createChannelServer(hub: Hub, opts: { workspace?: string } = {}): ChannelServer {
   const workspace = opts.workspace ?? process.cwd()
   const server = new Server(
@@ -54,18 +69,7 @@ export function createChannelServer(hub: Hub, opts: { workspace?: string } = {})
     },
   )
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS] }))
-
-  server.setRequestHandler(CallToolRequestSchema, async (req) => {
-    const name = req.params.name
-    const args = req.params.arguments ?? {}
-    try {
-      const text = await callTool(hub, workspace, name, args)
-      return { content: [{ type: 'text', text }] }
-    } catch (e) {
-      return { content: [{ type: 'text', text: (e as Error).message }], isError: true }
-    }
-  })
+  addTools(server, (name, args) => callTool(hub, workspace, name, args))
 
   server.setNotificationHandler(PermissionRequestSchema, async ({ params }) => {
     hub.send({ type: 'permission_request', ...params })
