@@ -141,6 +141,9 @@ final class AppModel: ObservableObject {
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
             }
+            if let id = viewing, let ts = try? await client.turns(of: id) {
+                board.load(turns: ts, for: id)
+            }
         }
     }
 
@@ -175,6 +178,11 @@ final class AppModel: ObservableObject {
             } catch {
                 show(error)
             }
+            // Its live steps. A Mac from before live turns has no route for
+            // them, so this fails quietly.
+            if let ts = try? await client.turns(of: mateId) {
+                board.load(turns: ts, for: mateId)
+            }
         }
     }
 
@@ -189,13 +197,14 @@ final class AppModel: ObservableObject {
                 try await $0.send(SendMessage(to: [approval.mateId], text: note))
             }
         }
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        if behavior == .allow { Haptic.success() } else { Haptic.warn() }
     }
 
     func send(_ text: String, to mateId: String, atReset: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         act { try await $0.send(SendMessage(to: [mateId], text: t, atReset: atReset)) }
+        Haptic.send()
     }
 
     /// Starts a mate. With `watch`, opens it once it exists.
@@ -218,10 +227,17 @@ final class AppModel: ObservableObject {
     func later(_ mateId: String) { act { try await $0.patch(mateId, PatchMate(later: .changes)) } }
     func bringBack(_ mateId: String) { act { try await $0.patch(mateId, PatchMate(later: .off)) } }
 
+    /// Renames a mate; an empty name goes back to its number.
+    func rename(_ mateId: String, to name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        act { try await $0.patch(mateId, PatchMate(name: n)) }
+        Haptic.success()
+    }
+
     func move(_ mateId: String, to workspace: Int) {
         guard board.mates[mateId]?.workspace != workspace else { return }
         act { try await $0.patch(mateId, PatchMate(workspace: workspace)) }
-        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Haptic.tap()
     }
 
     func sendNow(_ mateId: String, queued id: String) { act { try await $0.sendNow(mateId, queued: id) } }

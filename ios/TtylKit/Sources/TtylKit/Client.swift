@@ -101,6 +101,11 @@ public final class Client: @unchecked Sendable {
         try await get("/v1/mates/\(mateId)/messages", query: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
+    /// The mate's running turn and its last few finished ones, oldest first.
+    public func turns(of mateId: String) async throws -> [Turn] {
+        try await get("/v1/mates/\(mateId)/turns")
+    }
+
     public func approvals() async throws -> [Approval] { try await get("/v1/approvals") }
     public func workspaces() async throws -> [Workspace] { try await get("/v1/workspaces") }
     public func usage() async throws -> Usage { try await get("/v1/usage") }

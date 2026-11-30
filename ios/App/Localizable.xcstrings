@@ -11,6 +11,16 @@
         }
       }
     },
+    "1 earlier step": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 passo anterior"
+          }
+        }
+      }
+    },
     "23:00 to 08:00, approvals and crashes still come through": {
       "localizations": {
         "pt-BR": {
@@ -321,12 +331,12 @@
         }
       }
     },
-    "Hold a mate and drag it to another workspace. Pinch in to go back.": {
+    "Hide {name}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Segure um parça e arraste pra outro workspace. Junte os dedos pra voltar."
+            "value": "Esconder {name}"
           }
         }
       }
@@ -367,6 +377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Depois"
+          }
+        }
+      }
+    },
+    "Leave it empty to go back to its number.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deixe vazio pra voltar ao número."
           }
         }
       }
@@ -431,6 +451,26 @@
         }
       }
     },
+    "Move to": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover pra"
+          }
+        }
+      }
+    },
+    "Name": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nome"
+          }
+        }
+      }
+    },
     "Needs you": {
       "localizations": {
         "pt-BR": {
@@ -447,6 +487,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parça novo"
+          }
+        }
+      }
+    },
+    "New mate in {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parça novo em {name}"
           }
         }
       }
@@ -621,6 +671,36 @@
         }
       }
     },
+    "Rename": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear"
+          }
+        }
+      }
+    },
+    "Rename mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear parça"
+          }
+        }
+      }
+    },
+    "Rename…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear…"
+          }
+        }
+      }
+    },
     "Restart": {
       "localizations": {
         "pt-BR": {
@@ -737,6 +817,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar código-fonte"
+          }
+        }
+      }
+    },
+    "Show {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar {name}"
           }
         }
       }
@@ -1061,6 +1151,26 @@
         }
       }
     },
+    "Worked for {time} · 1 step": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trabalhou por {time} · 1 passo"
+          }
+        }
+      }
+    },
+    "Worked for {time} · {n} steps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trabalhou por {time} · {n} passos"
+          }
+        }
+      }
+    },
     "Working": {
       "localizations": {
         "pt-BR": {
@@ -1071,12 +1181,32 @@
         }
       }
     },
+    "Working · {time}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trabalhando · {time}"
+          }
+        }
+      }
+    },
     "Working…": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Trabalhando…"
+          }
+        }
+      }
+    },
+    "Workspace {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workspace {n}"
           }
         }
       }
@@ -1187,6 +1317,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "de {name}"
+          }
+        }
+      }
+    },
+    "held": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "em espera"
           }
         }
       }
@@ -1377,6 +1517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{name} quer usar {tool}"
+          }
+        }
+      }
+    },
+    "{n} earlier steps": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} passos anteriores"
           }
         }
       }

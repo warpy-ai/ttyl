@@ -36,6 +36,7 @@ public enum StreamEvent: Equatable, Sendable {
     case workspace(Workspace)
     case workspaceRemoved(n: Int)
     case alert(Alert)
+    case turn(TurnEvent)
     case other(String)
 }
 
@@ -92,6 +93,8 @@ extension StreamFrame: Decodable {
             event = .workspaceRemoved(n: try c.decode(Int.self, forKey: .n))
         case "alert":
             event = .alert(try c.decode(Alert.self, forKey: .alert))
+        case "turn":
+            event = .turn(try TurnEvent(from: decoder))
         default:
             event = .other(type)
         }
