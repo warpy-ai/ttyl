@@ -325,6 +325,30 @@ final class AppModel: ObservableObject {
         board.merge(artifact: try await client.artifact(id))
     }
 
+    /// Publishes an older version again as the newest; answers with the
+    /// artifact after (docs/ARTIFACTS-PHASE-2.md, B3).
+    func restore(_ id: String, version: Int) async throws -> ArtifactView {
+        #if DEBUG
+        if Demo.isOn {
+            board = Demo.restored(board, id, version: version)
+            if let a = board.artifacts[id] { return a }
+        }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        let a = try await client.restore(id, version: version)
+        board.merge(artifact: a)
+        return a
+    }
+
+    /// What changed from one version of a text artifact to another.
+    func changes(_ id: String, from: Int, to: Int) async throws -> ArtifactChanges {
+        #if DEBUG
+        if Demo.isOn { return Demo.changes(id, from: from, to: to) }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        return try await client.changes(id, from: from, to: to)
+    }
+
     func close(_ mateId: String) {
         if viewing == mateId { viewing = nil }
     }

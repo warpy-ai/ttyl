@@ -247,18 +247,26 @@ struct FileSheet: View {
 /// Shows a file by its name and local copy: a zoomable picture, rendered
 /// markdown, text or code, or Quick Look for anything else (PDF, Office,
 /// audio, video). Knows nothing about messages, so other places (artifacts)
-/// can show files with it too: `bar` sits under the title.
-struct FileViewer<Bar: View>: View {
+/// can show files with it too: `bar` sits under the title. A caller that
+/// picks the pane itself (artifacts) passes `pane`, and `changes` is drawn
+/// for `.changes`; without one, the toolbar flips between drawn and source.
+struct FileViewer<Bar: View, Changes: View>: View {
     let name: String
     let url: URL
     var title: String?
+    var pane: ArtifactPane?
     @ViewBuilder var bar: () -> Bar
-    @State private var source = false
+    @ViewBuilder var changes: () -> Changes
+    @State private var flipped = false
+
+    private var source: Bool { pane.map { $0 == .source } ?? flipped }
 
     var body: some View {
         let kind = FileKind(name: name)
         NavigationStack {
-            content(kind)
+            Group {
+                if pane == .changes { changes() } else { content(kind) }
+            }
                 .safeAreaInset(edge: .top, spacing: 0) { bar() }
                 .background(Theme.bg)
                 .navigationTitle(Text(verbatim: title ?? name))
@@ -267,9 +275,9 @@ struct FileViewer<Bar: View>: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { CloseButton() }
                     ToolbarItemGroup(placement: .primaryAction) {
-                        if kind.hasSource {
+                        if kind.hasSource && pane == nil {
                             Button {
-                                source.toggle()
+                                flipped.toggle()
                             } label: {
                                 Image(systemName: source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
                             }
@@ -338,9 +346,9 @@ struct FileViewer<Bar: View>: View {
     }
 }
 
-extension FileViewer where Bar == EmptyView {
+extension FileViewer where Bar == EmptyView, Changes == EmptyView {
     init(name: String, url: URL) {
-        self.init(name: name, url: url, bar: { EmptyView() })
+        self.init(name: name, url: url, bar: { EmptyView() }, changes: { EmptyView() })
     }
 }
 
@@ -441,7 +449,7 @@ struct TableView: View {
     }
 }
 
-private extension String {
+extension String {
     func leftPad(_ n: Int) -> String {
         count >= n ? self : String(repeating: " ", count: n - count) + self
     }

@@ -241,6 +241,26 @@
         }
       }
     },
+    "Changes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças"
+          }
+        }
+      }
+    },
+    "Changes from v{from} to v{to}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças da v{from} pra v{to}"
+          }
+        }
+      }
+    },
     "Close": {
       "localizations": {
         "pt-BR": {
@@ -781,6 +801,26 @@
         }
       }
     },
+    "Preview": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévia"
+          }
+        }
+      }
+    },
+    "Publish v{n} again as the newest version": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Publicar a v{n} de novo como a versão mais nova"
+          }
+        }
+      }
+    },
     "Quiet hours": {
       "localizations": {
         "pt-BR": {
@@ -817,6 +857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reiniciar"
+          }
+        }
+      }
+    },
+    "Restore": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar"
           }
         }
       }
@@ -967,6 +1017,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Algo falha"
+          }
+        }
+      }
+    },
+    "Source": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Código"
           }
         }
       }
@@ -1687,6 +1747,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "v{n} · {when}"
+          }
+        }
+      }
+    },
+    "v{to} is the same as v{from}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A v{to} é igual à v{from}"
           }
         }
       }

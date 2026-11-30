@@ -32,6 +32,42 @@ public struct ArtifactShown: Equatable, Sendable {
     public func available(_ latest: Int) -> Int? {
         !follow && latest > version ? latest : nil
     }
+
+    /// Whether the viewer offers to restore the version it shows: any but
+    /// the latest.
+    public func canRestore(_ latest: Int) -> Bool { version < latest }
+
+    /// The viewer once a restore answered with the artifact's new view: on
+    /// the latest, saying "Updated to v<n>" when the restore made a new
+    /// version (restoring bytes equal to the latest makes none).
+    public static func afterRestore(_ a: ArtifactView, before: Int) -> ArtifactShown {
+        ArtifactShown(version: a.latest, follow: true, moved: a.latest > before)
+    }
+}
+
+/// What the viewer shows of a version: drawn, its text, or what changed
+/// since the version before (docs/ARTIFACTS-PHASE-2.md, B6 and B7).
+public enum ArtifactPane: Hashable, Sendable {
+    case preview, source, changes
+}
+
+extension ArtifactView {
+    /// The version that `version`'s changes are measured from: the one kept
+    /// before it. Nil for the first, and for an image, which has no text to
+    /// compare (docs/ARTIFACTS-PHASE-2.md, B3). An SVG is an image too.
+    public func changesFrom(_ version: Int) -> Int? {
+        kind == .image ? nil : versions.last(where: { $0.n < version })?.n
+    }
+
+    /// The panes the viewer offers for a version, the first one shown by
+    /// default: drawn and source for what the phone draws, the text alone
+    /// for code, the file alone for a picture, then the changes.
+    public func panes(at version: Int) -> [ArtifactPane] {
+        let file = FileKind(name: name)
+        var out: [ArtifactPane] = file.hasSource ? [.preview, .source] : file == .text ? [.source] : [.preview]
+        if changesFrom(version) != nil { out.append(.changes) }
+        return out
+    }
 }
 
 extension Board {
