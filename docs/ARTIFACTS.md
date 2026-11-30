@@ -184,11 +184,14 @@ The phone reaches the same routes over the existing Tailscale listener.
     serves the bytes with its own CSP: inline scripts and styles allowed,
     `connect-src 'none'`, scripts and styles only from a small CDN allowlist
     (cdnjs, jsdelivr, unpkg), no forms, no top navigation,
-  - no Tauri capability granted to that scheme, so the frame has no IPC.
-  - **Spike first:** confirm on WKWebView that a sandboxed frame from a custom
-    scheme can't reach `__TAURI_INTERNALS__` or the IPC protocol. If it can, use
-    a separate child webview with no IPC instead (Tauri's multi-webview is
-    still behind the `unstable` flag, the same blocker the browser tab hit).
+  - the app's own CSP adds exactly `frame-src ttyl-artifact:`, which is what
+    stops the frame navigating anywhere else.
+  - **Why it has no IPC** (measured by the phase 2 spike, see
+    `docs/ARTIFACTS-PHASE-2.md`): Tauri injects its IPC scripts into the main
+    frame only, the frame can't learn the per-launch invoke key, and the
+    frame's `connect-src 'none'` blocks the IPC fetch. A scheme gets no
+    capability of its own (Tauri treats it as local), so the app must never
+    pass the frame anything that comes from IPC.
 - Light and dark: the frame gets `data-theme` and the app's CSS tokens as a
   `<style>` it can use, and the mate's instructions ask for both themes and a
   phone-width layout, like Claude Code's artifact contract.
@@ -246,8 +249,10 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
    `tools.ts` and the profiles say when to make one. The meal plan becomes a
    `doc` you can read on the phone and that updates to v2.
 2. **Pages and every agent.** Sandbox spike, then `page` and Mermaid on both
-   platforms; version picker with diffs and restore; `ttyl mcp` passed to Codex
-   and ACP mates; the `.ttyl/artifacts/` fallback; Artifacts list in Manage.
+   platforms; version picker with diffs and restore; Artifacts list in Manage;
+   ACP mates stop asking before ttyl's tools; a `preview` tool. (ttyl's tools
+   for Codex and ACP mates and the fallback folder landed in phase 1.) Plan:
+   `docs/ARTIFACTS-PHASE-2.md`.
 3. **Share and interact.** ttyl.sh share links on a separate content domain;
    the MCP Apps bridge with per-artifact grants; edit and comment on docs that
    wake the mate.
