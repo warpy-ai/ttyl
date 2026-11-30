@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,7 @@ import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
 import { toolsSocket } from '../src/relay.ts'
 import { Rpc, type Transport } from '../src/rpc.ts'
 import type { Hub } from '../src/tools.ts'
-import { createTurnWorker } from '../src/turns.ts'
+import { createTurnWorker, type Ask } from '../src/turns.ts'
 
 class FakeHub implements Hub {
   requests: Request[] = []
@@ -646,5 +646,64 @@ describe('the ttyl server an agent starts', () => {
     w.close()
     expect(hub.requests.some((r) => r.type === 'set_status')).toBe(true)
     expect(hub.replies()).toEqual(['tests pass'])
+  })
+})
+
+describe("ttyl's own tools on ACP agents", () => {
+  // Each agent's permission requests for a ttyl tool, a third-party MCP
+  // tool and a shell command, with the updates sent before each.
+  const fixtures = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/acp-permissions.json'), 'utf8'))
+  const agents: Record<string, string> = { cursor: 'cursor', antigravity: 'antigravity', gemini: 'gemini', opencode: 'opencode' }
+
+  /** Plays `call` in a turn and says whether the person was asked, and what the agent got back. */
+  async function play(agent: string, call: { updates: any[]; request: any }, mcpServers: Record<string, McpServer> = { ttyl: servers.ttyl!, weather: { type: 'stdio', command: 'bun', args: ['weather.ts'] } }) {
+    const sessionId = call.request.sessionId
+    let answer: any
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+      if (m.method === 'session/new') return out.send({ jsonrpc: '2.0', id: m.id, result: { sessionId } })
+      if (m.method === 'session/prompt') {
+        void (async () => {
+          for (const update of call.updates) out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update } })
+          answer = await out.ask('session/request_permission', call.request)
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        })()
+      }
+    })
+    const asked: Ask[] = []
+    const acp = createAcp({
+      rpc: new Rpc(a.t, { jsonrpc: true }),
+      agent: agentById(agents[agent]!)!,
+      ask: async (x) => (asked.push(x), 'deny'),
+      cwd: '/w',
+      instructions: '',
+      home: home(),
+      version: '0',
+      mcpServers,
+    })
+    await acp.turn({ text: 'go', images: [] })
+    acp.close()
+    return { asked: asked.length > 0, kind: call.request.options.find((o: any) => o.optionId === answer?.outcome?.optionId)?.kind }
+  }
+
+  for (const agent of Object.keys(agents)) {
+    test(`${agent}: a ttyl tool runs without a card`, async () => {
+      expect(await play(agent, fixtures[agent].ttyl)).toEqual({ asked: false, kind: 'allow_once' })
+      if (fixtures[agent].ttylReply) expect(await play(agent, fixtures[agent].ttylReply)).toEqual({ asked: false, kind: 'allow_once' })
+    })
+    test(`${agent}: a shell command and another server's tool still ask`, async () => {
+      expect(await play(agent, fixtures[agent].shell)).toEqual({ asked: true, kind: 'reject_once' })
+      expect(await play(agent, fixtures[agent].thirdParty)).toEqual({ asked: true, kind: 'reject_once' })
+    })
+  }
+
+  test('a name-only match asks while another server could spell the same name', async () => {
+    // `ttyl_set` + `status` reads as `mcp_ttyl_set_status` too.
+    const look = { ttyl: servers.ttyl!, ttyl_set: { type: 'stdio' as const, command: 'bun', args: ['x.ts'] } }
+    expect((await play('antigravity', fixtures.antigravity.ttyl, look)).asked).toBe(true)
+    expect((await play('opencode', fixtures.opencode.ttyl, look)).asked).toBe(true)
+    // Cursor and Gemini name the server itself, so they still pass.
+    expect((await play('cursor', fixtures.cursor.ttyl, look)).asked).toBe(false)
+    expect((await play('gemini', fixtures.gemini.ttyl, look)).asked).toBe(false)
   })
 })

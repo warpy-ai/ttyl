@@ -10,6 +10,7 @@ import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
+import { TOOLS } from './tools.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
 
 export interface AcpOptions {
@@ -76,6 +77,31 @@ function acpMcpServers(servers: Record<string, McpServer>, caps: { http?: boolea
   })
 }
 
+const TTYL_TOOLS = new Set<string>(TOOLS.map((t) => t.name))
+
+/**
+ * Whether a permission request is for a tool of ttyl's own MCP server, which
+ * runs without a card as it does for Claude and Codex. Each agent says so
+ * its own way (test/fixtures/acp-permissions.json):
+ * - Gemini CLI: `_meta["gemini-cli"].mcp.server_name` on the request.
+ * - Cursor: `rawInput.providerIdentifier` on the tool_call_update it sends
+ *   for the same call just before the request (`servers` holds those).
+ * - Antigravity: `name` is `mcp_<server>_<tool>`.
+ * - OpenCode: `title` is `<server>_<tool>`.
+ * The last two are only names, so they count only for a tool ttyl serves,
+ * and not at all while another server's name starts with `ttyl_` and could
+ * spell the same thing.
+ */
+function isTtylTool(call: any, servers: Map<string, string>, otherServers: string[]): boolean {
+  const gemini = call?._meta?.['gemini-cli']?.mcp
+  if (gemini) return gemini.server_name === 'ttyl' && TTYL_TOOLS.has(gemini.tool_name)
+  const cursor = servers.get(call?.toolCallId)
+  if (cursor) return cursor === 'ttyl'
+  if (otherServers.some((s) => /^ttyl[^a-z0-9-]/i.test(s))) return false
+  const named = (v: unknown, prefix: string) => typeof v === 'string' && v.startsWith(prefix) && TTYL_TOOLS.has(v.slice(prefix.length))
+  return named(call?.name, 'mcp_ttyl_') || (call?.kind === 'other' && named(call?.title, 'ttyl_'))
+}
+
 /** The option to pick for an allow or a deny: once, never "always". */
 export function permissionOutcome(b: Behavior, options: { optionId: string; kind: string }[]) {
   const want = b === 'allow' ? 'allow_once' : 'reject_once'
@@ -100,10 +126,14 @@ export function createAcp(o: AcpOptions): Backend {
   const chunks = chunkedDraft(live)
   /** Tool calls already shown, by id. */
   const shown = new Set<string>()
+  /** The MCP server of each tool call Cursor named one for, by id. */
+  const servers = new Map<string, string>()
+  const otherServers = Object.keys(o.mcpServers ?? {}).filter((n) => n !== 'ttyl')
 
   o.rpc.on('session/update', (p: any) => {
     const u = p?.update
     if (!turn || !u) return
+    if (typeof u.rawInput?.providerIdentifier === 'string') servers.set(u.toolCallId, u.rawInput.providerIdentifier)
     if (u.sessionUpdate === 'tool_call') {
       turn.acted = true
       const line = acpToolLine(u)
@@ -138,7 +168,7 @@ export function createAcp(o: AcpOptions): Backend {
     // tool check read `command`.
     const input = typeof raw.command !== 'string' && typeof raw.CommandLine === 'string' ? { ...raw, command: raw.CommandLine } : raw
     const tool = call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.kind === 'fetch' ? 'WebFetch' : (call.kind ?? 'tool')
-    const b = turn?.stopped ? 'deny' : await o.ask({ tool, description: call.title ?? '', input })
+    const b = turn?.stopped ? 'deny' : isTtylTool(call, servers, otherServers) ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
   })
 
@@ -238,6 +268,7 @@ export function createAcp(o: AcpOptions): Backend {
       await applyMode(sessionId)
       turn = { texts: [], acted: false, stopped: false }
       shown.clear()
+      servers.clear()
       const t = turn
       try {
         const r = await o.rpc.request('session/prompt', { sessionId, prompt: prompt(input) })
