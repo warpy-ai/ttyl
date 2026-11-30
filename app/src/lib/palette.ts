@@ -81,7 +81,14 @@ export function groupLabel(g: PaletteAction['group']): string {
 }
 
 export function paletteActions(
-  o: { mates: MateView[]; workspaces: number[]; active: number; commands: SlashCommand[] },
+  o: {
+    mates: MateView[]
+    workspaces: number[]
+    active: number
+    commands: SlashCommand[]
+    /** Workspace names, so typing one finds it: there's no cap on workspaces. */
+    names?: ReadonlyMap<number, string>
+  },
   h: PaletteHooks,
 ): PaletteAction[] {
   const out: PaletteAction[] = []
@@ -101,8 +108,8 @@ export function paletteActions(
     out.push({ id: `close:${m.id}`, group: 'Mates', label: t('Close {name}…', { name }), hint: t('ends its session, after you confirm'), run: () => h.close(m) })
   }
   for (const n of o.workspaces)
-    if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), run: () => h.switchWorkspace(n) })
-  if (o.workspaces.length < 9) out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
+    if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })
+  out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
   out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: '⌥⌘A', run: h.arrange })
   out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: '⌥⌘M', run: h.minimizeAll })

@@ -95,7 +95,7 @@ impl Core {
     fn cleanup_plan(&self) -> Plan {
         let inner = self.lock();
         let mut repos: BTreeSet<PathBuf> = BTreeSet::new();
-        for n in 1..=MAX_WORKSPACES {
+        for n in workspaces::known(&inner.db) {
             repos.extend(workspaces::load(&inner.db, n).all_repos());
         }
         if let Ok(rd) = std::fs::read_dir(&self.cfg.profiles_dir) {

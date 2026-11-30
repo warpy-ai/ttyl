@@ -11,7 +11,7 @@ A janela abre quando o app inicia. [[⌥Space]], um clique no ícone da barra de
 
 ## A barra de título {#the-title-bar}
 
-- **Workspaces**: uma cápsula com os seus [workspaces](/docs/workspaces/), numerados de `1` a `9`, cada um com os ícones dos parças. O atual mostra ícones em tamanho cheio; os outros ficam menores e apagados.
+- **Workspaces**: uma cápsula com os seus [workspaces](/docs/workspaces/), numerados a partir do `1` sem limite, cada um com os ícones dos parças; os que não cabem se dobram num `…`. O atual mostra ícones em tamanho cheio; os outros ficam menores e apagados.
 - Botão da **Caixa de entrada** (ou [[⌘B]]): mostra a [coluna da Caixa de entrada](/docs/inbox/#the-inbox-column) à esquerda.
 - **Claro / escuro**: segue o sistema até você escolher um.
 

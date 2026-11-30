@@ -19,9 +19,6 @@ use ttyl_api::api::{
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
 
-/// Workspaces are numbered 1 to 9, like the ⌘N mate shortcuts.
-pub const MAX_WORKSPACES: u32 = 9;
-
 use crate::engine::{Engine, LaunchSpec};
 use crate::status::{self, Derived, Facts};
 use crate::util::{new_id, new_secret, now_ms, secrets_match, write_private};
@@ -683,6 +680,12 @@ impl Core {
                 parent: helper.as_ref().map(|h| h.parent.clone()),
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
             };
+            // A number nobody has used yet (`new_workspace`, `@pam:12`)
+            // makes that workspace. Workspace 1 needs no row: it always
+            // exists.
+            if rec.workspace != 1 {
+                workspaces::ensure(&inner.db, rec.workspace)?;
+            }
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -952,7 +955,7 @@ impl Core {
             }
         }
         if let Some(ws) = req.workspace {
-            let ws = ws.clamp(1, MAX_WORKSPACES);
+            workspaces::check_n(ws)?;
             let from = inner.live.get(id).unwrap().rec.workspace;
             if ws != from {
                 if let Some(n) = inner.live.get(id).unwrap().rec.name.clone() {
@@ -962,6 +965,9 @@ impl Core {
                         )));
                     }
                 }
+                // Moving into a number nobody has used yet makes that
+                // workspace, as the phone's "drop here for a new one" does.
+                workspaces::ensure(&inner.db, ws)?;
                 inner.db.execute(
                     "UPDATE mates SET workspace = ?2 WHERE id = ?1",
                     params![id, ws],

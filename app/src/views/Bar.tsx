@@ -814,7 +814,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   function paletteList() {
     const focus = () => requestAnimationFrame(() => input.current?.focus())
     return paletteActions(
-      { mates: open, workspaces: workspaceNumbers, active: workspace, commands: allCommands() },
+      {
+        mates: open,
+        workspaces: workspaceNumbers,
+        active: workspace,
+        commands: allCommands(),
+        names: new Map([...wsList.values()].flatMap((w) => (w.name ? [[w.n, w.name] as const] : []))),
+      },
       {
         talkTo: (m) => targetNumber(m.number),
         openBox: (m) => void bridge.openBox(m.id, { focus: true }),
@@ -1199,9 +1205,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       )}
       {form?.kind === 'workspace' && (
         <NewWorkspace
-          key={form.n}
           bridge={bridge}
-          n={form.n}
           name={form.name}
           onDone={(n) => {
             setForm(null)

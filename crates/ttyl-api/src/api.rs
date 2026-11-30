@@ -1051,7 +1051,7 @@ pub struct RepoActivity {
 /// still needs before a run can go end to end.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FactoryView {
-    /// The workspace, 1 to 9.
+    /// The workspace's number.
     pub workspace: u32,
     /// Whether the team is set up in this workspace.
     pub on: bool,
@@ -1973,11 +1973,12 @@ pub struct SkillProfiles {
     pub profiles: Option<Vec<String>>,
 }
 
-/// A workspace: a numbered group of mates and where they work
-/// (docs/SPEC.md, "Workspaces").
+/// A workspace: one of the owner's projects, a numbered group of mates and
+/// where they work (docs/SPEC.md, "Workspaces").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct WorkspaceView {
-    /// 1 to 9.
+    /// From 1, with no upper limit. ttyld picks it (`POST /v1/workspaces`)
+    /// and never reuses one.
     pub n: u32,
     pub name: Option<String>,
     /// The owner's directories the mates work in, in order: sessions start
