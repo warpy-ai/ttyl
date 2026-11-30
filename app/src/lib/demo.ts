@@ -42,6 +42,7 @@ import type {
   MateView,
   MessageView,
   SendMessage,
+  SessionView,
   Status,
   StreamEvent,
   RemoteView,
@@ -143,6 +144,47 @@ export function createDemoBridge(): Shell {
   const mates = new Map<string, MateView>()
   const demoTerms = createDemoTerms((ev) => events.emit(ev))
   const messages = new Map<string, MessageView[]>()
+  /**
+   * Each mate's sessions, newest first (docs/PROJECTS.md, "Session"): /clear
+   * saves the one it is in, ⌘⇧S resumes one. Made when its box first loads.
+   */
+  const sessions = new Map<string, SessionView[]>()
+  const newSession = (c: MateView, title = 'New session'): SessionView => ({
+    id: id('se'),
+    title: title.replace(/\s+/g, ' ').slice(0, 60),
+    state: 'active',
+    agent: AGENTS.find((a) => a.id === c.model?.split('/')[0])?.id ?? 'claude',
+    mate_id: c.id,
+    run_id: null,
+    updated_at: now(),
+    last_message: null,
+  })
+  const sessionsOf = (c: MateView): SessionView[] => {
+    let list = sessions.get(c.id)
+    if (!list) {
+      const first = (messages.get(c.id) ?? []).find((m) => m.role === 'user')
+      const s = newSession(c, first?.text)
+      list = [s]
+      sessions.set(c.id, list)
+      c.session = s.id
+      for (const m of messages.get(c.id) ?? []) m.session ??= s.id
+    }
+    return list
+  }
+  // New messages go into their mate's current session, and the owner's
+  // first one names it.
+  const emitEvent = events.emit.bind(events)
+  events.emit = (ev) => {
+    const c = ev.type === 'message' ? mates.get(ev.message.mate_id) : undefined
+    const s = c?.session ? sessions.get(c.id)?.find((x) => x.id === c.session) : undefined
+    if (ev.type === 'message' && s) {
+      ev.message.session ??= s.id
+      s.updated_at = now()
+      if (ev.message.role === 'user' && s.title === 'New session') s.title = ev.message.text.replace(/\s+/g, ' ').slice(0, 60)
+      emitEvent({ type: 'session', session: { ...s } })
+    }
+    emitEvent(ev)
+  }
   /** Artifacts by id, with every version's text (`/v1/artifacts`). */
   const artifacts = new Map<string, { view: ArtifactView; bodies: Map<number, string> }>()
   const approvals = new Map<string, ApprovalView>()
@@ -1221,7 +1263,24 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'mates' && rid) {
       const c = mates.get(rid) ?? fail('no open mate')!
-      if (sub === 'messages') return [...(messages.get(rid) ?? [])] as T
+      if (sub === 'messages') {
+        if (!c.session) (sessionsOf(c), emitMate(c))
+        return [...(messages.get(rid) ?? [])] as T
+      }
+      if (sub === 'sessions' && method === 'GET') return sessionsOf(c).map((s) => ({ ...s })) as T
+      if (sub === 'clear' || (sub === 'sessions' && parts[5] === 'resume')) {
+        const list = sessionsOf(c)
+        const from = list.find((s) => s.id === c.session)!
+        const to = sub === 'clear' ? newSession(c) : (list.find((s) => s.id === parts[4] && s.id !== c.session) ?? fail('no such session'))!
+        from.state = 'waiting'
+        to.state = 'active'
+        to.updated_at = now()
+        sessions.set(c.id, [to, ...list.filter((s) => s !== to)])
+        c.session = to.id
+        for (const s of [from, to]) events.emit({ type: 'session', session: { ...s } })
+        emitMate(c)
+        return { ...to } as T
+      }
       if (sub === 'helpers' && method === 'POST') {
         const b = body as { task?: string; name?: string; model?: string }
         const task = String(b?.task ?? '').trim() || fail('say what the helper should do')!

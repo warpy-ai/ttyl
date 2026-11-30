@@ -64,6 +64,8 @@ export interface MateView {
   prs?: PrLink[]
   /** The branch it last cut across its repositories (`start_branch`, `/branch`). */
   branch?: string
+  /** Its current session (`GET /v1/mates/{id}/sessions`). */
+  session?: string
 }
 
 export interface PrLink {
@@ -157,6 +159,25 @@ export interface MessageView {
   search?: SearchView
   /** An artifact version the mate published; the text is its title. Gone once deleted. */
   artifact?: ArtifactRef
+  /** The session it was said in: the box draws a divider where this changes. */
+  session?: string
+}
+
+/** Where a session stands: the mate works in its `active` one; `/clear` sets it aside as `waiting`. */
+export type SessionState = 'active' | 'waiting' | 'done' | 'archived'
+
+/** One piece of a mate's work, saved to come back to (`GET /v1/mates/{id}/sessions`). */
+export interface SessionView {
+  id: string
+  /** The owner's first message in it, cut at 60 characters; "New session" until then. */
+  title: string
+  state: SessionState
+  /** The agent it ran on: `claude`, `codex`, or another agent's id. */
+  agent: string
+  mate_id: string | null
+  run_id: string | null
+  updated_at: number
+  last_message: string | null
 }
 
 export interface SearchSource {
@@ -404,6 +425,7 @@ export type StreamEvent =
   | { type: 'mate'; mate: MateView }
   | { type: 'mate_closed'; id: string }
   | { type: 'message'; message: MessageView }
+  | { type: 'session'; session: SessionView }
   /** An artifact got a new version or a new title. */
   | { type: 'artifact'; artifact: ArtifactView }
   | { type: 'message_deleted'; id: string; mate_id: string }

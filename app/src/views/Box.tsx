@@ -6,12 +6,13 @@ import { Thumb } from '../components/Thumb.tsx'
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
-import { label, useArtifacts, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
+import { ago, label, useArtifacts, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
+import { sessionDividers, useSessions, type SessionDivider } from '../lib/sessions.ts'
 import { artifactTabId, onLatest, openAt, parseArtifactTab, type ArtifactTab } from '../lib/artifacts.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactRef, MateView, MessageView, TurnView, WorkspaceView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactRef, MateView, MessageView, SessionView, TurnView, WorkspaceView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
@@ -278,6 +279,101 @@ function Message({
   )
 }
 
+/** Where the mate moved to another session: the one it saved, and the one it went back to. */
+function Divider({ d }: { d: SessionDivider }) {
+  const saved = d.saved || '…'
+  return (
+    <div className="msg session-divider" role="separator">
+      <span>{d.back != null ? t('saved “{saved}”, back to “{back}”', { saved, back: d.back || '…' }) : t('saved as “{title}”', { title: saved })}</span>
+    </div>
+  )
+}
+
+/**
+ * The box header's session menu (⌘⇧S): a new session first, then the
+ * mate's saved ones, newest first. ↑↓ move, ⏎ resumes, Esc closes.
+ */
+function SessionMenu({
+  bridge,
+  mateId,
+  current,
+  sessions,
+  onClose,
+}: {
+  bridge: Bridge
+  mateId: string
+  current: string | undefined
+  sessions: SessionView[]
+  onClose(): void
+}) {
+  const rows: (SessionView | null)[] = [null, ...sessions.filter((s) => s.id !== current)]
+  const [at, setAt] = useState(rows.length > 1 ? 1 : 0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => list.current?.focus({ preventScroll: true }), [])
+  const pick = async (s: SessionView | null) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await bridge.api('POST', s ? `/v1/mates/${mateId}/sessions/${s.id}/resume` : `/v1/mates/${mateId}/clear`)
+      onClose()
+      void bridge.focusBar()
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+      setBusy(false)
+    }
+  }
+  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowDown') (e.preventDefault(), setAt((i) => (i + 1) % rows.length))
+    else if (e.key === 'ArrowUp') (e.preventDefault(), setAt((i) => (i - 1 + rows.length) % rows.length))
+    else if (e.key === 'Enter') (e.preventDefault(), void pick(rows[at] ?? null))
+    else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), onClose())
+  }
+  return (
+    <div
+      ref={list}
+      className="menu glass sessions-menu"
+      role="listbox"
+      aria-label={t('Sessions')}
+      aria-activedescendant={`sess-${at}`}
+      tabIndex={-1}
+      onKeyDown={onKey}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onClose()}
+    >
+      {rows.map((s, i) => (
+        <button
+          key={s?.id ?? 'new'}
+          id={`sess-${i}`}
+          role="option"
+          aria-selected={i === at}
+          className={i === at ? 'active' : undefined}
+          disabled={busy}
+          title={s?.last_message ?? undefined}
+          onMouseEnter={() => setAt(i)}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => void pick(s)}
+        >
+          {s ? (
+            <>
+              <AgentIcon agent={s.agent} size={11} />
+              <span className="sess-title">{s.title}</span>
+              <span className="dim">{ago(s.updated_at)}</span>
+            </>
+          ) : (
+            <>
+              <span className="sess-title">{t('New session')}</span>
+              <span className="dim mono">/clear</span>
+            </>
+          )}
+        </button>
+      ))}
+      {rows.length === 1 && <div className="menu-note">{t('Nothing saved yet. /clear saves this session and starts a new one.')}</div>}
+      {error && <div className="menu-note error">{error}</div>}
+    </div>
+  )
+}
+
 /** A helper's report without ttyld's "Your helper #10 says:" line: the
  * card already says who it is from. */
 export function fromText(text: string): string {
@@ -353,6 +449,10 @@ export function railSections(messages: MessageView[], max = 40) {
 export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const messages = useMessages(bridge, mateId)
+  // Its sessions, for the header's menu and the dividers between them.
+  const sessions = useSessions(bridge, mateId)
+  const [sessionsOpen, setSessionsOpen] = useState(false)
+  useEffect(() => bridge.onAskSessions((id) => id === mateId && setSessionsOpen(true)), [bridge, mateId])
   // Subagents: chips in the footer, and the side panel with tabs.
   const subagents = useSubagents(bridge, mateId)
   // What the mate is doing right now, and what it did on recent turns.
@@ -601,8 +701,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       // In the one window every pane listens: only the focused one answers.
       if (!focused) return
       if (e.key === 'Escape' && closing) return setClosing(false)
+      // ⌘⇧S: the session menu.
+      if (e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyS') return (e.preventDefault(), setSessionsOpen((o) => !o))
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
-      if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.defaultPrevented && !typingIn(e.target)) {
+      if (!sessionsOpen && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.defaultPrevented && !typingIn(e.target)) {
         const i = optionIndex(e.code, options.length)
         if (i !== null) {
           e.preventDefault()
@@ -659,6 +761,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const lastTurn = turns.at(-1)
   const running = lastTurn && !lastTurn.ended_at ? lastTurn : undefined
   const rail = railSections(messages)
+  const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
+  const currentTitle = sessions.find((s) => s.id === mate.session)?.title
   const stateText = mate.asleep
     ? t('{status} · asleep', { status: statusLabel(mate.status) })
     : mate.status_note && !live
@@ -811,6 +915,24 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             </button>
           </span>
         )}
+        {(sessions.length > 1 || sessionsOpen) && (
+          <span className="sessions-anchor">
+            <button
+              className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
+              title={t('Sessions (⌘⇧S): resume a saved one, or start a new one')}
+              aria-haspopup="listbox"
+              aria-expanded={sessionsOpen}
+              onClick={() => setSessionsOpen((o) => !o)}
+            >
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
+                <rect x="2" y="4" width="8" height="6" rx="1.3" />
+                <path d="M3.5 2h5" />
+              </svg>
+              <span>{currentTitle ?? t('New session')}</span>
+            </button>
+            {sessionsOpen && <SessionMenu bridge={bridge} mateId={mateId} current={mate.session} sessions={sessions} onClose={() => setSessionsOpen(false)} />}
+          </span>
+        )}
         {pane.tabs}
         <button
           className="icon-btn"
@@ -914,7 +1036,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       )}
       <div className="messages" ref={list} tabIndex={-1}>
         {messages.length === 0 && <div className="empty">Say something to {name}.</div>}
-        {messages.map((m, i) => (
+        {messages.map((m, i) => [
+          dividers.has(i) && <Divider key={`d-${m.id}`} d={dividers.get(i)!} />,
           <Message
             key={m.id}
             m={m}
@@ -932,8 +1055,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             onArtifact={openArtifact}
-          />
-        ))}
+          />,
+        ])}
+        {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
         {live && (
           // Rare UI's AI status, inline at the foot of the conversation,
           // with what the mate is doing right now under it.

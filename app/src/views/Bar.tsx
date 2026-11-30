@@ -830,6 +830,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             (e) => setError(String((e as Error).message ?? e)),
           ),
         close: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askClose(m.id)),
+        sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
         newMate: () => (setTarget([]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
         inbox: () => openInbox(),

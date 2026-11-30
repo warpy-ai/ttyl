@@ -236,6 +236,23 @@ const rename: SlashCommand = {
   },
 }
 
+/**
+ * `/clear`: the addressed mates save the session they are in and start a
+ * new one, whatever agent they run on. The box header's session menu
+ * (⌘⇧S) resumes a saved one.
+ */
+const clear: SlashCommand = {
+  name: 'clear',
+  description: t('Save the session and start a fresh one. ⌘⇧S in the box resumes it.'),
+  source: 'builtin',
+  async run(_args, ctx) {
+    const ids = ctx.targets.filter((id) => ctx.state.mates.some((m) => m.id === id))
+    if (!ids.length) return { error: t('Pick a mate to clear first: @name or ⌘number.') }
+    await Promise.all(ids.map((id) => ctx.bridge.api('POST', `/v1/mates/${id}/clear`)))
+    return { note: tn(ids.length, 'Saved, and started a fresh session.', 'Saved, and started {n} fresh sessions.') }
+  },
+}
+
 /** Of these mates, the ones with a turn to stop. */
 export function runningOf(ids: string[], mates: { id: string; status: string }[]): string[] {
   return ids.filter((id) => {
@@ -244,4 +261,4 @@ export function runningOf(ids: string[], mates: { id: string; status: string }[]
   })
 }
 
-registerSource('builtin', () => [workspace, model, helper, branch, rename, stop, settings])
+registerSource('builtin', () => [workspace, model, helper, branch, rename, clear, stop, settings])

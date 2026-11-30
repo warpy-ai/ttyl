@@ -105,6 +105,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const inboxes = new Bus<null>()
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const closeAsks = new Bus<string>()
+  const sessionAsks = new Bus<string>()
   /** Tells the shell what is on screen (for its notification rules). */
   const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
@@ -219,6 +220,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onQuote: (cb) => quotes.on(cb),
     askClose: (id) => closeAsks.emit(id),
     onAskClose: (cb) => closeAsks.on(cb),
+    askSessions: (id) => sessionAsks.emit(id),
+    onAskSessions: (cb) => sessionAsks.on(cb),
     showManage: async (tab, workspace) => {
       const prev = s.sheet?.kind === 'settings' ? s.sheet : null
       s.sheet = {

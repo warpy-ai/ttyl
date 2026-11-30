@@ -1,0 +1,53 @@
+import { expect, test } from 'bun:test'
+import { mergeSession, sessionDividers } from './sessions.ts'
+import type { MessageView, SessionView } from './types.ts'
+
+const msg = (id: string, session?: string): MessageView => ({
+  id,
+  mate_id: 'c_1',
+  role: 'user',
+  text: id,
+  group: null,
+  recipients: null,
+  reply_to: null,
+  file: null,
+  created_at: 0,
+  ...(session ? { session } : {}),
+})
+
+const session = (id: string, title: string, updated_at = 0): SessionView => ({
+  id,
+  title,
+  state: 'waiting',
+  agent: 'claude',
+  mate_id: 'c_1',
+  run_id: null,
+  updated_at,
+  last_message: null,
+})
+
+const sessions = [session('a', 'The code word is otter'), session('b', 'Fix the login test')]
+
+test('a cleared mate shows the divider at once, before it says anything new', () => {
+  expect(sessionDividers([msg('1', 'a'), msg('2', 'a')], 'b', sessions)).toEqual([{ at: 2, saved: 'The code word is otter' }])
+})
+
+test('going back to an earlier session says so', () => {
+  const box = [msg('1', 'a'), msg('2', 'b'), msg('3', 'a')]
+  expect(sessionDividers(box, 'a', sessions)).toEqual([
+    { at: 1, saved: 'The code word is otter' },
+    { at: 2, saved: 'Fix the login test', back: 'The code word is otter' },
+  ])
+})
+
+test('one session, or messages from before sessions, draw nothing', () => {
+  expect(sessionDividers([msg('1', 'a'), msg('2', 'a')], 'a', sessions)).toEqual([])
+  expect(sessionDividers([msg('1'), msg('2', 'a')], 'a', sessions)).toEqual([])
+  expect(sessionDividers([], 'a', sessions)).toEqual([])
+})
+
+test('a session event updates the list and keeps it newest first', () => {
+  const list = [session('a', 'A', 2), session('b', 'B', 1)]
+  expect(mergeSession(list, session('b', 'B renamed', 3)).map((s) => s.title)).toEqual(['B renamed', 'A'])
+  expect(mergeSession(list, session('c', 'C', 0)).map((s) => s.id)).toEqual(['a', 'b', 'c'])
+})

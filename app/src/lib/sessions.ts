@@ -1,0 +1,66 @@
+// A mate's sessions (docs/PROJECTS.md, "Session"): /clear saves the one it
+// works in and starts a new one, and the box header's session menu (⌘⇧S)
+// resumes a saved one.
+
+import { useEffect, useState } from 'react'
+import type { Shell } from './bridge.ts'
+import type { MessageView, SessionView } from './types.ts'
+
+/** A mate's sessions, newest first, kept current. */
+export function useSessions(bridge: Shell, mateId: string): SessionView[] {
+  const [sessions, setSessions] = useState<SessionView[]>([])
+  useEffect(() => {
+    setSessions([])
+    if (!mateId) return
+    let live = true
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'session' && ev.session.mate_id === mateId) setSessions((l) => mergeSession(l, ev.session))
+    })
+    bridge
+      .api<SessionView[]>('GET', `/v1/mates/${mateId}/sessions`)
+      .then((list) => live && setSessions((l) => l.reduce(mergeSession, list)))
+      .catch(() => {})
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge, mateId])
+  return sessions
+}
+
+/** The list with this session in it, newest first. */
+export function mergeSession(list: SessionView[], s: SessionView): SessionView[] {
+  return [s, ...list.filter((x) => x.id !== s.id)].sort((a, b) => b.updated_at - a.updated_at)
+}
+
+/** A line in the box where the mate moved from one session to another. */
+export interface SessionDivider {
+  /** Before the message at this index; the end of the list when it is the length. */
+  at: number
+  /** The session set aside. */
+  saved: string
+  /** The session it went back to, when that one came earlier in the box. */
+  back?: string
+}
+
+/**
+ * Where the box draws a divider: between two messages of different
+ * sessions, and after the last one when the mate has moved on since.
+ * Titles come from `sessions`, empty until the list has loaded.
+ */
+export function sessionDividers(messages: MessageView[], current: string | undefined, sessions: SessionView[]): SessionDivider[] {
+  const title = (id: string) => sessions.find((s) => s.id === id)?.title ?? ''
+  const out: SessionDivider[] = []
+  const seen = new Set<string>()
+  let prev: string | undefined
+  const step = (next: string | undefined, at: number) => {
+    if (prev && next && next !== prev) out.push({ at, saved: title(prev), ...(seen.has(next) ? { back: title(next) } : {}) })
+    if (next) {
+      seen.add(next)
+      prev = next
+    }
+  }
+  messages.forEach((m, i) => step(m.session, i))
+  step(current, messages.length)
+  return out
+}

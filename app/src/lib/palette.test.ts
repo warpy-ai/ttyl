@@ -58,6 +58,7 @@ describe('command palette', () => {
     const all = build(calls)
     all.find((a) => a.label === 'Close #1 research…')!.run()
     all.find((a) => a.label === 'Switch to workspace 2')!.run()
-    expect(calls).toEqual(['close c_1', 'switchWorkspace 2'])
+    matchPalette(all, 'resume research')[0]!.run()
+    expect(calls).toEqual(['close c_1', 'switchWorkspace 2', 'sessions c_1'])
   })
 })
