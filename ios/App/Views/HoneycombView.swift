@@ -60,7 +60,9 @@ struct HoneycombView: View {
                 ZStack {
                     ghosts(cells, in: geo.size)
                     halos(placed, time: time)
-                    ForEach(placed) { p in bubble(p, time: time) }
+                    ForEach(placed) { p in
+                        Bubble(p: p, centered: p.index == centerIndex, spin: spin(p, time), onOpen: onOpen)
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
@@ -187,42 +189,51 @@ struct HoneycombView: View {
         time * 2 * .pi / 1.4 + Double(p.index) * 1.7
     }
 
-    private func bubble(_ p: Placed, time: Double) -> some View {
-        let helpers = model.board.helpers(of: p.mate.id)
-        return ZStack {
-            // Opaque underneath, so a faded bubble never shows the dither through it.
-            Circle().fill(Theme.bg)
+    /// One mate's bubble, with its helpers and its number.
+    private struct Bubble: View {
+        @EnvironmentObject var model: AppModel
+        let p: Placed
+        let centered: Bool
+        let spin: Double
+        var onOpen: (Mate) -> Void
+
+        var body: some View {
+            let helpers = model.board.helpers(of: p.mate.id)
             ZStack {
-                MateBubble(mate: p.mate, state: p.state, size: p.diameter, badge: false, spin: spin(p, time))
-                ForEach(Array(helpers.prefix(4).enumerated()), id: \.element.id) { j, h in
-                    let o = Honeycomb.satellite(index: j, radius: Double(p.diameter) * 0.62)
-                    HelperDot(state: model.board.bubble(of: h), size: max(7, p.diameter * 0.2))
-                        .offset(x: CGFloat(o.dx), y: CGFloat(o.dy))
+                // Opaque underneath, so a faded bubble never shows the dither through it.
+                Circle().fill(Theme.bg)
+                ZStack {
+                    MateBubble(mate: p.mate, state: p.state, size: p.diameter, badge: false, spin: spin)
+                    ForEach(Array(helpers.prefix(4).enumerated()), id: \.element.id) { j, h in
+                        let o = Honeycomb.satellite(index: j, radius: Double(p.diameter) * 0.62)
+                        HelperDot(state: model.board.bubble(of: h), size: max(7, p.diameter * 0.2))
+                            .offset(x: CGFloat(o.dx), y: CGFloat(o.dy))
+                    }
+                }
+                .opacity(p.opacity)
+            }
+            .frame(width: p.diameter, height: p.diameter)
+            .overlay(alignment: .top) {
+                if p.scale > 0.6 {
+                    // On a plate of the background, so it reads over the dither.
+                    Text(verbatim: "#\(p.mate.number)")
+                        .font(Theme.mono(9 + 3 * p.scale, .medium))
+                        .foregroundStyle(centered ? Theme.text : Theme.dim)
+                        .padding(.horizontal, 4)
+                        .background(Theme.bg, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .fixedSize()
+                        .offset(y: p.diameter + 3)
+                        .opacity(p.opacity)
                 }
             }
-            .opacity(p.opacity)
+            .position(p.point)
+            .zIndex(centered ? 1 : 0)
+            .onTapGesture { onOpen(p.mate) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onOpen(p.mate) }
         }
-        .frame(width: p.diameter, height: p.diameter)
-        .overlay(alignment: .top) {
-            if p.scale > 0.6 {
-                // On a plate of the background, so it reads over the dither.
-                Text(verbatim: "#\(p.mate.number)")
-                    .font(Theme.mono(9 + 3 * p.scale, .medium))
-                    .foregroundStyle(p.index == centerIndex ? Theme.text : Theme.dim)
-                    .padding(.horizontal, 4)
-                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .fixedSize()
-                    .offset(y: p.diameter + 3)
-                    .opacity(p.opacity)
-            }
-        }
-        .position(p.point)
-        .zIndex(p.index == centerIndex ? 1 : 0)
-        .onTapGesture { onOpen(p.mate) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { onOpen(p.mate) }
     }
 
     // ---- gestures ----------------------------------------------------------
