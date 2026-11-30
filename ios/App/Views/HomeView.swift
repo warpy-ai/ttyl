@@ -59,7 +59,7 @@ struct HomeView: View {
                                 .transition(.opacity)
                         }
                         if let m = focused {
-                            FocusCard(mate: m, onOpen: { model.path.append(m.id) }, compact: typing)
+                            FocusCard(mate: m, onOpen: { model.path.append(m.id) }, compact: typing, showMerge: true)
                                 .zoomSource(id: m.id, in: zoom)
                                 .padding(.horizontal, 16)
                                 .id(m.id)
@@ -309,6 +309,7 @@ struct InputBar: View {
     var onNew: () -> Void
     var focused: FocusState<Bool>.Binding
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @StateObject private var voice = Voice()
 
     var body: some View {
         let empty = text.trimmingCharacters(in: .whitespaces).isEmpty
@@ -317,14 +318,21 @@ struct InputBar: View {
                 .buttonStyle(PressStyle())
                 .accessibilityLabel("New mate")
             ComposerField(text: $text, placeholder: placeholder, lines: 4, focused: focused, onSubmit: onSend)
-            if !empty {
-                Button(action: onSend) { SendIcon() }
+            if !empty && !voice.listening {
+                Button {
+                    onSend()
+                } label: { SendIcon() }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel("Send")
                     .transition(.scale.combined(with: .opacity))
+            } else {
+                MicButton(voice: voice)
+                    .transition(.scale.combined(with: .opacity))
             }
         }
+        .modifier(Dictation(voice: voice, text: $text))
         .animation(Motion.pick(Motion.snappy, reduce: reduceMotion), value: empty)
+        .animation(Motion.pick(Motion.snappy, reduce: reduceMotion), value: voice.listening)
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 8)

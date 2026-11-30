@@ -251,6 +251,26 @@
         }
       }
     },
+    "Decline": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusar"
+          }
+        }
+      }
+    },
+    "Decline the merge": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusar o merge"
+          }
+        }
+      }
+    },
     "Deny": {
       "localizations": {
         "pt-BR": {
@@ -391,6 +411,16 @@
         }
       }
     },
+    "Hold to allow": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segure pra permitir"
+          }
+        }
+      }
+    },
     "Home": {
       "localizations": {
         "pt-BR": {
@@ -491,6 +521,66 @@
         }
       }
     },
+    "Merge": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge"
+          }
+        }
+      }
+    },
+    "Merge all now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge de todos agora"
+          }
+        }
+      }
+    },
+    "Merge all once they're green": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge de todos quando ficarem verdes"
+          }
+        }
+      }
+    },
+    "Merge the green ones now": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer merge dos verdes agora"
+          }
+        }
+      }
+    },
+    "Merges by itself once every pull request is green.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faz o merge sozinho quando todos os pull requests ficarem verdes."
+          }
+        }
+      }
+    },
+    "Merging…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazendo merge…"
+          }
+        }
+      }
+    },
     "Message {name}…": {
       "localizations": {
         "pt-BR": {
@@ -577,6 +667,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sem conexão com o seu Mac."
+          }
+        }
+      }
+    },
+    "Note for the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota pro parça"
           }
         }
       }
@@ -727,6 +827,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Horário de silêncio"
+          }
+        }
+      }
+    },
+    "Ready to merge": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pronto pro merge"
           }
         }
       }
@@ -911,6 +1021,16 @@
         }
       }
     },
+    "Some pull requests aren't green yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alguns pull requests ainda não estão verdes"
+          }
+        }
+      }
+    },
     "Something crashes": {
       "localizations": {
         "pt-BR": {
@@ -971,6 +1091,16 @@
         }
       }
     },
+    "Stop listening": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar de ouvir"
+          }
+        }
+      }
+    },
     "Stop {name}": {
       "localizations": {
         "pt-BR": {
@@ -987,6 +1117,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parou do nada"
+          }
+        }
+      }
+    },
+    "Talk": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Falar"
           }
         }
       }

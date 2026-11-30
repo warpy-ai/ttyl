@@ -133,6 +133,15 @@ public final class Client: @unchecked Sendable {
         _ = try await raw("POST", "/v1/approvals/\(id)", body: body)
     }
 
+    /// Open merge cards and the ones answered in the last day.
+    public func merges() async throws -> [MergeCard] {
+        try await get("/v1/merges")
+    }
+
+    public func answer(merge id: String, _ a: AnswerMerge) async throws {
+        _ = try await raw("POST", "/v1/merges/\(id)", body: try Wire.encoder().encode(a))
+    }
+
     public func stop(_ mateId: String) async throws {
         _ = try await raw("POST", "/v1/mates/\(mateId)/stop")
     }

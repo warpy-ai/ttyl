@@ -15,6 +15,7 @@ struct MateScreen: View {
     @State private var atReset = false
     @State private var denying: Approval?
     @State private var renaming = false
+    @StateObject private var voice = Voice()
     @State private var newName = ""
 
     private var shownId: String { tab ?? mateId }
@@ -220,6 +221,10 @@ struct MateScreen: View {
                         ApprovalInline(approval: a, onDenyNote: { denying = a })
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
+                    if let card = model.board.merge(for: m.id) {
+                        MergeCardView(card: card)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 18)
@@ -284,7 +289,7 @@ struct MateScreen: View {
                     text: $draft,
                     placeholder: m.isHelper ? t("Note for {name}", ["name": m.statusNote ?? m.label]) : t("Message {name}…", ["name": m.label]),
                     lines: 6)
-                if !empty {
+                if !empty && !voice.listening {
                     Button {
                         model.send(draft, to: m.id, atReset: atReset && limited != nil)
                         draft = ""
@@ -292,9 +297,14 @@ struct MateScreen: View {
                     .buttonStyle(PressStyle())
                     .accessibilityLabel("Send")
                     .transition(.scale.combined(with: .opacity))
+                } else {
+                    MicButton(voice: voice)
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
+            .modifier(Dictation(voice: voice, text: $draft))
             .animation(Motion.pick(Motion.snappy, reduce: reduceMotion), value: empty)
+            .animation(Motion.pick(Motion.snappy, reduce: reduceMotion), value: voice.listening)
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
@@ -434,7 +444,11 @@ struct ApprovalInline: View {
             HStack(spacing: 8) {
                 Button("Deny…", action: onDenyNote).buttonStyle(PillButtonStyle(height: 42))
                 Button("Deny") { model.answer(approval, .deny) }.buttonStyle(PillButtonStyle(height: 42))
-                Button("Allow") { model.answer(approval, .allow) }.buttonStyle(PillButtonStyle(primary: true, height: 42))
+                if Risk.isRisky(approval) {
+                    HoldButton(title: t("Hold to allow"), height: 42) { model.answer(approval, .allow) }
+                } else {
+                    Button("Allow") { model.answer(approval, .allow) }.buttonStyle(PillButtonStyle(primary: true, height: 42))
+                }
             }
         }
         .padding(14)

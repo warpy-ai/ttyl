@@ -12,6 +12,8 @@ public struct Board: Equatable, Sendable {
     public var workspaces: [Int: Workspace] = [:]
     /// Each mate's recent turns, oldest first; the last may be running.
     public var turns: [String: [Turn]] = [:]
+    /// Merge cards by id: open ones and those answered lately.
+    public var merges: [String: MergeCard] = [:]
     /// Where to resume after a reconnect.
     public var resume: Resume?
 
@@ -35,12 +37,14 @@ public struct Board: Equatable, Sendable {
             approvals = Dictionary(aps.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             messages = messages.filter { mates[$0.key] != nil }
             turns = turns.filter { mates[$0.key] != nil }
+            merges = merges.filter { mates[$0.value.mateId] != nil }
         case .mate(let m):
             mates[m.id] = m
         case .mateClosed(let id):
             mates[id] = nil
             messages[id] = nil
             turns[id] = nil
+            merges = merges.filter { $0.value.mateId != id }
             approvals = approvals.filter { $0.value.mateId != id }
         case .message(let m):
             // Only conversations the phone has loaded; the rest load on open.
@@ -68,6 +72,8 @@ public struct Board: Equatable, Sendable {
             return [a]
         case .turn(let ev):
             turns[ev.mateId] = Turns.merge(turns[ev.mateId] ?? [], ev)
+        case .merge(let m):
+            merges[m.id] = m
         case .artifact, .other:
             break
         }
@@ -93,6 +99,16 @@ public struct Board: Equatable, Sendable {
                 endedAt: t.endedAt))
         }
         turns[mateId] = list
+    }
+
+    /// Sets the merge cards from `GET /v1/merges`.
+    public mutating func load(merges loaded: [MergeCard]) {
+        merges = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+    }
+
+    /// The mate's newest merge card still waiting on the owner, or merging.
+    public func merge(for mateId: String) -> MergeCard? {
+        merges.values.filter { $0.mateId == mateId && $0.pending }.max { $0.createdAt < $1.createdAt }
     }
 
     /// The mate's running turn, if it is in one.
