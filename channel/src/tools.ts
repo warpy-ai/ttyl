@@ -18,7 +18,8 @@ export const TOOL_RULES = [
   'a one or two sentence plain-text version for the ear. A reply already notifies the person; use notify only',
   'for something time-sensitive that happens while you keep working, never for progress.',
   'Anything the person will reopen, read on the phone, or that is longer than a short reply goes in a file published with',
-  'artifact: a doc, a plan, a recipe, a table as CSV, a diagram as SVG, code to keep. Then reply with one line about it.',
+  'artifact: a doc as .md, a table as .csv, a diagram as .mmd (Mermaid), a page as one .html file for anything visual',
+  'or interactive like a dashboard or a chart, code to keep. Then reply with one line about it.',
   'To change it, edit the same file and call artifact again on the same path, so it becomes the next version.',
   'send_file is for handing over a file as it is, like a zip, a PDF or a binary.',
   'kind="handoff" is work another mate handed you (from says who): do it as part of the same run, and',
@@ -33,6 +34,23 @@ export const TOOL_RULES = [
   '"- " bullets. Refer to pull requests and issues as #123 or owner/repo#123 and to mates and helpers as #10:',
   'the box makes those clickable. Give numbers exactly (tsc errors 1 -> 0, 1789/1789 tests). No headings in short',
   'replies, no filler, no restating what the person said.',
+].join(' ')
+
+/**
+ * How to make a page or a diagram that draws in ttyl's sandboxed frame on
+ * the Mac and the phone (docs/ARTIFACTS-PHASE-2.md, B9). Each fact is the
+ * frame's: the CSP and prelude in app/src-tauri/src/artifact_scheme.rs and
+ * ios/TtylKit ArtifactFrame.swift; test/page-rules.test.ts checks them.
+ */
+export const PAGE_RULES = [
+  'A .mmd file is drawn with Mermaid 10.9.1. A .html page is one self-contained file in a sandbox: put the data in it.',
+  'Scripts, styles and fonts load only from cdnjs.cloudflare.com, cdn.jsdelivr.net or unpkg.com, with a pinned',
+  'version; images only as data: URLs or inline SVG. No fetch or other network, no eval or new Function, no',
+  'localStorage, no forms; links do not open. ttyl sets <html data-theme="light|dark"> and the colour variables',
+  '--bg --surface --text --text-dim --edge --fill --accent --ok --ask --error and the fonts --font --mono: use',
+  'them as they are, never redefined or swapped for fixed colours, so the page works in both themes (a chart',
+  'library reads them with getComputedStyle(document.documentElement)). Fit a 375px wide phone. On the Mac the',
+  "frame grows to the page's height, so never size to the viewport height (no 100vh).",
 ].join(' ')
 
 export const INSTRUCTIONS = [
@@ -153,7 +171,8 @@ export const TOOLS = [
   {
     name: 'artifact',
     description:
-      'Publish a file from your workspace as an artifact. It shows in your box as a card the person can open again on the Mac and on the phone. Use it for anything they will reopen, read on the phone, or that is longer than a short reply, like a doc, a plan, a recipe, a table as CSV, a diagram as SVG, or code to keep. Write the file with your own tools first. To revise it, edit the same file and call artifact again with the same path, which makes the next version of the same artifact. Text and images only, 25 MB at most. For a zip, a PDF or another binary file, use send_file.',
+      'Publish a file from your workspace as an artifact. It shows in your box as a card the person can open again on the Mac and on the phone. Use it for anything they will reopen, read on the phone, or that is longer than a short reply, like a doc or plan as .md, a table as .csv, a diagram as .mmd, a page as .html, or code to keep. Write the file with your own tools first. To revise it, edit the same file and call artifact again with the same path, which makes the next version of the same artifact. Text and images only, 25 MB at most. For a zip, a PDF or another binary file, use send_file. ' +
+      PAGE_RULES,
     inputSchema: {
       type: 'object',
       properties: {
