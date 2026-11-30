@@ -37,10 +37,15 @@ fn tilde(p: &Path) -> String {
 /// Puts text on the clipboard (a GitHub sign-in code) with `pbcopy`.
 #[tauri::command]
 pub fn copy_text(text: String) -> Result<(), String> {
-    use std::io::Write;
     if text.len() > 4096 {
         return Err("too long to copy".into());
     }
+    pbcopy(text.as_bytes())
+}
+
+/// Puts text on the clipboard with `pbcopy`.
+pub fn pbcopy(text: &[u8]) -> Result<(), String> {
+    use std::io::Write;
     let mut child = std::process::Command::new("pbcopy")
         .stdin(std::process::Stdio::piped())
         .spawn()
@@ -49,7 +54,7 @@ pub fn copy_text(text: String) -> Result<(), String> {
         .stdin
         .take()
         .ok_or("no stdin")?
-        .write_all(text.as_bytes())
+        .write_all(text)
         .map_err(|e| e.to_string())?;
     let status = child.wait().map_err(|e| e.to_string())?;
     if status.success() {

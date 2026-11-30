@@ -20,6 +20,8 @@ import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
 import type {
+  ArtifactKind,
+  ArtifactView,
   GithubRepo,
   GithubView,
   PutWorkspace,
@@ -141,6 +143,8 @@ export function createDemoBridge(): Shell {
   const mates = new Map<string, MateView>()
   const demoTerms = createDemoTerms((ev) => events.emit(ev))
   const messages = new Map<string, MessageView[]>()
+  /** Artifacts by id, with every version's text (`/v1/artifacts`). */
+  const artifacts = new Map<string, { view: ArtifactView; bodies: Map<number, string> }>()
   const approvals = new Map<string, ApprovalView>()
   let witty = 0
 
@@ -341,6 +345,14 @@ export function createDemoBridge(): Shell {
       { reply_to: asked.id },
     ),
   )
+  // Artifacts the research mate published: a plan with two versions and a list.
+  const plans = [
+    '# Meal plan\n\n| Day | Dinner |\n| --- | --- |\n| Mon | Lentil soup |\n| Tue | Tacos |\n| Wed | Pasta |\n',
+    '# Meal plan\n\nLess cooking midweek, as you asked.\n\n| Day | Dinner |\n| --- | --- |\n| Mon | Lentil soup |\n| Tue | Leftover soup |\n| Wed | Pasta |\n\n- [ ] Buy lentils\n- [ ] Buy pasta\n',
+  ]
+  publish('c_demo1', 'meal-plan.md', 'Meal plan', 'doc', plans[0]!, 600_000)
+  publish('c_demo1', 'meal-plan.md', 'Meal plan', 'doc', plans[1]!, 500_000)
+  publish('c_demo1', 'shopping.csv', 'Shopping list', 'table', 'item,qty,where\nLentils,500 g,Market\n"Pasta, penne",1 kg,Market\nTortillas,12,Corner shop\n', 400_000)
   // A helper the research mate started, on Codex, still working.
   {
     const h = newMate(10, 'tray-repro', 'running', 'building the repro app')
@@ -851,6 +863,21 @@ export function createDemoBridge(): Shell {
     }
   }
 
+  function publish(mateId: string, name: string, title: string, kind: ArtifactKind, body: string, ago = 0) {
+    let a = [...artifacts.values()].find((x) => x.view.mate_id === mateId && x.view.name === name)
+    if (!a) {
+      a = { view: { id: id('a'), mate_id: mateId, workspace_id: 1, title, kind, name, latest: 0, created_at: now() - ago, updated_at: 0, versions: [] }, bodies: new Map() }
+      artifacts.set(a.view.id, a)
+    }
+    const n = a.view.latest + 1
+    a.bodies.set(n, body)
+    a.view = { ...a.view, latest: n, updated_at: now() - ago, versions: [...a.view.versions, { n, size: body.length, created_at: now() - ago }] }
+    const m = msg(mateId, 'mate', title, ago, { artifact: { id: a.view.id, title, kind, version: n } })
+    messages.get(mateId)!.push(m)
+    events.emit({ type: 'message', message: m })
+    events.emit({ type: 'artifact', artifact: a.view })
+  }
+
   /** A helper of `parentId` (docs/DESIGN.md, "Helpers and side panels"). */
   function startHelper(parentId: string, task: string, name?: string, model?: string): MateView {
     const p = mates.get(parentId)
@@ -958,6 +985,12 @@ export function createDemoBridge(): Shell {
         reply(c, WITTY[witty++ % WITTY.length]!, {
           reply_to: m.id,
         })
+        // Asking for a change to the plan publishes its next version.
+        const plan = [...artifacts.values()].find((a) => a.view.mate_id === cid && a.view.name === 'meal-plan.md')
+        if (plan && /\bplan\b/i.test(req.text)) {
+          const n = plan.view.latest + 1
+          publish(cid, 'meal-plan.md', 'Meal plan', 'doc', `${plan.bodies.get(plan.view.latest)}\n## Change ${n - 1}\n\n${req.text}\n`)
+        }
         if (!c.name && !c.suggested_name && created.includes(cid)) {
           c.suggested_name = 'invoices'
           emitMate(c)
@@ -1127,6 +1160,15 @@ export function createDemoBridge(): Shell {
     if (res === 'custom-apps') {
       await new Promise((r) => setTimeout(r, 400))
       return customApi(method, rid, body) as T
+    }
+    if (res === 'artifacts') {
+      if (!rid) {
+        const mate = new URLSearchParams(path.split('?')[1] ?? '').get('mate')
+        return [...artifacts.values()].map((a) => a.view).filter((a) => !mate || a.mate_id === mate) as T
+      }
+      const a = artifacts.get(rid)
+      if (!a) fail('no such artifact')
+      return a!.view as T
     }
     if (res === 'skills') {
       if (rid === 'preview') await new Promise((r) => setTimeout(r, 500))
@@ -1589,6 +1631,16 @@ export function createDemoBridge(): Shell {
     onShow: () => () => {},
     windowShows: (ids) => void (shown = new Set(ids)),
     openFile: async () => {},
+    artifactBytes: async (aid, version) => {
+      const body = artifacts.get(aid)?.bodies.get(version)
+      if (body == null) throw new Error('no such artifact version')
+      return new TextEncoder().encode(body)
+    },
+    // The demo has no Finder or save sheet; copy is the one that does something.
+    artifactFile: async (aid, version, _name, action) => {
+      if (action === 'copy') await navigator.clipboard?.writeText(artifacts.get(aid)?.bodies.get(version) ?? '').catch(() => {})
+      return true
+    },
     openTerminal: async () => {},
     openMateFolder: async () => {},
     onFocusChange: () => () => {},
