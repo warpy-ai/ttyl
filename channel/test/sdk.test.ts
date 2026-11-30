@@ -34,6 +34,10 @@ class FakeHub implements Hub {
     else if (req.type === 'commands') this.commands.push(req.names)
     else this.requests.push(req)
   }
+  async publish(req: Extract<Request, { type: 'artifact' }>) {
+    this.requests.push(req)
+    return { id: 'a_1', version: 1, title: 'Untitled' }
+  }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
   }
@@ -525,6 +529,7 @@ describe('compliance', () => {
       'mcp__ttyl__pass',
       'mcp__ttyl__suggest_name',
       'mcp__ttyl__send_file',
+      'mcp__ttyl__artifact',
       'mcp__ttyl__notify',
       'mcp__ttyl__show_box',
       'mcp__ttyl__read_box',
@@ -546,6 +551,26 @@ describe('compliance', () => {
     expect(hub.requests[0]).toEqual({ type: 'set_status', state: 'blocked', note: 'needs a console api key' })
     expect(hub.requests[1]).toMatchObject({ type: 'reply', msg_id: 'm_1' })
     expect((hub.requests[1] as { text: string }).text).toContain('/p/.env')
+  })
+
+  test('Claude knows its artifacts folder, in its prompt and its shell', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
+    const artifacts = '/d/mates/c_1/artifacts'
+    const { sdk, runs } = fakeSdk(async () => 'ok', true)
+    const worker = createWorker({
+      hub: new FakeHub(),
+      sdk,
+      profileDir: dir,
+      workspace: dir,
+      home: dir,
+      apiKey: () => ({ ok: true, key: 'k' }),
+      baseEnv: { PATH: '/bin', TTYL_ARTIFACTS: artifacts },
+    })
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    const o = runs[0]!
+    expect(o.env?.TTYL_ARTIFACTS).toBe(artifacts)
+    expect(JSON.stringify(o.systemPrompt)).toContain(`$TTYL_ARTIFACTS (${artifacts})`)
   })
 
   test('sdkEnv passes only what the SDK needs', () => {

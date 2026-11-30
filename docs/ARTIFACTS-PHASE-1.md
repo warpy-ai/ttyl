@@ -117,16 +117,28 @@ A5 and A6 change interactions, so they wait for Lucas's review.
 ## A4. The fallback folder
 
 - [ ] Depends on: A1.
-- [ ] Edits: `crates/ttyld/src/engine.rs` (create
-  `data_dir/mates/<id>/artifacts/`, set `TTYL_ARTIFACTS`),
-  `core/activity.rs` (scan at turn end), `channel/src/sdk-main.ts` (add the
-  folder to Codex `writableRoots` and Claude `addDirs`).
-- [ ] Builds: at the end of every turn ttyld publishes each file in the
-  folder through `publish_artifact`; the sha256 check makes unchanged files
-  a no-op. The folder never lives in the workspace.
+- [ ] Edits: `crates/ttyld/src/engine.rs` (`LaunchSpec::artifacts`, set
+  `TTYL_ARTIFACTS`), `core.rs` (`prepare_launch` makes
+  `data_dir/mates/<id>/artifacts/` and adds it to `add_dirs`, which already
+  reaches Claude's `--add-dir` and `additionalDirectories` and Codex's
+  `writableRoots`), `core/activity.rs` and `core/artifacts.rs` (scan at
+  turn end, once the core lock is released), `channel/src/agent-env.ts`,
+  `sdk.ts`, `sdk-main.ts` (one sentence about the folder in the mate's
+  instructions, and `TTYL_ARTIFACTS` in the agent's shell).
+- [ ] Builds: at the end of every turn (the worker's done, a new turn over
+  an open one, or the worker going away) ttyld publishes each regular file
+  at the top of the folder, oldest first, through `publish_artifact`; the
+  sha256 check makes unchanged files a no-op. Dotfiles, folders and links
+  are skipped. A file is read again only when its size or mtime changes, so
+  one it refuses (binary, too big) is logged once and never reaches the
+  box. Deleting an artifact whose source is in the folder removes the file,
+  or the next turn would publish it again. The folder never lives in the
+  workspace.
 - [ ] You see: a mate whose MCP is broken can still make an artifact.
 - [ ] Unit: a Core test that writes a file in the folder, ends a turn, sees
-  v1, ends another turn untouched and still sees v1, edits it and sees v2.
+  v1, ends another turn untouched and still sees v1, edits it and sees v2;
+  others for the skipped files and write order, two mates' folders, and a
+  deleted artifact staying deleted.
 - [ ] Live: a Codex mate told to write `$TTYL_ARTIFACTS/plan.md` with its
   file tools gets an artifact message at the end of the turn.
 - [ ] Perf: n/a.

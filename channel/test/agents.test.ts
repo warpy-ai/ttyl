@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAcp, permissionOutcome, pickMode } from '../src/acp.ts'
-import { agentEnv } from '../src/agent-env.ts'
+import { agentEnv, agentInstructions } from '../src/agent-env.ts'
 import { agentById, parseModel } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
 import type { ChannelFrame, EventMeta, Request } from '../src/protocol.ts'
@@ -16,6 +16,10 @@ class FakeHub implements Hub {
   sent: ChannelFrame[] = []
   async request(req: Request) {
     if (req.type !== 'queue') this.requests.push(req)
+  }
+  async publish(req: Extract<Request, { type: 'artifact' }>) {
+    this.requests.push(req)
+    return { id: 'a_1', version: 1, title: 'Untitled' }
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -90,6 +94,14 @@ describe('agents', () => {
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined()
     expect(env.OPENAI_API_KEY).toBe('o')
     expect(env.PATH.startsWith('/bin:')).toBe(true)
+  })
+
+  test('another agent knows its artifacts folder, in its instructions and its shell', () => {
+    const dir = '/d/mates/c_1/artifacts'
+    expect(agentEnv({ PATH: '/bin', TTYL_ARTIFACTS: dir }).TTYL_ARTIFACTS).toBe(dir)
+    const profile = mkdtempSync(join(tmpdir(), 'ttyl-profile-'))
+    expect(agentInstructions(profile, undefined, dir)).toContain(`$TTYL_ARTIFACTS (${dir})`)
+    expect(agentInstructions(profile)).not.toContain('TTYL_ARTIFACTS')
   })
 
   test('permission modes map to Codex policies, never full access', () => {
