@@ -141,7 +141,7 @@ public struct FileRef: Codable, Equatable, Sendable, Hashable {
 
 /// What an artifact holds, from its file's extension.
 public enum ArtifactKind: String, Codable, Sendable {
-    case doc, code, table, image, page
+    case doc, code, table, image, page, diagram
 
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { available, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable } from './artifacts.ts'
+import { available, hasSource, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable } from './artifacts.ts'
 import type { ArtifactView } from './types.ts'
 
 const view = (latest: number, title = 'Meal plan'): ArtifactView => ({
@@ -68,4 +68,10 @@ test('tables: quotes, separators and new lines in fields', () => {
     ['a', 'b'],
     ['1', '2'],
   ])
+})
+
+describe('a diagram', () => {
+  test('shows as its source until it has a renderer', () => {
+    expect(hasSource('diagram', 'flow.mmd')).toBe(false)
+  })
 })

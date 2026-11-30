@@ -97,7 +97,7 @@ export interface FileRef {
 }
 
 /** What an artifact holds, from its file's extension. */
-export type ArtifactKind = 'doc' | 'code' | 'table' | 'image' | 'page'
+export type ArtifactKind = 'doc' | 'code' | 'table' | 'image' | 'page' | 'diagram'
 
 /** The artifact version a message announced (`GET /v1/artifacts/{id}/v/{version}/raw`). */
 export interface ArtifactRef {

@@ -635,6 +635,8 @@ pub enum ArtifactKind {
     Image,
     /// A single HTML file.
     Page,
+    /// A Mermaid source file (`.mmd`, `.mermaid`).
+    Diagram,
 }
 
 impl ArtifactKind {
@@ -645,6 +647,7 @@ impl ArtifactKind {
             Self::Table => "table",
             Self::Image => "image",
             Self::Page => "page",
+            Self::Diagram => "diagram",
         }
     }
     pub fn parse(s: &str) -> Self {
@@ -653,6 +656,7 @@ impl ArtifactKind {
             "table" => Self::Table,
             "image" => Self::Image,
             "page" => Self::Page,
+            "diagram" => Self::Diagram,
             _ => Self::Code,
         }
     }
