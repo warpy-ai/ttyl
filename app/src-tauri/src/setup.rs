@@ -117,6 +117,11 @@ pub fn run_in_terminal(command: &str) -> Result<(), String> {
 pub async fn setup_run(app: AppHandle, action: String) -> Result<(), String> {
     let env = Env::current();
     match action.as_str() {
+        // A dev copy on its own ttyld would replace the installed app's
+        // launch agent, which has the same label.
+        "agent" if crate::daemon::own_socket() => Err(
+            "this copy of ttyl runs on its own ttyld (TTYL_SOCKET), not the launch agent".into(),
+        ),
         "agent" => {
             let bin =
                 ttyld_bin().ok_or("ttyl's background service isn't in this copy of the app")?;

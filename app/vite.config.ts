@@ -5,7 +5,9 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
+  // scripts/sandbox-app.sh moves the dev server off 1420, so it runs beside
+  // your own `bun tauri dev`.
+  server: { port: Number(process.env.TTYL_VITE_PORT ?? 1420), strictPort: true },
   envPrefix: ['VITE_', 'TAURI_'],
   build: { target: 'safari16', outDir: 'dist' },
 })
