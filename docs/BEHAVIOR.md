@@ -174,6 +174,8 @@ Group replies arrive in a **huddle** instead of popping open every box:
 
 ### Mates handing off work
 
+> Coming: handoff stays, but it moves onto sessions and runs, and any mate in a project can hand off (see [PROJECTS.md](PROJECTS.md#handoff-stays-built-on-sessions)).
+
 Mates on the coding team pass work along with the `handoff` tool, so a run goes from pm to eng to review without you forwarding anything. Everything stays traceable to something you said:
 
 - **Only forward, only visible.** A handoff lands in the receiving mate's box marked "from #1 pm", leaves a "Handed to #2 eng: …" note in the sender's box, and shows as a step in the huddle's team stand-up. Nothing passes between mates that you can't read.
@@ -214,6 +216,8 @@ Both tools only reach mates that are already open, so they never start one.
 
 ## Memory
 
+> Coming: owner, project and mate memory as three layers, and a journal of the sessions each mate worked on (see [PROJECTS.md](PROJECTS.md#memory-in-three-layers)).
+
 Memory belongs to the profile, not to one mate, so what one mate learns the next one knows.
 
 ### What gets remembered
@@ -231,6 +235,8 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 - Before acting on a remembered fact that might be stale (a file path, a person's role, a deadline), a mate checks it first.
 
 ## How many mates
+
+> Coming: mates become persistent teammates that take on sessions, and the cap moves from open mates to running sessions (see [PROJECTS.md](PROJECTS.md#limits)).
 
 - At most nine are open at once (the dock size, and roughly what a plan's limits allow when several are busy).
 - Starting a tenth closes the oldest settled mate (idle, last reply seen) to make room, preferring one whose box isn't open. Only when none is settled is the start refused, with a note to close one.
