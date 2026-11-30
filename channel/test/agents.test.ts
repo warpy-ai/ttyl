@@ -503,6 +503,26 @@ describe('mate tools for codex', () => {
   })
 })
 
+describe('mate tools for ACP agents', () => {
+  test('a new session and a loaded one get ttyl and the servers the agent takes', async () => {
+    const dir = home()
+    for (const [load, caps] of [[false, {}], [true, { http: true }]] as const) {
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, mcpCapabilities: caps } } })
+        if (m.method === 'session/new' || m.method === 'session/load') return out.send({ id: m.id, result: { sessionId: 's1' } })
+      })
+      const acp = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask: async () => 'deny', cwd: '/w', instructions: '', home: dir, version: '0', mcpServers: servers })
+      acp.warm()
+      const method = load ? 'session/load' : 'session/new'
+      while (!a.seen.some((m) => m.method === method)) await Bun.sleep(1)
+      const sent = a.seen.find((m) => m.method === method).params.mcpServers
+      const ttyl = { name: 'ttyl', command: 'bun', args: ['index.ts'], env: [{ name: 'TTYL_TOOLS', value: '/s/tools.sock' }] }
+      const linear = { type: 'http', name: 'linear', url: 'https://mcp.linear.app/mcp', headers: [{ name: 'Authorization', value: 'Bearer t' }] }
+      expect(sent).toEqual(load ? [ttyl, linear] : [ttyl])
+    }
+  })
+})
+
 describe('the ttyl server an agent starts', () => {
   test('acts as this mate through the worker, and a reply through it is the only reply', async () => {
     const workspace = realpathSync(home())
