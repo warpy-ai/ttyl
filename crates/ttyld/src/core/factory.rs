@@ -1023,7 +1023,7 @@ impl Core {
 
     /// A message from ttyl itself to an open mate (not shown in its box).
     pub(super) fn tell(&self, inner: &mut Inner, mate_id: &str, text: &str, run: Option<&str>) {
-        if !inner.live.get(mate_id).is_some_and(|l| !l.closing) {
+        if inner.live.get(mate_id).is_none_or(|l| l.closing) {
             return;
         }
         let Ok(msg) = insert_message(

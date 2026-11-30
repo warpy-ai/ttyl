@@ -416,15 +416,13 @@ impl Alerter {
                         ("passed", &g.passed.to_string()),
                     ],
                 )
+            } else if g.replied == 1 {
+                tr("1 mate replied").to_owned()
             } else {
-                if g.replied == 1 {
-                    tr("1 mate replied").to_owned()
-                } else {
-                    trf(
-                        "{replied} mates replied",
-                        &[("replied", &g.replied.to_string())],
-                    )
-                }
+                trf(
+                    "{replied} mates replied",
+                    &[("replied", &g.replied.to_string())],
+                )
             };
             me.emit(
                 &mut st,
