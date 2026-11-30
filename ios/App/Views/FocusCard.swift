@@ -10,6 +10,9 @@ struct FocusCard: View {
     /// While the keyboard is up the card sits on the input with less room,
     /// so its text gets fewer lines.
     var compact = false
+    /// Shows the mate's merge card here: only where you picked this mate
+    /// yourself (the honeycomb), never in the feed.
+    var showMerge = false
     @State private var denying: Approval?
 
     var body: some View {
@@ -20,6 +23,8 @@ struct FocusCard: View {
             header(state)
             if let a = approval {
                 ask(a)
+            } else if showMerge, let card = board.merge(for: mate.id) {
+                MergeCardView(card: card)
             } else {
                 content(state)
             }
@@ -72,9 +77,14 @@ struct FocusCard: View {
                 .buttonStyle(PillButtonStyle())
                 .simultaneousGesture(LongPressGesture().onEnded { _ in denying = a })
                 .accessibilityHint("Touch and hold to deny with a note")
-            Button("Allow") { model.answer(a, .allow) }
-                .buttonStyle(PillButtonStyle(primary: true))
-                .layoutPriority(1)
+            if Risk.isRisky(a) {
+                HoldButton(title: t("Hold to allow")) { model.answer(a, .allow) }
+                    .layoutPriority(1)
+            } else {
+                Button("Allow") { model.answer(a, .allow) }
+                    .buttonStyle(PillButtonStyle(primary: true))
+                    .layoutPriority(1)
+            }
         }
     }
 

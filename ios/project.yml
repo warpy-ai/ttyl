@@ -59,6 +59,8 @@ targets:
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
         NSCameraUsageDescription: ttyl scans the pairing code shown on your Mac.
+        NSMicrophoneUsageDescription: ttyl listens while you hold the mic, so you can talk to your mates.
+        NSSpeechRecognitionUsageDescription: ttyl turns what you say into a message, on this iPhone.
         CFBundleURLTypes:
           - CFBundleURLName: sh.ttyl.pair
             CFBundleURLSchemes:

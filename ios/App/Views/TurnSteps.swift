@@ -42,12 +42,15 @@ struct TurnSteps: View {
                 Text(hidden == 1 ? t("1 earlier step") : t("{n} earlier steps", ["n": hidden]))
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.faint)
-                    .padding(.leading, 22)
+                    .padding(.leading, 24)
             }
-            ForEach(shown, id: \.key) { e in
-                StepRow(entry: e, current: e == current && turn.draft == nil)
-                    .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(shown, id: \.key) { e in
+                    StepRow(entry: e, current: e == current && turn.draft == nil)
+                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .opacity))
+                }
             }
+            .background(alignment: .leading) { TimelineLine() }
             if let d = turn.draft, !d.text.isEmpty {
                 Text(String(d.text.suffix(900)))
                     .font(.system(size: 15))
@@ -86,9 +89,10 @@ struct TurnSteps: View {
             }
             .buttonStyle(.plain)
             if open {
-                VStack(alignment: .leading, spacing: 7) {
+                VStack(alignment: .leading, spacing: 9) {
                     ForEach(turn.entries, id: \.key) { e in StepRow(entry: e) }
                 }
+                .background(alignment: .leading) { TimelineLine() }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -96,22 +100,35 @@ struct TurnSteps: View {
     }
 }
 
-/// One step: an icon, then the tool's name and the rest of its line.
+/// One step: a dot on the timeline, then the tool's name and the rest of its line.
 struct StepRow: View {
     let entry: TurnEntry
     var current = false
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(iconColor)
-                .frame(width: 14)
+        HStack(alignment: .top, spacing: 12) {
+            // A dot on the turn's timeline: green once done, blue and
+            // glowing for the one running now.
+            Circle()
+                .fill(dotColor)
+                .frame(width: 10, height: 10)
+                .shadow(color: current ? Theme.running : .clear, radius: 5)
+                .overlay(Circle().stroke(Theme.bg, lineWidth: 3).padding(-3))
+                .padding(.top, 5)
+                .frame(width: 12)
             line
                 .lineLimit(entry.kind == .tool ? 2 : 4)
                 .shimmer(current)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var dotColor: Color {
+        switch entry.kind {
+        case .error: return Theme.error
+        case .tool: return current ? Theme.running : Theme.ok
+        default: return Theme.faint
+        }
     }
 
     @ViewBuilder
@@ -131,31 +148,16 @@ struct StepRow: View {
         }
     }
 
-    private var symbol: String {
-        switch entry.kind {
-        case .text: return "text.alignleft"
-        case .thinking: return "sparkles"
-        case .error: return "exclamationmark.triangle.fill"
-        case .tool:
-            switch entry.tool.name {
-            case "Read": return "doc.text"
-            case "Edit", "MultiEdit", "Write", "NotebookEdit": return "pencil"
-            case "Bash": return "terminal"
-            case "Grep", "Glob": return "magnifyingglass"
-            case "WebFetch", "WebSearch": return "globe"
-            case "Task", "Agent": return "person.2"
-            case "TodoWrite": return "checklist"
-            default: return "wrench.and.screwdriver"
-            }
-        }
-    }
+}
 
-    private var iconColor: Color {
-        switch entry.kind {
-        case .error: return Theme.error
-        case .tool: return current ? Theme.running : Theme.faint
-        default: return Theme.faint
-        }
+/// The thin line the step dots sit on.
+struct TimelineLine: View {
+    var body: some View {
+        LinearGradient(colors: [Theme.ok.opacity(0.45), Theme.running.opacity(0.45)],
+                       startPoint: .top, endPoint: .bottom)
+            .frame(width: 2)
+            .padding(.vertical, 8)
+            .padding(.leading, 5)
     }
 }
 

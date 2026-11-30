@@ -11,8 +11,9 @@ struct NewMateSheet: View {
     @FocusState private var focused: Bool
 
     /// Opened from a workspace's +, it starts there.
-    init(initialWorkspace: Int? = nil) {
+    init(initialWorkspace: Int? = nil, initialTask: String = "") {
         _workspace = State(initialValue: initialWorkspace)
+        _task = State(initialValue: initialTask)
     }
 
     enum Agent: String, CaseIterable, Identifiable {

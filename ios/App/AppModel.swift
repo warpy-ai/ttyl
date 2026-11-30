@@ -138,6 +138,7 @@ final class AppModel: ObservableObject {
                 for w in ws { board.workspaces[w.n] = w }
             }
             if let u = try? await client.usage() { board.usage = u }
+            if let ms = try? await client.merges() { board.load(merges: ms) }
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
             }
@@ -219,6 +220,11 @@ final class AppModel: ObservableObject {
                 show(error)
             }
         }
+    }
+
+    func answerMerge(_ card: MergeCard, _ a: AnswerMerge) {
+        act { try await $0.answer(merge: card.id, a) }
+        if a.action == .merge { Haptic.success() } else { Haptic.warn() }
     }
 
     func stop(_ mateId: String) { act { try await $0.stop(mateId) } }
