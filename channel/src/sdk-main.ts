@@ -137,6 +137,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
         ? createCodex({
             ...common,
             writableRoots: [profileDir, ...addDirs],
+            toolsSocket: shellSocket,
             ...(model ? { model } : {}),
             // A Codex config that inherits only core variables would hide it from the shell.
             ...(artifacts ? { shellEnv: { TTYL_ARTIFACTS: artifacts } } : {}),

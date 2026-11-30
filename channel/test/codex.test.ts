@@ -1,0 +1,90 @@
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createCodex } from '../src/codex.ts'
+import type { PermissionMode } from '../src/protocol.ts'
+import { Rpc, type Transport } from '../src/rpc.ts'
+
+const SOCKET = '/data/mates/7/tools-123.sock'
+
+/** Codex's side of the pipe: answers the requests one turn needs and keeps what it was sent. */
+function fakeCodex(userAgent: string) {
+  const seen: any[] = []
+  let line: (l: string) => void = () => {}
+  const send = (o: unknown) => queueMicrotask(() => line(JSON.stringify(o)))
+  const t: Transport = {
+    write(l) {
+      const m = JSON.parse(l)
+      seen.push(m)
+      if (m.method === 'initialize') send({ id: m.id, result: { userAgent } })
+      if (m.method === 'thread/start' || m.method === 'thread/resume') send({ id: m.id, result: { thread: { id: 'th1' } } })
+      if (m.method === 'turn/start') {
+        send({ id: m.id, result: { turn: { id: 't1' } } })
+        send({ method: 'turn/completed', params: { threadId: 'th1', turn: { id: 't1', status: 'completed', error: null } } })
+      }
+    },
+    onLine: (cb) => (line = cb),
+    onClose: () => {},
+    close: () => {},
+  }
+  return { t, seen }
+}
+
+/** Runs one turn and returns the thread request and the turn request Codex got. */
+async function oneTurn(o: { userAgent?: string; mode?: PermissionMode; toolsSocket?: string; resume?: boolean }) {
+  const home = mkdtempSync(join(tmpdir(), 'ttyl-codex-'))
+  if (o.resume) writeFileSync(join(home, 'codex-thread'), 'th0')
+  const a = fakeCodex(o.userAgent ?? 'ttyl/0.160.0 (Mac OS 26.6.2; arm64) unknown (ttyl; 0)')
+  const codex = createCodex({ rpc: new Rpc(a.t), ask: async () => 'deny', cwd: '/w', writableRoots: ['/p'], instructions: '', home, version: '0', ...(o.toolsSocket ? { toolsSocket: o.toolsSocket } : {}) })
+  codex.settings(null, o.mode ?? 'auto')
+  await codex.turn({ text: 'hi', images: [] })
+  const thread = a.seen.find((m) => m.method === (o.resume ? 'thread/resume' : 'thread/start')).params
+  const turn = a.seen.find((m) => m.method === 'turn/start').params
+  return { thread, turn }
+}
+
+describe('codex and the tools socket', () => {
+  test("a new thread and a resumed one let commands reach the socket's folder and nothing else", async () => {
+    for (const resume of [false, true]) {
+      const { thread, turn } = await oneTurn({ toolsSocket: SOCKET, resume })
+      expect(thread.config['features.network_proxy']).toEqual({ enabled: true, unix_sockets: { '/data/mates/7': 'allow' } })
+      expect(JSON.stringify(thread)).not.toContain('dangerously')
+      // Codex starts the proxy with the thread only when the thread's network is on.
+      expect(thread.sandbox).toBe('workspace-write')
+      expect(thread.config['sandbox_workspace_write.network_access']).toBe(true)
+      expect(turn.sandboxPolicy).toEqual({ type: 'workspaceWrite', writableRoots: ['/p'], networkAccess: true })
+    }
+  })
+
+  test('a mate in plan mode reads only, and its thread still starts the proxy', async () => {
+    const { thread, turn } = await oneTurn({ toolsSocket: SOCKET, mode: 'plan' })
+    expect(thread.sandbox).toBe('workspace-write')
+    expect(thread.config['features.network_proxy'].unix_sockets).toEqual({ '/data/mates/7': 'allow' })
+    expect(turn.sandboxPolicy).toEqual({ type: 'readOnly', networkAccess: true })
+  })
+
+  test('without a tools socket the network stays off', async () => {
+    for (const mode of ['auto', 'plan'] as const) {
+      const { thread, turn } = await oneTurn({ mode })
+      expect(Object.keys(thread.config)).toEqual(['mcp_servers'])
+      expect(thread.sandbox).toBe(mode === 'plan' ? 'read-only' : 'workspace-write')
+      expect(turn.sandboxPolicy.networkAccess).toBe(false)
+    }
+  })
+
+  test('a Codex older than 0.160.0, or one that hides its version, gets no socket and no network', async () => {
+    for (const userAgent of ['ttyl/0.159.9 (Mac OS 26.6.2; arm64)', 'codex']) {
+      const { thread, turn } = await oneTurn({ toolsSocket: SOCKET, userAgent })
+      expect(Object.keys(thread.config)).toEqual(['mcp_servers'])
+      expect(turn.sandboxPolicy.networkAccess).toBe(false)
+    }
+  })
+
+  test('a newer Codex gets the socket', async () => {
+    for (const userAgent of ['ttyl/0.161.0 (Mac OS)', 'ttyl/1.0.0 (Mac OS)']) {
+      const { turn } = await oneTurn({ toolsSocket: SOCKET, userAgent })
+      expect(turn.sandboxPolicy.networkAccess).toBe(true)
+    }
+  })
+})
