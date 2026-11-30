@@ -1,0 +1,50 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style id="ttyl-tokens">
+:root {
+  color-scheme: light;
+  --bg: #ebe6e1;
+  --surface: rgb(252, 250, 248);
+  --text: #1c1714;
+  --text-dim: #62574f;
+  --edge: rgba(40, 20, 10, 0.08);
+  --fill: rgba(40, 20, 10, 0.08);
+  --accent: #1f6fd1;
+  --ok: #16845c;
+  --ask: #ffb020;
+  --error: #ff5a5f;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, monospace;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #16110f;
+  --surface: rgb(34, 26, 23);
+  --text: #efe6df;
+  --text-dim: #a8988d;
+  --edge: rgba(255, 220, 200, 0.09);
+  --fill: rgba(255, 235, 220, 0.08);
+  --accent: #6cb4ff;
+  --ok: #5fd3a7;
+}
+:where(html, body) { background: var(--bg); color: var(--text); font-family: var(--font); }
+:where(body) { margin: 0; font-size: 14px; line-height: 1.45; }
+</style>
+<script>
+(function () {
+  var root = document.documentElement
+  var dark = matchMedia('(prefers-color-scheme: dark)')
+  function theme() { root.setAttribute('data-theme', dark.matches ? 'dark' : 'light') }
+  theme()
+  dark.addEventListener('change', theme)
+  var last = -1
+  new ResizeObserver(function () {
+    var height = Math.ceil(root.getBoundingClientRect().height)
+    if (height !== last) parent.postMessage({ kind: 'height', height: (last = height) }, '*')
+  }).observe(root)
+  addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[href]')
+    if (a && a.getAttribute('href').charAt(0) !== '#') e.preventDefault()
+  }, true)
+})()
+</script>
