@@ -279,6 +279,7 @@ struct MateScreen: View {
 struct TurnSteps: View {
     let turn: Turn
     @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let recent = 6
 
     var body: some View {
@@ -295,7 +296,7 @@ struct TurnSteps: View {
                 }
                 ForEach(Array(turn.entries.dropFirst(hidden).enumerated()), id: \.offset) { _, e in
                     line(e)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .transition(Motion.slide(.bottom, reduce: reduceMotion))
                 }
                 if let d = turn.draft, !d.text.isEmpty {
                     if d.kind == .thinking {

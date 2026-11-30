@@ -90,6 +90,37 @@ enum Theme {
     }
 }
 
+/// How home, the asks and a conversation move: every timing, and what
+/// Reduce Motion gets instead (a short cross-fade, never a move or a scale).
+enum Motion {
+    /// The comb: bringing a bubble to the middle.
+    static let comb = Animation.spring(response: 0.45, dampingFraction: 0.85)
+    /// Rows, cards and asks coming to rest.
+    static let settle = Animation.spring(response: 0.35, dampingFraction: 0.9)
+    /// A cross-fade, and the stand-in for every move under Reduce Motion.
+    static let fade = Animation.easeInOut(duration: 0.2)
+
+    /// In and out along `edge`.
+    static func slide(_ edge: Edge, reduce: Bool) -> AnyTransition {
+        reduce ? crossFade : .opacity.combined(with: .move(edge: edge))
+    }
+
+    /// Fades in; leaves toward `edge`.
+    static func leave(_ edge: Edge, reduce: Bool) -> AnyTransition {
+        reduce ? crossFade : .asymmetric(insertion: .opacity, removal: .move(edge: edge).combined(with: .opacity))
+    }
+
+    /// The ask screen: the next ask comes in from the trailing edge as the
+    /// answered one leaves by the leading one.
+    static func page(reduce: Bool) -> AnyTransition {
+        reduce ? crossFade : .asymmetric(
+            insertion: .move(edge: .trailing).combined(with: .opacity),
+            removal: .move(edge: .leading).combined(with: .opacity))
+    }
+
+    private static let crossFade = AnyTransition.opacity.animation(fade)
+}
+
 extension UIColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,

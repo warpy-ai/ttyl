@@ -77,7 +77,7 @@ struct HoneycombView: View {
         .onDisappear { onScreen = false }
         .onChange(of: mates.first?.id) { _, _ in
             // Something new is most urgent: bring it to the middle.
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { centerId = nil }
+            withAnimation(Motion.comb) { centerId = nil }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your mates")
@@ -248,7 +248,7 @@ struct HoneycombView: View {
                     centerId = mates[i].id
                     drag = carry
                 }
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { drag = .zero }
+                withAnimation(Motion.comb) { drag = .zero }
             }
     }
 }

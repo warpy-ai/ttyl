@@ -10,6 +10,7 @@ struct HomeView: View {
     @State private var showNewMate = false
     @State private var showSettings = false
     @State private var showAllDone = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mates: [Mate] { model.board.byPriority }
 
@@ -59,9 +60,9 @@ struct HomeView: View {
                     .padding(.horizontal, -16)
                 if let b = model.briefing {
                     BriefingCard(briefing: b, onReview: review, onDismiss: {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) { model.dismissBriefing() }
+                        withAnimation(Motion.settle) { model.dismissBriefing() }
                     })
-                    .transition(.opacity.combined(with: .move(edge: .top)))
+                    .transition(Motion.slide(.top, reduce: reduceMotion))
                 }
                 CountHeader(needs: needs, working: working.count)
                 if !needs.isEmpty {
@@ -88,7 +89,7 @@ struct HomeView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 96)
-            .animation(.spring(response: 0.4, dampingFraction: 0.86), value: mates.map(\.id))
+            .animation(Motion.settle, value: mates.map(\.id))
         }
         .scrollIndicators(.hidden)
         .overlay(alignment: .top) {
@@ -102,7 +103,7 @@ struct HomeView: View {
             ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
                 if i > 0 { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 60) }
                 QueueRow(mate: m, showWorkspace: manyWorkspaces, onOpen: { open(m) })
-                    .transition(.asymmetric(insertion: .opacity, removal: .move(edge: .trailing).combined(with: .opacity)))
+                    .transition(Motion.leave(.trailing, reduce: reduceMotion))
             }
         }
         .card(18)
@@ -245,7 +246,7 @@ struct CountHeader: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 4)
         .padding(.top, 2)
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: needs.count)
+        .animation(Motion.settle, value: needs.count)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
