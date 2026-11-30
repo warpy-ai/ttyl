@@ -261,28 +261,32 @@ struct ConnectingDots: View {
 
     var body: some View {
         let hex = Honeycomb.cells(7).map { Honeycomb.point(q: $0.q, r: $0.r, spacing: 20) }
-        Group {
-            if reduceMotion {
-                dots(hex: hex, ring: false)
-            } else {
-                PhaseAnimator([false, true]) { ring in
-                    dots(hex: hex, ring: ring)
-                        .rotationEffect(.degrees(ring ? 180 : 0))
-                } animation: { _ in .easeInOut(duration: 1.2) }
-            }
+        // Driven by the clock, which stops with the view. A PhaseAnimator here
+        // kept cycling after home replaced this view, and pinned a core as soon
+        // as another screen was pushed.
+        TimelineView(.animation(paused: reduceMotion)) { ctx in
+            let p = reduceMotion ? 0 : Self.fold(at: ctx.date.timeIntervalSinceReferenceDate)
+            dots(hex: hex, ring: p)
+                .rotationEffect(.degrees(180 * p))
         }
         .frame(width: 96, height: 96)
         .accessibilityHidden(true)
     }
 
-    private func dots(hex: [(x: Double, y: Double)], ring: Bool) -> some View {
+    static func fold(at time: Double) -> Double {
+        (1 - cos(time * .pi / 1.2)) / 2
+    }
+
+    private func dots(hex: [(x: Double, y: Double)], ring p: Double) -> some View {
         ZStack {
             ForEach(0..<7, id: \.self) { i in
                 let a = Double(i) / 7 * 2 * .pi - .pi / 2
+                let size = CGFloat(11 - 3 * p)
                 Circle()
                     .fill(Theme.tint(slot: slots[i]))
-                    .frame(width: ring ? 8 : 11, height: ring ? 8 : 11)
-                    .offset(x: ring ? 34 * cos(a) : hex[i].x, y: ring ? 34 * sin(a) : hex[i].y)
+                    .frame(width: size, height: size)
+                    .offset(x: CGFloat(hex[i].x + (34 * cos(a) - hex[i].x) * p),
+                            y: CGFloat(hex[i].y + (34 * sin(a) - hex[i].y) * p))
             }
         }
     }
