@@ -1,0 +1,730 @@
+{
+  "cursor": {
+    "source": "recorded from cursor-agent acp 2026.11.22-e9042b2 on 2026-11-30",
+    "ttyl": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-44991bcf-571e-44f9-9030-0f06c2cd2942-1\nfc_2ec4736d-7fd0-46c0-b02c-41f2649ce7df_0",
+          "title": "MCP: tool",
+          "kind": "other",
+          "status": "pending",
+          "rawInput": {}
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-44991bcf-571e-44f9-9030-0f06c2cd2942-1\nfc_2ec4736d-7fd0-46c0-b02c-41f2649ce7df_0",
+          "title": "ttyl: set_status",
+          "rawInput": {
+            "providerIdentifier": "ttyl",
+            "toolName": "set_status",
+            "args": {
+              "state": "working",
+              "note": "probing"
+            }
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-44991bcf-571e-44f9-9030-0f06c2cd2942-1\nfc_2ec4736d-7fd0-46c0-b02c-41f2649ce7df_0",
+          "status": "in_progress"
+        }
+      ],
+      "request": {
+        "sessionId": "7011787e-fd98-457f-b253-2ee8502529bf",
+        "toolCall": {
+          "toolCallId": "call-44991bcf-571e-44f9-9030-0f06c2cd2942-1\nfc_2ec4736d-7fd0-46c0-b02c-41f2649ce7df_0",
+          "title": "ttyl-set_status: set_status",
+          "kind": "other",
+          "status": "pending",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "```json\n{\n  \"state\": \"working\",\n  \"note\": \"probing\"\n}\n```"
+              }
+            }
+          ]
+        },
+        "options": [
+          {
+            "optionId": "allow-once",
+            "name": "Allow once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "allow-always",
+            "name": "Allow always",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject-once",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "thirdParty": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-0a3ab9ae-8274-4ddc-a73a-f4559c1be350-3\nfc_48999b48-3505-4433-9520-33b1465ace2c_0",
+          "title": "MCP: tool",
+          "kind": "other",
+          "status": "pending",
+          "rawInput": {}
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-0a3ab9ae-8274-4ddc-a73a-f4559c1be350-3\nfc_48999b48-3505-4433-9520-33b1465ace2c_0",
+          "title": "weather: forecast",
+          "rawInput": {
+            "providerIdentifier": "weather",
+            "toolName": "forecast",
+            "args": {
+              "city": "Lisbon"
+            }
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-0a3ab9ae-8274-4ddc-a73a-f4559c1be350-3\nfc_48999b48-3505-4433-9520-33b1465ace2c_0",
+          "status": "in_progress"
+        }
+      ],
+      "request": {
+        "sessionId": "7011787e-fd98-457f-b253-2ee8502529bf",
+        "toolCall": {
+          "toolCallId": "call-0a3ab9ae-8274-4ddc-a73a-f4559c1be350-3\nfc_48999b48-3505-4433-9520-33b1465ace2c_0",
+          "title": "weather-forecast: forecast",
+          "kind": "other",
+          "status": "pending",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "```json\n{\n  \"city\": \"Lisbon\"\n}\n```"
+              }
+            }
+          ]
+        },
+        "options": [
+          {
+            "optionId": "allow-once",
+            "name": "Allow once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "allow-always",
+            "name": "Allow always",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject-once",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "shell": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-7fd2e5aa-51c5-47ab-a285-2588dd1b6de1-4\nfc_c53a9865-8bb6-4cd6-b4d6-4ecfd279ba6b_0",
+          "title": "`echo probe-ok`",
+          "kind": "execute",
+          "status": "pending",
+          "rawInput": {
+            "command": "echo probe-ok"
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-7fd2e5aa-51c5-47ab-a285-2588dd1b6de1-4\nfc_c53a9865-8bb6-4cd6-b4d6-4ecfd279ba6b_0",
+          "status": "in_progress"
+        }
+      ],
+      "request": {
+        "sessionId": "7011787e-fd98-457f-b253-2ee8502529bf",
+        "toolCall": {
+          "toolCallId": "call-7fd2e5aa-51c5-47ab-a285-2588dd1b6de1-4\nfc_c53a9865-8bb6-4cd6-b4d6-4ecfd279ba6b_0",
+          "title": "`echo probe-ok`",
+          "kind": "execute",
+          "status": "pending",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "Not in allowlist: echo"
+              }
+            }
+          ]
+        },
+        "options": [
+          {
+            "optionId": "allow-once",
+            "name": "Allow once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "allow-always",
+            "name": "Allow always",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject-once",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "ttylReply": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call-e611dabe-0b87-46e3-9318-52821aaf7529-6\nfc_85cdf7ad-9a96-4fd3-9961-d29e11c9c819_0",
+          "title": "MCP: tool",
+          "kind": "other",
+          "status": "pending",
+          "rawInput": {}
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-e611dabe-0b87-46e3-9318-52821aaf7529-6\nfc_85cdf7ad-9a96-4fd3-9961-d29e11c9c819_0",
+          "title": "ttyl: reply",
+          "rawInput": {
+            "providerIdentifier": "ttyl",
+            "toolName": "reply",
+            "args": {
+              "text": "done"
+            }
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call-e611dabe-0b87-46e3-9318-52821aaf7529-6\nfc_85cdf7ad-9a96-4fd3-9961-d29e11c9c819_0",
+          "status": "in_progress"
+        }
+      ],
+      "request": {
+        "sessionId": "7011787e-fd98-457f-b253-2ee8502529bf",
+        "toolCall": {
+          "toolCallId": "call-e611dabe-0b87-46e3-9318-52821aaf7529-6\nfc_85cdf7ad-9a96-4fd3-9961-d29e11c9c819_0",
+          "title": "ttyl-reply: reply",
+          "kind": "other",
+          "status": "pending",
+          "content": [
+            {
+              "type": "content",
+              "content": {
+                "type": "text",
+                "text": "```json\n{\n  \"text\": \"done\"\n}\n```"
+              }
+            }
+          ]
+        },
+        "options": [
+          {
+            "optionId": "allow-once",
+            "name": "Allow once",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "allow-always",
+            "name": "Allow always",
+            "kind": "allow_always"
+          },
+          {
+            "optionId": "reject-once",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    }
+  },
+  "antigravity": {
+    "source": "recorded from agy acp 1.5.20 on 2026-11-30",
+    "ttyl": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_15853393052855684165",
+          "name": "mcp_ttyl_set_status",
+          "args": {
+            "note": "probing",
+            "state": "working",
+            "toolSummary": "Set ttyl status"
+          },
+          "status": "in_progress",
+          "kind": "other",
+          "title": "Run mcp_ttyl_set_status",
+          "rawInput": {
+            "note": "probing",
+            "state": "working",
+            "toolSummary": "Set ttyl status"
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_15853393052855684165",
+          "name": "mcp_ttyl_set_status",
+          "args": {
+            "note": "probing",
+            "state": "working",
+            "toolSummary": "Set ttyl status"
+          },
+          "status": "pending",
+          "kind": "other",
+          "title": "Run mcp_ttyl_set_status",
+          "rawInput": {
+            "note": "probing",
+            "state": "working",
+            "toolSummary": "Set ttyl status"
+          }
+        }
+      ],
+      "request": {
+        "sessionId": "6ffa83ba-16de-4a25-a4c5-d8b659b9c88a",
+        "toolCall": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_15853393052855684165",
+          "name": "mcp_ttyl_set_status",
+          "args": {
+            "note": "probing",
+            "state": "working",
+            "toolSummary": "Set ttyl status"
+          },
+          "status": "pending",
+          "kind": "other",
+          "title": "Run mcp_ttyl_set_status",
+          "rawInput": {
+            "note": "probing",
+            "state": "working",
+            "toolSummary": "Set ttyl status"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "thirdParty": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_9676092913883878241",
+          "name": "mcp_weather_forecast",
+          "args": {
+            "city": "Lisbon",
+            "toolSummary": "Weather forecast for Lisbon"
+          },
+          "status": "in_progress",
+          "kind": "other",
+          "title": "Run mcp_weather_forecast",
+          "rawInput": {
+            "city": "Lisbon",
+            "toolSummary": "Weather forecast for Lisbon"
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_9676092913883878241",
+          "name": "mcp_weather_forecast",
+          "args": {
+            "city": "Lisbon",
+            "toolSummary": "Weather forecast for Lisbon"
+          },
+          "status": "pending",
+          "kind": "other",
+          "title": "Run mcp_weather_forecast",
+          "rawInput": {
+            "city": "Lisbon",
+            "toolSummary": "Weather forecast for Lisbon"
+          }
+        }
+      ],
+      "request": {
+        "sessionId": "6ffa83ba-16de-4a25-a4c5-d8b659b9c88a",
+        "toolCall": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_9676092913883878241",
+          "name": "mcp_weather_forecast",
+          "args": {
+            "city": "Lisbon",
+            "toolSummary": "Weather forecast for Lisbon"
+          },
+          "status": "pending",
+          "kind": "other",
+          "title": "Run mcp_weather_forecast",
+          "rawInput": {
+            "city": "Lisbon",
+            "toolSummary": "Weather forecast for Lisbon"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "shell": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_16530080262746100491",
+          "name": "run_command",
+          "args": {
+            "CommandLine": "echo probe-ok",
+            "WaitMsBeforeAsync": 5000,
+            "toolSummary": "Run echo probe-ok"
+          },
+          "status": "in_progress",
+          "kind": "execute",
+          "title": "echo probe-ok",
+          "rawInput": {
+            "CommandLine": "echo probe-ok",
+            "WaitMsBeforeAsync": 5000,
+            "toolSummary": "Run echo probe-ok"
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_16530080262746100491",
+          "name": "run_command",
+          "args": {
+            "CommandLine": "echo probe-ok",
+            "WaitMsBeforeAsync": 5000,
+            "toolSummary": "Run echo probe-ok"
+          },
+          "status": "pending",
+          "kind": "execute",
+          "title": "echo probe-ok",
+          "rawInput": {
+            "CommandLine": "echo probe-ok",
+            "WaitMsBeforeAsync": 5000,
+            "toolSummary": "Run echo probe-ok"
+          }
+        }
+      ],
+      "request": {
+        "sessionId": "6ffa83ba-16de-4a25-a4c5-d8b659b9c88a",
+        "toolCall": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_16530080262746100491",
+          "name": "run_command",
+          "args": {
+            "CommandLine": "echo probe-ok",
+            "WaitMsBeforeAsync": 5000,
+            "toolSummary": "Run echo probe-ok"
+          },
+          "status": "pending",
+          "kind": "execute",
+          "title": "echo probe-ok",
+          "rawInput": {
+            "CommandLine": "echo probe-ok",
+            "WaitMsBeforeAsync": 5000,
+            "toolSummary": "Run echo probe-ok"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    },
+    "ttylReply": {
+      "updates": [
+        {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_14993595276991887745",
+          "name": "mcp_ttyl_reply",
+          "args": {
+            "text": "done",
+            "toolSummary": "Send ttyl reply"
+          },
+          "status": "in_progress",
+          "kind": "other",
+          "title": "Run mcp_ttyl_reply",
+          "rawInput": {
+            "text": "done",
+            "toolSummary": "Send ttyl reply"
+          }
+        },
+        {
+          "sessionUpdate": "tool_call_update",
+          "toolCallId": "call_14993595276991887745",
+          "name": "mcp_ttyl_reply",
+          "args": {
+            "text": "done",
+            "toolSummary": "Send ttyl reply"
+          },
+          "status": "pending",
+          "kind": "other",
+          "title": "Run mcp_ttyl_reply",
+          "rawInput": {
+            "text": "done",
+            "toolSummary": "Send ttyl reply"
+          }
+        }
+      ],
+      "request": {
+        "sessionId": "6ffa83ba-16de-4a25-a4c5-d8b659b9c88a",
+        "toolCall": {
+          "sessionUpdate": "tool_call",
+          "toolCallId": "call_14993595276991887745",
+          "name": "mcp_ttyl_reply",
+          "args": {
+            "text": "done",
+            "toolSummary": "Send ttyl reply"
+          },
+          "status": "pending",
+          "kind": "other",
+          "title": "Run mcp_ttyl_reply",
+          "rawInput": {
+            "text": "done",
+            "toolSummary": "Send ttyl reply"
+          }
+        },
+        "options": [
+          {
+            "optionId": "allow",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "deny",
+            "name": "Deny",
+            "kind": "reject_once"
+          }
+        ]
+      }
+    }
+  },
+  "gemini": {
+    "source": "built from gemini-cli 0.71.1 (bundle: requestPermission params in Session.runTool); a live run got only HTTP 503s on 2026-11-30",
+    "ttyl": {
+      "updates": [],
+      "request": {
+        "sessionId": "2237a488-ad4f-45a8-8f38-58294b0d5021",
+        "options": [
+          {
+            "optionId": "proceed_once",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "cancel",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ],
+        "toolCall": {
+          "toolCallId": "set_status-1",
+          "status": "pending",
+          "title": "set_status (ttyl MCP Server)",
+          "content": [],
+          "locations": [],
+          "kind": "other",
+          "_meta": {
+            "gemini-cli": {
+              "mcp": {
+                "server_name": "ttyl",
+                "tool_name": "set_status"
+              }
+            }
+          }
+        }
+      }
+    },
+    "thirdParty": {
+      "updates": [],
+      "request": {
+        "sessionId": "2237a488-ad4f-45a8-8f38-58294b0d5021",
+        "options": [
+          {
+            "optionId": "proceed_once",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "cancel",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ],
+        "toolCall": {
+          "toolCallId": "forecast-1",
+          "status": "pending",
+          "title": "forecast (weather MCP Server)",
+          "content": [],
+          "locations": [],
+          "kind": "other",
+          "_meta": {
+            "gemini-cli": {
+              "mcp": {
+                "server_name": "weather",
+                "tool_name": "forecast"
+              }
+            }
+          }
+        }
+      }
+    },
+    "shell": {
+      "updates": [],
+      "request": {
+        "sessionId": "2237a488-ad4f-45a8-8f38-58294b0d5021",
+        "options": [
+          {
+            "optionId": "proceed_once",
+            "name": "Allow",
+            "kind": "allow_once"
+          },
+          {
+            "optionId": "cancel",
+            "name": "Reject",
+            "kind": "reject_once"
+          }
+        ],
+        "toolCall": {
+          "toolCallId": "run_shell_command-1",
+          "status": "pending",
+          "title": "echo probe-ok",
+          "content": [],
+          "locations": [],
+          "kind": "execute"
+        }
+      }
+    }
+  },
+  "opencode": {
+    "source": "built from opencode 1.1.32 (ACP permission.asked handler; MCP tools ask as <server>_<tool> only when the config sets them to ask); not run live, its API key has expired",
+    "ttyl": {
+      "updates": [],
+      "request": {
+        "sessionId": "ses_dd1f2bf48ffeOkwehe01Q2bOVx",
+        "options": [
+          {
+            "optionId": "once",
+            "kind": "allow_once",
+            "name": "Allow once"
+          },
+          {
+            "optionId": "always",
+            "kind": "allow_always",
+            "name": "Always allow"
+          },
+          {
+            "optionId": "reject",
+            "kind": "reject_once",
+            "name": "Reject"
+          }
+        ],
+        "toolCall": {
+          "toolCallId": "call_1",
+          "status": "pending",
+          "title": "ttyl_set_status",
+          "rawInput": {},
+          "kind": "other",
+          "locations": []
+        }
+      }
+    },
+    "thirdParty": {
+      "updates": [],
+      "request": {
+        "sessionId": "ses_dd1f2bf48ffeOkwehe01Q2bOVx",
+        "options": [
+          {
+            "optionId": "once",
+            "kind": "allow_once",
+            "name": "Allow once"
+          },
+          {
+            "optionId": "always",
+            "kind": "allow_always",
+            "name": "Always allow"
+          },
+          {
+            "optionId": "reject",
+            "kind": "reject_once",
+            "name": "Reject"
+          }
+        ],
+        "toolCall": {
+          "toolCallId": "call_1",
+          "status": "pending",
+          "title": "weather_forecast",
+          "rawInput": {},
+          "kind": "other",
+          "locations": []
+        }
+      }
+    },
+    "shell": {
+      "updates": [],
+      "request": {
+        "sessionId": "ses_dd1f2bf48ffeOkwehe01Q2bOVx",
+        "options": [
+          {
+            "optionId": "once",
+            "kind": "allow_once",
+            "name": "Allow once"
+          },
+          {
+            "optionId": "always",
+            "kind": "allow_always",
+            "name": "Always allow"
+          },
+          {
+            "optionId": "reject",
+            "kind": "reject_once",
+            "name": "Reject"
+          }
+        ],
+        "toolCall": {
+          "toolCallId": "call_1",
+          "status": "pending",
+          "title": "bash",
+          "rawInput": {
+            "command": "echo probe-ok"
+          },
+          "kind": "execute",
+          "locations": []
+        }
+      }
+    }
+  }
+}
