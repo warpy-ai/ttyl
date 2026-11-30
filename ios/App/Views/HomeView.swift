@@ -91,7 +91,8 @@ struct HomeView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 96)
-            .animation(Motion.settle, value: mates.map(\.id))
+            // Under Reduce Motion the comb and the rows take their new order at once.
+            .animation(reduceMotion ? nil : Motion.settle, value: mates.map(\.id))
         }
         .scrollIndicators(.hidden)
         .overlay(alignment: .top) {

@@ -85,7 +85,7 @@ struct HoneycombView: View {
         .onDisappear { onScreen = false }
         .onChange(of: mates.first?.id) { _, _ in
             // Something new is most urgent: bring it to the middle.
-            withAnimation(Motion.comb) { centerId = nil }
+            withAnimation(reduceMotion ? nil : Motion.comb) { centerId = nil }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your mates")
