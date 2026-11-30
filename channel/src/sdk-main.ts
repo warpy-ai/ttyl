@@ -9,7 +9,8 @@
 // the SDK's config and session id; TTYL_MCP_CONFIG lists the profile's
 // connectors and integrations; TTYL_PLUGINS lists the plugins every mate
 // loads; TTYL_ADD_DIRS lists the git folders behind
-// its worktrees; TTYL_CLAUDE is the owner's installed `claude`. The working
+// its worktrees; TTYL_ARTIFACTS is the folder ttyld publishes from when a
+// turn ends; TTYL_CLAUDE is the owner's installed `claude`. The working
 // directory is the workspace.
 
 import { mkdirSync } from 'node:fs'
@@ -92,7 +93,7 @@ hub.start()
 /** A mate on Codex or an Agent Client Protocol agent, signed in with its own login. */
 function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   const cwd = process.cwd()
-  const instructions = agentInstructions(profileDir, locale)
+  const instructions = agentInstructions(profileDir, locale, process.env.TTYL_ARTIFACTS)
   return createTurnWorker({
     hub,
     log,
