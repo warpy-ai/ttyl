@@ -1,21 +1,103 @@
 name: CI
 
+# Each job runs only when something it checks has changed. The `changes` job
+# works that out once, then every other job reads its answer. Pull requests
+# are compared with their base branch; pushes to main with the commit before
+# the push. Editing this file runs everything.
+#
+# The macOS jobs (app shell, iPhone app) bill about ten times a Linux minute,
+# so their filters list exactly what they build:
+#   app shell  the Tauri crate and the four crates it depends on. The UI is
+#              checked on Linux by `app UI`; the shell only embeds the build.
+#   iPhone     ios/ alone. TtylKit mirrors ttyl-api's JSON but doesn't read it.
+# Cross-directory reads the filters account for:
+#   ttyld embeds profiles/ and its tests read site/public/oauth/client.json.
+#   The app UI imports crates/ttyld/src/apps.json.
+#   The channel's end-to-end tests run against a freshly built ttyld.
+
 on:
   pull_request:
   push:
     branches: [main]
 
+# A newer push to a pull request makes its older run moot, so that one is
+# cancelled. Runs on main are grouped by commit and never cancelled: each
+# checks only what its own push changed, so a cancelled one would leave a gap.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      core: ${{ steps.filter.outputs.core }}
+      nvim: ${{ steps.filter.outputs.nvim }}
+      app-ui: ${{ steps.filter.outputs.app-ui }}
+      app-shell: ${{ steps.filter.outputs.app-shell }}
+      ios: ${{ steps.filter.outputs.ios }}
+      site: ${{ steps.filter.outputs.site }}
+    steps:
+      # Pull requests list their files through the API. A push is diffed
+      # with git, which needs the repository.
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            ci: &ci
+              - '.github/workflows/ci.yml'
+            core:
+              - *ci
+              - 'crates/**'
+              - 'channel/**'
+              - 'profiles/**'
+              - 'site/public/oauth/client.json'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'rust-toolchain.toml'
+            nvim:
+              - *ci
+              - 'nvim/**'
+            app-ui:
+              - *ci
+              - 'app/*'
+              - 'app/src/**'
+              - 'crates/ttyld/src/apps.json'
+            app-shell:
+              - *ci
+              - 'app/src-tauri/**'
+              - 'crates/ttyl-api/**'
+              - 'crates/ttyl-client/**'
+              - 'crates/ttyl-desk/**'
+              - 'crates/ttyl-setup/**'
+              - 'Cargo.toml'
+              - 'rust-toolchain.toml'
+            ios:
+              - *ci
+              - 'ios/**'
+            site:
+              - *ci
+              - 'site/**'
+
   core:
     name: ttyld and channel
+    needs: changes
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -43,7 +125,10 @@ jobs:
 
   nvim:
     name: ttyl.nvim
+    needs: changes
+    if: needs.changes.outputs.nvim == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install Neovim
@@ -53,7 +138,10 @@ jobs:
 
   app-ui:
     name: app UI
+    needs: changes
+    if: needs.changes.outputs.app-ui == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -72,7 +160,10 @@ jobs:
 
   site:
     name: website
+    needs: changes
+    if: needs.changes.outputs.site == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -88,7 +179,12 @@ jobs:
 
   app-macos:
     name: app shell (macOS)
+    needs: changes
+    if: needs.changes.outputs.app-shell == 'true'
     runs-on: macos-latest
+    # A cold build compiles Tauri and whisper.cpp. The cap is there so a hung
+    # step stops at 40 minutes instead of GitHub's default of six hours.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -113,7 +209,10 @@ jobs:
 
   ios:
     name: iPhone app
+    needs: changes
+    if: needs.changes.outputs.ios == 'true'
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Xcode
