@@ -535,6 +535,10 @@ pub struct MessageView {
     /// Files, folders and images the owner sent with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<Attachment>,
+    /// The artifact version a mate published with it; the text is then
+    /// the artifact's title. `None` once the artifact is deleted.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact: Option<ArtifactRef>,
 }
 
 /// One web search by a mate. Every field comes from the web or the model
@@ -565,6 +569,78 @@ pub struct FileRef {
     pub id: String,
     pub name: String,
     pub size: u64,
+}
+
+/// What an artifact holds, from its file's extension (docs/ARTIFACTS.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactKind {
+    /// Markdown.
+    Doc,
+    /// Any other text.
+    Code,
+    /// CSV or TSV.
+    Table,
+    /// PNG, JPEG, GIF, WebP or SVG.
+    Image,
+    /// A single HTML file.
+    Page,
+}
+
+impl ArtifactKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Doc => "doc",
+            Self::Code => "code",
+            Self::Table => "table",
+            Self::Image => "image",
+            Self::Page => "page",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "doc" => Self::Doc,
+            "table" => Self::Table,
+            "image" => Self::Image,
+            "page" => Self::Page,
+            _ => Self::Code,
+        }
+    }
+}
+
+/// The artifact version a message announced. Its bytes are
+/// `GET /v1/artifacts/{id}/v/{version}/raw`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactRef {
+    pub id: String,
+    pub title: String,
+    pub kind: ArtifactKind,
+    pub version: u32,
+}
+
+/// A file a mate published to look at again (`GET /v1/artifacts/{id}`).
+/// The same mate publishing the same path again adds a version.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactView {
+    pub id: String,
+    pub mate_id: String,
+    pub workspace_id: u32,
+    pub title: String,
+    pub kind: ArtifactKind,
+    /// The newest version's number.
+    pub latest: u32,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// The versions kept, oldest first. Old ones are pruned, never the
+    /// first, so the numbers can skip.
+    pub versions: Vec<ArtifactVersion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactVersion {
+    pub n: u32,
+    pub size: u64,
+    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1093,6 +1169,10 @@ pub enum StreamEvent {
     },
     Message {
         message: MessageView,
+    },
+    /// An artifact got a new version or a new title.
+    Artifact {
+        artifact: ArtifactView,
     },
     Approval {
         approval: ApprovalView,

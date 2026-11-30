@@ -11,9 +11,10 @@ use base64::Engine as _;
 use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
-    ApprovalView, AttachIn, Attachment, AttachmentKind, ClosedMate, CreateMate, Delivery, FileRef,
-    MateView, MessageView, PatchMate, PermissionMode, QueuedMessage, Role, SearchSource,
-    SearchStatus, SearchView, SendMessage, SendResult, StreamEvent, WindowState, EFFORT_LEVELS,
+    ApprovalView, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind, ClosedMate,
+    CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
+    Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult, StreamEvent,
+    WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
@@ -1558,14 +1559,10 @@ impl Core {
         if exists.is_none() {
             return Err(CoreError::NotFound(format!("no mate `{id}`")));
         }
-        let mut stmt = inner.db.prepare(
-            "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
-                    m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
-                    m.from_label, m.run, m.search, m.attachments
-             FROM messages m LEFT JOIN files f ON f.id = m.file_id
-             WHERE m.mate_id = ?1 AND m.kind != 'system' AND m.seq < ?2
-             ORDER BY m.seq DESC LIMIT ?3",
-        )?;
+        let mut stmt = inner.db.prepare(&format!(
+            "{SELECT_MESSAGES} WHERE m.mate_id = ?1 AND m.kind != 'system' AND m.seq < ?2
+             ORDER BY m.seq DESC LIMIT ?3"
+        ))?;
         let rows = stmt.query_map(
             params![id, before.unwrap_or(i64::MAX), limit.min(500)],
             row_to_message,
@@ -2466,12 +2463,7 @@ impl Core {
                     .map_err(|e| e.to_string())?;
                 let mut stmt = inner
                     .db
-                    .prepare(
-                        "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
-                                m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id,
-                                m.speak, m.from_label, m.run, m.search, m.attachments
-                         FROM messages m LEFT JOIN files f ON f.id = m.file_id WHERE m.id = ?1",
-                    )
+                    .prepare(&format!("{SELECT_MESSAGES} WHERE m.id = ?1"))
                     .map_err(|e| e.to_string())?;
                 stmt.query_row([&msg_id], row_to_message)
                     .map_err(|e| e.to_string())?
@@ -2857,6 +2849,7 @@ fn insert_message(
         run: None,
         search: None,
         attachments: Vec::new(),
+        artifact: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -3309,6 +3302,16 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
     })
 }
 
+/// The columns [`row_to_message`] reads, in its order.
+const SELECT_MESSAGES: &str =
+    "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
+            m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
+            m.from_label, m.run, m.search, m.attachments,
+            a.id, a.title, a.kind, m.artifact_version
+     FROM messages m
+     LEFT JOIN files f ON f.id = m.file_id
+     LEFT JOIN artifacts a ON a.id = m.artifact_id";
+
 fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
     let role: String = r.get(2)?;
     let file_id: Option<String> = r.get(7)?;
@@ -3349,6 +3352,15 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
             .get::<_, Option<String>>(17)?
             .and_then(|o| serde_json::from_str(&o).ok())
             .unwrap_or_default(),
+        artifact: match r.get::<_, Option<String>>(18)? {
+            Some(id) => Some(ArtifactRef {
+                id,
+                title: r.get(19)?,
+                kind: ArtifactKind::parse(&r.get::<_, String>(20)?),
+                version: r.get(21)?,
+            }),
+            None => None,
+        },
     })
 }
 
@@ -3364,6 +3376,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 }
 
 mod activity;
+mod artifacts;
 mod attention;
 mod cleanup;
 mod factory;

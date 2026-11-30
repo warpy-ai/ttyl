@@ -1,0 +1,374 @@
+//! Artifacts (docs/ARTIFACTS.md): files a mate publishes for the owner to
+//! open again, on the Mac or the phone. The same mate publishing the same
+//! path again makes the next version of the same artifact. Each version is
+//! a copy under `data_dir/artifacts/<id>/`, so later edits to the source
+//! file never change what the owner already saw.
+
+use super::*;
+use sha2::{Digest, Sha256};
+use ttyl_api::api::{ArtifactVersion, ArtifactView};
+
+/// Largest version a mate may publish.
+pub const MAX_ARTIFACT_BYTES: usize = 25 * 1024 * 1024;
+/// Versions kept per artifact: the first and the newest.
+pub const MAX_ARTIFACT_VERSIONS: u32 = 50;
+const MAX_TITLE_CHARS: usize = 120;
+
+/// The extension of `path`, lowercased, when it's a plain one.
+fn extension(path: &Path) -> String {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .filter(|e| e.len() <= 16 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default()
+}
+
+fn kind_of(path: &Path, ext: &str, bytes: &[u8]) -> Result<ArtifactKind> {
+    let kind = match ext {
+        "png" | "jpg" | "jpeg" | "gif" | "webp" => return Ok(ArtifactKind::Image),
+        "svg" => ArtifactKind::Image,
+        "md" | "markdown" => ArtifactKind::Doc,
+        "csv" | "tsv" => ArtifactKind::Table,
+        "html" | "htm" => ArtifactKind::Page,
+        _ => ArtifactKind::Code,
+    };
+    if std::str::from_utf8(bytes).is_err() || bytes.contains(&0) {
+        return Err(CoreError::BadRequest(format!(
+            "`{}` isn't text or an image; send it with send_file instead",
+            path.display()
+        )));
+    }
+    Ok(kind)
+}
+
+/// One line of at most [`MAX_TITLE_CHARS`], or `None` when blank.
+fn clean_title(t: &str) -> Option<String> {
+    let t: String = t
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(MAX_TITLE_CHARS)
+        .collect();
+    (!t.is_empty()).then_some(t)
+}
+
+/// `meal-plan.md` reads as "Meal plan".
+fn title_from(path: &Path) -> String {
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().replace(['-', '_'], " "))
+        .unwrap_or_default();
+    let Some(t) = clean_title(&stem) else {
+        return "Untitled".into();
+    };
+    let mut chars = t.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => t,
+    }
+}
+
+/// The latest version of the artifact for this mate and path.
+struct Latest {
+    id: String,
+    title: String,
+    n: u32,
+    sha256: Option<String>,
+}
+
+impl Core {
+    /// Publishes `bytes`, read from `source_path`, as the next version of
+    /// the mate's artifact for that path, creating it on the first publish,
+    /// and announces it in the mate's box. Bytes equal to the latest
+    /// version's add nothing. A `title` renames the artifact. Returns the
+    /// artifact's id and its latest version.
+    pub fn publish_artifact(
+        &self,
+        mate_id: &str,
+        source_path: &Path,
+        bytes: &[u8],
+        title: Option<&str>,
+    ) -> Result<(String, u32)> {
+        if bytes.len() > MAX_ARTIFACT_BYTES {
+            return Err(CoreError::BadRequest(
+                "artifacts are limited to 25 MB".into(),
+            ));
+        }
+        let ext = extension(source_path);
+        let kind = kind_of(source_path, &ext, bytes)?;
+        let sha256: String = Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let source = source_path.to_string_lossy().into_owned();
+        let title = title.and_then(clean_title);
+        let mut inner = self.lock();
+        let workspace: u32 = inner
+            .db
+            .query_row(
+                "SELECT workspace FROM mates WHERE id = ?1",
+                [mate_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound(format!("no mate `{mate_id}`")))?;
+        let latest: Option<Latest> = inner
+            .db
+            .query_row(
+                "SELECT a.id, a.title, a.latest, v.sha256 FROM artifacts a
+                 LEFT JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
+                 WHERE a.mate_id = ?1 AND a.source_path = ?2",
+                params![mate_id, source],
+                |r| {
+                    Ok(Latest {
+                        id: r.get(0)?,
+                        title: r.get(1)?,
+                        n: r.get(2)?,
+                        sha256: r.get(3)?,
+                    })
+                },
+            )
+            .optional()?;
+        let now = now_ms();
+        if let Some(l) = latest
+            .as_ref()
+            .filter(|l| l.sha256.as_deref() == Some(sha256.as_str()))
+        {
+            if let Some(t) = title.filter(|t| *t != l.title) {
+                inner.db.execute(
+                    "UPDATE artifacts SET title = ?2, updated_at = ?3 WHERE id = ?1",
+                    params![l.id, t, now],
+                )?;
+                self.emit_artifact(&inner, &l.id)?;
+            }
+            return Ok((l.id.clone(), l.n));
+        }
+
+        let (id, n, title) = match &latest {
+            Some(l) => (
+                l.id.clone(),
+                l.n + 1,
+                title.unwrap_or_else(|| l.title.clone()),
+            ),
+            None => (
+                new_id("a"),
+                1,
+                title.unwrap_or_else(|| title_from(source_path)),
+            ),
+        };
+        let dir = self.cfg.data_dir.join("artifacts").join(&id);
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(if ext.is_empty() {
+            n.to_string()
+        } else {
+            format!("{n}.{ext}")
+        });
+        std::fs::write(&path, bytes)?;
+        inner.db.execute_batch("BEGIN")?;
+        let written = (|| {
+            if latest.is_none() {
+                inner.db.execute(
+                    "INSERT INTO artifacts (id, mate_id, workspace_id, title, kind, source_path,
+                                            latest, created_at, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+                    params![id, mate_id, workspace, title, kind.as_str(), source, n, now],
+                )?;
+            } else {
+                inner.db.execute(
+                    "UPDATE artifacts SET title = ?2, latest = ?3, updated_at = ?4 WHERE id = ?1",
+                    params![id, title, n, now],
+                )?;
+            }
+            let msg = insert_message(
+                &mut inner,
+                mate_id,
+                Role::Mate,
+                EventKind::Chat,
+                &title,
+                None,
+                None,
+                None,
+            )?;
+            inner.db.execute(
+                "UPDATE messages SET artifact_id = ?2, artifact_version = ?3 WHERE id = ?1",
+                params![msg.id, id, n],
+            )?;
+            inner.db.execute(
+                "INSERT INTO artifact_versions (artifact_id, n, path, size, sha256, msg_id,
+                                                created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    id,
+                    n,
+                    path.display().to_string(),
+                    bytes.len() as i64,
+                    sha256,
+                    msg.id,
+                    now
+                ],
+            )?;
+            let pruned = prune(&inner.db, &id)?;
+            inner.db.execute_batch("COMMIT")?;
+            Ok::<_, rusqlite::Error>((msg, pruned))
+        })();
+        let (msg, pruned) = match written {
+            Ok(w) => w,
+            Err(e) => {
+                let _ = inner.db.execute_batch("ROLLBACK");
+                let _ = std::fs::remove_file(&path);
+                return Err(e.into());
+            }
+        };
+        for p in pruned {
+            let _ = std::fs::remove_file(p);
+        }
+        self.emit(StreamEvent::Message {
+            message: MessageView {
+                artifact: Some(ArtifactRef {
+                    id: id.clone(),
+                    title,
+                    kind,
+                    version: n,
+                }),
+                ..msg
+            },
+        });
+        self.emit_artifact(&inner, &id)?;
+        Ok((id, n))
+    }
+
+    /// One artifact and the versions it keeps.
+    pub fn artifact(&self, id: &str) -> Result<ArtifactView> {
+        let inner = self.lock();
+        views(&inner.db, "WHERE id = ?1", [id])?
+            .pop()
+            .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
+    }
+
+    /// Artifacts, most recently updated first, from one workspace or one
+    /// mate when given.
+    pub fn artifacts(
+        &self,
+        workspace: Option<u32>,
+        mate_id: Option<&str>,
+    ) -> Result<Vec<ArtifactView>> {
+        let inner = self.lock();
+        Ok(views(
+            &inner.db,
+            "WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR mate_id = ?2)
+             ORDER BY updated_at DESC",
+            params![workspace, mate_id],
+        )?)
+    }
+
+    /// The file holding version `n`, and the name it was published from.
+    pub fn artifact_file(&self, id: &str, n: u32) -> Result<(String, PathBuf)> {
+        let inner = self.lock();
+        let (source, path): (String, String) = inner
+            .db
+            .query_row(
+                "SELECT a.source_path, v.path FROM artifacts a
+                 JOIN artifact_versions v ON v.artifact_id = a.id
+                 WHERE a.id = ?1 AND v.n = ?2",
+                params![id, n],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound("no such artifact version".into()))?;
+        let name = Path::new(&source)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok((name, PathBuf::from(path)))
+    }
+
+    /// Deletes an artifact and every version's file. The messages that
+    /// announced it stay, without it.
+    pub fn delete_artifact(&self, id: &str) -> Result<()> {
+        {
+            let inner = self.lock();
+            let tx = inner.db.unchecked_transaction()?;
+            if tx.execute("DELETE FROM artifacts WHERE id = ?1", [id])? == 0 {
+                return Err(CoreError::NotFound("no such artifact".into()));
+            }
+            tx.execute("DELETE FROM artifact_versions WHERE artifact_id = ?1", [id])?;
+            tx.commit()?;
+        }
+        match std::fs::remove_dir_all(self.cfg.data_dir.join("artifacts").join(id)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    fn emit_artifact(&self, inner: &Inner, id: &str) -> Result<()> {
+        if let Some(artifact) = views(&inner.db, "WHERE id = ?1", [id])?.pop() {
+            self.emit(StreamEvent::Artifact { artifact });
+        }
+        Ok(())
+    }
+}
+
+/// Drops the oldest versions past [`MAX_ARTIFACT_VERSIONS`], never the
+/// first, and returns their files.
+fn prune(db: &Connection, id: &str) -> rusqlite::Result<Vec<PathBuf>> {
+    let old: Vec<(u32, String)> = db
+        .prepare(
+            "SELECT n, path FROM artifact_versions WHERE artifact_id = ?1 AND n > 1
+             ORDER BY n DESC LIMIT -1 OFFSET ?2",
+        )?
+        .query_map(params![id, MAX_ARTIFACT_VERSIONS - 1], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    if let Some((newest, _)) = old.first() {
+        db.execute(
+            "DELETE FROM artifact_versions WHERE artifact_id = ?1 AND n > 1 AND n <= ?2",
+            params![id, newest],
+        )?;
+    }
+    Ok(old.into_iter().map(|(_, p)| PathBuf::from(p)).collect())
+}
+
+/// Artifacts matching `filter` (a `WHERE` clause and what follows), with
+/// their versions oldest first.
+fn views(
+    db: &Connection,
+    filter: &str,
+    args: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<ArtifactView>> {
+    let mut out: Vec<ArtifactView> = db
+        .prepare(&format!(
+            "SELECT id, mate_id, workspace_id, title, kind, latest, created_at, updated_at
+             FROM artifacts {filter}"
+        ))?
+        .query_map(args, |r| {
+            Ok(ArtifactView {
+                id: r.get(0)?,
+                mate_id: r.get(1)?,
+                workspace_id: r.get(2)?,
+                title: r.get(3)?,
+                kind: ArtifactKind::parse(&r.get::<_, String>(4)?),
+                latest: r.get(5)?,
+                created_at: r.get(6)?,
+                updated_at: r.get(7)?,
+                versions: Vec::new(),
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut stmt = db.prepare(
+        "SELECT n, size, created_at FROM artifact_versions WHERE artifact_id = ?1 ORDER BY n",
+    )?;
+    for a in &mut out {
+        a.versions = stmt
+            .query_map([&a.id], |r| {
+                Ok(ArtifactVersion {
+                    n: r.get(0)?,
+                    size: r.get::<_, i64>(1)? as u64,
+                    created_at: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+    }
+    Ok(out)
+}

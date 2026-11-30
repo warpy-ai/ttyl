@@ -62,7 +62,7 @@ public struct Board: Equatable, Sendable {
             workspaces[n] = nil
         case .alert(let a):
             return [a]
-        case .other:
+        case .artifact, .other:
             break
         }
         return []

@@ -45,8 +45,23 @@ final class WireTests: XCTestCase {
         let alert = StreamFrame.parse(#"{"seq":9,"type":"alert","alert":{"id":"al","kind":"approval","mate_id":"m1","title":"inbox needs a yes","body":"Bash","at":3}}"#)
         if case .alert(let a)? = alert?.event { XCTAssertEqual(a.kind, .approval) } else { XCTFail() }
 
+        let artifact = StreamFrame.parse(#"{"seq":11,"type":"artifact","artifact":{"id":"a1","mate_id":"m1","workspace_id":2,"title":"Meal plan","kind":"doc","latest":3,"created_at":1,"updated_at":4,"versions":[{"n":1,"size":8,"created_at":1},{"n":3,"size":9,"created_at":4}]}}"#)
+        if case .artifact(let a)? = artifact?.event {
+            XCTAssertEqual(a.workspaceId, 2)
+            XCTAssertEqual(a.kind, .doc)
+            XCTAssertEqual(a.versions.map(\.n), [1, 3])
+        } else { XCTFail("not an artifact") }
+
         XCTAssertEqual(StreamFrame.parse(#"{"seq":10,"type":"plugins","plugins":[]}"#)?.event, .other("plugins"))
         XCTAssertNil(StreamFrame.parse("not json"))
+    }
+
+    func testDecodesAMessageWithAnArtifact() throws {
+        let json = #"{"id":"x","mate_id":"m1","role":"mate","text":"Sales","file":null,"created_at":3,"artifact":{"id":"a1","title":"Sales","kind":"chart","version":2}}"#
+        let m = try Wire.decoder().decode(Message.self, from: Data(json.utf8))
+        XCTAssertEqual(m.artifact, ArtifactRef(id: "a1", title: "Sales", kind: .code, version: 2))
+        let plain = try Wire.decoder().decode(Message.self, from: Data(#"{"id":"y","mate_id":"m1","text":"hi"}"#.utf8))
+        XCTAssertNil(plain.artifact)
     }
 
     func testEncodesRequestsInSnakeCase() throws {

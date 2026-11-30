@@ -1292,6 +1292,10 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Message { message } => {
                         println!("[{}] {:?}: {}", message.mate_id, message.role, message.text)
                     }
+                    StreamEvent::Artifact { artifact: a } => println!(
+                        "[{}] artifact {} v{}: {}",
+                        a.mate_id, a.id, a.latest, a.title
+                    ),
                     StreamEvent::Approval { approval } => println!(
                         "approval {}: {} {}",
                         approval.id, approval.tool_name, approval.input_preview
