@@ -109,6 +109,23 @@ describe('agents', () => {
     expect(pickMode('plan', [{ id: 'default' }, { id: 'plan' }])).toBe('plan')
     expect(pickMode('accept_edits', [{ id: 'default' }, { id: 'acceptEdits' }])).toBe('acceptEdits')
   })
+
+  test("each ACP agent's modes, as they list them, map to one that can do the work", () => {
+    // From session/new of each agent (cursor-agent, opencode, gemini, agy), 2026-11-30.
+    const cursor = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
+    const opencode = [{ id: 'build', name: 'build' }, { id: 'plan', name: 'plan' }]
+    const gemini = [{ id: 'default', name: 'Default' }, { id: 'autoEdit', name: 'Auto Edit' }, { id: 'yolo', name: 'YOLO' }, { id: 'plan', name: 'Plan' }]
+    const agy = [{ id: 'default', name: 'Default' }, { id: 'accept-edits', name: 'Accept edits' }, { id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }]
+    const modes = (list: { id: string; name: string }[], started: string) =>
+      (['ask', 'accept_edits', 'auto', 'plan'] as const).map((m) => pickMode(m, list, started))
+    expect(modes(cursor, 'agent')).toEqual(['agent', 'agent', 'agent', 'plan'])
+    expect(modes(opencode, 'build')).toEqual(['build', 'build', 'build', 'plan'])
+    expect(modes(gemini, 'default')).toEqual(['default', 'autoEdit', 'autoEdit', 'plan'])
+    expect(modes(agy, 'default')).toEqual(['default', 'accept-edits', 'auto', 'plan'])
+    // A session loaded while in plan or Q&A still finds the working mode.
+    expect(pickMode('ask', cursor, 'ask')).toBe('agent')
+    expect(pickMode('ask', opencode, 'plan')).toBe('build')
+  })
 })
 
 /** A Codex app server that answers each turn with "done: <text>", asking first when told to. */
