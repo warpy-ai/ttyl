@@ -1,4 +1,4 @@
-//! The sessions migration's cost (docs/PROJECTS-PHASE-2.md, 2.1), on a
+//! The sessions migration's cost (docs/PROJECTS.md, phase 2.1), on a
 //! database made with the schema from before it: 50,000 messages across
 //! 40 mates, 9 open and 31 closed, and 20 handoff runs. It times opening
 //! that database, which runs the migration, then reading a box's messages

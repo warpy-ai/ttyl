@@ -1,5 +1,5 @@
 -- The mates, messages and handoffs tables as they were before sessions
--- (docs/PROJECTS-PHASE-2.md, 2.1): the schema an existing database has
+-- (docs/PROJECTS.md, phase 2.1): the schema an existing database has
 -- when it meets the sessions migration. `db::open` creates the rest.
 CREATE TABLE mates (
     id              TEXT PRIMARY KEY,

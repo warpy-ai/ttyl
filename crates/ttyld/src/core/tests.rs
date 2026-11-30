@@ -5220,3 +5220,35 @@ async fn a_handoff_gives_its_run_a_row() {
         [format!("{run} | 2 | LIN-42: CSV export | active")]
     );
 }
+
+#[tokio::test]
+async fn session_routes_return_what_the_core_has() {
+    use ttyl_api::api::SessionView;
+    let f = fixture();
+    let a = new(&f.core);
+    let b = f
+        .core
+        .create(CreateMate {
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    f.core
+        .send(to(&[&a.id], "Draft the release notes"))
+        .unwrap();
+
+    let mine: Vec<SessionView> = api_json(&f.core, &format!("/v1/mates/{}/sessions", a.id)).await;
+    assert_eq!(mine, f.core.mate_sessions(&a.id).unwrap());
+    assert_eq!(mine[0].title, "Draft the release notes");
+    let two: Vec<SessionView> = api_json(&f.core, "/v1/workspaces/2/sessions?limit=5").await;
+    assert_eq!(two, f.core.workspace_sessions(2, None, 5).unwrap());
+    assert_eq!(two[0].mate_id.as_deref(), Some(b.id.as_str()));
+    let older: Vec<SessionView> = api_json(
+        &f.core,
+        &format!("/v1/workspaces/1/sessions?before={}", mine[0].updated_at),
+    )
+    .await;
+    assert!(older.is_empty());
+    let (status, _, _) = api(&f.core, "GET", "/v1/mates/c_nobody/sessions").await;
+    assert_eq!(status, 404);
+}

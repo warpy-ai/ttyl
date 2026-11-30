@@ -1,8 +1,8 @@
 //! Sessions: each piece of a mate's work, saved so it can be listed and
-//! later cleared and resumed (docs/PROJECTS-PHASE-2.md). For now every
+//! later cleared and resumed (docs/PROJECTS.md, "Session"). For now every
 //! mate has exactly one, `mates.session_id`, and every message carries the
 //! session it was said in. Runs group the sessions of one chain of
-//! handoffs; a run's id is the `run` its handoffs and messages carry.
+//! handoffs. A run's id is the `run` its handoffs and messages carry.
 
 use super::*;
 use ttyl_api::api::{SessionState, SessionView};
