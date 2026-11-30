@@ -1,13 +1,14 @@
 // An artifact in the side panel (docs/ARTIFACTS-PHASE-1.md, A5): one
 // version at a time, drawn with the renderers replies use. A mate wrote
-// it, so nothing in it runs: Markdown goes through the reply renderer, a
-// page and code show as text, SVG loads as an image.
+// it, so nothing in it runs in the app: Markdown goes through the reply
+// renderer, code shows as text, SVG loads as an image, and a page or a
+// diagram runs only in a sandboxed frame (docs/ARTIFACTS-PHASE-2.md, B4).
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { AppWindow, FileCode, FileText, ImageIcon, Network, Table } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { ArtifactKind, ArtifactView } from '../lib/types.ts'
-import { available, extOf, hasSource, imageType, openAt, parseTable, type ArtifactTab as Tab } from '../lib/artifacts.ts'
+import { available, extOf, frameHeight, frameUrl, framed, hasSource, imageType, openAt, parseTable, type ArtifactTab as Tab } from '../lib/artifacts.ts'
 import { prismLanguage } from '../lib/markdown.ts'
 import { ago } from '../lib/store.ts'
 import { CodeBlock, GLASS, Reply } from './Reply.tsx'
@@ -143,7 +144,9 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
       )}
       <div className="sub-body art-body">
         {actError && <div className="sub-error">{actError}</div>}
-        {!loaded || loaded.version !== tab.version ? (
+        {framed(a.kind) && !source ? (
+          <Frame key={tab.version} id={id} version={tab.version} title={a.title} />
+        ) : !loaded || loaded.version !== tab.version ? (
           <div className="sub-live">{t('Loading…')}</div>
         ) : 'error' in loaded ? (
           <div className="sub-error">{loaded.error}</div>
@@ -151,6 +154,31 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
           <Version a={a} bytes={loaded.bytes} source={toggles && source} />
         )}
       </div>
+    </>
+  )
+}
+
+/**
+ * A page or a diagram, running in a frame with no route to the app: an
+ * opaque origin, the scheme's CSP, and nothing ever sent to it. All it may
+ * do is ask to be as tall as its content.
+ */
+function Frame({ id, version, title }: { id: string; version: number; title: string }) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const h = frameHeight(e, ref.current?.contentWindow)
+      if (h !== null) setHeight(h)
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+  return (
+    <>
+      {height === null && <div className="sub-live">{t('Loading…')}</div>}
+      {/* It is always as tall as its content, so it never shows a scroll bar of its own. */}
+      <iframe ref={ref} className="art-frame" sandbox="allow-scripts" scrolling="no" src={frameUrl(id, version)} title={title} style={{ height: height ?? 0 }} />
     </>
   )
 }
