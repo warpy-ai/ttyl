@@ -131,10 +131,10 @@ export const TOOLS = [
   },
   {
     name: 'send_file',
-    description: 'Send a file from your workspace to the ttyl app (25 MB at most). Summarise it in a reply too.',
+    description: 'Send a file from your working directory to the ttyl app (25 MB at most). Summarise it in a reply too.',
     inputSchema: {
       type: 'object',
-      properties: { path: { type: 'string', description: 'Path inside your workspace.' } },
+      properties: { path: { type: 'string', description: 'Path inside your working directory.' } },
       required: ['path'],
     },
   },
@@ -310,7 +310,7 @@ export function workspaceFile(path: string, workspace: string): string {
   const root = realpathSync(workspace)
   const full = realpathSync(resolve(root, path))
   if (full !== root && !full.startsWith(root + sep)) {
-    throw new Error('send_file only sends files inside your workspace')
+    throw new Error('send_file only sends files inside your working directory')
   }
   return full
 }
