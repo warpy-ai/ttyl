@@ -175,6 +175,13 @@ A5 and A6 change interactions, so they wait for Lucas's review.
 
 ## Still unproven
 
-- Whether the channel's stdio `ttyl` server works when Codex or an ACP agent
-  starts it, rather than Claude (A3's first step).
+- Settled in A3: Codex and cursor-agent start the stdio `ttyl` server in the
+  working directory with the env the config gives it, but as it was it
+  connected to the hub as the mate and took the worker's channel (one
+  channel per mate), so the mate went deaf. The worker now serves the tools
+  on a private socket and the stdio server only pipes to it
+  (`channel/src/relay.ts`).
+- ACP agents ask the person before every ttyl tool (cursor-agent asks for
+  `set_status`, `artifact`, `reply` and `suggest_name` alike); Codex is told
+  to run them without asking.
 - opencode, Gemini, Copilot, Goose, Qwen and Kimi as artifact makers.
