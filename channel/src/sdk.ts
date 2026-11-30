@@ -11,7 +11,7 @@
 //   picked up. No query starts without a key.
 
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type {
@@ -323,6 +323,9 @@ export interface Worker {
   close(): void
 }
 
+/** What Claude Code says when the session it was asked to resume is gone. */
+const GONE = /No conversation found with session ID/
+
 /** Variables the SDK may see. Everything else, plan tokens included, stays out. */
 const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'TERM', 'TTYL_ARTIFACTS']
 
@@ -346,6 +349,9 @@ export function createWorker(o: WorkerOptions): Worker {
   const log = (m: string) => o.log?.(m)
   const lookupKey = o.apiKey ?? (() => readApiKey(o.profileDir))
   const sessionFile = join(o.home, 'session')
+  /** The running query resumes a session, and Claude Code said it's gone. */
+  let resuming = false
+  let gone = false
   const inbox: Turn[] = []
   let wake: (() => void) | null = null
   let current: Turn | null = null
@@ -526,6 +532,8 @@ export function createWorker(o: WorkerOptions): Worker {
     const settings = join(o.profileDir, '.claude/settings.json')
     const cfg = readProfileConfig(o.profileDir)
     const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
+    resuming = !!resume
+    gone = false
     abort = new AbortController()
     const outside = o.mcpServers?.() ?? {}
     outsideJson = JSON.stringify(outside)
@@ -592,7 +600,10 @@ export function createWorker(o: WorkerOptions): Worker {
       abortController: abort,
       ...(o.model || cfg.model ? { model: o.model || cfg.model } : {}),
       ...(resume ? { resume } : {}),
-      stderr: (d) => log(d.trimEnd()),
+      stderr: (d) => {
+        if (GONE.test(d)) gone = true
+        log(d.trimEnd())
+      },
     }
   }
 
@@ -765,9 +776,22 @@ export function createWorker(o: WorkerOptions): Worker {
         }
       }
     } catch (e) {
-      if (!closed) {
-        log(`query ended: ${(e as Error).message}`)
-        await finishTurn(null, (e as Error).message)
+      const message = (e as Error).message
+      if (!closed && resuming && (gone || GONE.test(message))) {
+        // The saved session is gone (its folder moved, or Claude Code
+        // pruned it): start fresh, with this turn first, so the mate never
+        // stays broken.
+        log(`couldn't resume, starting fresh: ${message}`)
+        rmSync(sessionFile, { force: true })
+        if (current) {
+          activity.end()
+          inbox.unshift(current)
+          current = null
+          turnDone = null
+        }
+      } else if (!closed) {
+        log(`query ended: ${message}`)
+        await finishTurn(null, message)
       }
     } finally {
       running = null

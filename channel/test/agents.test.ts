@@ -540,6 +540,36 @@ describe('mate tools for ACP agents', () => {
   })
 })
 
+describe('a saved conversation that is gone', () => {
+  test('Codex starts a new thread and saves it', async () => {
+    const dir = home()
+    writeFileSync(join(dir, 'codex-thread'), 'gone')
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: {} })
+      if (m.method === 'thread/resume') return out.send({ id: m.id, error: { code: -32600, message: 'no rollout found for thread id gone' } })
+      if (m.method === 'thread/start') return out.send({ id: m.id, result: { thread: { id: 'th2' } } })
+    })
+    const codex = createCodex({ rpc: new Rpc(a.t), ask: async () => 'deny', cwd: '/w', writableRoots: [], instructions: '', home: dir, version: '0' })
+    codex.warm()
+    while (readFileSync(join(dir, 'codex-thread'), 'utf8') !== 'th2') await Bun.sleep(1)
+    expect(a.seen.map((m) => m.method).filter((m) => m?.startsWith('thread/'))).toEqual(['thread/resume', 'thread/start'])
+  })
+
+  test('an ACP agent starts a new session and saves it', async () => {
+    const dir = home()
+    writeFileSync(join(dir, 'acp-opencode-session'), 'gone')
+    const a = fakeAgent((m, out) => {
+      if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+      if (m.method === 'session/load') return out.send({ id: m.id, error: { code: -32002, message: 'Resource not found' } })
+      if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: 's2' } })
+    })
+    const acp = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('opencode')!, ask: async () => 'deny', cwd: '/w', instructions: '', home: dir, version: '0' })
+    acp.warm()
+    while (readFileSync(join(dir, 'acp-opencode-session'), 'utf8') !== 's2') await Bun.sleep(1)
+    expect(a.seen.map((m) => m.method).filter((m) => m?.startsWith('session/'))).toEqual(['session/load', 'session/new'])
+  })
+})
+
 describe('the ttyl server an agent starts', () => {
   test('acts as this mate through the worker, and a reply through it is the only reply', async () => {
     const workspace = realpathSync(home())

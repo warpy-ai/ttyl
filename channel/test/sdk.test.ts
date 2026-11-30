@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
@@ -607,6 +607,38 @@ describe('profile files', () => {
     await again.idle()
     expect(runs[0]!.resume).toBeUndefined()
     expect(runs[1]!.resume).toBe('s1')
+  })
+
+  test('a saved session that is gone starts fresh with the same message', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
+    const profileDir = join(dir, 'profile')
+    const workspace = join(profileDir, 'workspaces', 'c_1')
+    const home = join(dir, 'home')
+    mkdirSync(workspace, { recursive: true })
+    mkdirSync(home)
+    writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
+    writeFileSync(join(home, 'session'), 'gone')
+    const { sdk, runs } = fakeSdk(async () => 'no idea')
+    // Claude Code exits when the session it should resume no longer exists.
+    const query = sdk.query.bind(sdk)
+    sdk.query = ((p: any) => {
+      if (p.options.resume !== 'gone') return query(p)
+      runs.push(p.options)
+      return (async function* () {
+        for await (const _ of p.prompt) {
+          p.options.stderr?.('Error: No conversation found with session ID: gone\n')
+          throw new Error('Claude Code process exited with code 1')
+        }
+      })()
+    }) as any
+    const hub = new FakeHub()
+    const worker = createWorker({ hub, sdk, profileDir, workspace, home, apiKey: () => ({ ok: true, key: 'sk-ant-test' }) })
+    worker.deliver('the code word?', meta('m_1'))
+    await worker.idle()
+    expect(runs.map((r) => r.resume)).toEqual(['gone', undefined])
+    expect(hub.requests).toEqual([{ type: 'reply', text: 'no idea', msg_id: 'm_1' }])
+    expect(readFileSync(join(home, 'session'), 'utf8')).toBe('s2')
+    worker.close()
   })
 
   test('profile settings and model are passed through', async () => {
