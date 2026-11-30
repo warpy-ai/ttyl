@@ -4244,6 +4244,10 @@ async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
         PathBuf::from(&set.repos[0].path),
         PathBuf::from(&set.repos[1].path),
     );
+    // The sweep reports worktrees as git lists them, symlinks resolved: on
+    // macOS the temporary folder's /var is /private/var.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap().display().to_string();
+    let (api_real, web_real) = (real(&api), real(&web));
     f.core.start_branch(&a.id, "ttyl/done").unwrap();
     // api: committed and pushed. web: committed, never pushed, and a file
     // left uncommitted.
@@ -4264,7 +4268,7 @@ async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
     }
     assert!(f.core.sweep_due());
     let v = f.core.sweep();
-    assert_eq!(v.removed, vec![api.display().to_string()]);
+    assert_eq!(v.removed, vec![api_real]);
     assert!(!api.exists());
     assert_eq!(v.deleted_branches.len(), 1, "{v:?}");
     assert!(v.deleted_branches[0].ends_with("api: ttyl/done"));
@@ -4283,7 +4287,7 @@ async fn the_sweep_clears_what_closed_mates_left_and_keeps_unsaved_work() {
     // commit is on no remote.
     std::fs::remove_file(web.join("wip.txt")).unwrap();
     let v = f.core.sweep();
-    assert_eq!(v.removed, vec![web.display().to_string()]);
+    assert_eq!(v.removed, vec![web_real]);
     assert_eq!(v.kept.len(), 1);
     assert_eq!(v.kept[0].reason, "unpushed commits");
     assert_eq!(v.kept[0].branch.as_deref(), Some("ttyl/done"));
