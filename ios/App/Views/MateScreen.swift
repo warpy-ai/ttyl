@@ -378,7 +378,10 @@ struct MessageRow: View {
                 if let from = message.from {
                     Text(t("from {name}", ["name": from])).font(.system(size: 12)).foregroundStyle(Theme.faint)
                 }
-                if let file = message.file {
+                if let artifact = message.artifact {
+                    // An artifact message's text is just its title, which the card shows.
+                    ArtifactCard(ref: artifact)
+                } else if let file = message.file {
                     // A sent file's text is just its name, which the card shows.
                     FileCard(source: .sent(file))
                 } else {

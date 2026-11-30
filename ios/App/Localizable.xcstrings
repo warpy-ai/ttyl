@@ -741,6 +741,16 @@
         }
       }
     },
+    "Opens this version": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre esta versão"
+          }
+        }
+      }
+    },
     "Pair": {
       "localizations": {
         "pt-BR": {
@@ -1191,12 +1201,32 @@
         }
       }
     },
+    "Updated to v{n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizado pra v{n}"
+          }
+        }
+      }
+    },
     "Usage {n} percent": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Uso {n} por cento"
+          }
+        }
+      }
+    },
+    "Version": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versão"
           }
         }
       }
@@ -1607,6 +1637,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "ttyl {version} · protocolo {n}"
+          }
+        }
+      }
+    },
+    "v{n} (latest) · {when}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v{n} (a mais nova) · {when}"
+          }
+        }
+      }
+    },
+    "v{n} available": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v{n} disponível"
+          }
+        }
+      }
+    },
+    "v{n} is newer": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "a v{n} é mais nova"
+          }
+        }
+      }
+    },
+    "v{n} · {when}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v{n} · {when}"
           }
         }
       }

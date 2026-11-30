@@ -74,6 +74,17 @@ final class AppModel: ObservableObject {
             board = Demo.board()
             connection = .live
             if Demo.briefing { briefing = Briefing(board: board, since: Demo.now() - 50 * 60_000) }
+            // `-demoPublishEvery <seconds>`: the demo artifact gets a new version that often.
+            let every = UserDefaults.standard.double(forKey: "demoPublishEvery")
+            if every > 0 {
+                streamTask = Task { [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(every))
+                        guard let self else { return }
+                        self.board = Demo.published(self.board)
+                    }
+                }
+            }
             return
         }
         #endif
@@ -219,6 +230,7 @@ final class AppModel: ObservableObject {
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
             }
+            if let id = viewing { await loadArtifacts(of: id) }
         }
     }
 
@@ -249,6 +261,7 @@ final class AppModel: ObservableObject {
             do {
                 let ms = try await client.messages(of: mateId)
                 board.load(messages: ms, for: mateId)
+                await loadArtifacts(of: mateId)
                 if (board.mates[mateId]?.unread ?? 0) > 0 || board.mates[mateId]?.back == true {
                     try await client.patch(mateId, PatchMate(read: true))
                 }
@@ -256,6 +269,18 @@ final class AppModel: ObservableObject {
                 show(error)
             }
         }
+    }
+
+    /// A mate's artifacts at their newest, for its cards' "v<n> is newer".
+    private func loadArtifacts(of mateId: String) async {
+        guard let client, let list = try? await client.artifacts(of: mateId) else { return }
+        for a in list { board.merge(artifact: a) }
+    }
+
+    /// One artifact, for a viewer opened before the list came.
+    func loadArtifact(_ id: String) async throws {
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        board.merge(artifact: try await client.artifact(id))
     }
 
     func close(_ mateId: String) {
@@ -324,11 +349,19 @@ final class AppModel: ObservableObject {
             .appendingPathComponent(source.cacheKey, isDirectory: true)
         let url = dir.appendingPathComponent(source.safeName)
         if FileManager.default.fileExists(atPath: url.path) { return url }
+        #if DEBUG
+        if Demo.isOn, case .artifact(let id, let n, _) = source {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Demo.artifactBytes(id, version: n).write(to: url, options: .atomic)
+            return url
+        }
+        #endif
         guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
         let data: Data
         switch source {
         case .sent(let f): data = try await client.file(f.id)
         case .attached(let messageId, let index, _): data = try await client.attachment(of: messageId, at: index)
+        case .artifact(let id, let n, _): data = try await client.artifact(id, version: n)
         }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)

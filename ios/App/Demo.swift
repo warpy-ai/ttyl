@@ -3,7 +3,8 @@ import Foundation
 import TtylKit
 
 /// A made-up Mac for the Simulator and screenshots: launch with `-demo`
-/// (and `-demoBriefing` for the line about time away). Debug builds only;
+/// (and `-demoBriefing` for the line about time away, `-demoPublishEvery 15`
+/// for a new version of the release notes every 15 seconds). Debug builds only;
 /// nothing here reaches a network.
 enum Demo {
     static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
@@ -67,10 +68,19 @@ enum Demo {
                 Message(id: "y1", mateId: "m5", role: .user, text: "Make the pricing page match the new tiers", createdAt: now - 12 * min),
                 Message(id: "y2", mateId: "m5", role: .mate, text: "The pricing page is live on the preview at `:4321/pricing`. Three tiers, and the annual toggle starts on yearly.\n\nOpen a PR?", createdAt: now - 6 * min, options: ["Open PR", "Not yet", "Show the diff"]),
             ],
+            "m4": [
+                Message(id: "r0", mateId: "m4", role: .user, text: "Draft the v0.9 release notes", createdAt: now - 40 * min),
+                artifactMessage(1, at: now - 36 * min),
+                Message(id: "r1", mateId: "m4", role: .user, text: "Shorter, and lead with the iPhone app", createdAt: now - 30 * min),
+                artifactMessage(2, at: now - 26 * min),
+                Message(id: "r2", mateId: "m4", role: .user, text: "Add a line about artifacts", createdAt: now - 20 * min),
+                artifactMessage(3, at: now - 18 * min),
+            ],
             "m2": [
                 Message(id: "z1", mateId: "m2", role: .user, text: "Rebuild the home screen as a queue under the honeycomb", createdAt: now - 5 * min),
             ],
         ]
+        b.artifacts = [notes.id: notesView(latest: 3, at: now - 18 * min)]
         b.turns = [
             "m5": Turn(id: "y1", startedAt: now - 10 * min, entries: [
                 TurnEntry(kind: .tool, text: "Read site/src/pages/pricing.astro", at: now - 10 * min),
@@ -84,6 +94,54 @@ enum Demo {
                 TurnEntry(kind: .tool, text: "Edit App/Theme.swift", at: now - min),
             ], draft: TurnDraft(kind: .text, text: "Now the review screen. It takes the asks in order and")),
         ]
+        return b
+    }
+
+    // ---- an artifact with versions -------------------------------------------
+
+    static let notes = ArtifactRef(id: "art1", title: "Release notes", kind: .doc, version: 1)
+
+    static func notesView(latest: Int, at: Int64) -> ArtifactView {
+        let versions = (1...latest).map {
+            ArtifactVersion(n: $0, size: Int64(artifactBytes(notes.id, version: $0).count),
+                            createdAt: at - Int64(latest - $0) * 8 * 60_000)
+        }
+        return ArtifactView(id: notes.id, mateId: "m4", workspaceId: 1, title: notes.title, kind: .doc,
+                            name: "release-notes.md", latest: latest, createdAt: versions[0].createdAt,
+                            updatedAt: at, versions: versions)
+    }
+
+    static func artifactMessage(_ n: Int, at: Int64) -> Message {
+        var ref = notes
+        ref.version = n
+        return Message(id: "rv\(n)", mateId: "m4", role: .mate, text: notes.title, createdAt: at, artifact: ref)
+    }
+
+    static func artifactBytes(_ id: String, version n: Int) -> Data {
+        let lines = [
+            "- **iPhone app.** A queue home under the honeycomb, and asks you answer in one tap.",
+            "- **Projects.** No cap on projects; ttyld picks the workspace numbers.",
+            "- **Artifacts.** A mate publishes a file once and you see every version of it.",
+            "- **Artifacts on the phone.** Cards in the conversation open the version they announce.",
+            "- **Faster CI.** Only the jobs whose files changed run.",
+        ]
+        let body = n == 1
+            ? "ttyl 0.9 is a big one. We rebuilt the iPhone app, lifted the limit on projects, and made CI faster.\n\n" + lines[0] + "\n" + lines[1] + "\n" + lines[4]
+            : lines.prefix(min(n, lines.count)).joined(separator: "\n")
+        return Data("# ttyl v0.9 (draft \(n))\n\n\(body)\n".utf8)
+    }
+
+    /// The release notes get a new version, the way the stream would say it.
+    static func published(_ board: Board) -> Board {
+        var b = board
+        guard var view = b.artifacts[notes.id] else { return b }
+        let at = now()
+        view.latest += 1
+        view.updatedAt = at
+        view.versions.append(ArtifactVersion(
+            n: view.latest, size: Int64(artifactBytes(notes.id, version: view.latest).count), createdAt: at))
+        b.apply(StreamFrame(seq: nil, event: .message(artifactMessage(view.latest, at: at))))
+        b.apply(StreamFrame(seq: nil, event: .artifact(view)))
         return b
     }
 
