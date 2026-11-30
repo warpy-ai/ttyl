@@ -6,12 +6,15 @@
 #
 # It makes a temp folder, starts a ttyld built from this checkout on its own
 # socket, data and profiles folders there, and runs `tauri dev` as
-# ai.warpy.ttyl.sandbox (its own WebKit data) with the dev server on
+# ai.warpy.ttyl.sandbox with the dev server on
 # TTYL_VITE_PORT (default 1421, never 1420). The app keeps its own files in
 # TTYL_APP_DATA_DIR and, because TTYL_SOCKET is set, uses only that ttyld: it
 # never kickstarts the launch agent, starts or replaces a ttyld, installs the
 # agent, or registers the global hotkeys. Quitting stops the ttyld; the
 # folder stays for its logs (printed at the end).
+#
+# Its WebKit storage (localStorage) is the dev binary's, shared with a plain
+# `bun tauri dev`, not the installed app's `ai.warpy.ttyl`.
 #
 # TTYLD_BIN: a ttyld to run instead of building one.
 # TTYLD_ARGS: more ttyld arguments, e.g. `--engine manual` to start no agents.
