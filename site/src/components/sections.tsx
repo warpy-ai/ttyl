@@ -71,7 +71,7 @@ export function StatusKit() {
       <Panel className="wallpaper relative min-h-[260px] overflow-hidden">
         <div className="grid w-max grid-cols-3 gap-2">
           {CREW.map((x, i) => (
-            <DockIcon key={x.slot} clippy={x} number={i + 1} active={i === pick} onClick={() => setPick(i)} onHover={(on) => on && setPick(i)} />
+            <DockIcon key={x.slot} mate={x} number={i + 1} active={i === pick} onClick={() => setPick(i)} onHover={(on) => on && setPick(i)} />
           ))}
         </div>
         <AnimatePresence mode="wait">

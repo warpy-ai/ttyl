@@ -6,9 +6,9 @@ import { t } from '@/i18n.ts'
 
 export type Status = 'running' | 'waiting' | 'ask' | 'stalled' | 'error'
 
-export type Clippy = { slot: number; name: string; status: Status; unread?: boolean; note?: string }
+export type Mate = { slot: number; name: string; status: Status; unread?: boolean; note?: string }
 
-export const CREW: Clippy[] = [
+export const CREW: Mate[] = [
   { slot: 0, name: 'research', status: 'waiting', unread: true, note: t('read 4 pages') },
   { slot: 1, name: 'code', status: 'running', note: t('running 212 tests') },
   { slot: 2, name: 'inbox', status: 'ask', note: t('wants to push a branch') },
@@ -54,19 +54,19 @@ export function StatusRing({ status, size = 46 }: { status: Status; size?: numbe
 }
 
 export function DockIcon({
-  clippy,
+  mate,
   number,
   active,
   onClick,
   onHover,
 }: {
-  clippy: Clippy
+  mate: Mate
   number: number
   active?: boolean
   onClick?: () => void
   onHover?: (on: boolean) => void
 }) {
-  const { slot, status, unread, name } = clippy
+  const { slot, status, unread, name } = mate
   return (
     <button
       type="button"
@@ -158,12 +158,12 @@ export function InputBar({
   )
 }
 
-export function BoxHeader({ clippy, number, statusText }: { clippy: Clippy; number: number; statusText: string }) {
+export function BoxHeader({ mate, number, statusText }: { mate: Mate; number: number; statusText: string }) {
   return (
     <div className="flex h-9 items-center gap-2 px-3">
-      <Glyph slot={clippy.slot} size={16} />
+      <Glyph slot={mate.slot} size={16} />
       <span className="font-mono text-[13px] font-medium text-ink">#{number}</span>
-      <span className="text-[13px] font-semibold text-ink">{clippy.name}</span>
+      <span className="text-[13px] font-semibold text-ink">{mate.name}</span>
       <span className="truncate text-[12px] text-dim">{statusText}</span>
       <span className="ml-auto flex gap-2.5 text-faint" aria-hidden>
         <svg width="11" height="11" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" strokeWidth="1.4" /></svg>
@@ -175,7 +175,7 @@ export function BoxHeader({ clippy, number, statusText }: { clippy: Clippy; numb
 }
 
 export function Box({
-  clippy,
+  mate,
   number,
   statusText,
   children,
@@ -184,7 +184,7 @@ export function Box({
   idle,
   solid,
 }: {
-  clippy: Clippy
+  mate: Mate
   number: number
   statusText: string
   children: ReactNode
@@ -198,11 +198,11 @@ export function Box({
     <div
       className={cn('flex flex-col overflow-hidden rounded-2xl transition-[background] duration-300', idle ? 'glass' : 'glass glass-shadow', className)}
       style={{
-        borderTop: `2px solid ${tintVar(clippy.slot)}`,
+        borderTop: `2px solid ${tintVar(mate.slot)}`,
         background: solid ? 'var(--solid)' : idle ? 'var(--glass-idle)' : undefined,
       }}
     >
-      <BoxHeader clippy={clippy} number={number} statusText={statusText} />
+      <BoxHeader mate={mate} number={number} statusText={statusText} />
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-3.5 pt-1 pb-3 text-[13.5px] leading-5">{children}</div>
       {footer}
     </div>

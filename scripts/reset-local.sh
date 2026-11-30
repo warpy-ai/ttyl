@@ -1,6 +1,6 @@
 #!/bin/sh
-# Wipe every trace of ttyl (and its old name, Clippy) from this Mac, so the
-# next start is a first run: onboarding, starting profiles, no sign-ins.
+# Wipe every trace of ttyl from this Mac, so the next start is a first run:
+# onboarding, starting profiles, no sign-ins.
 #
 #   scripts/reset-local.sh                 # show what would go, touch nothing
 #   scripts/reset-local.sh --yes           # do it
@@ -28,8 +28,8 @@ done
 H=$HOME
 L="$H/Library"
 uid=$(id -u)
-ids="ai.warpy.ttyl ai.warpy.clippy"
-labels="ai.warpy.ttyl.ttyld ai.warpy.clippy.clippyd"
+ids="ai.warpy.ttyl"
+labels="ai.warpy.ttyl.ttyld"
 
 run() {
   if [ $yes = 1 ]; then "$@"; else printf '  would run: %s\n' "$*"; fi
@@ -50,7 +50,7 @@ gone() {
 [ $yes = 1 ] || echo "Dry run. Nothing is changed until you pass --yes."
 
 echo "== Processes"
-for n in ttyl-app clippy-app ttyld clippyd; do
+for n in ttyl-app ttyld; do
   pgrep -x "$n" >/dev/null && { echo "  running: $n"; run pkill -x "$n"; }
 done
 pgrep -f '/ttyl.app/Contents/MacOS/' >/dev/null && run pkill -f '/ttyl.app/Contents/MacOS/'
@@ -63,13 +63,10 @@ echo "== Launch agents"
 for l in $labels; do gone "$L/LaunchAgents/$l.plist"; done
 
 echo "== Data, profiles, mates' worktrees, logs"
-gone "$L/Application Support/ttyl" "$L/Application Support/Clippy" \
-     "$H/ttyl" "$H/Clippy" \
-     "$L/Logs/ttyl" "$L/Logs/Clippy"
+gone "$L/Application Support/ttyl" "$H/ttyl" "$L/Logs/ttyl"
 
 echo "== App caches, web view storage, preferences"
-gone "$L/Caches/ttyl-app" "$L/Caches/clippy-app" \
-     "$L/WebKit/ttyl-app" "$L/WebKit/clippy-app"
+gone "$L/Caches/ttyl-app" "$L/WebKit/ttyl-app"
 for id in $ids; do
   gone "$L/Caches/$id" "$L/WebKit/$id" "$L/HTTPStorages/$id" \
        "$L/Saved Application State/$id.savedState" \
@@ -80,11 +77,9 @@ for id in $ids; do
 done
 
 echo "== Keychain"
-# Integration and GitHub tokens: service ai.warpy.ttyl (ai.warpy.clippy before
-# the rename), one item per account. Voice keys: "ttyl speech (<provider>)".
-for s in ai.warpy.ttyl ai.warpy.clippy \
-         "ttyl speech (openai)" "ttyl speech (elevenlabs)" \
-         "Clippy speech (openai)" "Clippy speech (elevenlabs)"; do
+# Integration and GitHub tokens: service ai.warpy.ttyl, one item per account.
+# Voice keys: "ttyl speech (<provider>)".
+for s in ai.warpy.ttyl "ttyl speech (openai)" "ttyl speech (elevenlabs)"; do
   n=0
   while security find-generic-password -s "$s" >/dev/null 2>&1; do
     acct=$(security find-generic-password -s "$s" 2>/dev/null | sed -n 's/.*"acct"<blob>="\(.*\)"/\1/p')
@@ -103,21 +98,21 @@ echo "== Privacy permissions (microphone, screen, input monitoring, automation)"
 for id in $ids; do run tccutil reset All "$id" 2>/dev/null; done
 
 echo "== Installer disk image and installed app"
-for v in /Volumes/ttyl /Volumes/ttyl\ * /Volumes/Clippy; do
+for v in /Volumes/ttyl /Volumes/ttyl\ *; do
   [ -d "$v" ] && run hdiutil detach "$v" -quiet
 done
-gone /Applications/ttyl.app /Applications/Clippy.app "$H/Applications/ttyl.app"
+gone /Applications/ttyl.app "$H/Applications/ttyl.app"
 
 if [ $claude = 1 ]; then
   echo "== Claude Code history of mates (~/.claude/projects)"
-  for d in "$H/.claude/projects"/-Users-*-ttyl-profiles* "$H/.claude/projects"/-Users-*-Clippy-profiles*; do
+  for d in "$H/.claude/projects"/-Users-*-ttyl-profiles*; do
     gone "$d"
   done
 fi
 
 if [ $builds = 1 ]; then
   echo "== Build caches"
-  gone "$L/Caches/ttyl" "$L/Caches/ttyl-target" "$L/Caches/clippy"
+  gone "$L/Caches/ttyl" "$L/Caches/ttyl-target"
 fi
 
 if [ $yes = 1 ]; then

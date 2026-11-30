@@ -9,10 +9,6 @@ use std::sync::Mutex;
 
 /// Keychain service name for every item ttyld stores.
 pub const SERVICE: &str = "ai.warpy.ttyl";
-/// The service name items were saved under before the rename to ttyl. Read
-/// once and moved to [`SERVICE`].
-#[cfg(target_os = "macos")]
-const OLD_SERVICE: &str = "ai.warpy.clippy";
 
 pub trait SecretStore: Send + Sync {
     fn get(&self, account: &str) -> anyhow::Result<Option<String>>;
@@ -42,18 +38,7 @@ pub struct KeychainStore;
 impl SecretStore for KeychainStore {
     fn get(&self, account: &str) -> anyhow::Result<Option<String>> {
         match keyring::Entry::new(SERVICE, account)?.get_password() {
-            Ok(v) => return Ok(Some(v)),
-            Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(e.into()),
-        }
-        let old = keyring::Entry::new(OLD_SERVICE, account)?;
-        match old.get_password() {
-            Ok(v) => {
-                if self.set(account, &v).is_ok() {
-                    let _ = old.delete_credential();
-                }
-                Ok(Some(v))
-            }
+            Ok(v) => Ok(Some(v)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.into()),
         }
@@ -64,7 +49,6 @@ impl SecretStore for KeychainStore {
     }
 
     fn delete(&self, account: &str) -> anyhow::Result<()> {
-        let _ = keyring::Entry::new(OLD_SERVICE, account)?.delete_credential();
         match keyring::Entry::new(SERVICE, account)?.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.into()),
