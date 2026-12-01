@@ -17,6 +17,16 @@ impl Record {
     pub(super) fn rosters(&self) -> impl Iterator<Item = u32> + '_ {
         std::iter::once(self.workspace).chain(self.invited.iter().copied())
     }
+
+    /// Where a new session of its starts for work in workspace `n`: there
+    /// when it is in that roster, otherwise its own workspace.
+    pub(super) fn starts_in(&self, n: u32) -> u32 {
+        if self.in_roster(n) {
+            n
+        } else {
+            self.workspace
+        }
+    }
 }
 
 /// Workspace `n`'s roster: its open mates, own and invited.

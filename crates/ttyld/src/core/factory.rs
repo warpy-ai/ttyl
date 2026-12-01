@@ -584,7 +584,10 @@ impl Core {
             return Some(Err("that mate just closed".into()));
         };
         let from_label = inner.live.get(from).map(Live::label).unwrap_or_default();
-        let from_workspace = inner.live.get(from).map_or(1, |l| l.rec.workspace);
+        let from_workspace = inner
+            .live
+            .get(from)
+            .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
         let run = current_run(&inner, from).unwrap_or_else(|| new_id("r"));
         let task = truncate(task, MAX_TASK_CHARS);
         let content = match context.map(str::trim).filter(|c| !c.is_empty()) {
@@ -593,8 +596,11 @@ impl Core {
         };
         let result = (|| -> rusqlite::Result<HandoffView> {
             // The receiver continues its own conversation in the run: the
-            // message waits in that session until the mate is in it.
-            let session = sessions::of_run(&inner.db, &to_rec, &run, &task, now)?;
+            // message waits in that session until the mate is in it. A new
+            // one is in the run's workspace when the receiver is in its
+            // roster.
+            let run_workspace = sessions::run_workspace(&inner.db, &run)?.unwrap_or(from_workspace);
+            let session = sessions::of_run(&inner.db, &to_rec, &run, run_workspace, &task, now)?;
             let mut msg = insert_message(
                 &mut inner,
                 &to_id,

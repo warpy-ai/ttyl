@@ -13,11 +13,11 @@ use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{AddComment, EditArtifact};
 use ttyl_api::api::{
-    AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, CloneRepo,
-    ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody, IntegrationApp,
-    InviteMate, IssueState, LocaleView, MergeAction, PageMessage, PatchMate, PatchProfile,
-    PatchRoutine, PullComment, PullMerge, PullReview, PutLocale, PutRemote, RemoteView, RenderIn,
-    RestoreArtifact, SendMessage, SetArtifactState,
+    AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, ClearMate,
+    CloneRepo, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody,
+    IntegrationApp, InviteMate, IssueState, LocaleView, MergeAction, PageMessage, PatchMate,
+    PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale, PutRemote,
+    RemoteView, RenderIn, RestoreArtifact, SendMessage, SetArtifactState,
 };
 
 use crate::core::{Core, CoreError};
@@ -533,12 +533,20 @@ async fn mate_sessions(
     Ok(Json(core.mate_sessions(&id)?))
 }
 
-/// Saves the mate's session and starts it on a new one.
+/// Saves the mate's session and starts it on a new one, in its own
+/// workspace or the one the body names. Clients send no body at all, or an
+/// empty one with a JSON content type.
 async fn clear_mate(
     State(core): State<Arc<Core>>,
     Path(id): Path<String>,
+    body: axum::body::Bytes,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.switch_session(&id, None)?))
+    let req: ClearMate = if body.trim_ascii().is_empty() {
+        ClearMate::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|e| CoreError::BadRequest(e.to_string()))?
+    };
+    Ok(Json(core.clear(&id, req.workspace)?))
 }
 
 /// Invites a global mate into a workspace's roster.

@@ -1,6 +1,7 @@
 //! Global mates and invites (docs/PROJECTS-PHASE-3.md, 3.3).
 
 use super::*;
+use ttyl_api::api::SessionView;
 
 fn make_global(f: &Fixture, id: &str, on: bool) -> Result<MateView> {
     f.core.patch(
@@ -10,6 +11,16 @@ fn make_global(f: &Fixture, id: &str, on: bool) -> Result<MateView> {
             ..Default::default()
         },
     )
+}
+
+fn current(f: &Fixture, id: &str) -> SessionView {
+    let session = f.core.get(id).unwrap().session.unwrap();
+    sessions_of(f, id).remove(&session).unwrap()
+}
+
+fn launch(f: &Fixture, id: &str) -> crate::engine::LaunchSpec {
+    let rec = f.core.lock().live.get(id).unwrap().rec.clone();
+    f.core.prepare_launch(&f.core.lock(), &rec).unwrap()
 }
 
 fn found(f: &Fixture, name: &str, n: u32) -> Option<String> {
@@ -183,6 +194,95 @@ async fn by_name_finds_a_global_mate_in_a_workspace_once_invited() {
 }
 
 #[tokio::test]
+async fn a_handoff_from_workspace_2_gives_the_global_mate_a_session_there() {
+    let f = fixture();
+    let (research, pm2) = research_and_pm2(&f);
+    let home = current(&f, &research.id);
+    let (c2, _rx) = connect(&f.core, &pm2.id);
+
+    // Not in workspace 2's roster yet: refused, naming the workspace.
+    let err = handoff(&f.core, &pm2.id, c2, "research", "find the docs").unwrap_err();
+    assert!(err.contains("workspace 2"), "{err}");
+
+    f.core.invite(2, &research.id).unwrap();
+    handoff(&f.core, &pm2.id, c2, "research", "say the project word").unwrap();
+    let now = current(&f, &research.id);
+    assert_ne!(now.id, home.id);
+    assert_eq!(now.workspace, 2);
+    assert_eq!(now.title, "say the project word");
+    assert!(now.run_id.is_some());
+    assert_eq!(sessions_of(&f, &research.id)[&home.id].workspace, 1);
+    // It runs there, with workspace 2's memory and its own.
+    let spec = launch(&f, &research.id);
+    let memory = f.core.config().memory_dir.canonicalize().unwrap();
+    assert_eq!(spec.project_memory, memory.join("projects/2"));
+    assert_eq!(
+        spec.mate_memory,
+        Some(memory.join("mates").join(&research.id))
+    );
+
+    // Its current session is in workspace 2, so the invite stays. Once it
+    // clears home, the invite can go, and the same handoff is refused.
+    let busy = f.core.uninvite(2, &research.id);
+    assert!(matches!(busy, Err(CoreError::Conflict(_))), "{busy:?}");
+    f.core.switch_session(&research.id, None).unwrap();
+    assert_eq!(current(&f, &research.id).workspace, 1);
+    f.core.uninvite(2, &research.id).unwrap();
+    let err = handoff(&f.core, &pm2.id, c2, "research", "again").unwrap_err();
+    assert!(err.contains("workspace 2"), "{err}");
+}
+
+#[tokio::test]
+async fn a_handoff_joins_an_unused_session_only_in_the_runs_workspace() {
+    let f = fixture();
+    let (research, pm2) = research_and_pm2(&f);
+    f.core.invite(2, &research.id).unwrap();
+    f.core.clear(&research.id, Some(2)).unwrap();
+    let fresh = current(&f, &research.id);
+    assert_eq!(fresh.workspace, 2);
+
+    let (c2, _rx) = connect(&f.core, &pm2.id);
+    handoff(&f.core, &pm2.id, c2, "research", "read the notes").unwrap();
+    let now = current(&f, &research.id);
+    assert_eq!(now.id, fresh.id, "the unused session in 2 joins the run");
+    assert!(now.run_id.is_some());
+    assert_eq!(sessions_of(&f, &research.id).len(), 2);
+}
+
+#[tokio::test]
+async fn a_clear_starts_in_a_workspace_of_the_mates_roster() {
+    let f = fixture();
+    let (research, _pm2) = research_and_pm2(&f);
+    let refused = f.core.clear(&research.id, Some(2));
+    assert!(
+        matches!(refused, Err(CoreError::Conflict(_))),
+        "{refused:?}"
+    );
+    let uri = format!("/v1/mates/{}/clear", research.id);
+    let (status, _, _) = api_with(&f.core, "POST", &uri, r#"{"workspace": 2}"#).await;
+    assert_eq!(status, 409);
+
+    f.core.invite(2, &research.id).unwrap();
+    let (status, _, body) = api_with(&f.core, "POST", &uri, r#"{"workspace": 2}"#).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let session: SessionView = serde_json::from_slice(&body).unwrap();
+    assert_eq!(session.workspace, 2);
+    assert_eq!(current(&f, &research.id).workspace, 2);
+    let memory = f.core.config().memory_dir.canonicalize().unwrap();
+    assert_eq!(
+        launch(&f, &research.id).project_memory,
+        memory.join("projects/2")
+    );
+
+    // A clear with no workspace goes home.
+    assert_eq!(post(&f, &uri).await.workspace, 1);
+    // A project mate has only its own.
+    let pm = in_ws(&f.core, "pm", None, 1);
+    let own = f.core.clear(&pm.id, Some(2));
+    assert!(matches!(own, Err(CoreError::Conflict(_))), "{own:?}");
+}
+
+#[tokio::test]
 async fn archiving_a_global_mate_drops_its_invites() {
     let f = fixture();
     let (research, _pm2) = research_and_pm2(&f);
@@ -192,4 +292,53 @@ async fn archiving_a_global_mate_drops_its_invites() {
     let back = f.core.reopen(&research.id).unwrap();
     assert!(back.global);
     assert!(back.invited.is_empty());
+}
+
+#[tokio::test]
+async fn a_global_mate_moves_home_without_the_work_it_was_invited_to() {
+    let f = fixture();
+    let (research, _pm2) = research_and_pm2(&f);
+    f.core.invite(2, &research.id).unwrap();
+    f.core.clear(&research.id, Some(2)).unwrap();
+    let move_to = |n: u32| {
+        f.core
+            .patch(
+                &research.id,
+                PatchMate {
+                    workspace: Some(n),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+    };
+
+    // Working in workspace 2, it moves home to 3: the session stays in 2.
+    let moved = move_to(3);
+    assert_eq!((moved.workspace, moved.invited.clone()), (3, vec![2]));
+    assert_eq!(current(&f, &research.id).workspace, 2);
+
+    // Moving home into a workspace it is invited to drops that invite.
+    let moved = move_to(2);
+    assert_eq!(moved.workspace, 2);
+    assert!(moved.invited.is_empty());
+    assert_eq!(current(&f, &research.id).workspace, 2);
+}
+
+#[tokio::test]
+async fn a_global_mates_artifact_in_workspace_2_is_filed_there() {
+    let f = fixture();
+    let (research, _pm2) = research_and_pm2(&f);
+    f.core.invite(2, &research.id).unwrap();
+    f.core.clear(&research.id, Some(2)).unwrap();
+    let (conn, _rx) = connect(&f.core, &research.id);
+    let folder = artifacts_of(&f.core, &research.id);
+    assert!(folder.ends_with("artifacts/2"), "{folder:?}");
+    std::fs::write(folder.join("plan.md"), "# research plan").unwrap();
+    run_turn(&f.core, &research.id, conn, "m_1");
+
+    assert_eq!(
+        artifacts_in(&f.core, &research.id, 2),
+        vec![("Plan".into(), 1)]
+    );
+    assert!(artifacts_in(&f.core, &research.id, 1).is_empty());
 }

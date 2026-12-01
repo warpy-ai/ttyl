@@ -379,6 +379,15 @@ pub struct PatchMate {
     pub global: Option<bool>,
 }
 
+/// `POST /v1/mates/{id}/clear`. The body is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ClearMate {
+    /// The workspace the new session starts in: the mate's own (the
+    /// default) or one it is invited into.
+    #[serde(default)]
+    pub workspace: Option<u32>,
+}
+
 /// `POST /v1/workspaces/{n}/roster`: invites a global mate in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InviteMate {

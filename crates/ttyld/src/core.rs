@@ -698,7 +698,7 @@ impl Core {
                 Some(_) => None,
                 None => self.make_room(&mut inner, None)?,
             };
-            let session = sessions::start(&inner.db, &rec, rec.created_at, None)?;
+            let session = sessions::start(&inner.db, &rec, rec.workspace, rec.created_at, None)?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -988,10 +988,13 @@ impl Core {
         }
         if let Some(ws) = req.workspace {
             workspaces::check_n(ws)?;
-            let home = inner.live.get(id).unwrap().rec.workspace;
+            let rec = &inner.live.get(id).unwrap().rec;
+            let home = rec.workspace;
             // It runs where its current session is, and the session moves
-            // with it.
-            let from = sessions::runs_in(&inner.db, &inner.live.get(id).unwrap().rec);
+            // with it, unless it is a global mate's in a workspace it is
+            // invited into: that work stays there.
+            let from = sessions::runs_in(&inner.db, rec);
+            let stays = rec.invited.contains(&from);
             if ws != home {
                 if let Some(n) = inner.live.get(id).unwrap().rec.name.clone() {
                     if name_taken(&inner, &n, ws, Some(id)) {
@@ -1010,24 +1013,26 @@ impl Core {
                 inner.live.get_mut(id).unwrap().rec.workspace = ws;
                 // Its own workspace's roster needs no invite.
                 Self::drop_invite(&mut inner, id, ws)?;
-                self.follow(&inner, id, sessions::Follow::Workspace(ws))?;
                 Self::audit(&inner, "mate_workspace", Some(id), &ws.to_string());
-                // Another folder, repository or variables: the session
-                // restarts there with the recent conversation, like a
-                // profile change. Otherwise it only gets the new context.
-                let (a, b) = (
-                    workspaces::load(&inner.db, from),
-                    workspaces::load(&inner.db, ws),
-                );
-                let relaunch = a.launch_part() != b.launch_part()
-                    || workspaces::load_env(&self.cfg.data_dir, from)
-                        != workspaces::load_env(&self.cfg.data_dir, ws);
-                if relaunch {
-                    drop(inner);
-                    self.restart(id)?;
-                    inner = self.lock();
-                } else {
-                    workspaces::push_context(&mut inner, id);
+                if !stays {
+                    self.follow(&inner, id, sessions::Follow::Workspace(ws))?;
+                    // Another folder, repository or variables: the session
+                    // restarts there with the recent conversation, like a
+                    // profile change. Otherwise it only gets the new context.
+                    let (a, b) = (
+                        workspaces::load(&inner.db, from),
+                        workspaces::load(&inner.db, ws),
+                    );
+                    let relaunch = a.launch_part() != b.launch_part()
+                        || workspaces::load_env(&self.cfg.data_dir, from)
+                            != workspaces::load_env(&self.cfg.data_dir, ws);
+                    if relaunch {
+                        drop(inner);
+                        self.restart(id)?;
+                        inner = self.lock();
+                    } else {
+                        workspaces::push_context(&mut inner, id);
+                    }
                 }
             }
         }
