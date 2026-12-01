@@ -7,28 +7,28 @@ import { useEffect, useRef } from 'react'
 import { Glyph } from '../lib/glyphs.tsx'
 import { label } from '../lib/store.ts'
 import { ago, GROUPS, rowLine, type Grouped, type LaterChoice } from '../lib/inbox.ts'
-import type { Attention, ClosedMate, MateView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
-/** One selectable line: an open mate, or a closed one to reopen. */
-export type InboxRow = { kind: 'mate'; mate: MateView; group: Attention } | { kind: 'closed'; closed: ClosedMate }
+/** One selectable line: a mate in the roster, or an archived one to reopen. */
+export type InboxRow = { kind: 'mate'; mate: MateView; group: Attention } | { kind: 'archived'; archived: ArchivedMate }
 
-export const rowId = (r: InboxRow) => (r.kind === 'mate' ? r.mate.id : `closed:${r.closed.id}`)
+export const rowId = (r: InboxRow) => (r.kind === 'mate' ? r.mate.id : `archived:${r.archived.id}`)
 
 /** The rows ↑↓ walk, in order: every expanded group's. */
-export function inboxRows(groups: Grouped, closed: ClosedMate[], expanded: Set<Attention>): InboxRow[] {
+export function inboxRows(groups: Grouped, archived: ArchivedMate[], expanded: Set<Attention>): InboxRow[] {
   const out: InboxRow[] = []
   for (const g of GROUPS) {
     if (!expanded.has(g.id)) continue
     for (const m of groups[g.id]) out.push({ kind: 'mate', mate: m, group: g.id })
-    if (g.id === 'settled') for (const c of closed) out.push({ kind: 'closed', closed: c })
+    if (g.id === 'settled') for (const c of archived) out.push({ kind: 'archived', archived: c })
   }
   return out
 }
 
 interface Props {
   groups: Grouped
-  closed: ClosedMate[]
+  archived: ArchivedMate[]
   expanded: Set<Attention>
   selected: string | null
   now: number
@@ -81,12 +81,12 @@ function MateRow({ m, group, now, sel, onSelect, onOpen }: { m: MateView; group:
   )
 }
 
-export function Inbox({ groups, closed, expanded, selected, now, later, onSelect, onOpen, onToggle, onLater }: Props) {
+export function Inbox({ groups, archived, expanded, selected, now, later, onSelect, onOpen, onToggle, onLater }: Props) {
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     list.current?.querySelector('.ib-row.sel')?.scrollIntoView({ block: 'nearest' })
   }, [selected])
-  const count = (g: Attention) => groups[g].length + (g === 'settled' ? closed.length : 0)
+  const count = (g: Attention) => groups[g].length + (g === 'settled' ? archived.length : 0)
   return (
     <div className="inbox glass" role="dialog" aria-label={t('Inbox')}>
       <div className="ib-list" role="listbox" ref={list}>
@@ -113,8 +113,8 @@ export function Inbox({ groups, closed, expanded, selected, now, later, onSelect
                     />
                   ))}
                   {g.id === 'settled' &&
-                    closed.map((c) => {
-                      const row: InboxRow = { kind: 'closed', closed: c }
+                    archived.map((c) => {
+                      const row: InboxRow = { kind: 'archived', archived: c }
                       const sel = selected === rowId(row)
                       return (
                         <div
@@ -128,11 +128,11 @@ export function Inbox({ groups, closed, expanded, selected, now, later, onSelect
                           <span className="ib-icon closed" />
                           <span className="ib-text">
                             <span className="ib-who">
-                              <b>{c.name ?? t('unnamed')}</b> <span className="ib-ws">{t('closed')}</span>
+                              <b>{c.name ?? t('unnamed')}</b> <span className="ib-ws">{t('archived')}</span>
                             </span>
                             <span className="ib-line">{c.last_message ?? t('No messages')}</span>
                           </span>
-                          <span className="ib-age mono">{sel ? '⏎ reopen' : ago(c.closed_at, now)}</span>
+                          <span className="ib-age mono">{sel ? '⏎ reopen' : ago(c.archived_at, now)}</span>
                         </div>
                       )
                     })}
@@ -167,4 +167,4 @@ export function Inbox({ groups, closed, expanded, selected, now, later, onSelect
 }
 
 /** The label used when the selected row is named elsewhere. */
-export const rowLabel = (r: InboxRow) => (r.kind === 'mate' ? label(r.mate) : (r.closed.name ?? t('closed mate')))
+export const rowLabel = (r: InboxRow) => (r.kind === 'mate' ? label(r.mate) : (r.archived.name ?? t('archived mate')))

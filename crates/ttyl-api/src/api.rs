@@ -237,12 +237,12 @@ fn first_workspace() -> u32 {
     1
 }
 
-/// A mate closed in the last 30 days, which can be reopened.
+/// A mate archived in the last 30 days, which can be reopened.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ClosedMate {
+pub struct ArchivedMate {
     pub id: String,
     pub name: Option<String>,
-    pub closed_at: i64,
+    pub archived_at: i64,
     pub last_message: Option<String>,
 }
 
@@ -1346,6 +1346,7 @@ pub enum StreamEvent {
     Mate {
         mate: MateView,
     },
+    /// The mate left the roster: archived.
     MateClosed {
         id: String,
     },

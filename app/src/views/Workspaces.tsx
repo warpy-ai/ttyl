@@ -219,7 +219,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   useEffect(() => {
     if (!menu && !more && !overflow) return
     const close = () => (setMenu(null), setMore(null), setOverflow(null))
-    // Enter confirms "Close mate"; any other key dismisses the menu.
+    // Enter confirms "Archive mate"; any other key dismisses the menu.
     const onKey = (e: KeyboardEvent) => {
       if (menu?.confirm && e.key === 'Enter') return
       close()
@@ -250,9 +250,9 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   }
 
   async function act(what: string, c: MateView) {
-    // window.confirm() never shows in the app's webview, so closing asks
+    // window.confirm() never shows in the app's webview, so archiving asks
     // inside the menu instead.
-    if (what === 'close') return setMenu((m) => (m ? { ...m, confirm: true } : m))
+    if (what === 'archive') return setMenu((m) => (m ? { ...m, confirm: true } : m))
     setMenu(null)
     if (what === 'rename') setRenaming(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
@@ -263,9 +263,9 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       await bridge.api('PATCH', `/v1/mates/${c.id}`, { workspace: n }).catch(() => {})
       setActive(n)
     }
-    if (what === 'close-now') {
+    if (what === 'archive-now') {
       await bridge.hideBox(c.id).catch(() => {})
-      await bridge.api('DELETE', `/v1/mates/${c.id}`).catch(() => {})
+      await bridge.api('POST', `/v1/mates/${c.id}/archive`).catch(() => {})
     }
   }
 
@@ -487,10 +487,10 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           {menu.confirm ? (
             <>
               <div className="menu-note">
-                {tx('Close {name}? It saves its memory, then its session ends.', { name: <b>{label(menu.c)}</b> })}
+                {tx('Archive {name}? It saves its memory and leaves the roster. Its sessions are kept.', { name: <b>{label(menu.c)}</b> })}
               </div>
-              <button className="danger" autoFocus onClick={() => act('close-now', menu.c)}>
-                {t('Close mate')}
+              <button className="danger" autoFocus onClick={() => act('archive-now', menu.c)}>
+                {t('Archive mate')}
               </button>
               <button onClick={() => setMenu(null)}>{t('Cancel')}</button>
             </>
@@ -509,7 +509,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 ))}
               <button onClick={() => act('move:new', menu.c)}>{t('New workspace')}</button>
               <hr />
-              <button onClick={() => act('close', menu.c)}>{t('Close mate…')}</button>
+              <button onClick={() => act('archive', menu.c)}>{t('Archive mate…')}</button>
             </>
           )}
         </div>

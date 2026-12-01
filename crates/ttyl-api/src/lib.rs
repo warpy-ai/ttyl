@@ -30,7 +30,9 @@ pub const MAX_RUNNING: u32 = 9;
 /// 2: the coding team per workspace (`/v1/workspaces/{n}/team`).
 /// 3: live turns (`activity` channel frames, `/v1/mates/{id}/turns`).
 /// 4: session terminals (`/v1/mates/{id}/terms`, `/v1/terms/{id}/io`).
-pub const API_LEVEL: u32 = 4;
+/// 5: archiving mates (`/v1/mates/{id}/archive`, `/v1/archived`) and
+///    settled sessions (`/v1/sessions/settled`).
+pub const API_LEVEL: u32 = 5;
 
 /// A fingerprint of the wire types (api.rs, channel.rs, status.rs), from
 /// build.rs. A ttyld whose fingerprint differs from the app's was built from

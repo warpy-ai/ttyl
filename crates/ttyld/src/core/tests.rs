@@ -88,7 +88,7 @@ async fn numbers_and_slots_go_past_nine() {
 
     // Closing #3 frees its slot, but its number stays reserved for a while,
     // so the next mate takes 11.
-    f.core.close(&views[2].id).unwrap();
+    f.core.archive(&views[2].id).unwrap();
     let next = new(&f.core);
     assert_eq!(next.slot, views[2].slot);
     assert_eq!(next.number, 11);
@@ -99,8 +99,31 @@ async fn reserved_number_is_skipped() {
     let f = fixture();
     let a = new(&f.core);
     let _b = new(&f.core);
-    f.core.close(&a.id).unwrap();
+    f.core.archive(&a.id).unwrap();
     assert_eq!(new(&f.core).number, 3);
+}
+
+#[tokio::test]
+async fn archiving_leaves_the_roster_and_keeps_every_session() {
+    use ttyl_api::api::SessionState;
+    let f = fixture();
+    let a = new(&f.core);
+    f.core.send(to(&[&a.id], "fix the login test")).unwrap();
+    f.core.switch_session(&a.id, None).unwrap();
+    f.core.send(to(&[&a.id], "now the docs")).unwrap();
+
+    f.core.archive(&a.id).unwrap();
+    assert!(f.core.list().iter().all(|m| m.id != a.id));
+    assert_eq!(f.core.archived().unwrap()[0].id, a.id);
+    let kept = f.core.mate_sessions(&a.id).unwrap();
+    assert_eq!(kept.len(), 2);
+    assert!(kept.iter().all(|s| s.state == SessionState::Archived));
+
+    let back = f.core.reopen(&a.id).unwrap();
+    assert!(f.core.list().iter().any(|m| m.id == a.id));
+    assert!(f.core.archived().unwrap().is_empty());
+    assert_eq!(session_state(&f.core, &back.id).1, SessionState::Active);
+    assert_eq!(f.core.mate_sessions(&a.id).unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -1083,7 +1106,7 @@ async fn close_gives_a_last_turn_then_ends() {
     let f = fixture();
     let a = new(&f.core);
     let (conn, mut rx) = connect(&f.core, &a.id);
-    f.core.close(&a.id).unwrap();
+    f.core.archive(&a.id).unwrap();
     assert!(f.core.list().is_empty());
     let evs = events(&mut rx);
     assert_eq!(evs[0].0, CLOSING_TEXT);
@@ -1245,8 +1268,8 @@ async fn closed_mates_can_be_reopened_with_history() {
     f.core
         .send(to(&[&a.id], "find the cheapest flight"))
         .unwrap();
-    f.core.close(&a.id).unwrap();
-    let closed = f.core.closed().unwrap();
+    f.core.archive(&a.id).unwrap();
+    let closed = f.core.archived().unwrap();
     assert_eq!(closed.len(), 1);
     assert_eq!(closed[0].name.as_deref(), Some("scout"));
     assert_eq!(
@@ -1256,7 +1279,7 @@ async fn closed_mates_can_be_reopened_with_history() {
 
     let v = f.core.reopen(&a.id).unwrap();
     assert_eq!(v.name.as_deref(), Some("scout"));
-    assert!(f.core.closed().unwrap().is_empty());
+    assert!(f.core.archived().unwrap().is_empty());
     assert!(matches!(f.core.reopen(&a.id), Err(CoreError::Conflict(_))));
 
     // The new session gets the transcript first.
@@ -1279,7 +1302,7 @@ async fn reopen_drops_a_name_that_was_taken() {
             ..Default::default()
         })
         .unwrap();
-    f.core.close(&a.id).unwrap();
+    f.core.archive(&a.id).unwrap();
     f.core
         .create(CreateMate {
             name: Some("scout".into()),
@@ -2096,8 +2119,8 @@ async fn team_setup_gives_each_mate_its_own_worktree() {
     // Closing removes a clean worktree; dirty ones stay.
     std::fs::write(wt_review.join("notes.txt"), "wip\n").unwrap();
     let core = Arc::clone(&f.core);
-    core.close(&eng.id).unwrap();
-    core.close(&review.id).unwrap();
+    core.archive(&eng.id).unwrap();
+    core.archive(&review.id).unwrap();
     for _ in 0..100 {
         if !wt_eng.exists() {
             break;
@@ -3348,7 +3371,7 @@ async fn helpers_start_report_and_close_with_their_parent() {
     assert!(f.core.list().iter().all(|m| m.id != h.id));
 
     // Closing the parent closes the rest.
-    f.core.close(&p.id).unwrap();
+    f.core.archive(&p.id).unwrap();
     assert!(f.core.list().iter().all(|m| m.parent.is_none()));
 }
 
@@ -3533,6 +3556,8 @@ async fn a_tenth_running_session_settles_the_oldest_idle_one() {
 async fn a_sleeping_mate_waits_for_room_to_wake() {
     let f = fixture();
     let a = new(&f.core);
+    f.core
+        .wait_started(&a.id, std::time::Duration::from_secs(10));
     let (conn, _rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "hi")).unwrap();
     reply(&f.core, &a.id, conn, "Done.");
@@ -3561,6 +3586,8 @@ async fn a_mate_settled_for_a_day_sleeps_and_wakes_in_its_session() {
     let a = new(&f.core);
     let b = new(&f.core);
     for v in [&a, &b] {
+        f.core
+            .wait_started(&v.id, std::time::Duration::from_secs(10));
         let (conn, _rx) = connect(&f.core, &v.id);
         f.core.send(to(&[&v.id], "hi")).unwrap();
         reply(&f.core, &v.id, conn, "Hi.");
@@ -4466,7 +4493,7 @@ async fn session_terminals_over_the_socket() {
         .await
         .unwrap();
     // Closing the mate closes its terminals.
-    f.core.close(&mate.id).unwrap();
+    f.core.archive(&mate.id).unwrap();
     assert!(f.core.terms.list(&mate.id).is_empty());
 }
 
@@ -5248,7 +5275,7 @@ fn mates_from_before_sessions_get_one_session_each() {
     drop(old);
 
     let db = crate::db::open(&path).unwrap();
-    // Open mates' sessions are active, the closed one's done. The title is
+    // Open mates' sessions are active, the closed one's archived. The title is
     // the first owner chat message with words in it, on one line.
     assert_eq!(
         table(
@@ -5262,7 +5289,7 @@ fn mates_from_before_sessions_get_one_session_each() {
             "c_pm | active | Plan the login page for the new onboarding flow, with SSO a… \
              | claude | 2 | 100 | 400 | NULL | NULL",
             "c_eng | active | Untitled | codex | 2 | 200 | 220 | NULL | NULL",
-            "c_old | done | Summarize my inbox | claude | 1 | 300 | 320 | NULL | NULL",
+            "c_old | archived | Summarize my inbox | claude | 1 | 300 | 320 | NULL | NULL",
         ]
     );
     assert_eq!(table(&db, "SELECT COUNT(*) FROM sessions"), ["3"]);
@@ -5382,10 +5409,10 @@ async fn a_new_mate_works_in_one_session_the_owner_names() {
     assert_eq!(moved.len(), 1);
     assert_eq!(moved[0].agent, "claude");
 
-    f.core.close(&a.id).unwrap();
+    f.core.archive(&a.id).unwrap();
     assert_eq!(
         f.core.mate_sessions(&a.id).unwrap()[0].state,
-        SessionState::Done
+        SessionState::Archived
     );
     f.core.reopen(&a.id).unwrap();
     let back = f.core.mate_sessions(&a.id).unwrap();

@@ -305,7 +305,7 @@ impl Core {
         helper: &str,
     ) -> std::result::Result<String, String> {
         let id = self.find_helper(from, helper)?;
-        self.close(&id).map_err(|e| e.to_string())?;
+        self.archive(&id).map_err(|e| e.to_string())?;
         Ok("Closed.".into())
     }
 }

@@ -551,7 +551,7 @@ pub(crate) fn backfill(db: &Connection) -> rusqlite::Result<()> {
             .optional()?
             .unwrap_or(created_at);
         let state = if closed {
-            SessionState::Done
+            SessionState::Archived
         } else {
             SessionState::Active
         };
@@ -604,5 +604,11 @@ pub(crate) fn backfill(db: &Connection) -> rusqlite::Result<()> {
             ],
         )?;
     }
+    // Mates closed before closing became archiving.
+    tx.execute(
+        "UPDATE sessions SET state = ?1
+         WHERE state = ?2 AND mate_id IN (SELECT id FROM mates WHERE closed_at IS NOT NULL)",
+        params![SessionState::Archived.as_str(), SessionState::Done.as_str()],
+    )?;
     tx.commit()
 }

@@ -11,7 +11,7 @@ use base64::Engine as _;
 use rusqlite::{params, Connection, OptionalExtension};
 use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
-    ApprovalView, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind, ClosedMate,
+    ApprovalView, ArchivedMate, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
     Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult, SessionState,
     StreamEvent, WindowState, EFFORT_LEVELS,
@@ -25,7 +25,7 @@ use crate::util::{new_id, new_secret, now_ms, secrets_match, write_private};
 
 /// A freed number stays reserved this long so `⌘3` doesn't land on a stranger.
 pub const NUMBER_RESERVE_MS: i64 = 10 * 60_000;
-/// Closed mates can be reopened for this long.
+/// Archived mates can be reopened for this long.
 pub const REOPEN_WINDOW_MS: i64 = 30 * 24 * 3_600_000;
 /// How long a closing mate gets to save its memory.
 pub const CLOSE_GRACE_MS: u64 = 45_000;
@@ -46,7 +46,7 @@ const CODE_SETTINGS: &str = include_str!("../../../profiles/code/.claude/setting
 
 pub const NUDGE_TEXT: &str = "You've been quiet for 10 minutes. If you're stuck, say so; \
 if you're working, update your status.";
-pub const CLOSING_TEXT: &str = "This mate is closing. Save anything lasting from this \
+pub const CLOSING_TEXT: &str = "This mate is being archived. Save anything lasting from this \
 conversation to memory in one turn, then reply with one line saying what you noted.";
 
 #[derive(Debug, Clone)]
@@ -1121,9 +1121,10 @@ impl Core {
         Self::audit(inner, "rename", Some(id), name.as_deref().unwrap_or(""));
     }
 
-    /// Closes a mate: it leaves the dock at once, gets one last turn to
-    /// save memory, then its session ends.
-    pub fn close(self: &Arc<Self>, id: &str) -> Result<()> {
+    /// Archives a mate: it leaves the roster at once, gets one last turn
+    /// to save memory, then its worker stops. Its sessions are kept,
+    /// archived, and it can be reopened for 30 days.
+    pub fn archive(self: &Arc<Self>, id: &str) -> Result<()> {
         self.terms.close_mate(id, &self.events);
         let connected = {
             let mut inner = self.lock();
@@ -1133,13 +1134,17 @@ impl Core {
                 "UPDATE mates SET closed_at = ?2 WHERE id = ?1",
                 params![id, now],
             )?;
-            self.follow(&inner, id, sessions::Follow::State(SessionState::Done))?;
+            inner.db.execute(
+                "UPDATE sessions SET state = ?2 WHERE mate_id = ?1",
+                params![id, SessionState::Archived.as_str()],
+            )?;
+            self.publish_session(&inner, id)?;
             inner.db.execute(
                 "UPDATE approvals SET resolved_at = ?2, behavior = 'deny'
                  WHERE mate_id = ?1 AND resolved_at IS NULL",
                 params![id, now],
             )?;
-            Self::audit(&inner, "mate_close", Some(id), "");
+            Self::audit(&inner, "mate_archive", Some(id), "");
             let l = inner.live.get_mut(id).unwrap();
             l.closing = true;
             l.send(DaemonFrame::Event {
@@ -1161,7 +1166,7 @@ impl Core {
         // Its helpers go with it.
         let helpers = Self::helpers_of(&self.lock(), id);
         for h in helpers {
-            let _ = self.close(&h);
+            let _ = self.archive(&h);
         }
         if connected {
             let core = Arc::clone(self);
@@ -1264,8 +1269,8 @@ impl Core {
         Ok(Self::view(&inner, open_live(&inner, id)?))
     }
 
-    /// Mates closed in the last 30 days, newest first, for reopening.
-    pub fn closed(&self) -> Result<Vec<ClosedMate>> {
+    /// Mates archived in the last 30 days, newest first, for reopening.
+    pub fn archived(&self) -> Result<Vec<ArchivedMate>> {
         let inner = self.lock();
         let mut stmt = inner.db.prepare(
             "SELECT c.id, c.name, c.closed_at,
@@ -1275,22 +1280,22 @@ impl Core {
              ORDER BY c.closed_at DESC LIMIT 20",
         )?;
         let rows = stmt.query_map([now_ms() - REOPEN_WINDOW_MS], |r| {
-            Ok(ClosedMate {
+            Ok(ArchivedMate {
                 id: r.get(0)?,
                 name: r.get(1)?,
-                closed_at: r.get(2)?,
+                archived_at: r.get(2)?,
                 last_message: r.get::<_, Option<String>>(3)?.map(|t| truncate(&t, 120)),
             })
         })?;
-        let out: Vec<ClosedMate> = rows.collect::<rusqlite::Result<_>>()?;
+        let out: Vec<ArchivedMate> = rows.collect::<rusqlite::Result<_>>()?;
         Ok(out
             .into_iter()
             .filter(|c| !inner.live.contains_key(&c.id))
             .collect())
     }
 
-    /// Reopens a closed mate: same history, a new session with the last 20
-    /// messages as context, and the lowest free number.
+    /// Reopens an archived mate: same history, a new worker with the last
+    /// 20 messages as context, and the lowest free number.
     pub fn reopen(&self, id: &str) -> Result<MateView> {
         let (spec, settled) = {
             let mut inner = self.lock();
@@ -1312,7 +1317,7 @@ impl Core {
             let (mut rec, closed_at) = row
                 .filter(|(_, at)| now - at < REOPEN_WINDOW_MS)
                 .ok_or_else(|| {
-                    CoreError::NotFound("no recently closed mate with that id".into())
+                    CoreError::NotFound("no recently archived mate with that id".into())
                 })?;
             let _ = closed_at;
             let settled = self.make_room(&mut inner, None)?;
@@ -1363,7 +1368,7 @@ impl Core {
                 &mut inner,
                 id,
                 &history,
-                "You were closed and have been reopened.",
+                "You were archived and have been reopened.",
             )?;
             (spec, settled)
         };

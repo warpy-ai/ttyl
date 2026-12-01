@@ -9,7 +9,7 @@ import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { matesIn, route, switchTo, targetIds, toRequest, workspaceSlug, WORKSPACE_WORD, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ClosedMate, MateView, PermissionMode, QueuedMessage, SendResult, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, SendResult, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
@@ -87,7 +87,7 @@ function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp
     )
   if (to.kind === 'new') return <span className="chip new">{!to.name && to.workspace ? t('new in workspace {n}', { n: to.workspace }) : t('new: {name}', { name: to.name })}</span>
   const c = open.find((x) => x.id === to.id)
-  if (!c) return <span className="chip closed">{t('closed')}</span>
+  if (!c) return <span className="chip closed">{t('archived')}</span>
   return (
     <span className="chip">
       <Glyph slot={c.slot} size={16} />
@@ -244,7 +244,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   useEffect(() => saveStash(stashList), [stashList])
 
-  // Notes and context for mates that closed go away.
+  // Notes and context for archived mates go away.
   useEffect(() => {
     if (!state.connected) return
     const ids = new Set(open.map((c) => c.id))
@@ -312,7 +312,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [inbox, setInbox] = useState(false)
   const [expanded, setExpanded] = useState<Set<Attention>>(() => new Set(['needs_you']))
   const [sel, setSel] = useState<string | null>(null)
-  const [closedList, setClosedList] = useState<ClosedMate[]>([])
+  const [archivedList, setArchivedList] = useState<ArchivedMate[]>([])
   const [laterMenu, setLaterMenu] = useState<{ choices: LaterChoice[]; active: number } | null>(null)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -320,7 +320,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     return () => clearInterval(t)
   }, [])
   const groups = useMemo(() => groupMates(open, now), [open, now])
-  const rows = useMemo(() => inboxRows(groups, closedList, expanded), [groups, closedList, expanded])
+  const rows = useMemo(() => inboxRows(groups, archivedList, expanded), [groups, archivedList, expanded])
   const needsYou = needsYouCount(open, now)
   const selIndex = useRef(0)
 
@@ -334,7 +334,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     setNow(Date.now())
     setPalette(false)
     setLaterMenu(null)
-    bridge.api<ClosedMate[]>('GET', '/v1/closed').then(setClosedList, () => setClosedList([]))
+    bridge.api<ArchivedMate[]>('GET', '/v1/archived').then(setArchivedList, () => setArchivedList([]))
     const g = groupMates(ctx.current.open, Date.now())
     const first: Attention = g.needs_you.length ? 'needs_you' : g.working.length ? 'working' : 'needs_you'
     const exp = new Set<Attention>(['needs_you', first])
@@ -354,7 +354,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   inboxRef.current = { inbox, openInbox, closeInbox }
   useEffect(() => bridge.onInbox(() => (inboxRef.current.inbox ? inboxRef.current.closeInbox() : inboxRef.current.openInbox())), [bridge])
 
-  // A row that leaves the list (answered, read, closed) hands the
+  // A row that leaves the list (answered, read, archived) hands the
   // selection to the one that took its place.
   useEffect(() => {
     if (!inbox) return
@@ -377,11 +377,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const at = cur?.kind === 'mate' ? order.indexOf(cur.group) : cur ? 3 : -1
     for (let k = 1; k <= 4; k++) {
       const g = order[(at + (back ? -k : k) + 8) % 4]!
-      const has = groups[g].length || (g === 'settled' && closedList.length)
+      const has = groups[g].length || (g === 'settled' && archivedList.length)
       if (!has) continue
       const exp = new Set(expanded).add(g)
       setExpanded(exp)
-      const first = inboxRows(groups, closedList, exp).find((r) => (r.kind === 'mate' ? r.group === g : g === 'settled'))
+      const first = inboxRows(groups, archivedList, exp).find((r) => (r.kind === 'mate' ? r.group === g : g === 'settled'))
       return selectRow(first)
     }
   }
@@ -398,9 +398,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   async function inboxAction(what: 'open' | 'settle' | 'reopen', row = selRow) {
     if (!row) return
     try {
-      if (row.kind === 'closed') {
-        const m = await bridge.api<MateView>('POST', `/v1/mates/${row.closed.id}/reopen`)
-        setClosedList((l) => l.filter((c) => c.id !== row.closed.id))
+      if (row.kind === 'archived') {
+        const m = await bridge.api<MateView>('POST', `/v1/mates/${row.archived.id}/reopen`)
+        setArchivedList((l) => l.filter((c) => c.id !== row.archived.id))
         setTarget([{ kind: 'mate', id: m.id }])
         return void bridge.openBox(m.id, { focus: false })
       }
@@ -449,9 +449,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (e.code === 'KeyE') return void inboxAction('settle'), true
       if (e.code === 'KeyL') return startLater(), true
     }
-    // ⏎ on an empty field opens the row (or reopens a closed mate).
+    // ⏎ on an empty field opens the row (or reopens an archived mate).
     if (plain && !e.shiftKey && e.key === 'Enter' && !hasDraft() && selRow) {
-      return void inboxAction(selRow.kind === 'closed' ? 'reopen' : 'open'), true
+      return void inboxAction(selRow.kind === 'archived' ? 'reopen' : 'open'), true
     }
     if (e.key === 'Escape' && !text) return closeInbox(), true
     return false
@@ -647,7 +647,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
   }
 
-  const closedSticky = target.some((t) => t.kind === 'mate' && !open.some((c) => c.id === t.id))
+  const archivedSticky = target.some((t) => t.kind === 'mate' && !open.some((c) => c.id === t.id))
 
   // Mention autocomplete: an @word being typed, at the start or mid-sentence.
   const mention = /(?:^|\s)@([\w-]*(?::[\w-]*)?)$/.exec(text)
@@ -829,7 +829,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             () => setCmdNote(`Stopped ${label(m)}.`),
             (e) => setError(String((e as Error).message ?? e)),
           ),
-        close: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askClose(m.id)),
+        archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
         sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
         newMate: () => (setTarget([]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
@@ -883,7 +883,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const toAll = via.targets.some((t) => t.kind === 'all')
     const withNotes = forTargets(notes, toIds, toAll)
     const extras = withNotes.length > 0 || contextIds.length > 0
-    if (busy || (!via.text.trim() && !extras && !attachedRef.current.length && !uploads.current.size) || (closedSticky && via === typed)) return
+    if (busy || (!via.text.trim() && !extras && !attachedRef.current.length && !uploads.current.size) || (archivedSticky && via === typed)) return
     setBusy(true)
     setError(null)
     setPending(null)
@@ -1037,7 +1037,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     // The box shortcuts act on the addressed mate's box from here too
     // (docs/SPEC.md, "Keyboard shortcuts"): ⌘J moves the keyboard to it,
-    // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W close.
+    // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W archive.
     const box = boxShortcut(e)
     if (box) {
       const [only] = target
@@ -1048,7 +1048,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       else if (box === 'minimize') void bridge.hideBox(id)
       else if (box === 'expand') void bridge.toggleExpand(id)
       else if (box === 'focus') void bridge.toggleFocus(id)
-      else void bridge.openBox(id, { focus: true }).then(() => bridge.askClose(id))
+      else void bridge.openBox(id, { focus: true }).then(() => bridge.askArchive(id))
       return
     }
     if (e.metaKey && e.key.toLowerCase() === 'n') {
@@ -1120,13 +1120,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         {inbox && !palette && (
           <Inbox
             groups={groups}
-            closed={closedList}
+            archived={archivedList}
             expanded={expanded}
             selected={sel}
             now={now}
             later={laterMenu}
             onSelect={(row) => (selectRow(row), input.current?.focus())}
-            onOpen={(row) => void inboxAction(row.kind === 'closed' ? 'reopen' : 'open', row)}
+            onOpen={(row) => void inboxAction(row.kind === 'archived' ? 'reopen' : 'open', row)}
             onToggle={toggleGroup}
             onLater={(i) => void pickLater(i)}
           />
@@ -1184,7 +1184,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       {error && (
         <div className="bar-error glass">
           {error}
-          {/close one first/.test(error) && <CloseSuggestions bridge={bridge} open={open} onClosed={() => setError(null)} />}
+          {/archive a mate/.test(error) && <ArchiveSuggestions bridge={bridge} open={open} onArchived={() => setError(null)} />}
         </div>
       )}
       {review.length > 0 && (
@@ -1280,7 +1280,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
               <Chip key={i} t={c} open={open} followUp={followUp} />
             ),
           )}
-          {closedSticky && <span className="chip closed">{t('closed')}</span>}
+          {archivedSticky && <span className="chip closed">{t('archived')}</span>}
         </div>
         {sent ? (
           <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
@@ -1720,8 +1720,8 @@ function VoiceOrb({ state, level }: { state: 'listening' | 'thinking'; level?: n
   )
 }
 
-/** When the dock is full, offer the mates that have waited longest. */
-function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: MateView[]; onClosed(): void }) {
+/** When nine sessions run and none is idle, offer the mates that have waited longest. */
+function ArchiveSuggestions({ bridge, open, onArchived }: { bridge: Bridge; open: MateView[]; onArchived(): void }) {
   const idle = open
     .filter((c) => c.status === 'waiting')
     .sort((a, b) => a.status_since - b.status_since)
@@ -1733,13 +1733,13 @@ function CloseSuggestions({ bridge, open, onClosed }: { bridge: Bridge; open: Ma
         <button
           key={c.id}
           className="chip answer"
-          title={t('Close this mate (it saves its memory first)')}
+          title={t('Archive this mate (it saves its memory first)')}
           onClick={async () => {
-            await bridge.api('DELETE', `/v1/mates/${c.id}`).catch(() => {})
-            onClosed()
+            await bridge.api('POST', `/v1/mates/${c.id}/archive`).catch(() => {})
+            onArchived()
           }}
         >
-          <Glyph slot={c.slot} size={16} /> {t('close {name}', { name: label(c) })}
+          <Glyph slot={c.slot} size={16} /> {t('archive {name}', { name: label(c) })}
         </button>
       ))}
     </div>
