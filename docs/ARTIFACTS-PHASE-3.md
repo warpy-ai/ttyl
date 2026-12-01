@@ -469,22 +469,76 @@ What landed, where it differs from the plan above:
 
 ## C11. Mates are told
 
-- [ ] Depends on: C8 and projects 3.0. The sharing sentence waits for C3.
+- [x] Depends on: C8 and projects 3.0. The sharing sentence waits for C3.
   The composed instructions stay inside 3.0's budget, trunk plus 8 KB for a
   Codex mate, measured with memory and these lines together.
-- [ ] Edits: `channel/src/tools.ts` (the `artifact` and `preview`
+- [x] Edits: `channel/src/tools.ts` (the `artifact` and `preview`
   descriptions), `channel/src/agent-env.ts`.
-- [ ] Builds: a mate learns (once sharing ships) that a shared link is public
+- [x] Builds: a mate learns (once sharing ships) that a shared link is public
   to anyone who has it, so it never publishes secrets in an artifact; that your
   edits and comments arrive as a message and its next version should keep
   your edit; and how to ask for the two grants with MCP Apps calls. `preview`
   answers the bridge's calls with a stub, so a mate can check an
   interactive page before you see it.
-- [ ] Unit: the instruction tests in channel, and preview's stub.
+- [x] Unit: the instruction tests in channel, and preview's stub.
 - [ ] Live: a Claude, a Codex and a cursor-agent mate each asked for "a
   packing checklist I can tick on my phone". Pass: each page asks for
   "remember state" only, previews clean, and keeps ticks on the Mac.
-- [ ] Perf: n/a.
+- [x] Perf: n/a.
+
+What landed, where it differs from the plan above:
+
+- Everything is in the `artifact` and `preview` tool descriptions, which
+  every engine lists. `agent-env.ts` is unchanged, so a Codex mate's
+  composed instructions stay at 19,324 bytes, 565 under 3.0's gate, measured
+  on 3.5's own fixture (20 subjects per layer, 30 journal sessions).
+- The `artifact` description says you can edit a doc and comment on its
+  lines, that either comes back as your message, and that the next version
+  starts from your text and keeps your edit. Then `BRIDGE_RULES`: a `call`
+  helper to copy as it is, `ui/initialize` first, "remember state"
+  (`ttyl/state/get`, `ttyl/state/set`) and "message the mate"
+  (`ui/message`, which reaches the mate as a `handoff` from the page), each
+  asked of you once, `-32001` for your no, and a page that keeps working
+  when a call is refused or never answered. Only `-32001` is named: the
+  preview explains every other refusal.
+- The preview's stub is in the helper's host page
+  (`crates/ttyl-preview/main.swift`): the app host's methods, checks,
+  answers and error codes, plus ttyld's 64 KB state and 16 KB message
+  limits, with every grant given and state kept for the load. The answer
+  gains `grants`, what the app would ask you for, and a console kind
+  `bridge` for each call the app would refuse. The mate reads "It asks the
+  person for "remember state"." `page-rules.test.ts` keeps the stub's
+  method table, grants and codes in step with `frameHost.ts`, and ttyld's
+  preview tests run the same `call` helper against the real helper.
+- Found in the live run: every mate may write an artifact into
+  `$TTYL_ARTIFACTS`, which is outside its working directory, and `preview`
+  read only the working directory. A Claude mate wrote its checklist there,
+  `preview` refused it, and the page published untested. `preview` now
+  reads that folder too; `artifact` and `send_file` still don't.
+- `artifact` on a file in `$TTYL_ARTIFACTS` answers that the folder
+  publishes it when the turn ends, rather than "outside your working
+  directory". Publishing it from the tool too could make a second artifact
+  for the same file where the folder's path has a symlink in it, as `/tmp`
+  does.
+- The `artifact` description is 3,068 bytes, up from 1,528, and `preview`'s
+  586, up from 345. They are in every mate's context on every turn, but
+  outside the Codex instructions gate.
+- Live, 2026-12-01, a throwaway ttyld, Claude Code with the default model.
+  The Claude mate wrote `packing.html` into `$TTYL_ARTIFACTS` with the
+  `call` helper as given, previewed it ("It asks the person for "remember
+  state". No console errors or warnings."), and the folder published it.
+  The page calls `ui/initialize`, `ttyl/state/get` and `ttyl/state/set`,
+  never `ui/message` or `localStorage`. `POST /v1/render` gave the same
+  in light and dark. The app wasn't built, so a stand-in tab ran the page
+  under the app's own `frameHost.ts` (bundled) against that ttyld, in a
+  Chromium pane with the frame as `srcdoc` (the pane refuses subframe
+  loads). It asked for "remember state" once; after Allow, two ticks were
+  in `GET /v1/artifacts/{id}/state`, came back on a fresh load with no
+  prompt, and survived a ttyld restart.
+- Not run: cursor-agent is installed, but its account is on Cursor's Free
+  plan and out of usage ("Upgrade your plan to continue"), and Codex isn't
+  installed on the test Mac. Both get the same tool descriptions through
+  the same tools, so the box stays open for them.
 
 ## Still unproven
 
