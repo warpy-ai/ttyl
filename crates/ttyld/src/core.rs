@@ -1019,14 +1019,7 @@ impl Core {
                     // Another folder, repository or variables: the session
                     // restarts there with the recent conversation, like a
                     // profile change. Otherwise it only gets the new context.
-                    let (a, b) = (
-                        workspaces::load(&inner.db, from),
-                        workspaces::load(&inner.db, ws),
-                    );
-                    let relaunch = a.launch_part() != b.launch_part()
-                        || workspaces::load_env(&self.cfg.data_dir, from)
-                            != workspaces::load_env(&self.cfg.data_dir, ws);
-                    if relaunch {
+                    if self.relaunches(&inner.db, from, ws) {
                         drop(inner);
                         self.restart(id)?;
                         inner = self.lock();

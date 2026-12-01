@@ -616,8 +616,10 @@ impl Core {
     }
 
     /// Removes a workspace: its mates move to workspace 1 (restarting if
-    /// that changes their folder), then its settings and variables go.
-    /// Workspace 1 always stays. Returns the mates that moved.
+    /// that changes their folder), the global mates invited in leave its
+    /// roster, one working there going back to its own workspace, then its
+    /// settings and variables go. Workspace 1 always stays. Returns the
+    /// mates that moved.
     pub fn remove_workspace(self: &Arc<Self>, n: u32) -> Result<Vec<String>> {
         check_n(n)?;
         if n == 1 {
@@ -658,6 +660,16 @@ impl Core {
                 },
             )?;
         }
+        let guests: Vec<String> = {
+            let inner = self.lock();
+            roster::roster(&inner, n)
+                .filter(|l| l.rec.workspace != n)
+                .map(|l| l.rec.id.clone())
+                .collect()
+        };
+        for id in &guests {
+            self.send_home(id, n)?;
+        }
         {
             let inner = self.lock();
             inner
@@ -672,6 +684,34 @@ impl Core {
         let _ = std::fs::remove_file(env_path(&self.cfg.data_dir, n));
         self.emit(StreamEvent::WorkspaceRemoved { n });
         Ok(ids)
+    }
+
+    /// Takes an invited mate out of workspace `n`'s roster, its current
+    /// session going back to its own workspace when it is in `n`.
+    fn send_home(&self, id: &str, n: u32) -> Result<()> {
+        let mut inner = self.lock();
+        Self::drop_invite(&mut inner, id, n)?;
+        let rec = open_live(&inner, id)?.rec.clone();
+        if sessions::runs_in(&inner.db, &rec) == n {
+            self.follow(&inner, id, sessions::Follow::Workspace(rec.workspace))?;
+            if self.relaunches(&inner.db, n, rec.workspace) {
+                drop(inner);
+                self.restart(id)?;
+                inner = self.lock();
+            } else {
+                push_context(&mut inner, id);
+            }
+        }
+        self.publish_mate(&inner, id);
+        Ok(())
+    }
+
+    /// Whether a session moving from workspace `from` to `to` restarts its
+    /// worker: another folder, repository or variables. Otherwise the new
+    /// context is enough.
+    pub(super) fn relaunches(&self, db: &Connection, from: u32, to: u32) -> bool {
+        load(db, from).launch_part() != load(db, to).launch_part()
+            || load_env(&self.cfg.data_dir, from) != load_env(&self.cfg.data_dir, to)
     }
 
     /// Sends a mate its workspace's context, unless this session already

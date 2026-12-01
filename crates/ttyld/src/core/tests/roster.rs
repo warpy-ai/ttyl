@@ -283,6 +283,42 @@ async fn a_clear_starts_in_a_workspace_of_the_mates_roster() {
 }
 
 #[tokio::test]
+async fn removing_a_workspace_sends_the_global_mate_working_there_home() {
+    let f = fixture();
+    let (research, _pm2) = research_and_pm2(&f);
+    let dir = tempfile::tempdir().unwrap();
+    f.core
+        .put_workspace(
+            2,
+            PutWorkspace {
+                dirs: Some(vec![dir.path().display().to_string()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    f.core.invite(2, &research.id).unwrap();
+    f.core.invite(3, &research.id).unwrap();
+    f.core.clear(&research.id, Some(2)).unwrap();
+    let there = current(&f, &research.id);
+    assert_eq!(
+        launch(&f, &research.id).cwd,
+        dir.path().canonicalize().unwrap()
+    );
+
+    f.core.remove_workspace(2).unwrap();
+    let view = f.core.get(&research.id).unwrap();
+    assert_eq!(view.invited, vec![3]);
+    assert_eq!(view.workspace, 1);
+    let now = current(&f, &research.id);
+    assert_eq!(now.id, there.id);
+    assert_eq!(now.workspace, 1);
+    assert_ne!(
+        launch(&f, &research.id).cwd,
+        dir.path().canonicalize().unwrap()
+    );
+}
+
+#[tokio::test]
 async fn archiving_a_global_mate_drops_its_invites() {
     let f = fixture();
     let (research, _pm2) = research_and_pm2(&f);
