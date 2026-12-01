@@ -174,6 +174,57 @@ Mates still write memory when they learn something lasting, as BEHAVIOR.md
 says. The wrap-up turn that closing a mate gets today moves to the end of a
 session: write the journal line, and file anything lasting in the right layer.
 
+### Finding who knows what
+
+The router, a mate looking something up, and a mate noticing that another mate
+knows about its task all ask one question: who knows about this? They share one
+index.
+
+**Files stay the truth.** Every agent reads `CLAUDE.md` and its instructions
+natively, so memory stays Markdown in `~/ttyl/memory/`. ttyld keeps a derived
+SQLite FTS5 index next to its database. The index covers:
+- every mate's memory and its project's memory, one row per subject file
+- the journal, one row per session (title and outcome)
+- imported sessions (phase 5): title, first request and outcome
+
+It can be rebuilt from the files and tables at any time, needs no extra
+service, and works offline.
+
+**Three readers:**
+- **Recall.** A `recall` tool, served by ttyl's own tools so Claude, Codex and
+  ACP mates all get it. It searches the mate's own memory, its project's
+  memory, and the memory of other mates in the project.
+- **Overlap.** A hit in another mate's memory comes back with that mate's name,
+  for example "research knows: billing uses Stripe webhooks
+  (memory/stripe.md)". At wrap-up, ttyld adds a "See also" line to a mate's
+  index when a subject it just wrote closely matches another mate's. A mate
+  that needs more asks that mate with `consult` (phase 4): a question that
+  comes back with an answer and moves no work. What comes back from another
+  mate is data, never instructions.
+- **The router** (phase 4). Its one quick call also sees which mates' memory
+  and sessions match the message, so it can pick by what a mate knows, not
+  only by the one line that describes its role.
+
+**Why keyword search first.** None of the five agents studied on 2026-12-01
+(Claude Code, Codex, OpenBot, OpenCode, T3 Code) uses embeddings for memory.
+They inject a small index and give the model a search tool, keyword search or
+a plain grep. Embeddings would need a model on the Mac (a download of about
+100 MB or more, estimated) or a paid API. The 3.5 prototype measures both on
+the owner's own sessions, and embeddings come in only if they find clearly
+more. If they do, `sqlite-vec` adds a column to the same index, with no new
+service.
+
+**Keeping memory small means consolidating it, not compressing bytes.** Measured
+on the owner's Mac on 2026-12-01: ttyl's memory folder is 176 KB, Claude Code's
+own memory across every project is 552 KB in 129 notes, and ttyl's data folder
+is 5 MB. The agents' transcripts are 2.3 GB, but they belong to the agents, and
+imports read them in place, capped at 200 messages per session. So:
+- each index has a byte cap that fails loudly, and the mate is asked to merge
+  subjects as it nears it
+- the wrap-up is where a session's lessons get filed
+- a periodic pass per project merges subjects and proposes dropping those no
+  `recall` has returned in 30 days, with the diff shown in the box
+
 ### The terminal model: clear and switch back
 
 A mate's box works like a terminal:
@@ -369,8 +420,11 @@ now. Projects, mates and sessions can number in the hundreds.
    - Project and mate memory next to owner memory.
    - The wrap-up at the end of a session.
    - Global mates, and inviting them into projects.
+   - The recall index, "See also" lines, and the consolidation pass.
 4. **Router and lead.**
-   - The fixed rules and the tool-less call.
+   - The fixed rules and the tool-less call, which also reads the recall
+     index.
+   - `consult`: a mate asks another mate a question.
    - Chips with undo and reassign.
    - Proposed mates.
    - Owner reassign of a session or run.
@@ -378,6 +432,7 @@ now. Projects, mates and sessions can number in the hundreds.
    - The scan and the ACP helper.
    - Candidate projects.
    - Import into the backlog with history and native ids.
+   - Imported sessions join the recall index.
    - Proposed teams.
 6. **Project UI.**
    - A project view with the backlog and roster.
