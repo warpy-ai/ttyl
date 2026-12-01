@@ -155,3 +155,87 @@ async fn a_helper_works_where_its_parent_runs() {
     assert_eq!(current(&f, &h.id).workspace, 3);
     assert_eq!(launch(&f, &h.id).cwd, three);
 }
+
+/// An engine that keeps every launch it is given.
+#[derive(Default)]
+struct Launches(std::sync::Mutex<Vec<crate::engine::LaunchSpec>>);
+
+impl crate::engine::Engine for Launches {
+    fn start(&self, spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
+        self.0.lock().unwrap().push(spec.clone());
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        None
+    }
+}
+
+fn fixture_on(engine: Arc<Launches>) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(
+        Config {
+            data_dir: dir.path().join("data"),
+            profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        engine,
+        crate::db::open_memory().unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    Fixture { core, _dir: dir }
+}
+
+#[tokio::test]
+async fn going_back_to_a_session_in_another_workspace_runs_it_there() {
+    let engine = Arc::new(Launches::default());
+    let f = fixture_on(engine.clone());
+    let a = new(&f.core);
+    f.core
+        .wait_started(&a.id, std::time::Duration::from_secs(10));
+    let (_one, one) = folder_for(&f, 1, "Workspace one's note.");
+    let (_two, two) = folder_for(&f, 2, "Workspace two's note.");
+    let last = || engine.0.lock().unwrap().last().unwrap().clone();
+    let resumes = || std::fs::read_to_string(resume_file(&f, &a.id, "session")).ok();
+
+    // A conversation in workspace 1, set aside by a clear. The mate then
+    // moves to workspace 2, and its new session with it.
+    let first = current(&f, &a.id).id;
+    worker_saves(&f, &a.id, "session", "native-one");
+    f.core.switch_session(&a.id, None).unwrap();
+    moved(&f, &a.id, 2);
+    let second = current(&f, &a.id).id;
+    assert_eq!(last().cwd, two);
+    worker_saves(&f, &a.id, "session", "native-two");
+
+    // Back to the first: it runs in workspace 1's folders, with its
+    // variables and memory, and its own conversation resumes there.
+    f.core.switch_session(&a.id, Some(&first)).unwrap();
+    let memory = f.core.config().memory_dir.canonicalize().unwrap();
+    let spec = last();
+    assert_eq!(spec.cwd, one);
+    assert_eq!(spec.env, vec![("STAGE".into(), "ws1".into())]);
+    assert_eq!(spec.project_memory, memory.join("projects/1"));
+    assert_eq!(resumes().as_deref(), Some("native-one"));
+    let notes = notes_on_connect(&f, &a.id);
+    assert!(
+        notes.iter().any(|n| n.contains("Workspace one's note.")),
+        "{notes:?}"
+    );
+    // It is still workspace 2's mate.
+    assert_eq!(f.core.get(&a.id).unwrap().workspace, 2);
+
+    // A clear from there starts the new session in the mate's own
+    // workspace, and the worker runs there.
+    f.core.switch_session(&a.id, None).unwrap();
+    assert_eq!(current(&f, &a.id).workspace, 2);
+    assert_eq!(last().cwd, two);
+    assert_eq!(resumes(), None);
+
+    // And the second conversation resumes where it ran.
+    f.core.switch_session(&a.id, Some(&second)).unwrap();
+    assert_eq!(last().cwd, two);
+    assert_eq!(resumes().as_deref(), Some("native-two"));
+}

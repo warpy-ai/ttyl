@@ -764,7 +764,12 @@ impl Core {
     /// Writes the env file and MCP config for a mate's session, in the
     /// workspace of its current session (`sessions::runs_in`).
     fn prepare_launch(&self, inner: &Inner, rec: &Record) -> Result<LaunchSpec> {
-        let n = sessions::runs_in(&inner.db, rec);
+        self.launch_in(inner, rec, sessions::runs_in(&inner.db, rec))
+    }
+
+    /// [`Core::prepare_launch`] for a session in workspace `n`, which a
+    /// switch reads before the session is the mate's current one.
+    fn launch_in(&self, inner: &Inner, rec: &Record, n: u32) -> Result<LaunchSpec> {
         let ws = workspaces::load(&inner.db, n);
         let ws_env = workspaces::load_env(&self.cfg.data_dir, n);
         let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
@@ -1206,18 +1211,19 @@ impl Core {
 
     /// [`Core::restart`]. `between` runs once the old worker has stopped
     /// and what it left in its artifacts folders is published, and before
-    /// the new one starts, so it can change the worker's files, and says
-    /// what the new worker gets to pick the conversation up.
+    /// the new one starts, so it can change the worker's files and the
+    /// launch (a switch to a session in another workspace), and says what
+    /// the new worker gets to pick the conversation up.
     fn restart_with(
         &self,
         id: &str,
-        between: impl FnOnce(&mut Inner, &crate::engine::LaunchSpec) -> Result<Context>,
+        between: impl FnOnce(&mut Inner, &mut crate::engine::LaunchSpec) -> Result<Context>,
     ) -> Result<MateView> {
         // A restart ends a wrap-up in flight: it gets its fallback outcome,
         // and what was to follow runs first.
         open_live(&self.lock(), id)?;
         self.end_wrap_up(id, now_ms(), true);
-        let (spec, settled) = {
+        let (mut spec, settled) = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
             let rec = l.rec.clone();
@@ -1243,7 +1249,7 @@ impl Core {
         self.publish_folders(id);
         let context = {
             let mut inner = self.lock();
-            between(&mut inner, &spec).and_then(|c| {
+            between(&mut inner, &mut spec).and_then(|c| {
                 if let Context::Replay { brief } = &c {
                     let history = recent_transcript(&inner.db, id, 20)?;
                     queue_history(&mut inner, id, &history, "Your previous session ended.")?;
