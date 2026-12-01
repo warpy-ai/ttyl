@@ -557,6 +557,8 @@ describe('memory needs no approval', () => {
       const { hub, worker } = setup(
         async (_t, ctx) => {
           for (const [tool, input] of [...free, ...asked]) got.push(await ctx.use(tool, input))
+          // Plan mode asks canUseTool even after the hook allowed.
+          for (const [tool, input] of free) got.push((await ctx.ask(tool, input)).behavior)
           return 'filed'
         },
         undefined,
@@ -569,14 +571,14 @@ describe('memory needs no approval', () => {
       worker.deliver('remember for this project that deploys run make ship', meta('m_1'))
       // The owner turns down every card.
       let answered = 0
-      while (got.length < free.length + asked.length) {
+      while (got.length < 2 * free.length + asked.length) {
         const cards = hub.sent.filter((f) => f.type === 'permission_request') as Extract<ChannelFrame, { type: 'permission_request' }>[]
         for (const c of cards.slice(answered)) worker.verdict(c.request_id, 'deny')
         answered = cards.length
         await Bun.sleep(1)
       }
       await worker.idle()
-      expect(got).toEqual([...free.map(() => 'allow'), ...asked.map(() => 'deny')])
+      expect(got).toEqual([...free.map(() => 'allow'), ...asked.map(() => 'deny'), ...free.map(() => 'allow')])
       const cards = hub.sent.filter((f) => f.type === 'permission_request') as Extract<ChannelFrame, { type: 'permission_request' }>[]
       expect(cards.map((c) => c.tool_name)).toEqual(asked.map(([tool]) => tool))
     }

@@ -474,8 +474,13 @@ export function createWorker(o: WorkerOptions): Worker {
     ),
   )
 
+  /** Whether the memory rule lets a file call run with no card (memory-access.ts). */
+  const inMemory = (tool: string, input: unknown) =>
+    memoryAccess(o.memory ?? NO_MEMORY, claudeFileCall(tool, input), o.workspace) === 'allow'
+
   const canUseTool: CanUseTool = async (toolName, input, opts) => {
-    if (opts.mcpServer?.source === 'sdk' && opts.mcpServer.name === 'ttyl') {
+    // Plan mode still asks for a memory write the PreToolUse hook allowed.
+    if ((opts.mcpServer?.source === 'sdk' && opts.mcpServer.name === 'ttyl') || inMemory(toolName, input)) {
       return { behavior: 'allow', updatedInput: input }
     }
     const id = requestId()
@@ -620,14 +625,12 @@ export function createWorker(o: WorkerOptions): Worker {
       hooks: {
         PreToolUse: [
           {
-            // Its memory needs no card, in any permission mode; anything
-            // else is left to Claude Code's own rules and canUseTool.
+            // Its memory needs no card, ahead of the mode and auto mode's
+            // classifier; anything else is left to Claude Code and canUseTool.
             matcher: Object.keys(FILE_TOOLS).join('|'),
             hooks: [
               async (input) => {
-                if (input.hook_event_name !== 'PreToolUse') return {}
-                const call = claudeFileCall(input.tool_name, input.tool_input)
-                if (memoryAccess(o.memory ?? NO_MEMORY, call, o.workspace) !== 'allow') return {}
+                if (input.hook_event_name !== 'PreToolUse' || !inMemory(input.tool_name, input.tool_input)) return {}
                 return {
                   hookSpecificOutput: {
                     hookEventName: 'PreToolUse',
