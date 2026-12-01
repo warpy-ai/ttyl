@@ -5232,6 +5232,51 @@ async fn a_deleted_folder_artifact_stays_deleted() {
     assert!(elsewhere.exists());
 }
 
+/// The folder the mate's worker is told to publish from (`TTYL_ARTIFACTS`).
+fn artifacts_of(core: &Core, id: &str) -> PathBuf {
+    let rec = core.lock().live.get(id).unwrap().rec.clone();
+    core.prepare_launch(&core.lock(), &rec).unwrap().artifacts
+}
+
+/// The sessions of the messages announcing the mate's artifact versions.
+fn announced_in(core: &Core, id: &str) -> Vec<Option<String>> {
+    core.messages(id, None, 50)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.artifact.is_some())
+        .map(|m| m.session)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_clear_announces_the_last_turns_file_in_the_session_that_wrote_it() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let first = f.core.mate_sessions(&a.id).unwrap()[0].id.clone();
+    // The owner clears the mate before the turn that wrote it ends.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::Activity {
+            req: 1,
+            turn: "m_1".into(),
+            entries: vec![],
+            draft: None,
+            done: false,
+        },
+    );
+    std::fs::write(artifacts_of(&f.core, &a.id).join("plan.md"), "# plan").unwrap();
+    let next = f.core.switch_session(&a.id, None).unwrap().id;
+    let (conn, _rx) = connect(&f.core, &a.id);
+    run_turn(&f.core, &a.id, conn, "m_2");
+    assert_eq!(
+        announced_in(&f.core, &a.id),
+        vec![Some(first)],
+        "the new session is {next}"
+    );
+}
+
 /// Every row a query returns, its columns joined with ` | `.
 fn table(db: &Connection, sql: &str) -> Vec<String> {
     use rusqlite::types::Value;

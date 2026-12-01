@@ -1216,8 +1216,9 @@ impl Core {
     }
 
     /// [`Core::restart`]. `between` runs once the old worker has stopped
-    /// and before the new one starts, so it can change the worker's files,
-    /// and says what the new worker gets to pick the conversation up.
+    /// and what it left in its artifacts folder is published, and before
+    /// the new one starts, so it can change the worker's files, and says
+    /// what the new worker gets to pick the conversation up.
     fn restart_with(
         &self,
         id: &str,
@@ -1246,6 +1247,7 @@ impl Core {
             self.engine.stop(&s);
         }
         self.engine.stop(id);
+        self.publish_folder(id);
         let context = {
             let mut inner = self.lock();
             between(&mut inner, &spec).and_then(|c| {

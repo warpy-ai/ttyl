@@ -97,12 +97,8 @@ impl Core {
         dir.canonicalize()
     }
 
-    /// When a turn of the mate's ended since the last call, publishes each
-    /// file at the top of its artifacts folder, oldest first, as the next
-    /// version of the artifact for that path. A file is read again only
-    /// once its size or mtime changes, so a file publishing refuses
-    /// (binary, too big) is logged once, and the mate's box hears nothing
-    /// of it.
+    /// [`Self::publish_folder`] when a turn of the mate's ended since the
+    /// last call.
     /// Never call with the core locked.
     pub(super) fn publish_artifact_folder(&self, mate_id: &str) {
         let ended = self
@@ -110,9 +106,18 @@ impl Core {
             .live
             .get_mut(mate_id)
             .is_some_and(|l| std::mem::take(&mut l.turn_ended));
-        if !ended {
-            return;
+        if ended {
+            self.publish_folder(mate_id);
         }
+    }
+
+    /// Publishes each file at the top of the mate's artifacts folder, oldest
+    /// first, as the next version of the artifact for that path. A file is
+    /// read again only once its size or mtime changes, so a file publishing
+    /// refuses (binary, too big) is logged once, and the mate's box hears
+    /// nothing of it.
+    /// Never call with the core locked.
+    pub(super) fn publish_folder(&self, mate_id: &str) {
         let Ok(dir) = self.artifact_folder(mate_id) else {
             return;
         };
