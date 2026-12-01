@@ -145,7 +145,7 @@ pub async fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ttyl_api::api::{ConsoleKind, ConsoleLevel};
+    use ttyl_api::api::{ArtifactGrant, ConsoleKind, ConsoleLevel};
 
     #[tokio::test]
     async fn without_a_helper_a_page_is_unavailable_and_says_why() {
@@ -215,7 +215,7 @@ mod tests {
 req=$(cat)
 case "$req" in *'ttyl-tokens'*'boom()'*) ;; *) echo '{{"error":"no prelude"}}'; exit 1 ;; esac
 case "$req" in *"sandbox allow-scripts"*'"width":800'*|*'"width":800'*"sandbox allow-scripts"*) ;; *) echo '{{"error":"no csp"}}'; exit 1 ;; esac
-echo '{{"png_b64":"iVBO","width":800,"height":90,"content_height":90,"clipped":false,"timed_out":false,"ms":5,"console":[{{"kind":"exception","level":"error","message":"boom","line":{line},"column":4}},{{"kind":"csp","level":"error","message":"CSP","line":0,"column":0}},{{"kind":"console","level":"warn","message":"in prelude","line":2}}]}}'
+echo '{{"png_b64":"iVBO","width":800,"height":90,"content_height":90,"clipped":false,"timed_out":false,"ms":5,"console":[{{"kind":"exception","level":"error","message":"boom","line":{line},"column":4}},{{"kind":"csp","level":"error","message":"CSP","line":0,"column":0}},{{"kind":"console","level":"warn","message":"in prelude","line":2}}],"grants":["state"]}}'
 "#
             ),
         )
@@ -232,6 +232,7 @@ echo '{{"png_b64":"iVBO","width":800,"height":90,"content_height":90,"clipped":f
         assert_eq!(lines, [(Some(3), Some(4)), (None, None), (None, None)]);
         assert_eq!(r.console[0].kind, ConsoleKind::Exception);
         assert_eq!(r.console[2].level, ConsoleLevel::Warn);
+        assert_eq!(r.grants, [ArtifactGrant::State]);
     }
 
     #[cfg(unix)]
@@ -252,13 +253,10 @@ echo '{{"png_b64":"iVBO","width":800,"height":90,"content_height":90,"clipped":f
         assert_eq!(err, "preview failed: crashed");
     }
 
-    /// The real helper, built from crates/ttyl-preview: what a page throws
-    /// or logs reaches the mate as its message, whatever was thrown.
+    /// The real helper, built from crates/ttyl-preview into `dir`.
     #[cfg(target_os = "macos")]
-    #[tokio::test]
-    async fn the_real_helper_reports_what_a_page_threw() {
-        let dir = tempfile::tempdir().unwrap();
-        let bin = dir.path().join("ttyl-preview");
+    fn real_helper(dir: &Path) -> PathBuf {
+        let bin = dir.join("ttyl-preview");
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let arch = if cfg!(target_arch = "aarch64") {
             "aarch64-apple-darwin"
@@ -271,6 +269,105 @@ echo '{{"png_b64":"iVBO","width":800,"height":90,"content_height":90,"clipped":f
             .status()
             .unwrap();
         assert!(built.success());
+        bin
+    }
+
+    #[cfg(target_os = "macos")]
+    async fn rendered(bin: &Path, page: &str) -> Rendered {
+        match render(Ok(bin.to_owned()), "a.html", page.as_bytes(), Theme::Light).await {
+            Ok(PreviewAnswer::Rendered(r)) => r,
+            other => panic!("{page}: {other:?}"),
+        }
+    }
+
+    /// The call a mate is told to use (channel/src/tools.ts, `BRIDGE_RULES`).
+    #[cfg(target_os = "macos")]
+    const CALL: &str = "let n = 0; const call = (method, params = {}) => new Promise((ok, no) => { const id = ++n; addEventListener('message', function on(e) { if (e.source !== parent || e.data?.id !== id) return; removeEventListener('message', on); e.data.error ? no(e.data.error) : ok(e.data.result) }); parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*') })";
+
+    /// The real helper answers a page's bridge calls as the app does, with
+    /// the grant given: a checklist keeps its tick for the load, and the
+    /// answer names the grant the app would ask the person for.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_real_helper_answers_the_bridge_and_names_its_grants() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = real_helper(dir.path());
+        let checklist = format!(
+            "<!doctype html><p>Packing</p><script>{CALL}
+call('ui/initialize')
+  .then(() => call('ttyl/state/get'))
+  .then(({{ state }}) => Object.keys(state).length && console.error('state was not empty'))
+  .then(() => call('ttyl/state/set', {{ key: 'tent', value: true }}))
+  .then(() => call('ttyl/state/get'))
+  .then(({{ state }}) => state.tent === true || console.error('the tick was lost'))
+  .catch((e) => console.error('refused', JSON.stringify(e)))
+</script>"
+        );
+        let r = rendered(&bin, &checklist).await;
+        assert_eq!(r.grants, [ArtifactGrant::State]);
+        assert!(r.console.is_empty(), "{:?}", r.console);
+
+        let message = format!(
+            "<!doctype html><p>Form</p><script>{CALL}
+call('ui/initialize').then(() => call('ui/message', {{ role: 'user', content: [{{ type: 'text', text: 'done' }}] }}))
+  .catch((e) => console.error('refused', JSON.stringify(e)))
+</script>"
+        );
+        let r = rendered(&bin, &message).await;
+        assert_eq!(r.grants, [ArtifactGrant::Message]);
+        assert!(r.console.is_empty(), "{:?}", r.console);
+
+        let plain = rendered(&bin, "<!doctype html><p>No bridge</p>").await;
+        assert!(plain.grants.is_empty() && plain.console.is_empty());
+    }
+
+    /// Each call the app's host would refuse is a console error naming the
+    /// method and the code the page got.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_real_helper_reports_what_the_app_would_refuse() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = real_helper(dir.path());
+        let page = "<!doctype html><p>Wrong</p><script>
+const post = (id, method, params) => parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*')
+post(1, 'ttyl/state/get')
+post(2, 'tools/call')
+post(3, 'ui/initialize')
+post(4, 'ttyl/state/set', { value: 1 })
+post(5, 'ui/message', { content: [{ type: 'text', text: 'x'.repeat(70000) }] })
+post(6, 'ttyl/state/set', { key: 'big', value: 'x'.repeat(65000) })
+post(7, 'ttyl/state/set', { key: 'more', value: 'x'.repeat(1000) })
+post(8, 'ui/message', { content: [{ type: 'text', text: 'x'.repeat(17000) }] })
+</script>";
+        let r = rendered(&bin, page).await;
+        let said: Vec<_> = r.console.iter().map(|e| e.message.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "ttyl/state/get answered -32002: call ui/initialize first",
+                "tools/call answered -32601: ttyl answers only ui/initialize, ui/message, ttyl/state/get, ttyl/state/set",
+                "ttyl/state/set answered -32602: key must be a non-empty string",
+                "ui/message answered -32600: the call is over 64 KB",
+                "ttyl/state/set answered -32000: a page keeps at most 64 KB",
+                "ui/message answered -32000: a page's message is at most 16 KB",
+            ],
+            "{:?}",
+            r.console
+        );
+        assert!(r
+            .console
+            .iter()
+            .all(|e| e.kind == ConsoleKind::Bridge && e.level == ConsoleLevel::Error));
+        assert_eq!(r.grants, [ArtifactGrant::Message, ArtifactGrant::State]);
+    }
+
+    /// The real helper: what a page throws or logs reaches the mate as its
+    /// message, whatever was thrown.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_real_helper_reports_what_a_page_threw() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = real_helper(dir.path());
         for (script, says) in [
             ("Promise.reject(new Error('async nope'))", "async nope"),
             ("console.error(new Error('logged nope'))", "logged nope"),

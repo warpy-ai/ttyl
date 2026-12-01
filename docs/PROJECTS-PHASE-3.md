@@ -221,7 +221,7 @@ across each other at every step.
 | 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only | |
 | 7 | 3.4 The app | 3.3, 3.6, C7 | all edit `Box.tsx`, so C7 and 3.6 land first | |
 | 7 | C10 iPhone edit and comment | C7 | | |
-| 8 | C11 Mates are told | C8, 3.5 | both edit `tools.ts` and `agent-env.ts`, and share 3.0's 8 KB budget | |
+| 8 | C11 Mates are told | C8, 3.5 | both edit `tools.ts` and `agent-env.ts`, and share 3.0's 8 KB budget | branch `artifacts-c11` |
 
 Rows with the same number run at once. Each one waits for the rows named
 in "Waits for", not for every row above it. Migrations are appended to

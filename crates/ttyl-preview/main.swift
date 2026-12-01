@@ -6,13 +6,15 @@
 // stdin:  {"document", "csp", "width", "theme": "light"|"dark", "max_height",
 //          "wait_drawn"}
 // stdout: {"png_b64", "width", "height", "content_height", "clipped",
-//          "timed_out", "ms", "console": [...]}  or  {"error"}
+//          "timed_out", "ms", "console": [...], "grants": [...]}  or  {"error"}
 //
 // `document` is already what the frame is served (ttyl_api::frame: the page
 // with ttyl's prelude, or a diagram's page) and `csp` the header it is served
 // with, so this keeps no copy of either. A host page holds it in
-// <iframe sandbox="allow-scripts">, as the app's tab does. No NSApplication
-// and no window: it runs under launchd with the app closed.
+// <iframe sandbox="allow-scripts">, as the app's tab does, and answers the
+// page's bridge calls as the app's host does (app/src/lib/frameHost.ts), with
+// every grant given. No NSApplication and no window: it runs under launchd
+// with the app closed.
 import AppKit
 import WebKit
 
@@ -42,18 +44,81 @@ let MAX_MESSAGE = 2000
 
 let HOST_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src ttyl-artifact:"
 
-/// The tab's frame: sized by the page's height messages, from that frame only.
+/// The tab's frame: sized by the page's height messages, from that frame only,
+/// and the bridge the app's tab answers the frame with
+/// (app/src/lib/frameHost.ts): the same methods, checks, answers and error
+/// codes (channel/test/page-rules.test.ts keeps them in step), except that
+/// the person says yes to every grant and state lasts this load only. The
+/// preview's answer lists the grants the page asked for and every call the
+/// app would refuse.
 func host(_ diagnose: Bool) -> String { """
 <!doctype html><meta charset="utf-8"><style>html,body{margin:0;background:transparent}
 iframe{display:block;width:100%;border:0;height:0}</style>
 <iframe id="f" sandbox="allow-scripts\(diagnose ? " allow-same-origin" : "")" scrolling="no" src="ttyl-artifact://preview/1"></iframe>
 <script>
 var f = document.getElementById('f')
+var tell = function (o) { o.doc = location.href; webkit.messageHandlers.ttylHost.postMessage(o) }
+var MAX = 65536, initialized = false, state = new Map()
+var size = function (v) { try { return new TextEncoder().encode(JSON.stringify(v)).length } catch (_) { return Infinity } }
+var bad = function (why) { return { code: -32602, message: why } }
+var METHODS = new Map([
+  ['ui/initialize', [null, function () {
+    initialized = true
+    return {
+      protocolVersion: '2026-01-26',
+      hostInfo: { name: 'ttyl', version: '1' },
+      hostCapabilities: { message: {}, experimental: { 'ttyl/state': { maxBytes: MAX } } },
+      hostContext: { displayMode: 'inline' },
+    }
+  }]],
+  ['ui/message', ['message', function (p) {
+    if (p.role !== undefined && p.role !== 'user') throw bad('role must be user')
+    var blocks = Array.isArray(p.content) ? p.content : [p.content]
+    var text = blocks.map(function (b) {
+      if (typeof b !== 'object' || b === null || b.type !== 'text' || typeof b.text !== 'string') throw bad('content must be text')
+      return b.text
+    }).join(' ').trim()
+    if (!text) throw bad('the message is empty')
+    if (new TextEncoder().encode(text).length > 16384) throw { code: -32000, message: 'the call failed', why: "a page's message is at most 16 KB" }
+    return {}
+  }]],
+  ['ttyl/state/get', ['state', function () { return { state: Object.fromEntries(state) } }]],
+  ['ttyl/state/set', ['state', function (p) {
+    if (typeof p.key !== 'string' || !p.key) throw bad('key must be a non-empty string')
+    if (p.value === undefined) throw bad('value is missing; null removes the key')
+    var next = new Map(state)
+    if (p.value === null) next.delete(p.key); else next.set(p.key, p.value)
+    if (size(Object.fromEntries(next)) > MAX) throw { code: -32000, message: 'the call failed', why: 'a page keeps at most 64 KB' }
+    state = next
+    return {}
+  }]],
+])
 addEventListener('message', function (e) {
-  if (e.source !== f.contentWindow || !e.data || e.data.kind !== 'height') return
-  var h = Math.min(Math.max(0, e.data.height | 0), 20000)
-  f.style.height = h + 'px'
-  webkit.messageHandlers.ttylHost.postMessage({ kind: 'height', height: h, doc: location.href })
+  if (e.source !== f.contentWindow || !e.data) return
+  var d = e.data
+  if (d.kind === 'height') {
+    var h = Math.min(Math.max(0, d.height | 0), 20000)
+    f.style.height = h + 'px'
+    tell({ kind: 'height', height: h })
+    return
+  }
+  if (d.jsonrpc !== '2.0' || typeof d.method !== 'string') return
+  var id = d.id
+  if (id !== undefined && typeof id !== 'string' && typeof id !== 'number') return
+  var answer = function (o) { if (id !== undefined) { o.jsonrpc = '2.0'; o.id = id; f.contentWindow.postMessage(o, '*') } }
+  var fail = function (code, message, why) {
+    tell({ kind: 'bridge', message: d.method + ' answered ' + code + ': ' + (why || message) })
+    answer({ error: { code: code, message: message } })
+  }
+  if (size(d) > MAX) return fail(-32600, 'too large', 'the call is over 64 KB')
+  if (id === undefined) return
+  var m = METHODS.get(d.method)
+  if (!m) return fail(-32601, 'method not found', 'ttyl answers only ' + Array.from(METHODS.keys()).join(', '))
+  if (d.method !== 'ui/initialize' && !initialized) return fail(-32002, 'not initialized', 'call ui/initialize first')
+  var p = d.params == null ? {} : d.params
+  if (typeof p !== 'object' || Array.isArray(p)) return fail(-32602, 'params must be an object')
+  if (m[0]) tell({ kind: 'grant', grant: m[0] })
+  try { answer({ result: m[1](p) }) } catch (err) { fail(err.code || -32000, err.message || 'the call failed', err.why) }
 })
 </script>
 """ }
@@ -120,6 +185,8 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     let job: Job
     var web: WKWebView!
     var logs: [[String: Any]] = []
+    /// The grants the page's bridge calls needed.
+    var grants: Set<String> = []
     var height = 0
     var lastHeightAt = Date()
     var loaded = false
@@ -201,7 +268,7 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 var out: [String: Any] = [
                     "png_b64": png.base64EncodedString(), "width": cg.width, "height": cg.height,
                     "content_height": content, "clipped": content > self.job.max_height,
-                    "timed_out": timedOut,
+                    "timed_out": timedOut, "grants": self.grants.sorted(),
                 ]
                 let first = self.logs
                 if first.contains(where: Self.muted) {
@@ -256,9 +323,20 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     func userContentController(_ u: WKUserContentController, didReceive m: WKScriptMessage) {
         guard let body = m.body as? [String: Any] else { return }
         if m.name == "ttylHost" {
-            guard (body["kind"] as? String) == "height", (body["doc"] as? String) == hostURL else { return }
-            height = body["height"] as? Int ?? 0
-            lastHeightAt = Date()
+            guard (body["doc"] as? String) == hostURL else { return }
+            switch body["kind"] as? String {
+            case "height":
+                height = body["height"] as? Int ?? 0
+                lastHeightAt = Date()
+            case "grant":
+                if let g = body["grant"] as? String { grants.insert(g) }
+            case "bridge":
+                if logs.count < MAX_ENTRIES, let s = body["message"] as? String {
+                    logs.append(["kind": "bridge", "level": "error", "message": String(s.prefix(MAX_MESSAGE))])
+                }
+            default:
+                return
+            }
         } else if m.name == "ttylConsole", (body["kind"] as? String) == "drawn" {
             // Its new height comes a frame later: be quiet from here.
             drawn = true

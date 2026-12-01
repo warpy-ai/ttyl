@@ -77,11 +77,17 @@ export type PreviewAnswer =
       timed_out: boolean
       ms: number
       console: ConsoleEntry[]
+      /** The grants the page's bridge calls need, which the app asks the person for. */
+      grants?: ArtifactGrant[]
     }
   | { unavailable: string }
 
+/** What a page may do through the app's bridge: message its mate, or keep state. */
+export type ArtifactGrant = 'message' | 'state'
+
 export interface ConsoleEntry {
-  kind: 'exception' | 'console' | 'rejection' | 'csp' | 'resource' | 'navigation'
+  /** `bridge`: a call to the app's bridge that the app would refuse. */
+  kind: 'exception' | 'console' | 'rejection' | 'csp' | 'resource' | 'navigation' | 'bridge'
   level: 'error' | 'warn'
   message: string
   /** In the mate's file; absent for a diagram. */
