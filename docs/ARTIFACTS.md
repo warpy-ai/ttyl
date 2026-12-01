@@ -287,7 +287,7 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
    `docs/ARTIFACTS-PHASE-2.md`.
 3. **Share and interact.** ttyl.sh share links on a separate content domain;
    the MCP Apps bridge with per-artifact grants; edit and comment on docs that
-   wake the mate.
+   wake the mate. Plan: `docs/ARTIFACTS-PHASE-3.md`.
 
 ## Decisions
 
