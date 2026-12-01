@@ -29,8 +29,14 @@ struct Job: Decodable {
 
 /// Settled: loaded, sized, then no new height for this long.
 let QUIET = 0.15
+/// How long a page has to settle, from when WebKit commits it: starting the
+/// page's web process is WebKit's time, not the page's, and on a busy Mac
+/// it alone can take seconds.
 let DEADLINE = 2.5
 let DIAGNOSE_DEADLINE = 1.5
+/// How long WebKit has to commit the page before the page's time starts
+/// anyway.
+let STARTUP = 5.0
 let MAX_ENTRIES = 200
 let MAX_MESSAGE = 2000
 
@@ -121,6 +127,8 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     var crashed = false
     // A height or a finish from an earlier load must not count for this one.
     var current: WKNavigation?
+    var loadedAt = Date()
+    var committedAt: Date?
     var hostURL = ""
     let t0 = Date()
 
@@ -142,6 +150,7 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
 
     func load(diagnose: Bool) {
         logs = []; height = 0; loaded = false; drawn = false
+        loadedAt = Date(); committedAt = nil
         scheme.diagnose = diagnose
         hostURL = "ttyl-host://preview/\(UUID().uuidString)"
         current = web.load(URLRequest(url: URL(string: hostURL)!))
@@ -151,19 +160,23 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         loaded && height > 0 && (drawn || job.wait_drawn != true) && Date().timeIntervalSince(lastHeightAt) > QUIET
     }
 
-    func wait(until deadline: Date, _ k: @escaping (Bool) -> Void) {
+    /// When a page given `budget` to settle is out of time.
+    func deadline(_ budget: TimeInterval) -> Date {
+        (committedAt ?? loadedAt.addingTimeInterval(STARTUP)).addingTimeInterval(budget)
+    }
+
+    func wait(_ budget: TimeInterval, _ k: @escaping (Bool) -> Void) {
         if settled() || crashed { return k(false) }
-        if Date() > deadline { return k(true) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { self.wait(until: deadline, k) }
+        if Date() > deadline(budget) { return k(true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { self.wait(budget, k) }
     }
 
     func run() {
         load(diagnose: false)
-        let deadline = Date().addingTimeInterval(DEADLINE)
-        wait(until: deadline) { timedOut in self.snap(timedOut, deadline) }
+        wait(DEADLINE) { timedOut in self.snap(timedOut) }
     }
 
-    func snap(_ timedOut: Bool, _ deadline: Date) {
+    func snap(_ timedOut: Bool) {
         if crashed { return fail("the page's web process crashed") }
         let width = CGFloat(job.width)
         let content = height
@@ -173,8 +186,8 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         web.evaluateJavaScript("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))") { _, _ in
             // It grew or shrank meanwhile: settle again, so the picture and
             // the height agree.
-            if self.height != content, !timedOut, Date() < deadline {
-                return self.wait(until: deadline) { t in self.snap(t, deadline) }
+            if self.height != content, !timedOut, Date() < self.deadline(DEADLINE) {
+                return self.wait(DEADLINE) { t in self.snap(t) }
             }
             let cfg = WKSnapshotConfiguration()
             cfg.rect = NSRect(x: 0, y: 0, width: width, height: h)
@@ -206,7 +219,7 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     /// keep only that pass's exceptions, marked as such.
     func diagnose(_ first: [[String: Any]], _ k: @escaping ([[String: Any]]) -> Void) {
         load(diagnose: true)
-        wait(until: Date().addingTimeInterval(DIAGNOSE_DEADLINE)) { _ in
+        wait(DIAGNOSE_DEADLINE) { _ in
             let real = self.logs.filter { ($0["kind"] as? String) == "exception" && !Self.muted($0) }
                 .map { e -> [String: Any] in var e = e; e["diagnose"] = true; return e }
             k(real.isEmpty ? first : real + first.filter { !Self.muted($0) })
@@ -269,6 +282,10 @@ final class Renderer: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             }
             decisionHandler(.cancel)
         }
+    }
+
+    func webView(_ w: WKWebView, didCommit n: WKNavigation!) {
+        if n == current { committedAt = Date() }
     }
 
     func webView(_ w: WKWebView, didFinish n: WKNavigation!) {

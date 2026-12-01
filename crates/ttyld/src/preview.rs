@@ -17,9 +17,10 @@ use ttyl_api::frame;
 pub const WIDTH: u32 = 800;
 /// The tallest PNG a preview returns, in CSS pixels; a taller page is clipped.
 pub const MAX_HEIGHT: u32 = 2400;
-/// The helper settles within 2.5 s and a diagnosing second load 1.5 s more;
-/// past this it is stuck and is killed.
-const TIMEOUT: Duration = Duration::from_secs(8);
+/// The helper gives WebKit up to 5 s to start a page, the page 2.5 s to
+/// settle and a diagnosing second load 1.5 s more; past this it is stuck and
+/// is killed.
+const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What the frame would show for a file of this name.
 enum Shown {
