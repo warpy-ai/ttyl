@@ -19,7 +19,7 @@ import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
-import { latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
+import { cardKey, latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
@@ -104,9 +104,8 @@ export function ApprovalCard({
   useEffect(() => {
     if (!keys) return
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.defaultPrevented) return
-      if (e.key === 'Enter') (e.preventDefault(), answer('allow'))
-      if (e.key === 'Backspace') (e.preventDefault(), answer('deny'))
+      const k = cardKey(e)
+      if (k) (e.preventDefault(), answer(k === 'yes' ? 'allow' : 'deny'))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -1174,7 +1173,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
         // messages (or the cards past the fold) out of reach.
         <div className="merge-tray">
           {merges.map((m) => (
-            <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
+            <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={focused && !approval && m.id === merges[0]?.id} />
           ))}
         </div>
       )}
@@ -1183,7 +1182,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           <MemoryPassCard bridge={bridge} pass={pass} name={name} keys={focused && !approval && merges.length === 0} />
         </div>
       )}
-      {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
+      {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} keys={focused} />}
       <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       </div>
@@ -1215,7 +1214,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               bridge={bridge}
               approval={a}
               name={who}
-              keys={!approval}
+              keys={focused && !approval}
               onDeny={() => document.getElementById(`helper-note-${a.mate_id}`)?.focus()}
             />}
           artifacts={artifacts}

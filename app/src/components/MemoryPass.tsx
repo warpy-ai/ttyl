@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { typingIn } from '../lib/asks.ts'
+import { cardKey } from '../lib/asks.ts'
 import { passCounts } from '../lib/memory-pass.ts'
 import { diffRows } from '../lib/pulls.ts'
 import type { MemoryChange, MemoryPassView } from '../lib/types.ts'
@@ -84,11 +84,8 @@ export function MemoryPassCard({ bridge, pass, name, keys }: { bridge: Bridge; p
   useEffect(() => {
     if (!keys) return
     const onKey = (e: KeyboardEvent) => {
-      // In the input bar or a terminal the keys edit text; the bar answers
-      // the pass itself, on an empty field (lib/asks.ts).
-      if (!e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || typingIn(e.target)) return
-      if (e.key === 'Enter') (e.preventDefault(), void answer('accept'))
-      if (e.key === 'Backspace') (e.preventDefault(), void answer('reject'))
+      const k = cardKey(e)
+      if (k) (e.preventDefault(), void answer(k === 'yes' ? 'accept' : 'reject'))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
