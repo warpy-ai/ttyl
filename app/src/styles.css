@@ -1843,7 +1843,9 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 /* ---- Subagents: footer chips and the side panel (docs/DESIGN.md, "Helpers and side panels") ---- */
 /* The panel lives inside the box's tile, so the two are one surface. */
 .box-row { flex: 1; min-height: 0; display: flex; }
-.box-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.box-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* Merge asks stack here and scroll once they fill half the box. */
+.merge-tray { flex: 0 1 auto; min-height: 0; max-height: 50%; overflow-y: auto; overscroll-behavior: contain; }
 .sub-strip { flex: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 8px; border-top: 1px solid var(--edge); }
 .sub-chip {
   display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 180px;
@@ -2249,6 +2251,10 @@ body { background: var(--window-bg); }
 }
 .window-sheet > .manage, .window-sheet > .onboarding { width: 100%; }
 .window-huddle { position: absolute; left: 50%; bottom: 92px; width: min(720px, calc(100vw - 16px)); transform: translateX(-50%); z-index: 8; }
+/* A run with many merge asks scrolls inside the panel instead of running
+   off the top of the window (the 56px title bar plus a gap). */
+.window-huddle > .huddle { max-height: calc(100vh - 92px - 64px); overflow-y: auto; overscroll-behavior: contain; }
+.window-huddle > .huddle > * { flex: none; }
 
 /* Cards: one header row (name, state, Stream and terminal tabs, actions).
    The focused card wears its mate's tint on its edge; the others show
