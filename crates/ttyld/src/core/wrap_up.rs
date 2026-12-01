@@ -424,7 +424,7 @@ fn journal_of(db: &Connection, id: &str) -> rusqlite::Result<memory::Journal> {
 }
 
 /// The mate's current session.
-fn current_session(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn current_session(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     Ok(db
         .query_row("SELECT session_id FROM mates WHERE id = ?1", [id], |r| {
             r.get(0)

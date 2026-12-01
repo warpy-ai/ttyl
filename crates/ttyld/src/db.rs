@@ -296,6 +296,44 @@ BEGIN
 END;
 "#;
 
+/// The recall index (core/recall.rs): one row per memory subject file and
+/// per session, derived from the memory folders and `sessions`. `kind` is
+/// `memory` or `journal`. A project's memory has no `mate_id`, a mate's
+/// memory no `workspace`. `source` is a memory file's path under
+/// `memory_dir`, or a session's id. `uses` and `last_used` count the
+/// recalls that returned it. `recall_fts` indexes `title` and `body`, kept
+/// in step by the triggers.
+const RECALL: &str = r#"
+CREATE TABLE IF NOT EXISTS recall_docs (
+    id          INTEGER PRIMARY KEY,
+    kind        TEXT NOT NULL,
+    mate_id     TEXT,
+    workspace   INTEGER,
+    source      TEXT NOT NULL UNIQUE,
+    title       TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    uses        INTEGER NOT NULL DEFAULT 0,
+    last_used   INTEGER
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS recall_fts USING fts5(
+    title, body, content = 'recall_docs', content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS recall_docs_insert AFTER INSERT ON recall_docs BEGIN
+    INSERT INTO recall_fts (rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_docs_delete AFTER DELETE ON recall_docs BEGIN
+    INSERT INTO recall_fts (recall_fts, rowid, title, body)
+        VALUES ('delete', old.id, old.title, old.body);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_docs_update AFTER UPDATE OF title, body ON recall_docs BEGIN
+    INSERT INTO recall_fts (recall_fts, rowid, title, body)
+        VALUES ('delete', old.id, old.title, old.body);
+    INSERT INTO recall_fts (rowid, title, body) VALUES (new.id, new.title, new.body);
+END;
+"#;
+
 /// Columns added after the first release, applied to older databases.
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
@@ -359,6 +397,7 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(ARTIFACT_COMMENTS)?;
+    conn.execute_batch(RECALL)?;
     for m in MIGRATIONS {
         // "duplicate column" means it is already there.
         if let Err(e) = conn.execute(m, []) {

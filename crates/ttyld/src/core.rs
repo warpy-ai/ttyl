@@ -2032,6 +2032,26 @@ impl Core {
         {
             return self.on_artifact(mate_id, conn, req, &path, title.as_deref(), &data_b64);
         }
+        if let ChannelFrame::Recall { req, query, scope } = frame {
+            let inner = self.lock();
+            let current = inner
+                .live
+                .get(mate_id)
+                .and_then(|l| l.channel.as_ref())
+                .map(|c| c.0);
+            if current != Some(conn) {
+                return None;
+            }
+            return Some(match self.recall(&inner, mate_id, &query, scope) {
+                Ok(text) => DaemonFrame::Answer { req, text },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                    artifact: None,
+                },
+            });
+        }
         if let ChannelFrame::ReadBox {
             req,
             mate,
@@ -2097,6 +2117,7 @@ impl Core {
                 | ChannelFrame::Preview { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
+                | ChannelFrame::Recall { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
                 | ChannelFrame::MessageHelper { .. }
@@ -3648,6 +3669,7 @@ mod plugins;
 mod pr_sets;
 mod profiles;
 mod prs;
+mod recall;
 mod roster;
 mod routines;
 pub(crate) mod sessions;

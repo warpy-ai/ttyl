@@ -137,17 +137,7 @@ fn write(file: &Path, text: &str) -> std::io::Result<()> {
 /// whether they were over [`INDEX_BYTES`]. Over it, only the newest
 /// subjects are listed, and the index says how many it left out.
 fn index(dir: &Path) -> (String, bool) {
-    let mut entries: Vec<(String, std::time::SystemTime)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter_map(|e| {
-            let modified = e.metadata().and_then(|m| m.modified()).ok()?;
-            Some((e.file_name().into_string().ok()?, modified))
-        })
-        .filter(|(name, _)| name.ends_with(".md") && !name.starts_with('.'))
-        .collect();
+    let mut entries = subjects(dir);
     if entries.is_empty() {
         return ("- (empty)\n".into(), false);
     }
@@ -185,6 +175,22 @@ fn index(dir: &Path) -> (String, bool) {
         text.push_str(&note(all - lines.len()));
     }
     (text, over)
+}
+
+/// The subject files in a `memory/` folder, `*.md` and not hidden, by name
+/// with when each last changed.
+pub(super) fn subjects(dir: &Path) -> Vec<(String, std::time::SystemTime)> {
+    std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let modified = e.metadata().and_then(|m| m.modified()).ok()?;
+            Some((e.file_name().into_string().ok()?, modified))
+        })
+        .filter(|(name, _)| name.ends_with(".md") && !name.starts_with('.'))
+        .collect()
 }
 
 /// `JOURNAL.md`: one line per session, newest first, as
