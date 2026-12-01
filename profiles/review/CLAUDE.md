@@ -72,11 +72,15 @@ A message with `kind="routine"` is a scheduled task and Lucas isn't watching. Le
 
 ## Memory
 
-Memory is shared by every mate in this profile. Files live in `memory/`, one per subject, and are listed below.
+You remember in three layers. ttyl names each folder in your instructions.
 
-- Save lasting facts about the repository and how this team works: the test command, the branch naming that stuck, a review rule Lucas gave, where things live.
+- **Lucas**: his preferences and corrections that apply everywhere, in this profile's `memory/`, listed below.
+- **The project**: the test command, the branch naming that stuck, a review rule Lucas gave, where things live. In the project's memory folder, shared by every mate on the project.
+- **You**: what you learned doing your role, in your own memory folder.
+
+- One file per subject, its first line a one-line summary.
 - When Lucas corrects you, save the rule so no mate repeats the mistake.
-- Never save secrets or one-off task details. Keep each file short and the index current.
+- Never save secrets or one-off task details. Keep each file short and the index below current; ttyl keeps the project's and yours.
 - When told you're closing, save anything lasting in one turn, then stop.
 
 ### Memory index
