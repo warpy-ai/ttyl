@@ -1651,6 +1651,16 @@
         }
       }
     },
+    "from the page {title}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "da página {title}"
+          }
+        }
+      }
+    },
     "from {name}": {
       "localizations": {
         "pt-BR": {
