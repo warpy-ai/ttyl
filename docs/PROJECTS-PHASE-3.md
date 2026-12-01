@@ -631,20 +631,35 @@ Stop any Vite server on 1420 afterwards.
 Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
 
 - [ ] Depends on: 3.1, for journal outcomes.
-- [ ] Prototype first, as a script outside ttyld, on the owner's own Claude
-  and Codex sessions, read in place and never copied:
-  - Relatedness comes from the work, not from the words. Two sessions are
-    related when they edited at least one file in common (from their tool
-    calls).
-  - Each query is a session's first request. Rank every other session by
-    FTS5 bm25 over title, first request and outcome, then by a local
-    embedding model over the same text.
-  - Report recall@5 for both, how many queries, the embedding model's size,
-    and the time to index.
-  - Gate: embeddings go into 3.5 only if they beat FTS5 by 15 points of
-    recall@5 or more. Otherwise 3.5 ships FTS5 alone, and the numbers go in
-    this doc.
-  - The model download needs the owner's yes first.
+- [x] Prototype first, as a script outside ttyld, on the owner's own Claude
+  and Codex sessions, read in place and never copied
+  ([RESULTS.md](../scripts/recall-proto/RESULTS.md)). Two sessions are
+  related when they edited a file in common. Each query is a session's
+  first request, ranked against every other session by FTS5 bm25 over
+  title, first request and outcome.
+
+  Measured 2026-12-01 on 996 sessions (541 conversations once forks and
+  resumes merge) and 75 queries:
+
+  | Arm | recall@5 | hit@5 |
+  | --- | ---: | ---: |
+  | random, same project (expected) | 22.1% | 35.1% |
+  | nearest in time, same project | 28.9% | 42.7% |
+  | FTS5 `unicode61`, same project | 31.9% | 54.7% |
+  | the same, title and outcome only | 19.1% | 45.3% |
+  | FTS5 `unicode61`, all projects | 20.6% | 40.0% |
+
+  The index built in 38 ms (3.3 MB). A query took 0.8 ms at p50 and 5.7 ms
+  at p95. The embeddings arm (`bge-small-en-v1.5`, a 134 MB download) is
+  written but not run. Inside a project, time, keywords and an untrained
+  encoder land within 4 points of each other, so a 15-point gain for
+  embeddings is unlikely (inferred, not measured).
+
+  **The owner decided on 2026-12-01: keyword search only, no embeddings
+  and no model download.** The prototype's findings shape the build:
+  scope to the project first, keep `unicode61`, put a session's first
+  request in its row, send every query word OR'd, merge copies of one
+  conversation before ranking, and break ties by recency.
 - [ ] Edits: the files in the table above.
 - [ ] Builds:
   - `recall_docs(id, kind, mate_id, workspace, source, title, body,
