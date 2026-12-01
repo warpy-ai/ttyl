@@ -183,6 +183,10 @@ The phone reaches the same routes over the existing Tailscale listener.
   in Finder. A wide artifact can pop out into its own window.
 - `doc`, `table`, `image` and `code` render natively with the app's existing
   components. No scripts involved.
+- A `doc` has a margin to comment on a line and an "Edit" button that turns
+  it into a plain Markdown editor. Either one wakes the mate, and a save
+  that a newer version beat shows that version's changes first
+  (`docs/ARTIFACTS-PHASE-3.md`, C7).
 - `page` and Mermaid run in an **isolated frame**:
   - an `<iframe sandbox="allow-scripts">` (no `allow-same-origin`, so it gets an
     opaque origin and can't read the app's storage),
