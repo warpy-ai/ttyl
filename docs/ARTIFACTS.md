@@ -192,6 +192,13 @@ The phone reaches the same routes over the existing Tailscale listener.
     frame's `connect-src 'none'` blocks the IPC fetch. A scheme gets no
     capability of its own (Tauri treats it as local), so the app must never
     pass the frame anything that comes from IPC.
+  - **The bridge in phase 3.** The parent answers a call only from a
+    frame it made, found by `e.source`, and only with that frame's grants.
+    `e.source` stays the same window after the frame navigates, and a
+    navigated page can call before the frame's `load` event. So each frame
+    URL carries a one-time nonce from Rust, and the scheme answers a spent
+    nonce with an empty 404. The phase 3 spike measured this
+    (`docs/ARTIFACTS-PHASE-3.md`, "The spike").
 - Light and dark: the frame gets `data-theme` and the app's CSS tokens as a
   `<style>` it can use, and the mate's instructions ask for both themes and a
   phone-width layout, like Claude Code's artifact contract.
@@ -235,7 +242,11 @@ mate's file. It works with the app closed:
   `table`: native views. `code`: monospaced text with the share sheet.
 - `page` and diagrams: a `WKWebView` with
   - a non-persistent `WKWebsiteDataStore`,
-  - no `WKScriptMessageHandler` (no bridge to the app),
+  - no `WKScriptMessageHandler` (no bridge to the app). Phase 3 adds one in
+    a `WKContentWorld` of its own, so the page's world has no
+    `window.webkit` at all (measured by the phase 3 spike). A host page
+    that relays to a handler in the page world was rejected, because the
+    sandboxed frame could post to that handler directly,
   - a `WKContentRuleList` that blocks every network load except the CDN
     allowlist,
   - content from a `WKURLSchemeHandler` for `ttyl-artifact://`, which fetches
@@ -268,6 +279,8 @@ Shape it as an **MCP Apps host** (`ui/*` JSON-RPC over `postMessage`), not a
 ttyl-only API. Then the same bridge serves both a mate's own artifacts and any
 MCP server that ships an MCP App UI, which mates' connectors increasingly will.
 Grants are per artifact and shown on the card (for example "can message #3").
+The phase 3 spike proved the channel stays narrow on the Mac and on the
+iPhone. The measurements are in `docs/ARTIFACTS-PHASE-3.md` ("The spike").
 
 Also later: the person edits a `doc` in place or comments on a line, and the
 mate wakes with "Lucas edited the plan (v4)" plus the diff.
