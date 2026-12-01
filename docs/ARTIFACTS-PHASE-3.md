@@ -14,9 +14,10 @@ Out of phase 3: Mermaid bundled for offline use, a limit on concurrent
 previews, a Linux preview helper, remixing someone else's shared artifact,
 and showing the UIs of third-party MCP servers (see "Still unproven").
 
-## Decisions needed before C0
+## Decisions
 
-These are the owner's calls. The plan assumes the first option in each.
+Made by Lucas on 2026-12-01: the first option in each. The domain's name
+and its purchase are still his to do before C0 deploys.
 
 1. **Where shares live.** Cloudflare R2 behind a Worker, or Vercel Blob next
    to the site. R2 has no egress fees and a Worker can set each response's
@@ -84,8 +85,8 @@ instructions never promise what the app can't do.
 
 ## C0. The share service
 
-- [ ] Depends on: main and the decisions above. Review-gated: ttyl's first
-  cloud service. Each deploy waits for the owner's word.
+- [ ] Depends on: main, the decisions above, and the content domain bought.
+  Review-gated: ttyl's first cloud service. Each deploy waits for the owner's word.
 - [ ] Edits: a new `share/` with a Worker, its R2 binding and its tests.
   Use the `cf` CLI unless `share/` gets its own Wrangler config.
 - [ ] Builds:
