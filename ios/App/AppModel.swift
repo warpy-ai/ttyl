@@ -370,6 +370,43 @@ final class AppModel: ObservableObject {
         return try await client.changes(id, from: from, to: to)
     }
 
+    // ---- a page that talks back (docs/ARTIFACTS-PHASE-3.md, C9) ------------
+
+    /// Lets an artifact's page do `grant`, or takes it back; taking "state"
+    /// back forgets what the page kept.
+    func setGrant(_ id: String, _ grant: ArtifactGrant, on: Bool) async throws {
+        #if DEBUG
+        if Demo.isOn { board = Demo.granted(board, id, grant, on: on); return }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        board.merge(artifact: try await client.setGrant(id, grant, on: on))
+    }
+
+    func pageState(_ id: String) async throws -> [String: JSONValue] {
+        #if DEBUG
+        if Demo.isOn { return try Demo.pageState(id) }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        return try await client.pageState(id)
+    }
+
+    func setPageState(_ id: String, key: String, value: JSONValue) async throws {
+        #if DEBUG
+        if Demo.isOn { return try Demo.setPageState(id, key: key, value: value) }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        try await client.setPageState(id, key: key, value: value)
+    }
+
+    /// The page's message to the mate that made it, shown as from the page.
+    func pageMessage(_ id: String, text: String) async throws {
+        #if DEBUG
+        if Demo.isOn { board = try Demo.pageMessage(board, id, text: text); return }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        board.apply(StreamFrame(seq: nil, event: .message(try await client.pageMessage(id, text: text))))
+    }
+
     func close(_ mateId: String) {
         if viewing == mateId { viewing = nil }
     }

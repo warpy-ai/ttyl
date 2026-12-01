@@ -35,7 +35,74 @@ extension Demo {
     static func extraView(_ e: Extra, at: Int64) -> ArtifactView {
         let v = ArtifactVersion(n: 1, size: Int64(e.body.utf8.count), createdAt: at)
         return ArtifactView(id: e.ref.id, mateId: "m5", workspaceId: 2, title: e.ref.title, kind: e.ref.kind,
-                            name: e.name, latest: 1, createdAt: at, updatedAt: at, versions: [v])
+                            name: e.name, latest: 1, createdAt: at, updatedAt: at, versions: [v],
+                            grants: grants(e.ref.id))
+    }
+
+    // ---- pages that talk back (docs/ARTIFACTS-PHASE-3.md, C9) ----------------
+
+    // ttyld's rules, kept in UserDefaults so ticks and grants outlast a
+    // relaunch: a grant only for a page, revoking "state" forgets it, and
+    // ttyld's limits on state and on a page's message.
+
+    private static let kept = UserDefaults.standard
+
+    /// The grants a demo artifact holds. The escape probe runs with both.
+    static func grants(_ id: String) -> [ArtifactGrant] {
+        let saved = (kept.array(forKey: "demo.grants.\(id)") as? [String])?.compactMap(ArtifactGrant.init(rawValue:))
+        return saved ?? (id == "art9" ? [.message, .state] : [])
+    }
+
+    static func granted(_ board: Board, _ id: String, _ grant: ArtifactGrant, on: Bool) -> Board {
+        var b = board
+        guard var view = b.artifacts[id], view.kind == .page else { return b }
+        var held = Set(view.grants)
+        if on { held.insert(grant) } else { held.remove(grant) }
+        view.grants = ArtifactGrant.allCases.filter(held.contains)
+        kept.set(view.grants.map(\.rawValue), forKey: "demo.grants.\(id)")
+        if !on && grant == .state { kept.removeObject(forKey: "demo.state.\(id)") }
+        b.apply(StreamFrame(seq: nil, event: .artifact(view)))
+        return b
+    }
+
+    private static func require(_ id: String, _ grant: ArtifactGrant) throws {
+        guard grants(id).contains(grant) else {
+            throw ClientError(status: 409, message: grant == .state
+                              ? "this page isn't allowed to remember state" : "this page isn't allowed to message the mate")
+        }
+    }
+
+    static func pageState(_ id: String) throws -> [String: JSONValue] {
+        try require(id, .state)
+        guard let data = kept.data(forKey: "demo.state.\(id)") else { return [:] }
+        return (try? JSONDecoder().decode([String: JSONValue].self, from: data)) ?? [:]
+    }
+
+    static func setPageState(_ id: String, key: String, value: JSONValue) throws {
+        guard !key.isEmpty else { throw ClientError(status: 400, message: "the key is empty") }
+        var state = try pageState(id)
+        state[key] = value == .null ? nil : value
+        let data = try JSONEncoder().encode(state)
+        guard data.count <= FrameBridge.maxStateBytes else {
+            throw ClientError(status: 400, message: "a page keeps at most 64 KB")
+        }
+        kept.set(data, forKey: "demo.state.\(id)")
+    }
+
+    /// The page's message, the way ttyld stores it: yours, from the page.
+    static func pageMessage(_ board: Board, _ id: String, text: String) throws -> Board {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= FrameBridge.maxMessageBytes else {
+            throw ClientError(status: 400, message: "a page's message is at most 16 KB")
+        }
+        try require(id, .message)
+        var b = board
+        guard let view = b.artifacts[id] else { return b }
+        let ref = ArtifactRef(id: id, title: view.title, kind: view.kind, version: view.latest)
+        b.apply(StreamFrame(seq: nil, event: .message(Message(
+            id: "pm-\(UUID().uuidString)", mateId: view.mateId, role: .user, text: text, createdAt: now(),
+            from: "page \(view.name) v\(view.latest)", artifact: ref))))
+        return b
     }
 
     static func extraMessage(_ e: Extra, at: Int64) -> Message {

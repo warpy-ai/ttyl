@@ -100,6 +100,7 @@ struct ArtifactSheet: View {
                         ArtifactChangesView(id: ref.id, from: from, to: shown.version)
                     }
                 }
+                .environment(\.artifactID, ref.id)
             } else {
                 NavigationStack {
                     VStack(spacing: 12) {
@@ -150,6 +151,7 @@ struct ArtifactSheet: View {
     private func bar(_ view: ArtifactView, offered: [ArtifactPane], pane: ArtifactPane) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) { versionRow(view) }
+            ArtifactGrantsRow(view: view)
             if offered.count > 1 {
                 HStack(spacing: 8) {
                     ForEach(offered, id: \.self) { p in

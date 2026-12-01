@@ -89,13 +89,13 @@ public protocol FramePort: AnyObject {
 @MainActor
 public final class FrameBridge {
     /// The MCP Apps protocol version the host speaks.
-    public static let protocolVersion = "2026-01-26"
+    public nonisolated static let protocolVersion = "2026-01-26"
     /// A call bigger than this, as JSON, answers "too large".
-    public static let maxCallBytes = 64 * 1024
+    public nonisolated static let maxCallBytes = 64 * 1024
     /// The most a page keeps with "remember state" (ttyld's `MAX_ARTIFACT_STATE_BYTES`).
-    public static let maxStateBytes = 64 * 1024
+    public nonisolated static let maxStateBytes = 64 * 1024
     /// The longest message a page sends its mate (ttyld's `MAX_PAGE_MESSAGE_BYTES`).
-    public static let maxMessageBytes = 16 * 1024
+    public nonisolated static let maxMessageBytes = 16 * 1024
 
     /// Every method a page may call, with the grant it needs. Anything else,
     /// `__proto__` included, is "method not found".
@@ -271,7 +271,7 @@ public final class FrameBridge {
     /// the page built itself, or one from a child frame, doesn't. The page
     /// never sees its own call come back, as on the Mac, where it goes to
     /// the parent: so a page's `call` helper waits for the answer.
-    public static let script = """
+    public nonisolated static let script = """
     (function () {
       'use strict';
       var bridge = window.webkit.messageHandlers.bridge;
