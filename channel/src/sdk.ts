@@ -39,7 +39,7 @@ import { searchTracker } from './search.ts'
 import { activitySender, activityTracker } from './activity.ts'
 import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
-import { ArgsSchemas, TOOLS, callTool, instructionsFor, type Hub } from './tools.ts'
+import { ArgsSchemas, TOOLS, callTool, instructionsFor, toolContent, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
 export interface Sdk {
@@ -403,6 +403,10 @@ export function createWorker(o: WorkerOptions): Worker {
       await gate
       return o.hub.publish(req)
     },
+    async preview(req) {
+      await gate
+      return o.hub.preview(req)
+    },
     send: (f) => o.hub.send(f),
   }
 
@@ -417,10 +421,10 @@ export function createWorker(o: WorkerOptions): Worker {
       ArgsSchemas[t.name].shape,
       async (args: unknown) => {
         try {
-          const text = await callTool(hub, o.workspace, t.name, args)
+          const answer = await callTool(hub, o.workspace, t.name, args)
           if (t.name === 'reply' && current) current.replied = true
           if (t.name === 'pass' && current) current.replied = true
-          return { content: [{ type: 'text' as const, text }] }
+          return { content: toolContent(answer) }
         } catch (e) {
           return { content: [{ type: 'text' as const, text: (e as Error).message }], isError: true }
         }

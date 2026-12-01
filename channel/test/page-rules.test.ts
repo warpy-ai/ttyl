@@ -6,8 +6,8 @@ import { INSTRUCTIONS, PAGE_RULES, TOOLS } from '../src/tools.ts'
 
 // What mates are told about pages must be what the frames do, on both platforms.
 const root = join(import.meta.dir, '..', '..')
-const mac = readFileSync(join(root, 'app/src-tauri/src/artifact_scheme.rs'), 'utf8')
-const prelude = readFileSync(join(root, 'app/src-tauri/src/artifact_prelude.html'), 'utf8')
+const mac = readFileSync(join(root, 'crates/ttyl-api/src/frame.rs'), 'utf8')
+const prelude = readFileSync(join(root, 'crates/ttyl-api/src/frame_prelude.html'), 'utf8')
 const phone = readFileSync(join(root, 'ios/TtylKit/Sources/TtylKit/ArtifactFrame.swift'), 'utf8')
 const csp = (src: string, from: string) => src.slice(src.indexOf(from), src.indexOf('sandbox allow-scripts', src.indexOf(from)) + 21)
 
@@ -46,6 +46,11 @@ describe('mates know how to make a page or a diagram', () => {
     for (const told of ['No fetch', 'no eval or new Function', 'localStorage', 'no forms', 'data: URLs', 'no 100vh', '375px']) {
       expect(PAGE_RULES).toContain(told)
     }
+  })
+
+  test('mates are told to preview before they publish', () => {
+    expect(PAGE_RULES).toContain('check it with preview')
+    expect(TOOLS.find((t) => t.name === 'preview')!.inputSchema.required).toEqual(['path'])
   })
 
   test('Claude, Codex and ACP mates all get it', () => {

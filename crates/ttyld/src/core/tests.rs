@@ -4786,6 +4786,37 @@ async fn restore_and_changes_routes() {
     }
 }
 
+/// Tests have no `ttyl-preview` beside them (the variable, if a test sets
+/// it, names a missing one), so a page answers `unavailable`.
+#[tokio::test]
+async fn the_render_route_is_unavailable_without_the_helper() {
+    let f = fixture();
+    let (status, _, body) = api_with(
+        &f.core,
+        "POST",
+        "/v1/render",
+        r#"{"name": "a.html", "data_b64": "PHA+aGk8L3A+"}"#,
+    )
+    .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(v["unavailable"].as_str().is_some(), "{v}");
+    for (json, why) in [
+        (
+            r#"{"name": "a.md", "data_b64": "eA=="}"#,
+            ".html page or a .mmd diagram",
+        ),
+        (
+            r#"{"name": "a.html", "data_b64": "!!"}"#,
+            "not valid base64",
+        ),
+    ] {
+        let (status, _, body) = api_with(&f.core, "POST", "/v1/render", json).await;
+        assert_eq!(status, 400);
+        assert!(String::from_utf8_lossy(&body).contains(why), "{json}");
+    }
+}
+
 async fn api(
     core: &Arc<Core>,
     method: &str,

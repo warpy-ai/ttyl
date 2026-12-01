@@ -20,6 +20,9 @@ function fakeHub(fail?: string) {
     async publish() {
       throw new Error('not used')
     },
+    async preview() {
+      throw new Error('not used')
+    },
     send() {},
   }
   return { hub, sent }

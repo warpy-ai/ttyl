@@ -725,6 +725,104 @@ pub struct ArtifactChanges {
     pub diff: String,
 }
 
+/// `POST /v1/render`, which a mate's `preview` tool also does: render a
+/// page or a diagram off-screen exactly as the Mac's frame would
+/// (`crate::frame`). The file's extension, as in `name`, says which, as it
+/// does on publish. (`/v1/previews` is the unrelated image thumbnail.)
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RenderIn {
+    /// The file's name, e.g. `dashboard.html`.
+    pub name: String,
+    /// File contents, base64 (standard alphabet, padded).
+    pub data_b64: String,
+    #[serde(default)]
+    pub theme: Theme,
+}
+
+/// The system appearance a preview renders in; the prelude's `data-theme`
+/// follows it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+}
+
+/// What a preview saw, or why this machine can't render one (not a Mac, or
+/// no `ttyl-preview` helper beside ttyld).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum PreviewAnswer {
+    Rendered(Rendered),
+    Unavailable { unavailable: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Rendered {
+    /// The frame as a PNG, `width` by `height` pixels, base64.
+    pub png_b64: String,
+    pub width: u32,
+    pub height: u32,
+    /// The page's full height in CSS pixels; `clipped` when the PNG stops
+    /// short of it.
+    pub content_height: u32,
+    pub clipped: bool,
+    /// The page never settled (loaded, sized, then still for 150 ms) before
+    /// the deadline; the PNG is what it showed then.
+    pub timed_out: bool,
+    /// From asking ttyld to the answer.
+    pub ms: u32,
+    /// Errors and warnings, in the order they happened.
+    pub console: Vec<ConsoleEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConsoleEntry {
+    pub kind: ConsoleKind,
+    pub level: ConsoleLevel,
+    pub message: String,
+    /// In the mate's file, for a page; absent for a diagram or a line in
+    /// ttyl's prelude.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<u32>,
+    /// For `csp`: the directive that blocked it and what it blocked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directive: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+    /// Learned from a second load with the frame's origin opened up: an
+    /// uncaught error in the real frame reads only "Script error.".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub diagnose: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsoleKind {
+    /// An uncaught error.
+    Exception,
+    /// `console.error` or `console.warn`.
+    Console,
+    /// An unhandled promise rejection.
+    Rejection,
+    /// The CSP blocked a load.
+    Csp,
+    /// A script, style or image that failed to load.
+    Resource,
+    /// The page tried to navigate away.
+    Navigation,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsoleLevel {
+    Error,
+    Warn,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ApprovalView {
     pub id: String,

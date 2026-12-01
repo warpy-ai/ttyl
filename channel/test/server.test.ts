@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { z } from 'zod'
 import { createChannelServer, cleanMeta, type Hub } from '../src/server.ts'
-import type { ArtifactAck, ChannelFrame, Request } from '../src/protocol.ts'
+import type { ArtifactAck, ChannelFrame, PreviewAnswer, Request } from '../src/protocol.ts'
 import { isOneEmoji } from '../src/tools.ts'
 
 class FakeHub implements Hub {
@@ -26,6 +26,13 @@ class FakeHub implements Hub {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
     return this.published
+  }
+  /** What ttyld answers a preview with. */
+  previewed: PreviewAnswer = { unavailable: 'not a Mac' }
+  async preview(req: Extract<Request, { type: 'preview' }>) {
+    this.requests.push(req)
+    if (this.failWith) throw new Error(this.failWith)
+    return this.previewed
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -82,7 +89,7 @@ describe('capabilities', () => {
   test('lists the eight tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['artifact', 'close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['artifact', 'close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })
@@ -265,6 +272,58 @@ describe('tools', () => {
     const r = await client.callTool({ name: 'artifact', arguments: { path: 'report.txt' } })
     expect(r.isError).toBe(true)
     expect(JSON.stringify(r.content)).toContain('send it with send_file instead')
+  })
+})
+
+describe('preview', () => {
+  test('sends the workspace file by name and answers with the picture and the console', async () => {
+    writeFileSync(join(workspace, 'dash.html'), '<p>hi')
+    hub.previewed = {
+      png_b64: 'iVBORw0KGgo=',
+      width: 800,
+      height: 2400,
+      content_height: 3100,
+      clipped: true,
+      timed_out: false,
+      ms: 1300,
+      console: [
+        { kind: 'exception', level: 'error', message: "ReferenceError: Can't find variable: boom", line: 12, column: 3, diagnose: true },
+        { kind: 'csp', level: 'error', message: 'CSP blocked https://example.com/a.png (img-src)', directive: 'img-src' },
+        { kind: 'console', level: 'warn', message: 'slow' },
+      ],
+    }
+    const r = await client.callTool({ name: 'preview', arguments: { path: 'dash.html', theme: 'dark' } })
+    expect(r.isError).toBeFalsy()
+    expect(hub.requests).toEqual([
+      { type: 'preview', name: 'dash.html', data_b64: Buffer.from('<p>hi').toString('base64'), theme: 'dark' },
+    ])
+    const [image, text] = r.content as { type: string; data?: string; mimeType?: string; text?: string }[]
+    expect(image).toEqual({ type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' })
+    expect(text.text).toContain('3100px tall; the picture shows the top 2400px')
+    expect(text.text).toContain('2 errors, 1 warning:')
+    expect(text.text).toContain("- error (exception line 12:3): ReferenceError: Can't find variable: boom")
+    expect(text.text).toContain('- error (csp): CSP blocked https://example.com/a.png (img-src)')
+  })
+
+  test('a clean page says so, and a Mac-less ttyld says why in text only', async () => {
+    writeFileSync(join(workspace, 'flow.mmd'), 'graph TD; A-->B')
+    hub.previewed = { png_b64: 'iVBORw0KGgo=', width: 800, height: 90, content_height: 90, clipped: false, timed_out: false, ms: 900, console: [] }
+    const clean = await client.callTool({ name: 'preview', arguments: { path: 'flow.mmd' } })
+    expect(JSON.stringify(clean.content)).toContain('No console errors or warnings.')
+    hub.previewed = { unavailable: 'no preview helper at /x' }
+    const none = await client.callTool({ name: 'preview', arguments: { path: 'flow.mmd' } })
+    expect(none.isError).toBeFalsy()
+    expect(none.content).toEqual([{ type: 'text', text: expect.stringContaining("isn't available here (no preview helper at /x)") }])
+  })
+
+  test('refuses files outside the workspace, and ttyld refusing one is the tool error', async () => {
+    const r = await client.callTool({ name: 'preview', arguments: { path: '/etc/hosts' } })
+    expect(r.isError).toBe(true)
+    writeFileSync(join(workspace, 'notes.md'), '# x')
+    hub.failWith = 'preview shows a .html page or a .mmd diagram, not `notes.md`'
+    const md = await client.callTool({ name: 'preview', arguments: { path: 'notes.md' } })
+    expect(md.isError).toBe(true)
+    expect(JSON.stringify(md.content)).toContain('.html page or a .mmd diagram')
   })
 })
 

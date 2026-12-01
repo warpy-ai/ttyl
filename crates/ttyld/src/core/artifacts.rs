@@ -331,6 +331,50 @@ impl Core {
         Ok((id, n))
     }
 
+    /// A tool call on `conn` counts as the mate's activity and answers any
+    /// prompt it raised. `None` when `conn` is no longer the mate's channel.
+    fn touch_channel(&self, mate_id: &str, conn: u64) -> Option<()> {
+        let mut inner = self.lock();
+        let l = inner
+            .live
+            .get_mut(mate_id)
+            .filter(|l| l.channel.as_ref().map(|c| c.0) == Some(conn))?;
+        l.last_activity_at = now_ms();
+        l.nudged = false;
+        self.resolve_in_terminal(&mut inner, mate_id);
+        self.refresh(&mut inner, mate_id, false);
+        Some(())
+    }
+
+    /// The `preview` tool: renders the file the channel read as the Mac's
+    /// frame would (preview.rs). Async, so the hub runs it off its reader.
+    pub async fn on_preview(
+        &self,
+        mate_id: &str,
+        conn: u64,
+        req: u64,
+        name: &str,
+        data_b64: &str,
+        theme: ttyl_api::api::Theme,
+    ) -> Option<DaemonFrame> {
+        self.touch_channel(mate_id, conn)?;
+        let answer = match base64::engine::general_purpose::STANDARD.decode(data_b64) {
+            Ok(bytes) => {
+                crate::preview::render(crate::preview::helper(), name, &bytes, theme).await
+            }
+            Err(_) => Err("file data is not valid base64".into()),
+        };
+        Some(match answer {
+            Ok(answer) => DaemonFrame::Preview { req, answer },
+            Err(e) => DaemonFrame::Ack {
+                req,
+                ok: false,
+                error: Some(e),
+                artifact: None,
+            },
+        })
+    }
+
     /// The `artifact` tool: publishes the file the channel read and acks
     /// with the version. `None` when `conn` is no longer the mate's channel.
     pub(super) fn on_artifact(
@@ -342,17 +386,7 @@ impl Core {
         title: Option<&str>,
         data_b64: &str,
     ) -> Option<DaemonFrame> {
-        {
-            let mut inner = self.lock();
-            let l = inner
-                .live
-                .get_mut(mate_id)
-                .filter(|l| l.channel.as_ref().map(|c| c.0) == Some(conn))?;
-            l.last_activity_at = now_ms();
-            l.nudged = false;
-            self.resolve_in_terminal(&mut inner, mate_id);
-            self.refresh(&mut inner, mate_id, false);
-        }
+        self.touch_channel(mate_id, conn)?;
         let published = base64::engine::general_purpose::STANDARD
             .decode(data_b64)
             .map_err(|_| CoreError::BadRequest("file data is not valid base64".into()))

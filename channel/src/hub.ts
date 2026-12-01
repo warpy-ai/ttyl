@@ -11,6 +11,7 @@ import {
   type Attachment,
   type Behavior,
   type Control,
+  type PreviewAnswer,
   type Request,
 } from './protocol.ts'
 
@@ -26,6 +27,7 @@ export interface HubHandlers {
 interface Reply {
   text?: string
   artifact?: ArtifactAck
+  preview?: PreviewAnswer
 }
 
 interface Pending {
@@ -81,6 +83,13 @@ export class HubClient {
     const { artifact } = await this.ask(req)
     if (!artifact) throw new Error('ttyld did not say which version it published')
     return artifact
+  }
+
+  /** Renders a page or a diagram; resolves with what ttyld saw. */
+  async preview(req: Extract<Request, { type: 'preview' }>): Promise<PreviewAnswer> {
+    const { preview } = await this.ask(req)
+    if (!preview) throw new Error('ttyld did not answer the preview')
+    return preview
   }
 
   private ask(req: Request): Promise<Reply> {
@@ -188,6 +197,14 @@ export class HubClient {
         this.pending.delete(frame.req)
         clearTimeout(p.timer)
         p.resolve({ text: frame.text })
+        return
+      }
+      case 'preview': {
+        const p = this.pending.get(frame.req)
+        if (!p) return
+        this.pending.delete(frame.req)
+        clearTimeout(p.timer)
+        p.resolve({ preview: frame.answer })
         return
       }
       case 'event':

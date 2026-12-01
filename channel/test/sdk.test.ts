@@ -38,6 +38,9 @@ class FakeHub implements Hub {
     this.requests.push(req)
     return { id: 'a_1', version: 1, title: 'Untitled' }
   }
+  async preview(): Promise<never> {
+    throw new Error('not used')
+  }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
   }
@@ -530,6 +533,7 @@ describe('compliance', () => {
       'mcp__ttyl__suggest_name',
       'mcp__ttyl__send_file',
       'mcp__ttyl__artifact',
+      'mcp__ttyl__preview',
       'mcp__ttyl__notify',
       'mcp__ttyl__show_box',
       'mcp__ttyl__read_box',

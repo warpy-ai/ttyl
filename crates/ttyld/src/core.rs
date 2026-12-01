@@ -2042,6 +2042,7 @@ impl Core {
             let out = match frame {
                 ChannelFrame::Hello { .. }
                 | ChannelFrame::Artifact { .. }
+                | ChannelFrame::Preview { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::StartHelper { .. }

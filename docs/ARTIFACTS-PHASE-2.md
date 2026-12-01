@@ -247,22 +247,29 @@ can't show.
 
 ## B10. `preview`: a mate checks its page first
 
-- [ ] Depends on: B4. Review-gated. Starts with a spike.
-- [ ] Spike: where to render off-screen. Candidates: a small Swift helper
+- [x] Depends on: B4. Review-gated. Starts with a spike.
+- [x] Spike: where to render off-screen. Candidates: a small Swift helper
   beside ttyld that loads the page in a `WKWebView` with B5's settings and
   returns a PNG and console errors; or the Mac app, which only works while it
   runs. Pass for the spike: a PNG and the console of a page with a script
-  error, from ttyld, with the app closed.
-- [ ] Builds: a `preview { path }` tool on ttyl's MCP server for every mate,
-  answering with the PNG and any console errors, rendered with B4's CSP.
-- [ ] Live: a mate makes a page with a deliberate error, previews it, fixes
+  error, from ttyld, with the app closed. Result: the Swift helper, run once
+  per preview with no window and no `NSApplication` (docs/ARTIFACTS.md,
+  "Preview").
+- [x] Builds: a `preview { path, theme? }` tool on ttyl's MCP server for
+  every mate, answering with the PNG and any console errors, rendered with
+  B4's CSP. The CSP, prelude and diagram page moved to
+  `crates/ttyl-api/src/frame.rs` so the app and ttyld serve the same bytes.
+- [x] Live: a mate makes a page with a deliberate error, previews it, fixes
   it, then publishes. Pass: the published version has no console error.
-- [ ] Perf: preview time for a 200 KB page; fails above 3 s.
+  Claude and Codex mates both found `ReferenceError` (with its line) and the
+  CSP-blocked image, fixed them, and published versions that preview clean.
+- [x] Perf: preview time for a 200 KB page; fails above 3 s. Measured
+  through ttyld: 1.7 s cold, then 0.6 to 0.9 s; a near-empty page takes
+  0.5 s, so starting the helper and WebKit's web process is most of it.
 
 ## Still unproven
 
 - WKWebView on iOS with the same CSP and content rules (B5's first step).
-- An off-screen renderer that works with the Mac app closed (B10's spike).
 - What each ACP agent sends in a permission request for an MCP tool (B1's
   first step).
 - Mermaid from a CDN means a diagram doesn't render offline. Bundling it in

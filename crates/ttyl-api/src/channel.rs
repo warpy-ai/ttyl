@@ -71,6 +71,17 @@ pub enum ChannelFrame {
         /// File contents, base64 (standard alphabet, padded).
         data_b64: String,
     },
+    /// Renders a page or a diagram off-screen, as the Mac's frame would.
+    /// Answered with [`DaemonFrame::Preview`].
+    Preview {
+        req: u64,
+        /// The file's name; its extension picks a page or a diagram.
+        name: String,
+        /// File contents, base64 (standard alphabet, padded).
+        data_b64: String,
+        #[serde(default)]
+        theme: crate::api::Theme,
+    },
     /// Asks for a desktop notification outside a reply. Rate limited by
     /// `ttyld`; the ack says why when one is refused.
     Notify {
@@ -286,6 +297,11 @@ pub enum DaemonFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         artifact: Option<ArtifactAck>,
     },
+    /// What a [`ChannelFrame::Preview`] rendered; a failure is an [`DaemonFrame::Ack`].
+    Preview {
+        req: u64,
+        answer: crate::api::PreviewAnswer,
+    },
     /// A successful ack that carries text back to the tool (`read_box`).
     Answer {
         req: u64,
@@ -428,6 +444,46 @@ mod tests {
             serde_json::to_value(&m).unwrap(),
             json!({"mate_id": "c1", "msg_id": "m1", "kind": "handoff", "sender": "mate",
                    "from": "#1 pm", "run": "r1"})
+        );
+    }
+
+    #[test]
+    fn preview_frames_match_wire_format() {
+        use crate::api::{ConsoleKind, ConsoleLevel, PreviewAnswer, Rendered, Theme};
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "preview", "req": 7, "name": "a.html", "data_b64": "PHA+"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Preview {
+                req: 7,
+                name: "a.html".into(),
+                data_b64: "PHA+".into(),
+                theme: Theme::Light,
+            }
+        );
+        let answer: PreviewAnswer = serde_json::from_value(json!({
+            "png_b64": "iVBO", "width": 800, "height": 300, "content_height": 300,
+            "clipped": false, "timed_out": false, "ms": 1200,
+            "console": [{"kind": "exception", "level": "error", "message": "boom", "line": 3, "diagnose": true}]
+        }))
+        .unwrap();
+        let PreviewAnswer::Rendered(Rendered { console, .. }) = &answer else {
+            panic!("{answer:?}")
+        };
+        assert_eq!(console[0].kind, ConsoleKind::Exception);
+        assert_eq!(console[0].level, ConsoleLevel::Error);
+        assert_eq!((console[0].line, console[0].diagnose), (Some(3), true));
+        let v = serde_json::to_value(DaemonFrame::Preview { req: 7, answer }).unwrap();
+        assert_eq!(v["type"], "preview");
+        assert_eq!(v["answer"]["console"][0]["diagnose"], true);
+        assert_eq!(
+            serde_json::to_value(PreviewAnswer::Unavailable {
+                unavailable: "no helper".into()
+            })
+            .unwrap(),
+            json!({"unavailable": "no helper"})
         );
     }
 
