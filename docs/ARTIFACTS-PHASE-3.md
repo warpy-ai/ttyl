@@ -16,26 +16,34 @@ and showing the UIs of third-party MCP servers (see "Still unproven").
 
 ## Decisions
 
-Made by Lucas on 2026-12-01: the first option in each. The domain's name
-and its purchase are still his to do before C0 deploys.
+Made by Lucas on 2026-12-01. Sharing is for other people: your own Mac and
+iPhone already see every artifact through ttyld, with no cloud.
 
-1. **Where shares live.** Cloudflare R2 behind a Worker, or Vercel Blob next
-   to the site. R2 has no egress fees and a Worker can set each response's
-   CSP. ttyl.sh itself stays on Vercel either way.
-2. **The content domain.** Shared HTML needs a domain of its own so a page
-   can never read ttyl.sh's cookies or reach its docs. Either a new
-   registrable domain (for example `ttylcontent.net`) or a subdomain of one
-   bought for the purpose. A subdomain of ttyl.sh does not isolate cookies
-   set on `.ttyl.sh`.
-3. **Who may share.** Signed in with GitHub, using the device-flow sign-in
+1. **Where shares live: Cloudflare R2 behind a Worker.** R2 has no egress
+   fees and a Worker sets each response's CSP. ttyl.sh itself stays on
+   Vercel.
+2. **The share domain: `share.ttyl.sh`.** A subdomain is same-site with
+   ttyl.sh, so three rules keep a shared page from reaching the site:
+   - every shared document is served with `Content-Security-Policy:
+     sandbox allow-scripts` (plus the tab's CSP), which gives it an opaque
+     origin even at the top level, so it can't read or set cookies;
+   - nothing on ttyl.sh ever sets a cookie on `.ttyl.sh` (today the site
+     sets none, measured 2026-12-01);
+   - each share page shows a "Report" link, and the takedown in C0 is
+     fast, because a blocklisted subdomain can get ttyl.sh flagged with it.
+
+   ttyl.sh's DNS is hosted by Vercel today. A Worker custom domain needs the
+   zone on Cloudflare, so ttyl.sh's nameservers move to Cloudflare first,
+   with the site's records still pointing at Vercel.
+3. **Who may share: anyone signed in with GitHub**, using the device-flow sign-in
    ttyld already has (`crates/ttyld/src/github.rs`). The Worker checks the
    token with GitHub and keys shares to the GitHub user id. That gives abuse
    reports someone to act on, and needs no new accounts.
-4. **What a link reaches.** One version, frozen, at an unguessable 128-bit
+4. **What a link reaches: one frozen version**, at an unguessable 128-bit
    slug, readable by anyone with the link. Sharing the artifact again after
    v4 asks whether to move the link to v4 or make a new one. Links don't
    expire. Unshare deletes the bytes.
-5. **Limits.** 5 MB per shared version, 200 live shares per GitHub user.
+5. **Limits:** 5 MB per shared version, 200 live shares per GitHub user.
 
 ## The spike: a bridge in the frame
 
@@ -65,12 +73,12 @@ Record the result in `docs/ARTIFACTS.md` and in this file before C8.
 
 | PR | What | Base | Main files | UI |
 | --- | --- | --- | --- | --- |
-| C0 | The share service: a Worker on R2 behind the content domain | main | a new `share/` (Worker, R2 binding), its tests | no |
+| C0 | The share service: a Worker on R2 at `share.ttyl.sh` | main | a new `share/` (Worker, R2 binding), its tests | no |
 | C1 | ttyld shares and unshares a version | main | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs`, `crates/ttyl-api` | no |
-| C2 | Shared pages look like the tab: the frame's document on the content domain | C0 | `crates/ttyl-api/src/frame.rs`, `share/` | no |
+| C2 | Shared pages look like the tab: the frame's document on `share.ttyl.sh` | C0 | `crates/ttyl-api/src/frame.rs`, `share/` | no |
 | C3 | Mac: Share in the artifact tab and on the card | C1 | `app/src/components/ArtifactTab.tsx`, `app/src/lib/artifacts.ts` | yes |
 | C4 | iPhone: Share link in the viewer | C1 | `ios/App/Views/ArtifactViews.swift`, `ios/TtylKit` | yes |
-| C5 | ttyl.sh: the link's landing page, privacy policy and abuse report | C0 | `site/` | yes |
+| C5 | The share page, privacy policy and abuse report | C0 | `share/`, `site/` | yes |
 | C6 | ttyld: versions you wrote, comments, and waking the mate | main | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs` | no |
 | C7 | Mac: edit a doc and comment on a line | C6 | `ArtifactTab.tsx`, a new `app/src/components/DocEditor.tsx` | yes |
 | C8 | Mac: the MCP Apps host in the frame, with per-artifact grants | spike | `app/src/components/ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, `crates/ttyld` grants | yes |
@@ -85,7 +93,7 @@ instructions never promise what the app can't do.
 
 ## C0. The share service
 
-- [ ] Depends on: main, the decisions above, and the content domain bought.
+- [ ] Depends on: main, the decisions above, and ttyl.sh's DNS on Cloudflare.
   Review-gated: ttyl's first cloud service. Each deploy waits for the owner's word.
 - [ ] Edits: a new `share/` with a Worker, its R2 binding and its tests.
   Use the `cf` CLI unless `share/` gets its own Wrangler config.
@@ -93,7 +101,7 @@ instructions never promise what the app can't do.
   - `PUT /v1/shares` takes the bytes, kind, title and theme with a GitHub
     token, checks the token with GitHub, and answers `{slug, url}`;
   - `DELETE /v1/shares/{slug}` works only for the user who made the share;
-  - `GET /<slug>` on the content domain serves the bytes with the share's
+  - `GET /<slug>` on `share.ttyl.sh` serves the bytes with the share's
     `Content-Type` and the strict CSP;
   - the 5 MB and 200-share limits answer 413 and 429;
   - an owner-only takedown removes a share by slug.
@@ -163,17 +171,18 @@ instructions never promise what the app can't do.
   ttyld. Screenshots of the sheet and the opened link.
 - [ ] Perf: n/a.
 
-## C5. ttyl.sh: landing page, privacy and abuse
+## C5. The share page, privacy and abuse
 
 - [ ] Depends on: C0.
-- [ ] Edits: `site/` (a `/a/<slug>` route, the privacy policy, an abuse
-  report form), `site/vercel.json`.
-- [ ] Builds: `https://ttyl.sh/a/<slug>` shows the title, who shared it
-  (their GitHub login) and the artifact in a sandboxed frame from the
-  content domain, with "Report" beside it. The privacy policy says what a
-  share stores and how to delete it.
-- [ ] Live: open a shared page on a phone and a desktop. Pass: the frame
-  can't read ttyl.sh's cookies, checked from the frame's console.
+- [ ] Edits: `site/` (the privacy policy and an abuse report form),
+  `share/` (the page around a share).
+- [ ] Builds: `https://share.ttyl.sh/<slug>` shows the title, who shared it
+  (their GitHub login) and the artifact in a sandboxed frame loaded from
+  `share.ttyl.sh/raw/<slug>`, with "Report" beside it. The raw document
+  also carries `sandbox allow-scripts`, so opening it directly is just as
+  sealed. The privacy policy says what a share stores and how to delete it.
+- [ ] Live: open a shared page on a phone and a desktop, framed and raw.
+  Pass: `self.origin` is `"null"` in both, and `document.cookie` throws.
 - [ ] Perf: n/a.
 
 ## C6. ttyld: your edits, comments, and waking the mate
@@ -279,9 +288,9 @@ instructions never promise what the app can't do.
 
 ## Still unproven
 
-- Whether a Worker can serve a CSP strict enough to match the tab's
-  `sandbox allow-scripts` on a top-level page. The landing page in C5 wraps
-  the share in a sandboxed frame for that reason.
+- That the `sandbox allow-scripts` response header gives a top-level
+  shared page an opaque origin in Safari, Chrome and Firefox, as the CSP
+  spec says. C0's live check proves it before anything is shared.
 - How the iPhone keeps the bridge out of the page's reach (the spike).
 - Third-party MCP Apps. A mate's MCP servers run inside its agent, so ttyld
   never sees a `ui://` resource. Showing them needs each agent to pass the
