@@ -90,6 +90,23 @@ async fn handle(socket: WebSocket, core: Arc<Core>) {
                     let _ = tx.send(core.on_start_branch(&mate_id, conn, req, &name));
                 });
             }
+            // A preview runs a renderer for a second or two: off the reader.
+            Ok(ChannelFrame::Preview {
+                req,
+                name,
+                data_b64,
+                theme,
+            }) => {
+                let (core, tx, mate_id) = (core.clone(), tx.clone(), mate_id.clone());
+                tokio::spawn(async move {
+                    let answer = core
+                        .on_preview(&mate_id, conn, req, &name, &data_b64, theme)
+                        .await;
+                    if let Some(answer) = answer {
+                        let _ = tx.send(answer);
+                    }
+                });
+            }
             Ok(frame) => {
                 if let Some(ack) = core.channel_frame(&mate_id, conn, frame) {
                     let _ = tx.send(ack);

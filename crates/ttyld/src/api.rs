@@ -15,7 +15,7 @@ use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, CloneRepo, ConnectIntegration, CreateMate,
     CreateProfile, CreateRoutine, ErrorBody, IntegrationApp, IssueState, LocaleView, MergeAction,
     PatchMate, PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale,
-    PutRemote, RemoteView, RestoreArtifact, SendMessage,
+    PutRemote, RemoteView, RenderIn, RestoreArtifact, SendMessage,
 };
 
 use crate::core::{Core, CoreError};
@@ -158,6 +158,7 @@ pub fn router(core: Arc<Core>) -> Router {
             )),
         )
         .route("/v1/previews", post(preview))
+        .route("/v1/render", post(render))
         .route("/v1/stream", get(stream))
         .route("/v1/locale", get(locale).put(put_locale))
         .route("/v1/remote", get(remote).put(put_remote))
@@ -990,6 +991,18 @@ async fn restore_artifact(
     Json(body): Json<RestoreArtifact>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.restore_artifact(&id, body.version)?))
+}
+
+/// A page or a diagram rendered as a mate's `preview` tool renders it.
+async fn render(Json(req): Json<RenderIn>) -> ApiResult<impl IntoResponse> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(&req.data_b64)
+        .map_err(|_| CoreError::BadRequest("data_b64 is not valid base64".into()))?;
+    let answer = crate::preview::render(crate::preview::helper(), &req.name, &bytes, req.theme)
+        .await
+        .map_err(CoreError::BadRequest)?;
+    Ok(Json(answer))
 }
 
 #[derive(Debug, Deserialize)]

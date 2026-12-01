@@ -35,6 +35,10 @@ if [ -z "${TTYLD_BIN:-}" ]; then
     sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' | tail -n 1)
 fi
 [ -x "$TTYLD_BIN" ] || { echo "ttyl sandbox: no ttyld at '$TTYLD_BIN'" >&2; exit 1; }
+# A mate's preview tool runs this beside ttyld.
+[ -x "$(dirname "$TTYLD_BIN")/ttyl-preview" ] ||
+  sh "$here/build-preview.sh" "$(rustc -vV | awk '/^host:/ {print $2}')" "$(dirname "$TTYLD_BIN")/ttyl-preview" ||
+  echo "ttyl sandbox: couldn't build ttyl-preview; mates' preview will say it's unavailable" >&2
 
 # The default temp folder keeps the socket path under macOS's 104 bytes.
 dir=$(mktemp -d "${TMPDIR:-/tmp}/ttyl-sandbox.XXXXXX")

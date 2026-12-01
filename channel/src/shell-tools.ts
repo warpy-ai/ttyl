@@ -8,7 +8,7 @@ import { chmodSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer, type Server } from 'node:net'
 import { z } from 'zod'
-import { callTool, type Hub } from './tools.ts'
+import { answerText, callTool, type Hub } from './tools.ts'
 
 export const SHELL_TOOLS = ['handoff', 'read_box', 'show_box'] as const
 
@@ -29,7 +29,7 @@ export async function answer(hub: Hub, workspace: string, line: string): Promise
     return { ok: false, error: `expected {"tool": ${SHELL_TOOLS.map((t) => `"${t}"`).join(' | ')}, "args": {...}}` }
   }
   try {
-    return { ok: true, text: await callTool(hub, workspace, req.tool, req.args) }
+    return { ok: true, text: answerText(await callTool(hub, workspace, req.tool, req.args)) }
   } catch (e) {
     const msg = e instanceof z.ZodError ? e.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : (e as Error).message
     return { ok: false, error: msg }

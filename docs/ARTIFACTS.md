@@ -195,6 +195,36 @@ The phone reaches the same routes over the existing Tailscale listener.
 - Light and dark: the frame gets `data-theme` and the app's CSS tokens as a
   `<style>` it can use, and the mate's instructions ask for both themes and a
   phone-width layout, like Claude Code's artifact contract.
+- The frame mutes uncaught errors: on its opaque origin an exception reads
+  only "Script error." with no line, in the app's Web Inspector too. Use the
+  preview below to learn what threw.
+
+### Preview: a mate sees its page first
+
+A mate's `preview { path, theme? }` tool renders a `.html` page or a `.mmd`
+diagram exactly as the tab would and answers with a PNG (800 px wide, at
+most 2400 px tall) and every console error and warning, with the line in the
+mate's file. It works with the app closed:
+
+- ttyld builds the frame's document itself, from `ttyl_api::frame` (the CSP,
+  the prelude, the diagram page), the same code the app's
+  `ttyl-artifact:` scheme serves, and passes it with the CSP to
+  `ttyl-preview`, a small Swift helper beside ttyld in `Contents/MacOS`
+  (`crates/ttyl-preview`, built by `scripts/build-preview.sh`;
+  `TTYL_PREVIEW_BIN` points at another). One helper process per preview,
+  killed after 8 s; it keeps no copy of the CSP or the prelude.
+- The helper loads a host page holding `<iframe sandbox="allow-scripts">`
+  in a `WKWebView` with a non-persistent store, no window and no
+  `NSApplication`, in `aqua` or `darkAqua` for the theme. It waits for the
+  page to load and its height to stay still for 150 ms (2.5 s at most), then
+  snapshots it.
+- Because the frame mutes uncaught errors, when one comes back as
+  "Script error." the helper loads the page once more with
+  `allow-same-origin` and keeps only that load's exceptions, marked
+  `diagnose`. The picture is always from the faithful load.
+- Not on a Mac, or with no helper, the answer is `unavailable` with the
+  reason. The app's own `POST /v1/render {name, data_b64, theme}` does the
+  same for anything that can reach the socket.
 
 ### Rendering on the iPhone
 

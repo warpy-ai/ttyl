@@ -15,6 +15,7 @@ export type ChannelFrame =
   | { type: 'suggest_name'; req: number; name: string }
   | { type: 'send_file'; req: number; name: string; data_b64: string }
   | { type: 'artifact'; req: number; path: string; title?: string; data_b64: string }
+  | { type: 'preview'; req: number; name: string; data_b64: string; theme?: Theme }
   | { type: 'notify'; req: number; title?: string; body: string }
   | { type: 'show_box'; req: number; mate?: string }
   | { type: 'read_box'; req: number; mate: string; limit?: number }
@@ -59,6 +60,38 @@ export interface EventMeta {
   run?: string
 }
 
+export type Theme = 'light' | 'dark'
+
+/**
+ * What a `preview` saw (ttyld's `PreviewAnswer`): the page as the Mac's frame
+ * draws it and its console, or why this machine can't render one.
+ */
+export type PreviewAnswer =
+  | {
+      png_b64: string
+      width: number
+      height: number
+      content_height: number
+      clipped: boolean
+      timed_out: boolean
+      ms: number
+      console: ConsoleEntry[]
+    }
+  | { unavailable: string }
+
+export interface ConsoleEntry {
+  kind: 'exception' | 'console' | 'rejection' | 'csp' | 'resource' | 'navigation'
+  level: 'error' | 'warn'
+  message: string
+  /** In the mate's file; absent for a diagram. */
+  line?: number
+  column?: number
+  directive?: string
+  blocked?: string
+  /** Learned from a second load with the origin opened up (the real frame says "Script error."). */
+  diagnose?: boolean
+}
+
 /** The artifact version a publish made, or the latest one when the file had not changed. */
 export interface ArtifactAck {
   id: string
@@ -86,6 +119,8 @@ export type DaemonFrame =
   | { type: 'ack'; req: number; ok: boolean; error?: string; artifact?: ArtifactAck }
   /** A successful ack carrying text back to the tool (read_box). */
   | { type: 'answer'; req: number; text: string }
+  /** What a preview rendered; a failure is an ack. */
+  | { type: 'preview'; req: number; answer: PreviewAnswer }
 
 /** What a mate may do without asking (ttyld's `PermissionMode`). */
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
@@ -102,6 +137,8 @@ export type Request =
   | { type: 'send_file'; name: string; data_b64: string }
   /** `path` is absolute and resolved: it names the artifact across versions. */
   | { type: 'artifact'; path: string; title?: string; data_b64: string }
+  /** Renders a page or a diagram as the Mac's frame would; `name`'s extension says which. */
+  | { type: 'preview'; name: string; data_b64: string; theme?: Theme }
   | { type: 'notify'; title?: string; body: string }
   | { type: 'show_box'; mate?: string }
   | { type: 'read_box'; mate: string; limit?: number }

@@ -14,6 +14,7 @@ pub mod integrations;
 pub mod mcp;
 pub mod outlook;
 pub mod paths;
+pub mod preview;
 pub mod quote;
 pub mod remote;
 pub mod secrets;

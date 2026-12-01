@@ -8,6 +8,7 @@
 pub mod api;
 pub mod channel;
 pub mod emoji;
+pub mod frame;
 pub mod i18n;
 pub mod name;
 pub mod status;

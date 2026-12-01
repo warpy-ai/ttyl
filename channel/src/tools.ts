@@ -5,7 +5,7 @@
 import { realpathSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import type { ArtifactAck, ChannelFrame, Request } from './protocol.ts'
+import type { ArtifactAck, ChannelFrame, PreviewAnswer, Request } from './protocol.ts'
 
 /** How to use the mate tools, for every agent; how a reply goes out differs (INSTRUCTIONS, agent-env.ts). */
 export const TOOL_RULES = [
@@ -39,7 +39,7 @@ export const TOOL_RULES = [
 /**
  * How to make a page or a diagram that draws in ttyl's sandboxed frame on
  * the Mac and the phone (docs/ARTIFACTS-PHASE-2.md, B9). Each fact is the
- * frame's: the CSP and prelude in app/src-tauri/src/artifact_scheme.rs and
+ * frame's: the CSP and prelude in crates/ttyl-api/src/frame.rs and
  * ios/TtylKit ArtifactFrame.swift; test/page-rules.test.ts checks them.
  */
 export const PAGE_RULES = [
@@ -51,6 +51,7 @@ export const PAGE_RULES = [
   'them as they are, never redefined or swapped for fixed colours, so the page works in both themes (a chart',
   'library reads them with getComputedStyle(document.documentElement)). Fit a 375px wide phone. On the Mac the',
   "frame grows to the page's height, so never size to the viewport height (no 100vh).",
+  'Before you publish a page or a diagram, check it with preview and fix every error it reports.',
 ].join(' ')
 
 export const INSTRUCTIONS = [
@@ -89,8 +90,25 @@ export interface Hub {
   request(req: Request): Promise<string | void>
   /** Sends an artifact; resolves with the version ttyld published. */
   publish(req: Extract<Request, { type: 'artifact' }>): Promise<ArtifactAck>
+  /** Renders a page or a diagram; resolves with what ttyld saw. */
+  preview(req: Extract<Request, { type: 'preview' }>): Promise<PreviewAnswer>
   send(frame: ChannelFrame): void
 }
+
+/** A tool's answer: text, or for preview a PNG with its text. */
+export type ToolAnswer = string | { text: string; png_b64: string }
+
+/** A tool's answer as MCP content blocks. */
+export function toolContent(a: ToolAnswer) {
+  if (typeof a === 'string') return [{ type: 'text' as const, text: a }]
+  return [
+    { type: 'image' as const, data: a.png_b64, mimeType: 'image/png' },
+    { type: 'text' as const, text: a.text },
+  ]
+}
+
+/** The text of a tool's answer, for callers that take text only. */
+export const answerText = (a: ToolAnswer): string => (typeof a === 'string' ? a : a.text)
 
 export const TOOLS = [
   {
@@ -181,6 +199,19 @@ export const TOOLS = [
           type: 'string',
           description: 'A short title, like "Meal plan". Made from the file name when left out; pass it again to rename.',
         },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'preview',
+    description:
+      "See a .html page or a .mmd diagram from your workspace the way the person will: ttyl renders it in the same sandboxed frame as the Mac app and answers with a picture of it (800px wide) and every console error and warning, with the line in your file. Use it before you publish with artifact, fix what it shows, and preview again until it's clean.",
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Path inside your workspace.' },
+        theme: { type: 'string', enum: ['light', 'dark'], description: 'Light by default.' },
       },
       required: ['path'],
     },
@@ -326,6 +357,7 @@ export const ArgsSchemas = {
   suggest_name: z.object({ name: z.string() }),
   send_file: z.object({ path: z.string() }),
   artifact: z.object({ path: z.string(), title: z.string().optional() }),
+  preview: z.object({ path: z.string(), theme: z.enum(['light', 'dark']).optional() }),
   notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
   show_box: z.object({ mate: z.string().optional() }),
   read_box: z.object({ mate: z.string().min(1), limit: z.number().int().min(1).max(50).optional() }),
@@ -371,7 +403,7 @@ hub: Hub,
 workspace: string,
 name: string,
 args: unknown,
-): Promise<string> {
+): Promise<ToolAnswer> {
   switch (name) {
     case 'reply': {
       const a = ArgsSchemas.reply.parse(args)
@@ -417,6 +449,19 @@ args: unknown,
         ...(title ? { title } : {}),
       })
       return `Published ${v.title} (v${v.version}, artifact ${v.id}). It's in the chat as a card the person can open on the Mac and phone.`
+    }
+    case 'preview': {
+      const a = ArgsSchemas.preview.parse(args)
+      const f = workspaceFile(a.path, workspace)
+      const answer = await hub.preview({
+        type: 'preview',
+        name: basename(f.path),
+        data_b64: f.data.toString('base64'),
+        ...(a.theme ? { theme: a.theme } : {}),
+      })
+      return 'unavailable' in answer
+        ? `Preview isn't available here (${answer.unavailable}). Read the page over against the rules in the artifact tool instead.`
+        : { text: previewText(answer), png_b64: answer.png_b64 }
     }
     case 'notify': {
       const a = ArgsSchemas.notify.parse(args)
@@ -475,4 +520,22 @@ args: unknown,
     default:
       throw new Error(`unknown tool ${name}`)
   }
+}
+
+/** What a mate reads beside the picture: its size, then each console entry. */
+export function previewText(r: Exclude<PreviewAnswer, { unavailable: string }>): string {
+  const size = r.clipped
+    ? `The page is ${r.content_height}px tall; the picture shows the top ${r.height}px.`
+    : `The page is ${r.content_height}px tall.`
+  const settled = r.timed_out ? ' It was still loading or resizing after 2.5 s; this is how it looked then.' : ''
+  if (!r.console.length) return `Rendered in ${r.ms} ms. ${size}${settled} No console errors or warnings.`
+  const errors = r.console.filter((e) => e.level === 'error').length
+  const lines = r.console.map((e) => {
+    const at = e.line ? ` line ${e.line}${e.column ? `:${e.column}` : ''}` : ''
+    return `- ${e.level} (${e.kind}${at}): ${e.message}`
+  })
+  return [
+    `Rendered in ${r.ms} ms. ${size}${settled} ${errors} error${errors === 1 ? '' : 's'}, ${r.console.length - errors} warning${r.console.length - errors === 1 ? '' : 's'}:`,
+    ...lines,
+  ].join('\n')
 }

@@ -7,7 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { TRUSTED_SENDERS, type Behavior, type EventMeta } from './protocol.ts'
-import { INSTRUCTIONS, TOOLS, callTool, type Hub } from './tools.ts'
+import { INSTRUCTIONS, TOOLS, callTool, toolContent, type Hub, type ToolAnswer } from './tools.ts'
 
 export { INSTRUCTIONS, MAX_FILE_BYTES, workspaceFile, type Hub } from './tools.ts'
 
@@ -41,15 +41,14 @@ export interface ChannelServer {
 }
 
 /** Runs one mate tool and returns its answer; throws to report an error. */
-export type CallTool = (name: string, args: unknown) => Promise<string>
+export type CallTool = (name: string, args: unknown) => Promise<ToolAnswer>
 
 /** Lists the mate tools on an MCP server and answers their calls with `call`. */
 export function addTools(server: Server, call: CallTool): void {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [...TOOLS] }))
   server.setRequestHandler(CallToolRequestSchema, async (req) => {
     try {
-      const text = await call(req.params.name, req.params.arguments ?? {})
-      return { content: [{ type: 'text', text }] }
+      return { content: toolContent(await call(req.params.name, req.params.arguments ?? {})) }
     } catch (e) {
       return { content: [{ type: 'text', text: (e as Error).message }], isError: true }
     }

@@ -37,6 +37,9 @@ case "${1:-}" in
       echo "ttyl: building ttyld"
       (cd "$root" && cargo build -p ttyld --bins)
       export TTYLD_BIN="${CARGO_TARGET_DIR:-$root/target}/debug/ttyld"
+      # A mate's preview tool runs this beside ttyld.
+      sh "$here/build-preview.sh" "$(rustc -vV | awk '/^host:/ {print $2}')" "$(dirname "$TTYLD_BIN")/ttyl-preview" ||
+        echo "ttyl: couldn't build ttyl-preview; mates' preview will say it's unavailable" >&2
     fi
     echo "ttyl: the app will start $TTYLD_BIN"
     if [ ! -d "$root/channel/node_modules" ]; then

@@ -3,7 +3,8 @@
 #
 #   sh scripts/release-build.sh [aarch64-apple-darwin|x86_64-apple-darwin] [version]
 #
-# The app bundle carries ttyld (Contents/MacOS) and the bundled channel
+# The app bundle carries ttyld and ttyl-preview, the helper it renders a
+# mate's preview with (Contents/MacOS), and the bundled channel
 # (Contents/Resources/channel), which ttyld looks for beside itself. Bun
 # and Claude Code still come from the owner's machine.
 #
@@ -46,6 +47,10 @@ mkdir -p "$root/app/src-tauri/binaries"
 cp "$bin_dir/ttyld" "$root/app/src-tauri/binaries/ttyld-$target"
 cp "$bin_dir/ttyl" "$root/app/src-tauri/binaries/ttyl-$target"
 
+echo "release-build: ttyl-preview for $target"
+sh "$here/build-preview.sh" "$target" "$bin_dir/ttyl-preview"
+cp "$bin_dir/ttyl-preview" "$root/app/src-tauri/binaries/ttyl-preview-$target"
+
 echo "release-build: the channel"
 (cd "$root/channel" && bun install --frozen-lockfile && bun run build)
 
@@ -79,6 +84,7 @@ dmg=$(ls "$bundle"/dmg/*.dmg | head -n 1)
 # Fail early if the bundle is missing what ttyld needs to start mates.
 test -x "$app/Contents/MacOS/ttyld"
 test -x "$app/Contents/MacOS/ttyl"
+test -x "$app/Contents/MacOS/ttyl-preview"
 test -f "$app/Contents/Resources/channel/index.js"
 test -f "$app/Contents/Resources/channel/sdk.js"
 codesign --verify --deep --strict "$app"
@@ -97,8 +103,8 @@ hdiutil detach "$mnt" >/dev/null || hdiutil detach -force "$mnt" >/dev/null
 cp "$dmg" "$out/ttyl_${version}_${arch}.dmg"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/ttyl_${version}_${arch}.app.zip"
 cli=$(mktemp -d)
-cp "$bin_dir/ttyl" "$bin_dir/ttyld" "$cli/"
-tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" ttyl ttyld
+cp "$bin_dir/ttyl" "$bin_dir/ttyld" "$bin_dir/ttyl-preview" "$cli/"
+tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" ttyl ttyld ttyl-preview
 rm -rf "$cli"
 echo "release-build: done"
 ls -l "$out"

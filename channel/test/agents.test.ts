@@ -25,6 +25,9 @@ class FakeHub implements Hub {
     this.requests.push(req)
     return { id: 'a_1', version: 1, title: 'Untitled' }
   }
+  async preview(): Promise<never> {
+    throw new Error('not used')
+  }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
   }
