@@ -114,11 +114,6 @@ export function framed(kind: ArtifactKind): boolean {
   return kind === 'page' || kind === 'diagram'
 }
 
-/** What the frame loads: the app's `ttyl-artifact` scheme (app/src-tauri/src/artifact_scheme.rs). */
-export function frameUrl(id: string, version: number): string {
-  return `ttyl-artifact://${id}/${version}`
-}
-
 /** Taller than any page should be; a bigger height is ignored. */
 export const MAX_FRAME_HEIGHT = 50_000
 

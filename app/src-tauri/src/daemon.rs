@@ -191,7 +191,7 @@ fn open_copy(bytes: &[u8], name: &str, fallback: &str, reveal: bool) -> Result<(
 }
 
 pub async fn artifact_raw(daemon: &Daemon, id: &str, version: u32) -> Result<Vec<u8>, String> {
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+    if !crate::artifact_scheme::valid_id(id) {
         return Err("bad artifact id".into());
     }
     let bytes = daemon

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { afterRestore, available, canRestore, changesFrom, panes, frameHeight, frameUrl, framed, hasSource, MAX_FRAME_HEIGHT, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable } from './artifacts.ts'
+import { afterRestore, available, canRestore, changesFrom, panes, frameHeight, framed, hasSource, MAX_FRAME_HEIGHT, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable } from './artifacts.ts'
 import type { ArtifactView } from './types.ts'
 
 const view = (latest: number, title = 'Meal plan'): ArtifactView => ({
@@ -13,6 +13,7 @@ const view = (latest: number, title = 'Meal plan'): ArtifactView => ({
   created_at: 1,
   updated_at: latest,
   versions: Array.from({ length: latest }, (_, i) => ({ n: i + 1, size: 10, created_at: i + 1 })),
+  grants: [],
 })
 
 describe('the artifact store', () => {
@@ -108,10 +109,6 @@ describe('the page frame', () => {
     for (const h of [MAX_FRAME_HEIGHT + 1, 1e12, Infinity, NaN, -1, '420', null]) {
       expect(height({ kind: 'height', height: h })).toBeNull()
     }
-  })
-
-  test('loads the version from the app scheme', () => {
-    expect(frameUrl('a_k3x9qd2mwa', 3)).toBe('ttyl-artifact://a_k3x9qd2mwa/3')
   })
 })
 

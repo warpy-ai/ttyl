@@ -41,6 +41,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(artifact_scheme::SCHEME, artifact_scheme::handle)
+        .manage(Arc::new(artifact_scheme::Nonces::default()))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -77,6 +78,7 @@ pub fn run() {
             daemon::open_file,
             daemon::artifact_bytes,
             daemon::artifact_file,
+            artifact_scheme::artifact_frame_url,
             daemon::open_terminal,
             daemon::open_mate_folder,
             daemon::open_url,

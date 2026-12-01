@@ -495,19 +495,7 @@ impl Core {
     /// version, where a message about the artifact belongs
     /// (docs/PROJECTS-PHASE-3.md, "The data shape").
     pub fn artifact_session(&self, id: &str) -> Result<Option<String>> {
-        let inner = self.lock();
-        inner
-            .db
-            .query_row(
-                "SELECT m.session_id FROM artifacts a
-                 JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
-                 LEFT JOIN messages m ON m.id = v.msg_id
-                 WHERE a.id = ?1",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
+        session_of(&self.lock().db, id)
     }
 
     /// Artifacts, most recently updated first, from one workspace or one
@@ -632,6 +620,8 @@ impl Core {
                 .ok_or_else(|| CoreError::NotFound("no such artifact".into()))?;
             tx.execute("DELETE FROM artifacts WHERE id = ?1", [id])?;
             tx.execute("DELETE FROM artifact_versions WHERE artifact_id = ?1", [id])?;
+            tx.execute("DELETE FROM artifact_grants WHERE artifact_id = ?1", [id])?;
+            tx.execute("DELETE FROM artifact_state WHERE artifact_id = ?1", [id])?;
             tx.commit()?;
             found
         };
@@ -649,12 +639,26 @@ impl Core {
         }
     }
 
-    fn emit_artifact(&self, inner: &Inner, id: &str) -> Result<()> {
+    pub(super) fn emit_artifact(&self, inner: &Inner, id: &str) -> Result<()> {
         if let Some(artifact) = views(&inner.db, "WHERE id = ?1", [id])?.pop() {
             self.emit(StreamEvent::Artifact { artifact });
         }
         Ok(())
     }
+}
+
+/// [`Core::artifact_session`], on a locked core.
+pub(super) fn session_of(db: &Connection, id: &str) -> Result<Option<String>> {
+    db.query_row(
+        "SELECT m.session_id FROM artifacts a
+         JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
+         LEFT JOIN messages m ON m.id = v.msg_id
+         WHERE a.id = ?1",
+        [id],
+        |r| r.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
 }
 
 /// Drops the oldest versions past [`MAX_ARTIFACT_VERSIONS`], never the
@@ -706,6 +710,7 @@ fn views(
                 created_at: r.get(6)?,
                 updated_at: r.get(7)?,
                 versions: Vec::new(),
+                grants: Vec::new(),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -726,6 +731,7 @@ fn views(
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
+        a.grants = grants::of(db, &a.id)?;
     }
     Ok(out)
 }

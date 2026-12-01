@@ -52,10 +52,12 @@ pub fn page(html: &[u8]) -> Vec<u8> {
     [&html[..at], PRELUDE.as_bytes(), &html[at..]].concat()
 }
 
-/// A Mermaid file as a page that draws it, in the system's light or dark.
-/// A source Mermaid can't draw shows its error and is logged with
-/// `console.error`, so a preview reports it. Drawing is async, so the page
-/// fires `ttyl-drawn` when it is done, which a preview waits for.
+/// A Mermaid file as a page that draws it, in the system's light or dark,
+/// drawn again in place when that changes (the Mac's frame URL loads once,
+/// so a reload would come back empty). A source Mermaid can't draw shows its
+/// error and is logged with `console.error`, so a preview reports it.
+/// Drawing is async, so the page fires `ttyl-drawn` each time it is done,
+/// which a preview waits for.
 pub fn diagram(source: &str) -> String {
     format!(
         r#"<!doctype html>{PRELUDE}<style>
@@ -68,21 +70,25 @@ body {{ padding: 12px; }}
 <pre id="source" hidden>{source}</pre>
 <script src="{MERMAID}"></script>
 <script>
-(async function () {{
+(function () {{
   var source = document.getElementById('source').textContent
   var dark = matchMedia('(prefers-color-scheme: dark)')
-  dark.addEventListener('change', function () {{ location.reload() }})
-  try {{
-    if (!window.mermaid) throw new Error('Mermaid did not load. Is the Mac offline?')
-    mermaid.initialize({{ startOnLoad: false, securityLevel: 'strict', theme: dark.matches ? 'dark' : 'default' }})
-    document.getElementById('diagram').innerHTML = (await mermaid.render('ttyl-diagram', source)).svg
-  }} catch (e) {{
-    var error = document.getElementById('error')
-    error.textContent = (e && e.message ? e.message : String(e)) + '\n\n' + source
-    error.hidden = false
-    console.error('Mermaid: ' + (e && e.message ? e.message : String(e)))
+  var drawn = 0
+  async function draw() {{
+    try {{
+      if (!window.mermaid) throw new Error('Mermaid did not load. Is the Mac offline?')
+      mermaid.initialize({{ startOnLoad: false, securityLevel: 'strict', theme: dark.matches ? 'dark' : 'default' }})
+      document.getElementById('diagram').innerHTML = (await mermaid.render('ttyl-diagram-' + ++drawn, source)).svg
+    }} catch (e) {{
+      var error = document.getElementById('error')
+      error.textContent = (e && e.message ? e.message : String(e)) + '\n\n' + source
+      error.hidden = false
+      console.error('Mermaid: ' + (e && e.message ? e.message : String(e)))
+    }}
+    dispatchEvent(new Event('ttyl-drawn'))
   }}
-  dispatchEvent(new Event('ttyl-drawn'))
+  dark.addEventListener('change', draw)
+  draw()
 }})()
 </script>
 "#,
@@ -166,5 +172,8 @@ mod tests {
         assert!(MERMAID.contains("mermaid@10.9.1"));
         assert!(html.contains("console.error('Mermaid: '"));
         assert!(html.contains("dispatchEvent(new Event('ttyl-drawn'))"));
+        // A reload would ask for the frame URL again, which loads once.
+        assert!(!html.contains("location.reload"));
+        assert!(html.contains("dark.addEventListener('change', draw)"));
     }
 }
