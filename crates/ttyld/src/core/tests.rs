@@ -71,29 +71,27 @@ fn new(core: &Core) -> MateView {
 }
 
 #[tokio::test]
-async fn numbers_slots_and_the_nine_limit() {
+async fn numbers_and_slots_go_past_nine() {
     let f = fixture();
-    let views: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
+    let views: Vec<_> = (0..10).map(|_| new(&f.core)).collect();
     let numbers: Vec<u32> = views.iter().map(|v| v.number).collect();
-    assert_eq!(numbers, (1..=9).collect::<Vec<_>>());
+    assert_eq!(numbers, (1..=10).collect::<Vec<_>>());
     let slots: HashSet<u32> = views.iter().map(|v| v.slot).collect();
-    assert_eq!(slots.len(), 9);
-    // Busy mates never make room (settled ones do, see below).
-    for v in &views {
-        f.core.send(to(&[&v.id], "hi")).unwrap();
-    }
-    assert!(matches!(
-        f.core.create(CreateMate::default()),
-        Err(CoreError::Conflict(_))
-    ));
+    assert_eq!(slots.len(), 10);
 
-    // Closing #3 frees its slot, but its number stays reserved for a while.
+    // #10 takes messages like any other mate.
+    let tenth = &views[9];
+    let (_conn, mut rx) = connect(&f.core, &tenth.id);
+    f.core.send(to(&[&tenth.id], "hello ten")).unwrap();
+    assert_eq!(events(&mut rx).last().unwrap().0, "hello ten");
+    assert_eq!(f.core.get(&tenth.id).unwrap().status, Status::Running);
+
+    // Closing #3 frees its slot, but its number stays reserved for a while,
+    // so the next mate takes 11.
     f.core.close(&views[2].id).unwrap();
     let next = new(&f.core);
     assert_eq!(next.slot, views[2].slot);
-    // Every number 1..=9 is taken or reserved, so it falls back to the
-    // lowest free one, which is the reserved 3.
-    assert_eq!(next.number, 3);
+    assert_eq!(next.number, 11);
 }
 
 #[tokio::test]
@@ -3472,46 +3470,93 @@ async fn later_until_a_time_wakes_on_the_tick_and_talking_cancels_it() {
     assert_eq!((v.attention, v.later_until), (Attention::Working, None));
 }
 
+/// The id and state of the mate's current session.
+fn session_state(core: &Core, id: &str) -> (String, ttyl_api::api::SessionState) {
+    let current = core.get(id).unwrap().session.unwrap();
+    let s = core
+        .mate_sessions(id)
+        .unwrap()
+        .into_iter()
+        .find(|s| s.id == current)
+        .unwrap();
+    (s.id, s.state)
+}
+
+fn running(core: &Core, views: &[MateView]) -> usize {
+    views
+        .iter()
+        .filter(|v| !core.get(&v.id).unwrap().asleep)
+        .count()
+}
+
 #[tokio::test]
-async fn the_oldest_settled_mate_makes_room_for_a_tenth() {
-    use ttyl_api::api::Attention;
+async fn a_tenth_running_session_settles_the_oldest_idle_one() {
+    use ttyl_api::api::SessionState;
     let f = fixture();
     let views: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
     for v in &views {
         f.core.send(to(&[&v.id], "hi")).unwrap();
+        f.core
+            .wait_started(&v.id, std::time::Duration::from_secs(10));
     }
-    // Nobody is settled yet: the tenth is refused.
+    // All nine are busy: a tenth is refused, and nothing changes.
     assert!(matches!(
         f.core.create(CreateMate::default()),
         Err(CoreError::Conflict(_))
     ));
-    for (i, v) in views.iter().enumerate().take(2) {
+    assert_eq!(f.core.list().len(), 9);
+
+    // Two finish; #1 has been quiet longer.
+    for v in &views[..2] {
         let (conn, _rx) = connect(&f.core, &v.id);
-        reply(&f.core, &v.id, conn, "Hi.");
+        reply(&f.core, &v.id, conn, "Done.");
         read(&f.core, &v.id);
-        f.core
-            .lock()
-            .live
-            .get_mut(&v.id)
-            .unwrap()
-            .inbox
-            .settled_since = Some(1_000 + i as i64);
     }
-    assert_eq!(
-        f.core.get(&views[0].id).unwrap().attention,
-        Attention::Settled
-    );
+    f.core.age(&views[0].id, 60_000);
     let tenth = f.core.create(CreateMate::default()).unwrap();
-    assert!(
-        f.core.get(&views[0].id).is_err(),
-        "the oldest settled one closed"
-    );
-    assert!(f.core.get(&views[1].id).is_ok());
-    assert_ne!(tenth.id, views[0].id);
+    assert_eq!(tenth.number, 10);
+
+    // #1 sleeps with its session settled, but stays in the roster with its
+    // number. #2 runs on.
+    let first = f.core.get(&views[0].id).unwrap();
+    assert!(first.asleep);
+    assert_eq!(first.number, 1);
+    assert_eq!(session_state(&f.core, &views[0].id).1, SessionState::Done);
+    assert!(!f.core.get(&views[1].id).unwrap().asleep);
+    assert_eq!(f.core.list().len(), 10);
+    let mut all = views.clone();
+    all.push(tenth);
+    assert_eq!(running(&f.core, &all), 9);
 }
 
 #[tokio::test]
-async fn a_mate_settled_for_a_day_closes_unless_its_box_is_open() {
+async fn a_sleeping_mate_waits_for_room_to_wake() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "hi")).unwrap();
+    reply(&f.core, &a.id, conn, "Done.");
+    read(&f.core, &a.id);
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    // Nine others start and stay busy.
+    let busy: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
+    for v in &busy {
+        f.core.send(to(&[&v.id], "work")).unwrap();
+    }
+    // Waking `a` would make ten: the owner hears so, and it sleeps on.
+    assert!(matches!(
+        f.core.send(to(&[&a.id], "one more thing")),
+        Err(CoreError::Conflict(_))
+    ));
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    assert_eq!(running(&f.core, &busy), 9);
+}
+
+#[tokio::test]
+async fn a_mate_settled_for_a_day_sleeps_and_wakes_in_its_session() {
+    use ttyl_api::api::SessionState;
     let f = fixture();
     let a = new(&f.core);
     let b = new(&f.core);
@@ -3526,8 +3571,9 @@ async fn a_mate_settled_for_a_day_closes_unless_its_box_is_open() {
             .get_mut(&v.id)
             .unwrap()
             .inbox
-            .settled_since = Some(now_ms() - ttyl_api::api::SETTLED_CLOSE_MS - 1);
+            .settled_since = Some(now_ms() - ttyl_api::api::SETTLE_AFTER_MS - 1);
     }
+    // An open box doesn't keep it from settling: nothing leaves the roster.
     f.core
         .patch(
             &b.id,
@@ -3544,9 +3590,23 @@ async fn a_mate_settled_for_a_day_closes_unless_its_box_is_open() {
             },
         )
         .unwrap();
+    let (session, _) = session_state(&f.core, &a.id);
     f.core.tick();
-    assert!(f.core.get(&a.id).is_err());
-    assert!(f.core.get(&b.id).is_ok());
+    for v in [&a, &b] {
+        let now = f.core.get(&v.id).unwrap();
+        assert!(now.asleep);
+        assert_eq!(now.number, v.number);
+        assert_eq!(session_state(&f.core, &v.id).1, SessionState::Done);
+    }
+    assert_eq!(f.core.list().len(), 2);
+
+    // The next message wakes it in the same session, active again.
+    f.core.send(to(&[&a.id], "back to it")).unwrap();
+    assert!(!f.core.get(&a.id).unwrap().asleep);
+    assert_eq!(
+        session_state(&f.core, &a.id),
+        (session, SessionState::Active)
+    );
 }
 
 // ---- pull requests (core/prs.rs) -----------------------------------------

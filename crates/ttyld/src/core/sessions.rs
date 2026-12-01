@@ -494,7 +494,7 @@ impl Core {
 /// Whether the mate's worker is in a turn, or holds or was just given a
 /// message it hasn't finished a turn on. A switch restarts the worker, so
 /// it waits for this to clear.
-fn mid_turn(inner: &Inner, l: &Live) -> bool {
+pub(super) fn mid_turn(inner: &Inner, l: &Live) -> bool {
     if l.turns.last().is_some_and(|t| t.ended_at.is_none()) || !l.waiting.is_empty() {
         return true;
     }

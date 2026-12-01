@@ -82,30 +82,49 @@ impl Core {
                 if undelivered > 0 {
                     continue;
                 }
-                let Some(l) = inner.live.get_mut(&id) else {
-                    continue;
-                };
-                l.asleep = Some(now);
-                // Dropping the channel first means its close isn't taken
-                // for a crash.
-                l.channel = None;
-                Self::audit(&inner, "mate_asleep", Some(&id), "idle");
-                self.refresh(&mut inner, &id, true);
+                self.fall_asleep(&mut inner, &id, now, "idle");
             }
             self.engine.stop(&id);
         }
     }
 
-    /// Starts a sleeping mate's session again, because something is on its
-    /// way to it. Its messages wait in the database and go out when its
-    /// channel connects. Safe to call on a mate that is awake.
-    pub(super) fn wake(&self, inner: &mut Inner, id: &str) {
+    /// Marks an awake mate asleep. The caller stops its worker once the
+    /// lock is released.
+    pub(super) fn fall_asleep(&self, inner: &mut Inner, id: &str, now: i64, why: &str) {
         let Some(l) = inner.live.get_mut(id) else {
             return;
         };
-        if l.asleep.take().is_none() || l.closing {
+        l.asleep = Some(now);
+        // Dropping the channel first means its close isn't taken for a
+        // crash.
+        l.channel = None;
+        Self::audit(inner, "mate_asleep", Some(id), why);
+        self.refresh(inner, id, true);
+    }
+
+    /// Starts a sleeping mate's session again, because something is on its
+    /// way to it. Its messages wait in the database and go out when its
+    /// channel connects. With nine running and none idle it stays asleep,
+    /// and [`Core::wake_due`] tries again. Safe to call on a mate that is
+    /// awake.
+    pub(super) fn wake(&self, inner: &mut Inner, id: &str) {
+        if !inner
+            .live
+            .get(id)
+            .is_some_and(|l| l.asleep.is_some() && !l.closing)
+        {
             return;
         }
+        match self.make_room(inner, Some(id)) {
+            Ok(Some(settled)) => {
+                let engine = Arc::clone(&self.engine);
+                std::thread::spawn(move || engine.stop(&settled));
+            }
+            Ok(None) => {}
+            Err(_) => return,
+        }
+        let l = inner.live.get_mut(id).unwrap();
+        l.asleep = None;
         let now = now_ms();
         l.started_at = now;
         l.ever_connected = false;

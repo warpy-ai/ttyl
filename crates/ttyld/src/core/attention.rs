@@ -6,12 +6,14 @@
 //!   next replies, asks or fails. It survives a restart (`mates.later_until`,
 //!   0 for "until it changes"). Its alerts wait (alerts.rs) and it comes
 //!   back to Needs you marked `back`.
-//! - **Settled** mates close themselves after [`SETTLED_CLOSE_MS`] unless
-//!   their box is open, and the oldest settled mate closes to make room
-//!   when a tenth would start.
+//! - **Settled** mates stay in the roster. After [`SETTLE_AFTER_MS`] their
+//!   session settles (`done`) and they sleep, and when a tenth session
+//!   would run, the oldest idle mate does the same to make room
+//!   (docs/BEHAVIOR.md, "How many mates").
 
 use super::*;
-use ttyl_api::api::{attention_of, Attention, Later, SETTLED_CLOSE_MS};
+use ttyl_api::api::{attention_of, Attention, Later, SessionState, SETTLE_AFTER_MS};
+use ttyl_api::MAX_RUNNING;
 
 /// A mate's inbox state, beside its status.
 #[derive(Debug, Default)]
@@ -182,70 +184,161 @@ impl Core {
             })
     }
 
-    /// Settled mates that may close on their own, oldest first. A helper
-    /// goes with its parent, and a mate whose box is open stays.
-    fn settled_closable(inner: &Inner, any_box: bool) -> Vec<(i64, String)> {
-        let mut out: Vec<(i64, String)> = inner
-            .live
-            .values()
-            .filter(|l| !l.closing && l.rec.parent.is_none())
-            .filter(|l| any_box || !l.rec.window.is_some_and(|w| w.open))
-            .filter_map(|l| l.inbox.settled_since.map(|t| (t, l.rec.id.clone())))
-            .collect();
-        out.sort();
-        out
+    /// Whether the mate can settle to make room: awake, a mate rather than
+    /// a helper, not starting, not in a terminal the owner may be watching,
+    /// and idle (not mid-turn, nothing on its way to it, no subagent
+    /// running).
+    fn idle(&self, inner: &Inner, l: &Live, now: i64) -> bool {
+        l.rec.parent.is_none()
+            && !l.closing
+            && l.asleep.is_none()
+            && !l.starting
+            && !sessions::mid_turn(inner, l)
+            && !undelivered(inner, &l.rec.id, now)
+            && !l
+                .subagents
+                .iter()
+                .any(|s| s.agent.status == ttyl_api::api::SubagentStatus::Running)
+            && self.engine.attach_command(&l.rec.id).is_none()
     }
 
-    /// Closes mates settled for a day (memory is saved first, and they stay
-    /// in Settled to reopen for 30 days).
-    pub(super) fn close_long_settled(&self, now: i64) {
+    /// Room for one more running session beside `except`, the mate about
+    /// to start or wake: `None` when fewer than nine run, else the idle
+    /// mate that has been quiet longest, which settles to make room.
+    pub(super) fn room(&self, inner: &Inner, except: Option<&str>) -> Result<Option<String>> {
+        let now = now_ms();
+        let running: Vec<&Live> = inner
+            .live
+            .values()
+            .filter(|l| l.rec.parent.is_none() && !l.closing && l.asleep.is_none())
+            .filter(|l| Some(l.rec.id.as_str()) != except)
+            .collect();
+        if (running.len() as u32) < MAX_RUNNING {
+            return Ok(None);
+        }
+        running
+            .into_iter()
+            .filter(|l| self.idle(inner, l, now))
+            .min_by_key(|l| (l.last_activity_at, l.rec.number))
+            .map(|l| Some(l.rec.id.clone()))
+            .ok_or_else(|| {
+                CoreError::Conflict(format!(
+                    "{MAX_RUNNING} sessions are running and none is idle; \
+                     wait for one to finish, or archive a mate"
+                ))
+            })
+    }
+
+    /// [`Core::room`], settling the mate it picks. Returns that mate; the
+    /// caller stops its worker once the lock is released.
+    pub(super) fn make_room(
+        &self,
+        inner: &mut Inner,
+        except: Option<&str>,
+    ) -> Result<Option<String>> {
+        let settled = self.room(inner, except)?;
+        if let Some(id) = &settled {
+            self.settle_session(inner, id, "made room for another session");
+            self.fall_asleep(inner, id, now_ms(), "made room for another session");
+        }
+        Ok(settled)
+    }
+
+    /// Settles the mate's current session (`done`). The mate keeps its
+    /// number and stays in the roster, and its next message brings the
+    /// session back. Returns whether it wasn't settled already.
+    fn settle_session(&self, inner: &Inner, id: &str, why: &str) -> bool {
+        let changed = inner
+            .db
+            .execute(
+                "UPDATE sessions SET state = ?2
+                 WHERE id = (SELECT session_id FROM mates WHERE id = ?1) AND state != ?2",
+                params![id, SessionState::Done.as_str()],
+            )
+            .unwrap_or(0);
+        if changed > 0 {
+            Self::audit(inner, "session_settle", Some(id), why);
+            let _ = self.publish_session(inner, id);
+        }
+        changed > 0
+    }
+
+    /// Settles the session of every mate settled for a day, and puts it to
+    /// sleep when it is still awake and idle.
+    pub(super) fn settle_long_idle(&self, now: i64) {
+        let after = settle_after();
         let due: Vec<String> = {
             let inner = self.lock();
-            Self::settled_closable(&inner, false)
-                .into_iter()
-                .filter(|(t, _)| now - t >= SETTLED_CLOSE_MS)
-                .map(|(_, id)| id)
+            inner
+                .live
+                .values()
+                .filter(|l| l.rec.parent.is_none() && !l.closing)
+                .filter(|l| l.inbox.settled_since.is_some_and(|t| now - t >= after))
+                .map(|l| l.rec.id.clone())
                 .collect()
         };
-        let Some(me) = self.me.get().and_then(|w| w.upgrade()) else {
-            return;
-        };
         for id in due {
-            Self::audit(&self.lock(), "auto_close", Some(&id), "settled for a day");
-            let _ = me.close(&id);
+            let stop = {
+                let mut inner = self.lock();
+                if !self.settle_session(&inner, &id, "settled for a day") {
+                    continue;
+                }
+                let idle = inner
+                    .live
+                    .get(&id)
+                    .is_some_and(|l| self.idle(&inner, l, now));
+                if idle {
+                    self.fall_asleep(&mut inner, &id, now, "settled for a day");
+                }
+                idle
+            };
+            if stop {
+                self.engine.stop(&id);
+            }
         }
     }
 
-    /// With every slot taken, closes the oldest settled mate so a new one
-    /// can start, preferring one whose box isn't open.
-    pub(super) fn make_room(&self) {
-        let victim = {
-            let inner = self.lock();
-            let open = inner
-                .live
-                .values()
-                .filter(|l| !l.closing && l.rec.parent.is_none())
-                .count() as u32;
-            if open < MAX_OPEN_MATES {
-                return;
-            }
-            Self::settled_closable(&inner, false)
-                .into_iter()
-                .chain(Self::settled_closable(&inner, true))
-                .map(|(_, id)| id)
-                .next()
-        };
-        let (Some(id), Some(me)) = (victim, self.me.get().and_then(|w| w.upgrade())) else {
-            return;
-        };
-        Self::audit(
-            &self.lock(),
-            "auto_close",
-            Some(&id),
-            "made room for a new mate",
-        );
-        let _ = me.close(&id);
+    /// A settled session that gets a new message from the owner is active
+    /// again.
+    pub(super) fn unsettle(&self, inner: &Inner, id: &str) -> rusqlite::Result<()> {
+        let changed = inner.db.execute(
+            "UPDATE sessions SET state = ?2
+             WHERE id = (SELECT session_id FROM mates WHERE id = ?1) AND state = ?3",
+            params![
+                id,
+                SessionState::Active.as_str(),
+                SessionState::Done.as_str()
+            ],
+        )?;
+        if changed > 0 {
+            self.publish_session(inner, id)?;
+        }
+        Ok(())
     }
+}
+
+/// How long a mate stays settled before its session settles:
+/// [`SETTLE_AFTER_MS`], or `TTYL_SETTLE_MINUTES` to try it sooner.
+fn settle_after() -> i64 {
+    std::env::var("TTYL_SETTLE_MINUTES")
+        .ok()
+        .and_then(|v| v.trim().parse::<i64>().ok())
+        .filter(|m| *m > 0)
+        .map_or(SETTLE_AFTER_MS, |m| m * 60_000)
+}
+
+/// Whether an owner message is due to the mate and not yet delivered.
+fn undelivered(inner: &Inner, id: &str, now: i64) -> bool {
+    inner
+        .db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
+                              AND delivered_at IS NULL
+                              AND (hold_until IS NULL OR hold_until <= ?2))",
+            params![id, now],
+            |r| r.get(0),
+        )
+        .unwrap_or(true)
 }
 
 fn unread_of(inner: &Inner, id: &str) -> u32 {

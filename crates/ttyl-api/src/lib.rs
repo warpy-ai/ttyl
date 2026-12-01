@@ -17,8 +17,10 @@ pub use emoji::sanitize_emoji;
 pub use name::{validate_name, NameError};
 pub use status::{ChannelState, Status};
 
-/// Maximum number of mates open at once (the size of the dock).
-pub const MAX_OPEN_MATES: u32 = 9;
+/// Sessions running at once: mates whose worker is up, helpers aside
+/// (docs/BEHAVIOR.md, "How many mates"). A mate that starts or wakes past
+/// it puts the oldest idle one to sleep. Mates themselves aren't capped.
+pub const MAX_RUNNING: u32 = 9;
 
 /// What ttyld's API offers, as a number the app checks at
 /// `GET /v1/version`: a ttyld below the app's level is an older build

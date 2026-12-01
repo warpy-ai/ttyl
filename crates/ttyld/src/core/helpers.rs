@@ -10,9 +10,10 @@
 //!   (pstack's arena and swarm) get helpers the owner can steer.
 //! - Its first message is the task, shown as from its parent. Each reply
 //!   it makes also goes to the parent, as a message from the helper.
-//! - Helpers are numbered from 10 up, outside the dock's nine, and don't
-//!   count against [`MAX_OPEN_MATES`]. A mate has at most [`MAX_HELPERS`]
-//!   open; a helper can't start one. Closing a mate closes its helpers.
+//! - Helpers take the lowest free number from 10 and don't count against
+//!   the nine running sessions ([`ttyl_api::MAX_RUNNING`]). A mate has at
+//!   most [`MAX_HELPERS`] open; a helper can't start one. Archiving a mate
+//!   archives its helpers.
 
 use super::*;
 use ttyl_api::api::StartHelper;

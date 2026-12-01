@@ -17,7 +17,7 @@ use ttyl_api::api::{
     StreamEvent, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
-use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status, MAX_OPEN_MATES};
+use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status};
 
 use crate::engine::{Engine, LaunchSpec};
 use crate::status::{self, Derived, Facts};
@@ -255,6 +255,7 @@ impl Core {
                 live.insert(rec.id.clone(), Live::new(rec, now));
             }
         }
+        sleep_past_nine(&db, &mut live, now)?;
         let (events, _) = broadcast::channel(1024);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
@@ -607,7 +608,8 @@ impl Core {
     }
 
     /// Starts a mate, or with `helper` a helper of another mate
-    /// (core/helpers.rs): numbered from 10 up, outside the dock's nine.
+    /// (core/helpers.rs). A mate past nine running sessions settles the
+    /// oldest idle one; a helper doesn't count.
     fn create_with(
         &self,
         req: CreateMate,
@@ -615,20 +617,10 @@ impl Core {
     ) -> Result<MateView> {
         let profile = req.profile.unwrap_or_else(|| "default".into());
         self.profile_dir(&profile)?;
-        if helper.is_none() {
-            self.make_room();
-        }
-        let (rec, spec) = {
+        let (rec, spec, settled) = {
             let mut inner = self.lock();
-            let open: Vec<&Live> = inner
-                .live
-                .values()
-                .filter(|l| !l.closing && l.rec.parent.is_none())
-                .collect();
-            if helper.is_none() && open.len() as u32 >= MAX_OPEN_MATES {
-                return Err(CoreError::Conflict(format!(
-                    "{MAX_OPEN_MATES} mates are open and none is settled; close one first"
-                )));
+            if helper.is_none() {
+                self.room(&inner, None)?;
             }
             let workspace = match req.workspace {
                 Some(n) => {
@@ -659,9 +651,7 @@ impl Core {
             let slot = match &helper {
                 // A helper wears its parent's tint.
                 Some(h) => h.slot,
-                None => (0..MAX_OPEN_MATES)
-                    .find(|s| !used_slots.contains(s))
-                    .unwrap_or(0),
+                None => (0..).find(|s| !used_slots.contains(s)).unwrap(),
             };
             let rec = Record {
                 id: new_id("c"),
@@ -690,6 +680,10 @@ impl Core {
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;
             }
+            let settled = match &helper {
+                Some(_) => None,
+                None => self.make_room(&mut inner, None)?,
+            };
             let session = sessions::start(&inner.db, &rec, rec.created_at, None)?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
@@ -719,8 +713,11 @@ impl Core {
             let mut live = Live::new(rec.clone(), now);
             live.starting = true;
             inner.live.insert(rec.id.clone(), live);
-            (rec, spec)
+            (rec, spec, settled)
         };
+        if let Some(id) = settled {
+            self.engine.stop(&id);
+        }
         // The mate shows and takes messages now; they wait for its channel.
         self.start_later(spec, "could not start the session");
         let mut inner = self.lock();
@@ -1221,10 +1218,15 @@ impl Core {
         id: &str,
         between: impl FnOnce(&mut Inner, &crate::engine::LaunchSpec) -> Result<Context>,
     ) -> Result<MateView> {
-        let spec = {
+        let (spec, settled) = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
             let rec = l.rec.clone();
+            // A sleeping mate starts again, so it needs room.
+            let settled = match l.asleep {
+                Some(_) => self.make_room(&mut inner, Some(id))?,
+                None => None,
+            };
             let spec = self.prepare_launch(&inner, &rec)?;
             let now = now_ms();
             let l = inner.live.get_mut(id).unwrap();
@@ -1233,8 +1235,11 @@ impl Core {
             l.starting = true;
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
-            spec
+            (spec, settled)
         };
+        if let Some(s) = settled {
+            self.engine.stop(&s);
+        }
         self.engine.stop(id);
         let context = {
             let mut inner = self.lock();
@@ -1287,8 +1292,7 @@ impl Core {
     /// Reopens a closed mate: same history, a new session with the last 20
     /// messages as context, and the lowest free number.
     pub fn reopen(&self, id: &str) -> Result<MateView> {
-        self.make_room();
-        let spec = {
+        let (spec, settled) = {
             let mut inner = self.lock();
             if inner.live.contains_key(id) {
                 return Err(CoreError::Conflict("that mate is still open".into()));
@@ -1311,11 +1315,7 @@ impl Core {
                     CoreError::NotFound("no recently closed mate with that id".into())
                 })?;
             let _ = closed_at;
-            if inner.live.values().filter(|l| !l.closing).count() as u32 >= MAX_OPEN_MATES {
-                return Err(CoreError::Conflict(format!(
-                    "{MAX_OPEN_MATES} mates are open; close one first"
-                )));
-            }
+            let settled = self.make_room(&mut inner, None)?;
             // Its old name may have been taken in the meantime.
             if let Some(n) = rec.name.clone() {
                 if self
@@ -1333,7 +1333,7 @@ impl Core {
             rec.number = pick_number(&inner, now)?;
             let used: HashSet<u32> = inner.live.values().map(|l| l.rec.slot).collect();
             if used.contains(&rec.slot) {
-                rec.slot = (0..MAX_OPEN_MATES).find(|s| !used.contains(s)).unwrap_or(0);
+                rec.slot = (0..).find(|s| !used.contains(s)).unwrap();
             }
             rec.window = rec.window.map(|w| WindowState { open: false, ..w });
             inner.db.execute(
@@ -1365,8 +1365,11 @@ impl Core {
                 &history,
                 "You were closed and have been reopened.",
             )?;
-            spec
+            (spec, settled)
         };
+        if let Some(s) = settled {
+            self.engine.stop(&s);
+        }
         if let Err(e) = self.start_session(&spec) {
             self.mark_dead(id, format!("could not start the session: {e:#}"));
         }
@@ -1484,6 +1487,15 @@ impl Core {
         } else {
             None
         };
+        // A sleeping mate wakes for this, so with nine running and none
+        // idle, say so now rather than leave the message waiting.
+        if hold_until.is_none() {
+            for id in &targets {
+                if inner.live.get(id).is_some_and(|l| l.asleep.is_some()) {
+                    self.room(&inner, Some(id))?;
+                }
+            }
+        }
         for id in &targets {
             let msg = self.deliver(
                 &mut inner,
@@ -1574,6 +1586,7 @@ impl Core {
         if matches!(kind, EventKind::Chat) {
             self.name_session(inner, id, text)?;
         }
+        self.unsettle(inner, id)?;
         if hold_until.is_none() {
             self.wake(inner, id);
         }
@@ -2784,7 +2797,7 @@ impl Core {
         self.switch_due(None);
         self.wake_due();
         self.hibernate_idle(now);
-        self.close_long_settled(now);
+        self.settle_long_idle(now);
         self.snapshot_profiles_if_due(now);
         let ids: Vec<String> = {
             let inner = self.lock();
@@ -2907,8 +2920,31 @@ fn open_live<'a>(inner: &'a Inner, id: &str) -> Result<&'a Live> {
         .ok_or_else(|| CoreError::NotFound(format!("no open mate `{id}`")))
 }
 
-/// Lowest number not in use and not reserved; falls back to the lowest not
-/// in use if reservations would push past the dock.
+/// At startup, mates whose session settled stay asleep, and so does every
+/// mate past the nine whose sessions changed last. Their next message wakes
+/// them.
+fn sleep_past_nine(db: &Connection, live: &mut HashMap<String, Live>, now: i64) -> Result<()> {
+    let mut stmt = db.prepare(
+        "SELECT m.id FROM mates m JOIN sessions s ON s.id = m.session_id
+         WHERE m.closed_at IS NULL AND m.parent_id IS NULL AND s.state != ?1
+         ORDER BY s.updated_at DESC
+         LIMIT ?2",
+    )?;
+    let awake: HashSet<String> = stmt
+        .query_map(
+            params![SessionState::Done.as_str(), ttyl_api::MAX_RUNNING],
+            |r| r.get(0),
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    for l in live.values_mut() {
+        if l.rec.parent.is_none() && !awake.contains(&l.rec.id) {
+            l.asleep = Some(now);
+        }
+    }
+    Ok(())
+}
+
+/// The lowest number not in use and not reserved, which can be past nine.
 fn pick_number(inner: &Inner, now: i64) -> Result<u32> {
     let in_use: HashSet<u32> = inner.live.values().map(|l| l.rec.number).collect();
     let mut stmt = inner
@@ -2918,8 +2954,9 @@ fn pick_number(inner: &Inner, now: i64) -> Result<u32> {
         .query_map([now - NUMBER_RESERVE_MS], |r| r.get(0))?
         .filter_map(Result::ok)
         .collect();
-    let first = (1..=MAX_OPEN_MATES).find(|n| !in_use.contains(n) && !reserved.contains(n));
-    Ok(first.unwrap_or_else(|| (1..).find(|n| !in_use.contains(n)).unwrap()))
+    Ok((1..)
+        .find(|n| !in_use.contains(n) && !reserved.contains(n))
+        .unwrap())
 }
 
 #[allow(clippy::too_many_arguments)]
