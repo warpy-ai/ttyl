@@ -44,7 +44,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showNewMate) { NewMateSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .fullScreenCover(isPresented: $showWorkspaces) { WorkspacesView() }
+        .fullScreenCover(isPresented: $showWorkspaces) { WorkspacesView(onPinchIn: { showWorkspaces = false }) }
     }
 
     private var queue: some View {

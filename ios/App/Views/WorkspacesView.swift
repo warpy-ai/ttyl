@@ -1,24 +1,20 @@
 import SwiftUI
 import TtylKit
 
-/// Pinched out from home: mates grouped by workspace. Drag a mate onto
-/// another workspace to move it there, as on the Mac.
+/// The Workspaces tab: mates grouped by workspace. Drag a mate onto another
+/// workspace to move it there, as on the Mac.
 struct WorkspacesView: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    var onPinchIn: () -> Void
     @State private var target: Int?
 
     var body: some View {
         let groups = model.board.workspaceGroups
         let next = (groups.map(\.workspace.n).max() ?? 0) + 1
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Workspaces").font(.system(size: 24, weight: .bold))
-                Spacer()
-                Button("Done") { dismiss() }.buttonStyle(ChipStyle())
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            Text("Workspaces").font(.system(size: 24, weight: .bold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.top, 12)
             Text("Hold a mate and drag it to another workspace. Pinch in to go back.")
                 .font(.system(size: 12.5)).foregroundStyle(Theme.faint)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,11 +32,12 @@ struct WorkspacesView: View {
                         }
                     }
                 }
-                .padding(16)
+                .padding([.horizontal, .top], 16)
+                .padding(.bottom, 96)
             }
         }
         .background(Theme.bg)
-        .gesture(MagnifyGesture().onEnded { v in if v.magnification > 1.2 { dismiss() } })
+        .gesture(MagnifyGesture().onEnded { v in if v.magnification > 1.2 { onPinchIn() } })
     }
 
     private func cluster(_ w: Workspace, _ mates: [Mate]) -> some View {
