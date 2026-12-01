@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { SubagentDetail, ApprovalView, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
+import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
 import { mergeArtifact } from './artifacts.ts'
+import { mergeComment } from './docEdit.ts'
 import { mergeMessage } from './sessions.ts'
 import { t } from './i18n/index.ts'
 
@@ -198,6 +199,34 @@ export function useArtifacts(bridge: Shell, mateId: string): Map<string, Artifac
       off()
     }
   }, [bridge, mateId])
+  return all
+}
+
+/**
+ * The comments on these docs, by artifact id, oldest first, kept current
+ * (docs/ARTIFACTS-PHASE-3.md, C7). Each doc's list is read once.
+ */
+export function useArtifactComments(bridge: Shell, ids: readonly string[]): Map<string, ArtifactComment[]> {
+  const [all, setAll] = useState<Map<string, ArtifactComment[]>>(new Map())
+  const read = useRef(new Set<string>())
+  useEffect(
+    () =>
+      bridge.onEvent((ev) => {
+        if (ev.type === 'artifact_comment') setAll((m) => mergeComment(m, ev.comment))
+      }),
+    [bridge],
+  )
+  const key = ids.join()
+  useEffect(() => {
+    for (const id of ids) {
+      if (read.current.has(id)) continue
+      read.current.add(id)
+      bridge
+        .api<ArtifactComment[]>('GET', `/v1/artifacts/${id}/comments`)
+        .then((list) => setAll((m) => list.reduce(mergeComment, m)))
+        .catch(() => read.current.delete(id))
+    }
+  }, [bridge, key])
   return all
 }
 

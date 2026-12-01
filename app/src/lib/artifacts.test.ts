@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { afterRestore, available, canRestore, changesFrom, panes, frameHeight, framed, hasSource, MAX_FRAME_HEIGHT, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable } from './artifacts.ts'
+import { afterRestore, available, canRestore, changesFrom, panes, frameHeight, framed, hasSource, MAX_FRAME_HEIGHT, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable, reopen } from './artifacts.ts'
+import { editDoc, VIEWING } from './docEdit.ts'
 import type { ArtifactView } from './types.ts'
 
 const view = (latest: number, title = 'Meal plan'): ArtifactView => ({
@@ -51,6 +52,14 @@ describe('a new version while the tab is open', () => {
   test('nothing changes until a newer version arrives', () => {
     const tab = openAt(2, 2)
     expect(onLatest(tab, 2)).toBe(tab)
+  })
+
+  test('an edit you are making stays when the tab moves or its card is opened again', () => {
+    const edit = editDoc(VIEWING, { do: 'edit', base: 2, text: 'plan' })
+    const tab = { ...openAt(2, 2), edit }
+    expect(onLatest(tab, 3).edit).toBe(edit)
+    expect(reopen(tab, 1, 3)).toEqual({ version: 1, follow: false, moved: false, edit })
+    expect(reopen({ ...tab, edit: VIEWING }, 1, 3)).toEqual(openAt(1, 3))
   })
 })
 
