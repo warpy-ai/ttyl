@@ -1017,6 +1017,10 @@ pub struct Rendered {
     pub ms: u32,
     /// Errors and warnings, in the order they happened.
     pub console: Vec<ConsoleEntry>,
+    /// The grants the page's bridge calls need: what the app asks the
+    /// person for. The preview gave each one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<ArtifactGrant>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1056,6 +1060,8 @@ pub enum ConsoleKind {
     Resource,
     /// The page tried to navigate away.
     Navigation,
+    /// A bridge call the app would refuse.
+    Bridge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -241,6 +241,12 @@ mate's file. It works with the app closed:
   "Script error." the helper loads the page once more with
   `allow-same-origin` and keeps only that load's exceptions, marked
   `diagnose`. The picture is always from the faithful load.
+- The host page answers the page's bridge calls as the app's tab does
+  (`app/src/lib/frameHost.ts`: the same methods, checks and error codes),
+  except that every grant is given and state lasts the load. The answer
+  lists the `grants` the calls needed, which is what the app asks the
+  person for, and each call the app would refuse is a console error of
+  kind `bridge`. channel's `page-rules.test.ts` keeps the two in step.
 - Not on a Mac, or with no helper, the answer is `unavailable` with the
   reason. The app's own `POST /v1/render {name, data_b64, theme}` does the
   same for anything that can reach the socket.

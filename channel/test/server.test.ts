@@ -331,6 +331,47 @@ describe('preview', () => {
     expect(none.content).toEqual([{ type: 'text', text: expect.stringContaining("isn't available here (no preview helper at /x)") }])
   })
 
+  test('says which grants the page asks the person for, and each call the app would refuse', async () => {
+    writeFileSync(join(workspace, 'list.html'), '<p>hi')
+    const answer = { png_b64: 'iVBORw0KGgo=', width: 800, height: 90, content_height: 90, clipped: false, timed_out: false, ms: 900 }
+    hub.previewed = { ...answer, console: [], grants: ['state'] }
+    const ticks = await client.callTool({ name: 'preview', arguments: { path: 'list.html' } })
+    expect(JSON.stringify(ticks.content)).toContain('90px tall. It asks the person for \\"remember state\\". No console errors or warnings.')
+    hub.previewed = {
+      ...answer,
+      console: [{ kind: 'bridge', level: 'error', message: 'ttyl/state/get answered -32002: call ui/initialize first' }],
+      grants: ['message', 'state'],
+    }
+    const both = await client.callTool({ name: 'preview', arguments: { path: 'list.html' } })
+    const text = (both.content as { text?: string }[])[1].text
+    expect(text).toContain('It asks the person for "message the mate" and "remember state". 1 error, 0 warnings:')
+    expect(text).toContain('- error (bridge): ttyl/state/get answered -32002: call ui/initialize first')
+  })
+
+  test('reads a page in the artifacts folder too, where ttyld publishes from', async () => {
+    const artifacts = mkdtempSync(join(tmpdir(), 'ttyl-artifacts-'))
+    writeFileSync(join(artifacts, 'packing.html'), '<p>tent')
+    hub.previewed = { png_b64: 'iVBORw0KGgo=', width: 800, height: 90, content_height: 90, clipped: false, timed_out: false, ms: 900, console: [] }
+    const before = process.env.TTYL_ARTIFACTS
+    process.env.TTYL_ARTIFACTS = artifacts
+    try {
+      const r = await client.callTool({ name: 'preview', arguments: { path: join(artifacts, 'packing.html') } })
+      expect(r.isError).toBeFalsy()
+      expect(hub.requests).toEqual([{ type: 'preview', name: 'packing.html', data_b64: Buffer.from('<p>tent').toString('base64') }])
+      const outside = await client.callTool({ name: 'preview', arguments: { path: '/etc/hosts' } })
+      expect(outside.isError).toBe(true)
+      expect(JSON.stringify(outside.content)).toContain(`and $TTYL_ARTIFACTS, ${realpathSync(artifacts)}`)
+      // The folder publishes itself when the turn ends: artifact says so and sends nothing.
+      const published = await client.callTool({ name: 'artifact', arguments: { path: join(artifacts, 'packing.html') } })
+      expect(published.isError).toBeFalsy()
+      expect(JSON.stringify(published.content)).toContain('publishes it as an artifact when your turn ends')
+      expect(hub.requests).toHaveLength(1)
+    } finally {
+      if (before === undefined) delete process.env.TTYL_ARTIFACTS
+      else process.env.TTYL_ARTIFACTS = before
+    }
+  })
+
   test('refuses files outside the workspace, and ttyld refusing one is the tool error', async () => {
     const r = await client.callTool({ name: 'preview', arguments: { path: '/etc/hosts' } })
     expect(r.isError).toBe(true)
