@@ -17,8 +17,10 @@ pub use emoji::sanitize_emoji;
 pub use name::{validate_name, NameError};
 pub use status::{ChannelState, Status};
 
-/// Maximum number of mates open at once (the size of the dock).
-pub const MAX_OPEN_MATES: u32 = 9;
+/// Sessions running at once: mates whose worker is up, helpers aside
+/// (docs/BEHAVIOR.md, "How many mates"). A mate that starts or wakes past
+/// it puts the oldest idle one to sleep. Mates themselves aren't capped.
+pub const MAX_RUNNING: u32 = 9;
 
 /// What ttyld's API offers, as a number the app checks at
 /// `GET /v1/version`: a ttyld below the app's level is an older build
@@ -28,7 +30,9 @@ pub const MAX_OPEN_MATES: u32 = 9;
 /// 2: the coding team per workspace (`/v1/workspaces/{n}/team`).
 /// 3: live turns (`activity` channel frames, `/v1/mates/{id}/turns`).
 /// 4: session terminals (`/v1/mates/{id}/terms`, `/v1/terms/{id}/io`).
-pub const API_LEVEL: u32 = 4;
+/// 5: archiving mates (`/v1/mates/{id}/archive`, `/v1/archived`) and
+///    settled sessions (`/v1/sessions/settled`).
+pub const API_LEVEL: u32 = 5;
 
 /// A fingerprint of the wire types (api.rs, channel.rs, status.rs), from
 /// build.rs. A ttyld whose fingerprint differs from the app's was built from

@@ -410,6 +410,22 @@ impl Core {
         Ok(out)
     }
 
+    /// Settled sessions of the mates in the roster, newest first, for the
+    /// inbox's Settled group (`GET /v1/sessions/settled`). The owner's next
+    /// message to the mate, or a resume, brings one back.
+    pub fn settled_sessions(&self) -> Result<Vec<SessionView>> {
+        let inner = self.lock();
+        let mut stmt = inner.db.prepare(&format!(
+            "{SELECT_SESSIONS} JOIN mates m ON m.id = s.mate_id
+             WHERE s.state = ?1 AND m.closed_at IS NULL AND m.parent_id IS NULL
+             ORDER BY s.updated_at DESC, s.id LIMIT 100"
+        ))?;
+        let out = stmt
+            .query_map([SessionState::Done.as_str()], row_to_session)?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(out)
+    }
+
     /// Sends the mate's current session on the stream.
     pub(super) fn publish_session(&self, inner: &Inner, mate_id: &str) -> rusqlite::Result<()> {
         let id: Option<String> = inner
@@ -494,7 +510,7 @@ impl Core {
 /// Whether the mate's worker is in a turn, or holds or was just given a
 /// message it hasn't finished a turn on. A switch restarts the worker, so
 /// it waits for this to clear.
-fn mid_turn(inner: &Inner, l: &Live) -> bool {
+pub(super) fn mid_turn(inner: &Inner, l: &Live) -> bool {
     if l.turns.last().is_some_and(|t| t.ended_at.is_none()) || !l.waiting.is_empty() {
         return true;
     }
@@ -551,7 +567,7 @@ pub(crate) fn backfill(db: &Connection) -> rusqlite::Result<()> {
             .optional()?
             .unwrap_or(created_at);
         let state = if closed {
-            SessionState::Done
+            SessionState::Archived
         } else {
             SessionState::Active
         };
@@ -604,5 +620,11 @@ pub(crate) fn backfill(db: &Connection) -> rusqlite::Result<()> {
             ],
         )?;
     }
+    // Mates closed before closing became archiving.
+    tx.execute(
+        "UPDATE sessions SET state = ?1
+         WHERE state = ?2 AND mate_id IN (SELECT id FROM mates WHERE closed_at IS NOT NULL)",
+        params![SessionState::Archived.as_str(), SessionState::Done.as_str()],
+    )?;
     tx.commit()
 }

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { ago, attentionOf, backgroundNote, groupMates, laterChoices, laterLabel, needsYouCount, rowLine, STALLED_NEEDS_YOU_MS } from './inbox.ts'
-import type { MateView } from './types.ts'
+import { ago, attentionOf, backgroundNote, groupMates, laterChoices, laterLabel, mergeSettled, needsYouCount, rowLine, settledRows, STALLED_NEEDS_YOU_MS } from './inbox.ts'
+import type { MateView, SessionView } from './types.ts'
 
 const NOW = new Date(2026, 10, 26, 14, 30).getTime()
 
@@ -67,5 +67,34 @@ describe('rows', () => {
     expect(ago(NOW - 30_000, NOW)).toBe('now')
     expect(ago(NOW - 5 * 60_000, NOW)).toBe('5m')
     expect(ago(NOW - 3 * 3_600_000, NOW)).toBe('3h')
+  })
+})
+
+describe('settled sessions', () => {
+  const session = (id: string, mate_id: string, updated_at: number, state: SessionView['state'] = 'done'): SessionView => ({
+    id, title: id, state, agent: 'claude', mate_id, run_id: null, updated_at, last_message: null,
+  })
+
+  test('the Settled group lists settled sessions newest first, and their mates once', () => {
+    const mates = [
+      mate('idle', { session: 's_idle' }),
+      mate('slept', { session: 's_slept', asleep: true, number: 12 }),
+      mate('helper', { parent: 'idle' }),
+    ]
+    const settled = [session('s_slept', 'slept', 1), session('s_old', 'idle', 0), session('s_gone', 'archived', 2), session('s_h', 'helper', 3)]
+    // `slept` shows as its session, not as a mate row too.
+    expect(groupMates(mates, NOW, settled).settled.map((m) => m.id)).toEqual(['idle'])
+    // Sessions of mates no longer in the roster, and of helpers, stay out.
+    expect(settledRows(settled, mates).map((r) => [r.session.id, r.mate.number])).toEqual([
+      ['s_slept', 12],
+      ['s_old', 1],
+    ])
+  })
+
+  test('a session that comes back leaves the list', () => {
+    let list = mergeSettled([], session('s1', 'a', 1))
+    list = mergeSettled(list, session('s2', 'b', 2))
+    expect(list.map((s) => s.id)).toEqual(['s2', 's1'])
+    expect(mergeSettled(list, session('s1', 'a', 3, 'active')).map((s) => s.id)).toEqual(['s2'])
   })
 })

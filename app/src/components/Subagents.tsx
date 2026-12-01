@@ -446,7 +446,7 @@ function HelperBody({
         <button
           className="link"
           title={t('Close {name}. {parent} hears nothing more from it.', { name, parent: mateName })}
-          onClick={() => void bridge.api('DELETE', `/v1/mates/${helper.id}`).catch(() => {})}
+          onClick={() => void bridge.api('POST', `/v1/mates/${helper.id}/archive`).catch(() => {})}
         >
           {t('close helper')}
         </button>

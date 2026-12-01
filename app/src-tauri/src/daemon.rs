@@ -651,8 +651,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
 pub(crate) fn refresh_menu(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let daemon = app.state::<Arc<Daemon>>();
-        let closed: Vec<ttyl_api::api::ClosedMate> =
-            daemon.client.get("/v1/closed").await.unwrap_or_default();
+        let archived: Vec<ttyl_api::api::ArchivedMate> =
+            daemon.client.get("/v1/archived").await.unwrap_or_default();
         let waiting: Vec<(String, String)> = {
             let approvals = daemon.approvals.lock().unwrap();
             let mut v: Vec<(String, String)> = approvals
@@ -672,7 +672,7 @@ pub(crate) fn refresh_menu(app: AppHandle) {
         };
         if let (Some(tray), Ok(menu)) = (
             app.tray_by_id(crate::TRAY_ID),
-            crate::tray_menu(&app, &waiting, &closed),
+            crate::tray_menu(&app, &waiting, &archived),
         ) {
             let _ = tray.set_menu(Some(menu));
         }

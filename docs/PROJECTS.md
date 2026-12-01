@@ -409,12 +409,14 @@ Made by Lucas on 2026-11-30.
   - Both should stay in the nightly memory commit.
   - Neither should go in the owner's repository unless asked.
 - **What ⌘1–⌘9 address** once mates persist: the mates of the current project
-  in roster order, or the running sessions.
+  in roster order, or the running sessions. Until phase 6 they reach mate
+  numbers 1 to 9, and numbers past nine go by name, ⌘K or `@name` (2.4).
 - **The router's model and cost per message**, and when to skip the call. For
   example, a project where one mate has been talking for the last few minutes.
 - **Claude sessions in worktree projects.** A native resume needs the session's
   original folder, but in a project with worktrees on, mates run in their own
   worktree. The likely answer: a session runs in the folder it started in,
   and a new session follows the project's worktree setting.
-- **What "closing" a mate becomes:** probably archiving it from the roster,
-  with its memory and sessions kept.
+- **What "closing" a mate becomes:** decided in 2.4. It is archiving: the
+  mate leaves the roster, its memory is saved and its sessions are kept,
+  archived, and it can be reopened for 30 days.

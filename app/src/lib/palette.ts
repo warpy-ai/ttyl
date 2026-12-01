@@ -23,7 +23,7 @@ export interface PaletteHooks {
   talkTo(mate: MateView): void
   openBox(mate: MateView): void
   stop(mate: MateView): void
-  close(mate: MateView): void
+  archive(mate: MateView): void
   /** Opens the mate's box with its session menu. */
   sessions(mate: MateView): void
   newMate(): void
@@ -108,7 +108,7 @@ export function paletteActions(
     if (m.status === 'running' || m.status === 'stalled')
       out.push({ id: `stop:${m.id}`, group: 'Mates', label: t('Stop {name}', { name }), hint: t('queued messages still run'), run: () => h.stop(m) })
     out.push({ id: `sessions:${m.id}`, group: 'Mates', label: t('Resume a session of {name}…', { name }), hint: t('its saved sessions, newest first'), run: () => h.sessions(m) })
-    out.push({ id: `close:${m.id}`, group: 'Mates', label: t('Close {name}…', { name }), hint: t('ends its session, after you confirm'), run: () => h.close(m) })
+    out.push({ id: `archive:${m.id}`, group: 'Mates', label: t('Archive {name}…', { name }), hint: t('leaves the roster and keeps its sessions, after you confirm'), run: () => h.archive(m) })
   }
   for (const n of o.workspaces)
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })

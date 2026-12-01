@@ -56,9 +56,9 @@ describe('command palette', () => {
   test('running an action calls its hook', () => {
     const calls: string[] = []
     const all = build(calls)
-    all.find((a) => a.label === 'Close #1 research…')!.run()
+    all.find((a) => a.label === 'Archive #1 research…')!.run()
     all.find((a) => a.label === 'Switch to workspace 2')!.run()
     matchPalette(all, 'resume research')[0]!.run()
-    expect(calls).toEqual(['close c_1', 'switchWorkspace 2', 'sessions c_1'])
+    expect(calls).toEqual(['archive c_1', 'switchWorkspace 2', 'sessions c_1'])
   })
 })

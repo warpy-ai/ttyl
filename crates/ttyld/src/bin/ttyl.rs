@@ -6,7 +6,7 @@ use clap::{Parser, Subcommand};
 use futures_util::StreamExt;
 use hyper::Method;
 use ttyl_api::api::{
-    AddPlugin, AnswerApproval, AnswerMerge, ApprovalView, ClosedMate, ConnectIntegration,
+    AddPlugin, AnswerApproval, AnswerMerge, ApprovalView, ArchivedMate, ConnectIntegration,
     ConnectStarted, CreateMate, CreateProfile, CreateRoutine, FactoryView, IntegrationApp,
     IntegrationState, IntegrationView, MateView, MergeAction, MergeState, MergeView, MessageView,
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
@@ -114,13 +114,13 @@ enum Cmd {
     Deny { approval: String },
     /// Rename a mate.
     Rename { target: String, name: String },
-    /// Close a mate and end its session.
-    Close { target: String },
+    /// Archive a mate: it leaves the roster, and its sessions are kept.
+    Archive { target: String },
     /// Restart a mate whose session died.
     Restart { target: String },
-    /// List mates closed in the last 30 days.
-    Closed,
-    /// Reopen a closed mate by id (see `ttyl closed`).
+    /// List mates archived in the last 30 days.
+    Archived,
+    /// Reopen an archived mate by id (see `ttyl archived`).
     Reopen { id: String },
     /// Print live events.
     Watch,
@@ -914,12 +914,16 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             println!("{}", line(&c));
         }
-        Cmd::Close { target } => {
+        Cmd::Archive { target } => {
             let c = resolve(&client, &target).await?;
             client
-                .raw(Method::DELETE, &format!("/v1/mates/{}", c.id), None::<&()>)
+                .raw(
+                    Method::POST,
+                    &format!("/v1/mates/{}/archive", c.id),
+                    None::<&()>,
+                )
                 .await?;
-            println!("Closing #{}.", c.number);
+            println!("Archiving #{}.", c.number);
         }
         Cmd::Restart { target } => {
             let c = resolve(&client, &target).await?;
@@ -928,10 +932,10 @@ async fn main() -> anyhow::Result<()> {
                 .await?;
             println!("{}", line(&c));
         }
-        Cmd::Closed => {
-            let all: Vec<ClosedMate> = client.get("/v1/closed").await?;
+        Cmd::Archived => {
+            let all: Vec<ArchivedMate> = client.get("/v1/archived").await?;
             if all.is_empty() {
-                println!("Nothing closed recently.");
+                println!("Nothing archived recently.");
             }
             for c in all {
                 println!(

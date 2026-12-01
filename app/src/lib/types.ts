@@ -842,10 +842,10 @@ export interface PairingView {
 }
 
 /** A mate closed in the last 30 days (`GET /v1/closed`); it can be reopened. */
-export interface ClosedMate {
+export interface ArchivedMate {
   id: string
   name: string | null
-  closed_at: number
+  archived_at: number
   last_message: string | null
 }
 

@@ -46,7 +46,7 @@ import type {
   Status,
   StreamEvent,
   RemoteView,
-  ClosedMate,
+  ArchivedMate,
   LaterReq,
   SubagentDetail,
   TurnView,
@@ -180,6 +180,11 @@ export function createDemoBridge(): Shell {
     if (ev.type === 'message' && s) {
       ev.message.session ??= s.id
       s.updated_at = now()
+      // The owner's message brings a settled session back, and wakes its mate.
+      if (ev.message.role === 'user' && s.state === 'done') {
+        s.state = 'active'
+        c!.asleep = false
+      }
       if (ev.message.role === 'user' && s.title === 'New session') s.title = ev.message.text.replace(/\s+/g, ' ').slice(0, 60)
       emitEvent({ type: 'session', session: { ...s } })
     }
@@ -199,6 +204,12 @@ export function createDemoBridge(): Shell {
     // The inbox's Later and Settled (docs/DESIGN.md, "Inbox").
     newMate(6, 'scout', 'waiting', null),
     newMate(7, 'docs', 'waiting', null),
+    // Mates aren't capped at nine (#10 is research's helper); #8 and #12
+    // slept and their sessions settled (docs/BEHAVIOR.md, "How many mates").
+    newMate(8, 'perf', 'waiting', null),
+    newMate(9, 'triage', 'waiting', null),
+    newMate(11, 'release', 'waiting', null),
+    newMate(12, 'billing', 'waiting', null),
   ]
   {
     const morning = new Date()
@@ -207,9 +218,9 @@ export function createDemoBridge(): Shell {
     Object.assign(seed[5]!, { workspace: 2, later_until: morning.getTime(), last_reply: 'Paddle is 5% + 50¢, Lemon Squeezy 5% + 50¢ plus 1.5% for EU cards.' })
     Object.assign(seed[6]!, { settled_since: now() - 3_600_000, last_reply: 'README now says bun, not npm, in all four places.' })
   }
-  /** Mates closed in the last 30 days, for the inbox's Settled group. */
-  const closedMates: ClosedMate[] = [
-    { id: 'c_closed1', name: 'changelog', closed_at: now() - 26 * 3_600_000, last_message: 'Wrote the 0.4 changelog from the merged PRs.' },
+  /** Mates archived in the last 30 days, for the inbox's Settled group. */
+  const archivedMates: ArchivedMate[] = [
+    { id: 'c_archived1', name: 'changelog', archived_at: now() - 26 * 3_600_000, last_message: 'Wrote the 0.4 changelog from the merged PRs.' },
   ]
   // One mate on Codex and one on Gemini CLI, to show their marks.
   seed[1].model = 'codex'
@@ -367,6 +378,15 @@ export function createDemoBridge(): Shell {
   for (const c of seed) {
     mates.set(c.id, c)
     messages.set(c.id, [])
+  }
+  for (const [n, title, last, age] of [
+    [8, 'Profile the cold start', 'Cold start is 1.8 s; 1.1 s of it is loading fonts.', 26],
+    [12, 'Compare Paddle and Lemon Squeezy fees', 'Paddle wins below $40 a month.', 50],
+  ] as const) {
+    const c = mates.get(`c_demo${n}`)!
+    const s = { ...newSession(c, title), state: 'done' as const, updated_at: now() - age * 3_600_000, last_message: last }
+    sessions.set(c.id, [s])
+    Object.assign(c, { session: s.id, asleep: true, settled_since: s.updated_at, last_reply: last })
   }
   /** Each mate's recent turns (GET /v1/mates/:id/turns). */
   const turns = new Map<string, TurnView[]>()
@@ -1251,14 +1271,20 @@ export function createDemoBridge(): Shell {
       // A Mac with Claude, Codex and Gemini CLI installed.
       return AGENTS.map((a) => ({ id: a.id, label: a.label, maker: a.maker, installed: ['claude', 'codex', 'gemini'].includes(a.id) })) as T
     if (res === 'remote') return remoteApi(method, rid, parts[3], body) as T
-    if (res === 'closed' && method === 'GET') return closedMates.filter((c) => !mates.has(c.id)) as T
+    if (res === 'sessions' && rid === 'settled' && method === 'GET')
+      return [...sessions.values()]
+        .flat()
+        .filter((s) => s.state === 'done' && s.mate_id && mates.has(s.mate_id))
+        .sort((a, b) => b.updated_at - a.updated_at)
+        .map((s) => ({ ...s })) as T
+    if (res === 'archived' && method === 'GET') return archivedMates.filter((c) => !mates.has(c.id)) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T
     if (res === 'mates' && !rid && method === 'POST')
       return create((body as { name?: string })?.name ?? null, (body as { workspace?: number })?.workspace, (body as { model?: string })?.model) as T
     if (res === 'mates' && rid && sub === 'reopen' && method === 'POST') {
-      const gone = closedMates.find((x) => x.id === rid) ?? fail('no recently closed mate with that id')!
-      closedMates.splice(closedMates.indexOf(gone), 1)
+      const gone = archivedMates.find((x) => x.id === rid) ?? fail('no recently archived mate with that id')!
+      archivedMates.splice(archivedMates.indexOf(gone), 1)
       return create(gone.name, undefined, undefined) as T
     }
     if (res === 'mates' && rid) {
@@ -1352,8 +1378,8 @@ export function createDemoBridge(): Shell {
         return c as T
       }
       if (method === 'GET') return c as T
-      if (method === 'DELETE') {
-        // Closing a mate closes its helpers.
+      if (sub === 'archive' && method === 'POST') {
+        // Archiving a mate archives its helpers.
         for (const x of [rid, ...[...mates.values()].filter((h) => h.parent === rid).map((h) => h.id)]) {
           mates.delete(x)
           events.emit({ type: 'mate_closed', id: x })

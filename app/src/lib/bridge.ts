@@ -175,8 +175,8 @@ export interface Bridge extends Shell {
   toggleExpand(id: string): Promise<void>
   /** A box opened or closed its side panel: its tile grows or shrinks to fit. */
   boxPanel(id: string, open: boolean): Promise<void>
-  /** Asks a mate's box to show its "Close this mate?" card (⌘⇧W from the input bar). */
-  askClose(id: string): void
+  /** Asks a mate's box to show its "Archive this mate?" card (⌘⇧W from the input bar). */
+  askArchive(id: string): void
   /** Asks a mate's box to open its session menu (⌘K "Resume a session of …"). */
   askSessions(id: string): void
   onAskSessions(cb: (id: string) => void): () => void
@@ -192,7 +192,7 @@ export interface Bridge extends Shell {
   /** ⌘0: the input bar with the inbox open (or closed). */
   inbox(): void
   onInbox(cb: () => void): () => void
-  onAskClose(cb: (id: string) => void): () => void
+  onAskArchive(cb: (id: string) => void): () => void
   /** Shows a mate's box with this artifact's tab open beside the chat (Manage's Artifacts). */
   openArtifact(mateId: string, a: ArtifactRef): Promise<void>
   /** The box asked to open an artifact: one asked for before the box listens waits for it. */

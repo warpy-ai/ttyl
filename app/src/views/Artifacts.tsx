@@ -1,12 +1,12 @@
 // Manage's Artifacts tab (docs/ARTIFACTS-PHASE-2.md, B8): every artifact
 // across mates, newest first, to find one again, open it or delete it.
-// Closing a mate keeps its artifacts, so this is how you get back to one.
+// Archiving a mate keeps its artifacts, so this is how you get back to one.
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { mergeArtifact, openAt } from '../lib/artifacts.ts'
 import { ago, label } from '../lib/store.ts'
-import type { ArtifactView, ClosedMate, MateView, WorkspaceView } from '../lib/types.ts'
+import type { ArtifactView, ArchivedMate, MateView, WorkspaceView } from '../lib/types.ts'
 import { ArtifactGlyph, ArtifactTab } from '../components/ArtifactTab.tsx'
 import { t } from '../lib/i18n/index.ts'
 
@@ -31,7 +31,7 @@ export function shownArtifacts(all: Iterable<ArtifactView>, f: ArtifactFilter): 
 export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
   const [all, setAll] = useState<Map<string, ArtifactView> | null>(null)
   const [mates, setMates] = useState<MateView[]>([])
-  const [closed, setClosed] = useState<ClosedMate[]>([])
+  const [archived, setArchived] = useState<ArchivedMate[]>([])
   const [workspaces, setWorkspaces] = useState<WorkspaceView[]>([])
   const [filter, setFilter] = useState<ArtifactFilter>({ workspace: null, query: '' })
   const [confirm, setConfirm] = useState<string | null>(null)
@@ -48,7 +48,7 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
       .then((list) => live && setAll((m) => list.reduce(mergeArtifact, m ?? new Map())))
       .catch((e) => live && setError(String((e as Error).message ?? e)))
     bridge.api<MateView[]>('GET', '/v1/mates').then((x) => live && setMates(x), () => {})
-    bridge.api<ClosedMate[]>('GET', '/v1/closed').then((x) => live && setClosed(x), () => {})
+    bridge.api<ArchivedMate[]>('GET', '/v1/archived').then((x) => live && setArchived(x), () => {})
     bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then((x) => live && setWorkspaces(x), () => {})
     return () => {
       live = false
@@ -58,16 +58,16 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
 
   const rows = useMemo(() => shownArtifacts(all?.values() ?? [], filter), [all, filter])
   const open = new Map(mates.map((m) => [m.id, m]))
-  const gone = new Map(closed.map((m) => [m.id, m]))
+  const gone = new Map(archived.map((m) => [m.id, m]))
   const mateName = (id: string) => {
     const m = open.get(id)
     if (m) return label(m)
     const c = gone.get(id)
-    return c?.name ? `${c.name} · ${t('closed')}` : t('a closed mate')
+    return c?.name ? `${c.name} · ${t('archived')}` : t('an archived mate')
   }
   const wsName = (n: number) => workspaces.find((w) => w.n === n)?.name || t('Workspace {n}', { n })
 
-  // An open mate shows it beside its chat; a closed one's opens here.
+  // A mate in the roster shows it beside its chat; an archived one's opens here.
   const show = (a: ArtifactView) => {
     if (open.has(a.mate_id)) void bridge.openArtifact(a.mate_id, { id: a.id, title: a.title, kind: a.kind, version: a.latest })
     else setViewing(a)
@@ -120,7 +120,7 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
         <div className="empty">
           <p>{t('No artifacts yet.')}</p>
           <p className="dim">
-            {t('When a mate publishes a page, a document or a diagram, it lands here too. Closing the mate keeps it.')}
+            {t('When a mate publishes a page, a document or a diagram, it lands here too. Archiving the mate keeps it.')}
           </p>
         </div>
       )}
@@ -161,7 +161,7 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
   )
 }
 
-/** A closed mate's artifact, shown in the tab since there is no chat to open it beside. */
+/** An archived mate's artifact, shown in the tab since there is no chat to open it beside. */
 function Viewer({ bridge, artifact, who, onBack }: { bridge: Bridge; artifact: ArtifactView; who: string; onBack(): void }) {
   const [tab, setTab] = useState(() => openAt(artifact.latest))
   return (

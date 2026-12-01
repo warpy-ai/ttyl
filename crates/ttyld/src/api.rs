@@ -25,7 +25,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/health", get(|| async { "ok" }))
         .route("/v1/version", get(version))
         .route("/v1/mates", get(list).post(create))
-        .route("/v1/mates/{id}", get(get_one).patch(patch).delete(close))
+        .route("/v1/mates/{id}", get(get_one).patch(patch))
+        .route("/v1/mates/{id}/archive", post(archive))
         .route("/v1/mates/{id}/restart", post(restart))
         .route("/v1/mates/{id}/stop", post(stop))
         .route("/v1/mates/{id}/queue/{msg}", delete(unqueue))
@@ -42,10 +43,11 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/sessions", get(mate_sessions))
         .route("/v1/mates/{id}/clear", post(clear_mate))
         .route("/v1/mates/{id}/sessions/{sid}/resume", post(resume_session))
-        .route("/v1/closed", get(closed))
+        .route("/v1/archived", get(archived))
         .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
+        .route("/v1/sessions/settled", get(settled_sessions))
         .route(
             "/v1/workspaces/{n}/team",
             get(team)
@@ -217,11 +219,11 @@ async fn patch(
     Ok(Json(core.patch(&id, req)?))
 }
 
-async fn close(
+async fn archive(
     State(core): State<Arc<Core>>,
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
-    core.close(&id)?;
+    core.archive(&id)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -475,8 +477,8 @@ async fn remove_workspace(
     Ok(Json(serde_json::json!({ "moved": moved })))
 }
 
-async fn closed(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.closed()?))
+async fn archived(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.archived()?))
 }
 
 async fn attach(
@@ -538,6 +540,10 @@ async fn workspace_sessions(
         page.before,
         page.limit.unwrap_or(100),
     )?))
+}
+
+async fn settled_sessions(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.settled_sessions()?))
 }
 
 async fn send(

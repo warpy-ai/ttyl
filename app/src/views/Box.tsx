@@ -606,9 +606,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   // Why the name typed in the header didn't take, shown in place of the status.
   const [nameError, setNameError] = useState<string | null>(null)
   const stopEditing = () => (setEditing(false), setNameError(null))
-  // window.confirm() never shows in the app's webview, so closing the mate
+  // window.confirm() never shows in the app's webview, so archiving the mate
   // asks with a card in the box instead.
-  const [closing, setClosing] = useState(false)
+  const [archiving, setArchiving] = useState(false)
   // Text selected in a reply offers "Quote", which puts it in the input bar.
   const [quote, setQuote] = useState<{ text: string; x: number; y: number } | null>(null)
   // "Note" turns the selection into a note: you type what you think of it.
@@ -630,8 +630,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     return () => document.removeEventListener('selectionchange', onSel)
   }, [])
 
-  // ⌘⇧W in the input bar asks this box to confirm closing its mate.
-  useEffect(() => bridge.onAskClose((id) => id === mateId && setClosing(true)), [bridge, mateId])
+  // ⌘⇧W in the input bar asks this box to confirm archiving its mate.
+  useEffect(() => bridge.onAskArchive((id) => id === mateId && setArchiving(true)), [bridge, mateId])
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
   // Suggested answers under the latest message; 1–9 pick them from the keyboard.
@@ -652,7 +652,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   useEffect(() => {
     follow.current = true
     toBottom()
-  }, [messages, approval?.id, merges.length, mate?.status, mate?.status_note, closing])
+  }, [messages, approval?.id, merges.length, mate?.status, mate?.status_note, archiving])
 
   useEffect(() => {
     const el = list.current
@@ -704,7 +704,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     const onKey = (e: KeyboardEvent) => {
       // In the one window every pane listens: only the focused one answers.
       if (!focused) return
-      if (e.key === 'Escape' && closing) return setClosing(false)
+      if (e.key === 'Escape' && archiving) return setArchiving(false)
       // ⌘⇧S: the session menu.
       if (e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyS') return (e.preventDefault(), setSessionsOpen((o) => !o))
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
@@ -722,7 +722,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       if (k === 'j' && !e.shiftKey) (e.preventDefault(), void bridge.focusBar())
       if (k === 'm') (e.preventDefault(), bridge.hideBox(mateId))
       if (k === 'w' && !e.shiftKey) (e.preventDefault(), bridge.hideBox(mateId))
-      if (k === 'w' && e.shiftKey) (e.preventDefault(), close())
+      if (k === 'w' && e.shiftKey) (e.preventDefault(), archive())
       if (k === 'e' && e.shiftKey) (e.preventDefault(), bridge.toggleExpand(mateId))
       if (k === 'f' && e.shiftKey) (e.preventDefault(), bridge.toggleFocus(mateId))
       // ⌘] opens the side panel, or moves to the next subagent; ⌘[ closes it.
@@ -738,19 +738,19 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  function close() {
-    if (mate) setClosing(true)
+  function archive() {
+    if (mate) setArchiving(true)
   }
-  async function closeNow() {
-    setClosing(false)
-    await bridge.api('DELETE', `/v1/mates/${mateId}`).catch(() => {})
+  async function archiveNow() {
+    setArchiving(false)
+    await bridge.api('POST', `/v1/mates/${mateId}/archive`).catch(() => {})
     bridge.hideBox(mateId)
   }
 
   if (!mate) {
     return (
       <div className="box glass">
-        <div className="empty">{t('This mate has closed.')}</div>
+        <div className="empty">{t('This mate was archived.')}</div>
       </div>
     )
   }
@@ -981,8 +981,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
         )}
         <button
           className="icon-btn"
-          title={t('Hide box (⌘W). ⌥-click to close the mate (⌘⇧W).')}
-          onClick={(e) => (e.altKey ? close() : bridge.hideBox(mateId))}
+          title={t('Hide box (⌘W). ⌥-click to archive the mate (⌘⇧W).')}
+          onClick={(e) => (e.altKey ? archive() : bridge.hideBox(mateId))}
         >
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
@@ -1098,16 +1098,16 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       )}
       </div>
 
-      {closing && (
+      {archiving && (
         <div className="card">
-          <div className="head">{t('Close {name}?', { name: label(mate) })}</div>
-          <div className="why">{t('It saves its memory, then its session ends.')}</div>
+          <div className="head">{t('Archive {name}?', { name: label(mate) })}</div>
+          <div className="why">{t('It saves its memory and leaves the roster. Its sessions are kept.')}</div>
           <div className="actions" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn" onClick={() => setClosing(false)}>
+            <button className="btn" onClick={() => setArchiving(false)}>
               {t('Cancel')}
             </button>
-            <button className="btn primary" autoFocus onClick={() => void closeNow()}>
-              {t('Close mate')}
+            <button className="btn primary" autoFocus onClick={() => void archiveNow()}>
+              {t('Archive mate')}
             </button>
           </div>
         </div>

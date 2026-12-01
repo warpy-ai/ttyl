@@ -10,12 +10,13 @@ use crate::Status;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MateView {
     pub id: String,
-    /// 1-based number; `⌘N` reaches the first nine.
+    /// 1-based number, the lowest free one when it started; `⌘N` reaches
+    /// 1 to 9, and higher numbers go by name.
     pub number: u32,
     pub name: Option<String>,
     pub profile: String,
-    /// 0-based identity slot: picks the clip glyph and the tint. Stays fixed
-    /// until the mate closes.
+    /// 0-based identity slot: picks the clip glyph and the tint (slot mod 9).
+    /// Stays fixed until the mate is archived.
     pub slot: u32,
     pub status: Status,
     /// Latest `set_status` note, or the reason for `error`.
@@ -78,7 +79,7 @@ pub struct MateView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_reply: Option<String>,
     /// Since when it has been settled (Unix ms). A mate settled for a day
-    /// closes itself, and the oldest settled one makes room for a tenth.
+    /// settles its session and sleeps.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled_since: Option<i64>,
     /// One of its helpers waiting on the owner: `#11 tests: wants to use Bash`.
@@ -166,8 +167,9 @@ pub enum Attention {
 
 /// A mate stalled this long moves from Working to Needs you.
 pub const STALLED_NEEDS_YOU_MS: i64 = 10 * 60_000;
-/// A mate settled this long closes itself (its memory is saved first).
-pub const SETTLED_CLOSE_MS: i64 = 24 * 3_600_000;
+/// A mate settled this long settles its session (`done`) and sleeps. It
+/// stays in the roster with its number.
+pub const SETTLE_AFTER_MS: i64 = 24 * 3_600_000;
 
 /// The inbox group for these facts. The app computes the same thing from
 /// a [`MateView`] so its rows move the moment a reply is read.
@@ -235,12 +237,12 @@ fn first_workspace() -> u32 {
     1
 }
 
-/// A mate closed in the last 30 days, which can be reopened.
+/// A mate archived in the last 30 days, which can be reopened.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ClosedMate {
+pub struct ArchivedMate {
     pub id: String,
     pub name: Option<String>,
-    pub closed_at: i64,
+    pub archived_at: i64,
     pub last_message: Option<String>,
 }
 
@@ -1344,6 +1346,7 @@ pub enum StreamEvent {
     Mate {
         mate: MateView,
     },
+    /// The mate left the roster: archived.
     MateClosed {
         id: String,
     },
