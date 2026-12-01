@@ -131,6 +131,26 @@
         }
       }
     },
+    "Accepted 1 change to the project memory": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceita 1 mudança na memória do projeto"
+          }
+        }
+      }
+    },
+    "Accepted {n} changes to the project memory": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceitas {n} mudanças na memória do projeto"
+          }
+        }
+      }
+    },
     "Agent": {
       "localizations": {
         "pt-BR": {
@@ -661,6 +681,16 @@
         }
       }
     },
+    "Nothing in the project memory to tidy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada pra organizar na memória do projeto"
+          }
+        }
+      }
+    },
     "Nothing needs you": {
       "localizations": {
         "pt-BR": {
@@ -801,6 +831,16 @@
         }
       }
     },
+    "Proposed changes to the project memory, to review on the Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças propostas na memória do projeto, pra revisar no Mac"
+          }
+        }
+      }
+    },
     "Publish v{n} again as the newest version": {
       "localizations": {
         "pt-BR": {
@@ -817,6 +857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Horário de silêncio"
+          }
+        }
+      }
+    },
+    "Rejected the memory changes: nothing changed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças na memória recusadas: nada mudou"
           }
         }
       }
@@ -1181,6 +1231,16 @@
         }
       }
     },
+    "Tidying the project memory…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizando a memória do projeto…"
+          }
+        }
+      }
+    },
     "Tool": {
       "localizations": {
         "pt-BR": {
@@ -1467,6 +1527,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quebrar linhas"
+          }
+        }
+      }
+    },
+    "Wrapping up the session…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechando a sessão…"
           }
         }
       }

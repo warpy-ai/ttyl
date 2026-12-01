@@ -354,6 +354,37 @@ struct MessageRow: View {
     let message: Message
 
     var body: some View {
+        if let prompt = message.ttyldPrompt {
+            // ttyld asked the mate itself; its answer follows as a reply.
+            note(Self.text(prompt))
+        } else {
+            row
+        }
+    }
+
+    /// What ttyld's own prompt says on the phone, as the Mac's box says it.
+    static func text(_ prompt: TtyldPrompt) -> String {
+        switch prompt {
+        case .wrapUp: return t("Wrapping up the session…")
+        case .memoryPass(.running, _): return t("Tidying the project memory…")
+        case .memoryPass(.proposed, _): return t("Proposed changes to the project memory, to review on the Mac")
+        case .memoryPass(.accepted, let n):
+            return n == 1 ? t("Accepted 1 change to the project memory") : t("Accepted {n} changes to the project memory", ["n": n])
+        case .memoryPass(.rejected, _): return t("Rejected the memory changes: nothing changed")
+        case .memoryPass(.empty, _), .memoryPass(.skipped, _): return t("Nothing in the project memory to tidy")
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 12.5))
+            .foregroundStyle(Theme.faint)
+            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center)
+    }
+
+    @ViewBuilder
+    private var row: some View {
         switch message.role {
         case .user:
             VStack(alignment: .trailing, spacing: 6) {
@@ -391,11 +422,7 @@ struct MessageRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .system:
-            Text(message.text)
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.faint)
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
+            note(message.text)
         }
     }
 }

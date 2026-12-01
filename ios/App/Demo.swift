@@ -63,6 +63,9 @@ enum Demo {
         b.workspaces = [1: Workspace(n: 1, name: "ttyl"), 2: Workspace(n: 2, name: "site")]
         b.messages = [
             "m3": [
+                // ttyld wrapped up the session before: its prompt shows as a note, the answer as a reply.
+                Message(id: "x0", mateId: "m3", role: .user, text: "This session is ending. Save what lasts to your memory folders, then say in two or three lines what it did.", createdAt: now - 34 * min, wrapUp: true),
+                Message(id: "x0a", mateId: "m3", role: .mate, text: "Saved how the token refresh works to memory. The session mapped every caller of the old refresh path.", createdAt: now - 33 * min, replyTo: "x0", wrapUp: true),
                 Message(id: "x1", mateId: "m3", role: .user, text: "Move token refresh into the session store", createdAt: now - 30 * min),
                 Message(id: "x2", mateId: "m3", role: .mate, text: "The token refresh change touches the session store, so I'm running the whole ttyld suite before I push the branch.", createdAt: now - 3 * min),
             ],
@@ -81,6 +84,13 @@ enum Demo {
             ],
             "m2": [
                 Message(id: "z1", mateId: "m2", role: .user, text: "Rebuild the home screen as a queue under the honeycomb", createdAt: now - 5 * min),
+            ],
+            "m1": [
+                // The project's lead tidied its memory; you answered the pass on the Mac.
+                Message(id: "t0", mateId: "m1", role: .user, text: "Tidy this project's memory: merge subjects that say the same thing, and propose dropping any no recall returned in 30 days.", createdAt: now - 50 * min,
+                        memoryPass: MemoryPass(id: "mp1", state: .accepted, changes: [.init(file: "deploys.md"), .init(file: "ci.md")])),
+                Message(id: "t1", mateId: "m1", role: .mate, text: "Merged the two deploy notes and dropped the old CI one.", createdAt: now - 48 * min, replyTo: "t0"),
+                Message(id: "t2", mateId: "m1", role: .user, text: "Triage the new issues", createdAt: now - 13 * min),
             ],
         ]
         b.artifacts = [notes.id: notesView(latest: 3, at: now - 18 * min)]
