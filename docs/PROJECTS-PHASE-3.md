@@ -213,7 +213,7 @@ across each other at every step.
 | 2 | C8 Mac frame host | 3.0a | in parallel with 3.0: app files and a grants table only | open, #198, review-gated |
 | 3 | 3.1 Wrap-up and journal | 3.0 | | branch `projects-3.1`, review-gated |
 | 4 | C6 Edits and comments wake the mate | 3.0a | landed before 3.1; its switch gains 3.1's wrap-up when 3.1 lands | merged, #191 |
-| 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | |
+| 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | branch `projects-3.2` |
 | 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | |
 | 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | |
 | 6 | 3.3 Global mates | 3.2 | | |
@@ -427,9 +427,11 @@ Stop any Vite server on 1420 afterwards.
 
 ## 3.2 A mate launches in its current session's project
 
-- [ ] Depends on: 3.1.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 3.1.
+- [x] Edits: the files in the table above, plus `core/set.rs`,
+  `core/helpers.rs` and `docs/SPEC.md`. `sessions::start` is unchanged (see
+  below).
+- [x] Builds:
   - `prepare_launch` reads the workspace of the mate's current session
     (dirs, env, worktrees, project memory), not `mates.workspace`.
   - Moving a mate (`PATCH /v1/mates/:id {workspace}`) moves its current
@@ -439,19 +441,47 @@ Stop any Vite server on 1420 afterwards.
   - `SessionView.workspace`.
   - Artifacts need nothing more. 3.0a already files them and picks the
     fallback folder by the session's workspace.
+  - Found while building it:
+    - `prepare_launch` ran before `swap`, so a resume of a session from
+      another workspace launched in the old session's folders, and the
+      native resume compared the target's folder with the old worker's, so
+      it replayed instead. `swap` now prepares the launch for the session it
+      moves to and hands it back to `restart_with`.
+    - A move decided whether to restart from `mates.workspace`; it now
+      compares where the current session was with where it goes.
+    - Everything else that asks where a mate runs reads the session too:
+      the context note, terminals and the set (`core/set.rs`), the
+      worktrees an archive removes, and where a helper starts.
+    - A new session (a new mate's, a clear's, a handoff's) still starts in
+      `mates.workspace`, so `sessions::start` didn't change. A clear from a
+      session in another project goes home. 3.3's `clear {workspace}` and
+      handoffs into P choose otherwise.
 
   Behavior doesn't change: every session of a project mate is in its
-  workspace.
-- [ ] Result: nothing visible. A session's project now decides where its
+  workspace, except one resumed from before a move.
+- [x] Result: nothing visible. A session's project now decides where its
   mate runs.
-- [ ] Unit: a session put in workspace 3 by hand launches with workspace 3's
-  dirs and `projects/3`. A move to workspace 2 moves the current session and
-  leaves an older one in 1. All of `core/tests.rs` passes unchanged.
-- [ ] Live: move a mate from workspace 1 (dirs `/tmp/t3/a`) to workspace 2
+- [x] Unit (`core/tests/launch.rs`): a session put in workspace 3 by hand
+  launches with workspace 3's dirs, variables, context and `projects/3`, and
+  a change to 3 restarts it while one to 1 doesn't. A move to workspace 2
+  moves the current session and leaves an older one in 1. Going back to a
+  workspace-1 session runs in 1's folders and resumes its own conversation;
+  a clear from there starts in 2. A helper starts where its parent runs. All
+  of `core/tests.rs` passes unchanged.
+- [x] Live: move a mate from workspace 1 (dirs `/tmp/t3/a`) to workspace 2
   (dirs `/tmp/t3/b`) and ask it for `pwd`. It passes when it answers
   `/tmp/t3/b` and its project word is workspace 2's.
-- [ ] Perf: n/a. One indexed query per launch.
-- [ ] Tauri shell checks.
+
+  Measured 2026-12-01, Claude Code 2.1.332, throwaway ttyld under
+  `/tmp/t32`, project words lantern (1) and quill (2): in 1, `pwd` was
+  `/private/tmp/t32/a` and the word lantern. After a clear and the move,
+  `/private/tmp/t32/b` and quill; the older session stayed in 1. Resuming
+  that session ran in `/private/tmp/t32/a` with lantern and quoted its
+  first question, resumed natively (its transcript grew, no replay note). A
+  clear from it started in 2: `/private/tmp/t32/b`, quill.
+- [x] Perf: n/a. One indexed query per launch.
+- [ ] Tauri shell checks: not run here (the Mac's disk is nearly full); CI's
+  "app shell (macOS)" job runs them.
 
 ## 3.3 Global mates and invites
 

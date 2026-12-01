@@ -187,6 +187,8 @@ export interface SessionView {
   last_message: string | null
   /** What it did, in one line, from its last wrap-up; absent until then. */
   outcome?: string | null
+  /** The workspace it belongs to, from 1: where its mate runs while it is current. Older ttyld builds leave it out. */
+  workspace?: number
 }
 
 export interface SearchSource {

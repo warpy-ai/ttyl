@@ -563,10 +563,11 @@ impl Core {
             )?;
             note_number(&inner.db, n)?;
             Self::audit(&inner, "workspace", None, &n.to_string());
+            // The mates running here: those whose current session is here.
             let ids: Vec<(String, Status)> = inner
                 .live
                 .values()
-                .filter(|l| !l.closing && l.rec.workspace == n)
+                .filter(|l| !l.closing && sessions::runs_in(&inner.db, &l.rec) == n)
                 .map(|l| (l.rec.id.clone(), l.derived.status))
                 .collect();
             (before, s, ids)
@@ -689,7 +690,7 @@ pub(crate) fn push_context(inner: &mut Inner, id: &str) {
     let Some(l) = inner.live.get(id) else {
         return;
     };
-    let n = l.rec.workspace;
+    let n = sessions::runs_in(&inner.db, &l.rec);
     let text = context_text(n, &load(&inner.db, n));
     let l = inner.live.get_mut(id).unwrap();
     if l.sent_context == text || l.channel.is_none() {

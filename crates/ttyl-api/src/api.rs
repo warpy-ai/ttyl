@@ -299,6 +299,10 @@ pub struct SessionView {
     /// characters. `None` until it is first wrapped up.
     #[serde(default)]
     pub outcome: Option<String>,
+    /// The workspace it belongs to (1-based). Its mate runs there while it
+    /// is the mate's current session. Older ttyld builds leave it out.
+    #[serde(default = "first_workspace")]
+    pub workspace: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

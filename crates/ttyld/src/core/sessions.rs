@@ -28,7 +28,7 @@ const SELECT_SESSIONS: &str =
             (SELECT m.text FROM messages m
              WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up')
              ORDER BY m.seq DESC LIMIT 1),
-            s.outcome
+            s.outcome, s.workspace
      FROM sessions s";
 
 fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
@@ -44,6 +44,7 @@ fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
             .get::<_, Option<String>>(7)?
             .map(|t| truncate(&t, MAX_LAST_MESSAGE)),
         outcome: r.get(8)?,
+        workspace: r.get(9)?,
     })
 }
 
@@ -163,6 +164,17 @@ pub(super) fn workspace_of(db: &Connection, mate_id: &str) -> rusqlite::Result<O
     .optional()
 }
 
+/// The workspace the mate runs in: its current session's, which decides
+/// its folders, variables, worktrees, context and project memory
+/// (docs/PROJECTS-PHASE-3.md, 3.2). That is the mate's own workspace
+/// unless it went back to a session from before a move.
+pub(super) fn runs_in(db: &Connection, rec: &Record) -> u32 {
+    workspace_of(db, &rec.id)
+        .ok()
+        .flatten()
+        .unwrap_or(rec.workspace)
+}
+
 /// A message just went into the mate's current session.
 pub(super) fn touch(db: &Connection, mate_id: &str, at: i64) -> rusqlite::Result<()> {
     db.execute(
@@ -252,13 +264,15 @@ impl Core {
     }
 
     /// [`Core::switch_session`] while the worker is stopped: steps 1 to 3
-    /// of docs/PROJECTS-PHASE-2.md, "The data shape".
+    /// of docs/PROJECTS-PHASE-2.md, "The data shape". `spec` is where the
+    /// stopped worker ran; it becomes where the next one runs, the
+    /// workspace of the session it moves to.
     pub(super) fn swap(
         &self,
         inner: &mut Inner,
         mate_id: &str,
         to: Option<&str>,
-        spec: &crate::engine::LaunchSpec,
+        spec: &mut crate::engine::LaunchSpec,
     ) -> Result<Context> {
         let rec = open_live(inner, mate_id)?.rec.clone();
         let agent = crate::agents::agent_of(rec.model.as_deref()).id;
@@ -277,8 +291,18 @@ impl Core {
             params![mate_id, SessionState::Waiting.as_str(), agent, native, cwd],
             |r| r.get(0),
         )?;
-        let (next, context) = match to {
-            None => (start(&tx, &rec, now, None)?, Context::Native),
+        let next = match to {
+            None => start(&tx, &rec, now, None)?,
+            Some(to) => to.to_owned(),
+        };
+        let workspace: u32 = tx.query_row(
+            "SELECT workspace FROM sessions WHERE id = ?1",
+            [&next],
+            |r| r.get(0),
+        )?;
+        let launch = self.launch_in(inner, &rec, workspace)?;
+        let context = match to {
+            None => Context::Native,
             Some(to) => {
                 let (was_on, id, ran_in): (String, Option<String>, Option<String>) = tx.query_row(
                     "SELECT agent, native_id, cwd FROM sessions WHERE id = ?1",
@@ -289,8 +313,10 @@ impl Core {
                     "UPDATE sessions SET state = ?2, agent = ?3 WHERE id = ?1",
                     params![to, SessionState::Active.as_str(), agent],
                 )?;
-                let context = match id {
-                    Some(id) if was_on == agent && ran_in.as_deref() == Some(cwd.as_str()) => {
+                match id {
+                    Some(id)
+                        if was_on == agent && ran_in == Some(launch.cwd.display().to_string()) =>
+                    {
                         std::fs::create_dir_all(&spec.sdk_home)?;
                         std::fs::write(&file, &id)?;
                         Context::Native
@@ -303,14 +329,13 @@ impl Core {
                             brief: Some(super::switch::brief(
                                 &label(&was_on),
                                 &label(agent),
-                                spec,
+                                &launch,
                                 &Self::prs_of(inner, mate_id),
                             )),
                         }
                     }
                     _ => Context::Replay { brief: None },
-                };
-                (to.to_owned(), context)
+                }
             }
         };
         if matches!(context, Context::Replay { .. }) || to.is_none() {
@@ -346,6 +371,7 @@ impl Core {
             )?;
         }
         tx.commit()?;
+        *spec = launch;
         Self::audit(
             inner,
             "session_switch",
@@ -363,8 +389,7 @@ impl Core {
             self.emit(StreamEvent::Message { message });
         }
         // The journal says where each session stands now.
-        let workspace = workspace_of(&inner.db, mate_id)?.unwrap_or(rec.workspace);
-        if let Err(e) = self.memory_of(inner, &rec, workspace) {
+        if let Err(e) = self.memory_of(inner, &rec, runs_in(&inner.db, &rec)) {
             tracing::warn!("couldn't write {mate_id}'s journal: {e}");
         }
         let view = Self::view(inner, open_live(inner, mate_id)?);
