@@ -354,7 +354,7 @@ impl Core {
                 &[],
                 None,
                 None,
-                Some(&r.id),
+                Some(About::Routine(r.id.clone())),
                 None,
                 now,
             )

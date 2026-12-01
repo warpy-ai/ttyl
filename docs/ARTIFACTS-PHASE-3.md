@@ -319,7 +319,7 @@ use, `artifact_session`, come from projects 3.0a.
   - Docs only for now. Other text kinds answer 400.
 - [x] Unit: edit on the latest, edit on a stale base, the batching window,
   resolve on a changed line.
-- [ ] Unit: a comment on an artifact from a session the mate has since
+- [x] Unit: a comment on an artifact from a session the mate has since
   cleared reaches that session, never the current one, and a clear during
   the wait leaves it there.
 - [ ] Live: on an isolated ttyld, with a Claude, a Codex and an ACP mate
@@ -346,9 +346,14 @@ What landed, where it differs from the plan above:
 - A batch goes out from the watchdog, so up to 5 s after its 30 s. A mate
   that isn't open keeps its comments until it is; an edit to a closed
   mate's doc makes the version and tells no one.
+- The message goes through the same `deliver` as a message you type, tagged
+  with the artifact's latest version and stored in `artifact_session(id)`.
+  It doesn't name the session. A version you made (an edit or a restore)
+  stays in the artifact's session too, so your edit never moves the doc
+  into whatever session the mate is in now.
 - Live: Claude and cursor-agent (ACP) passed, so the box stays open for
   Codex. Codex isn't installed on the test Mac; it gets the same owner
-  message as the others, through `Core::send`.
+  message as the others, through the same `deliver`.
 
 ## C7. Mac: edit a doc and comment
 

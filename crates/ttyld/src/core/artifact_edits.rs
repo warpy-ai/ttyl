@@ -14,7 +14,7 @@
 use super::artifacts::Made;
 use super::*;
 use std::fmt::Write as _;
-use ttyl_api::api::{AddComment, ArtifactAuthor, ArtifactComment, ArtifactView, Targets};
+use ttyl_api::api::{AddComment, ArtifactAuthor, ArtifactComment, ArtifactView};
 
 /// How long the first unsent comment on a doc waits for more.
 pub const COMMENT_BATCH_MS: i64 = 30_000;
@@ -92,7 +92,7 @@ impl Core {
             msg.push_str("\n\n");
             msg.push_str(&self.comments_text(&a, &source, &pending));
         }
-        self.tell_mate(&a.mate_id, &msg, &pending);
+        self.tell_mate(id, &msg, &pending);
         self.artifact(id)
     }
 
@@ -194,7 +194,7 @@ impl Core {
         }
         let source = self.artifact_source(id)?;
         let text = self.comments_text(&a, &source, &pending);
-        self.tell_mate(&a.mate_id, &text, &pending);
+        self.tell_mate(id, &text, &pending);
         Ok(())
     }
 
@@ -319,31 +319,57 @@ impl Core {
         text
     }
 
-    /// Sends the mate `text` as an owner message and marks `sent` as told
-    /// by it. Nothing is sent when the mate isn't open; the comments then
-    /// wait for it.
-    fn tell_mate(&self, mate_id: &str, text: &str, sent: &[ArtifactComment]) {
-        let result = self.send(SendMessage {
-            targets: Targets {
-                ids: vec![mate_id.to_owned()],
-                ..Default::default()
-            },
-            text: text.to_owned(),
-            new_name: None,
-            new_workspace: None,
-            new_model: None,
-            attachments: Vec::new(),
-            steer: false,
-            at_reset: false,
-        });
-        let msg_id = match result {
-            Ok(r) => match r.deliveries.into_iter().next() {
-                Some(d) => d.msg_id,
-                None => return,
-            },
+    /// Sends the mate that made doc `id` `text` as an owner message about
+    /// its latest version, and marks `sent` as told by it. The message goes
+    /// to the doc's session: when the mate is in another one, it waits
+    /// there and the mate goes back to it once idle. Nothing is sent when
+    /// the mate isn't open; the comments then wait for it.
+    fn tell_mate(&self, id: &str, text: &str, sent: &[ArtifactComment]) {
+        let about = self
+            .artifact(id)
+            .and_then(|a| Ok((a, self.artifact_session(id)?)));
+        let (a, session) = match about {
+            Ok(about) => about,
             Err(e) => {
-                tracing::info!("not telling {mate_id} about its doc: {e}");
+                tracing::warn!("not telling the mate about {id}: {e}");
                 return;
+            }
+        };
+        let mate = a.mate_id.as_str();
+        let msg_id = {
+            let mut inner = self.lock();
+            if let Err(e) = open_live(&inner, mate) {
+                tracing::info!("not telling {mate} about its doc: {e}");
+                return;
+            }
+            Self::engage(&mut inner, mate);
+            let about = About::Artifact(
+                ArtifactRef {
+                    id: a.id.clone(),
+                    title: a.title.clone(),
+                    kind: a.kind,
+                    version: a.latest,
+                },
+                session,
+            );
+            let msg = self.deliver(
+                &mut inner,
+                mate,
+                EventKind::Chat,
+                text,
+                &[],
+                None,
+                None,
+                Some(about),
+                None,
+                now_ms(),
+            );
+            match msg {
+                Ok(m) => m.id,
+                Err(e) => {
+                    tracing::warn!("could not tell {mate} about its doc: {e}");
+                    return;
+                }
             }
         };
         let now = now_ms();
@@ -361,6 +387,7 @@ impl Core {
                 });
             }
         }
+        self.switch_due(Some(mate));
     }
 }
 
@@ -444,7 +471,7 @@ fn comments(
 mod tests {
     use super::*;
     use crate::engine::ManualEngine;
-    use ttyl_api::api::{CreateMate, EditArtifact};
+    use ttyl_api::api::{CreateMate, EditArtifact, SendMessage, Targets};
 
     struct Fixture {
         core: Arc<Core>,
@@ -497,6 +524,35 @@ mod tests {
                 }
             }
             out
+        }
+
+        /// The mate's worker connects again, as it does after a restart.
+        fn connect(&mut self) {
+            let secret = self.core.lock().live[&self.mate].rec.secret.clone();
+            let (tx, rx) = mpsc::unbounded_channel();
+            self.core.channel_hello(&self.mate, &secret, tx).unwrap();
+            self.rx = rx;
+        }
+
+        /// The owner clears the mate: a new session, connected.
+        fn clear(&mut self) -> Option<String> {
+            let next = self.core.switch_session(&self.mate, None).unwrap().id;
+            self.connect();
+            Some(next)
+        }
+
+        fn session(&self) -> Option<String> {
+            self.core.get(&self.mate).unwrap().session
+        }
+
+        /// The owner message that starts with `start`.
+        fn sent(&self, start: &str) -> MessageView {
+            self.core
+                .messages(&self.mate, None, 100)
+                .unwrap()
+                .into_iter()
+                .find(|m| m.role == Role::User && m.text.starts_with(start))
+                .unwrap()
         }
 
         fn publish(&self, source: &Path, text: &str) -> u32 {
@@ -712,6 +768,85 @@ mod tests {
             ),
             Err(CoreError::BadRequest(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_comment_and_an_edit_reach_the_session_that_made_the_doc() {
+        let (mut f, id, _) = fixture(PLAN);
+        let made_in = f.session();
+        let cleared = f.clear();
+        assert_ne!(cleared, made_in);
+
+        let c = f.comment(&id, 1, 5, "make it vegetarian");
+        f.core.send_due_comments(c.created_at + COMMENT_BATCH_MS);
+        // Not into the session the mate was in: it goes back to the doc's.
+        assert!(f.told().is_empty());
+        let comment = f.sent("Comments on Meal plan");
+        assert_eq!(comment.session, made_in);
+        let about = comment
+            .artifact
+            .as_ref()
+            .map(|a| (a.id.as_str(), a.version));
+        assert_eq!(about, Some((id.as_str(), 1)));
+        assert_eq!(f.session(), made_in);
+        f.connect();
+        assert!(f.told().contains(&comment.text));
+
+        f.clear();
+        f.core
+            .edit_artifact(&id, 1, &PLAN.replace("pasta", "salad"))
+            .unwrap();
+        assert!(f.told().is_empty());
+        let edit = f.sent("I edited Meal plan as v2");
+        assert_eq!(edit.session, made_in);
+        assert_eq!(edit.artifact.map(|a| a.version), Some(2));
+        // The owner's version leaves the doc where it was.
+        assert_eq!(f.core.artifact_session(&id).unwrap(), made_in);
+        assert_eq!(f.session(), made_in);
+        f.connect();
+        assert!(f.told().contains(&edit.text));
+    }
+
+    #[tokio::test]
+    async fn a_clear_while_a_comment_waits_leaves_it_in_the_docs_session() {
+        let (mut f, id, _) = fixture(PLAN);
+        let made_in = f.session();
+        let cleared = f.clear();
+        // Mid-turn on something else, so the mate stays where it is.
+        f.core
+            .send(SendMessage {
+                targets: Targets {
+                    ids: vec![f.mate.clone()],
+                    ..Default::default()
+                },
+                text: "check the build".into(),
+                new_name: None,
+                new_workspace: None,
+                new_model: None,
+                attachments: Vec::new(),
+                steer: false,
+                at_reset: false,
+            })
+            .unwrap();
+        f.told();
+
+        let c = f.comment(&id, 1, 2, "too much soup");
+        f.core.send_due_comments(c.created_at + COMMENT_BATCH_MS);
+        assert!(f.told().is_empty());
+        assert_eq!(f.session(), cleared);
+        assert_eq!(f.sent("Comments on Meal plan").session, made_in);
+
+        // Past the turn's start, so the clear ends it.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        f.clear();
+        assert!(f.told().is_empty());
+        let comment = f.sent("Comments on Meal plan");
+        assert_eq!(comment.session, made_in);
+
+        f.core.switch_due(Some(&f.mate));
+        assert_eq!(f.session(), made_in);
+        f.connect();
+        assert!(f.told().contains(&comment.text));
     }
 
     #[test]

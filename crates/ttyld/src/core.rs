@@ -1545,7 +1545,9 @@ impl Core {
     }
 
     /// Stores an owner message for one mate, publishes it and sends it to
-    /// the session if its channel is connected.
+    /// the session if its channel is connected. A message about an artifact
+    /// is stored in the artifact's session and waits there while the mate
+    /// is in another one (`Core::switch_due`).
     #[allow(clippy::too_many_arguments)]
     fn deliver(
         &self,
@@ -1556,7 +1558,7 @@ impl Core {
         attachments: &[Attachment],
         group: Option<&str>,
         recipients: Option<&str>,
-        routine: Option<&str>,
+        about: Option<About>,
         hold_until: Option<i64>,
         now: i64,
     ) -> Result<MessageView> {
@@ -1577,12 +1579,26 @@ impl Core {
             )?;
             msg.attachments = attachments.to_vec();
         }
-        if let Some(r) = routine {
-            inner.db.execute(
-                "UPDATE messages SET routine_id = ?2 WHERE id = ?1",
-                params![msg.id, r],
-            )?;
-            msg.routine = Some(r.to_owned());
+        match about {
+            Some(About::Routine(r)) => {
+                inner.db.execute(
+                    "UPDATE messages SET routine_id = ?2 WHERE id = ?1",
+                    params![msg.id, r],
+                )?;
+                msg.routine = Some(r);
+            }
+            Some(About::Artifact(a, session)) => {
+                if session.is_some() {
+                    msg.session = session;
+                }
+                inner.db.execute(
+                    "UPDATE messages SET artifact_id = ?2, artifact_version = ?3, session_id = ?4
+                     WHERE id = ?1",
+                    params![msg.id, a.id, a.version, msg.session],
+                )?;
+                msg.artifact = Some(a);
+            }
+            None => {}
         }
         let l = inner.live.get_mut(id).unwrap();
         l.last_user_msg_at = Some(now);
@@ -1591,7 +1607,8 @@ impl Core {
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
-        if matches!(kind, EventKind::Chat) {
+        // A message about an artifact doesn't name the session.
+        if matches!(kind, EventKind::Chat) && msg.artifact.is_none() {
             self.name_session(inner, id, text)?;
         }
         self.unsettle(inner, id)?;
@@ -2966,6 +2983,16 @@ fn pick_number(inner: &Inner, now: i64) -> Result<u32> {
     Ok((1..)
         .find(|n| !in_use.contains(n) && !reserved.contains(n))
         .unwrap())
+}
+
+/// What an owner message is about, besides its text.
+enum About {
+    /// The routine that sent it.
+    Routine(String),
+    /// The artifact, at the version it is about, and the session it goes to:
+    /// the artifact's (docs/PROJECTS-PHASE-3.md, "The data shape"). `None`
+    /// keeps the mate's current one.
+    Artifact(ArtifactRef, Option<String>),
 }
 
 #[allow(clippy::too_many_arguments)]

@@ -91,6 +91,8 @@ struct Latest {
     title: String,
     n: u32,
     sha256: Option<String>,
+    /// The session of its message: where the artifact is.
+    session: Option<String>,
 }
 
 impl Core {
@@ -247,8 +249,9 @@ impl Core {
         let latest: Option<Latest> = inner
             .db
             .query_row(
-                "SELECT a.id, a.title, a.latest, v.sha256 FROM artifacts a
+                "SELECT a.id, a.title, a.latest, v.sha256, m.session_id FROM artifacts a
                  LEFT JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
+                 LEFT JOIN messages m ON m.id = v.msg_id
                  WHERE a.mate_id = ?1 AND a.source_path = ?2",
                 params![mate_id, source],
                 |r| {
@@ -257,6 +260,7 @@ impl Core {
                         title: r.get(1)?,
                         n: r.get(2)?,
                         sha256: r.get(3)?,
+                        session: r.get(4)?,
                     })
                 },
             )
@@ -323,7 +327,7 @@ impl Core {
                     params![id, title, n, now],
                 )?;
             }
-            let msg = insert_message(
+            let mut msg = insert_message(
                 &mut inner,
                 mate_id,
                 Role::Mate,
@@ -337,9 +341,18 @@ impl Core {
                 None,
                 None,
             )?;
+            // A version the owner made leaves the artifact in its session.
+            if let Some(s) = latest
+                .as_ref()
+                .and_then(|l| l.session.clone())
+                .filter(|_| !matches!(made, Made::Published))
+            {
+                msg.session = Some(s);
+            }
             inner.db.execute(
-                "UPDATE messages SET artifact_id = ?2, artifact_version = ?3 WHERE id = ?1",
-                params![msg.id, id, n],
+                "UPDATE messages SET artifact_id = ?2, artifact_version = ?3, session_id = ?4
+                 WHERE id = ?1",
+                params![msg.id, id, n, msg.session],
             )?;
             inner.db.execute(
                 "INSERT INTO artifact_versions (artifact_id, n, path, size, sha256, msg_id,
