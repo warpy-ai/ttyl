@@ -24,6 +24,8 @@ export interface PaletteHooks {
   openBox(mate: MateView): void
   stop(mate: MateView): void
   close(mate: MateView): void
+  /** Opens the mate's box with its session menu. */
+  sessions(mate: MateView): void
   newMate(): void
   everyMate(): void
   /** The inbox stack: what needs you, working, later, settled. */
@@ -105,6 +107,7 @@ export function paletteActions(
     out.push({ id: `open:${m.id}`, group: 'Mates', label: t("Open {name}'s box", { name }), run: () => h.openBox(m) })
     if (m.status === 'running' || m.status === 'stalled')
       out.push({ id: `stop:${m.id}`, group: 'Mates', label: t('Stop {name}', { name }), hint: t('queued messages still run'), run: () => h.stop(m) })
+    out.push({ id: `sessions:${m.id}`, group: 'Mates', label: t('Resume a session of {name}…', { name }), hint: t('its saved sessions, newest first'), run: () => h.sessions(m) })
     out.push({ id: `close:${m.id}`, group: 'Mates', label: t('Close {name}…', { name }), hint: t('ends its session, after you confirm'), run: () => h.close(m) })
   }
   for (const n of o.workspaces)

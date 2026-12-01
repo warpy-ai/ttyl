@@ -40,6 +40,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/set", get(mate_set))
         .route("/v1/mates/{id}/branch", post(start_branch))
         .route("/v1/mates/{id}/sessions", get(mate_sessions))
+        .route("/v1/mates/{id}/clear", post(clear_mate))
+        .route("/v1/mates/{id}/sessions/{sid}/resume", post(resume_session))
         .route("/v1/closed", get(closed))
         .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
@@ -508,6 +510,21 @@ async fn mate_sessions(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.mate_sessions(&id)?))
+}
+
+/// Saves the mate's session and starts it on a new one.
+async fn clear_mate(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.switch_session(&id, None)?))
+}
+
+async fn resume_session(
+    State(core): State<Arc<Core>>,
+    Path((id, sid)): Path<(String, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.switch_session(&id, Some(&sid))?))
 }
 
 async fn workspace_sessions(

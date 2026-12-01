@@ -11,7 +11,7 @@
 //!   commit on them is on a remote (pushed, or never moved past the base).
 //!
 //! Anything that would lose work is kept and listed, never deleted. Open
-//! mates are never touched.
+//! mates, and mates with a session waiting to resume, are never touched.
 
 use super::factory::{git_in, profile_repos};
 use super::*;
@@ -83,7 +83,7 @@ fn keep_reason(tree: &Path) -> Option<&'static str> {
 /// What the sweep needs from the database, read under the lock.
 struct Plan {
     repos: Vec<PathBuf>,
-    /// Open mates: never touched.
+    /// Open mates, and closed ones with a waiting session: never touched.
     open: HashSet<String>,
     /// Every mate's workspace, open or closed.
     workspace: HashMap<String, u32>,
@@ -125,6 +125,15 @@ impl Core {
         }
         // Live mates count as open even mid-close.
         open.extend(inner.live.keys().cloned());
+        // So does a mate with a session waiting: resuming it needs the
+        // folder it ran in.
+        if let Ok(mut stmt) = inner
+            .db
+            .prepare("SELECT DISTINCT mate_id FROM sessions WHERE state = 'waiting'")
+        {
+            let rows = stmt.query_map([], |r| r.get::<_, Option<String>>(0));
+            open.extend(rows.into_iter().flatten().flatten().flatten());
+        }
         let branches = inner
             .db
             .prepare("SELECT mate_id, repo, branch FROM mate_branches ORDER BY created_at")

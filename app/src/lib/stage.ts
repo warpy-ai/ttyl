@@ -105,6 +105,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const inboxes = new Bus<null>()
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const closeAsks = new Bus<string>()
+  const sessionAsks = new Bus<string>()
   // Artifacts to open in a box, by the box's mate; kept until that box listens.
   const artifactBoxes = new Map<string, Set<(a: ArtifactRef) => void>>()
   const artifactAsks = new Map<string, ArtifactRef>()
@@ -222,6 +223,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onQuote: (cb) => quotes.on(cb),
     askClose: (id) => closeAsks.emit(id),
     onAskClose: (cb) => closeAsks.on(cb),
+    askSessions: (id) => sessionAsks.emit(id),
+    onAskSessions: (cb) => sessionAsks.on(cb),
     openArtifact: async (raw, a) => {
       const id = topOf(raw)
       const boxes = artifactBoxes.get(id)
