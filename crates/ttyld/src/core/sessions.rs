@@ -362,6 +362,11 @@ impl Core {
             )?;
             self.emit(StreamEvent::Message { message });
         }
+        // The journal says where each session stands now.
+        let workspace = workspace_of(&inner.db, mate_id)?.unwrap_or(rec.workspace);
+        if let Err(e) = self.memory_of(inner, &rec, workspace) {
+            tracing::warn!("couldn't write {mate_id}'s journal: {e}");
+        }
         let view = Self::view(inner, open_live(inner, mate_id)?);
         self.emit(StreamEvent::Mate { mate: view });
         Ok(context)

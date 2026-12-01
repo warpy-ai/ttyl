@@ -6663,3 +6663,77 @@ async fn a_restart_during_a_wrap_up_ends_it_and_the_switch_still_happens() {
     );
     assert!(open_wrap_ups(&f.core, &a.id).is_empty());
 }
+
+#[tokio::test]
+async fn the_journal_keeps_one_line_per_session_across_its_wrap_ups() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    let mate_dir = f.core.config().memory_dir.join("mates").join(&a.id);
+    let lines = || -> Vec<String> {
+        std::fs::read_to_string(mate_dir.join("JOURNAL.md"))
+            .unwrap()
+            .lines()
+            .filter(|l| l.starts_with("- "))
+            .map(Into::into)
+            .collect()
+    };
+    // It falls asleep: the first wrap-up.
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    answer_wrap_up(
+        &f.core,
+        &a.id,
+        conn,
+        &mut rx,
+        "Looked into the redirect loop.",
+    );
+    let first = lines();
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(
+        first[0].ends_with(" · fix the login redirect · active · Looked into the redirect loop.")
+    );
+
+    // More work in the same session, then a clear: its line is rewritten.
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "and the cookie")).unwrap();
+    reply(&f.core, &a.id, conn, "Done.");
+    f.core.switch_session(&a.id, None).unwrap();
+    answer_wrap_up(
+        &f.core,
+        &a.id,
+        conn,
+        &mut rx,
+        "Fixed the redirect loop, opened #57.",
+    );
+    let now = lines();
+    assert_eq!(now.len(), 1, "{now:?}");
+    assert!(
+        now[0].ends_with(
+            " · fix the login redirect · waiting · Fixed the redirect loop, opened #57."
+        ),
+        "{now:?}"
+    );
+    let index = std::fs::read_to_string(mate_dir.join("CLAUDE.md")).unwrap();
+    assert!(index.ends_with("\n@JOURNAL.md\n"));
+}
+
+#[tokio::test]
+async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
+    let f = fixture();
+    let (a, _conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    let memory = f.core.config().memory_dir.join("projects/1/memory");
+    for i in 0..40 {
+        std::fs::write(
+            memory.join(format!("subject-{i:02}.md")),
+            format!("{i:02} {}", "fact ".repeat(30)),
+        )
+        .unwrap();
+    }
+    f.core.switch_session(&a.id, None).unwrap();
+    let prompt = events(&mut rx).remove(0).0;
+    assert!(
+        prompt.contains("projects/1/CLAUDE.md is over its 4 KB cap: merge related subjects"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains(&format!("mates/{}/CLAUDE.md is over", a.id)));
+}

@@ -822,7 +822,7 @@ impl Core {
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
         let session_ws = sessions::workspace_of(&inner.db, &rec.id)?.unwrap_or(rec.workspace);
         let artifacts = self.artifact_folder(&rec.id, session_ws)?;
-        let memory = memory::prepare(&self.cfg.memory_dir, session_ws, rec)?;
+        let memory = self.memory_of(inner, rec, session_ws)?;
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),

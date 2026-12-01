@@ -167,23 +167,55 @@ impl Core {
             [session],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let folders = memory::prepare(&self.cfg.memory_dir, workspace, rec)?;
+        let folders = self.memory_of(inner, rec, workspace)?;
         let profile = self.cfg.profiles_dir.join(&rec.profile).join("memory");
         let mate = folders
             .mate
             .as_ref()
             .map(|m| format!("; about doing your role, {}/memory/", m.display()))
             .unwrap_or_default();
+        let merge: String = folders
+            .over_cap
+            .iter()
+            .map(|d| {
+                format!(
+                    "The index in {}/CLAUDE.md is over its 4 KB cap: merge related subjects \
+                     there into fewer files. ",
+                    d.display()
+                )
+            })
+            .collect();
         Ok(format!(
             "Wrap up this session, “{title}”: it is ending for now. In this one turn, save \
              what will matter later in the memory layer it belongs to (about the person, {}/; \
              about this project, {}/memory/{mate}), one file per subject with its first line \
-             as a summary, updating a file before adding another. Then reply with one line \
-             saying what this session did and where it ended, like “fixed the redirect loop, \
-             opened #57”. That line goes in your journal.",
+             as a summary, updating a file before adding another. {merge}Then reply with one \
+             line saying what this session did and where it ended, like “fixed the redirect \
+             loop, opened #57”. That line goes in your journal.",
             profile.display(),
             folders.project.display(),
         ))
+    }
+
+    /// The mate's memory folders for a session in `workspace`, with its
+    /// `JOURNAL.md` rewritten from its sessions and both indexes rebuilt
+    /// (core/memory.rs).
+    pub(super) fn memory_of(
+        &self,
+        inner: &Inner,
+        rec: &Record,
+        workspace: u32,
+    ) -> Result<memory::Folders> {
+        let journal = match rec.parent {
+            Some(_) => memory::Journal::default(),
+            None => journal_of(&inner.db, &rec.id)?,
+        };
+        Ok(memory::prepare(
+            &self.cfg.memory_dir,
+            workspace,
+            rec,
+            &journal,
+        )?)
     }
 
     /// Whether the reply just stored answers the mate's wrap-up.
@@ -272,7 +304,7 @@ impl Core {
         id: &str,
         session: &str,
         answer: Option<&str>,
-    ) -> rusqlite::Result<()> {
+    ) -> Result<()> {
         let fallback = || -> rusqlite::Result<Option<String>> {
             inner
                 .db
@@ -298,7 +330,17 @@ impl Core {
             params![session, outcome],
         )?;
         self.publish_session_id(inner, session)?;
-        let _ = id;
+        // The journal gets the line, and both indexes are rebuilt.
+        if let Some(l) = inner.live.get(id) {
+            let workspace: u32 = inner.db.query_row(
+                "SELECT workspace FROM sessions WHERE id = ?1",
+                [session],
+                |r| r.get(0),
+            )?;
+            if let Err(e) = self.memory_of(inner, &l.rec, workspace) {
+                tracing::warn!("couldn't write {id}'s journal: {e}");
+            }
+        }
         Ok(())
     }
 
@@ -309,7 +351,7 @@ impl Core {
         if helper {
             return;
         }
-        let stored = (|| -> rusqlite::Result<()> {
+        let stored = (|| -> Result<()> {
             if let Some(session) = current_session(&inner.db, id)? {
                 if new_work(&inner.db, &session)? {
                     self.record_outcome(inner, id, &session, None)?;
@@ -341,6 +383,34 @@ impl Core {
             }
         }
     }
+}
+
+/// The mate's wrapped-up sessions for its journal, newest first.
+fn journal_of(db: &Connection, id: &str) -> rusqlite::Result<memory::Journal> {
+    let total: i64 = db.query_row(
+        "SELECT COUNT(*) FROM sessions WHERE mate_id = ?1 AND wrapped_at IS NOT NULL",
+        [id],
+        |r| r.get(0),
+    )?;
+    let entries = db
+        .prepare(
+            "SELECT updated_at, title, state, outcome FROM sessions
+             WHERE mate_id = ?1 AND wrapped_at IS NOT NULL
+             ORDER BY updated_at DESC, id LIMIT ?2",
+        )?
+        .query_map(params![id, memory::JOURNAL_SESSIONS as i64], |r| {
+            Ok(memory::Entry {
+                at: r.get(0)?,
+                title: r.get(1)?,
+                state: r.get(2)?,
+                outcome: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(memory::Journal {
+        entries,
+        total: total as usize,
+    })
 }
 
 /// The mate's current session.
