@@ -94,8 +94,9 @@ pub(super) fn start(
 }
 
 /// The session a handoff in `run` lands in for the receiving mate: its
-/// session in the run; else its current session when nothing was said in it
-/// and it is in no run, which joins the run; else a new one in the run
+/// session in the run; else its current session when nobody has asked it
+/// anything yet (only ttyld's notes and the mate's answers to them) and it
+/// is in no run, which joins the run; else a new one in the run
 /// (docs/PROJECTS-PHASE-2.md, "2.3 Handoff on sessions and runs").
 pub(super) fn of_run(
     db: &Connection,
@@ -119,7 +120,8 @@ pub(super) fn of_run(
             "UPDATE sessions SET run_id = ?2, title = ?3
              WHERE id = (SELECT session_id FROM mates WHERE id = ?1) AND run_id IS NULL
                AND NOT EXISTS (SELECT 1 FROM messages m
-                               WHERE m.session_id = sessions.id AND m.kind != 'system')
+                               WHERE m.session_id = sessions.id AND m.role = 'user'
+                                 AND m.kind != 'system')
              RETURNING id",
             params![mate.id, run, title_of(task).as_deref().unwrap_or(UNTITLED)],
             |r| r.get(0),

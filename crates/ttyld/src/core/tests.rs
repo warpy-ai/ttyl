@@ -5851,3 +5851,21 @@ async fn read_box_reads_the_current_session_or_the_one_asked_for() {
     let err = read(Some(&mine)).unwrap_err();
     assert!(err.contains("has no session"), "{err}");
 }
+
+#[tokio::test]
+async fn a_mate_that_only_answered_a_note_takes_the_run_in_its_session() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (rc, mut rrx) = connect(&f.core, &review.id);
+    // A new team mate answers ttyld's workspace note before any work.
+    reply(&f.core, &review.id, rc, "Noted: issues come from Linear.");
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "review", "Review o/r#7").unwrap();
+    assert_eq!(events(&mut rrx).len(), 1, "no restart");
+    let sessions = f.core.mate_sessions(&review.id).unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].title, "Review o/r#7");
+    assert!(sessions[0].run_id.is_some());
+}
