@@ -270,6 +270,32 @@ fn journal_text(journal: &Journal) -> String {
     text
 }
 
+impl super::Core {
+    /// A mate's own memory folder, as its next launch leaves it, for the
+    /// app's "Open memory" (`GET /v1/mates/{id}/memory`). A helper has none.
+    pub fn mate_memory(&self, id: &str) -> super::Result<ttyl_api::api::MemoryFolder> {
+        let inner = self.lock();
+        let rec = &super::open_live(&inner, id)?.rec;
+        let folders = self.memory_of(&inner, rec, rec.workspace)?;
+        let path = folders.mate.ok_or_else(|| {
+            super::CoreError::BadRequest("a helper has no memory of its own".into())
+        })?;
+        Ok(ttyl_api::api::MemoryFolder {
+            path: path.display().to_string(),
+        })
+    }
+
+    /// Workspace `n`'s project memory folder, made with its index if no
+    /// mate has worked there yet (`GET /v1/workspaces/{n}/memory`).
+    pub fn project_memory(&self, n: u32) -> super::Result<ttyl_api::api::MemoryFolder> {
+        super::workspaces::check_n(n)?;
+        let path = project(&self.cfg.memory_dir, n, &mut Vec::new())?;
+        Ok(ttyl_api::api::MemoryFolder {
+            path: path.display().to_string(),
+        })
+    }
+}
+
 /// The file's first non-blank line, without heading marks, cut to
 /// [`SUMMARY_CHARS`].
 pub(super) fn summary(path: &Path) -> String {

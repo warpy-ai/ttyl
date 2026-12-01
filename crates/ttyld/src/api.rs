@@ -43,6 +43,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/mates/{id}/set", get(mate_set))
         .route("/v1/mates/{id}/branch", post(start_branch))
         .route("/v1/mates/{id}/sessions", get(mate_sessions))
+        .route("/v1/mates/{id}/memory", get(mate_memory))
         .route("/v1/mates/{id}/clear", post(clear_mate))
         .route("/v1/mates/{id}/sessions/{sid}/resume", post(resume_session))
         .route("/v1/archived", get(archived))
@@ -51,6 +52,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
+        .route("/v1/workspaces/{n}/memory", get(project_memory))
         .route("/v1/workspaces/{n}/memory-pass", post(consolidate_now))
         .route("/v1/memory-passes/{id}", post(answer_memory_pass))
         .route("/v1/sessions/settled", get(settled_sessions))
@@ -565,6 +567,22 @@ async fn uninvite(
     Path((n, mate)): Path<(u32, String)>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.uninvite(n, &mate)?))
+}
+
+/// A mate's own memory folder, for the app to open.
+async fn mate_memory(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.mate_memory(&id)?))
+}
+
+/// A workspace's project memory folder, for the app to open.
+async fn project_memory(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.project_memory(n)?))
 }
 
 /// Runs a consolidation pass of a workspace's memory now
