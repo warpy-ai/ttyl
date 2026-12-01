@@ -250,10 +250,11 @@ Three options, in the order I'd do them:
 1. **Export** (phase 1): save or share the file itself, or print a `doc` or
    `page` to PDF. No server, nothing leaves the Mac unless the person sends it.
 2. **ttyl.sh links** (phase 3): "Share" uploads that one version to object
-   storage (Vercel Blob or Cloudflare R2) under an unguessable slug and gives
-   `https://ttyl.sh/a/<slug>`. HTML is served from a separate domain (for
-   example `ttyl-content.sh`) so a shared page can never touch ttyl.sh cookies
-   or the docs. Unshare deletes it. This is ttyl's first cloud service, so it
+   storage (Cloudflare R2) under an unguessable slug and gives
+   `https://share.ttyl.sh/<slug>`. Every shared document is served with
+   `Content-Security-Policy: sandbox allow-scripts`, so it runs on an opaque
+   origin and can never touch ttyl.sh cookies, and ttyl.sh sets none on
+   `.ttyl.sh`. Unshare deletes it. This is ttyl's first cloud service, so it
    brings storage cost, abuse reports and a privacy policy update with it.
 3. **Tailscale Funnel from ttyld**: no cloud, but only works while the Mac is
    awake and opens a public door into ttyld. Not recommended.
@@ -285,7 +286,7 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
    ACP mates stop asking before ttyl's tools; a `preview` tool. (ttyl's tools
    for Codex and ACP mates and the fallback folder landed in phase 1.) Plan:
    `docs/ARTIFACTS-PHASE-2.md`.
-3. **Share and interact.** ttyl.sh share links on a separate content domain;
+3. **Share and interact.** Share links on `share.ttyl.sh`;
    the MCP Apps bridge with per-artifact grants; edit and comment on docs that
    wake the mate. Plan: `docs/ARTIFACTS-PHASE-3.md`.
 
@@ -302,3 +303,18 @@ Made by Lucas on 2026-11-29.
 3. **Sharing:** export only for now, ttyl.sh links in phase 3.
 4. **Interactive artifacts:** an MCP Apps host, in phase 3.
 5. **Name:** "Artifacts" in the UI and in the code.
+
+Made by Lucas on 2026-12-01, for phase 3 (details in
+`docs/ARTIFACTS-PHASE-3.md`, "Decisions"):
+
+6. **Share storage:** Cloudflare R2 behind a Worker. ttyl.sh stays on
+   Vercel.
+7. **Share domain:** `share.ttyl.sh`, with every shared document sandboxed
+   to an opaque origin and no cookies on `.ttyl.sh`. ttyl.sh's DNS moves to
+   Cloudflare so a Worker can serve it.
+8. **Who may share:** anyone signed in with GitHub through ttyld's
+   device-flow sign-in. Shares are keyed to the GitHub user id.
+9. **What a link reaches:** one frozen version at an unguessable 128-bit
+   slug, readable by anyone with the link, with no expiry. Unshare deletes
+   the bytes.
+10. **Limits:** 5 MB per shared version, 200 live shares per GitHub user.
