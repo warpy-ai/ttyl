@@ -17,9 +17,10 @@ use ttyl_api::frame;
 pub const WIDTH: u32 = 800;
 /// The tallest PNG a preview returns, in CSS pixels; a taller page is clipped.
 pub const MAX_HEIGHT: u32 = 2400;
-/// The helper settles within 2.5 s and a diagnosing second load 1.5 s more;
-/// past this it is stuck and is killed.
-const TIMEOUT: Duration = Duration::from_secs(8);
+/// The helper gives WebKit up to 5 s to start a page, the page 2.5 s to
+/// settle and a diagnosing second load 1.5 s more; past this it is stuck and
+/// is killed.
+const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What the frame would show for a file of this name.
 enum Shown {
@@ -116,7 +117,12 @@ pub async fn render(
     let mut rendered = match serde_json::from_slice::<HelperAnswer>(&out.stdout) {
         Ok(HelperAnswer::Rendered(r)) => r,
         Ok(HelperAnswer::Failed { error }) => return Err(format!("preview failed: {error}")),
-        Err(_) => return Err(format!("the preview helper exited with {}", out.status)),
+        Err(e) => {
+            return Err(format!(
+                "the preview helper exited with {} and an answer that didn't parse: {e}",
+                out.status
+            ))
+        }
     };
     for e in &mut rendered.console {
         // Lines are the served document's: past the prelude for a page, and
@@ -244,5 +250,44 @@ echo '{{"png_b64":"iVBO","width":800,"height":90,"content_height":90,"clipped":f
             .await
             .unwrap_err();
         assert_eq!(err, "preview failed: crashed");
+    }
+
+    /// The real helper, built from crates/ttyl-preview: what a page throws
+    /// or logs reaches the mate as its message, whatever was thrown.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_real_helper_reports_what_a_page_threw() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("ttyl-preview");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let arch = if cfg!(target_arch = "aarch64") {
+            "aarch64-apple-darwin"
+        } else {
+            "x86_64-apple-darwin"
+        };
+        let built = std::process::Command::new("sh")
+            .arg(root.join("scripts/build-preview.sh"))
+            .args([arch.as_ref(), bin.as_os_str()])
+            .status()
+            .unwrap();
+        assert!(built.success());
+        for (script, says) in [
+            ("Promise.reject(new Error('async nope'))", "async nope"),
+            ("console.error(new Error('logged nope'))", "logged nope"),
+            ("Promise.reject()", "undefined"),
+        ] {
+            let page = format!("<!doctype html><p>hi</p><script>{script}</script>");
+            let answer = render(Ok(bin.clone()), "a.html", page.as_bytes(), Theme::Light)
+                .await
+                .unwrap_or_else(|e| panic!("{script}: {e}"));
+            let PreviewAnswer::Rendered(r) = answer else {
+                panic!("unavailable")
+            };
+            assert!(
+                r.console.iter().any(|e| e.message.contains(says)),
+                "{script}: {:?}",
+                r.console
+            );
+        }
     }
 }

@@ -212,12 +212,14 @@ mate's file. It works with the app closed:
   `ttyl-preview`, a small Swift helper beside ttyld in `Contents/MacOS`
   (`crates/ttyl-preview`, built by `scripts/build-preview.sh`;
   `TTYL_PREVIEW_BIN` points at another). One helper process per preview,
-  killed after 8 s; it keeps no copy of the CSP or the prelude.
+  killed after 15 s; it keeps no copy of the CSP or the prelude.
 - The helper loads a host page holding `<iframe sandbox="allow-scripts">`
   in a `WKWebView` with a non-persistent store, no window and no
   `NSApplication`, in `aqua` or `darkAqua` for the theme. It waits for the
-  page to load and its height to stay still for 150 ms (2.5 s at most), then
-  snapshots it.
+  page to load and its height to stay still for 150 ms, then snapshots it.
+  The page has 2.5 s from when WebKit commits it; starting its web process
+  is WebKit's time (up to 5 s), so a busy Mac doesn't cut the page short.
+  An `Error` the page throws, rejects with or logs is its name and message.
 - Because the frame mutes uncaught errors, when one comes back as
   "Script error." the helper loads the page once more with
   `allow-same-origin` and keeps only that load's exceptions, marked
