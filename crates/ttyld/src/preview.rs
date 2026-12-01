@@ -245,4 +245,43 @@ echo '{{"png_b64":"iVBO","width":800,"height":90,"content_height":90,"clipped":f
             .unwrap_err();
         assert_eq!(err, "preview failed: crashed");
     }
+
+    /// The real helper, built from crates/ttyl-preview: what a page throws
+    /// or logs reaches the mate as its message, whatever was thrown.
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn the_real_helper_reports_what_a_page_threw() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("ttyl-preview");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let arch = if cfg!(target_arch = "aarch64") {
+            "aarch64-apple-darwin"
+        } else {
+            "x86_64-apple-darwin"
+        };
+        let built = std::process::Command::new("sh")
+            .arg(root.join("scripts/build-preview.sh"))
+            .args([arch.as_ref(), bin.as_os_str()])
+            .status()
+            .unwrap();
+        assert!(built.success());
+        for (script, says) in [
+            ("Promise.reject(new Error('async nope'))", "async nope"),
+            ("console.error(new Error('logged nope'))", "logged nope"),
+            ("Promise.reject()", "undefined"),
+        ] {
+            let page = format!("<!doctype html><p>hi</p><script>{script}</script>");
+            let answer = render(Ok(bin.clone()), "a.html", page.as_bytes(), Theme::Light)
+                .await
+                .unwrap_or_else(|e| panic!("{script}: {e}"));
+            let PreviewAnswer::Rendered(r) = answer else {
+                panic!("unavailable")
+            };
+            assert!(
+                r.console.iter().any(|e| e.message.contains(says)),
+                "{script}: {:?}",
+                r.console
+            );
+        }
+    }
 }
