@@ -13,7 +13,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type {
   CanUseTool,
   SdkPluginConfig,
@@ -39,6 +39,7 @@ import { searchTracker } from './search.ts'
 import { activitySender, activityTracker } from './activity.ts'
 import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
+import { memoryAccess, NO_MEMORY, type FileCall, type FileOp, type MemoryRoots } from './memory-access.ts'
 import { ArgsSchemas, TOOLS, callTool, instructionsFor, memoryRules, toolContent, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
@@ -204,6 +205,29 @@ export function imageBlocks(attachments: Attachment[], log?: (m: string) => void
   return out
 }
 
+/** Claude Code's file tools: what each does, and the input naming its path. */
+const FILE_TOOLS: Record<string, [FileOp, string]> = {
+  Read: ['read', 'file_path'],
+  Glob: ['read', 'path'],
+  Grep: ['read', 'path'],
+  Write: ['write', 'file_path'],
+  Edit: ['write', 'file_path'],
+  MultiEdit: ['write', 'file_path'],
+  NotebookEdit: ['write', 'notebook_path'],
+}
+
+/** A Claude Code tool call on files, for the memory rule (memory-access.ts). */
+export function claudeFileCall(tool: string, input: unknown): FileCall | null {
+  const spec = Object.hasOwn(FILE_TOOLS, tool) ? FILE_TOOLS[tool] : null
+  const i = (input ?? {}) as Record<string, unknown>
+  const path = spec && i[spec[1]]
+  if (!spec || typeof path !== 'string' || !path) return null
+  // A pattern that starts at / or climbs out reaches past its folder.
+  const pattern = i.pattern
+  if (tool === 'Glob' && (typeof pattern !== 'string' || isAbsolute(pattern) || pattern.split('/').includes('..'))) return null
+  return { op: spec[0], paths: [path] }
+}
+
 /** Text for the app's approval card. Plain text only (rule 8). */
 export function describeTool(toolName: string, input: Record<string, unknown>, title?: string): string {
   if (title) return title
@@ -303,6 +327,8 @@ export interface WorkerOptions {
   locale?: string
   /** The environment passed to the SDK, before ttyl adds its own keys. */
   baseEnv?: Record<string, string | undefined>
+  /** The memory folders it reads or writes without asking (memory-access.ts). */
+  memory?: MemoryRoots
   log?(msg: string): void
 }
 
@@ -593,6 +619,25 @@ export function createWorker(o: WorkerOptions): Worker {
       ...(o.agentType ? { agent: o.agentType } : {}),
       hooks: {
         PreToolUse: [
+          {
+            // Its memory needs no card, in any permission mode; anything
+            // else is left to Claude Code's own rules and canUseTool.
+            matcher: Object.keys(FILE_TOOLS).join('|'),
+            hooks: [
+              async (input) => {
+                if (input.hook_event_name !== 'PreToolUse') return {}
+                const call = claudeFileCall(input.tool_name, input.tool_input)
+                if (memoryAccess(o.memory ?? NO_MEMORY, call, o.workspace) !== 'allow') return {}
+                return {
+                  hookSpecificOutput: {
+                    hookEventName: 'PreToolUse',
+                    permissionDecision: 'allow',
+                    permissionDecisionReason: 'A mate reads and writes its memory without approval in ttyl.',
+                  },
+                }
+              },
+            ],
+          },
           {
             matcher: 'Agent|Task',
             hooks: [
