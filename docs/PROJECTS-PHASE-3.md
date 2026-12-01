@@ -840,6 +840,13 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
   adding one more duplicate of `deploys.md`, proposed dropping it in 12 s;
   rejecting it changed no file and made no commit. The app wasn't opened:
   the card was rendered once to HTML outside it.
+
+  With the review fixes: killing ttyld while the lead worked and starting
+  it again ended that pass `empty`, with no digest, its prompt answered,
+  the copy gone and the memory's 27 files untouched. The next pass merged
+  the duplicate again and was accepted. Its lead kept the other 26,
+  saying they had 0 recalls "only because their first lines are already
+  in the index every mate loads" (see Unproven).
 - [x] Perf: n/a. One turn a week per project; the hourly check is a query
   per project, and a folder listing for one with no pass yet.
 - [ ] Review gate: the owner accepts and rejects one pass in the app.
