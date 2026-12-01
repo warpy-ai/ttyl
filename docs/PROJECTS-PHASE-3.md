@@ -164,6 +164,7 @@ an artifact's project = the project of the session that published v1
 an artifact's session = the session of its latest version's message
                         (artifact_versions.msg_id → messages.session_id)
 fallback folder       = data_dir/mates/<id>/artifacts/<project>/
+                        (every one of them is published)
 ```
 
 - The session is derived, so the schema gains no column. A version made in
@@ -252,9 +253,14 @@ Stop any Vite server on 1420 afterwards.
     `data_dir/mates/<id>/artifacts/<workspace>/`. `prepare_launch` passes
     the launching session's workspace. Files already in the old top-level
     folder were published and stay where they are.
-  - `switch_session` publishes the artifacts folder after the worker stops
-    and before `swap` moves `mates.session_id`, so the last turn's files
-    land in the session that wrote them.
+  - Every restart publishes what the stopped worker left, after the worker
+    stops and before `swap` moves `mates.session_id`, so the last turn's
+    files land in the session that wrote them. On trunk they landed in the
+    new session, because the restart dropped the turn-ended flag first
+    (measured by the test below).
+  - Each of the mate's per-workspace folders is published, not only the
+    current one. A mate moved without a restart keeps writing to the
+    folder its worker started with.
   - `artifact_session(id)`, the session of the latest version's message,
     for C6 and C8 to route by.
   - `swap` carries undelivered owner messages into the next session only
