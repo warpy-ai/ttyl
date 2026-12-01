@@ -266,6 +266,7 @@ impl Core {
              WHERE kind = 'wrap_up' AND role = 'user' AND answered_at IS NULL",
             [now],
         )?;
+        consolidate::end_at_start(&db, &cfg.memory_dir, now)?;
         let (events, _) = broadcast::channel(1024);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
@@ -3351,7 +3352,7 @@ fn read_box(
         };
         let mut stmt = inner.db.prepare(
             "SELECT role, kind, text, from_label FROM messages
-             WHERE session_id = ?1 AND NOT (role = 'user' AND kind IN ('system', 'wrap_up'))
+             WHERE session_id = ?1 AND NOT (role = 'user' AND kind IN ('system', 'wrap_up', 'memory_pass'))
              ORDER BY seq DESC LIMIT ?2",
         )?;
         let rows = stmt

@@ -144,6 +144,9 @@ async fn the_lead_works_in_a_copy_and_the_owner_sees_the_diff() {
         "{text}"
     );
     assert_eq!(files(&copy_dir), before, "the copy holds every subject");
+    // ttyld's prompt isn't the session's last word in the session list.
+    let session = f.core.get(&lead.id).unwrap().session.unwrap();
+    assert_eq!(sessions_of(&f, &lead.id)[&session].last_message, None);
     // A second pass waits for this one.
     assert!(matches!(
         f.core.consolidate_now(2),
@@ -509,4 +512,132 @@ async fn the_routes_run_a_pass_and_answer_it() {
     let nope = r#"{"action":"accept"}"#;
     let (status, _, _) = api_with(&f.core, "POST", "/v1/memory-passes/mp_nope", nope).await;
     assert_eq!(status, 404);
+}
+
+/// The digest each pass stored, oldest first.
+fn digests(f: &Fixture) -> Vec<String> {
+    table(
+        &f.core.lock().db,
+        "SELECT digest FROM memory_passes ORDER BY created_at, rowid",
+    )
+}
+
+#[tokio::test]
+async fn a_pass_its_lead_never_got_closes_its_prompt_and_doesnt_count() {
+    let f = fixture();
+    let lead = in_ws(&f.core, "pm", None, 2);
+    subject(&f, 2, "deploys.md", "Deploys run `make ship`.\n", 31 * DAY);
+    // The lead isn't connected: the prompt waits, undelivered.
+    f.core.consolidate_now(2).unwrap();
+    f.core.settle_memory_passes(now_ms() + RUNNING_MS);
+    assert_eq!(passes(&f), ["empty"]);
+    assert_eq!(digests(&f), [""], "no turn, so nothing counts as seen");
+    assert!(!copy(&f, 2).exists());
+
+    // When it connects, the old prompt isn't sent.
+    let (_conn, mut rx) = connect(&f.core, &lead.id);
+    assert!(
+        !events(&mut rx)
+            .iter()
+            .any(|(t, _)| t.starts_with("Tidy the memory of")),
+        "the ended pass's prompt stays closed"
+    );
+    // And next week's pass runs rather than being skipped.
+    f.core
+        .tick_memory_passes(now_ms() + PASS_EVERY_MS + RUNNING_MS);
+    assert_eq!(passes(&f), ["empty", "running"]);
+}
+
+#[tokio::test]
+async fn subjects_that_age_into_unused_are_new_for_the_next_pass() {
+    let f = fixture();
+    let lead = in_ws(&f.core, "pm", None, 2);
+    f.core.wait_started(&lead.id, Duration::from_secs(10));
+    let (conn, mut rx) = connect(&f.core, &lead.id);
+    subject(&f, 2, "deploys.md", "Deploys run `make ship`.\n", 25 * DAY);
+    let now = now_ms();
+    f.core.tick_memory_passes(now);
+    let (text, msg) = prompt(&mut rx);
+    assert!(!text.contains(" · unused"), "25 days isn't unused: {text}");
+    reply_to(&f.core, &lead.id, conn, &msg, "Nothing to merge.");
+    f.core.settle_memory_passes(now_ms());
+    assert_eq!(passes(&f), ["empty"]);
+
+    // A week on, nothing was written, but the subject is 32 days old now.
+    f.core.tick_memory_passes(now + PASS_EVERY_MS);
+    assert_eq!(passes(&f), ["empty", "running"]);
+}
+
+#[tokio::test]
+async fn an_accept_that_stopped_partway_finishes_when_tried_again() {
+    let f = fixture();
+    let (lead, conn, mut rx) = project(&f);
+    let pass = f.core.consolidate_now(2).unwrap();
+    let (_, msg) = prompt(&mut rx);
+    tidy(&f, &lead, conn, &msg);
+    // Part of the pass is already in place, as if an accept failed after it.
+    std::fs::remove_file(memory(&f, 2).join("shipping.md")).unwrap();
+
+    let done = f
+        .core
+        .answer_memory_pass(&pass.id, MemoryPassAction::Accept)
+        .unwrap();
+    assert_eq!(done.state, MemoryPassState::Accepted);
+    assert_eq!(
+        files(&memory(&f, 2)).into_keys().collect::<Vec<_>>(),
+        ["deploys.md"]
+    );
+}
+
+#[tokio::test]
+async fn a_restart_ends_a_running_pass_with_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = Config {
+        data_dir: dir.path().join("data"),
+        profiles_dir: dir.path().join("profiles"),
+        memory_dir: dir.path().join("memory"),
+        channel_command: vec!["bun".into(), "x.ts".into()],
+    };
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    let db_path = cfg.data_dir.join("mate.db");
+    let open = || {
+        Core::new(
+            cfg.clone(),
+            Arc::new(ManualEngine),
+            crate::db::open(&db_path).unwrap(),
+        )
+        .unwrap()
+    };
+    let staged = cfg.memory_dir.join(format!("projects/2/{STAGING}"));
+    let (lead, msg) = {
+        let core = open();
+        let lead = in_ws(&core, "pm", None, 2);
+        core.wait_started(&lead.id, Duration::from_secs(10));
+        let (_conn, mut rx) = connect(&core, &lead.id);
+        let dir = cfg.memory_dir.join("projects/2/memory");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("deploys.md"), "Deploys run `make ship`.\n").unwrap();
+        core.consolidate_now(2).unwrap();
+        let (_, msg) = prompt(&mut rx);
+        // Half done when ttyld stops.
+        std::fs::remove_file(staged.join("deploys.md")).unwrap();
+        (lead, msg)
+    };
+    let core = open();
+    let states = table(
+        &core.lock().db,
+        "SELECT state || '|' || digest FROM memory_passes",
+    );
+    assert_eq!(states, ["empty|"]);
+    assert!(!staged.exists());
+    assert!(cfg.memory_dir.join("projects/2/memory/deploys.md").exists());
+    let answered = table(
+        &core.lock().db,
+        &format!("SELECT answered_at IS NOT NULL FROM messages WHERE id = '{msg}'"),
+    );
+    assert_eq!(answered, ["1"]);
+    let (_conn, mut rx) = connect(&core, &lead.id);
+    assert!(!events(&mut rx)
+        .iter()
+        .any(|(t, _)| t.starts_with("Tidy the memory of")));
 }

@@ -148,13 +148,25 @@ fn read_subjects(dir: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// What the memory holds, to tell whether anything is new since a pass.
-fn digest(subjects: &BTreeMap<String, String>) -> String {
+/// What a pass would work from, to tell whether anything is new since the
+/// last one: every subject file, and which of them are unused. Files that
+/// stay the same still age into unused, and that is new too.
+fn digest(base: &BTreeMap<String, String>, subjects: &[Subject], now: i64) -> String {
     let mut h = Sha256::new();
-    for (name, text) in subjects {
+    for (name, text) in base {
         h.update(name.as_bytes());
         h.update([0]);
         h.update(text.as_bytes());
+        h.update([0]);
+    }
+    h.update([1]);
+    let unused: BTreeSet<&str> = subjects
+        .iter()
+        .filter(|s| s.unused(now))
+        .map(|s| s.file.as_str())
+        .collect();
+    for file in unused {
+        h.update(file.as_bytes());
         h.update([0]);
     }
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
@@ -335,7 +347,46 @@ fn usage(db: &Connection, n: u32) -> rusqlite::Result<HashMap<String, (i64, Opti
         .collect())
 }
 
+/// What a pass of one project works from.
+struct Survey {
+    /// Every subject file, by name, with its text.
+    base: BTreeMap<String, String>,
+    /// The same files, newest first, with their recall use.
+    subjects: Vec<Subject>,
+    digest: String,
+}
+
 impl Core {
+    /// Workspace `n`'s memory as a pass would see it now, with the recall
+    /// index brought up to date first.
+    fn survey(&self, db: &Connection, n: u32, now: i64) -> Result<Survey> {
+        let dir = memory_of(&self.cfg.memory_dir, n);
+        let base = read_subjects(&dir);
+        recall::sync(db, &self.cfg.memory_dir)?;
+        let used = usage(db, n)?;
+        let mut subjects: Vec<Subject> = memory::subjects(&dir)
+            .into_iter()
+            .filter(|(name, _)| base.contains_key(name))
+            .map(|(file, changed)| {
+                let (uses, last_used) = used.get(&file).copied().unwrap_or((0, None));
+                Subject {
+                    summary: memory::summary(&dir.join(&file)),
+                    file,
+                    changed: ms(changed),
+                    uses,
+                    last_used,
+                }
+            })
+            .collect();
+        subjects.sort_by(|a, b| b.changed.cmp(&a.changed).then_with(|| a.file.cmp(&b.file)));
+        let digest = digest(&base, &subjects, now);
+        Ok(Survey {
+            base,
+            subjects,
+            digest,
+        })
+    }
+
     /// Starts a pass for each project that is due: a week since its last
     /// one (with none yet, once a subject is a week old), something new in
     /// its memory since, and its lead working in it. Runs every hour.
@@ -389,9 +440,8 @@ impl Core {
         }
         let folder = self.cfg.memory_dir.join("projects").join(n.to_string());
         let dir = folder.join("memory");
-        let found = memory::subjects(&dir);
         // A project's first pass waits until a subject is a week old.
-        let oldest = found.iter().map(|(_, t)| ms(*t)).min();
+        let oldest = memory::subjects(&dir).iter().map(|(_, t)| ms(*t)).min();
         if last.is_none() && !forced && oldest.is_none_or(|t| now - t < PASS_EVERY_MS) {
             return Ok(None);
         }
@@ -405,8 +455,11 @@ impl Core {
                 l.label()
             ));
         }
-        let base = read_subjects(&dir);
-        let digest = digest(&base);
+        let Survey {
+            base,
+            subjects,
+            digest,
+        } = self.survey(&inner.db, n, now)?;
         let nothing_new = last.as_ref().is_some_and(|(_, _, d, _)| *d == digest);
         if base.is_empty() || (nothing_new && !forced) {
             if forced {
@@ -431,23 +484,6 @@ impl Core {
         for (name, text) in &base {
             std::fs::write(copy.join(name), text)?;
         }
-        recall::sync(&inner.db, &self.cfg.memory_dir)?;
-        let used = usage(&inner.db, n)?;
-        let mut subjects: Vec<Subject> = found
-            .into_iter()
-            .filter(|(name, _)| base.contains_key(name))
-            .map(|(file, changed)| {
-                let (uses, last_used) = used.get(&file).copied().unwrap_or((0, None));
-                Subject {
-                    summary: memory::summary(&dir.join(&file)),
-                    file,
-                    changed: ms(changed),
-                    uses,
-                    last_used,
-                }
-            })
-            .collect();
-        subjects.sort_by(|a, b| b.changed.cmp(&a.changed).then_with(|| a.file.cmp(&b.file)));
         let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
         let text = prompt(
             &project,
@@ -585,7 +621,8 @@ impl Core {
                             tracing::warn!("couldn't stop {mate}'s memory pass: {e}");
                         }
                     }
-                    ended.push((id, n, base, true));
+                    // A lead that never got the prompt did nothing to keep.
+                    ended.push((id, n, base, delivered));
                 }
             }
             ended
@@ -624,24 +661,47 @@ impl Core {
             true => (MemoryPassState::Empty, Some(now)),
             false => (MemoryPassState::Proposed, None),
         };
+        // A pass whose lead never got to it leaves no digest, so the next
+        // one isn't skipped for having "nothing new".
         let n = inner.db.execute(
-            "UPDATE memory_passes SET state = ?2, changes = ?3, base = NULL, resolved_at = ?4
+            "UPDATE memory_passes SET state = ?2, changes = ?3, base = NULL, resolved_at = ?4,
+                    digest = CASE WHEN ?5 THEN digest ELSE '' END
              WHERE id = ?1 AND state = 'running'",
             params![
                 id,
                 state_str(state),
                 serde_json::to_string(&changes).map_err(anyhow::Error::from)?,
-                resolved
+                resolved,
+                keep
             ],
         )?;
         if n == 0 {
             return Ok(());
         }
-        let mate: String = inner.db.query_row(
-            "SELECT mate_id FROM memory_passes WHERE id = ?1",
+        let (mate, msg): (String, Option<String>) = inner.db.query_row(
+            "SELECT mate_id, msg_id FROM memory_passes WHERE id = ?1",
             [id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        // Its prompt is over too: never sent again on a reconnect, and
+        // taken out of the worker's queue, so the lead can't work from it
+        // with no copy to work in.
+        if let Some(msg) = &msg {
+            inner.db.execute(
+                "UPDATE messages SET delivered_at = COALESCE(delivered_at, ?2),
+                                     answered_at = COALESCE(answered_at, ?2)
+                 WHERE id = ?1",
+                params![msg, now],
+            )?;
+            if let Some(l) = inner.live.get_mut(&mate) {
+                if l.waiting.iter().any(|m| m == msg) {
+                    l.send(DaemonFrame::Unqueue {
+                        msg_id: msg.clone(),
+                    });
+                    l.waiting.retain(|m| m != msg);
+                }
+            }
+        }
         Self::audit(
             &inner,
             "memory_pass_end",
@@ -741,14 +801,19 @@ impl Core {
             for c in &open.changes {
                 match &c.after {
                     Some(text) => memory::write(&dir.join(&c.file), text)?,
-                    None => std::fs::remove_file(dir.join(&c.file))?,
+                    None => match std::fs::remove_file(dir.join(&c.file)) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                        _ => {}
+                    },
                 }
             }
             memory::project(root, open.workspace, &mut Vec::new())?;
+            let now = now_ms();
+            let left = self.survey(&inner.db, open.workspace, now)?;
             inner.db.execute(
                 "UPDATE memory_passes SET state = 'accepted', digest = ?2, resolved_at = ?3
                  WHERE id = ?1",
-                params![id, digest(&read_subjects(&dir)), now_ms()],
+                params![id, left.digest, now],
             )?;
             Self::audit(&inner, "memory_pass_accept", Some(&open.mate), id);
             self.publish_pass(&mut inner, id)?;
@@ -758,6 +823,32 @@ impl Core {
         }
         Ok(view(&self.lock().db, id)?)
     }
+}
+
+/// A pass doesn't outlive ttyld, like a wrap-up: its lead's turn went with
+/// it, and the copy may be half done. One still running ends with nothing
+/// and no digest, its prompt closed and its copy gone.
+pub(super) fn end_at_start(db: &Connection, root: &Path, now: i64) -> rusqlite::Result<()> {
+    let running: Vec<(String, u32, Option<String>)> = db
+        .prepare("SELECT id, workspace, msg_id FROM memory_passes WHERE state = 'running'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, n, msg) in running {
+        db.execute(
+            "UPDATE memory_passes SET state = 'empty', base = NULL, changes = '[]', digest = '',
+                    resolved_at = ?2
+             WHERE id = ?1",
+            params![id, now],
+        )?;
+        db.execute(
+            "UPDATE messages SET delivered_at = COALESCE(delivered_at, ?2),
+                                 answered_at = COALESCE(answered_at, ?2)
+             WHERE id = ?1",
+            params![msg, now],
+        )?;
+        let _ = std::fs::remove_dir_all(root.join("projects").join(n.to_string()).join(STAGING));
+    }
+    Ok(())
 }
 
 /// Workspace `n`'s `memory/` folder under `root`.
@@ -802,14 +893,19 @@ fn proposed(db: &Connection, id: &str) -> Result<Open> {
     }
 }
 
-/// Refuses when a file the pass changes isn't as the pass found it: a mate
-/// wrote it since, and applying the pass would lose that.
+/// Refuses when a file the pass changes is neither as the pass found it nor
+/// as the pass leaves it: a mate wrote it since, and applying the pass would
+/// lose that. One already as the pass leaves it is fine, so an accept that
+/// stopped partway finishes when it is tried again.
 fn unchanged_since(root: &Path, open: &Open) -> Result<()> {
     let dir = memory_of(root, open.workspace);
     let moved: Vec<&str> = open
         .changes
         .iter()
-        .filter(|c| std::fs::read_to_string(dir.join(&c.file)).ok() != c.before)
+        .filter(|c| {
+            let now = std::fs::read_to_string(dir.join(&c.file)).ok();
+            now != c.before && now != c.after
+        })
         .map(|c| c.file.as_str())
         .collect();
     if moved.is_empty() {
