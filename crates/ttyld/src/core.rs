@@ -1609,6 +1609,17 @@ impl Core {
                 )?;
                 msg.artifact = Some(a);
             }
+            Some(About::MemoryPass(p)) => {
+                inner.db.execute(
+                    "UPDATE messages SET kind = 'memory_pass' WHERE id = ?1",
+                    [&msg.id],
+                )?;
+                inner.db.execute(
+                    "UPDATE memory_passes SET msg_id = ?2 WHERE id = ?1",
+                    params![p, msg.id],
+                )?;
+                msg.memory_pass = Some(consolidate::view(&inner.db, &p)?);
+            }
             None => {}
         }
         let l = inner.live.get_mut(id).unwrap();
@@ -2853,6 +2864,7 @@ impl Core {
     pub fn tick(&self) {
         let now = now_ms();
         self.settle_wrap_ups(now);
+        self.settle_memory_passes(now);
         self.tick_routines(now);
         self.release_due(now);
         self.send_due_comments(now);
@@ -3031,6 +3043,8 @@ enum About {
     /// the artifact's (docs/PROJECTS-PHASE-3.md, "The data shape"). `None`
     /// keeps the mate's current one.
     Artifact(ArtifactRef, Option<String>),
+    /// The consolidation pass whose prompt it is (core/consolidate.rs).
+    MemoryPass(String),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3074,6 +3088,7 @@ fn insert_message(
         artifact: None,
         session,
         wrap_up: false,
+        memory_pass: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -3160,7 +3175,7 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         let text = with_attachment_list(&text, &attachments);
         let kind = match kind.as_str() {
             "routine" => EventKind::Routine,
-            "system" => EventKind::System,
+            "system" | "memory_pass" => EventKind::System,
             "handoff" => EventKind::Handoff,
             _ => EventKind::Chat,
         };
@@ -3584,10 +3599,15 @@ const SELECT_MESSAGES: &str =
     "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
             m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
             m.from_label, m.run, m.search, m.attachments,
-            a.id, a.title, a.kind, m.artifact_version, m.session_id, m.kind = 'wrap_up'
+            a.id, a.title, a.kind, m.artifact_version, m.session_id, m.kind = 'wrap_up',
+            CASE WHEN p.id IS NOT NULL THEN json_object(
+                'id', p.id, 'workspace', p.workspace, 'mate_id', p.mate_id, 'state', p.state,
+                'changes', json(COALESCE(p.changes, '[]')), 'created_at', p.created_at,
+                'resolved_at', p.resolved_at) END
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
-     LEFT JOIN artifacts a ON a.id = m.artifact_id";
+     LEFT JOIN artifacts a ON a.id = m.artifact_id
+     LEFT JOIN memory_passes p ON p.msg_id = m.id";
 
 fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
     let role: String = r.get(2)?;
@@ -3640,6 +3660,9 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         },
         session: r.get(22)?,
         wrap_up: r.get(23)?,
+        memory_pass: r
+            .get::<_, Option<String>>(24)?
+            .and_then(|o| serde_json::from_str(&o).ok()),
     })
 }
 
@@ -3659,6 +3682,7 @@ mod artifact_edits;
 mod artifacts;
 mod attention;
 mod cleanup;
+mod consolidate;
 mod factory;
 mod gh_routines;
 mod grants;

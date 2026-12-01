@@ -639,6 +639,83 @@ pub struct MessageView {
     /// an alert, and the answer never counts as unread.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_up: bool,
+    /// On ttyld's prompt for a consolidation pass (a `user` message, shown
+    /// as the pass rather than its text): the pass as it stands. The
+    /// message is sent again, with the same id, when the pass changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory_pass: Option<MemoryPassView>,
+}
+
+/// Where a consolidation pass of a project's memory stands
+/// (docs/PROJECTS-PHASE-3.md, 3.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryPassState {
+    /// The project's lead is working on a copy of the memory.
+    Running,
+    /// Its changes wait for the owner. No memory file has changed.
+    Proposed,
+    /// The owner accepted: the changes are in the memory folder.
+    Accepted,
+    /// The owner rejected: nothing changed.
+    Rejected,
+    /// The turn ended with nothing to propose, or its lead or its prompt
+    /// went away first.
+    Empty,
+    /// Nothing new in the memory since the last pass: no turn.
+    Skipped,
+}
+
+/// What a pass does to one subject file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryChangeKind {
+    Added,
+    Changed,
+    Dropped,
+}
+
+/// One subject file a pass changes, with a unified diff of the change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryChange {
+    /// Its name in the project's `memory/`, like `deploys.md`.
+    pub file: String,
+    pub kind: MemoryChangeKind,
+    /// Its files named `a/memory/<file>` and `b/memory/<file>`.
+    pub diff: String,
+}
+
+/// One consolidation pass of a project's memory: the project's lead merges
+/// subjects that say the same thing and proposes dropping those no
+/// `recall` returned in 30 days, and nothing changes until the owner
+/// accepts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryPassView {
+    pub id: String,
+    pub workspace: u32,
+    /// The lead that ran it, whose box shows it.
+    pub mate_id: String,
+    pub state: MemoryPassState,
+    /// Empty until the turn ends.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<MemoryChange>,
+    pub created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoryPassAction {
+    Accept,
+    Reject,
+}
+
+/// The owner's answer to a proposed pass
+/// (`POST /v1/memory-passes/{id}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerMemoryPass {
+    pub action: MemoryPassAction,
 }
 
 /// One web search by a mate. Every field comes from the web or the model

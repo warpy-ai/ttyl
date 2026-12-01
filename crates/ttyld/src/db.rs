@@ -345,6 +345,32 @@ CREATE TABLE IF NOT EXISTS recall_see_also (
 );
 "#;
 
+/// Consolidation passes of a project's memory (core/consolidate.rs): its
+/// lead merges subjects in a copy, and nothing changes until the owner
+/// accepts. `state` is a `MemoryPassState`. `base` is the project's
+/// subject files as the lead got them, `{file: text}` in JSON, kept only
+/// while the turn runs; `changes` what the turn changed in the copy, a
+/// JSON list of `{file, kind, diff, before, after}` with `before` or
+/// `after` null for a file added or dropped. `digest` is the memory as
+/// the pass left it, so a pass with nothing new is skipped. `msg_id` is
+/// ttyld's prompt in the lead's box.
+const MEMORY_PASSES: &str = r#"
+CREATE TABLE IF NOT EXISTS memory_passes (
+    id           TEXT PRIMARY KEY,
+    workspace    INTEGER NOT NULL,
+    mate_id      TEXT NOT NULL,
+    msg_id       TEXT,
+    state        TEXT NOT NULL,
+    base         TEXT,
+    changes      TEXT,
+    digest       TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    resolved_at  INTEGER
+);
+CREATE INDEX IF NOT EXISTS memory_passes_workspace ON memory_passes (workspace, created_at);
+CREATE INDEX IF NOT EXISTS memory_passes_msg ON memory_passes (msg_id);
+"#;
+
 /// Columns added after the first release, applied to older databases.
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
@@ -409,6 +435,7 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(SCHEMA)?;
     conn.execute_batch(ARTIFACT_COMMENTS)?;
     conn.execute_batch(RECALL)?;
+    conn.execute_batch(MEMORY_PASSES)?;
     for m in MIGRATIONS {
         // "duplicate column" means it is already there.
         if let Err(e) = conn.execute(m, []) {

@@ -208,6 +208,15 @@ fn entries(dir: &Path, see_also: &BTreeMap<String, String>) -> Vec<(String, Stri
         .collect()
 }
 
+/// How many bytes the index of a `memory/` folder takes with every
+/// subject listed, to hold against [`INDEX_BYTES`].
+pub(super) fn index_bytes(dir: &Path) -> usize {
+    entries(dir, &BTreeMap::new())
+        .iter()
+        .map(|(_, l)| l.len())
+        .sum()
+}
+
 /// The subject files in a `memory/` folder, `*.md` and not hidden, by name
 /// with when each last changed.
 pub(super) fn subjects(dir: &Path) -> Vec<(String, std::time::SystemTime)> {
