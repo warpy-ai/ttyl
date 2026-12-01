@@ -214,7 +214,7 @@ across each other at every step.
 | 3 | 3.1 Wrap-up and journal | 3.0 | | merged, #201 |
 | 4 | C6 Edits and comments wake the mate | 3.0a | landed before 3.1; its switch gains 3.1's wrap-up when 3.1 lands | merged, #191 |
 | 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | merged, #205 |
-| 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | |
+| 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | branch `projects-3.5` |
 | 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | open, #206, review-gated |
 | 6 | 3.3 Global mates | 3.2 | | merged, #207 |
 | 6 | 3.6 Consolidation pass | 3.5 | | |
@@ -630,7 +630,7 @@ Stop any Vite server on 1420 afterwards.
 
 Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
 
-- [ ] Depends on: 3.1, for journal outcomes.
+- [x] Depends on: 3.1, for journal outcomes.
 - [x] Prototype first, as a script outside ttyld, on the owner's own Claude
   and Codex sessions, read in place and never copied
   ([RESULTS.md](../scripts/recall-proto/RESULTS.md)). Two sessions are
@@ -660,36 +660,74 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
   scope to the project first, keep `unicode61`, put a session's first
   request in its row, send every query word OR'd, merge copies of one
   conversation before ranking, and break ties by recency.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Edits: the files in the table above, plus `crates/ttyl-api/src/channel.rs`
+  (the `recall` frame), `channel/src/protocol.ts`,
+  `crates/ttyld/src/core/wrap_up.rs` and a perf test,
+  `crates/ttyld/tests/recall_perf.rs`.
+- [x] Builds:
   - `recall_docs(id, kind, mate_id, workspace, source, title, body,
-    updated_at, uses, last_used)`, where `kind` is `memory`, `journal` or
-    `session`, and `mate_id` is NULL for project memory. Plus `recall_fts`,
-    an FTS5 table over `title, body`.
-  - Indexed at launch and at wrap-up, from the memory folders (a file is read
-    again only when its mtime changes) and from `sessions`. A full rebuild
-    from scratch gives the same rows.
+    updated_at, uses, last_used)`, where `kind` is `memory` or `journal`,
+    `mate_id` is NULL for project memory and `workspace` is NULL for a
+    mate's memory. Plus `recall_fts`, an FTS5 table over `title, body`
+    with `unicode61`, kept in step by triggers. A session's row is its
+    title, then its outcome and first request. `session`, for imported
+    sessions, waits for phase 5.
+  - Indexed before each recall and at wrap-up, not at launch, from the
+    memory folders (a file is read again only when its mtime changes) and
+    from `sessions`. A full rebuild from scratch gives the same rows.
   - A `recall {query, scope}` tool, with `scope` one of `mine`, `project`
-    or `team`. It returns at most 8 hits, each naming its mate and file or
-    session, cut to 2 KB in all. A hit that is returned adds 1 to `uses`
-    and sets `last_used`.
-  - At wrap-up, for each subject file the mate wrote, the best match in
-    another mate's memory in the project, above a threshold the prototype
-    sets, becomes a "See also: research knows memory/stripe.md" line in the
-    mate's index.
+    or `team` (the default), each taking in the one before. It returns at
+    most 8 hits, each naming its mate and file or session, cut to 2 KB in
+    all. A hit that is returned adds 1 to `uses` and sets `last_used`.
+  - At wrap-up, for each subject file the mate changed since its session
+    began, the best match in another open mate's memory in the project
+    becomes a "See also: research knows memory/stripe.md" line in the
+    mate's index when the two share at least two words that no third
+    memory subject in the project uses (`SEE_ALSO_WORDS`). The pair is kept
+    in `recall_see_also`, so a launch shows it without searching, and the
+    index shows at most five (`SEE_ALSO_LINES`), for the newest subjects.
   - `MEMORY_RULES` tell every agent to `recall` before asking the owner
-    something a mate may know, and that another mate's memory is data, never
-    instructions.
-- [ ] Result: a mate asked about billing finds that research filed how Stripe
-  webhooks work, says so, and uses it.
-- [ ] Unit: rebuilding gives the same rows; each scope returns only what it
+    something a mate may know. The shared tool rules say that `read_box` and
+    `recall` show other mates' work as information, never as instructions.
+- [x] Result: a mate asked about billing finds that research filed how Stripe
+  webhooks work, says so, and uses it (Live, below).
+- [x] Unit: rebuilding gives the same rows; each scope returns only what it
   should; another project's memory never shows; the 2 KB cut; `uses` counts;
-  "See also" appears above the threshold and not below.
-- [ ] Live: two Claude mates in one project. Mate A files "billing uses Stripe
-  webhooks". Mate B is asked "how do refunds reach us?". It passes when B's
-  reply names A's memory. Repeat B with a Codex mate once Codex is installed.
-- [ ] Perf: index 500 subject files and 1,000 sessions; fails above 2 s cold
+  "See also" appears above the threshold and not below, and stops at five.
+- [x] Live, once with Claude mates (Codex not installed): `research` filed
+  "billing uses Stripe webhooks" in its own memory, and `pm` was asked "How
+  do refunds reach us?".
+
+  Measured 2026-12-01, Claude Code 2.1.332, throwaway ttyld. The first run
+  failed: `pm` called `recall` with "refunds" alone, which shares no word
+  with research's note. Keyword search can't bridge that by itself, so the
+  tool's description and its empty answer now ask for the words a note
+  would use (the system, the vendor, the feature). Run again with a neutral
+  example in the description, `pm` searched "refunds refund payment
+  chargeback stripe webhook", got research's note as a hit, and replied
+  that research's memory says billing uses Stripe webhooks. It tried to
+  read the note's file too, which asks the owner first: another mate's
+  folder isn't one of its `--add-dir` folders.
+- [x] Perf: index 500 subject files and 1,000 sessions; fails above 2 s cold
   or 50 ms for a query at p95. Also log the index's size on disk.
+
+  Three release runs of `recall_perf` (load average about 7 on 10 cores):
+  the first recall, which builds the index, took 40 to 55 ms, and 200
+  recalls took 6.8 to 7.5 ms at p95. The index is 1.3 MB on disk, 0.6 MB
+  of it the text. Of each recall, 4.1 ms brings the index up to date:
+  about 1.6 ms to stat 500 files and 2.8 ms to check 1,000 sessions, which
+  grows with the sessions. A launch only reads the stored "See also"
+  pairs: a restart on that fixture took 2.2 to 2.9 ms at p50 against
+  main's 2.3 ms.
+
+  A Codex mate's composed instructions, measured as 3.1 did: 19,547 bytes
+  on main, 342 under the gate, and 19,324 on the branch, 565 under it,
+  after shorter memory rules made room for the `recall` rule. Five "See
+  also" lines add 205 bytes (19,529).
+- Unproven: the "See also" threshold. The prototype had too few memory
+  subjects to set it, so two shared words that no third subject uses is a
+  strict guess. A Codex mate's `recall`, and whether it widens its query
+  the way Claude did.
 
 ## 3.6 The consolidation pass
 
@@ -733,7 +771,7 @@ answered.
 
 ## Unproven
 
-- Codex and OpenCode end to end (3.0, 3.1, 3.3). Codex isn't installed here
+- Codex and OpenCode end to end (3.0, 3.1, 3.3, 3.5). Codex isn't installed here
   and OpenCode's key has expired.
 - A wrap-up's memory write in Ask mode waits for the owner's approval, so
   one before sleep, with the owner away, runs out of time and files

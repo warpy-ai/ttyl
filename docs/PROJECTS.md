@@ -184,7 +184,7 @@ index.
 natively, so memory stays Markdown in `~/ttyl/memory/`. ttyld keeps a derived
 SQLite FTS5 index next to its database. The index covers:
 - every mate's memory and its project's memory, one row per subject file
-- the journal, one row per session (title and outcome)
+- the journal, one row per session (title, outcome and first request)
 - imported sessions (phase 5): title, first request and outcome
 
 It can be rebuilt from the files and tables at any time, needs no extra
