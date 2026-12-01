@@ -18,8 +18,6 @@ struct HoneycombView: View {
     @State private var drag: CGSize = .zero
     /// Off while another screen covers home, so the halos stop drawing.
     @State private var onScreen = true
-    /// Turns on as the comb first shows, so it unfolds once rather than on
-    /// every frame of the timeline.
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Prefs.floating) private var animated = true
@@ -140,7 +138,8 @@ struct HoneycombView: View {
 
     /// Soft glows, turned into dither cells by the shader.
     private func halos(_ placed: [Placed], time: Double) -> some View {
-        Canvas { ctx, _ in
+        let ringAfterLast = Honeycomb.ring(max(placed.count - 1, 0)) + 1
+        return Canvas { ctx, _ in
             for p in placed {
                 let r = p.diameter / 2
                 switch p.state {
@@ -160,12 +159,10 @@ struct HoneycombView: View {
         }
         .layerEffect(ShaderLibrary.dither(.float(cell)),
                      maxSampleOffset: CGSize(width: CGFloat(cell), height: CGFloat(cell)))
-        // The halos come up after the last ring of bubbles. They start at
         // 0.001, not 0, so the dither shader is built in home's first draw:
         // built mid-unfold, it stalled the comb for about 140 ms.
         .opacity(appeared ? 1 : 0.001)
-        .animation(Motion.unfold(ring: Honeycomb.ring(max(placed.count - 1, 0)) + 1, reduce: reduceMotion),
-                   value: appeared)
+        .animation(Motion.unfold(ring: ringAfterLast, reduce: reduceMotion), value: appeared)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -202,9 +199,6 @@ struct HoneycombView: View {
         time * 2 * .pi / 1.4 + Double(p.index) * 1.7
     }
 
-    /// One mate's bubble, with its helpers and its number. It counts its own
-    /// crashes, so it shakes when its mate turns red, not when home opens on
-    /// one that already was.
     private struct Bubble: View {
         @EnvironmentObject var model: AppModel
         let p: Placed

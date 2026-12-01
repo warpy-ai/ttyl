@@ -32,7 +32,6 @@ struct HomeView: View {
                 FloatingBar(onWorkspaces: { showWorkspaces = true }, onNew: { showNewMate = true })
                     .padding(.bottom, 8)
             }
-            // Connecting fades into the queue, whose comb then unfolds from the middle.
             .animation(Motion.fade, value: mates.isEmpty)
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
@@ -91,7 +90,6 @@ struct HomeView: View {
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 96)
-            // Under Reduce Motion the comb and the rows take their new order at once.
             .animation(reduceMotion ? nil : Motion.settle, value: mates.map(\.id))
         }
         .scrollIndicators(.hidden)
@@ -374,12 +372,11 @@ struct QueueRow: View {
         }
     }
 
-    /// The step a crashed mate died on: the last tool call of its turn, if
-    /// that turn was still running or ended within 30 s of the crash, so an
-    /// old turn never shows.
+    private static let crashWindow: Int64 = 30_000
+
     private var crashStep: String? {
         guard let turn = model.board.turns[mate.id] else { return nil }
-        if let end = turn.endedAt, abs(end - mate.statusSince) > 30_000 { return nil }
+        if let end = turn.endedAt, abs(end - mate.statusSince) > Self.crashWindow { return nil }
         return turn.entries.last { $0.kind == .tool }?.text
     }
 

@@ -203,8 +203,6 @@ enum Demo {
         return ArtifactChanges(from: from, to: to, diff: lines.joined(separator: "\n") + "\n")
     }
 
-    /// #2 crashes, the way the stream would say it: its turn ends on the step
-    /// it died on.
     static func crashed(_ board: Board) -> Board {
         var b = board
         guard var m = b.mates["m2"] else { return b }

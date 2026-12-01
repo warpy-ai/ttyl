@@ -157,7 +157,6 @@ final class HoneycombTests: XCTestCase {
         XCTAssertEqual(Honeycomb.ring(0), 0)
         XCTAssertEqual((1...6).map(Honeycomb.ring), Array(repeating: 1, count: 6))
         XCTAssertEqual((7...18).map(Honeycomb.ring), Array(repeating: 2, count: 12))
-        // Every cell's ring is its hex distance from the center.
         for (i, cell) in Honeycomb.cells(37).enumerated() {
             XCTAssertEqual(Honeycomb.ring(i), max(abs(cell.q), abs(cell.r), abs(-cell.q - cell.r)))
         }

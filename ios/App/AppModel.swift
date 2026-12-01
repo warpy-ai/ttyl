@@ -77,9 +77,7 @@ final class AppModel: ObservableObject {
         #if DEBUG
         if Demo.isOn {
             pairing = Demo.pairing
-            // `-demoConnectFor <seconds>`: the connecting screen that long, then the board.
             let connectFor = UserDefaults.standard.double(forKey: "demoConnectFor")
-            // `-demoCrashAfter <seconds>`: #2 crashes that long after the board shows.
             let crashAfter = UserDefaults.standard.double(forKey: "demoCrashAfter")
             if connectFor > 0 { connection = .connecting } else { showDemoBoard() }
             if connectFor > 0 || crashAfter > 0 {
