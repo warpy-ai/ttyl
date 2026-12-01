@@ -49,4 +49,4 @@ O app do iPhone não tem conta, analytics, anúncios nem rastreamento, e a gente
 
 ## Auditoria {#audit}
 
-Toda mensagem, veredito de aprovação, início e fechamento de parça e execução de rotina fica registrada com a hora e o cliente.
+Toda mensagem, veredito de aprovação, início e arquivamento de parça e execução de rotina fica registrada com a hora e o cliente.

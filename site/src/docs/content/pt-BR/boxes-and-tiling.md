@@ -7,7 +7,7 @@ description: Todo parça aberto é uma sessão na janela, com a conversa, os ter
 
 Cada parça aberto é uma sessão na [janela](/docs/desktop/), um painel sólido lado a lado com os outros.
 
-- **Cabeçalho**: o símbolo e o agente do parça, `#3 research`, o status em palavras (`rodando · lendo 4 arquivos`), fichas de pull request, depois a fileira de abas, e abrir no editor, parar, minimizar, foco, expandir e fechar. O cabeçalho é a alça pra arrastar.
+- **Cabeçalho**: o símbolo e o agente do parça, `#3 research`, o status em palavras (`rodando · lendo 4 arquivos`), fichas de pull request, depois a fileira de abas, e abrir no editor, parar, minimizar, foco, expandir e esconder. O cabeçalho é a alça pra arrastar.
 - **Mensagens**: as suas alinhadas à direita num balão; as do parça como texto com Markdown, pra respostas longas lerem como notas. As respostas chegam palavra por palavra. Blocos de código vêm destacados, com um botão de copiar.
 - **Linha de status**: enquanto o parça trabalha, um status animado no pé da conversa ("Analisando · lendo o código da organização · 42s"). Uma resposta que levou mais de cinco segundos ganha um discreto `Trabalhou por 1m 04s`.
 - **Trilho**: a partir de três mensagens, um tracinho por mensagem desce pela borda direita no lugar da barra de rolagem. Os tracinhos crescem quando o ponteiro chega perto; clique num pra pular pra aquela mensagem.
@@ -42,7 +42,7 @@ Embaixo do cabeçalho fica uma fileira de abas. **Stream**, a conversa, vem semp
 Abrir uma sessão dá a ela um pedaço da janela; as outras deslizam pra abrir espaço. Elas dividem o espaço embaixo da barra de título e acima da barra de entrada, do lado da [coluna da Caixa de entrada](/docs/inbox/#the-inbox-column) enquanto ela aparece.
 
 - Uma sessão ganha uma coluna só pra ela enquanto ainda couber uma com **320 pt** de largura. Depois disso, ela entra na coluna com menos sessões e elas empilham.
-- Esconder ou fechar uma sessão devolve o espaço dela pras vizinhas.
+- Esconder uma sessão devolve o espaço dela pras vizinhas.
 - As sessões deslizam pro lugar numa curva rápida com pouso suave, e as novas aparecem com um pulinho.
 
 ![Três sessões de parça lado a lado acima da barra de entrada](/shots/guide/tiles-three.webp)
@@ -72,6 +72,6 @@ Abrir uma sessão dá a ela um pedaço da janela; as outras deslizam pra abrir e
 | [[⌘W]] / [[⌘M]] | Esconde a sessão focada. O parça segue trabalhando. |
 | [[⌘T]] | Uma nova aba de terminal na sessão focada. |
 | [[⌃Tab]] | A próxima aba. |
-| [[⌘⇧W]] ou [[⌥]]-clique no `×` | Fecha o parça (pergunta uma vez, depois ele salva a memória). Numa aba de terminal, [[⌘⇧W]] fecha a aba. |
+| [[⌘⇧W]] ou [[⌥]]-clique no `×` | Arquiva o parça (pergunta uma vez, depois ele salva a memória e sai da lista). Numa aba de terminal, [[⌘⇧W]] fecha a aba. |
 | [[⌘J]] | Leva o teclado pra sessão do parça chamado; setas, Page Up/Down e espaço rolam. De novo pra voltar. |
 | [[⌘L]] | Volta pra barra de entrada. |

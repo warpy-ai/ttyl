@@ -24,7 +24,7 @@ Seus parças rodam no seu Mac. O acesso pelo celular deixa um aparelho pareado c
 | Pode | Fica no Mac |
 | --- | --- |
 | Ler os parças e as mensagens deles | Workspaces, perfis, plugins, integrações, rotinas |
-| Mandar mensagens | Criar ou fechar parças |
+| Mandar mensagens | Criar ou arquivar parças |
 | Responder perguntas, aprovações e cartões de merge | Login do GitHub |
 | Parar ou reiniciar um parça | O próprio acesso pelo celular |
 | Mandar agora / tirar mensagens da fila | |

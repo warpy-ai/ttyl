@@ -65,7 +65,7 @@ Eles vão pro parça chamado do jeito que você digitou, e o Claude Code roda.
 
 | Seção | Ações |
 | --- | --- |
-| Parças | Falar com um parça, abrir a janela dele, parar ou fechar; iniciar um novo; a caixa de entrada; mandar mensagem pra todos. |
+| Parças | Falar com um parça, abrir a janela dele, parar ou arquivar; iniciar um novo; a caixa de entrada; mandar mensagem pra todos. |
 | Workspaces | Trocar, criar ou configurar um workspace. |
 | Janelas | Organizar, minimizar ou alternar janelas. |
 | Ajustes e comandos | Toda aba de ajustes e todo comando `/`. Escolher um comando coloca ele no campo pros argumentos. |

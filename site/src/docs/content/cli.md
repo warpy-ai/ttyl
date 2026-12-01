@@ -22,8 +22,8 @@ ttyl send @all stand-up please
 ttyl log research                         # its conversation
 ttyl rename 3 api
 ttyl restart research                     # a mate whose session died
-ttyl close research                       # saves memory, then ends the session
-ttyl closed                               # closed in the last 30 days
+ttyl archive research                     # saves memory, leaves the roster, keeps its sessions
+ttyl archived                             # archived in the last 30 days
 ttyl reopen <id>
 ttyl watch                                # print live events
 ttyl status                               # who is doing what

@@ -43,7 +43,7 @@ The profile's `CLAUDE.md` sets who its mates are. Mates are useful first, brief,
 | 2 | Witty | Default. One dry line when the mood allows. |
 | 3 | Unhinged-lite | Roasts your code (affectionately). Never for profiles that touch other people. |
 
-Change it mid-conversation: `dial it down`, `spice 3` or `be boring` sets it for that mate until it closes.
+Change it mid-conversation: `dial it down`, `spice 3` or `be boring` sets it for that mate until it's archived.
 
 ## Memory
 
@@ -52,7 +52,7 @@ Memory belongs to the profile, so what one mate learns the next one knows.
 - **Remembered**: lasting facts about you and your work (people, projects, preferences, decisions and why), and corrections, so no mate repeats a mistake.
 - **Never remembered**: secrets, tokens, anything you mark private, one-off task details.
 - Each write shows a small `noted` chip in the box. Hover to see what was noted; click to open the file.
-- Closing a mate gives it one last turn to save anything lasting.
+- Archiving a mate gives it one last turn to save anything lasting.
 - `forget that` or `forget what you know about X` removes the entry and says what was removed.
 
 Memory is plain Markdown in `memory/`, one file per subject, indexed from `CLAUDE.md`.

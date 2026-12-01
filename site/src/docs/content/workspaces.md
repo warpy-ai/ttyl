@@ -28,7 +28,7 @@ Click a workspace's name: its mates' sessions open and tile, and every other ses
 
 Right-click a mate's icon in the title bar and pick **Move to workspace**: any other workspace, or a new one. Moving a mate into a workspace with different directories or variables restarts it there, with its recent conversation.
 
-![A mate's right-click menu: Rename, Minimize, Move to workspace, New workspace, Close mate](/shots/guide/workspace-move-menu.webp)
+![A mate's right-click menu: Rename, Minimize, Move to workspace, New workspace, Archive mate](/shots/guide/workspace-move-menu.webp)
 
 ## Create a workspace
 
@@ -51,7 +51,7 @@ Type `/workspace create [name]`, or use `+` in workspace settings. The form open
 
 ttyl works locally: mates work **right in your directories**. Their sessions start in the first one and reach the others beside it, so one directory is a project and two or more make a workspace that spans repositories.
 
-Tick **Each mate in its own git worktree** to give every mate its own worktree of each repository instead, so mates never step on each other's work or on your checkout. The [coding team](#a-coding-team-per-workspace) turns it on. Clean worktrees are removed when the mate closes.
+Tick **Each mate in its own git worktree** to give every mate its own worktree of each repository instead, so mates never step on each other's work or on your checkout. The [coding team](#a-coding-team-per-workspace) turns it on. Clean worktrees are removed when the mate is archived.
 
 ### Bring your .env
 
@@ -71,7 +71,7 @@ Right-click a workspace's name, or **Workspaces…** in the menu bar menu. Its s
 - **Directory** empty: each mate works in its own folder.
 - **Environment** values are write-only: a saved one shows as dots, typing replaces it, `×` removes it. They're stored in `<data>/workspaces/<n>.env` with mode `0600`, never in the database.
 - **Remove** moves the workspace's mates to workspace 1. Workspace 1 always exists.
-- **Cleanup** shows what ttyl tidied last. Once a day it removes the worktrees closed mates left behind (their submodule checkouts go with them) and deletes the branches they cut once every commit on them is pushed. Anything with uncommitted or unpushed work is kept and listed here instead. **Clean up now** runs it at once. Open mates are never touched.
+- **Cleanup** shows what ttyl tidied last. Once a day it removes the worktrees archived mates left behind (their submodule checkouts go with them) and deletes the branches they cut once every commit on them is pushed. Anything with uncommitted or unpushed work is kept and listed here instead. **Clean up now** runs it at once. Mates in the roster are never touched.
 
 ![The workspace settings in the Settings sheet](/shots/guide/workspace-settings.webp)
 

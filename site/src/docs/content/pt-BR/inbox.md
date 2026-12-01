@@ -12,9 +12,9 @@ O ttyl organiza seus parças pra você. Os [ajudantes](/docs/helpers/) aparecem 
 | **Precisa de você** | Uma aprovação, pergunta, merge ou erro; uma resposta que você não viu; voltou de Depois; ou travado há 10 minutos. |
 | **Trabalhando** | Rodando, ou travado há menos de 10 minutos. Os envios em segundo plano caem aqui. |
 | **Depois** | Deixado pra depois com [[⌘L]]. As notificações dele esperam até chegar a hora, ou até ele responder, perguntar ou falhar. |
-| **Resolvidos** | Parado com a última resposta lida, depois os parças fechados nos últimos 30 dias. |
+| **Resolvidos** | Parado com a última resposta lida, depois as sessões resolvidas (mais novas primeiro), depois os parças arquivados nos últimos 30 dias. |
 
-Parças em Depois ganham uma meia-lua cor de areia no ícone. Ícones resolvidos ficam apagados até você passar o mouse ou chamar eles. Um parça resolvido há um dia fecha sozinho, a não ser que a sessão dele esteja aberta.
+Parças em Depois ganham uma meia-lua cor de areia no ícone. Ícones resolvidos ficam apagados até você passar o mouse ou chamar eles. Um parça resolvido há um dia resolve a sessão e dorme; ele fica na lista, e sua próxima mensagem acorda ele nessa sessão.
 
 ## A coluna da Caixa de entrada {#the-inbox-column}
 
@@ -36,7 +36,7 @@ Cada linha mostra o parça, o workspace dele e uma frase: a pergunta, o erro, ou
 | --- | --- |
 | [[↑]] [[↓]] | Move o destaque, e o destino junto. |
 | Digitar, depois [[⏎]] | Responde o parça destacado. |
-| [[⌘O]] | Abre a sessão dele e marca como lido. [[⏎]] com o campo vazio faz o mesmo, e reabre um parça fechado. |
+| [[⌘O]] | Abre a sessão dele e marca como lido. [[⏎]] com o campo vazio faz o mesmo, retoma uma sessão resolvida e reabre um parça arquivado. |
 | [[⌘⏎]] / [[⌘⌫]] / [[⌥1]]–[[⌥9]] | Permite, nega ou escolhe uma resposta, pela faixa de pergunta embaixo da pilha. |
 | [[⌘E]] | Resolve: marca como lido e tira de Depois. |
 | [[⌘L]] | Deixa pra depois. |

@@ -77,7 +77,7 @@ A versão curta: [[⌥Space]] pra trazer a janela e digitar, `@nome` ou [[⌘1]]
 | [[⌥⌘A]] | Iguala todas as sessões e devolve uma expandida pro lugar. |
 | [[⌥⌘M]] | Esconde todas as sessões. De novo, sem nenhuma aparecendo, traz as mesmas de volta. |
 | [[⌘]]] / [[⌘[]] | Abre (ou próxima aba do) / fecha o painel lateral de ajudantes. |
-| [[⌘⇧W]] | Fecha o parça (confirme no cartão). Numa aba de terminal: fecha a aba. |
+| [[⌘⇧W]] | Arquiva o parça (confirme no cartão). Numa aba de terminal: fecha a aba. |
 
 ## Voz {#voice}
 
@@ -93,7 +93,7 @@ A versão curta: [[⌥Space]] pra trazer a janela e digitar, `@nome` ou [[⌘1]]
 | --- | --- |
 | Clicar no ícone de um parça na barra de título | Troca pra ele e abre a sessão dele. |
 | [[⌘]]-clique num ícone | Põe ele num grupo. |
-| Clique direito num ícone | Renomear, Minimizar, Mover pro workspace, Fechar parça. |
+| Clique direito num ícone | Renomear, Minimizar, Mover pro workspace, Arquivar parça. |
 | Clicar no nome de um workspace | Mostra aquele workspace. Clique direito pros ajustes dele. |
 | Arrastar um cabeçalho pra outra sessão | Troca as duas de lugar. |
 | Arrastar o vão entre sessões | Move a divisão. |

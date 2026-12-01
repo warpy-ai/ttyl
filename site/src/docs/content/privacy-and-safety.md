@@ -49,4 +49,4 @@ The iPhone app has no account, analytics, ads or tracking, and we don't collect 
 
 ## Audit
 
-Every message, approval verdict, mate start and close, and routine run is logged with its time and client.
+Every message, approval verdict, mate start and archive, and routine run is logged with its time and client.

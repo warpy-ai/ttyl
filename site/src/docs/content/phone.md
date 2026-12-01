@@ -24,7 +24,7 @@ Your mates run on your Mac. Phone access lets a paired device reach the Mac's tt
 | Can | Stays on the Mac |
 | --- | --- |
 | Read mates and their messages | Workspaces, profiles, plugins, integrations, routines |
-| Send messages | Creating or closing mates |
+| Send messages | Creating or archiving mates |
 | Answer questions, approvals and merge cards | GitHub sign-in |
 | Stop or restart a mate | Phone access itself |
 | Send now / remove queued messages | |

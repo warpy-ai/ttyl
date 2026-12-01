@@ -65,7 +65,7 @@ They go to the addressed mate as typed, and Claude Code runs them.
 
 | Section | Actions |
 | --- | --- |
-| Mates | Talk to a mate, open its box, stop it or close it; start a new one; the inbox; message every mate. |
+| Mates | Talk to a mate, open its box, stop it or archive it; start a new one; the inbox; message every mate. |
 | Workspaces | Switch, create or set up a workspace. |
 | Windows | Arrange, minimize or cycle boxes. |
 | Settings & commands | Every settings tab and every `/` command. Picking a command puts it in the field for its arguments. |

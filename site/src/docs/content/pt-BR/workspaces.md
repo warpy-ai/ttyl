@@ -28,7 +28,7 @@ Clique no nome de um workspace: as sessões dos parças dele abrem e se organiza
 
 Clique com o botão direito no ícone de um parça na barra de título e escolha **Mover pro workspace**: qualquer outro workspace, ou um novo. Mover um parça pra um workspace com outra pasta, outros repositórios ou outras variáveis reinicia ele lá, com a conversa recente.
 
-![O menu de clique direito de um parça: Renomear, Minimizar, Mover pro workspace, Workspace novo, Fechar parça](/shots/guide/workspace-move-menu.webp)
+![O menu de clique direito de um parça: Renomear, Minimizar, Mover pro workspace, Workspace novo, Arquivar parça](/shots/guide/workspace-move-menu.webp)
 
 ## Crie um workspace {#create-a-workspace}
 
@@ -48,7 +48,7 @@ Digite `/workspace create [nome]`, ou use o `+` nos ajustes de workspace. O form
 
 ### Repositórios viram worktrees {#repositories-become-worktrees}
 
-Cada parça ganha **a própria worktree do git** de cada repositório do workspace, então os parças nunca pisam no trabalho uns dos outros nem no seu checkout. Worktrees limpas são removidas quando o parça fecha.
+Cada parça ganha **a própria worktree do git** de cada repositório do workspace, então os parças nunca pisam no trabalho uns dos outros nem no seu checkout. Worktrees limpas são removidas quando o parça é arquivado.
 
 ### Traga o seu .env {#bring-your-env}
 
@@ -68,7 +68,7 @@ Clique com o botão direito no nome de um workspace, ou em **Workspaces…** no 
 - **Pasta** vazia: cada parça trabalha na própria pasta.
 - Os valores de **Ambiente** são só de escrita: um salvo aparece como bolinhas, digitar substitui, `×` remove. Eles ficam em `<data>/workspaces/<n>.env` com modo `0600`, nunca no banco de dados.
 - **Remover** move os parças do workspace pro workspace 1. O workspace 1 sempre existe.
-- **Limpeza** mostra o que o ttyl arrumou por último. Uma vez por dia ele remove as worktrees que parças fechados deixaram (os checkouts de submódulos vão junto) e apaga as branches que eles criaram quando todo commit nelas já foi enviado. Qualquer coisa com trabalho sem commit ou sem push fica guardada e listada aqui. **Limpar agora** roda na hora. Parças abertos nunca são tocados.
+- **Limpeza** mostra o que o ttyl arrumou por último. Uma vez por dia ele remove as worktrees que parças arquivados deixaram (os checkouts de submódulos vão junto) e apaga as branches que eles criaram quando todo commit nelas já foi enviado. Qualquer coisa com trabalho sem commit ou sem push fica guardada e listada aqui. **Limpar agora** roda na hora. Parças na lista nunca são tocados.
 
 ![Os ajustes do workspace na folha de Ajustes](/shots/guide/workspace-settings.webp)
 

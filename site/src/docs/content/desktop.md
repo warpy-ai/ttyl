@@ -22,7 +22,7 @@ Hover a mate's icon for `#3 research · running · 2 min` and its current note.
 | Click an icon | Open or focus the mate's session, target it, make its workspace the current one. |
 | [[⌘]]-click | Add the mate to (or remove it from) a group target. |
 | Double-click | Expand its session over the others. |
-| Right-click | Rename · Minimize · Move to workspace · Close mate. |
+| Right-click | Rename · Minimize · Move to workspace · Archive mate. |
 | Drag onto the bar | Attach the mate's session [as context](/docs/input-bar/#give-a-mate-another-mates-work). |
 
 ## Sessions
@@ -71,7 +71,7 @@ Take a snapshot (both ⇧)
 Arrange boxes                ⌥⌘A
 Workspaces…  Team stand-up
 Skills…  Routines…  Profiles…  Apps…  Phone…
-Reopen ›                     closed mates from the last 30 days
+Reopen ›                     mates archived in the last 30 days
 Voice: Off ›                 Off · Push to talk (hold ⌃⌥Space) · Open mic ⌥⌘V
 Speak replies ›              Off · When I talk · Short · Every reply · Stop speaking
 Voices and notifications…

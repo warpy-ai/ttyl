@@ -41,7 +41,7 @@ Um anel vazado quer dizer sem progresso faz um tempo. [[⌘.]] para o turno; `tt
 
 ### Não consigo iniciar outro parça {#i-cant-start-another-mate}
 
-São no máximo nove abertos. O ttyl fecha o parça *resolvido* mais antigo pra abrir espaço; se nenhum estiver resolvido, feche um ([[⌘⇧W]]) ou resolva um na caixa de entrada ([[⌘E]]).
+Rodam no máximo nove sessões. O ttyl resolve o parça parado há mais tempo pra abrir espaço; quando os nove estão ocupados, espere um terminar, arquive um ([[⌘⇧W]]) ou resolva um na caixa de entrada ([[⌘E]]).
 
 ### A voz não me escuta {#voice-doesnt-hear-me}
 
