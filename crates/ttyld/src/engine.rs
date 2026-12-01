@@ -56,6 +56,10 @@ pub struct LaunchSpec {
     /// The mate's own memory folder (`TTYL_MATE_MEMORY`), also in
     /// `add_dirs`; `None` for a helper.
     pub mate_memory: Option<PathBuf>,
+    /// The memory folders of the other mates in its project's roster
+    /// (`TTYL_TEAM_MEMORY`), which it reads without asking and never
+    /// writes. Not in `add_dirs`, which would let Claude write there.
+    pub team_memory: Vec<PathBuf>,
     /// The shared plugins' folders, loaded by every session.
     pub plugins: Vec<PathBuf>,
     /// `plugins.json`, which the SDK worker re-reads before each turn.
@@ -248,6 +252,10 @@ impl Engine for CommandEngine {
             .env("TTYL_ARTIFACTS", &spec.artifacts)
             .env("TTYL_PROJECT_MEMORY", &spec.project_memory)
             .envs(spec.mate_memory.iter().map(|d| ("TTYL_MATE_MEMORY", d)))
+            .env(
+                "TTYL_TEAM_MEMORY",
+                std::env::join_paths(&spec.team_memory).unwrap_or_default(),
+            )
             .stdin(std::process::Stdio::null())
             .spawn()
             .with_context(|| format!("could not start {}", self.program))?;
@@ -397,6 +405,7 @@ mod tests {
             artifacts: "/d/c_abc/artifacts".into(),
             project_memory: "/m/projects/1".into(),
             mate_memory: Some("/m/mates/c_abc".into()),
+            team_memory: vec![],
         };
         let cmd = e.command(&spec).join(" ");
         assert!(cmd.starts_with("tmux new-session -d -s ttyl-c_abc -c /p/default/workspaces/c_abc"));
@@ -474,6 +483,7 @@ mod tests {
             artifacts: "/d/artifacts".into(),
             project_memory: "/m/projects/1".into(),
             mate_memory: None,
+            team_memory: vec![],
         };
         e.start(&spec).unwrap();
         assert_eq!(e.alive("c_1"), Some(true));
@@ -498,7 +508,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_is_told_its_artifacts_and_memory_folders() {
+    fn a_worker_is_told_its_artifacts_and_memory_folders_and_its_teammates() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");
         let e = CommandEngine::new(
@@ -506,7 +516,7 @@ mod tests {
             vec![
                 "-c".into(),
                 format!(
-                    "printf '%s %s %s' \"$TTYL_ARTIFACTS\" \"$TTYL_PROJECT_MEMORY\" \"$TTYL_MATE_MEMORY\" > '{}'",
+                    "printf '%s %s %s %s' \"$TTYL_ARTIFACTS\" \"$TTYL_PROJECT_MEMORY\" \"$TTYL_MATE_MEMORY\" \"$TTYL_TEAM_MEMORY\" > '{}'",
                     out.display()
                 ),
             ],
@@ -532,6 +542,7 @@ mod tests {
             artifacts: "/d/c_1/artifacts".into(),
             project_memory: "/m/projects/1".into(),
             mate_memory: Some("/m/mates/c_1".into()),
+            team_memory: vec!["/m/mates/c_2".into(), "/m/mates/c_3".into()],
         })
         .unwrap();
         for _ in 0..100 {
@@ -542,7 +553,7 @@ mod tests {
         }
         assert_eq!(
             std::fs::read_to_string(out).unwrap(),
-            "/d/c_1/artifacts /m/projects/1 /m/mates/c_1"
+            "/d/c_1/artifacts /m/projects/1 /m/mates/c_1 /m/mates/c_2:/m/mates/c_3"
         );
     }
 

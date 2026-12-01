@@ -182,6 +182,7 @@ mod tests {
             artifacts: tmp.path().join("artifacts"),
             project_memory: tmp.path().join("projects/1"),
             mate_memory: None,
+            team_memory: vec![],
             plugins: vec![],
             plugins_file: tmp.path().join("plugins.json"),
         };
