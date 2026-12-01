@@ -319,12 +319,23 @@ pub(crate) fn valid_key(k: &str) -> bool {
     shape && !reserved
 }
 
-/// The context message a mate gets when it joins a workspace with one.
-pub(crate) fn context_text(n: u32, s: &Settings) -> Option<String> {
-    let title = match &s.name {
+/// How ttyl names workspace `n` to a mate or the owner: `workspace 2
+/// (web)`, or `workspace 2` with no name.
+fn title_of(n: u32, s: &Settings) -> String {
+    match &s.name {
         Some(name) => format!("workspace {n} ({name})"),
         None => format!("workspace {n}"),
-    };
+    }
+}
+
+/// [`title_of`] from the store.
+pub(crate) fn title(db: &Connection, n: u32) -> String {
+    title_of(n, &load(db, n))
+}
+
+/// The context message a mate gets when it joins a workspace with one.
+pub(crate) fn context_text(n: u32, s: &Settings) -> Option<String> {
+    let title = title_of(n, s);
     let note = s.context.trim();
     let team = s.team_issues.as_deref().map(factory::issues_line);
     match (note.is_empty(), team) {
@@ -605,8 +616,10 @@ impl Core {
     }
 
     /// Removes a workspace: its mates move to workspace 1 (restarting if
-    /// that changes their folder), then its settings and variables go.
-    /// Workspace 1 always stays. Returns the mates that moved.
+    /// that changes their folder), the global mates invited in leave its
+    /// roster, one working there going back to its own workspace, then its
+    /// settings and variables go. Workspace 1 always stays. Returns the
+    /// mates that moved.
     pub fn remove_workspace(self: &Arc<Self>, n: u32) -> Result<Vec<String>> {
         check_n(n)?;
         if n == 1 {
@@ -633,14 +646,7 @@ impl Core {
                     .live
                     .get(id)
                     .and_then(|l| l.rec.name.clone())
-                    .filter(|name| {
-                        inner.live.values().any(|o| {
-                            !o.closing
-                                && o.rec.id != *id
-                                && o.rec.workspace == 1
-                                && o.rec.name.as_deref() == Some(name)
-                        })
-                    })
+                    .filter(|name| name_taken(&inner, name, 1, Some(id)))
             };
             if clash.is_some() {
                 let mut inner = self.lock();
@@ -653,6 +659,16 @@ impl Core {
                     ..Default::default()
                 },
             )?;
+        }
+        let guests: Vec<String> = {
+            let inner = self.lock();
+            roster::roster(&inner, n)
+                .filter(|l| l.rec.workspace != n)
+                .map(|l| l.rec.id.clone())
+                .collect()
+        };
+        for id in &guests {
+            self.send_home(id, n)?;
         }
         {
             let inner = self.lock();
@@ -668,6 +684,34 @@ impl Core {
         let _ = std::fs::remove_file(env_path(&self.cfg.data_dir, n));
         self.emit(StreamEvent::WorkspaceRemoved { n });
         Ok(ids)
+    }
+
+    /// Takes an invited mate out of workspace `n`'s roster, its current
+    /// session going back to its own workspace when it is in `n`.
+    fn send_home(&self, id: &str, n: u32) -> Result<()> {
+        let mut inner = self.lock();
+        Self::drop_invite(&mut inner, id, n)?;
+        let rec = open_live(&inner, id)?.rec.clone();
+        if sessions::runs_in(&inner.db, &rec) == n {
+            self.follow(&inner, id, sessions::Follow::Workspace(rec.workspace))?;
+            if self.relaunches(&inner.db, n, rec.workspace) {
+                drop(inner);
+                self.restart(id)?;
+                inner = self.lock();
+            } else {
+                push_context(&mut inner, id);
+            }
+        }
+        self.publish_mate(&inner, id);
+        Ok(())
+    }
+
+    /// Whether a session moving from workspace `from` to `to` restarts its
+    /// worker: another folder, repository or variables. Otherwise the new
+    /// context is enough.
+    pub(super) fn relaunches(&self, db: &Connection, from: u32, to: u32) -> bool {
+        load(db, from).launch_part() != load(db, to).launch_part()
+            || load_env(&self.cfg.data_dir, from) != load_env(&self.cfg.data_dir, to)
     }
 
     /// Sends a mate its workspace's context, unless this session already

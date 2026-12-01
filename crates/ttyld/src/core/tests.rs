@@ -1898,7 +1898,10 @@ async fn handoff_reaches_the_named_mate_with_its_sender() {
     let err = handoff(&f.core, &pm.id, pc, "pm", "x").unwrap_err();
     assert!(err.contains("that's you"), "{err}");
     let err = handoff(&f.core, &pm.id, pc, "design", "x").unwrap_err();
-    assert!(err.contains("Open mates: #2 eng"), "{err}");
+    assert!(
+        err.contains("is in workspace 1 and") && err.contains("Mates there: #2 eng"),
+        "{err}"
+    );
     let err = handoff(&f.core, &pm.id, pc, "#7", "x").unwrap_err();
     assert!(err.contains("no mate #7"), "{err}");
 }
@@ -6762,3 +6765,4 @@ async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
 
 mod grants;
 mod launch;
+mod roster;

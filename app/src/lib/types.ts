@@ -66,6 +66,11 @@ export interface MateView {
   branch?: string
   /** Its current session (`GET /v1/mates/{id}/sessions`). */
   session?: string
+  /** A global mate can be invited into any workspace's roster
+   * (`POST /v1/workspaces/{n}/roster`) and works there in that workspace's session. */
+  global?: boolean
+  /** The workspaces it is invited into, besides its own. */
+  invited?: number[]
 }
 
 export interface PrLink {

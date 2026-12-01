@@ -60,13 +60,14 @@ pub(super) fn resume_file(agent: &str) -> String {
     }
 }
 
-/// A new session of the mate's. Without `run`, the caller makes it the
-/// mate's current one. With `run`, a handoff's run and task, it is the
-/// mate's session in that run, titled from the task, and waits for the mate
-/// to switch to it.
+/// A new session of the mate's in `workspace`. Without `run`, the caller
+/// makes it the mate's current one. With `run`, a handoff's run and task,
+/// it is the mate's session in that run, titled from the task, and waits
+/// for the mate to switch to it.
 pub(super) fn start(
     db: &Connection,
     mate: &Record,
+    workspace: u32,
     at: i64,
     run: Option<(&str, &str)>,
 ) -> rusqlite::Result<String> {
@@ -85,7 +86,7 @@ pub(super) fn start(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
         params![
             id,
-            mate.workspace,
+            workspace,
             mate.id,
             run_id,
             title,
@@ -97,15 +98,19 @@ pub(super) fn start(
     Ok(id)
 }
 
-/// The session a handoff in `run` lands in for the receiving mate: its
-/// session in the run; else its current session when nobody has asked it
-/// anything yet (only ttyld's notes and the mate's answers to them) and it
-/// is in no run, which joins the run; else a new one in the run
-/// (docs/PROJECTS-PHASE-2.md, "2.3 Handoff on sessions and runs").
+/// The session a handoff in `run`, whose work is in `workspace`, lands in
+/// for the receiving mate: its session in the run; else its current
+/// session when nobody has asked it anything yet (only ttyld's notes and
+/// the mate's answers to them), it is in no run, and it is where the new
+/// one would start, which joins the run; else a new one in the run
+/// (docs/PROJECTS-PHASE-2.md, "2.3 Handoff on sessions and runs"). A new
+/// one starts in `workspace` when the mate is in its roster, a global mate
+/// invited there, and otherwise in the mate's own.
 pub(super) fn of_run(
     db: &Connection,
     mate: &Record,
     run: &str,
+    workspace: u32,
     task: &str,
     at: i64,
 ) -> rusqlite::Result<String> {
@@ -119,21 +124,28 @@ pub(super) fn of_run(
     if let Some(id) = found {
         return Ok(id);
     }
+    let workspace = mate.starts_in(workspace);
     let unused: Option<String> = db
         .query_row(
             "UPDATE sessions SET run_id = ?2, title = ?3
              WHERE id = (SELECT session_id FROM mates WHERE id = ?1) AND run_id IS NULL
+               AND workspace = ?4
                AND NOT EXISTS (SELECT 1 FROM messages m
                                WHERE m.session_id = sessions.id AND m.role = 'user'
                                  AND m.kind != 'system')
              RETURNING id",
-            params![mate.id, run, title_of(task).as_deref().unwrap_or(UNTITLED)],
+            params![
+                mate.id,
+                run,
+                title_of(task).as_deref().unwrap_or(UNTITLED),
+                workspace
+            ],
             |r| r.get(0),
         )
         .optional()?;
     match unused {
         Some(id) => Ok(id),
-        None => start(db, mate, at, Some((run, task))),
+        None => start(db, mate, workspace, at, Some((run, task))),
     }
 }
 
@@ -150,6 +162,14 @@ pub(super) fn hand_over(db: &Connection, mate_id: &str, run: &str) -> rusqlite::
         params![mate_id, run, SessionState::Waiting.as_str()],
     )?;
     Ok(())
+}
+
+/// The workspace a run's work is in: the one its first handoff came from.
+pub(super) fn run_workspace(db: &Connection, run: &str) -> rusqlite::Result<Option<u32>> {
+    db.query_row("SELECT workspace FROM runs WHERE id = ?1", [run], |r| {
+        r.get(0)
+    })
+    .optional()
 }
 
 /// The workspace of the mate's current session, or the mate's own when it
@@ -208,6 +228,17 @@ pub(super) fn note_run(
     Ok(())
 }
 
+/// Where a switch takes the mate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum To {
+    /// One of its sessions.
+    Session(String),
+    /// A new session in this workspace: its own, or one whose roster it is
+    /// in. When it has left that roster by the time the session starts,
+    /// the session starts in its own workspace.
+    New(u32),
+}
+
 /// What follows a mate into its current session.
 pub(super) enum Follow {
     /// Open or closed: `active` or `done`.
@@ -220,14 +251,42 @@ pub(super) enum Follow {
 impl Core {
     /// Wraps up the mate's current session (core/wrap_up.rs), then sets it
     /// aside as `waiting`, with the agent's own id for it, and moves the
-    /// mate to session `to`, or to a new one. The worker restarts. On the
-    /// same agent, in the same folder, it resumes `to`'s own conversation;
-    /// otherwise it gets `to`'s last messages, and the switch-agent brief
-    /// when `to` ran on another agent. Returns the mate's current session:
-    /// the one it moved to, or while it wraps up, the one it is leaving.
+    /// mate to session `to`, or with `None` to a new one in its own
+    /// workspace. The worker restarts. On the same agent, in the same
+    /// folder, it resumes `to`'s own conversation; otherwise it gets `to`'s
+    /// last messages, and the switch-agent brief when `to` ran on another
+    /// agent. Returns the mate's current session: the one it moved to, or
+    /// while it wraps up, the one it is leaving.
     pub fn switch_session(&self, mate_id: &str, to: Option<&str>) -> Result<SessionView> {
+        match to {
+            Some(to) => self.switch(mate_id, To::Session(to.into())),
+            None => self.clear(mate_id, None),
+        }
+    }
+
+    /// Clears the mate into a new session in `workspace`: its own (the
+    /// default), or one whose roster it is in (`POST /v1/mates/{id}/clear`).
+    pub fn clear(&self, mate_id: &str, workspace: Option<u32>) -> Result<SessionView> {
+        let n = {
+            let inner = self.lock();
+            let l = open_live(&inner, mate_id)?;
+            let n = workspace.unwrap_or(l.rec.workspace);
+            workspaces::check_n(n)?;
+            if !l.rec.in_roster(n) {
+                return Err(CoreError::Conflict(format!(
+                    "{} isn't in {}'s roster: invite it there first",
+                    l.label(),
+                    workspaces::title(&inner.db, n)
+                )));
+            }
+            n
+        };
+        self.switch(mate_id, To::New(n))
+    }
+
+    fn switch(&self, mate_id: &str, to: To) -> Result<SessionView> {
         open_live(&self.lock(), mate_id)?;
-        if let Some(to) = to {
+        if let To::Session(to) = &to {
             let inner = self.lock();
             let row: Option<(Option<String>, bool)> = inner
                 .db
@@ -253,7 +312,7 @@ impl Core {
                 }
             }
         }
-        self.wrap_up(mate_id, wrap_up::After::Switch(to.map(Into::into)))?;
+        self.wrap_up(mate_id, wrap_up::After::Switch(to))?;
         let inner = self.lock();
         let current = inner.db.query_row(
             &format!("{SELECT_SESSIONS} WHERE s.id = (SELECT session_id FROM mates WHERE id = ?1)"),
@@ -271,7 +330,7 @@ impl Core {
         &self,
         inner: &mut Inner,
         mate_id: &str,
-        to: Option<&str>,
+        to: &To,
         spec: &mut crate::engine::LaunchSpec,
     ) -> Result<Context> {
         let rec = open_live(inner, mate_id)?.rec.clone();
@@ -292,8 +351,8 @@ impl Core {
             |r| r.get(0),
         )?;
         let next = match to {
-            None => start(&tx, &rec, now, None)?,
-            Some(to) => to.to_owned(),
+            To::New(n) => start(&tx, &rec, rec.starts_in(*n), now, None)?,
+            To::Session(to) => to.clone(),
         };
         let workspace: u32 = tx.query_row(
             "SELECT workspace FROM sessions WHERE id = ?1",
@@ -302,8 +361,8 @@ impl Core {
         )?;
         let launch = self.launch_in(inner, &rec, workspace)?;
         let context = match to {
-            None => Context::Native,
-            Some(to) => {
+            To::New(_) => Context::Native,
+            To::Session(to) => {
                 let (was_on, id, ran_in): (String, Option<String>, Option<String>) = tx.query_row(
                     "SELECT agent, native_id, cwd FROM sessions WHERE id = ?1",
                     [to],
@@ -338,7 +397,7 @@ impl Core {
                 }
             }
         };
-        if matches!(context, Context::Replay { .. }) || to.is_none() {
+        if matches!(context, Context::Replay { .. }) || matches!(to, To::New(_)) {
             match std::fs::remove_file(&file) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
                 _ => {}

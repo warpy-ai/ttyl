@@ -441,8 +441,10 @@ impl Core {
             .unwrap_or(0)
     }
 
-    /// Finds the mate a handoff goes to, starting one when a profile of
-    /// that name exists. Returns `Err` with a message for the sender.
+    /// Finds the mate a handoff goes to: by number any open mate, by name
+    /// one in the roster of the workspace the sender works in, starting one
+    /// there when a profile of that name exists. Returns `Err` with a
+    /// message for the sender.
     fn handoff_target(&self, from: &str, to: &str) -> Result<String, String> {
         let want = to
             .trim()
@@ -454,21 +456,16 @@ impl Core {
         let (found, from_ws) = {
             let inner = self.lock();
             let open = || inner.live.values().filter(|l| !l.closing);
-            let from_ws = inner.live.get(from).map(|l| l.rec.workspace).unwrap_or(1);
+            let from_ws = inner
+                .live
+                .get(from)
+                .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
             let hit = match want.parse::<u32>().ok() {
                 Some(n) => match open().find(|l| l.rec.number == n) {
                     Some(l) => Some(l.rec.id.clone()),
                     None => return Err(format!("no mate #{want} is open")),
                 },
-                None => super::by_name(&inner, &want, Some(from_ws))
-                    // A team in this workspace keeps its work here: `eng`
-                    // from another workspace's team doesn't count.
-                    .filter(|l| {
-                        l.rec.workspace == from_ws
-                            || !(workspaces::team_on(&inner.db, from_ws)
-                                && ROLES.iter().any(|r| r.name == want))
-                    })
-                    .map(|l| l.rec.id.clone()),
+                None => super::by_name(&inner, &want, Some(from_ws)).map(|l| l.rec.id.clone()),
             };
             (hit, from_ws)
         };
@@ -476,18 +473,17 @@ impl Core {
             Some(id) => id,
             None => {
                 if self.profile_dir(&want).is_err() {
-                    let names: Vec<String> = self
-                        .list()
-                        .into_iter()
-                        .filter(|c| c.id != from)
-                        .map(|c| match c.name {
-                            Some(n) => format!("#{} {n}", c.number),
-                            None => format!("#{}", c.number),
-                        })
+                    let inner = self.lock();
+                    let mut there: Vec<(u32, String)> = roster::roster(&inner, from_ws)
+                        .filter(|l| l.rec.id != from)
+                        .map(|l| (l.rec.number, l.label()))
                         .collect();
+                    there.sort();
+                    let names: Vec<String> = there.into_iter().map(|(_, s)| s).collect();
                     return Err(format!(
-                        "no mate named `{want}` is open and there is no `{want}` profile to start \
-                         one in. Open mates: {}",
+                        "no mate named `{want}` is in {} and there is no `{want}` profile to \
+                         start one in. Mates there: {}",
+                        workspaces::title(&inner.db, from_ws),
                         if names.is_empty() {
                             "none".into()
                         } else {
@@ -588,7 +584,10 @@ impl Core {
             return Some(Err("that mate just closed".into()));
         };
         let from_label = inner.live.get(from).map(Live::label).unwrap_or_default();
-        let from_workspace = inner.live.get(from).map_or(1, |l| l.rec.workspace);
+        let from_workspace = inner
+            .live
+            .get(from)
+            .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
         let run = current_run(&inner, from).unwrap_or_else(|| new_id("r"));
         let task = truncate(task, MAX_TASK_CHARS);
         let content = match context.map(str::trim).filter(|c| !c.is_empty()) {
@@ -597,8 +596,11 @@ impl Core {
         };
         let result = (|| -> rusqlite::Result<HandoffView> {
             // The receiver continues its own conversation in the run: the
-            // message waits in that session until the mate is in it.
-            let session = sessions::of_run(&inner.db, &to_rec, &run, &task, now)?;
+            // message waits in that session until the mate is in it. A new
+            // one is in the run's workspace when the receiver is in its
+            // roster.
+            let run_workspace = sessions::run_workspace(&inner.db, &run)?.unwrap_or(from_workspace);
+            let session = sessions::of_run(&inner.db, &to_rec, &run, run_workspace, &task, now)?;
             let mut msg = insert_message(
                 &mut inner,
                 &to_id,
@@ -1301,15 +1303,7 @@ impl Core {
                     .unwrap_or_default();
                 let mate = {
                     let inner = self.lock();
-                    inner
-                        .live
-                        .values()
-                        .find(|l| {
-                            !l.closing
-                                && l.rec.workspace == n
-                                && l.rec.name.as_deref() == Some(role.name)
-                        })
-                        .map(|l| l.rec.id.clone())
+                    by_name(&inner, role.name, Some(n)).map(|l| l.rec.id.clone())
                 };
                 RoleView {
                     role: role.name.into(),

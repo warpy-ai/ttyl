@@ -3,7 +3,7 @@
 //! database and the live state behind one mutex and publishes changes on a
 //! broadcast channel for `/v1/stream`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -103,6 +103,10 @@ struct Record {
     parent: Option<String>,
     /// For a helper: the Claude Code agent it runs as (a plugin's agent).
     agent_type: Option<String>,
+    /// It can be invited into any workspace (core/roster.rs).
+    global: bool,
+    /// The workspaces it is invited into, besides its own.
+    invited: BTreeSet<u32>,
 }
 
 struct Live {
@@ -245,18 +249,16 @@ impl Core {
         factory::migrate_global_team(&db, &cfg.profiles_dir);
         let mut live = HashMap::new();
         {
-            let mut stmt = db.prepare(
-                "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                        suggested_once, created_at, workspace, model,
-                        effort, permission_mode, parent_id, agent_type
-                 FROM mates WHERE closed_at IS NULL",
-            )?;
+            let mut stmt = db.prepare(&format!(
+                "SELECT {MATE_COLUMNS} FROM mates WHERE closed_at IS NULL"
+            ))?;
             let rows = stmt.query_map([], row_to_record)?;
             for rec in rows {
                 let rec = rec?;
                 live.insert(rec.id.clone(), Live::new(rec, now));
             }
         }
+        roster::load_invites(&db, &mut live)?;
         sleep_past_nine(&db, &mut live, now)?;
         // A wrap-up doesn't outlive ttyld: one cut short is over.
         db.execute(
@@ -423,6 +425,8 @@ impl Core {
             unread,
             window: l.rec.window,
             workspace: l.rec.workspace,
+            global: l.rec.global,
+            invited: l.rec.invited.iter().copied().collect(),
             model: l.rec.model.clone(),
             effort: l.rec.effort.clone(),
             permission_mode: l.rec.permission_mode,
@@ -638,7 +642,7 @@ impl Core {
                 None => 1,
             };
             let name = match req.name.as_deref().filter(|n| !n.trim().is_empty()) {
-                Some(n) => Some(self.check_name_in(&inner, n, None, workspace)?),
+                Some(n) => Some(self.check_name_in(&inner, n, None, [workspace])?),
                 None => None,
             };
             let model = match req.model.as_deref().map(str::trim) {
@@ -681,6 +685,8 @@ impl Core {
                     .unwrap_or(PermissionMode::Ask),
                 parent: helper.as_ref().map(|h| h.parent.clone()),
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
+                global: false,
+                invited: BTreeSet::new(),
             };
             // A number nobody has used yet (`new_workspace`, `@pam:12`)
             // makes that workspace. Workspace 1 needs no row: it always
@@ -692,7 +698,7 @@ impl Core {
                 Some(_) => None,
                 None => self.make_room(&mut inner, None)?,
             };
-            let session = sessions::start(&inner.db, &rec, rec.created_at, None)?;
+            let session = sessions::start(&inner.db, &rec, rec.workspace, rec.created_at, None)?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -734,29 +740,29 @@ impl Core {
         Ok(Self::view(&inner, l))
     }
 
-    /// A valid name no other open mate in `except`'s workspace has.
-    fn check_name(&self, inner: &Inner, raw: &str, except: Option<&str>) -> Result<String> {
-        let ws = except
-            .and_then(|id| inner.live.get(id))
-            .map(|l| l.rec.workspace)
-            .unwrap_or(1);
-        self.check_name_in(inner, raw, except, ws)
+    /// A valid name for mate `id` that no other mate has in a roster it
+    /// is in: its workspace's, and each one it is invited into.
+    fn check_name(&self, inner: &Inner, raw: &str, id: &str) -> Result<String> {
+        let rec = &open_live(inner, id)?.rec;
+        self.check_name_in(inner, raw, Some(id), rec.rosters())
     }
 
-    /// Names are unique within a workspace, so each workspace can have its
-    /// own coding team (pm, eng, review).
+    /// Names are unique within a workspace's roster, so each workspace can
+    /// have its own coding team (pm, eng, review).
     fn check_name_in(
         &self,
         inner: &Inner,
         raw: &str,
         except: Option<&str>,
-        workspace: u32,
+        workspaces: impl IntoIterator<Item = u32>,
     ) -> Result<String> {
         let name = validate_name(raw).map_err(|e| CoreError::BadRequest(e.to_string()))?;
-        if name_taken(inner, &name, workspace, except) {
-            return Err(CoreError::Conflict(format!(
-                "a mate named `{name}` is open in workspace {workspace}"
-            )));
+        for n in workspaces {
+            if name_taken(inner, &name, n, except) {
+                return Err(CoreError::Conflict(format!(
+                    "a mate named `{name}` is open in workspace {n}"
+                )));
+            }
         }
         Ok(name)
     }
@@ -941,7 +947,7 @@ impl Core {
             let name = if raw.trim().is_empty() {
                 None
             } else {
-                Some(self.check_name(&inner, &raw, Some(id))?)
+                Some(self.check_name(&inner, &raw, id)?)
             };
             self.apply_rename(&mut inner, id, name);
         }
@@ -962,6 +968,9 @@ impl Core {
         if let Some(later) = req.later {
             self.set_later(&mut inner, id, later)?;
         }
+        if let Some(global) = req.global {
+            self.set_global(&mut inner, id, global)?;
+        }
         if let Some(profile) = req.profile.as_deref() {
             let current = &inner.live.get(id).unwrap().rec.profile;
             if profile != current {
@@ -979,10 +988,13 @@ impl Core {
         }
         if let Some(ws) = req.workspace {
             workspaces::check_n(ws)?;
-            let home = inner.live.get(id).unwrap().rec.workspace;
+            let rec = &inner.live.get(id).unwrap().rec;
+            let home = rec.workspace;
             // It runs where its current session is, and the session moves
-            // with it.
-            let from = sessions::runs_in(&inner.db, &inner.live.get(id).unwrap().rec);
+            // with it, unless it is a global mate's in a workspace it is
+            // invited into: that work stays there.
+            let from = sessions::runs_in(&inner.db, rec);
+            let stays = rec.invited.contains(&from);
             if ws != home {
                 if let Some(n) = inner.live.get(id).unwrap().rec.name.clone() {
                     if name_taken(&inner, &n, ws, Some(id)) {
@@ -999,24 +1011,21 @@ impl Core {
                     params![id, ws],
                 )?;
                 inner.live.get_mut(id).unwrap().rec.workspace = ws;
-                self.follow(&inner, id, sessions::Follow::Workspace(ws))?;
+                // Its own workspace's roster needs no invite.
+                Self::drop_invite(&mut inner, id, ws)?;
                 Self::audit(&inner, "mate_workspace", Some(id), &ws.to_string());
-                // Another folder, repository or variables: the session
-                // restarts there with the recent conversation, like a
-                // profile change. Otherwise it only gets the new context.
-                let (a, b) = (
-                    workspaces::load(&inner.db, from),
-                    workspaces::load(&inner.db, ws),
-                );
-                let relaunch = a.launch_part() != b.launch_part()
-                    || workspaces::load_env(&self.cfg.data_dir, from)
-                        != workspaces::load_env(&self.cfg.data_dir, ws);
-                if relaunch {
-                    drop(inner);
-                    self.restart(id)?;
-                    inner = self.lock();
-                } else {
-                    workspaces::push_context(&mut inner, id);
+                if !stays {
+                    self.follow(&inner, id, sessions::Follow::Workspace(ws))?;
+                    // Another folder, repository or variables: the session
+                    // restarts there with the recent conversation, like a
+                    // profile change. Otherwise it only gets the new context.
+                    if self.relaunches(&inner.db, from, ws) {
+                        drop(inner);
+                        self.restart(id)?;
+                        inner = self.lock();
+                    } else {
+                        workspaces::push_context(&mut inner, id);
+                    }
                 }
             }
         }
@@ -1167,6 +1176,7 @@ impl Core {
                 params![id, now],
             )?;
             Self::audit(&inner, "mate_archive", Some(id), "");
+            Self::drop_invites(&mut inner, id)?;
             inner.live.get_mut(id).unwrap().closing = true;
         }
         self.emit(StreamEvent::MateClosed { id: id.into() });
@@ -1309,12 +1319,12 @@ impl Core {
             let row: Option<(Record, i64)> = inner
                 .db
                 .query_row(
-                    "SELECT id, number, name, profile, slot, secret, window, suggested_name,
-                            suggested_once, created_at, workspace, model,
-                            effort, permission_mode, parent_id, agent_type, closed_at
-                     FROM mates WHERE id = ?1 AND closed_at IS NOT NULL",
+                    &format!(
+                        "SELECT {MATE_COLUMNS}, closed_at FROM mates
+                         WHERE id = ?1 AND closed_at IS NOT NULL"
+                    ),
                     [id],
-                    |r| Ok((row_to_record(r)?, r.get(16)?)),
+                    |r| Ok((row_to_record(r)?, r.get(17)?)),
                 )
                 .optional()?;
             let now = now_ms();
@@ -1328,7 +1338,7 @@ impl Core {
             // Its old name may have been taken in the meantime.
             if let Some(n) = rec.name.clone() {
                 if self
-                    .check_name_in(&inner, &n, Some(id), rec.workspace)
+                    .check_name_in(&inner, &n, Some(id), [rec.workspace])
                     .is_err()
                 {
                     rec.name = None;
@@ -1440,7 +1450,7 @@ impl Core {
         if targets.len() == 1 && attachments.is_empty() {
             if let Some(raw) = parse_rename(&text) {
                 let id = targets[0].clone();
-                let name = self.check_name(&inner, &raw, Some(&id))?;
+                let name = self.check_name(&inner, &raw, &id)?;
                 let msg = insert_message(
                     &mut inner,
                     &id,
@@ -2730,7 +2740,7 @@ impl Core {
             return Err("you already suggested a name; a mate suggests only once".into());
         }
         let name = self
-            .check_name(inner, &raw, Some(mate_id))
+            .check_name(inner, &raw, mate_id)
             .map_err(|e| e.to_string())?;
         inner
             .db
@@ -3206,27 +3216,25 @@ fn mark_answered(
     Ok(answered)
 }
 
-/// Whether an open mate other than `except` in `workspace` has `name`.
+/// Whether a mate other than `except` in `workspace`'s roster has `name`.
 fn name_taken(inner: &Inner, name: &str, workspace: u32, except: Option<&str>) -> bool {
-    inner.live.values().any(|l| {
-        !l.closing
-            && Some(l.rec.id.as_str()) != except
-            && l.rec.workspace == workspace
-            && l.rec.name.as_deref() == Some(name)
-    })
+    roster::roster(inner, workspace)
+        .any(|l| Some(l.rec.id.as_str()) != except && l.rec.name.as_deref() == Some(name))
 }
 
-/// The open mate called `name`: the one in `workspace` when there is one
-/// (names repeat across workspaces, like each workspace's `pm`), else the
-/// lowest-numbered one anywhere.
+/// The open mate called `name` in `workspace`'s roster (names repeat
+/// across workspaces, like each workspace's `pm`), or with no workspace
+/// the lowest-numbered one anywhere.
 fn by_name<'a>(inner: &'a Inner, name: &str, workspace: Option<u32>) -> Option<&'a Live> {
-    let mut hits: Vec<&Live> = inner
+    inner
         .live
         .values()
-        .filter(|l| !l.closing && l.rec.name.as_deref() == Some(name))
-        .collect();
-    hits.sort_by_key(|l| (Some(l.rec.workspace) != workspace, l.rec.number));
-    hits.into_iter().next()
+        .filter(|l| {
+            !l.closing
+                && l.rec.name.as_deref() == Some(name)
+                && workspace.is_none_or(|n| l.rec.in_roster(n))
+        })
+        .min_by_key(|l| l.rec.number)
 }
 
 /// An open mate by name or number, for the tools that point at another
@@ -3243,7 +3251,14 @@ fn open_mate(inner: &Inner, from: &str, want: &str) -> Result<String, String> {
     let by_number = want.parse::<u32>().ok();
     let found = match by_number {
         Some(n) => open().find(|l| l.rec.number == n),
-        None => by_name(inner, &want, inner.live.get(from).map(|l| l.rec.workspace)),
+        None => by_name(
+            inner,
+            &want,
+            inner
+                .live
+                .get(from)
+                .map(|l| sessions::runs_in(&inner.db, &l.rec)),
+        ),
     };
     found.map(|l| l.rec.id.clone()).ok_or_else(|| {
         let mut others: Vec<(u32, String)> = open()
@@ -3511,6 +3526,12 @@ fn settings_frame(rec: &Record) -> DaemonFrame {
     }
 }
 
+/// The columns [`row_to_record`] reads, in its order.
+const MATE_COLUMNS: &str = "id, number, name, profile, slot, secret, window, suggested_name,
+     suggested_once, created_at, workspace, model, effort, permission_mode, parent_id,
+     agent_type, global";
+
+/// A mate's row. Its invites are another table's: none until loaded.
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
     let window: Option<String> = r.get(6)?;
     Ok(Record {
@@ -3532,6 +3553,8 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         ),
         parent: r.get(14)?,
         agent_type: r.get(15)?,
+        global: r.get::<_, i64>(16)? != 0,
+        invited: BTreeSet::new(),
     })
 }
 
@@ -3625,6 +3648,7 @@ mod plugins;
 mod pr_sets;
 mod profiles;
 mod prs;
+mod roster;
 mod routines;
 pub(crate) mod sessions;
 mod set;
