@@ -79,9 +79,10 @@ struct HoneycombView: View {
         .frame(height: Self.height)
         .clipped()
         .sensoryFeedback(.selection, trigger: centerIndex)
-        .onAppear { onScreen = true }
-        // After home's first draw, so the unfold plays rather than hiding in it.
-        .task { appeared = true }
+        .onAppear {
+            onScreen = true
+            appeared = true
+        }
         .onDisappear { onScreen = false }
         .onChange(of: mates.first?.id) { _, _ in
             // Something new is most urgent: bring it to the middle.
