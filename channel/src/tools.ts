@@ -249,6 +249,7 @@ export const TOOLS = [
       properties: {
         mate: { type: 'string', description: 'The mate: a name like "eng" or a number like "2".' },
         limit: { type: 'number', description: 'How many of the latest messages, 1 to 50. Default 20.' },
+        session: { type: 'string', description: "One of that mate's sessions, by id. Default: the session it is in now." },
       },
       required: ['mate'],
     },
@@ -360,7 +361,7 @@ export const ArgsSchemas = {
   preview: z.object({ path: z.string(), theme: z.enum(['light', 'dark']).optional() }),
   notify: z.object({ title: z.string().optional(), body: z.string().min(1) }),
   show_box: z.object({ mate: z.string().optional() }),
-  read_box: z.object({ mate: z.string().min(1), limit: z.number().int().min(1).max(50).optional() }),
+  read_box: z.object({ mate: z.string().min(1), limit: z.number().int().min(1).max(50).optional(), session: z.string().min(1).optional() }),
   handoff: z.object({ to: z.string().min(1), task: z.string().min(1), context: z.string().optional() }),
   request_merge: z.object({ pr: z.string().min(1), summary: z.string().min(1) }),
   start_branch: z.object({ name: z.string().min(1) }),
@@ -476,7 +477,12 @@ args: unknown,
     }
     case 'read_box': {
       const a = ArgsSchemas.read_box.parse(args)
-      const text = await hub.request({ type: 'read_box', mate: a.mate, ...(a.limit ? { limit: a.limit } : {}) })
+      const text = await hub.request({
+        type: 'read_box',
+        mate: a.mate,
+        ...(a.limit ? { limit: a.limit } : {}),
+        ...(a.session ? { session: a.session } : {}),
+      })
       return text || 'that box is empty'
     }
     case 'handoff': {

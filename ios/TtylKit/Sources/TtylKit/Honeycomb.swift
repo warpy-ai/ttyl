@@ -25,6 +25,14 @@ public enum Honeycomb {
         return out
     }
 
+    /// The ring a cell from `cells` sits on: 0 for the center, 1 for the
+    /// next six, 2 for the twelve after them.
+    public static func ring(_ index: Int) -> Int {
+        var ring = 0, end = 1
+        while index >= end { ring += 1; end += 6 * ring }
+        return ring
+    }
+
     /// A cell's center in points, `spacing` apart.
     public static func point(q: Int, r: Int, spacing: Double) -> (x: Double, y: Double) {
         (spacing * (Double(q) + Double(r) / 2), spacing * 0.866 * Double(r))

@@ -154,10 +154,12 @@ describe('tools', () => {
     expect((read.content as { text: string }[])[0]!.text).toContain('owner: add CSV export')
     const bad = await client.callTool({ name: 'read_box', arguments: { mate: 'eng', limit: 500 } })
     expect(bad.isError).toBe(true)
+    await client.callTool({ name: 'read_box', arguments: { mate: 'eng', session: 'se_1' } })
     expect(hub.requests).toEqual([
       { type: 'show_box' },
       { type: 'show_box', mate: 'eng' },
       { type: 'read_box', mate: 'eng', limit: 5 },
+      { type: 'read_box', mate: 'eng', session: 'se_1' },
     ])
   })
 

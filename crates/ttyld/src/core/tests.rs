@@ -3205,6 +3205,7 @@ async fn mates_show_and_read_each_others_boxes() {
             req: 4,
             mate: b.number.to_string(),
             limit: Some(5),
+            session: None,
         },
     );
     let Some(DaemonFrame::Answer { req: 4, text }) = read else {
@@ -5662,4 +5663,240 @@ async fn the_sweep_keeps_a_closed_mates_worktree_while_a_session_waits() {
     let v = f.core.sweep();
     assert!(a_tree.exists(), "a waiting session keeps it: {v:?}");
     assert!(!b_tree.exists(), "{v:?}");
+}
+
+// ---- handoff on sessions and runs (phase 2.3) ----------------------------
+
+/// The mate's sessions by id.
+fn sessions_of(f: &Fixture, mate: &str) -> HashMap<String, ttyl_api::api::SessionView> {
+    f.core
+        .mate_sessions(mate)
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.id.clone(), s))
+        .collect()
+}
+
+#[tokio::test]
+async fn handoffs_in_a_run_resume_the_receivers_session_and_a_new_run_gets_a_new_one() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    let (rc, _rrx) = connect(&f.core, &review.id);
+    let session = |m: &str| f.core.get(m).unwrap().session.unwrap();
+
+    // pm → eng: eng's unused session becomes its session in the run.
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    let pm_session = session(&pm.id);
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-42: CSV export").unwrap();
+    let got = events(&mut erx);
+    assert_eq!(got.len(), 1);
+    let r1 = got[0].1.run.clone().unwrap();
+    let s1 = session(&eng.id);
+    assert_eq!(sessions_of(&f, &eng.id).len(), 1);
+    let eng_s1 = &sessions_of(&f, &eng.id)[&s1];
+    assert_eq!(eng_s1.run_id.as_deref(), Some(r1.as_str()));
+    assert_eq!(eng_s1.title, "LIN-42: CSV export");
+    // The sender's session joins the run and waits; it stays current.
+    let pm_s = &sessions_of(&f, &pm.id)[&pm_session];
+    assert_eq!(pm_s.run_id.as_deref(), Some(r1.as_str()));
+    assert_eq!(pm_s.state, SessionState::Waiting);
+    assert_eq!(session(&pm.id), pm_session);
+    worker_saves(&f, &eng.id, "session", "native-lin-42");
+
+    // eng → review, in the same run.
+    handoff(&f.core, &eng.id, ec, "review", "Review o/r#7").unwrap();
+    assert_eq!(sessions_of(&f, &eng.id)[&s1].state, SessionState::Waiting);
+
+    // A second run: eng clears into a new session, titled from the task.
+    f.core.send(to(&[&pm.id], "take LIN-43")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-43: PDF export").unwrap();
+    assert!(events(&mut erx).is_empty(), "the old worker never gets it");
+    let s2 = session(&eng.id);
+    assert_ne!(s2, s1);
+    let eng_s2 = &sessions_of(&f, &eng.id)[&s2];
+    assert_eq!(eng_s2.title, "LIN-43: PDF export");
+    assert_eq!(eng_s2.state, SessionState::Active);
+    let r2 = eng_s2.run_id.clone().unwrap();
+    assert_ne!(r2, r1);
+    assert!(!resume_file(&f, &eng.id, "session").exists());
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    let got = events(&mut erx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, "LIN-43: PDF export\n\nthe spec");
+    worker_saves(&f, &eng.id, "session", "native-lin-43");
+    reply(&f.core, &eng.id, ec, "On it.");
+
+    // review → eng in the first run: eng resumes the session that wrote it.
+    handoff(&f.core, &review.id, rc, "eng", "Changes: add a header row").unwrap();
+    assert_eq!(session(&eng.id), s1);
+    assert_eq!(
+        std::fs::read_to_string(resume_file(&f, &eng.id, "session")).unwrap(),
+        "native-lin-42"
+    );
+    let sessions = sessions_of(&f, &eng.id);
+    assert_eq!(sessions.len(), 2);
+    assert_eq!(sessions[&s1].state, SessionState::Active);
+    assert_eq!(sessions[&s2].state, SessionState::Waiting);
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    let got = events(&mut erx);
+    // A native resume: no replay, only the handoff.
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].1.kind, EventKind::Handoff);
+    assert_eq!(got[0].1.run.as_deref(), Some(r1.as_str()));
+    let in_s1: Vec<String> = f
+        .core
+        .messages(&eng.id, None, 50)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.role == Role::User && m.session.as_deref() == Some(s1.as_str()))
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(
+        in_s1,
+        [
+            "LIN-42: CSV export\n\nthe spec",
+            "Changes: add a header row\n\nthe spec"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (_rc, _rrx) = connect(&f.core, &review.id);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-42").unwrap();
+    let s1 = f.core.get(&eng.id).unwrap().session.unwrap();
+    worker_saves(&f, &eng.id, "session", "native-lin-42");
+    handoff(&f.core, &eng.id, ec, "review", "Review o/r#7").unwrap();
+    let rc = connect(&f.core, &review.id).0;
+
+    // The owner clears eng and gives it something else; it is mid-turn.
+    f.core.switch_session(&eng.id, None).unwrap();
+    let s2 = f.core.get(&eng.id).unwrap().session.unwrap();
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "Draft the notes")).unwrap();
+    assert_eq!(events(&mut erx).len(), 1);
+    let turn = |done| ChannelFrame::Activity {
+        req: 1,
+        turn: "t1".into(),
+        entries: vec![],
+        draft: None,
+        done,
+    };
+    f.core.channel_frame(&eng.id, ec, turn(false));
+
+    // review hands back: eng isn't restarted, and the message waits.
+    handoff(&f.core, &review.id, rc, "eng", "Changes: add a header row").unwrap();
+    f.core.tick();
+    assert_eq!(
+        f.core.get(&eng.id).unwrap().session.as_deref(),
+        Some(s2.as_str())
+    );
+    assert!(events(&mut erx).is_empty());
+
+    // The reply alone doesn't end the turn; its end does.
+    reply(&f.core, &eng.id, ec, "Notes drafted.");
+    f.core.tick();
+    assert_eq!(
+        f.core.get(&eng.id).unwrap().session.as_deref(),
+        Some(s2.as_str())
+    );
+    f.core.channel_frame(&eng.id, ec, turn(true));
+    f.core.tick();
+    assert_eq!(
+        f.core.get(&eng.id).unwrap().session.as_deref(),
+        Some(s1.as_str())
+    );
+    assert_eq!(
+        std::fs::read_to_string(resume_file(&f, &eng.id, "session")).unwrap(),
+        "native-lin-42"
+    );
+
+    // Delivered once, into the run's session; the owner's message stays in its own.
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    let got = events(&mut erx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, "Changes: add a header row\n\nthe spec");
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    assert!(events(&mut erx).is_empty());
+    let log = f.core.messages(&eng.id, None, 50).unwrap();
+    let of = |text: &str| {
+        log.iter()
+            .find(|m| m.text.starts_with(text))
+            .unwrap()
+            .session
+            .clone()
+    };
+    assert_eq!(of("Changes: add a header row"), Some(s1.clone()));
+    assert_eq!(of("Draft the notes"), Some(s2));
+}
+
+#[tokio::test]
+async fn read_box_reads_the_current_session_or_the_one_asked_for() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    let (ca, _arx) = connect(&f.core, &a.id);
+    let _b1 = connect(&f.core, &b.id);
+    f.core.send(to(&[&b.id], "The code word is otter")).unwrap();
+    let first = f.core.get(&b.id).unwrap().session.unwrap();
+    f.core.switch_session(&b.id, None).unwrap();
+    let _b2 = connect(&f.core, &b.id);
+    f.core.send(to(&[&b.id], "Draft the notes")).unwrap();
+    let read = |session: Option<&str>| {
+        helper_frame(
+            &f.core,
+            &a.id,
+            ca,
+            ChannelFrame::ReadBox {
+                req: 4,
+                mate: b.number.to_string(),
+                limit: None,
+                session: session.map(Into::into),
+            },
+        )
+    };
+
+    let now = read(None).unwrap();
+    assert!(now.contains("owner: Draft the notes"), "{now}");
+    assert!(!now.contains("otter"), "{now}");
+    let then = read(Some(&first)).unwrap();
+    assert!(then.contains("owner: The code word is otter"), "{then}");
+    assert!(!then.contains("Draft the notes"), "{then}");
+    assert!(
+        then.contains(&first),
+        "the header names the session: {then}"
+    );
+    // Another mate's session isn't one of b's.
+    let mine = f.core.get(&a.id).unwrap().session.unwrap();
+    let err = read(Some(&mine)).unwrap_err();
+    assert!(err.contains("has no session"), "{err}");
+}
+
+#[tokio::test]
+async fn a_mate_that_only_answered_a_note_takes_the_run_in_its_session() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (rc, mut rrx) = connect(&f.core, &review.id);
+    // A new team mate answers ttyld's workspace note before any work.
+    reply(&f.core, &review.id, rc, "Noted: issues come from Linear.");
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    handoff(&f.core, &pm.id, pc, "review", "Review o/r#7").unwrap();
+    assert_eq!(events(&mut rrx).len(), 1, "no restart");
+    let sessions = f.core.mate_sessions(&review.id).unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].title, "Review o/r#7");
+    assert!(sessions[0].run_id.is_some());
 }

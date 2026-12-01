@@ -1101,6 +1101,16 @@
         }
       }
     },
+    "Stopped at {step}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou em {step}"
+          }
+        }
+      }
+    },
     "Stopped unexpectedly": {
       "localizations": {
         "pt-BR": {
