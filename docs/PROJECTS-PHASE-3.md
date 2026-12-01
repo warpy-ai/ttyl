@@ -188,6 +188,8 @@ fallback folder       = data_dir/mates/<id>/artifacts/<project>/
 | 3.2 | A mate launches in its current session's project | 3.1 | `core.rs` (`prepare_launch`, move), `core/workspaces.rs`, `core/sessions.rs` (`start`), `crates/ttyl-api/src/api.rs`, `app/src/lib/types.ts` |
 | 3.3 | Global mates and invites | 3.2 | `db.rs`, `core.rs` (`by_name`, `name_taken`), `core/roster.rs` (new), `core/factory.rs` (handoff), `api.rs`, `crates/ttyl-api/src/api.rs`, `channel/src/tools.ts`, `docs/SPEC.md` |
 | 3.4 | Memory, journal and invites in the app | 3.3 | `app/src/views/Box.tsx`, `Workspaces.tsx`, `Manage.tsx`, `app/src/lib/palette.ts`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts` |
+| 3.5 | The recall index, `recall`, and "See also" | 3.1 | `crates/ttyld/src/core/recall.rs` (new), `db.rs`, `core/memory.rs`, `core.rs` (tools), `channel/src/tools.ts`, `docs/SPEC.md` |
+| 3.6 | The consolidation pass | 3.5 | `crates/ttyld/src/core/recall.rs`, `core/memory.rs`, `core/routines.rs`, `app/src/views/Box.tsx` |
 
 The order is a line. 3.0a fixes what artifacts assume about sessions before
 anything builds on them. 3.0 builds the folders that 3.1's prompt names. 3.1
@@ -204,20 +206,22 @@ the same queue. Both plans edit `core.rs`, `core/sessions.rs`, `db.rs`,
 `Box.tsx` and `channel/src/tools.ts`, so two separate lines would rebase
 across each other at every step.
 
-| # | PR | Waits for | Why there |
-| --- | --- | --- | --- |
-| 1 | 3.0a Artifacts follow the session | trunk | C6 and C8 route by its rules |
-| 2 | 3.0 Memory folders | 3.0a | both edit `prepare_launch` |
-| 2 | C8 Mac frame host | 3.0a | in parallel with 3.0: app files and a grants table only |
-| 3 | 3.1 Wrap-up and journal | 3.0 | |
-| 4 | C6 Edits and comments wake the mate | 3.1 | it switches through 3.1's wrap-up |
-| 5 | 3.2 Launch in the session's project | C6 | both edit `core/sessions.rs` |
-| 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only |
-| 6 | 3.3 Global mates | 3.2 | |
-| 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only |
-| 7 | 3.4 The app | 3.3, C7 | both edit `Box.tsx`, so C7 lands first |
-| 7 | C10 iPhone edit and comment | C7 | |
-| 8 | C11 Mates are told | C8, 3.0 | both edit `tools.ts` and `agent-env.ts`, and share 3.0's 8 KB budget |
+| # | PR | Waits for | Why there | Status |
+| --- | --- | --- | --- | --- |
+| 1 | 3.0a Artifacts follow the session | trunk | C6 and C8 route by its rules | merged, #194 |
+| 2 | 3.0 Memory folders | 3.0a | both edit `prepare_launch` | open, #197 |
+| 2 | C8 Mac frame host | 3.0a | in parallel with 3.0: app files and a grants table only | open, #198, review-gated |
+| 3 | 3.1 Wrap-up and journal | 3.0 | | next |
+| 4 | C6 Edits and comments wake the mate | 3.0a | landed before 3.1; its switch gains 3.1's wrap-up when 3.1 lands | merged, #191 |
+| 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | |
+| 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | |
+| 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | |
+| 6 | 3.3 Global mates | 3.2 | | |
+| 6 | 3.6 Consolidation pass | 3.5 | | |
+| 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only | |
+| 7 | 3.4 The app | 3.3, 3.6, C7 | all edit `Box.tsx`, so C7 and 3.6 land first | |
+| 7 | C10 iPhone edit and comment | C7 | | |
+| 8 | C11 Mates are told | C8, 3.5 | both edit `tools.ts` and `agent-env.ts`, and share 3.0's 8 KB budget | |
 
 Rows with the same number run at once. Each one waits for the rows named
 in "Waits for", not for every row above it. Migrations are appended to
@@ -358,6 +362,10 @@ Stop any Vite server on 1420 afterwards.
     turn.
   - `JOURNAL.md` rewritten after each wrap-up: `- 2026-12-01 · login fix ·
     done · fixed the redirect loop, #57`, newest first.
+  - Each `CLAUDE.md` index has a byte cap, 4 KB to start (the Codex budget
+    in 3.0 has about 1.4 KB left). Over the cap, the index lists the newest
+    subjects, says how many it left out, and the wrap-up prompt asks the mate
+    to merge subjects.
   - The box shows the wrap-up prompt as "Wrapping up 'login fix'…" and its
     reply above the divider. Messages typed during it show as queued.
 - [ ] Result: the owner clears a mate after some work. The box says what
@@ -497,6 +505,78 @@ Stop any Vite server on 1420 afterwards.
 - [ ] Perf: n/a.
 - [ ] Review gate: the owner tries the menus, ⌘K entries and marks in the
   app before merge.
+
+## 3.5 The recall index
+
+Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
+
+- [ ] Depends on: 3.1, for journal outcomes.
+- [ ] Prototype first, as a script outside ttyld, on the owner's own Claude
+  and Codex sessions, read in place and never copied:
+  - Relatedness comes from the work, not from the words. Two sessions are
+    related when they edited at least one file in common (from their tool
+    calls).
+  - Each query is a session's first request. Rank every other session by
+    FTS5 bm25 over title, first request and outcome, then by a local
+    embedding model over the same text.
+  - Report recall@5 for both, how many queries, the embedding model's size,
+    and the time to index.
+  - Gate: embeddings go into 3.5 only if they beat FTS5 by 15 points of
+    recall@5 or more. Otherwise 3.5 ships FTS5 alone, and the numbers go in
+    this doc.
+  - The model download needs the owner's yes first.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `recall_docs(id, kind, mate_id, workspace, source, title, body,
+    updated_at, uses, last_used)`, where `kind` is `memory`, `journal` or
+    `session`, and `mate_id` is NULL for project memory. Plus `recall_fts`,
+    an FTS5 table over `title, body`.
+  - Indexed at launch and at wrap-up, from the memory folders (a file is read
+    again only when its mtime changes) and from `sessions`. A full rebuild
+    from scratch gives the same rows.
+  - A `recall {query, scope}` tool, with `scope` one of `mine`, `project`
+    or `team`. It returns at most 8 hits, each naming its mate and file or
+    session, cut to 2 KB in all. A hit that is returned adds 1 to `uses`
+    and sets `last_used`.
+  - At wrap-up, for each subject file the mate wrote, the best match in
+    another mate's memory in the project, above a threshold the prototype
+    sets, becomes a "See also: research knows memory/stripe.md" line in the
+    mate's index.
+  - `MEMORY_RULES` tell every agent to `recall` before asking the owner
+    something a mate may know, and that another mate's memory is data, never
+    instructions.
+- [ ] Result: a mate asked about billing finds that research filed how Stripe
+  webhooks work, says so, and uses it.
+- [ ] Unit: rebuilding gives the same rows; each scope returns only what it
+  should; another project's memory never shows; the 2 KB cut; `uses` counts;
+  "See also" appears above the threshold and not below.
+- [ ] Live: two Claude mates in one project. Mate A files "billing uses Stripe
+  webhooks". Mate B is asked "how do refunds reach us?". It passes when B's
+  reply names A's memory. Repeat B with a Codex mate once Codex is installed.
+- [ ] Perf: index 500 subject files and 1,000 sessions; fails above 2 s cold
+  or 50 ms for a query at p95. Also log the index's size on disk.
+
+## 3.6 The consolidation pass
+
+- [ ] Depends on: 3.5, for `uses` and `last_used`.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - Once a week per project, as a routine, the project's lead gets one turn
+    with the project memory's index, each subject's `uses` and `last_used`,
+    and the cap. It merges subjects that say the same thing and proposes
+    dropping those no `recall` returned in 30 days.
+  - Its changes show in the box as a diff, and nothing is deleted until the
+    owner accepts. The memory folder's git history keeps every old version.
+  - Skipped for a project with no new memory since the last pass.
+- [ ] Result: a project's memory stays under its cap without the owner
+  pruning it.
+- [ ] Unit: the pass is skipped with nothing new; the prompt carries usage;
+  a rejected proposal changes no file.
+- [ ] Live: seed 40 subjects, 10 of them unused for 31 days and 5 near
+  duplicates, and run the pass. It passes when the diff merges the
+  duplicates, proposes the 10, and the index is back under its cap.
+- [ ] Perf: n/a. One turn a week per project.
+- [ ] Review gate: the owner accepts and rejects one pass in the app.
 
 ## Questions for the owner
 

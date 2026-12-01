@@ -55,6 +55,8 @@ pub struct Config {
     pub data_dir: PathBuf,
     /// Where profile folders live (`~/ttyl/profiles`).
     pub profiles_dir: PathBuf,
+    /// Project and mate memory (`~/ttyl/memory`, core/memory.rs).
+    pub memory_dir: PathBuf,
     /// The command and arguments that start `ttyl-channel`.
     pub channel_command: Vec<String>,
 }
@@ -814,15 +816,19 @@ impl Core {
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
         let session_ws = sessions::workspace_of(&inner.db, &rec.id)?.unwrap_or(rec.workspace);
         let artifacts = self.artifact_folder(&rec.id, session_ws)?;
+        let memory = memory::prepare(&self.cfg.memory_dir, session_ws, rec)?;
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
             add_dirs: layout
                 .add_dirs
                 .into_iter()
-                .chain([artifacts.clone()])
+                .chain([artifacts.clone(), memory.project.clone()])
+                .chain(memory.mate.clone())
                 .collect(),
             artifacts,
+            project_memory: memory.project,
+            mate_memory: memory.mate,
             repos: layout.repos,
             shared: layout.shared,
             owner_dir: layout.owner_dir,
@@ -3609,6 +3615,7 @@ mod gh_routines;
 mod grants;
 mod helpers;
 mod locale;
+mod memory;
 mod plugins;
 mod pr_sets;
 mod profiles;

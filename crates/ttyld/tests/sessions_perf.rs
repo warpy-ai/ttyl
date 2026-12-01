@@ -146,6 +146,7 @@ async fn migration_and_message_reads() {
         Config {
             data_dir: dir.path().join("data"),
             profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
         Arc::new(ManualEngine),
