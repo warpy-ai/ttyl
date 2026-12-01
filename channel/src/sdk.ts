@@ -11,7 +11,7 @@
 //   picked up. No query starts without a key.
 
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import type {
@@ -323,6 +323,9 @@ export interface Worker {
   close(): void
 }
 
+/** What Claude Code says when the session it was asked to resume is gone. */
+const GONE = /No conversation found with session ID/
+
 /** Variables the SDK may see. Everything else, plan tokens included, stays out. */
 const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'TERM', 'TTYL_ARTIFACTS']
 
@@ -346,6 +349,11 @@ export function createWorker(o: WorkerOptions): Worker {
   const log = (m: string) => o.log?.(m)
   const lookupKey = o.apiKey ?? (() => readApiKey(o.profileDir))
   const sessionFile = join(o.home, 'session')
+  /** The running query resumes a saved session it hasn't started yet, and Claude Code said it's gone. */
+  let resuming = false
+  let gone = false
+  /** Counts queries; a query's prompts stop once a newer one starts. */
+  let generation = 0
   const inbox: Turn[] = []
   let wake: (() => void) | null = null
   let current: Turn | null = null
@@ -451,8 +459,8 @@ export function createWorker(o: WorkerOptions): Worker {
 
   /** When the latest message went to Claude Code, to time its init. */
   let fedAt = 0
-  async function* prompts(): AsyncGenerator<SDKUserMessage> {
-    while (!closed) {
+  async function* prompts(mine: number): AsyncGenerator<SDKUserMessage> {
+    while (!closed && mine === generation) {
       const next = inbox.shift()
       if (!next) {
         await new Promise<void>((r) => (wake = r))
@@ -530,6 +538,8 @@ export function createWorker(o: WorkerOptions): Worker {
     const settings = join(o.profileDir, '.claude/settings.json')
     const cfg = readProfileConfig(o.profileDir)
     const resume = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
+    resuming = !!resume
+    gone = false
     abort = new AbortController()
     const outside = o.mcpServers?.() ?? {}
     outsideJson = JSON.stringify(outside)
@@ -596,7 +606,10 @@ export function createWorker(o: WorkerOptions): Worker {
       abortController: abort,
       ...(o.model || cfg.model ? { model: o.model || cfg.model } : {}),
       ...(resume ? { resume } : {}),
-      stderr: (d) => log(d.trimEnd()),
+      stderr: (d) => {
+        if (GONE.test(d)) gone = true
+        log(d.trimEnd())
+      },
     }
   }
 
@@ -718,7 +731,7 @@ export function createWorker(o: WorkerOptions): Worker {
   }
 
   async function run(auth: Auth) {
-    const q = o.sdk.query({ prompt: prompts(), options: options(auth) })
+    const q = o.sdk.query({ prompt: prompts(++generation), options: options(auth) })
     activeQuery = 'setMcpServers' in q ? (q as Query) : null
     interruptible = typeof (q as Query).interrupt === 'function' ? (q as Query) : null
     tunable = q as Partial<Query>
@@ -744,6 +757,7 @@ export function createWorker(o: WorkerOptions): Worker {
           // so time it from that message, not from a warm start.
           log(`session init ${Date.now() - fedAt} ms after the first message`)
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
+          resuming = false
           const names = m.slash_commands ?? []
           const changed = JSON.stringify(listed) !== JSON.stringify(names)
           listed = names
@@ -761,6 +775,10 @@ export function createWorker(o: WorkerOptions): Worker {
           const frame = rateLimitFrame(m.rate_limit_info)
           if (frame) hub.request(frame).catch((e) => log(`usage report failed: ${e}`))
         } else if (m.type === 'result') {
+          if (resuming && (gone || (m.subtype !== 'success' && GONE.test(m.errors?.join(' ') ?? '')))) {
+            startOver(m.subtype === 'success' ? '' : (m.errors?.join('; ') ?? ''))
+            break
+          }
           // /clear starts a new conversation: resume that one after a restart.
           if (m.session_id) writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
           const answered = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : undefined)
@@ -769,9 +787,11 @@ export function createWorker(o: WorkerOptions): Worker {
         }
       }
     } catch (e) {
-      if (!closed) {
-        log(`query ended: ${(e as Error).message}`)
-        await finishTurn(null, (e as Error).message)
+      const message = (e as Error).message
+      if (!closed && resuming && (gone || GONE.test(message))) startOver(message)
+      else if (!closed) {
+        log(`query ended: ${message}`)
+        await finishTurn(null, message)
       }
     } finally {
       running = null
@@ -780,6 +800,26 @@ export function createWorker(o: WorkerOptions): Worker {
       tunable = null
       // A turn queued while the query was failing starts a fresh one.
       if (!closed && inbox.length > 0) start()
+    }
+  }
+
+  /**
+   * The saved session is gone (its folder moved, or Claude Code pruned it):
+   * forget it and run the turn again in a new session, so the mate never
+   * stays broken. The query ends; `run` starts the next one.
+   */
+  function startOver(why: string) {
+    log(`couldn't resume, starting fresh: ${why}`)
+    rmSync(sessionFile, { force: true })
+    resuming = false
+    generation++
+    if (current) {
+      activity.end()
+      inbox.unshift(current)
+      current = null
+      const done = turnDone
+      turnDone = null
+      done?.()
     }
   }
 

@@ -1,7 +1,7 @@
 // Claude Code's own slash commands in the input bar's `/` menu (docs/DESIGN.md,
-// "Slash commands"): /compact, /clear, /context, /goal and the rest each
-// session reports it can run. The line goes to the addressed mates as typed,
-// and Claude Code runs it.
+// "Slash commands"): /compact, /context, /goal and the rest each session
+// reports it can run. The line goes to the addressed mates as typed, and
+// Claude Code runs it. /clear is ttyl's own (commands-builtin.ts).
 
 import { commandsChanged, passthrough, registerSource, type SlashCommand } from './commands.ts'
 import type { MateView } from './types.ts'
@@ -11,7 +11,6 @@ import { t } from './i18n/index.ts'
 export const DESCRIBED: Record<string, string> = {
   goal: t('Keep working across turns until a goal is met: /goal <criteria>, /goal to see it, /goal clear'),
   compact: t('Summarise the conversation so far to free up context'),
-  clear: t('Start a fresh session (the box keeps its history)'),
   context: t('Show how much of the context window is used'),
   btw: t('Ask a quick side question without changing the task'),
   cost: t('Show what this session has used'),
@@ -24,17 +23,17 @@ export const DESCRIBED: Record<string, string> = {
 }
 
 /** Shown before any session has reported its own list. */
-export const FALLBACK = ['compact', 'clear', 'context', 'goal']
+export const FALLBACK = ['compact', 'context', 'goal']
 
 /**
  * Commands that make no sense through ttyl: interactive terminal screens,
- * sign-in, and ones ttyl has its own version of (/model, /rename).
+ * sign-in, and ones ttyl has its own version of (/model, /rename, /clear).
  */
 const HIDDEN = new Set([
   'model', 'exit', 'quit', 'login', 'logout', 'config', 'settings', 'vim', 'terminal-setup', 'ide', 'resume',
   'status', 'doctor', 'help', 'theme', 'permissions', 'agents', 'mcp', 'hooks', 'memory', 'bug', 'feedback',
   'release-notes', 'upgrade', 'add-dir', 'export', 'privacy-settings', 'statusline', 'output-style', 'plugin',
-  'rewind', 'install-github-app', 'migrate-installer', 'stop', 'workspace', 'rename',
+  'rewind', 'install-github-app', 'migrate-installer', 'stop', 'workspace', 'rename', 'clear',
 ])
 
 /**

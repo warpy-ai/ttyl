@@ -390,14 +390,17 @@ impl Core {
     // ---- views ----------------------------------------------------------
 
     fn view(inner: &Inner, l: &Live) -> MateView {
-        let unread: u32 = inner
+        let (unread, session): (u32, Option<String>) = inner
             .db
             .query_row(
-                "SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND role = 'mate' AND read = 0",
+                "SELECT (SELECT COUNT(*) FROM messages
+                         WHERE mate_id = ?1 AND role = 'mate' AND read = 0),
+                        session_id
+                 FROM mates WHERE id = ?1",
                 [&l.rec.id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
-            .unwrap_or(0);
+            .unwrap_or_default();
         MateView {
             id: l.rec.id.clone(),
             number: l.rec.number,
@@ -429,6 +432,7 @@ impl Core {
             asleep: l.asleep.is_some(),
             prs: Self::prs_of(inner, &l.rec.id),
             branch: set::branch_of(inner, &l.rec.id),
+            session,
         }
     }
 
@@ -686,7 +690,7 @@ impl Core {
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;
             }
-            let session = sessions::start(&inner.db, &rec)?;
+            let session = sessions::start(&inner.db, &rec, rec.created_at)?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -1206,18 +1210,22 @@ impl Core {
     /// Starts a new session in the same workspace for a mate in `error`,
     /// replaying the last 20 messages as context.
     pub fn restart(&self, id: &str) -> Result<MateView> {
-        self.restart_with(id, None)
+        self.restart_with(id, |_, _| Ok(Context::Replay { brief: None }))
     }
 
-    /// [`Core::restart`], with one more note for the new session after the
-    /// conversation (a switch to another agent's brief).
-    fn restart_with(&self, id: &str, brief: Option<&str>) -> Result<MateView> {
+    /// [`Core::restart`]. `between` runs once the old worker has stopped
+    /// and before the new one starts, so it can change the worker's files,
+    /// and says what the new worker gets to pick the conversation up.
+    fn restart_with(
+        &self,
+        id: &str,
+        between: impl FnOnce(&mut Inner, &crate::engine::LaunchSpec) -> Result<Context>,
+    ) -> Result<MateView> {
         let spec = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
             let rec = l.rec.clone();
             let spec = self.prepare_launch(&inner, &rec)?;
-            let history = recent_transcript(&inner.db, id, 20)?;
             let now = now_ms();
             let l = inner.live.get_mut(id).unwrap();
             let channel = l.channel.take();
@@ -1225,16 +1233,27 @@ impl Core {
             l.starting = true;
             drop(channel);
             Self::audit(&inner, "mate_restart", Some(id), "");
-            queue_history(&mut inner, id, &history, "Your previous session ended.")?;
-            if let Some(b) = brief {
-                queue_note(&mut inner, id, b)?;
-            }
             spec
         };
         self.engine.stop(id);
+        let context = {
+            let mut inner = self.lock();
+            between(&mut inner, &spec).and_then(|c| {
+                if let Context::Replay { brief } = &c {
+                    let history = recent_transcript(&inner.db, id, 20)?;
+                    queue_history(&mut inner, id, &history, "Your previous session ended.")?;
+                    if let Some(b) = brief {
+                        queue_note(&mut inner, id, b)?;
+                    }
+                }
+                Ok(c)
+            })
+        };
+        // Started even when `between` failed, so the mate isn't left down.
         if let Err(e) = self.start_session(&spec) {
             self.mark_dead(id, format!("could not start the session: {e:#}"));
         }
+        context?;
         let mut inner = self.lock();
         self.refresh(&mut inner, id, true);
         Ok(Self::view(&inner, open_live(&inner, id)?))
@@ -1386,6 +1405,18 @@ impl Core {
             })?;
             created.push(view.id.clone());
             targets.push(view.id);
+        }
+        // `/clear` from any surface saves the session, for every agent,
+        // instead of reaching the agent as its own command.
+        if text == "/clear" && attachments.is_empty() {
+            for id in &targets {
+                self.switch_session(id, None)?;
+            }
+            return Ok(SendResult {
+                group: None,
+                deliveries: Vec::new(),
+                created,
+            });
         }
 
         let mut inner = self.lock();
@@ -2803,6 +2834,14 @@ impl Core {
     }
 }
 
+/// What a restarted worker gets to pick its conversation up.
+enum Context {
+    /// The session's last 20 messages, then the brief, when there is one.
+    Replay { brief: Option<String> },
+    /// Nothing: the agent resumes its own conversation from its resume file.
+    Native,
+}
+
 /// Queues the recent transcript for a fresh session as a system message, so
 /// it reaches the session first once its channel connects.
 fn queue_history(inner: &mut Inner, id: &str, history: &str, intro: &str) -> rusqlite::Result<()> {
@@ -2884,6 +2923,15 @@ fn insert_message(
     reply_to: Option<&str>,
 ) -> rusqlite::Result<MessageView> {
     inner.seq += 1;
+    let session: Option<String> = inner
+        .db
+        .query_row(
+            "SELECT session_id FROM mates WHERE id = ?1",
+            [mate_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
     let msg = MessageView {
         id: new_id("m"),
         mate_id: mate_id.into(),
@@ -2902,6 +2950,7 @@ fn insert_message(
         search: None,
         attachments: Vec::new(),
         artifact: None,
+        session,
     };
     let role_s = match role {
         Role::User => "user",
@@ -2917,8 +2966,7 @@ fn insert_message(
     inner.db.execute(
         "INSERT INTO messages (id, seq, mate_id, role, kind, text, grp, recipients, reply_to,
                                created_at, session_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10,
-                 (SELECT session_id FROM mates WHERE id = ?3))",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             msg.id,
             inner.seq,
@@ -2929,7 +2977,8 @@ fn insert_message(
             msg.group,
             msg.recipients,
             msg.reply_to,
-            msg.created_at
+            msg.created_at,
+            msg.session
         ],
     )?;
     sessions::touch(&inner.db, mate_id, msg.created_at)?;
@@ -3261,9 +3310,12 @@ fn with_attachment_list(text: &str, attachments: &[Attachment]) -> String {
     out
 }
 
+/// The last `n` messages of the mate's current session.
 fn recent_transcript(db: &Connection, mate_id: &str, n: u32) -> rusqlite::Result<String> {
     let mut stmt = db.prepare(
-        "SELECT role, text FROM messages WHERE mate_id = ?1 AND kind IN ('chat', 'handoff')
+        "SELECT role, text FROM messages
+         WHERE session_id = (SELECT session_id FROM mates WHERE id = ?1)
+           AND kind IN ('chat', 'handoff')
          ORDER BY seq DESC LIMIT ?2",
     )?;
     let mut lines: Vec<String> = stmt
@@ -3361,7 +3413,7 @@ const SELECT_MESSAGES: &str =
     "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
             m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
             m.from_label, m.run, m.search, m.attachments,
-            a.id, a.title, a.kind, m.artifact_version
+            a.id, a.title, a.kind, m.artifact_version, m.session_id
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
      LEFT JOIN artifacts a ON a.id = m.artifact_id";
@@ -3415,6 +3467,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
             }),
             None => None,
         },
+        session: r.get(22)?,
     })
 }
 

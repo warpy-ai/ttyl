@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { claudeCommands, FALLBACK } from './commands-claude.ts'
 
 test('falls back to the common commands until a session reports its own', () => {
-  expect(claudeCommands([]).map((c) => c.name)).toEqual(['goal', 'compact', 'clear', 'context'])
+  expect(claudeCommands([]).map((c) => c.name)).toEqual(['goal', 'compact', 'context'])
   expect(FALLBACK).toContain('goal')
 })
 

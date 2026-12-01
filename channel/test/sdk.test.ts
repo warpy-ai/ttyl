@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
@@ -612,6 +612,48 @@ describe('profile files', () => {
     expect(runs[0]!.resume).toBeUndefined()
     expect(runs[1]!.resume).toBe('s1')
   })
+
+  // Claude Code answers a resume of a session that no longer exists with an
+  // error result (what it does today) or by exiting (what it did before).
+  for (const how of ['an error result', 'exiting'] as const) {
+    test(`a saved session that is gone starts fresh with the same message, after ${how}`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
+      const profileDir = join(dir, 'profile')
+      const workspace = join(profileDir, 'workspaces', 'c_1')
+      const home = join(dir, 'home')
+      mkdirSync(workspace, { recursive: true })
+      mkdirSync(home)
+      writeFileSync(join(profileDir, 'ttyl.json'), '{"mode":"api_key"}')
+      writeFileSync(join(home, 'session'), 'gone')
+      const { sdk, runs } = fakeSdk(async () => 'no idea')
+      const query = sdk.query.bind(sdk)
+      sdk.query = ((p: any) => {
+        if (p.options.resume !== 'gone') return query(p)
+        runs.push(p.options)
+        return (async function* () {
+          for await (const m of p.prompt) {
+            const said = 'No conversation found with session ID: gone'
+            p.options.stderr?.(`${said}\n`)
+            if (how === 'exiting') throw new Error('Claude Code process exited with code 1')
+            yield { type: 'result', subtype: 'error_during_execution', errors: [said], user_message_uuid: m.uuid }
+          }
+        })()
+      }) as any
+      const hub = new FakeHub()
+      const worker = createWorker({ hub, sdk, profileDir, workspace, home, apiKey: () => ({ ok: true, key: 'sk-ant-test' }) })
+      worker.deliver('the code word?', meta('m_1'))
+      await worker.idle()
+      expect(runs.map((r) => r.resume)).toEqual(['gone', undefined])
+      expect(hub.requests).toEqual([{ type: 'reply', text: 'no idea', msg_id: 'm_1' }])
+      expect(readFileSync(join(home, 'session'), 'utf8')).toBe('s2')
+      // The next message goes on in the new session.
+      worker.deliver('and now?', meta('m_2'))
+      await worker.idle()
+      expect(runs).toHaveLength(2)
+      expect(hub.requests.at(-1)).toEqual({ type: 'reply', text: 'no idea', msg_id: 'm_2' })
+      worker.close()
+    })
+  }
 
   test('profile settings and model are passed through', async () => {
     const { runs, worker, profileDir } = setup(async () => 'ok')

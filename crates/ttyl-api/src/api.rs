@@ -97,6 +97,9 @@ pub struct MateView {
     /// or `/branch` (core/set.rs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// Its current session (`GET /v1/mates/{id}/sessions`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 /// A pull request a mate opened or linked (docs/SPEC.md, "Pull requests").
@@ -589,6 +592,10 @@ pub struct MessageView {
     /// the artifact's title. `None` once the artifact is deleted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<ArtifactRef>,
+    /// The session it was said in. Where it changes, the box draws a
+    /// divider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 /// One web search by a mate. Every field comes from the web or the model
