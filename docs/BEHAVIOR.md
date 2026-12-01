@@ -249,8 +249,8 @@ When a wrap-up files a subject that another mate's memory covers too, the mate's
 Once a week, a project's first mate (its lead until you can pick one) tidies the project's memory, so it stays under its cap without you pruning it.
 
 - **What it does.** It merges subjects that say the same thing into one, and proposes dropping those no `recall` has returned in 30 days. It works on a copy, never on the memory itself.
-- **In the box.** "Tidying the project memory…", then its one line, then a card with each changed file as a diff. Nothing changes until you accept (⌘⏎); reject (⌘⌫) leaves every file as it was. Accepting keeps the old versions in the memory folder's git.
-- **No turn** when nothing in the project's memory is new since the last pass. A file a mate changed after the pass refuses the accept: reject it, and next week's pass starts from the memory as it is.
+- **In the box.** "Tidying the project memory…", then its one line, then a card with each changed file as a diff. Nothing changes until you accept (⌘⏎); reject (⌘⌫) leaves every file as it was. The same keys work from the input bar with the lead addressed and the field empty. Accepting keeps the old versions in the memory folder's git.
+- **No turn** when nothing in the project's memory is new since the last pass: the same files, and no subject newly unused. A file a mate changed after the pass refuses the accept: reject it, and next week's pass starts from the memory as it is.
 
 ### What gets remembered
 

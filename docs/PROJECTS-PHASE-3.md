@@ -789,6 +789,17 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
     - The nightly snapshot commits the memory folder on its own thread, so
       an accept could collide with it on git's index lock (a unit test
       did). Commits to a folder now take turns.
+    - From a review of the branch: an ended pass closes its prompt (it was
+      left to be sent again on a reconnect, or to run from the worker's
+      queue, with no copy to work in); a restart ends a running pass
+      `empty`, like a wrap-up, rather than proposing a half-done copy;
+      "nothing new" also compares which subjects are unused, since memory
+      nobody writes still ages, and a pass whose lead never got to it
+      counts for nothing; an accept that stopped partway finishes when
+      tried again; the prompt is left out of a session's preview,
+      `read_box` and the run a handoff joins; and the input bar answers a
+      pass like a merge card, while the card's keys leave a field being
+      typed in alone.
 - [x] Result: a project's memory stays under its cap without the owner
   pruning it (Live: 5,314 bytes of index to 3,459).
 - [x] Unit (`core/tests/consolidate.rs`): the lead works in a copy and the
@@ -800,8 +811,11 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
   runs; the first pass waits for a week-old subject; the lead is the
   first own mate, not a guest, and the next one leads when it's archived;
   no change ends `empty`, a reply mid-turn waits for the turn's end, and
-  a day-long turn is stopped and proposed; the two routes. App:
-  `lib/memory-pass.test.ts`, the history and pt-BR tests.
+  a day-long turn is stopped and proposed; the two routes; a pass its lead
+  never got closes its prompt and doesn't count as seen; subjects aging
+  into unused make the next pass run; a partial accept finishes on retry;
+  a restart ends a running pass. App: `lib/memory-pass.test.ts`,
+  `lib/asks.test.ts`, the history and pt-BR tests.
 - [x] Live, once with a Claude mate as the lead (Codex not installed, see
   Unproven): 40 subjects in workspace 1, 25 distinct and recent, 5 near
   duplicates about `make test`, 10 unchanged for 31 days and never
@@ -835,6 +849,10 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
   keep one a mate still needs; a week of real use says whether that's
   enough. A Codex or ACP lead, and a lead in Ask mode, which waits for the
   owner on every write to the copy.
+- Known gap: the box finds an open proposal among the 200 newest messages
+  it loads. A lead with more than that since its pass hides the card, and
+  the project's next passes wait for an answer nobody sees. Archiving the
+  lead clears it.
 
 ## Questions for the owner
 
