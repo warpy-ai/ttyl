@@ -33,6 +33,19 @@ export function mergeSession(list: SessionView[], s: SessionView): SessionView[]
   return [s, ...list.filter((x) => x.id !== s.id)].sort((a, b) => b.updated_at - a.updated_at)
 }
 
+/**
+ * The box's messages with `m` in them. A new one goes last, and one sent
+ * again replaces itself in place, except one that moved to another session
+ * (what you sent while the mate wrapped up): it goes last, where that
+ * session starts.
+ */
+export function mergeMessage(ms: MessageView[], m: MessageView): MessageView[] {
+  const i = ms.findIndex((x) => x.id === m.id)
+  if (i < 0) return [...ms, m]
+  if (ms[i]!.session !== m.session) return [...ms.slice(0, i), ...ms.slice(i + 1), m]
+  return ms.map((x) => (x.id === m.id ? m : x))
+}
+
 /** A line in the box where the mate moved from one session to another. */
 export interface SessionDivider {
   /** Before the message at this index; the end of the list when it is the length. */

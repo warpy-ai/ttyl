@@ -15,7 +15,7 @@ export function promptHistory(messages: MessageView[]): string[] {
   const out: string[] = []
   for (let i = messages.length - 1; i >= 0 && out.length < HISTORY_MAX; i--) {
     const m = messages[i]!
-    if (m.role !== 'user' || m.from || m.routine || !m.text.trim()) continue
+    if (m.role !== 'user' || m.from || m.routine || m.wrap_up || !m.text.trim()) continue
     if (out[out.length - 1] !== m.text) out.push(m.text)
   }
   return out

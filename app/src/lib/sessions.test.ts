@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { mergeSession, sessionDividers } from './sessions.ts'
+import { mergeMessage, mergeSession, sessionDividers } from './sessions.ts'
 import type { MessageView, SessionView } from './types.ts'
 
 const msg = (id: string, session?: string): MessageView => ({
@@ -44,6 +44,17 @@ test('one session, or messages from before sessions, draw nothing', () => {
   expect(sessionDividers([msg('1', 'a'), msg('2', 'a')], 'a', sessions)).toEqual([])
   expect(sessionDividers([msg('1'), msg('2', 'a')], 'a', sessions)).toEqual([])
   expect(sessionDividers([], 'a', sessions)).toEqual([])
+})
+
+test('what you sent while the mate wrapped up moves past its answer, into the next session', () => {
+  const asked = msg('2', 'a')
+  const box = [msg('1', 'a'), asked, msg('3', 'a')]
+  const moved = mergeMessage(box, { ...asked, session: 'b' })
+  expect(moved.map((m) => m.id)).toEqual(['1', '3', '2'])
+  expect(sessionDividers(moved, 'b', sessions)).toEqual([{ at: 2, saved: 'The code word is otter' }])
+  // Sent again in the same session (a search's results), it stays put; a new one goes last.
+  expect(mergeMessage(box, { ...asked, text: 'edited' }).map((m) => m.text)).toEqual(['1', 'edited', '3'])
+  expect(mergeMessage(box, msg('4', 'a')).map((m) => m.id)).toEqual(['1', '2', '3', '4'])
 })
 
 test('a session event updates the list and keeps it newest first', () => {

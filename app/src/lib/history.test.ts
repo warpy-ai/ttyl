@@ -24,6 +24,7 @@ test('history is your own prompts, newest first, without repeats', () => {
     msg('5', 'user', 'from pm', { from: '#1 pm' }),
     msg('6', 'user', 'daily summary', { routine: 'r1' }),
     msg('7', 'system', 'Stopped'),
+    msg('8', 'user', 'Wrap up this session, “run the tests”: …', { wrap_up: true }),
   ])
   expect(h).toEqual(['run the tests', 'fix the build'])
 })
