@@ -218,13 +218,23 @@ Both tools only reach mates that are already open, so they never start one.
 
 ## Memory
 
-> Coming: a journal of the sessions each mate worked on, and a wrap-up at the end of each session (see [PROJECTS-PHASE-3.md](PROJECTS-PHASE-3.md#31-the-wrap-up-and-the-journal)).
-
 A mate remembers in three layers, so what one mate learns reaches the mates that need it, on Claude, Codex or an ACP agent alike:
 
 - **About you** (owner memory): who you are, your preferences, corrections that apply everywhere. It belongs to the profile, so every mate in that profile knows it.
 - **About the project** (project memory): where things live, how to run it, decisions and their reasons. Every mate working on the project reads and writes it, whatever its profile.
 - **About its own role** (mate memory): lessons and conventions one mate learned. Only that mate reads it, and it follows the mate to every project.
+
+Each mate also keeps a **journal**: one line per session it worked on, newest first, with the date, the session's title, where it stands and what it did (`- 2026-12-01 · login fix · waiting · fixed the redirect loop, #57`).
+
+### The wrap-up
+
+When a session ends, the mate wraps it up: it files anything lasting in the right layer and says in one line what the session did. That line goes in its journal and in the session list.
+
+- **When.** Before you clear it or resume another of its sessions, before it moves to a handoff's or a comment's session on its own, before it falls asleep, and when you archive it.
+- **In the box.** "Wrapping up “login fix”…", then the mate's one line, both above the divider. The mate looks busy meanwhile. What you send it then shows queued and goes to the next session once the wrap-up is over. A handoff or a comment on a doc stays with the session it belongs to.
+- **How long.** One turn, at most 45 seconds. A mate working when you clear it stops first. With no answer in time, its turn stops too, and the line is the first line of its last reply. A memory write waits for your approval like any other in Ask mode, so a mate wrapping up while you're away files nothing.
+- **No turn** for a session with nothing new since its last wrap-up, for a helper, for a mate that is asleep, and for a mate put to sleep to free a slot: that one gets its last reply as its line, so the start waiting for the slot doesn't wait.
+- The answer needs no reading, makes no notification and isn't read aloud.
 
 ### What gets remembered
 
@@ -234,9 +244,8 @@ A mate remembers in three layers, so what one mate learns reaches the mates that
 
 ### How
 
-- Memory is plain files, one per subject (a person, a tool, your preferences), not one per fact. Owner memory is the profile's `memory/`, with an index the mates keep in its `CLAUDE.md`. Project and mate memory live in `~/ttyl/memory`, and ttyl rebuilds their index from each file's first line every time a mate starts (see [SPEC.md](SPEC.md#profiles-memory-skills-and-routines)).
+- Memory is plain files, one per subject (a person, a tool, your preferences), not one per fact. Owner memory is the profile's `memory/`, with an index the mates keep in its `CLAUDE.md`. Project and mate memory live in `~/ttyl/memory`, and ttyl rebuilds their index from each file's first line every time a mate starts and at each wrap-up (see [SPEC.md](SPEC.md#profiles-memory-skills-and-routines)). An index stays under 4 KB: past that it lists the newest subjects and says how many it left out, and the next wrap-up asks the mate to merge subjects.
 - A mate writes memory when it learns something lasting, not at the end of every message. Each write shows a small "noted" chip in the box. Hover shows what was noted, and click opens the file.
-- **Closing a mate** gives it one last turn to save anything lasting from the conversation ("Wrapping up: noted 2 things"). Then the session ends.
 - **Forgetting.** "Forget that" or "forget what you know about X" makes the mate remove the entry and confirm what it removed. Since profiles and memory are committed nightly, nothing is lost for good by mistake.
 - Before acting on a remembered fact that might be stale (a file path, a person's role, a deadline), a mate checks it first.
 
@@ -246,10 +255,10 @@ What's capped is running sessions, not mates (see [PROJECTS.md](PROJECTS.md#limi
 
 - At most nine sessions run at once, roughly what a plan's limits allow when several are busy. A session runs while its mate's worker is up; a sleeping mate runs none. Helpers don't count.
 - A mate that starts or wakes with nine running first settles the idle mate that has been quiet longest: its session settles and it sleeps, keeping its number and its place in the roster. Idle means not mid-turn, nothing on its way to it, and no subagent running. When none of the nine is idle, the start is refused with a note to wait or archive a mate, and a message to a sleeping mate is refused the same way.
-- A mate settled for 24 hours (idle, last reply seen) settles its session and sleeps. It doesn't close. The settled session shows in the inbox's Settled group, and your next message wakes the mate in that session, which is active again.
-- A mate idle for 30 minutes (a helper for 10) goes to sleep to free memory: "waiting · asleep" in its box. Your next message wakes it, picking up the same conversation, after a few seconds' start.
+- A mate settled for 24 hours (idle, last reply seen) settles its session and sleeps, after its wrap-up. It doesn't close. The settled session shows in the inbox's Settled group, and your next message wakes the mate in that session, which is active again.
+- A mate idle for 30 minutes (a helper for 10) wraps up its session and goes to sleep to free memory: "waiting · asleep" in its box. Your next message wakes it, picking up the same conversation, after a few seconds' start.
 - Mates aren't capped. A new mate takes the lowest free number, which can be 10 or more. ⌘1–⌘9 reach numbers 1 to 9; higher ones go by name, ⌘K or `@name`.
-- Archiving a mate takes it out of the roster. Its memory is saved first and its sessions are kept, archived. Archived mates can be reopened from the inbox's Settled group for 30 days, with the last 20 messages as context.
+- Archiving a mate takes it out of the roster. It wraps up its session first, and its sessions are kept, archived. Archived mates can be reopened from the inbox's Settled group for 30 days, with the last 20 messages as context.
 - After a ttyld restart, a mate whose session settled stays asleep, and only the nine mates whose sessions changed last start their workers.
 
 ## Routines
