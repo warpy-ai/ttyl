@@ -15,8 +15,8 @@ use ttyl_api::api::{AddComment, EditArtifact};
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, CloneRepo,
     ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody, IntegrationApp,
-    IssueState, LocaleView, MergeAction, PageMessage, PatchMate, PatchProfile, PatchRoutine,
-    PullComment, PullMerge, PullReview, PutLocale, PutRemote, RemoteView, RenderIn,
+    InviteMate, IssueState, LocaleView, MergeAction, PageMessage, PatchMate, PatchProfile,
+    PatchRoutine, PullComment, PullMerge, PullReview, PutLocale, PutRemote, RemoteView, RenderIn,
     RestoreArtifact, SendMessage, SetArtifactState,
 };
 
@@ -49,6 +49,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
+        .route("/v1/workspaces/{n}/roster", post(invite))
+        .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
         .route("/v1/sessions/settled", get(settled_sessions))
         .route(
             "/v1/workspaces/{n}/team",
@@ -537,6 +539,22 @@ async fn clear_mate(
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.switch_session(&id, None)?))
+}
+
+/// Invites a global mate into a workspace's roster.
+async fn invite(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<InviteMate>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.invite(n, &req.mate_id)?))
+}
+
+async fn uninvite(
+    State(core): State<Arc<Core>>,
+    Path((n, mate)): Path<(u32, String)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.uninvite(n, &mate)?))
 }
 
 async fn resume_session(

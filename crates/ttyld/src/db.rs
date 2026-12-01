@@ -242,6 +242,15 @@ CREATE TABLE IF NOT EXISTS artifact_state (
     state        TEXT NOT NULL,
     updated_at   INTEGER NOT NULL
 );
+
+-- Global mates the owner invited into a workspace's roster
+-- (core/roster.rs). A mate's own workspace needs no row.
+CREATE TABLE IF NOT EXISTS roster_invites (
+    workspace   INTEGER NOT NULL,
+    mate_id     TEXT NOT NULL,
+    invited_at  INTEGER NOT NULL,
+    PRIMARY KEY (workspace, mate_id)
+);
 "#;
 
 pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {
@@ -341,6 +350,8 @@ const MIGRATIONS: &[&str] = &[
     // the `seq` of the newest message the last wrap-up covered.
     "ALTER TABLE sessions ADD COLUMN outcome TEXT",
     "ALTER TABLE sessions ADD COLUMN wrapped_at INTEGER",
+    // A global mate can be invited into any workspace (core/roster.rs).
+    "ALTER TABLE mates ADD COLUMN global INTEGER NOT NULL DEFAULT 0",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

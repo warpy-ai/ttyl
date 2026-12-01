@@ -265,6 +265,8 @@ mod tests {
             permission_mode: Default::default(),
             parent: parent.map(Into::into),
             agent_type: None,
+            global: false,
+            invited: Default::default(),
         }
     }
 

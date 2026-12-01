@@ -319,12 +319,23 @@ pub(crate) fn valid_key(k: &str) -> bool {
     shape && !reserved
 }
 
-/// The context message a mate gets when it joins a workspace with one.
-pub(crate) fn context_text(n: u32, s: &Settings) -> Option<String> {
-    let title = match &s.name {
+/// How ttyl names workspace `n` to a mate or the owner: `workspace 2
+/// (web)`, or `workspace 2` with no name.
+fn title_of(n: u32, s: &Settings) -> String {
+    match &s.name {
         Some(name) => format!("workspace {n} ({name})"),
         None => format!("workspace {n}"),
-    };
+    }
+}
+
+/// [`title_of`] from the store.
+pub(crate) fn title(db: &Connection, n: u32) -> String {
+    title_of(n, &load(db, n))
+}
+
+/// The context message a mate gets when it joins a workspace with one.
+pub(crate) fn context_text(n: u32, s: &Settings) -> Option<String> {
+    let title = title_of(n, s);
     let note = s.context.trim();
     let team = s.team_issues.as_deref().map(factory::issues_line);
     match (note.is_empty(), team) {
@@ -633,14 +644,7 @@ impl Core {
                     .live
                     .get(id)
                     .and_then(|l| l.rec.name.clone())
-                    .filter(|name| {
-                        inner.live.values().any(|o| {
-                            !o.closing
-                                && o.rec.id != *id
-                                && o.rec.workspace == 1
-                                && o.rec.name.as_deref() == Some(name)
-                        })
-                    })
+                    .filter(|name| name_taken(&inner, name, 1, Some(id)))
             };
             if clash.is_some() {
                 let mut inner = self.lock();

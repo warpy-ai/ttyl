@@ -316,15 +316,7 @@ impl Core {
         }
         let existing = {
             let inner = self.lock();
-            inner
-                .live
-                .values()
-                .find(|l| {
-                    !l.closing
-                        && l.rec.name.as_deref() == Some(r.mate.as_str())
-                        && r.workspace.is_none_or(|n| l.rec.workspace == n)
-                })
-                .map(|l| l.rec.id.clone())
+            by_name(&inner, &r.mate, r.workspace).map(|l| l.rec.id.clone())
         };
         let id = match existing {
             Some(id) => id,
