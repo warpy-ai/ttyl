@@ -361,9 +361,11 @@ describe('preview', () => {
       const outside = await client.callTool({ name: 'preview', arguments: { path: '/etc/hosts' } })
       expect(outside.isError).toBe(true)
       expect(JSON.stringify(outside.content)).toContain(`and $TTYL_ARTIFACTS, ${realpathSync(artifacts)}`)
-      // Publishing still takes the workspace's files only: the folder publishes itself.
+      // The folder publishes itself when the turn ends: artifact says so and sends nothing.
       const published = await client.callTool({ name: 'artifact', arguments: { path: join(artifacts, 'packing.html') } })
-      expect(published.isError).toBe(true)
+      expect(published.isError).toBeFalsy()
+      expect(JSON.stringify(published.content)).toContain('publishes it as an artifact when your turn ends')
+      expect(hub.requests).toHaveLength(1)
     } finally {
       if (before === undefined) delete process.env.TTYL_ARTIFACTS
       else process.env.TTYL_ARTIFACTS = before

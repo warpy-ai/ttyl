@@ -512,7 +512,11 @@ args: unknown,
     }
     case 'artifact': {
       const a = ArgsSchemas.artifact.parse(args)
-      const f = workspaceFile(a.path, workspace)
+      const f = workspaceFile(a.path, workspace, process.env.TTYL_ARTIFACTS)
+      const root = realpathSync(workspace)
+      if (f.path !== root && !f.path.startsWith(root + sep)) {
+        return 'That file is in $TTYL_ARTIFACTS, so ttyl publishes it as an artifact when your turn ends; artifact has nothing to do.'
+      }
       const title = a.title?.trim()
       const v = await hub.publish({
         type: 'artifact',
