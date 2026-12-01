@@ -27,6 +27,21 @@ fn idle_after() -> Option<(i64, i64)> {
     }
 }
 
+/// Whether an owner message is on its way to the mate, or delivered and
+/// not answered yet.
+fn pending(inner: &Inner, id: &str, now: i64) -> bool {
+    inner
+        .db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
+                              AND (delivered_at IS NULL OR answered_at IS NULL)
+                              AND (hold_until IS NULL OR hold_until <= ?2))",
+            params![id, now],
+            |r| r.get(0),
+        )
+        .unwrap_or(true)
+}
+
 impl Core {
     /// Puts to sleep every mate idle for long enough, from the watchdog.
     pub(super) fn hibernate_idle(&self, now: i64) {
@@ -50,6 +65,7 @@ impl Core {
                     };
                     !l.closing
                         && l.asleep.is_none()
+                        && l.wrap_up.is_none()
                         && l.channel.is_some()
                         && l.derived.status == Status::Waiting
                         && now - l.last_activity_at >= idle
@@ -67,25 +83,36 @@ impl Core {
             if self.engine.attach_command(&id).is_some() {
                 continue;
             }
-            {
-                let mut inner = self.lock();
-                let undelivered: i64 = inner
-                    .db
-                    .query_row(
-                        "SELECT COUNT(*) FROM messages WHERE mate_id = ?1 AND role = 'user'
-                           AND (delivered_at IS NULL OR answered_at IS NULL)
-                           AND (hold_until IS NULL OR hold_until <= ?2)",
-                        params![id, now],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(1);
-                if undelivered > 0 {
-                    continue;
-                }
-                self.fall_asleep(&mut inner, &id, now, "idle");
+            if pending(&self.lock(), &id, now) {
+                continue;
             }
-            self.engine.stop(&id);
+            // It wraps its session up first (core/wrap_up.rs).
+            if let Err(e) = self.wrap_up(&id, wrap_up::After::Sleep) {
+                tracing::warn!("couldn't put {id} to sleep: {e}");
+            }
         }
+    }
+
+    /// Puts the mate to sleep once its wrap-up is over, unless something
+    /// came for it meanwhile: then it stays awake and gets it.
+    pub(super) fn sleep_now(&self, id: &str) {
+        let now = now_ms();
+        {
+            let mut inner = self.lock();
+            let Some(l) = inner.live.get(id) else {
+                return;
+            };
+            if l.closing || l.asleep.is_some() || l.wrap_up.is_some() {
+                return;
+            }
+            if pending(&inner, id, now) {
+                let _ = flush(&mut inner, id);
+                self.refresh(&mut inner, id, true);
+                return;
+            }
+            self.fall_asleep(&mut inner, id, now, "idle");
+        }
+        self.engine.stop(id);
     }
 
     /// Marks an awake mate asleep. The caller stops its worker once the

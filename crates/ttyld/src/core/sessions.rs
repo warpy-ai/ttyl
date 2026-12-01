@@ -206,15 +206,17 @@ pub(super) enum Follow {
 }
 
 impl Core {
-    /// Sets the mate's current session aside as `waiting`, with the agent's
-    /// own id for it, and moves the mate to session `to`, or to a new one.
-    /// The worker restarts. On the same agent, in the same folder, it
-    /// resumes `to`'s own conversation; otherwise it gets `to`'s last
-    /// messages, and the switch-agent brief when `to` ran on another agent.
+    /// Wraps up the mate's current session (core/wrap_up.rs), then sets it
+    /// aside as `waiting`, with the agent's own id for it, and moves the
+    /// mate to session `to`, or to a new one. The worker restarts. On the
+    /// same agent, in the same folder, it resumes `to`'s own conversation;
+    /// otherwise it gets `to`'s last messages, and the switch-agent brief
+    /// when `to` ran on another agent. Returns the mate's current session:
+    /// the one it moved to, or while it wraps up, the one it is leaving.
     pub fn switch_session(&self, mate_id: &str, to: Option<&str>) -> Result<SessionView> {
+        open_live(&self.lock(), mate_id)?;
         if let Some(to) = to {
             let inner = self.lock();
-            open_live(&inner, mate_id)?;
             let row: Option<(Option<String>, bool)> = inner
                 .db
                 .query_row(
@@ -239,7 +241,7 @@ impl Core {
                 }
             }
         }
-        self.restart_with(mate_id, |inner, spec| self.swap(inner, mate_id, to, spec))?;
+        self.wrap_up(mate_id, wrap_up::After::Switch(to.map(Into::into)))?;
         let inner = self.lock();
         let current = inner.db.query_row(
             &format!("{SELECT_SESSIONS} WHERE s.id = (SELECT session_id FROM mates WHERE id = ?1)"),
@@ -251,7 +253,7 @@ impl Core {
 
     /// [`Core::switch_session`] while the worker is stopped: steps 1 to 3
     /// of docs/PROJECTS-PHASE-2.md, "The data shape".
-    fn swap(
+    pub(super) fn swap(
         &self,
         inner: &mut Inner,
         mate_id: &str,
@@ -321,15 +323,28 @@ impl Core {
             "UPDATE mates SET session_id = ?2 WHERE id = ?1",
             params![mate_id, next],
         )?;
-        // What the owner sent that the old session never got goes to the
-        // new one. Messages waiting for another session, and messages about
-        // an artifact, stay where they are.
-        tx.execute(
-            "UPDATE messages SET session_id = ?2
-             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
-               AND artifact_id IS NULL AND (session_id IS NULL OR session_id = ?3)",
-            params![mate_id, next, saved],
-        )?;
+        // What the owner sent that the old session never got (some of it
+        // while the mate wrapped up) goes to the new one, after everything
+        // said there. Messages tied to a session stay where they are: one
+        // waiting for another session, a handoff, a message about an
+        // artifact.
+        let moved: Vec<String> = tx
+            .prepare(
+                "SELECT id FROM messages
+                 WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
+                   AND artifact_id IS NULL AND kind NOT IN ('handoff', 'wrap_up')
+                   AND (session_id IS NULL OR session_id = ?2)
+                 ORDER BY seq",
+            )?
+            .query_map(params![mate_id, saved], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in &moved {
+            inner.seq += 1;
+            tx.execute(
+                "UPDATE messages SET session_id = ?2, seq = ?3 WHERE id = ?1",
+                params![id, next, inner.seq],
+            )?;
+        }
         tx.commit()?;
         Self::audit(
             inner,
@@ -339,6 +354,14 @@ impl Core {
         );
         self.publish_session_id(inner, &saved)?;
         self.publish_session(inner, mate_id)?;
+        for id in &moved {
+            let message = inner.db.query_row(
+                &format!("{SELECT_MESSAGES} WHERE m.id = ?1"),
+                [id],
+                row_to_message,
+            )?;
+            self.emit(StreamEvent::Message { message });
+        }
         let view = Self::view(inner, open_live(inner, mate_id)?);
         self.emit(StreamEvent::Mate { mate: view });
         Ok(context)
@@ -355,7 +378,7 @@ impl Core {
             inner
                 .live
                 .values()
-                .filter(|l| !l.closing && only.is_none_or(|m| m == l.rec.id))
+                .filter(|l| !l.closing && l.wrap_up.is_none() && only.is_none_or(|m| m == l.rec.id))
                 .filter_map(|l| {
                     let (next, current): (Option<String>, Option<String>) = inner
                         .db
@@ -459,7 +482,7 @@ impl Core {
         }
     }
 
-    fn publish_session_id(&self, inner: &Inner, id: &str) -> rusqlite::Result<()> {
+    pub(super) fn publish_session_id(&self, inner: &Inner, id: &str) -> rusqlite::Result<()> {
         let session = inner
             .db
             .query_row(

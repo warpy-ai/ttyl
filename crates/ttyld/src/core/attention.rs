@@ -192,6 +192,7 @@ impl Core {
         l.rec.parent.is_none()
             && !l.closing
             && l.asleep.is_none()
+            && l.wrap_up.is_none()
             && !l.starting
             && !sessions::mid_turn(inner, l)
             && !undelivered(inner, &l.rec.id, now)
@@ -230,7 +231,9 @@ impl Core {
     }
 
     /// [`Core::room`], settling the mate it picks. Returns that mate; the
-    /// caller stops its worker once the lock is released.
+    /// caller stops its worker once the lock is released. The start waiting
+    /// for its slot doesn't wait for a wrap-up: the mate's session gets the
+    /// fallback outcome with no turn (core/wrap_up.rs).
     pub(super) fn make_room(
         &self,
         inner: &mut Inner,
@@ -239,6 +242,7 @@ impl Core {
         let settled = self.room(inner, except)?;
         if let Some(id) = &settled {
             self.settle_session(inner, id, "made room for another session");
+            self.wrap_up_without_a_turn(inner, id);
             self.fall_asleep(inner, id, now_ms(), "made room for another session");
         }
         Ok(settled)
@@ -264,7 +268,7 @@ impl Core {
     }
 
     /// Settles the session of every mate settled for a day, and puts it to
-    /// sleep when it is still awake and idle.
+    /// sleep, after its wrap-up, when it is still awake and idle.
     pub(super) fn settle_long_idle(&self, now: i64) {
         let after = settle_after();
         let due: Vec<String> = {
@@ -278,22 +282,20 @@ impl Core {
                 .collect()
         };
         for id in due {
-            let stop = {
-                let mut inner = self.lock();
+            let idle = {
+                let inner = self.lock();
                 if !self.settle_session(&inner, &id, "settled for a day") {
                     continue;
                 }
-                let idle = inner
+                inner
                     .live
                     .get(&id)
-                    .is_some_and(|l| self.idle(&inner, l, now));
-                if idle {
-                    self.fall_asleep(&mut inner, &id, now, "settled for a day");
-                }
-                idle
+                    .is_some_and(|l| self.idle(&inner, l, now))
             };
-            if stop {
-                self.engine.stop(&id);
+            if idle {
+                if let Err(e) = self.wrap_up(&id, wrap_up::After::Sleep) {
+                    tracing::warn!("couldn't put {id} to sleep: {e}");
+                }
             }
         }
     }

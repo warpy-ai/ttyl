@@ -1103,26 +1103,30 @@ async fn send_file_is_stored() {
 }
 
 #[tokio::test]
-async fn close_gives_a_last_turn_then_ends() {
+async fn archiving_wraps_up_the_session_then_ends() {
     let f = fixture();
     let a = new(&f.core);
     let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "fix the login redirect")).unwrap();
+    reply(&f.core, &a.id, conn, "Fixed.");
+    let _ = events(&mut rx);
+
     f.core.archive(&a.id).unwrap();
     assert!(f.core.list().is_empty());
     let evs = events(&mut rx);
-    assert_eq!(evs[0].0, CLOSING_TEXT);
-    f.core.channel_frame(
+    assert_eq!(evs.len(), 1, "{evs:?}");
+    assert!(evs[0]
+        .0
+        .starts_with("Wrap up this session, “fix the login redirect”"));
+    reply(
+        &f.core,
         &a.id,
         conn,
-        ChannelFrame::Reply {
-            req: 1,
-            text: "Noted 2 things.".into(),
-            msg_id: None,
-            options: vec![],
-            speak: None,
-        },
+        "Fixed the redirect loop.\nNoted the cookie rule.",
     );
     assert!(!f.core.lock().live.contains_key(&a.id));
+    let s = f.core.mate_sessions(&a.id).unwrap().remove(0);
+    assert_eq!(s.outcome.as_deref(), Some("Fixed the redirect loop."));
 }
 
 #[tokio::test]
@@ -3485,6 +3489,24 @@ fn reply(core: &Arc<Core>, id: &str, conn: u64, text: &str) {
     );
 }
 
+/// The mate gets ttyld's wrap-up prompt and answers it, as its worker
+/// would; what waited for the wrap-up (a switch, sleep, archive) then runs.
+fn answer_wrap_up(
+    core: &Arc<Core>,
+    id: &str,
+    conn: u64,
+    rx: &mut mpsc::UnboundedReceiver<DaemonFrame>,
+    outcome: &str,
+) {
+    let got = events(rx);
+    assert!(
+        got.iter()
+            .any(|(c, m)| m.kind == EventKind::System && c.starts_with("Wrap up this session")),
+        "no wrap-up in {got:?}"
+    );
+    reply(core, id, conn, outcome);
+}
+
 fn later(core: &Core, id: &str, l: ttyl_api::api::Later) -> MateView {
     core.patch(
         id,
@@ -3652,12 +3674,13 @@ async fn a_sleeping_mate_waits_for_room_to_wake() {
     let a = new(&f.core);
     f.core
         .wait_started(&a.id, std::time::Duration::from_secs(10));
-    let (conn, _rx) = connect(&f.core, &a.id);
+    let (conn, mut rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "hi")).unwrap();
     reply(&f.core, &a.id, conn, "Done.");
     read(&f.core, &a.id);
     f.core.age(&a.id, 3_600_000);
     f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Said hi.");
     assert!(f.core.get(&a.id).unwrap().asleep);
     // Nine others start and stay busy.
     let busy: Vec<_> = (0..9).map(|_| new(&f.core)).collect();
@@ -4028,7 +4051,7 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
     .unwrap();
     core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
     let a = new(&core);
-    let (conn, _rx) = connect(&core, &a.id);
+    let (conn, mut rx) = connect(&core, &a.id);
     core.send(to(&[&a.id], "hi")).unwrap();
     reply(&core, &a.id, conn, "hello");
     // The first start runs on its own thread: count only once it's done,
@@ -4042,6 +4065,9 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
 
     core.age(&a.id, 120_000);
     core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    // It wraps up first, then sleeps.
+    assert!(!core.get(&a.id).unwrap().asleep);
+    answer_wrap_up(&core, &a.id, conn, &mut rx, "Said hello.");
     let v = core.get(&a.id).unwrap();
     assert!(v.asleep);
     assert_eq!(v.status, Status::Waiting, "asleep is not an error");
@@ -5844,14 +5870,18 @@ async fn clearing_saves_the_session_and_resuming_brings_its_conversation_back() 
                 ..Default::default()
             })
             .unwrap();
-        let (_c, _rx) = connect(&f.core, &a.id);
+        let (c, mut rx) = connect(&f.core, &a.id);
         f.core.send(to(&[&a.id], "The code word is otter")).unwrap();
         worker_saves(&f, &a.id, file, "native-otter");
         let first = f.core.mate_sessions(&a.id).unwrap().remove(0);
 
-        // Clear: a new current session, the old one waiting. The new
-        // worker starts fresh, with no replay of the old conversation.
-        let fresh = post(&f, &format!("/v1/mates/{}/clear", a.id)).await;
+        // Clear: the mate wraps its session up, then gets a new current
+        // session, the old one waiting. The new worker starts fresh, with
+        // no replay of the old conversation.
+        let wrapping = post(&f, &format!("/v1/mates/{}/clear", a.id)).await;
+        assert_eq!(wrapping.id, first.id, "{model}");
+        answer_wrap_up(&f.core, &a.id, c, &mut rx, "Noted the code word.");
+        let fresh = f.core.mate_sessions(&a.id).unwrap().remove(0);
         assert_ne!(fresh.id, first.id, "{model}");
         assert_eq!(fresh.state, SessionState::Active);
         assert_eq!(fresh.title, "New session");
@@ -5873,6 +5903,7 @@ async fn clearing_saves_the_session_and_resuming_brings_its_conversation_back() 
             .messages(&a.id, None, 10)
             .unwrap()
             .into_iter()
+            .filter(|m| m.role == Role::User && !m.wrap_up)
             .map(|m| m.session)
             .collect();
         assert_eq!(
@@ -5929,11 +5960,12 @@ async fn resuming_a_session_from_another_agent_sends_the_brief() {
             ..Default::default()
         })
         .unwrap();
-    let (_c, _rx) = connect(&f.core, &a.id);
+    let (c, mut rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "The code word is otter")).unwrap();
     worker_saves(&f, &a.id, "codex-thread", "thread-otter");
     let first = f.core.mate_sessions(&a.id).unwrap().remove(0);
     f.core.switch_session(&a.id, None).unwrap();
+    answer_wrap_up(&f.core, &a.id, c, &mut rx, "Noted the code word.");
     f.core
         .patch(
             &a.id,
@@ -5968,14 +6000,16 @@ async fn clear_from_any_surface_and_bad_resumes() {
     let f = fixture();
     let a = new(&f.core);
     let b = new(&f.core);
-    let (_c, mut rx) = connect(&f.core, &a.id);
+    let (c, mut rx) = connect(&f.core, &a.id);
     f.core.send(to(&[&a.id], "Draft the notes")).unwrap();
     let _ = events(&mut rx);
     let first = f.core.mate_sessions(&a.id).unwrap().remove(0);
 
-    // `/clear` typed anywhere clears; the agent never sees it.
+    // `/clear` typed anywhere clears, after the wrap-up; the agent never
+    // sees it.
     let sent = f.core.send(to(&[&a.id], "/clear")).unwrap();
     assert!(sent.deliveries.is_empty());
+    answer_wrap_up(&f.core, &a.id, c, &mut rx, "Drafted the notes.");
     assert_eq!(f.core.mate_sessions(&a.id).unwrap().len(), 2);
     let (_c, mut rx) = connect(&f.core, &a.id);
     assert!(events(&mut rx).is_empty());
@@ -6080,10 +6114,20 @@ async fn handoffs_in_a_run_resume_the_receivers_session_and_a_new_run_gets_a_new
     handoff(&f.core, &eng.id, ec, "review", "Review o/r#7").unwrap();
     assert_eq!(sessions_of(&f, &eng.id)[&s1].state, SessionState::Waiting);
 
-    // A second run: eng clears into a new session, titled from the task.
+    // A second run: eng wraps its session up and clears into a new one,
+    // titled from the task.
     f.core.send(to(&[&pm.id], "take LIN-43")).unwrap();
     handoff(&f.core, &pm.id, pc, "eng", "LIN-43: PDF export").unwrap();
-    assert!(events(&mut erx).is_empty(), "the old worker never gets it");
+    let got = events(&mut erx);
+    assert_eq!(
+        got.len(),
+        1,
+        "the old worker gets only its wrap-up: {got:?}"
+    );
+    assert!(got[0]
+        .0
+        .starts_with("Wrap up this session, “LIN-42: CSV export”"));
+    reply(&f.core, &eng.id, ec, "Handed LIN-42 to review.");
     let s2 = session(&eng.id);
     assert_ne!(s2, s1);
     let eng_s2 = &sessions_of(&f, &eng.id)[&s2];
@@ -6099,8 +6143,10 @@ async fn handoffs_in_a_run_resume_the_receivers_session_and_a_new_run_gets_a_new
     worker_saves(&f, &eng.id, "session", "native-lin-43");
     reply(&f.core, &eng.id, ec, "On it.");
 
-    // review → eng in the first run: eng resumes the session that wrote it.
+    // review → eng in the first run: eng wraps up and resumes the session
+    // that wrote it.
     handoff(&f.core, &review.id, rc, "eng", "Changes: add a header row").unwrap();
+    answer_wrap_up(&f.core, &eng.id, ec, &mut erx, "Started LIN-43.");
     assert_eq!(session(&eng.id), s1);
     assert_eq!(
         std::fs::read_to_string(resume_file(&f, &eng.id, "session")).unwrap(),
@@ -6121,7 +6167,7 @@ async fn handoffs_in_a_run_resume_the_receivers_session_and_a_new_run_gets_a_new
         .messages(&eng.id, None, 50)
         .unwrap()
         .into_iter()
-        .filter(|m| m.role == Role::User && m.session.as_deref() == Some(s1.as_str()))
+        .filter(|m| m.role == Role::User && !m.wrap_up && m.session.as_deref() == Some(s1.as_str()))
         .map(|m| m.text)
         .collect();
     assert_eq!(
@@ -6140,7 +6186,7 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
     let eng = named(&f.core, "eng", None);
     let review = named(&f.core, "review", None);
     let (pc, _prx) = connect(&f.core, &pm.id);
-    let (ec, _erx) = connect(&f.core, &eng.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
     let (_rc, _rrx) = connect(&f.core, &review.id);
     f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
     handoff(&f.core, &pm.id, pc, "eng", "LIN-42").unwrap();
@@ -6151,6 +6197,7 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
 
     // The owner clears eng and gives it something else; it is mid-turn.
     f.core.switch_session(&eng.id, None).unwrap();
+    answer_wrap_up(&f.core, &eng.id, ec, &mut erx, "Handed LIN-42 to review.");
     let s2 = f.core.get(&eng.id).unwrap().session.unwrap();
     let (ec, mut erx) = connect(&f.core, &eng.id);
     f.core.send(to(&[&eng.id], "Draft the notes")).unwrap();
@@ -6182,6 +6229,7 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
     );
     f.core.channel_frame(&eng.id, ec, turn(true));
     f.core.tick();
+    answer_wrap_up(&f.core, &eng.id, ec, &mut erx, "Drafted the notes.");
     assert_eq!(
         f.core.get(&eng.id).unwrap().session.as_deref(),
         Some(s1.as_str())
@@ -6216,10 +6264,11 @@ async fn read_box_reads_the_current_session_or_the_one_asked_for() {
     let a = new(&f.core);
     let b = new(&f.core);
     let (ca, _arx) = connect(&f.core, &a.id);
-    let _b1 = connect(&f.core, &b.id);
+    let (b1, mut brx) = connect(&f.core, &b.id);
     f.core.send(to(&[&b.id], "The code word is otter")).unwrap();
     let first = f.core.get(&b.id).unwrap().session.unwrap();
     f.core.switch_session(&b.id, None).unwrap();
+    answer_wrap_up(&f.core, &b.id, b1, &mut brx, "Noted the code word.");
     let _b2 = connect(&f.core, &b.id);
     f.core.send(to(&[&b.id], "Draft the notes")).unwrap();
     let read = |session: Option<&str>| {
@@ -6268,4 +6317,349 @@ async fn a_mate_that_only_answered_a_note_takes_the_run_in_its_session() {
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].title, "Review o/r#7");
     assert!(sessions[0].run_id.is_some());
+}
+
+// ---- the wrap-up (phase 3.1) ---------------------------------------------
+
+/// The mate's reply to one message, as its worker sends it.
+fn reply_to(core: &Arc<Core>, id: &str, conn: u64, msg_id: &str, text: &str) {
+    core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Reply {
+            req: 9,
+            text: text.into(),
+            msg_id: Some(msg_id.into()),
+            options: vec![],
+            speak: None,
+        },
+    );
+}
+
+/// What the audit log says the mate did, oldest first, of these kinds.
+fn audited(core: &Core, id: &str, kinds: &[&str]) -> Vec<String> {
+    table(
+        &core.lock().db,
+        &format!("SELECT kind FROM audit_log WHERE mate_id = '{id}' ORDER BY id"),
+    )
+    .into_iter()
+    .filter(|k| kinds.contains(&k.as_str()))
+    .collect()
+}
+
+/// Wrap-up prompts still waiting for an answer: none once a wrap-up ends.
+fn open_wrap_ups(core: &Core, id: &str) -> Vec<String> {
+    table(
+        &core.lock().db,
+        &format!(
+            "SELECT id FROM messages
+             WHERE mate_id = '{id}' AND kind = 'wrap_up' AND role = 'user' AND answered_at IS NULL"
+        ),
+    )
+}
+
+/// A mate that got some work done in its session, with its channel.
+fn worked(
+    f: &Fixture,
+    ask: &str,
+    answer: &str,
+) -> (MateView, u64, mpsc::UnboundedReceiver<DaemonFrame>) {
+    let a = new(&f.core);
+    f.core
+        .wait_started(&a.id, std::time::Duration::from_secs(10));
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], ask)).unwrap();
+    reply(&f.core, &a.id, conn, answer);
+    let _ = events(&mut rx);
+    (a, conn, rx)
+}
+
+#[tokio::test]
+async fn a_clear_wraps_the_session_up_then_switches_after_the_answer() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+
+    let current = f.core.switch_session(&a.id, None).unwrap();
+    assert_eq!(current.id, first, "it stays while it wraps up");
+    let got = events(&mut rx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    let (prompt, meta) = &got[0];
+    assert_eq!(meta.kind, EventKind::System);
+    assert!(
+        prompt.starts_with("Wrap up this session, “fix the login redirect”"),
+        "{prompt}"
+    );
+    for folder in [
+        "profiles/default/memory/".to_owned(),
+        "projects/1/memory/".to_owned(),
+        format!("mates/{}/memory/", a.id),
+    ] {
+        assert!(prompt.contains(&folder), "{folder} in {prompt}");
+    }
+
+    // A reply to something else doesn't end it; the one to the prompt does.
+    let asked = f.core.messages(&a.id, None, 10).unwrap()[0].id.clone();
+    reply_to(&f.core, &a.id, conn, &asked, "Also: the tests pass.");
+    assert_eq!(f.core.get(&a.id).unwrap().session, Some(first.clone()));
+    reply_to(
+        &f.core,
+        &a.id,
+        conn,
+        &meta.msg_id,
+        "Fixed the redirect loop, opened #57.\nFiled the cookie rule in projects/1.",
+    );
+    let next = f.core.get(&a.id).unwrap().session.unwrap();
+    assert_ne!(next, first);
+    let saved = &sessions_of(&f, &a.id)[&first];
+    assert_eq!(
+        saved.outcome.as_deref(),
+        Some("Fixed the redirect loop, opened #57.")
+    );
+    assert_eq!(audited(&f.core, &a.id, &["wrap_up"]).len(), 1);
+
+    // The box keeps both in the old session, marked; the answer isn't unread.
+    let wrap: Vec<(Role, Option<String>)> = f
+        .core
+        .messages(&a.id, None, 50)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.wrap_up)
+        .map(|m| (m.role, m.session))
+        .collect();
+    assert_eq!(
+        wrap,
+        [(Role::User, Some(first.clone())), (Role::Mate, Some(first))]
+    );
+    assert_eq!(
+        f.core.get(&a.id).unwrap().unread,
+        2,
+        "Fixed. and the tests line"
+    );
+}
+
+#[tokio::test]
+async fn a_clear_with_nothing_new_since_the_last_wrap_up_switches_at_once() {
+    let f = fixture();
+    // A new session: nothing said in it.
+    let a = new(&f.core);
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    let next = f.core.switch_session(&a.id, None).unwrap().id;
+    assert_ne!(next, first);
+    assert!(events(&mut rx).is_empty());
+
+    // Wrapped up when it went to sleep, then woken with nothing new: the
+    // clear needs no turn.
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "fix the login redirect")).unwrap();
+    reply(&f.core, &a.id, conn, "Fixed.");
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let third = f.core.switch_session(&a.id, None).unwrap().id;
+    assert_ne!(third, next);
+    assert!(events(&mut rx).is_empty());
+    assert_eq!(
+        sessions_of(&f, &a.id)[&next].outcome.as_deref(),
+        Some("Fixed the redirect loop.")
+    );
+}
+
+#[tokio::test]
+async fn a_wrap_up_with_no_answer_ends_after_45_seconds_with_the_last_reply() {
+    let f = fixture();
+    let (a, _conn, mut rx) = worked(
+        &f,
+        "fix the login redirect",
+        "\n  Fixed the redirect loop.\nThe cookie was stale.",
+    );
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    f.core.switch_session(&a.id, None).unwrap();
+    assert_eq!(events(&mut rx).len(), 1);
+
+    let asked = now_ms();
+    f.core.settle_wrap_ups(asked + wrap_up::WRAP_UP_MS - 1_000);
+    assert_eq!(f.core.get(&a.id).unwrap().session, Some(first.clone()));
+    f.core.settle_wrap_ups(asked + wrap_up::WRAP_UP_MS);
+    assert_ne!(f.core.get(&a.id).unwrap().session, Some(first.clone()));
+    assert_eq!(
+        sessions_of(&f, &a.id)[&first].outcome.as_deref(),
+        Some("Fixed the redirect loop.")
+    );
+    assert!(open_wrap_ups(&f.core, &a.id).is_empty());
+}
+
+#[tokio::test]
+async fn what_the_owner_sends_during_a_wrap_up_goes_to_the_next_session() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "write the plan", "Done: plan.md.");
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    let (doc, _) = f
+        .core
+        .publish_artifact(&a.id, Path::new("/work/plan.md"), b"# plan", None)
+        .unwrap();
+    f.core.switch_session(&a.id, None).unwrap();
+    let prompt = events(&mut rx).remove(0).1.msg_id;
+
+    // Sent meanwhile: the owner's message waits, shown queued, and so does
+    // a comment on the plan, which belongs to the plan's session.
+    f.core.send(to(&[&a.id], "now the docs")).unwrap();
+    {
+        let mut inner = f.core.lock();
+        f.core
+            .deliver(
+                &mut inner,
+                &a.id,
+                EventKind::Chat,
+                "Comments on Plan",
+                &[],
+                None,
+                None,
+                Some(About::Artifact(
+                    ArtifactRef {
+                        id: doc,
+                        title: "Plan".into(),
+                        kind: ArtifactKind::Doc,
+                        version: 1,
+                    },
+                    Some(first.clone()),
+                )),
+                None,
+                now_ms(),
+            )
+            .unwrap();
+    }
+    assert!(events(&mut rx).is_empty(), "both wait for the wrap-up");
+    let queued: Vec<String> = f
+        .core
+        .get(&a.id)
+        .unwrap()
+        .queued
+        .into_iter()
+        .map(|q| q.text)
+        .collect();
+    assert_eq!(queued, ["now the docs", "Comments on Plan"]);
+
+    reply_to(&f.core, &a.id, conn, &prompt, "Wrote the plan.");
+    let next = f.core.get(&a.id).unwrap().session.unwrap();
+    assert_ne!(next, first);
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    let at = |text: &str| log.iter().position(|m| m.text == text).unwrap();
+    assert_eq!(log[at("now the docs")].session, Some(next));
+    assert_eq!(log[at("Comments on Plan")].session, Some(first));
+    // In the box it comes after the wrap-up, where its session starts.
+    assert!(at("now the docs") > at("Wrote the plan."));
+
+    // The new worker gets the owner's message only.
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    let got: Vec<String> = events(&mut rx).into_iter().map(|(c, _)| c).collect();
+    assert_eq!(got, ["now the docs"]);
+}
+
+#[tokio::test]
+async fn hibernation_wraps_up_once_then_sleeps() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    read(&f.core, &a.id);
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    assert!(!f.core.get(&a.id).unwrap().asleep);
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    let v = f.core.get(&a.id).unwrap();
+    assert!(v.asleep);
+    assert_eq!(v.session, Some(first.clone()), "sleep keeps the session");
+    assert_eq!(v.unread, 0, "the answer needs no reading");
+    assert_eq!(
+        sessions_of(&f, &a.id)[&first].outcome.as_deref(),
+        Some("Fixed the redirect loop.")
+    );
+
+    // Its worker starts again with nothing new: the next idle stretch
+    // sleeps with no turn.
+    let (_c, mut rx) = connect(&f.core, &a.id);
+    f.core.age(&a.id, 3_600_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    assert!(events(&mut rx).is_empty());
+    assert_eq!(
+        audited(&f.core, &a.id, &["wrap_up", "mate_asleep"]),
+        ["wrap_up", "mate_asleep", "mate_asleep"]
+    );
+}
+
+#[tokio::test]
+async fn making_room_stores_the_last_reply_with_no_turn() {
+    let f = fixture();
+    // The oldest idle mate makes room for a tenth: no turn, the fallback.
+    let (a, _conn, mut rx) = worked(&f, "fix the login redirect", "Fixed the redirect loop.");
+    read(&f.core, &a.id);
+    f.core.age(&a.id, 60_000);
+    let busy: Vec<_> = (0..8).map(|_| new(&f.core)).collect();
+    for v in &busy {
+        f.core.send(to(&[&v.id], "work")).unwrap();
+    }
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    new(&f.core);
+    assert!(f.core.get(&a.id).unwrap().asleep);
+    assert!(events(&mut rx).is_empty());
+    assert_eq!(
+        sessions_of(&f, &a.id)[&first].outcome.as_deref(),
+        Some("Fixed the redirect loop.")
+    );
+    assert!(audited(&f.core, &a.id, &["wrap_up"]).is_empty());
+}
+
+#[tokio::test]
+async fn archiving_a_sleeping_mate_stores_the_last_reply_with_no_turn() {
+    let f = fixture();
+    // Asleep with work never wrapped up, as a mate past nine is when ttyld
+    // starts.
+    let (b, _conn, mut rx) = worked(&f, "draft the notes", "Drafted.");
+    let session = f.core.get(&b.id).unwrap().session.unwrap();
+    {
+        let mut inner = f.core.lock();
+        f.core.fall_asleep(&mut inner, &b.id, now_ms(), "test");
+    }
+    f.core.archive(&b.id).unwrap();
+    assert!(!f.core.lock().live.contains_key(&b.id));
+    assert!(events(&mut rx).is_empty());
+    assert_eq!(
+        sessions_of(&f, &b.id)[&session].outcome.as_deref(),
+        Some("Drafted.")
+    );
+    assert!(audited(&f.core, &b.id, &["wrap_up"]).is_empty());
+}
+
+#[tokio::test]
+async fn an_archive_during_a_clears_wrap_up_wins() {
+    let f = fixture();
+    let (a, conn, mut rx) = worked(&f, "fix the login redirect", "Fixed.");
+    f.core.switch_session(&a.id, None).unwrap();
+    f.core.archive(&a.id).unwrap();
+    assert!(f.core.list().is_empty());
+    // One wrap-up only; its answer closes the mate instead of switching.
+    answer_wrap_up(&f.core, &a.id, conn, &mut rx, "Fixed the redirect loop.");
+    assert!(!f.core.lock().live.contains_key(&a.id));
+    assert_eq!(f.core.mate_sessions(&a.id).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_restart_during_a_wrap_up_ends_it_and_the_switch_still_happens() {
+    let f = fixture();
+    let (a, _conn, mut rx) = worked(&f, "fix the login redirect", "Fixed the redirect loop.");
+    let first = f.core.get(&a.id).unwrap().session.unwrap();
+    f.core.switch_session(&a.id, None).unwrap();
+    assert_eq!(events(&mut rx).len(), 1);
+    f.core.restart(&a.id).unwrap();
+    let next = f.core.get(&a.id).unwrap().session.unwrap();
+    assert_ne!(next, first);
+    assert_eq!(
+        sessions_of(&f, &a.id)[&first].outcome.as_deref(),
+        Some("Fixed the redirect loop.")
+    );
+    assert!(open_wrap_ups(&f.core, &a.id).is_empty());
 }

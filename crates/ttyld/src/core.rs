@@ -27,8 +27,6 @@ use crate::util::{new_id, new_secret, now_ms, secrets_match, write_private};
 pub const NUMBER_RESERVE_MS: i64 = 10 * 60_000;
 /// Archived mates can be reopened for this long.
 pub const REOPEN_WINDOW_MS: i64 = 30 * 24 * 3_600_000;
-/// How long a closing mate gets to save its memory.
-pub const CLOSE_GRACE_MS: u64 = 45_000;
 /// Largest file a mate may send.
 pub const MAX_FILE_BYTES: usize = 25 * 1024 * 1024;
 /// The longest spoken version of a reply a mate can attach.
@@ -46,8 +44,6 @@ const CODE_SETTINGS: &str = include_str!("../../../profiles/code/.claude/setting
 
 pub const NUDGE_TEXT: &str = "You've been quiet for 10 minutes. If you're stuck, say so; \
 if you're working, update your status.";
-pub const CLOSING_TEXT: &str = "This mate is being archived. Save anything lasting from this \
-conversation to memory in one turn, then reply with one line saying what you noted.";
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -148,6 +144,9 @@ struct Live {
     inbox: attention::Inbox,
     /// Since when its session has been stopped for being idle (core/sleep.rs).
     asleep: Option<i64>,
+    /// Its current session's wrap-up, while it waits for the mate's answer
+    /// (core/wrap_up.rs).
+    wrap_up: Option<wrap_up::WrapUp>,
     /// Its session is being started (worktrees, then the engine), so the
     /// watchdog doesn't take the engine's silence for a dead session.
     starting: bool,
@@ -183,6 +182,7 @@ impl Live {
             turn_ended: false,
             inbox: attention::Inbox::default(),
             asleep: None,
+            wrap_up: None,
             starting: false,
             closing: false,
             notified: Vec::new(),
@@ -258,6 +258,12 @@ impl Core {
             }
         }
         sleep_past_nine(&db, &mut live, now)?;
+        // A wrap-up doesn't outlive ttyld: one cut short is over.
+        db.execute(
+            "UPDATE messages SET answered_at = ?1
+             WHERE kind = 'wrap_up' AND role = 'user' AND answered_at IS NULL",
+            [now],
+        )?;
         let (events, _) = broadcast::channel(1024);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
@@ -1128,12 +1134,12 @@ impl Core {
         Self::audit(inner, "rename", Some(id), name.as_deref().unwrap_or(""));
     }
 
-    /// Archives a mate: it leaves the roster at once, gets one last turn
-    /// to save memory, then its worker stops. Its sessions are kept,
+    /// Archives a mate: it leaves the roster at once, wraps up its session
+    /// (core/wrap_up.rs), then its worker stops. Its sessions are kept,
     /// archived, and it can be reopened for 30 days.
-    pub fn archive(self: &Arc<Self>, id: &str) -> Result<()> {
+    pub fn archive(&self, id: &str) -> Result<()> {
         self.terms.close_mate(id, &self.events);
-        let connected = {
+        {
             let mut inner = self.lock();
             open_live(&inner, id)?;
             let now = now_ms();
@@ -1152,40 +1158,15 @@ impl Core {
                 params![id, now],
             )?;
             Self::audit(&inner, "mate_archive", Some(id), "");
-            let l = inner.live.get_mut(id).unwrap();
-            l.closing = true;
-            l.send(DaemonFrame::Event {
-                attachments: Vec::new(),
-                content: CLOSING_TEXT.into(),
-                meta: EventMeta {
-                    mate_id: id.into(),
-                    msg_id: new_id("s"),
-                    kind: EventKind::System,
-                    sender: "ttyld".into(),
-                    group: None,
-                    recipients: None,
-                    from: None,
-                    run: None,
-                },
-            })
-        };
+            inner.live.get_mut(id).unwrap().closing = true;
+        }
         self.emit(StreamEvent::MateClosed { id: id.into() });
         // Its helpers go with it.
         let helpers = Self::helpers_of(&self.lock(), id);
         for h in helpers {
             let _ = self.archive(&h);
         }
-        if connected {
-            let core = Arc::clone(self);
-            let id = id.to_owned();
-            tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(CLOSE_GRACE_MS)).await;
-                core.finish_close(&id);
-            });
-        } else {
-            self.finish_close(id);
-        }
-        Ok(())
+        self.wrap_up(id, wrap_up::After::Archive)
     }
 
     fn finish_close(&self, id: &str) {
@@ -1231,6 +1212,9 @@ impl Core {
         id: &str,
         between: impl FnOnce(&mut Inner, &crate::engine::LaunchSpec) -> Result<Context>,
     ) -> Result<MateView> {
+        // A restart ends a wrap-up in flight: it gets its fallback outcome,
+        // and what was to follow runs first.
+        self.end_wrap_up(id, now_ms(), true);
         let (spec, settled) = {
             let mut inner = self.lock();
             let l = open_live(&inner, id)?;
@@ -1900,24 +1884,19 @@ impl Core {
         }
         l.channel = None;
         l.disconnected_since = Some(now_ms());
-        let closing = l.closing;
         self.end_turn(l, mate_id, now_ms());
         self.subagents_lost(&mut inner, mate_id);
-        if closing {
-            drop(inner);
-            self.publish_artifact_folder(mate_id);
-            self.finish_close(mate_id);
-            return;
-        }
-        // Undelivered-but-sent messages go out again on reconnect.
+        // Undelivered-but-sent messages go out again on reconnect; a
+        // wrap-up's prompt doesn't, since the wrap-up ends here.
         let _ = inner.db.execute(
             "UPDATE messages SET delivered_at = NULL
-             WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL",
+             WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL AND kind != 'wrap_up'",
             [mate_id],
         );
         self.refresh(&mut inner, mate_id, false);
         drop(inner);
         self.publish_artifact_folder(mate_id);
+        self.settle_wrap_up(mate_id, now_ms());
     }
 
     /// Handles one frame from an authenticated channel. Returns the ack to
@@ -2253,13 +2232,7 @@ impl Core {
             out
         };
         self.publish_artifact_folder(mate_id);
-        let closing_reply = {
-            let inner = self.lock();
-            inner.live.get(mate_id).is_some_and(|l| l.closing)
-        };
-        if closing_reply && result.is_ok() {
-            self.finish_close(mate_id);
-        }
+        self.settle_wrap_up(mate_id, now_ms());
         Some(DaemonFrame::Ack {
             req,
             ok: result.is_ok(),
@@ -2298,12 +2271,17 @@ impl Core {
 
     /// Stops the mate's running turn. Messages queued behind it still run.
     pub fn stop(&self, id: &str) -> Result<MateView> {
-        let mut inner = self.lock();
-        open_live(&inner, id)?;
-        if !self.stop_turn(&mut inner, id, "Stopped")? {
-            return Err(CoreError::Conflict("it isn't working on anything".into()));
-        }
-        Ok(Self::view(&inner, inner.live.get(id).unwrap()))
+        let view = {
+            let mut inner = self.lock();
+            open_live(&inner, id)?;
+            if !self.stop_turn(&mut inner, id, "Stopped")? {
+                return Err(CoreError::Conflict("it isn't working on anything".into()));
+            }
+            Self::view(&inner, inner.live.get(id).unwrap())
+        };
+        // A stopped wrap-up is over.
+        self.settle_wrap_up(id, now_ms());
+        Ok(view)
     }
 
     /// Tells the session to end its turn and settles the books: the turn's
@@ -2495,7 +2473,7 @@ impl Core {
             l.reported_emoji = None;
         }
         let closing = l.closing;
-        let msg = insert_message(
+        let mut msg = insert_message(
             inner,
             mate_id,
             Role::Mate,
@@ -2506,6 +2484,17 @@ impl Core {
             answered.as_deref(),
         )
         .map_err(|e| e.to_string())?;
+        // The answer to a wrap-up shows in the box, but needs no reading.
+        if Self::answers_wrap_up(inner, mate_id) {
+            inner
+                .db
+                .execute(
+                    "UPDATE messages SET kind = 'wrap_up', read = 1 WHERE id = ?1",
+                    [&msg.id],
+                )
+                .map_err(|e| e.to_string())?;
+            msg.wrap_up = true;
+        }
         Self::link_prs(inner, mate_id, &prs::pr_urls(&text));
         let options: Vec<String> = options
             .into_iter()
@@ -2821,6 +2810,7 @@ impl Core {
     /// silence, and nudges a stalled mate once.
     pub fn tick(&self) {
         let now = now_ms();
+        self.settle_wrap_ups(now);
         self.tick_routines(now);
         self.release_due(now);
         self.send_due_comments(now);
@@ -3078,12 +3068,14 @@ fn insert_message(
 
 /// Sends every undelivered owner message to the channel, oldest first.
 /// A message for another of the mate's sessions waits until the mate
-/// switches to it (`Core::switch_due`).
+/// switches to it (`Core::switch_due`), and all of them wait while the
+/// mate wraps up a session.
 fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
     let Some(l) = inner.live.get(mate_id) else {
         return Ok(());
     };
-    if l.channel.is_none() {
+    // A wrap-up holds the rest until it ends (core/wrap_up.rs).
+    if l.channel.is_none() || l.wrap_up.is_some() {
         return Ok(());
     }
     type Pending = (
@@ -3633,3 +3625,4 @@ mod switch;
 mod tests;
 mod usage;
 mod workspaces;
+mod wrap_up;
