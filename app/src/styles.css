@@ -2348,3 +2348,17 @@ body { background: var(--window-bg); }
 }
 .msg.session-divider::before, .msg.session-divider::after { content: ''; flex: 1; border-top: 1px solid var(--edge); }
 .msg.session-divider span { max-width: 80%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- the memory pass (components/MemoryPass.tsx): docs/PROJECTS-PHASE-3.md, 3.6 ---- */
+.memory-pass .q { background: var(--tint-2); color: white; }
+.memory-pass .pass-counts { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 26px; }
+.memory-pass .pass-files { display: grid; gap: 6px; margin: 8px 0 0 26px; }
+.memory-pass .pass-file summary { cursor: pointer; font-size: 12.5px; padding: 2px 0; }
+.memory-pass .pass-file summary:focus-visible { outline: 2px solid var(--ask); outline-offset: 2px; border-radius: 4px; }
+.memory-pass .pass-file .art-diff { margin-top: 4px; }
+.memory-pass .pass-file .pr-line { cursor: text; }
+.memory-pass .pass-file .pr-line:hover { box-shadow: none; }
+.memory-pass .pass-kind { color: var(--text-dim); font-size: 11.5px; }
+.memory-pass .pass-kind.dropped { color: var(--pr-del); }
+.memory-pass .pass-kind.added { color: var(--pr-add); }
+.memory-pass .why.fail { color: var(--error); }
