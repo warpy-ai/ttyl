@@ -450,6 +450,8 @@ pub struct IntegrationsConfig {
     /// OAuth apps ttyl ships with (`builtin_apps`), by app name. An app the
     /// owner saved wins.
     pub apps: HashMap<String, IntegrationApp>,
+    /// The `gh` whose `gh auth token` merges when the profile has no GitHub sign-in.
+    pub gh_cli: Option<PathBuf>,
 }
 
 /// What ttyld remembers about connections (no secrets).
@@ -1821,9 +1823,9 @@ impl Integrations {
         Ok(map)
     }
 
-    /// Squash-merges a pull request with the profile's GitHub sign-in and
-    /// returns the merge commit. Only ever called for a merge card the
-    /// owner said yes to.
+    /// Squash-merges a pull request with the profile's GitHub sign-in, or
+    /// `gh`'s when the profile has none, and returns the merge commit. Only
+    /// ever called for a merge card the owner said yes to.
     pub async fn github_merge(
         &self,
         profile: &str,
@@ -1835,17 +1837,20 @@ impl Integrations {
             .ok()
             .and_then(|p| p.rest_api.clone())
             .ok_or_else(|| anyhow::anyhow!("GitHub isn't available in this build"))?;
-        let headers = self.headers("github", profile).await.map_err(|e| match e {
-            CoreError::NotFound(_) => {
-                anyhow::anyhow!("connect GitHub for the {profile} profile first (Manage, Apps)")
-            }
-            other => anyhow::anyhow!("{other}"),
-        })?;
-        let auth = headers
-            .get("Authorization")
-            .and_then(|v| v.as_str())
-            .unwrap_or_default()
-            .to_owned();
+        let auth = match self.headers("github", profile).await {
+            Ok(headers) => headers
+                .get("Authorization")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_owned(),
+            // A sign-in that exists but fails is the owner's to fix in Apps.
+            Err(CoreError::NotFound(_)) => self.gh_cli_auth().await.ok_or_else(|| {
+                anyhow::anyhow!(
+                    "connect GitHub for the {profile} profile (Manage, Apps), or sign in with gh auth login"
+                )
+            })?,
+            Err(other) => anyhow::bail!("{other}"),
+        };
         let url = format!("{}/repos/{repo}/pulls/{number}", api.trim_end_matches('/'));
         let get = |u: String| {
             self.http
@@ -1886,6 +1891,23 @@ impl Integrations {
             anyhow::bail!("{why} (HTTP {})", status.as_u16());
         }
         Ok(body["sha"].as_str().unwrap_or_default().to_owned())
+    }
+
+    async fn gh_cli_auth(&self) -> Option<String> {
+        let gh = self.cfg.gh_cli.as_ref()?;
+        let out = tokio::time::timeout(
+            Duration::from_secs(10),
+            tokio::process::Command::new(gh)
+                .args(["auth", "token"])
+                .kill_on_drop(true)
+                .output(),
+        )
+        .await
+        .ok()?
+        .ok()?;
+        let token = String::from_utf8_lossy(&out.stdout);
+        let token = token.trim();
+        (out.status.success() && !token.is_empty()).then(|| format!("Bearer {token}"))
     }
 
     async fn refresh_grant(

@@ -168,11 +168,22 @@ struct Setup {
 }
 
 fn setup(providers: Vec<Provider>) -> Setup {
-    setup_with(providers, HashMap::new())
+    setup_with(providers, HashMap::new(), None)
 }
 
-fn setup_with(providers: Vec<Provider>, apps: HashMap<String, IntegrationApp>) -> Setup {
+fn setup_with(
+    providers: Vec<Provider>,
+    apps: HashMap<String, IntegrationApp>,
+    gh_script: Option<&str>,
+) -> Setup {
     let dir = tempfile::tempdir().unwrap();
+    let gh_cli = gh_script.map(|script| {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.path().join("gh");
+        std::fs::write(&p, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    });
     let data = dir.path().join("data");
     let profiles = dir.path().join("profiles");
     std::fs::create_dir_all(profiles.join("default")).unwrap();
@@ -200,6 +211,7 @@ fn setup_with(providers: Vec<Provider>, apps: HashMap<String, IntegrationApp>) -
             callback_port: 0,
             providers,
             apps,
+            gh_cli,
         },
         Arc::clone(&store) as Arc<dyn SecretStore>,
         tx,
@@ -457,7 +469,7 @@ async fn built_in_apps_need_no_setup_and_owner_apps_win() {
             client_secret: Some("not-really-secret".into()),
         },
     )]);
-    let s = setup_with(vec![p], apps);
+    let s = setup_with(vec![p], apps, None);
     let v = &s.integ.list("default").unwrap()[0];
     assert!(!v.needs_app);
 
@@ -606,14 +618,7 @@ fn shell_quoting() {
 #[tokio::test]
 async fn github_merge_uses_the_profile_sign_in() {
     let fake = fake_provider(false).await;
-    let s = setup(vec![provider(
-        "github",
-        &fake,
-        Registration::App {
-            app: "github".into(),
-            console: "https://github.com/settings/applications/new".into(),
-        },
-    )]);
+    let s = setup(vec![github_app(&fake)]);
     let err = s.integ.github_merge("default", "o/r", 7).await.unwrap_err();
     assert!(
         err.to_string()
@@ -646,6 +651,68 @@ async fn github_merge_uses_the_profile_sign_in() {
     );
     let err = s.integ.github_merge("default", "o/r", 9).await.unwrap_err();
     assert!(err.to_string().contains("status check"), "{err}");
+}
+
+fn github_app(fake: &Fake) -> Provider {
+    provider(
+        "github",
+        fake,
+        Registration::App {
+            app: "github".into(),
+            console: "https://github.com/settings/applications/new".into(),
+        },
+    )
+}
+
+#[tokio::test]
+async fn github_merge_falls_back_to_the_gh_sign_in() {
+    let fake = fake_provider(false).await;
+    let signed_in = r#"[ "$*" = "auth token" ] && echo gh-token"#;
+    let s = setup_with(vec![github_app(&fake)], HashMap::new(), Some(signed_in));
+    assert_eq!(
+        s.integ.github_merge("default", "o/r", 7).await.unwrap(),
+        "deadbeef"
+    );
+
+    let signed_out = "echo 'not logged in to any GitHub hosts' >&2; exit 1";
+    let s = setup_with(vec![github_app(&fake)], HashMap::new(), Some(signed_out));
+    let err = s.integ.github_merge("default", "o/r", 7).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("connect GitHub for the default profile"),
+        "{err}"
+    );
+    assert!(err.to_string().contains("gh auth login"), "{err}");
+}
+
+#[tokio::test]
+async fn github_merge_prefers_the_apps_sign_in_over_gh() {
+    let fake = fake_provider(false).await;
+    let s = setup_with(
+        vec![github_app(&fake)],
+        HashMap::new(),
+        Some("echo other-token"),
+    );
+    s.integ
+        .save_grant(
+            "default",
+            "github",
+            &Grant {
+                access_token: "gh-token".into(),
+                refresh_token: None,
+                expires_at: None,
+                token_endpoint: format!("{}/token", fake.base),
+                client_id: "app".into(),
+                client_secret: Some("shh".into()),
+                resource: None,
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        s.integ.github_merge("default", "o/r", 7).await.unwrap(),
+        "deadbeef"
+    );
 }
 
 fn fragment(s: &Setup, profile: &str) -> Value {
@@ -864,6 +931,7 @@ async fn custom_apps_with_a_key_keep_it_in_the_store() {
             callback_port: 0,
             providers: vec![],
             apps: HashMap::new(),
+            gh_cli: None,
         },
         Arc::clone(&s.store) as Arc<dyn SecretStore>,
         broadcast::channel(4).0,
@@ -1277,7 +1345,7 @@ async fn outlook_runs_ttylds_own_server_with_no_secret() {
             client_secret: None,
         },
     )]);
-    let s = setup_with(vec![outlook], apps);
+    let s = setup_with(vec![outlook], apps, None);
     assert!(!s.integ.list("default").unwrap()[0].needs_app);
 
     let url = s
