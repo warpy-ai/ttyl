@@ -2,7 +2,7 @@
 // mode) lists them over stdio, the Agent SDK worker (API-key mode) serves
 // them in process. Either way each call becomes one acked hub frame.
 
-import { realpathSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, realpathSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
 import { z } from 'zod'
 import type { ArtifactAck, ArtifactGrant, ChannelFrame, PreviewAnswer, Request } from './protocol.ts'
@@ -252,11 +252,11 @@ export const TOOLS = [
   {
     name: 'preview',
     description:
-      "See a .html page or a .mmd diagram from your workspace the way the person will: ttyl renders it in the same sandboxed frame as the Mac app and answers with a picture of it (800px wide) and every console error and warning, with the line in your file. It answers the page's calls to ttyl as the app does, as if the person said yes to each grant, with nothing kept yet; it says which grants the page asks the person for, and shows each call the app would refuse as an error. Use it before you publish with artifact, fix what it shows, and preview again until it's clean.",
+      "See a .html page or a .mmd diagram from your workspace or $TTYL_ARTIFACTS the way the person will: ttyl renders it in the same sandboxed frame as the Mac app and answers with a picture of it (800px wide) and every console error and warning, with the line in your file. It answers the page's calls to ttyl as the app does, as if the person said yes to each grant, with nothing kept yet; it says which grants the page asks the person for, and shows each call the app would refuse as an error. Use it before you publish with artifact, fix what it shows, and preview again until it's clean.",
     inputSchema: {
       type: 'object',
       properties: {
-        path: { type: 'string', description: 'Path inside your workspace.' },
+        path: { type: 'string', description: 'Path inside your workspace or $TTYL_ARTIFACTS.' },
         theme: { type: 'string', enum: ['light', 'dark'], description: 'Light by default.' },
       },
       required: ['path'],
@@ -451,12 +451,18 @@ export function isOneEmoji(s: string): boolean {
   return [...e].length <= 16 && ONE_EMOJI.test(e)
 }
 
-/** Reads a file inside the workspace: its resolved path and its bytes. */
-export function workspaceFile(path: string, workspace: string): { path: string; data: Buffer } {
+/**
+ * Reads a file inside the workspace, or inside `artifacts` when given (the
+ * folder ttyld publishes from, where a mate may write its page): its
+ * resolved path and its bytes. A relative path is the workspace's.
+ */
+export function workspaceFile(path: string, workspace: string, artifacts?: string): { path: string; data: Buffer } {
   const root = realpathSync(workspace)
+  const roots = [root, ...(artifacts && existsSync(artifacts) ? [realpathSync(artifacts)] : [])]
   const full = realpathSync(resolve(root, path))
-  if (full !== root && !full.startsWith(root + sep)) {
-    throw new Error(`that file is outside your working directory, ${root}; write it there`)
+  if (!roots.some((r) => full === r || full.startsWith(r + sep))) {
+    const where = roots.length > 1 ? `your working directory, ${root}, and $TTYL_ARTIFACTS, ${roots[1]}` : `your working directory, ${root}`
+    throw new Error(`that file is outside ${where}; write it there`)
   }
   const st = statSync(full)
   if (!st.isFile()) throw new Error('that is not a file')
@@ -518,7 +524,8 @@ args: unknown,
     }
     case 'preview': {
       const a = ArgsSchemas.preview.parse(args)
-      const f = workspaceFile(a.path, workspace)
+      // The artifacts folder too: its files publish when the turn ends, so a page there is checked first.
+      const f = workspaceFile(a.path, workspace, process.env.TTYL_ARTIFACTS)
       const answer = await hub.preview({
         type: 'preview',
         name: basename(f.path),

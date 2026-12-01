@@ -348,6 +348,28 @@ describe('preview', () => {
     expect(text).toContain('- error (bridge): ttyl/state/get answered -32002: call ui/initialize first')
   })
 
+  test('reads a page in the artifacts folder too, where ttyld publishes from', async () => {
+    const artifacts = mkdtempSync(join(tmpdir(), 'ttyl-artifacts-'))
+    writeFileSync(join(artifacts, 'packing.html'), '<p>tent')
+    hub.previewed = { png_b64: 'iVBORw0KGgo=', width: 800, height: 90, content_height: 90, clipped: false, timed_out: false, ms: 900, console: [] }
+    const before = process.env.TTYL_ARTIFACTS
+    process.env.TTYL_ARTIFACTS = artifacts
+    try {
+      const r = await client.callTool({ name: 'preview', arguments: { path: join(artifacts, 'packing.html') } })
+      expect(r.isError).toBeFalsy()
+      expect(hub.requests).toEqual([{ type: 'preview', name: 'packing.html', data_b64: Buffer.from('<p>tent').toString('base64') }])
+      const outside = await client.callTool({ name: 'preview', arguments: { path: '/etc/hosts' } })
+      expect(outside.isError).toBe(true)
+      expect(JSON.stringify(outside.content)).toContain(`and $TTYL_ARTIFACTS, ${realpathSync(artifacts)}`)
+      // Publishing still takes the workspace's files only: the folder publishes itself.
+      const published = await client.callTool({ name: 'artifact', arguments: { path: join(artifacts, 'packing.html') } })
+      expect(published.isError).toBe(true)
+    } finally {
+      if (before === undefined) delete process.env.TTYL_ARTIFACTS
+      else process.env.TTYL_ARTIFACTS = before
+    }
+  })
+
   test('refuses files outside the workspace, and ttyld refusing one is the tool error', async () => {
     const r = await client.callTool({ name: 'preview', arguments: { path: '/etc/hosts' } })
     expect(r.isError).toBe(true)
