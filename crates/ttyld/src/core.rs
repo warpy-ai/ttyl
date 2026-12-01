@@ -3041,6 +3041,7 @@ fn insert_message(
         attachments: Vec::new(),
         artifact: None,
         session,
+        wrap_up: false,
     };
     let role_s = match role {
         Role::User => "user",
@@ -3536,7 +3537,7 @@ const SELECT_MESSAGES: &str =
     "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
             m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
             m.from_label, m.run, m.search, m.attachments,
-            a.id, a.title, a.kind, m.artifact_version, m.session_id
+            a.id, a.title, a.kind, m.artifact_version, m.session_id, m.kind = 'wrap_up'
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
      LEFT JOIN artifacts a ON a.id = m.artifact_id";
@@ -3591,6 +3592,7 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
             None => None,
         },
         session: r.get(22)?,
+        wrap_up: r.get(23)?,
     })
 }
 

@@ -25,8 +25,10 @@ fn title_of(text: &str) -> Option<String> {
 /// The columns [`row_to_session`] reads, in its order.
 const SELECT_SESSIONS: &str =
     "SELECT s.id, s.title, s.state, s.agent, s.mate_id, s.run_id, s.updated_at,
-            (SELECT m.text FROM messages m WHERE m.session_id = s.id AND m.kind != 'system'
-             ORDER BY m.seq DESC LIMIT 1)
+            (SELECT m.text FROM messages m
+             WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up')
+             ORDER BY m.seq DESC LIMIT 1),
+            s.outcome
      FROM sessions s";
 
 fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
@@ -41,6 +43,7 @@ fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
         last_message: r
             .get::<_, Option<String>>(7)?
             .map(|t| truncate(&t, MAX_LAST_MESSAGE)),
+        outcome: r.get(8)?,
     })
 }
 

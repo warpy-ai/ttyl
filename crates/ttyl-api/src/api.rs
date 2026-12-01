@@ -294,6 +294,11 @@ pub struct SessionView {
     pub updated_at: i64,
     /// Its newest message the box shows, cut at 120 characters.
     pub last_message: Option<String>,
+    /// What it did, in one line: the first line of the mate's answer to its
+    /// last wrap-up, or else the mate's last reply then, cut at 120
+    /// characters. `None` until it is first wrapped up.
+    #[serde(default)]
+    pub outcome: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -598,6 +603,11 @@ pub struct MessageView {
     /// divider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// Part of a session's wrap-up: ttyld's prompt (a `user` message, shown
+    /// as "Wrapping up …" rather than its text) or the mate's answer. Never
+    /// an alert, and the answer never counts as unread.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap_up: bool,
 }
 
 /// One web search by a mate. Every field comes from the web or the model

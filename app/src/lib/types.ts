@@ -161,6 +161,8 @@ export interface MessageView {
   artifact?: ArtifactRef
   /** The session it was said in: the box draws a divider where this changes. */
   session?: string
+  /** Part of a session's wrap-up: ttyld's prompt (a `user` message, shown as "Wrapping up …") or the mate's answer. */
+  wrap_up?: boolean
 }
 
 /** Where a session stands: the mate works in its `active` one; `/clear` sets it aside as `waiting`. */
@@ -178,6 +180,8 @@ export interface SessionView {
   run_id: string | null
   updated_at: number
   last_message: string | null
+  /** What it did, in one line, from its last wrap-up; absent until then. */
+  outcome?: string | null
 }
 
 export interface SearchSource {
