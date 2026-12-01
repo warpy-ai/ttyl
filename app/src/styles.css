@@ -678,6 +678,7 @@ button { font: inherit; color: inherit; }
   background: var(--fill-soft); color: var(--text); font-size: 13px; text-align: left;
 }
 .art-card:hover { background: var(--fill); }
+.art-note { white-space: pre-wrap; margin-bottom: 6px; max-height: 12em; overflow: auto; }
 .art-card-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-card .chip { height: 20px; padding: 0 6px; font-size: 11px; color: var(--text-dim); }
 /* A page's message to its mate: who sent it opens the page. */

@@ -180,7 +180,8 @@ function Message({
   const gap = !prev || m.created_at - prev.created_at > TEN_MIN
   const time = new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
   // A page's message to its mate (docs/ARTIFACTS-PHASE-3.md, C8): plain text, from the page.
-  const page = m.role === 'user' && !!m.artifact
+  // Your own edit or comment on a doc (C6) carries the artifact too, but no sender.
+  const page = m.role === 'user' && !!m.artifact && !!m.from
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
   const [unfolded, setUnfolded] = useState(false)
@@ -235,6 +236,7 @@ function Message({
         )}
         {m.role === 'user' && m.recipients && <div className="to">{t('to {names}', { names: m.recipients })}</div>}
         {m.role === 'user' && m.routine && <div className="to">{t('routine')}</div>}
+        {m.role === 'user' && m.artifact && !page && <div className="art-note">{m.text}</div>}
         {m.artifact && !page ? (
           <button className="art-card" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
             <ArtifactGlyph kind={m.artifact.kind} />

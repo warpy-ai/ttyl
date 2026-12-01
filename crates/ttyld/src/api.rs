@@ -11,6 +11,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
+use ttyl_api::api::{AddComment, EditArtifact};
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, CloneRepo,
     ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody, IntegrationApp,
@@ -163,6 +164,11 @@ pub fn router(core: Arc<Core>) -> Router {
             get(artifact_state).put(set_artifact_state),
         )
         .route("/v1/artifacts/{id}/message", post(page_message))
+        .route("/v1/artifacts/{id}/edit", post(edit_artifact))
+        .route(
+            "/v1/artifacts/{id}/comments",
+            get(artifact_comments).post(add_artifact_comment),
+        )
         .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
         .route(
             "/v1/uploads",
@@ -1065,6 +1071,29 @@ async fn page_message(
     Json(body): Json<PageMessage>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.page_message(&id, &body.text)?))
+}
+
+async fn edit_artifact(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<EditArtifact>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.edit_artifact(&id, body.base, &body.text)?))
+}
+
+async fn artifact_comments(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.artifact_comments(&id)?))
+}
+
+async fn add_artifact_comment(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<AddComment>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.add_artifact_comment(&id, &body)?))
 }
 
 /// A page or a diagram rendered as a mate's `preview` tool renders it.

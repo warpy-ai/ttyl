@@ -8,7 +8,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::time::SystemTime;
-use ttyl_api::api::{ArtifactVersion, ArtifactView};
+use ttyl_api::api::{ArtifactAuthor, ArtifactVersion, ArtifactView};
 use ttyl_api::channel::ArtifactAck;
 
 /// Largest version a mate may publish.
@@ -73,12 +73,26 @@ fn title_from(path: &Path) -> String {
     }
 }
 
+/// How a new version came to be, which says who wrote it and how its
+/// message reads.
+pub(super) enum Made {
+    /// The mate published it.
+    Published,
+    /// The owner restored version n.
+    Restored(u32),
+    /// The owner edited version n (core/artifact_edits.rs). Refused when n
+    /// isn't the latest.
+    Edited(u32),
+}
+
 /// The latest version of the artifact for this mate and path.
 struct Latest {
     id: String,
     title: String,
     n: u32,
     sha256: Option<String>,
+    /// The session of its message: where the artifact is.
+    session: Option<String>,
 }
 
 impl Core {
@@ -201,18 +215,20 @@ impl Core {
         bytes: &[u8],
         title: Option<&str>,
     ) -> Result<(String, u32)> {
-        self.publish_version(mate_id, source_path, bytes, title, None)
+        let (id, n) = self.publish_version(mate_id, source_path, bytes, title, Made::Published)?;
+        self.resolve_comments(&id, n);
+        Ok((id, n))
     }
 
     /// [`Self::publish_artifact`], announcing the new version as "Restored
-    /// v<n> as v<m>" when `restored` is version n's bytes.
-    fn publish_version(
+    /// v<n> as v<m>" or "Edited v<n> as v<m>" when the owner made it.
+    pub(super) fn publish_version(
         &self,
         mate_id: &str,
         source_path: &Path,
         bytes: &[u8],
         title: Option<&str>,
-        restored: Option<u32>,
+        made: Made,
     ) -> Result<(String, u32)> {
         if bytes.len() > MAX_ARTIFACT_BYTES {
             return Err(CoreError::BadRequest(
@@ -233,8 +249,9 @@ impl Core {
         let latest: Option<Latest> = inner
             .db
             .query_row(
-                "SELECT a.id, a.title, a.latest, v.sha256 FROM artifacts a
+                "SELECT a.id, a.title, a.latest, v.sha256, m.session_id FROM artifacts a
                  LEFT JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
+                 LEFT JOIN messages m ON m.id = v.msg_id
                  WHERE a.mate_id = ?1 AND a.source_path = ?2",
                 params![mate_id, source],
                 |r| {
@@ -243,10 +260,23 @@ impl Core {
                         title: r.get(1)?,
                         n: r.get(2)?,
                         sha256: r.get(3)?,
+                        session: r.get(4)?,
                     })
                 },
             )
             .optional()?;
+        if let Made::Edited(base) = made {
+            match &latest {
+                None => return Err(CoreError::NotFound("no such artifact".into())),
+                Some(l) if l.n != base => {
+                    return Err(CoreError::Conflict(format!(
+                        "v{} is the latest now; edit that instead",
+                        l.n
+                    )))
+                }
+                Some(_) => {}
+            }
+        }
         let now = now_ms();
         if let Some(l) = latest
             .as_ref()
@@ -297,24 +327,37 @@ impl Core {
                     params![id, title, n, now],
                 )?;
             }
-            let msg = insert_message(
+            let mut msg = insert_message(
                 &mut inner,
                 mate_id,
                 Role::Mate,
                 EventKind::Chat,
-                &restored.map_or_else(|| title.clone(), |v| format!("Restored v{v} as v{n}")),
+                &match made {
+                    Made::Published => title.clone(),
+                    Made::Restored(v) => format!("Restored v{v} as v{n}"),
+                    Made::Edited(v) => format!("Edited v{v} as v{n}"),
+                },
                 None,
                 None,
                 None,
             )?;
+            // A version the owner made leaves the artifact in its session.
+            if let Some(s) = latest
+                .as_ref()
+                .and_then(|l| l.session.clone())
+                .filter(|_| !matches!(made, Made::Published))
+            {
+                msg.session = Some(s);
+            }
             inner.db.execute(
-                "UPDATE messages SET artifact_id = ?2, artifact_version = ?3 WHERE id = ?1",
-                params![msg.id, id, n],
+                "UPDATE messages SET artifact_id = ?2, artifact_version = ?3, session_id = ?4
+                 WHERE id = ?1",
+                params![msg.id, id, n, msg.session],
             )?;
             inner.db.execute(
                 "INSERT INTO artifact_versions (artifact_id, n, path, size, sha256, msg_id,
-                                                created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                                                created_at, author)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     id,
                     n,
@@ -322,7 +365,12 @@ impl Core {
                     bytes.len() as i64,
                     sha256,
                     msg.id,
-                    now
+                    now,
+                    match made {
+                        Made::Edited(_) => ArtifactAuthor::Owner,
+                        _ => ArtifactAuthor::Mate,
+                    }
+                    .as_str()
                 ],
             )?;
             let pruned = prune(&inner.db, &id)?;
@@ -504,7 +552,13 @@ impl Core {
             .optional()?
             .ok_or_else(|| CoreError::NotFound("no such artifact version".into()))?;
         let bytes = std::fs::read(path)?;
-        self.publish_version(&mate_id, Path::new(&source), &bytes, None, Some(n))?;
+        self.publish_version(
+            &mate_id,
+            Path::new(&source),
+            &bytes,
+            None,
+            Made::Restored(n),
+        )?;
         self.artifact(id)
     }
 
@@ -661,7 +715,8 @@ fn views(
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut stmt = db.prepare(
-        "SELECT n, size, created_at FROM artifact_versions WHERE artifact_id = ?1 ORDER BY n",
+        "SELECT n, size, created_at, author FROM artifact_versions
+         WHERE artifact_id = ?1 ORDER BY n",
     )?;
     for a in &mut out {
         a.versions = stmt
@@ -670,6 +725,9 @@ fn views(
                     n: r.get(0)?,
                     size: r.get::<_, i64>(1)? as u64,
                     created_at: r.get(2)?,
+                    author: ArtifactAuthor::parse(
+                        r.get::<_, Option<String>>(3)?.as_deref().unwrap_or(""),
+                    ),
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

@@ -590,7 +590,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         // Workspace settings and artifacts only matter to the pages, which get every event.
         StreamEvent::Workspace { .. }
         | StreamEvent::WorkspaceRemoved { .. }
-        | StreamEvent::Artifact { .. } => {}
+        | StreamEvent::Artifact { .. }
+        | StreamEvent::ArtifactComment { .. } => {}
         StreamEvent::Plugins { .. }
         | StreamEvent::Skills { .. }
         | StreamEvent::Github { .. }

@@ -763,6 +763,72 @@ pub struct ArtifactVersion {
     pub n: u32,
     pub size: u64,
     pub created_at: i64,
+    /// Who wrote it: the mate, or the owner with `POST .../edit`.
+    #[serde(default)]
+    pub author: ArtifactAuthor,
+}
+
+/// Who wrote an artifact version or a comment.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactAuthor {
+    #[default]
+    Mate,
+    Owner,
+}
+
+impl ArtifactAuthor {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mate => "mate",
+            Self::Owner => "owner",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "owner" => Self::Owner,
+            _ => Self::Mate,
+        }
+    }
+}
+
+/// `POST /v1/artifacts/{id}/edit`: the owner's text for a doc, as the next
+/// version. `base` is the version it was edited from; when it isn't the
+/// latest, the answer is 409 and nothing changes. Answers the
+/// [`ArtifactView`] after. The mate hears of it in one message.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EditArtifact {
+    pub base: u32,
+    pub text: String,
+}
+
+/// `POST /v1/artifacts/{id}/comments`: a comment on line `line` (from 1)
+/// of version `version` of a doc. Answers the [`ArtifactComment`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AddComment {
+    pub version: u32,
+    pub line: u32,
+    pub body: String,
+}
+
+/// A comment on one line of a doc version (`GET /v1/artifacts/{id}/comments`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactComment {
+    pub id: String,
+    pub artifact_id: String,
+    pub version: u32,
+    /// From 1, in `version`'s text.
+    pub line: u32,
+    pub body: String,
+    pub author: ArtifactAuthor,
+    pub created_at: i64,
+    /// Once the mate was sent it: comments within 30 s of the first go
+    /// out together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_at: Option<i64>,
+    /// The mate's version that changed the line, which resolves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resolved_by: Option<u32>,
 }
 
 /// `POST /v1/artifacts/{id}/restore`: publish version `version`'s bytes as
@@ -1417,6 +1483,10 @@ pub enum StreamEvent {
     /// An artifact got a new version or a new title.
     Artifact {
         artifact: ArtifactView,
+    },
+    /// A comment on an artifact was added, sent to the mate or resolved.
+    ArtifactComment {
+        comment: ArtifactComment,
     },
     Approval {
         approval: ApprovalView,

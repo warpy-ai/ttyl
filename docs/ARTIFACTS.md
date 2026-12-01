@@ -163,8 +163,11 @@ GET  /v1/artifacts/{id}                       metadata + versions
 GET  /v1/artifacts/{id}/v/{n}/raw             bytes, real Content-Type, strict CSP
 GET  /v1/artifacts/{id}/v/{n}/diff?from={m}   text diff
 POST /v1/artifacts/{id}/restore {n}           new version from an old one
+POST /v1/artifacts/{id}/edit {base, text}     your version of a doc; 409 on a stale base
+GET|POST /v1/artifacts/{id}/comments          comments on a doc's lines
 DELETE /v1/artifacts/{id}
 stream: { type: "artifact", artifact }        new version, for live viewers
+stream: { type: "artifact_comment", comment } added, sent to the mate, resolved
 ```
 
 The phone reaches the same routes over the existing Tailscale listener.

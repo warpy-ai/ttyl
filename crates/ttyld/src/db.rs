@@ -261,6 +261,32 @@ pub fn open_memory() -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
+/// The owner's comments on doc versions (core/artifact_edits.rs). `msg_id`
+/// is the message that told the mate, NULL while its batch is open;
+/// `resolved_by` the mate's version that changed the line. They go with
+/// their artifact.
+const ARTIFACT_COMMENTS: &str = r#"
+CREATE TABLE IF NOT EXISTS artifact_comments (
+    id           TEXT PRIMARY KEY,
+    artifact_id  TEXT NOT NULL,
+    n            INTEGER NOT NULL,
+    line         INTEGER NOT NULL,
+    body         TEXT NOT NULL,
+    author       TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    msg_id       TEXT,
+    sent_at      INTEGER,
+    resolved_by  INTEGER
+);
+CREATE INDEX IF NOT EXISTS artifact_comments_by_artifact
+    ON artifact_comments (artifact_id, created_at);
+CREATE TRIGGER IF NOT EXISTS artifact_comments_go_with_artifact
+    AFTER DELETE ON artifacts
+BEGIN
+    DELETE FROM artifact_comments WHERE artifact_id = OLD.id;
+END;
+"#;
+
 /// Columns added after the first release, applied to older databases.
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
@@ -308,12 +334,16 @@ const MIGRATIONS: &[&str] = &[
     // each mate's current one.
     "ALTER TABLE messages ADD COLUMN session_id TEXT",
     "ALTER TABLE mates ADD COLUMN session_id TEXT",
+    // Who wrote an artifact version: `owner` for an edit
+    // (core/artifact_edits.rs), the mate when NULL.
+    "ALTER TABLE artifact_versions ADD COLUMN author TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(ARTIFACT_COMMENTS)?;
     for m in MIGRATIONS {
         // "duplicate column" means it is already there.
         if let Err(e) = conn.execute(m, []) {
