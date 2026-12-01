@@ -1,0 +1,417 @@
+# Projects phase 3: plan
+
+Goal: a mate remembers in three layers. **Owner memory** stays in the
+profile, as today. **Project memory** holds facts about one project, and
+every mate working there reads and writes it. **Mate memory** holds what
+one mate learned in its role, plus its **journal**: one line per session it
+worked on. When a session ends, the mate **wraps up**: it files anything
+lasting in the right layer and leaves the journal line. A mate can also be
+**global** and be invited into any project. All of this works the same for
+Claude, Codex and ACP mates. Design and decisions:
+[PROJECTS.md](PROJECTS.md).
+
+Not in phase 3:
+- the router, the lead and owner reassign (phase 4)
+- importing sessions from other agents (phase 5)
+- the project view with the backlog and roster (phase 6)
+- sorting today's profile memory into project files (see Questions)
+
+## What the code says today
+
+These settle the open question in PROJECTS.md and shape every PR below.
+
+- **Claude mates outside the profile folder load no persona.** Claude
+  Code reads a `CLAUDE.md` in an `--add-dir` folder only when
+  `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` is set. ttyl doesn't
+  set it. Measured with `claude` 2.1.332, cwd outside the folder, `-p`,
+  `--setting-sources project` (what `sdk.ts` passes):
+  - without the variable: neither the profile's `CLAUDE.md` nor a second
+    folder's loads
+  - with it: both load, and a relative `@memory/x.md` import inside them
+    resolves. An absolute `@/elsewhere/x.md` import did not.
+  - with cwd inside the profile and the profile also added, the profile's
+    `CLAUDE.md` is in context once (the model's own listing, inferred).
+
+  So a Claude mate whose session runs in the owner's directory (worktrees
+  off, `dirs` set) runs today without its persona and memory index. Coding
+  team mates are fine: their worktree sits under the profile folder, and
+  Claude Code finds the persona by walking up.
+- **Codex and ACP mates** get the profile's `CLAUDE.md` as plain text
+  (`agentInstructions` in `channel/src/agent-env.ts`): Codex as
+  `developerInstructions` on `thread/start`, ACP before the first prompt (or
+  Antigravity's system prompt). `@` imports are not expanded for them.
+- **Who can write where.** Claude writes in its cwd and every `--add-dir`.
+  Codex writes in `writableRoots`, which is `[profileDir, ...TTYL_ADD_DIRS]`.
+  ACP agents write with their own tools and ask through
+  `session/request_permission`, which the box shows.
+- **Installed profiles don't update.** `ttyld` installs `profiles/*` once.
+  Their `CLAUDE.md` belongs to the owner after that. Rules every mate must
+  follow (where each layer lives) have to come from the channel's own
+  instructions, not from the persona templates.
+- **The nightly commit** (`profiles::snapshot`) runs `git add -A && git
+  commit` in one folder, the profiles folder. It takes the folder as an
+  argument.
+- **The wrap-up today** is `CLOSING_TEXT`, sent only on archive, with a
+  45-second grace (`CLOSE_GRACE_MS`). A mate archived while asleep gets no
+  turn. Nothing stores what it said.
+- **A mate's launch reads `mates.workspace`** (`prepare_launch` in
+  `core.rs`): dirs, env, worktrees. Sessions already carry their own
+  `workspace`, but nothing reads it at launch.
+
+## The data shape
+
+Everything else follows from this.
+
+```text
+$TTYL_MEMORY_DIR (default ~/ttyl/memory), its own git repo, committed nightly
+  projects/<n>/CLAUDE.md       ttyld writes: what this layer is, index of memory/
+  projects/<n>/memory/*.md     any mate in project n writes, one file per subject
+  mates/<id>/CLAUDE.md         ttyld writes: name, role, index of memory/, @JOURNAL.md
+  mates/<id>/memory/*.md       only that mate writes
+  mates/<id>/JOURNAL.md        ttyld writes from the sessions table, newest 30
+<profile>/CLAUDE.md, memory/   owner memory, unchanged
+```
+
+```rust
+sessions.outcome    TEXT NULL     // the wrap-up's one line
+sessions.wrapped_at INTEGER NULL  // newest message the last wrap-up covered
+mates.global        INTEGER NOT NULL DEFAULT 0
+roster_invites(workspace, mate_id, invited_at, PRIMARY KEY (workspace, mate_id))
+
+SessionView += workspace, outcome
+MateView    += global, invited: Vec<u32>
+
+enum After { Switch(Option<SessionId>), Sleep, Archive }
+fn wrap_up(mate, after: After)
+```
+
+Why this shape:
+- **Its own folder.** Project memory spans profiles (pm, eng and review are
+  three profiles on one project), and mate memory must survive a move to
+  another profile. Neither goes in the owner's repository.
+- **Mates by id, not name.** A name changes on rename and is freed on
+  archive. The id survives rename, reopen and a profile move. ttyld writes
+  the current name into the mate's `CLAUDE.md`, so the folder still reads
+  well.
+- **ttyld writes every index, mates write only subject files.** Several
+  mates write one project's memory at once. Each subject is its own file,
+  and the index is rebuilt from the files' first lines at each launch and
+  wrap-up. No two writers share a file.
+- **The journal is a view of `sessions`.** One line per session (date,
+  title, state, outcome), keyed by session id, so wrapping up twice
+  rewrites the line instead of adding one.
+- **A mate's project is its current session's workspace.** For a project
+  mate that is `mates.workspace`, as today. A global mate works in whichever
+  project its current session belongs to, so launching from the session is
+  what makes invites work with no special case.
+
+How each agent reaches the layers:
+
+| | Reads | Writes |
+| --- | --- | --- |
+| Claude | `--add-dir` for both folders, plus `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`, so each `CLAUDE.md` loads natively | cwd and add-dirs |
+| Codex | `agentInstructions` adds the project and mate `CLAUDE.md` and `JOURNAL.md` | both folders join `writableRoots` through `TTYL_ADD_DIRS` |
+| ACP | the same composed text | its own tools, approved in the box |
+
+ttyld passes the two folders as `TTYL_PROJECT_MEMORY` and
+`TTYL_MATE_MEMORY` and in `TTYL_ADD_DIRS`. The channel's shared
+instructions name all three layers with their paths and say what goes in
+each.
+
+The wrap-up:
+
+1. It runs when the current session stops being current (clear, resume of
+   another, a handoff that switches the mate), before a mate falls asleep,
+   and on archive.
+2. It is skipped when no message came since `wrapped_at`, for helpers, and
+   for a mate already asleep.
+3. ttyld stores a system message of kind `wrap_up` and sends it as an
+   event. The prompt names the session's title and the three folders.
+4. It holds the mate's other deliveries until the reply that answers it, or
+   45 seconds. Owner messages sent meanwhile wait, then go to whatever
+   session is current after `after`.
+5. The reply's first line becomes `outcome`, and `wrapped_at` moves up.
+   With no reply, `outcome` is the mate's last reply's first line, cut at
+   120 characters. `JOURNAL.md` and both indexes are rewritten.
+6. Then `after` runs: `switch_session`, `fall_asleep`, or the archive's
+   stop.
+
+A mate made to sleep to free a slot (`make_room`) gets no wrap-up turn,
+since the start waiting for that slot shouldn't wait on it. Its journal
+line uses the fallback outcome.
+
+## PRs in landing order
+
+| PR | Change | Depends on | Touches |
+| --- | --- | --- | --- |
+| 3.0 | Memory folders, and every agent reads and writes them | trunk | `crates/ttyld/src/main.rs`, `paths.rs`, `core.rs`, `core/memory.rs` (new), `core/profiles.rs`, `engine.rs`, `channel/src/agent-env.ts`, `sdk.ts`, `tools.ts`, `sdk-main.ts`, `profiles/*/CLAUDE.md`, `docs/SPEC.md`, `docs/BEHAVIOR.md` |
+| 3.1 | The wrap-up and the journal | 3.0 | `crates/ttyld/src/db.rs`, `core.rs`, `core/memory.rs`, `core/sessions.rs`, `core/sleep.rs`, `core/attention.rs`, `crates/ttyl-api/src/api.rs`, `app/src/lib/types.ts`, `app/src/views/Box.tsx`, `docs/BEHAVIOR.md`, `docs/SPEC.md` |
+| 3.2 | A mate launches in its current session's project | 3.1 | `core.rs` (`prepare_launch`, move), `core/workspaces.rs`, `core/sessions.rs` (`start`), `crates/ttyl-api/src/api.rs`, `app/src/lib/types.ts` |
+| 3.3 | Global mates and invites | 3.2 | `db.rs`, `core.rs` (`by_name`, `name_taken`), `core/roster.rs` (new), `core/factory.rs` (handoff), `api.rs`, `crates/ttyl-api/src/api.rs`, `channel/src/tools.ts`, `docs/SPEC.md` |
+| 3.4 | Memory, journal and invites in the app | 3.3 | `app/src/views/Box.tsx`, `Workspaces.tsx`, `Manage.tsx`, `app/src/lib/palette.ts`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts` |
+
+The order is a line. 3.0 builds the folders that 3.1's prompt names. 3.1
+and 3.2 both edit `core/sessions.rs` and `core.rs`, so 3.2 waits rather
+than rebase across 3.1's wrap-up. 3.3 needs 3.2's launch rule. 3.4 is the
+app for everything before it.
+
+Review-gated (the owner tries them in the app before merge): **3.1** (clear
+now shows a wrap-up line first) and **3.4** (new menus, ⌘K entries and
+roster marks). 3.0, 3.2 and 3.3 change no interaction.
+
+Tauri shell checks: **3.1, 3.2 and 3.3** touch `crates/ttyl-api`. Each runs,
+with `scripts/tauri.sh`'s `CARGO_TARGET_DIR`:
+`cargo fmt --manifest-path app/src-tauri/Cargo.toml --check`,
+`cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings`, and
+`cargo test --manifest-path app/src-tauri/Cargo.toml`.
+
+Every live box runs a throwaway ttyld, never the owner's:
+`TTYL_DATA_DIR=/tmp/t3/d`, `TTYL_PROFILES_DIR=/tmp/t3/p`,
+`TTYL_MEMORY_DIR=/tmp/t3/m`, `TTYL_SOCKET=/tmp/t3/s.sock`. Keep the paths
+short: past about 104 characters the tools socket can't bind. Claude in
+plan mode still keeps its transcripts in `~/.claude`, as every mate does.
+Stop any Vite server on 1420 afterwards.
+
+## 3.0 Memory folders reach every agent
+
+- [ ] Depends on: trunk.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `Config.memory_dir` from `TTYL_MEMORY_DIR`, default `~/ttyl/memory`.
+  - `core/memory.rs`: the two folder paths for a mate, creating them and
+    rebuilding each `CLAUDE.md` index from the first line of each
+    `memory/*.md`. It runs in `prepare_launch`. An index entry is cut at
+    120 characters.
+  - `LaunchSpec` adds both folders to `add_dirs`, and the engine sets
+    `TTYL_PROJECT_MEMORY` and `TTYL_MATE_MEMORY` (command engine and tmux
+    `-e`). Helpers get the project folder only.
+  - `sdk.ts` sets `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1` in
+    `sdkEnv`, and the tmux engine sets it with `-e`. This also fixes the
+    missing persona above.
+  - `agentInstructions` appends the project `CLAUDE.md`, the mate
+    `CLAUDE.md` and `JOURNAL.md` after the persona, each under a heading
+    with its path.
+  - A `MEMORY_RULES` text in `tools.ts`, sent to every agent: owner facts in
+    the profile, project facts in `$TTYL_PROJECT_MEMORY/memory/`, role
+    lessons in `$TTYL_MATE_MEMORY/memory/`, one file per subject, first line
+    a summary, never an index edit.
+  - The nightly snapshot commits `memory_dir` as well as the profiles.
+  - The persona templates' Memory section describes the three layers, for
+    new installs.
+- [ ] Result: a mate on any agent working in the owner's directory knows
+  its persona, the project's facts and its own lessons, and files a new
+  project fact under `projects/<n>/memory/`.
+- [ ] Unit:
+  - `memory.rs` builds an index from three files and ignores non-`.md`
+    files. Running it twice changes nothing.
+  - `prepare_launch` for a mate in workspace 2 puts `projects/2` and
+    `mates/<id>` in `add_dirs`, and a helper gets only `projects/2`.
+  - `agentInstructions` with all three files in place contains each one
+    once, under its path. `sdkEnv` carries the variable.
+  - `snapshot` on a memory folder makes one commit, then none.
+- [ ] Live: a workspace with `dirs = [/tmp/t3/r]` and worktrees off. Seed
+  the persona with "the code word is heron", the project memory with
+  "the project word is lantern" and the mate's memory with "the mate word
+  is quill".
+  1. Start a Claude mate and ask for the three words. It passes when the
+     reply has heron, lantern and quill. On trunk the same setup gives none
+     of the three: run that first.
+  2. Tell it "remember for this project that deploys run `make ship`". It
+     passes when a new file under `/tmp/t3/m/projects/<n>/memory/` holds it
+     and the profile's `memory/` is unchanged.
+  3. Repeat 1 and 2 with an OpenCode mate and a Codex mate.
+- [ ] Perf: time from `POST /v1/mates` to the channel's hello, ten starts
+  each, on trunk first and then on the branch with 20 entries in each
+  layer. It fails above trunk's median plus 10%. Also log the composed
+  instruction size for a Codex mate with those layers. It fails above
+  trunk's plus 8 KB.
+- Unproven: Codex isn't installed here and OpenCode's key has expired, so
+  step 3 waits for a Mac with both. The open risk is OpenCode's own rule for
+  writing outside its cwd.
+
+## 3.1 The wrap-up and the journal
+
+- [ ] Depends on: 3.0.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `sessions.outcome` and `sessions.wrapped_at`, and `outcome` on
+    `SessionView`.
+  - `wrap_up(mate, after)` as in the data shape, used by `switch_session`
+    (clear, resume, a handoff's switch), by hibernation before
+    `fall_asleep`, and by `archive`. `CLOSING_TEXT` goes.
+  - `make_room` and an asleep archive write the fallback outcome with no
+    turn.
+  - `JOURNAL.md` rewritten after each wrap-up: `- 2026-12-01 · login fix ·
+    done · fixed the redirect loop, #57`, newest first.
+  - The box shows the wrap-up prompt as "Wrapping up 'login fix'…" and its
+    reply above the divider. Messages typed during it show as queued.
+- [ ] Result: the owner clears a mate after some work. The box says what
+  the session did, the journal has the line, and a lasting fact from it is
+  in the right layer.
+- [ ] Unit (stub engine):
+  - A clear with new messages sends one `wrap_up` event, stores the reply's
+    first line as `outcome`, and switches after the reply.
+  - A clear with nothing new since `wrapped_at` switches at once.
+  - With no reply in 45 seconds (test clock), the fallback outcome is
+    stored and the switch happens.
+  - An owner message sent during the wrap-up is delivered to the new
+    session, never the old one.
+  - Hibernation wraps up once, then sleeps. A second idle stretch with no
+    new messages sleeps with no turn.
+  - `make_room` and an asleep archive store the fallback with no event.
+  - `JOURNAL.md` keeps one line per session after two wrap-ups.
+- [ ] Live, once with a Claude mate, then OpenCode and Codex:
+  1. Ask the mate to explain `/tmp/t3/r/README.md`, and say "this project
+     ships on Fridays".
+  2. Clear it.
+
+  It passes when the box shows the wrap-up line before the divider,
+  `GET /v1/mates/:id/sessions` has an `outcome` on the first session,
+  `mates/<id>/JOURNAL.md` has its line, and "ships on Fridays" is under
+  `projects/<n>/memory/`. With `TTYL_HIBERNATE_MINUTES=1`, a second
+  exchange and a minute's wait give one more wrap-up in the audit log
+  (`wrap_up`), then `mate_asleep`.
+- [ ] Perf: time from `POST /v1/mates/:id/clear` to the new session's
+  hello. Measure trunk first, ten clears. With nothing new to wrap up, it
+  fails above trunk's median plus 10%. With a wrap-up, it fails above
+  trunk's median plus 45 seconds, the cap.
+- [ ] Tauri shell checks.
+- [ ] Review gate: the owner clears and resumes a mate in the app and
+  reads the wrap-up line before merge.
+
+## 3.2 A mate launches in its current session's project
+
+- [ ] Depends on: 3.1.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `prepare_launch` reads the workspace of the mate's current session
+    (dirs, env, worktrees, project memory), not `mates.workspace`.
+  - Moving a mate (`PATCH /v1/mates/:id {workspace}`) moves its current
+    session too. Its past sessions stay in their projects.
+  - A workspace change restarts the mates whose current session is in that
+    workspace.
+  - `SessionView.workspace`.
+
+  Behavior doesn't change: every session of a project mate is in its
+  workspace.
+- [ ] Result: nothing visible. A session's project now decides where its
+  mate runs.
+- [ ] Unit: a session put in workspace 3 by hand launches with workspace 3's
+  dirs and `projects/3`. A move to workspace 2 moves the current session and
+  leaves an older one in 1. All of `core/tests.rs` passes unchanged.
+- [ ] Live: move a mate from workspace 1 (dirs `/tmp/t3/a`) to workspace 2
+  (dirs `/tmp/t3/b`) and ask it for `pwd`. It passes when it answers
+  `/tmp/t3/b` and its project word is workspace 2's.
+- [ ] Perf: n/a. One indexed query per launch.
+- [ ] Tauri shell checks.
+
+## 3.3 Global mates and invites
+
+- [ ] Depends on: 3.2.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `mates.global` and `roster_invites`, with `global` and `invited` on
+    `MateView`.
+  - `PATCH /v1/mates/:id {global}`. Turning it off is refused while the
+    mate is invited anywhere.
+  - `POST /v1/workspaces/:n/roster {mate_id}` and `DELETE
+    /v1/workspaces/:n/roster/:mate_id`. Only the owner invites. An invite
+    is refused for a mate that isn't global, or whose name another mate in
+    that project has. Removing is refused while its current session is in
+    that project.
+  - A project's roster is its own mates plus the global mates invited in.
+    `by_name` and `name_taken` look through the roster, so `@research`,
+    `ttyl handoff research` and `read_box` reach an invited mate from that
+    project.
+  - A handoff from project P to a global mate gives it a session in P,
+    linked to the run (2.3's rule, with the run's workspace).
+  - `POST /v1/mates/:id/clear {workspace}` starts the new session in that
+    project, the mate's home or one it's invited to.
+  - Archiving a global mate drops its invites.
+- [ ] Result: one `research` mate, with one memory and one journal, works
+  in any project it's invited to, with that project's folders and memory.
+- [ ] Unit:
+  - Invite, the name clash refusal, and the two refusals above.
+  - `by_name("research", Some(2))` finds the global mate once it's invited
+    to 2, and not before.
+  - A handoff from workspace 2 creates its session in 2. Clear with a
+    workspace it isn't invited to is refused.
+- [ ] Live: a global Claude mate `research` homed in workspace 1, invited
+  into workspace 2 (dirs `/tmp/t3/b`). A mate in 2 runs `ttyl handoff
+  research "say the project word and pwd"`. It passes when research answers
+  with workspace 2's project word and `/tmp/t3/b`, its journal line names
+  the session, and after removing the invite the same handoff is refused
+  with a message naming the project. Repeat the handoff from an OpenCode
+  mate.
+- [ ] Perf: `GET /v1/mates` with 200 mates and 50 invites, on trunk with
+  200 mates first. It fails above trunk's median plus 10%.
+- [ ] Tauri shell checks.
+
+## 3.4 Memory, journal and invites in the app
+
+- [ ] Depends on: 3.3.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - The box's session menu shows each session's outcome under its title,
+    and its project when that isn't the box's.
+  - The box header shows "in <project>" when a global mate's current
+    session is in another project.
+  - An invited global mate shows in each project's workspace group, with a
+    mark for global.
+  - Mate menu: Make global, Invite to project…, Remove from <project>, Open
+    memory (the mate's folder), Open journal.
+  - Workspace settings: a Project memory row that opens the folder.
+  - ⌘K: "Invite <mate> to <project>", "Start <mate> in <project>" (clear
+    with a workspace), "Open <project> memory", "Open <mate>'s journal".
+    Every action above has a keyboard path.
+  - `demo.ts` gets a global mate and outcomes, and pt-BR gets the strings.
+- [ ] Result: the owner invites `research` into a project from ⌘K, sees it
+  in that project's row, and reads its journal from the box.
+- [ ] Unit: `palette.ts` lists the new entries only where they apply (no
+  Invite for a project mate, no Remove where it isn't invited).
+  `bun run typecheck` and the app tests pass.
+- [ ] Live: open the app against the throwaway ttyld (Browser pane, as in
+  phase 2). With the keyboard only: make a mate global, invite it into
+  workspace 2, start it there, clear it, open its journal. It passes when
+  every step works without the mouse, the mark shows in both workspace
+  groups, and the journal shows the cleared session with its outcome.
+  Check light and dark.
+- [ ] Perf: n/a.
+- [ ] Review gate: the owner tries the menus, ⌘K entries and marks in the
+  app before merge.
+
+## Questions for the owner
+
+Product calls no run can settle. Each has a default the plan uses until
+answered.
+
+1. **A wrap-up before sleep.** It costs one turn per idle stretch that had
+   new work, about one per half hour of use. Without it, sessions that end
+   by going quiet only get the fallback line and file nothing. Default: on.
+2. **Where a global mate's icon shows.** In every project it's invited to
+   (default), or only in its home workspace with a count of invites.
+3. **Today's profile memory.** Leave it as owner memory (default), or have
+   a mate sort project facts into project files once, per profile, with the
+   owner reviewing the diff.
+4. **Owner memory across profiles.** It stays per profile, so what an eng
+   mate learns about the owner doesn't reach a default-profile mate. A
+   shared owner layer in `memory_dir` would fix that. Default: keep per
+   profile, as decided on 2026-11-30.
+
+## Unproven
+
+- Codex and OpenCode end to end (3.0, 3.1, 3.3). Codex isn't installed here
+  and OpenCode's key has expired. Unit tests cover the composed
+  instructions, `writableRoots` and the wrap-up for both. The live steps
+  wait for a Mac with both.
+- Whether OpenCode writes into the memory folders without a prompt for each
+  file, or asks every time. If it asks every time, 3.0 adds the folders to
+  its allowed paths, if ACP or OpenCode's config offers one.
+- Gemini CLI and Cursor's agent read the composed instructions the same
+  way. Nobody has run them with memory.
+- The Claude double-load check above is the model's own listing of its
+  context, not a count from Claude Code. 3.0's unit test can't see it
+  either. 3.0's live step 1 shows whether the persona's lines repeat.
+- How good the outcome line is. The prompt asks for what the session did
+  and where it ended. Only a week of use says whether the journal reads
+  well.
