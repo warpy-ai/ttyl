@@ -18,6 +18,7 @@ pub mod preview;
 pub mod quote;
 pub mod remote;
 pub mod secrets;
+pub mod share;
 pub mod status;
 pub mod stream;
 pub mod terms;

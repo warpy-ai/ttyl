@@ -246,6 +246,7 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("GET", ["v1", "artifacts", _, "v", _, "raw"])
             | ("GET", ["v1", "artifacts", _, "changes"])
             | ("POST", ["v1", "artifacts", _, "restore"])
+            | ("POST" | "DELETE", ["v1", "artifacts", _, "share"])
             | ("GET", ["v1", "messages", _, "attachments", _])
             | ("POST", ["v1", "messages"])
             | ("POST", ["v1", "approvals", _])
@@ -788,7 +789,14 @@ fn check(me: &SelfNode, r: &Result<Peer, String>) -> Result<String, String> {
 }
 
 fn deny(status: StatusCode, msg: impl Into<String>) -> Response {
-    (status, Json(ErrorBody { error: msg.into() })).into_response()
+    (
+        status,
+        Json(ErrorBody {
+            error: msg.into(),
+            reason: None,
+        }),
+    )
+        .into_response()
 }
 
 /// The Tailscale login a request was checked against.

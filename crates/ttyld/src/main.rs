@@ -52,6 +52,10 @@ struct Args {
     /// space separated.
     #[arg(long, env = "TTYL_SDK_COMMAND")]
     sdk_command: Option<String>,
+    /// Keep sign-ins and tokens in files in this folder instead of the
+    /// Keychain, so a second ttyld never reads the installed app's.
+    #[arg(long, env = "TTYL_SECRETS_DIR")]
+    secrets_dir: Option<PathBuf>,
     #[command(subcommand)]
     cmd: Option<Sub>,
 }
@@ -247,7 +251,10 @@ async fn main() -> anyhow::Result<()> {
         conn,
     )?;
     let exe = std::env::current_exe()?;
-    let store: Arc<dyn secrets::SecretStore> = Arc::from(secrets::platform_store(&data_dir));
+    let store: Arc<dyn secrets::SecretStore> = match &args.secrets_dir {
+        Some(dir) => Arc::new(secrets::FileStore::new(dir.clone())),
+        None => Arc::from(secrets::platform_store(&data_dir)),
+    };
     core.set_integrations(Integrations::new(
         IntegrationsConfig {
             data_dir: data_dir.clone(),
@@ -287,6 +294,11 @@ async fn main() -> anyhow::Result<()> {
         integrations.set_github(Arc::clone(&github));
     }
     core.set_github(github);
+    match ttyld::share::ShareService::from_env() {
+        Some(Ok(share)) => core.set_share(Arc::new(share)),
+        Some(Err(e)) => tracing::warn!("sharing is off: TTYL_SHARE_URL: {e}"),
+        None => {}
+    }
     // Number events, decide alerts and keep the Mac awake from the start.
     core.journal();
     // Phone access over Tailscale; listens only once the owner turns it on.

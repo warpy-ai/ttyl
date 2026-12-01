@@ -245,6 +245,20 @@ pub fn open_memory() -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
+/// Links to artifact versions on the share service (core/shares.rs). An
+/// artifact can have several; `n` is the version a link serves, and
+/// moving the link changes it.
+const SHARES_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS shares (
+    slug         TEXT PRIMARY KEY,
+    artifact_id  TEXT NOT NULL,
+    n            INTEGER NOT NULL,
+    url          TEXT NOT NULL,
+    created_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS shares_artifact ON shares(artifact_id);
+"#;
+
 /// Columns added after the first release, applied to older databases.
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
@@ -298,6 +312,7 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(SHARES_SCHEMA)?;
     for m in MIGRATIONS {
         // "duplicate column" means it is already there.
         if let Err(e) = conn.execute(m, []) {

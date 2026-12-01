@@ -90,8 +90,15 @@ instructions never promise what the app can't do.
   Use the `cf` CLI unless `share/` gets its own Wrangler config.
 - [ ] Builds:
   - `PUT /v1/shares` takes the bytes, kind, title and theme with a GitHub
-    token, checks the token with GitHub, and answers `{slug, url}`;
+    token, checks the token with GitHub, and answers `{slug, url}`. The
+    body is the bytes with their `Content-Type`; `kind`, `title`, `name`
+    and `theme` ride in the query; the token is `Authorization: Bearer`.
+    This is the shape ttyld's client (`crates/ttyld/src/share.rs`) sends;
+  - `PUT /v1/shares/{slug}`, the same request, moves one of the caller's
+    links to new bytes (sharing a newer version and keeping the link), or
+    answers 404;
   - `DELETE /v1/shares/{slug}` works only for the user who made the share;
+  - a bad or missing token answers 401;
   - `GET /<slug>` on the content domain serves the bytes with the share's
     `Content-Type` and the strict CSP;
   - the 5 MB and 200-share limits answer 413 and 429;
@@ -106,20 +113,36 @@ instructions never promise what the app can't do.
 
 ## C1. ttyld shares and unshares a version
 
-- [ ] Depends on: main. C3 and C4 need C0 deployed to staging.
-- [ ] Edits: a `shares(artifact_id, n, slug, url, created_at)` table,
-  `core/artifacts.rs`, `api.rs`, `remote.rs` for the phone, and the types in
+- [x] Depends on: main. C3 and C4 need C0 deployed to staging.
+- [x] Edits: a `shares(slug, artifact_id, n, url, created_at)` table,
+  `core/shares.rs` beside `core/artifacts.rs`, the share service's client
+  in `share.rs`, `api.rs`, `remote.rs` for the phone, and the types in
   `crates/ttyl-api`.
-- [ ] Builds: `POST /v1/artifacts/{id}/share {"version": n}` uploads that
+- [x] Builds: `POST /v1/artifacts/{id}/share {"version": n}` uploads that
   version with the signed-in GitHub token and stores the slug;
   `DELETE /v1/artifacts/{id}/share` unshares; `GET /v1/artifacts/{id}`
   lists the share. Deleting an artifact unshares it first. Not signed in to
   GitHub answers 409 and says so.
-- [ ] Unit: core tests against a fake share service (share, share again,
+  - Sharing a version that already has a link answers that link.
+    `"replace": "<slug>"` moves that link to the version (the app's "move
+    the link"); without it, a newer version gets a new link.
+  - 409 carries `"reason": "github_sign_in"` in the error body, also when
+    the share service turns the token down, so the apps can offer the
+    sign-in. The service unreachable answers 503.
+  - Deleting a shared artifact while the share service can't be reached
+    fails with 503 and deletes nothing: a link the app no longer lists
+    must not stay live. Links already unshared stay unshared, so trying
+    again finishes.
+  - The service is `TTYL_SHARE_URL`, HTTPS or a loopback host; unset, sharing
+    answers 503. `--secrets-dir` keeps a test ttyld's sign-ins out of the
+    Keychain.
+- [x] Unit: core tests against a fake share service (share, share again,
   unshare, delete unshares, not signed in).
 - [ ] Live: on an isolated ttyld signed in to GitHub, share the meal plan
   v2, open the link, then delete the artifact. Pass: the link answers 404.
-- [ ] Perf: n/a.
+  Passed against a local fake of C0's API with a fake token (#PR); open
+  until C0's staging Worker and a real sign-in.
+- [x] Perf: n/a.
 
 ## C2. Shared pages look like the tab
 

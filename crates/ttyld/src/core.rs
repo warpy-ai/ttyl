@@ -67,6 +67,13 @@ pub enum CoreError {
     BadRequest(String),
     #[error("{0}")]
     Conflict(String),
+    /// The request needs the owner signed in to GitHub (409, reason
+    /// `github_sign_in`).
+    #[error("{0}")]
+    SignInNeeded(String),
+    /// A service ttyld relies on can't be reached right now (503).
+    #[error("{0}")]
+    Unavailable(String),
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
 }
@@ -222,6 +229,7 @@ pub struct Core {
     github: std::sync::OnceLock<Arc<crate::github::Github>>,
     journal: std::sync::OnceLock<Arc<crate::stream::Journal>>,
     remote: std::sync::OnceLock<Arc<crate::remote::Remote>>,
+    share: std::sync::OnceLock<Arc<crate::share::ShareService>>,
     /// Itself, for work that needs an `Arc` (closing a mate) from `&self`.
     me: std::sync::OnceLock<std::sync::Weak<Core>>,
     /// Plan usage as the sessions last reported it (core/usage.rs).
@@ -273,6 +281,7 @@ impl Core {
             github: std::sync::OnceLock::new(),
             journal: std::sync::OnceLock::new(),
             remote: std::sync::OnceLock::new(),
+            share: std::sync::OnceLock::new(),
             me: std::sync::OnceLock::new(),
             usage: Mutex::new(HashMap::new()),
             terms: crate::terms::Terms::default(),
@@ -3583,6 +3592,7 @@ mod prs;
 mod routines;
 pub(crate) mod sessions;
 mod set;
+mod shares;
 mod skills;
 mod sleep;
 mod sources;

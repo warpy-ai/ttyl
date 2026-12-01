@@ -520,7 +520,8 @@ impl Core {
     /// Deletes an artifact and every version's file, and its source when
     /// that's in the mate's artifacts folder, or the next turn's end would
     /// publish it again. The messages that announced it stay, without it.
-    pub fn delete_artifact(&self, id: &str) -> Result<()> {
+    /// Its links must be unshared first ([`Self::remove_artifact`]).
+    pub(super) fn delete_artifact(&self, id: &str) -> Result<()> {
         let (mate_id, source): (String, String) = {
             let inner = self.lock();
             let tx = inner.db.unchecked_transaction()?;
@@ -604,6 +605,7 @@ fn views(
                 created_at: r.get(6)?,
                 updated_at: r.get(7)?,
                 versions: Vec::new(),
+                shares: Vec::new(),
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -621,5 +623,6 @@ fn views(
             })?
             .collect::<rusqlite::Result<_>>()?;
     }
+    super::shares::fill(db, &mut out)?;
     Ok(out)
 }

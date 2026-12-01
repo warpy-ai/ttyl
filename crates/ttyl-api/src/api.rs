@@ -700,6 +700,9 @@ pub struct ArtifactView {
     /// The versions kept, oldest first. Old ones are pruned, never the
     /// first, so the numbers can skip.
     pub versions: Vec<ArtifactVersion>,
+    /// Its live links, oldest first.
+    #[serde(default)]
+    pub shares: Vec<ArtifactShare>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -714,6 +717,33 @@ pub struct ArtifactVersion {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RestoreArtifact {
     pub version: u32,
+}
+
+/// One live link to one version of an artifact, on the share service
+/// (docs/ARTIFACTS-PHASE-3.md, C0 and C1). Anyone with `url` can read it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactShare {
+    /// The unguessable id the share service gave it.
+    pub slug: String,
+    pub url: String,
+    /// The version it serves, frozen until the link is moved.
+    pub version: u32,
+    pub created_at: i64,
+}
+
+/// `POST /v1/artifacts/{id}/share`: upload version `version` with the
+/// owner's GitHub sign-in. Answers the [`ArtifactShare`]. Sharing a version
+/// that already has a link answers that link. `replace`, the slug of one
+/// of the artifact's links, moves that link to `version` instead of making
+/// a new one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShareArtifact {
+    pub version: u32,
+    /// The appearance a doc, table or diagram renders in for readers.
+    #[serde(default)]
+    pub theme: Theme,
+    #[serde(default)]
+    pub replace: Option<String>,
 }
 
 /// `GET /v1/artifacts/{id}/changes?from=&to=`: what changed between two
@@ -843,6 +873,10 @@ pub struct AnswerApproval {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ErrorBody {
     pub error: String,
+    /// What an app can act on, when there's something: `github_sign_in`
+    /// means the request needs the owner signed in to GitHub (409).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// A scheduled prompt for a named mate (docs/SPEC.md, "Routines").

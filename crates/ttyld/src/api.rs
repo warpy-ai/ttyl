@@ -15,7 +15,7 @@ use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, CloneRepo, ConnectIntegration, CreateMate,
     CreateProfile, CreateRoutine, ErrorBody, IntegrationApp, IssueState, LocaleView, MergeAction,
     PatchMate, PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale,
-    PutRemote, RemoteView, RenderIn, RestoreArtifact, SendMessage,
+    PutRemote, RemoteView, RenderIn, RestoreArtifact, SendMessage, ShareArtifact,
 };
 
 use crate::core::{Core, CoreError};
@@ -152,6 +152,10 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/artifacts/{id}", get(artifact).delete(delete_artifact))
         .route("/v1/artifacts/{id}/v/{n}/raw", get(artifact_raw))
         .route("/v1/artifacts/{id}/restore", post(restore_artifact))
+        .route(
+            "/v1/artifacts/{id}/share",
+            post(share_artifact).delete(unshare_artifact),
+        )
         .route("/v1/artifacts/{id}/changes", get(artifact_changes))
         .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
         .route(
@@ -176,7 +180,8 @@ impl IntoResponse for CoreError {
         let status = match &self {
             CoreError::NotFound(_) => StatusCode::NOT_FOUND,
             CoreError::BadRequest(_) => StatusCode::BAD_REQUEST,
-            CoreError::Conflict(_) => StatusCode::CONFLICT,
+            CoreError::Conflict(_) | CoreError::SignInNeeded(_) => StatusCode::CONFLICT,
+            CoreError::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
             CoreError::Internal(e) => {
                 tracing::error!("internal error: {e:#}");
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -186,7 +191,8 @@ impl IntoResponse for CoreError {
             CoreError::Internal(_) => "internal error; see ttyld's log".to_string(),
             other => other.to_string(),
         };
-        (status, Json(ErrorBody { error })).into_response()
+        let reason = matches!(self, CoreError::SignInNeeded(_)).then(|| "github_sign_in".into());
+        (status, Json(ErrorBody { error, reason })).into_response()
     }
 }
 
@@ -1004,7 +1010,30 @@ async fn delete_artifact(
     State(core): State<Arc<Core>>,
     Path(id): Path<String>,
 ) -> ApiResult<impl IntoResponse> {
-    core.delete_artifact(&id)?;
+    core.remove_artifact(&id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn share_artifact(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<ShareArtifact>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.share_artifact(&id, body).await?))
+}
+
+#[derive(Debug, Deserialize)]
+struct UnshareQuery {
+    slug: Option<String>,
+}
+
+/// Unshares one link (`?slug=`), or every link the artifact has.
+async fn unshare_artifact(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Query(q): Query<UnshareQuery>,
+) -> ApiResult<impl IntoResponse> {
+    core.unshare_artifact(&id, q.slug.as_deref()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1338,7 +1367,7 @@ async fn term_pump(mut socket: WebSocket, term: Arc<crate::terms::Term>) {
 }
 
 /// A downloaded file's media type, by its name, so a client can show it.
-fn content_type(name: &str) -> &'static str {
+pub(crate) fn content_type(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     match ext.as_deref() {
         Some("png") => "image/png",
