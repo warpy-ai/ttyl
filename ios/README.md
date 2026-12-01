@@ -33,7 +33,9 @@ in the target's Signing settings (or `DEVELOPMENT_TEAM` in `project.yml`).
 Without a Mac to pair with, a Debug build has a made-up one: add `-demo` to
 the scheme's launch arguments (and `-demoBriefing` for the "while you were
 away" line, `-demoPublishEvery 20` for a new version of release-notes'
-artifact every 20 seconds). It never touches the network.
+artifact every 20 seconds, `-demoOpen m4` to start in release-notes'
+conversation). You can edit and comment on the release notes, and the
+mate answers with a version of its own. It never touches the network.
 
 CI builds the app for the Simulator on every pull request and uploads it
 as the `ttyl-simulator` artifact. Unzip it and drag `ttyl.app` onto a

@@ -459,13 +459,58 @@ What landed, where it differs from the plan above:
 
 ## C10. iPhone: edit a doc and comment
 
-- [ ] Depends on: C6, C7's decisions. Review-gated.
-- [ ] Edits: `ArtifactViews.swift`, `ios/TtylKit`.
-- [ ] Builds: the same edit, comment and stale-base flow as C7 in the
+- [x] Depends on: C6, C7's decisions. Review-gated.
+- [x] Edits: `ArtifactViews.swift`, `ios/TtylKit`.
+- [x] Builds: the same edit, comment and stale-base flow as C7 in the
   viewer.
-- [ ] Live: the simulator in demo mode, plus one edit through a test ttyld
+- [x] Live: the simulator in demo mode, plus one edit through a test ttyld
   that wakes a real mate.
-- [ ] Perf: n/a.
+- [x] Perf: n/a.
+
+What landed, where it differs from the plan above:
+
+- C7's rules are in TtylKit, in Swift: `DocEdit` with the same states
+  and reducer, `DocLines.mapLine`, `carryOver` and `place`, and
+  `Markdown.docBlocks` and `blockOf`. `DocEditTests` ports
+  `docEdit.test.ts` one for one, with the same inputs and the same
+  expected outputs, so the two platforms can't drift without a test
+  failing.
+- The doc reads a block at a time, as on the Mac, with a margin that
+  shows "+" or the block's open count. Tapping it opens a comment box
+  under the block, on its first line. The phone has no hover, so the "+"
+  is always there, faint.
+- The phone's Markdown parser reads lines, not marked's tokens.
+  `docBlocks` agrees with the Mac on the ported cases (headings,
+  paragraphs, list items with their nested items, ordered numbers), but
+  a line that continues a list item without indentation is a block of
+  its own on the phone. A comment keeps its source line either way; only
+  the block it shows under can differ.
+- The edit lives in the app's model, so closing the viewer keeps your
+  text and the card opens it again. Cancel asks before throwing away a
+  change. The editor's text view keeps its own copy of the text and
+  pushes it to the model: bound to the model directly, a redraw a
+  keystroke late put older text back.
+- The viewer now hangs off the conversation, not its card. Your edit and
+  the mate's answer add messages, and a card pushed out of the lazy list
+  took the viewer with it.
+- Your messages that carry a doc (the edit and the comments ttyld sends
+  in your voice) show its card, as the Mac's box does, with their text
+  cut to six lines.
+- The demo's release notes take edits and comments. #4 sends a comment
+  on after 1.5 s and answers with a version that changes its line, and
+  answers an edit with a version that keeps it. `-demoOpen m4` starts in
+  that conversation.
+- Live, 2026-12-01: the simulator app against a throwaway ttyld (main's
+  dev build, `TTYL_SECRETS=file`) with a Claude mate holding a meal plan.
+  The test Mac has no Tailscale, so a local proxy stood in for the phone
+  listener: 127.0.0.1 to ttyld's socket, answering `/v1/pair` itself.
+  From the phone, a comment on Thursday and an edit of Tuesday made v2,
+  marked "yours". The mate woke with both and published v3, which kept
+  the edit and changed Thursday, and the comment read "answered in v3".
+  Not run on a device, or through Tailscale's own listener.
+- Also in C10, a projects 3.1 leftover: the phone shows ttyld's wrap-up
+  and memory-pass prompts as a one-line note, as the Mac does, never as
+  your words.
 
 ## C11. Mates are told
 
