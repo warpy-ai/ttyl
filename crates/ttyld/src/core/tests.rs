@@ -1653,6 +1653,52 @@ fn nightly_snapshot_commits_profiles_without_tokens() {
     assert!(!super::profiles::snapshot(&root).unwrap());
 }
 
+#[tokio::test]
+async fn nightly_snapshot_commits_project_and_mate_memory() {
+    if std::process::Command::new("git")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let f = fixture();
+    let a = new(&f.core);
+    let memory = f.core.config().memory_dir.clone();
+    std::fs::write(
+        memory.join("projects/1/memory/deploys.md"),
+        "Deploys run `make ship`.",
+    )
+    .unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&memory)
+            .args(args)
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert!(super::profiles::snapshot(&memory).unwrap());
+    let tracked = git(&["ls-files"]);
+    assert!(tracked.contains("projects/1/memory/deploys.md"));
+    assert!(tracked.contains(&format!("mates/{}/CLAUDE.md", a.id)));
+    assert!(!super::profiles::snapshot(&memory).unwrap());
+
+    // The nightly run takes it with the profiles.
+    std::fs::write(memory.join("projects/1/memory/ci.md"), "CI runs on push.").unwrap();
+    let three = crate::cron::local_today_at_ms(now_ms(), 3);
+    assert!(f.core.snapshot_profiles_if_due(three + 60_000));
+    let mut commits = 0;
+    for _ in 0..100 {
+        commits = git(&["log", "--oneline"]).lines().count();
+        if commits == 2 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert_eq!(commits, 2);
+}
+
 #[test]
 fn snapshot_runs_once_a_day_after_three() {
     let f = fixture();
