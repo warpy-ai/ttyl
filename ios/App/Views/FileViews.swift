@@ -314,13 +314,12 @@ struct FileViewer<Bar: View, Own: View>: View {
         case .page where !source, .diagram where !source:
             if let text = Self.text(url) {
                 ArtifactWebView(content: kind == .page ? .page(text) : .diagram(text))
-                    .ignoresSafeArea(edges: .bottom)
             } else {
                 QuickLookView(url: url)
             }
         case .svg where !source:
             if let data = try? Data(contentsOf: url) {
-                ArtifactWebView(content: .svg(data)).ignoresSafeArea(edges: .bottom)
+                ArtifactWebView(content: .svg(data))
             } else {
                 QuickLookView(url: url)
             }

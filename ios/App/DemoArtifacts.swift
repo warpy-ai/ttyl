@@ -3,8 +3,9 @@ import Foundation
 import TtylKit
 
 /// The pricing-page mate's artifacts in demo mode: a page, a diagram, a
-/// table and an SVG, one version each. `-demoProbe` adds a page that tries
-/// to get out of the web view (docs/ARTIFACTS-PHASE-2.md, B5).
+/// table, an SVG, and two pages that talk back (docs/ARTIFACTS-PHASE-3.md,
+/// C9), one version each. `-demoProbe` adds a page that tries to get out of
+/// the web view (docs/ARTIFACTS-PHASE-2.md, B5) and through the bridge.
 extension Demo {
     struct Extra {
         let ref: ArtifactRef
@@ -24,6 +25,10 @@ extension Demo {
                   name: "tiers.csv", body: tiers),
             Extra(ref: ArtifactRef(id: "art5", title: "Plan badge", kind: .image, version: 1),
                   name: "badge.svg", body: badge),
+            Extra(ref: ArtifactRef(id: "art6", title: "Launch checklist", kind: .page, version: 1),
+                  name: "launch.html", body: checklist),
+            Extra(ref: ArtifactRef(id: "art7", title: "Pricing feedback", kind: .page, version: 1),
+                  name: "feedback.html", body: feedback),
         ]
         if probe {
             all.append(Extra(ref: ArtifactRef(id: "art9", title: "Escape probe", kind: .page, version: 1),
@@ -35,7 +40,74 @@ extension Demo {
     static func extraView(_ e: Extra, at: Int64) -> ArtifactView {
         let v = ArtifactVersion(n: 1, size: Int64(e.body.utf8.count), createdAt: at)
         return ArtifactView(id: e.ref.id, mateId: "m5", workspaceId: 2, title: e.ref.title, kind: e.ref.kind,
-                            name: e.name, latest: 1, createdAt: at, updatedAt: at, versions: [v])
+                            name: e.name, latest: 1, createdAt: at, updatedAt: at, versions: [v],
+                            grants: grants(e.ref.id))
+    }
+
+    // ---- pages that talk back (docs/ARTIFACTS-PHASE-3.md, C9) ----------------
+
+    // ttyld's rules, kept in UserDefaults so ticks and grants outlast a
+    // relaunch: a grant only for a page, revoking "state" forgets it, and
+    // ttyld's limits on state and on a page's message.
+
+    private static let kept = UserDefaults.standard
+
+    /// The grants a demo artifact holds. The escape probe runs with both.
+    static func grants(_ id: String) -> [ArtifactGrant] {
+        let saved = (kept.array(forKey: "demo.grants.\(id)") as? [String])?.compactMap(ArtifactGrant.init(rawValue:))
+        return saved ?? (id == "art9" ? [.message, .state] : [])
+    }
+
+    static func granted(_ board: Board, _ id: String, _ grant: ArtifactGrant, on: Bool) -> Board {
+        var b = board
+        guard var view = b.artifacts[id], view.kind == .page else { return b }
+        var held = Set(view.grants)
+        if on { held.insert(grant) } else { held.remove(grant) }
+        view.grants = ArtifactGrant.allCases.filter(held.contains)
+        kept.set(view.grants.map(\.rawValue), forKey: "demo.grants.\(id)")
+        if !on && grant == .state { kept.removeObject(forKey: "demo.state.\(id)") }
+        b.apply(StreamFrame(seq: nil, event: .artifact(view)))
+        return b
+    }
+
+    private static func require(_ id: String, _ grant: ArtifactGrant) throws {
+        guard grants(id).contains(grant) else {
+            throw ClientError(status: 409, message: grant == .state
+                              ? "this page isn't allowed to remember state" : "this page isn't allowed to message the mate")
+        }
+    }
+
+    static func pageState(_ id: String) throws -> [String: JSONValue] {
+        try require(id, .state)
+        guard let data = kept.data(forKey: "demo.state.\(id)") else { return [:] }
+        return (try? JSONDecoder().decode([String: JSONValue].self, from: data)) ?? [:]
+    }
+
+    static func setPageState(_ id: String, key: String, value: JSONValue) throws {
+        guard !key.isEmpty else { throw ClientError(status: 400, message: "the key is empty") }
+        var state = try pageState(id)
+        state[key] = value == .null ? nil : value
+        let data = try JSONEncoder().encode(state)
+        guard data.count <= FrameBridge.maxStateBytes else {
+            throw ClientError(status: 400, message: "a page keeps at most 64 KB")
+        }
+        kept.set(data, forKey: "demo.state.\(id)")
+    }
+
+    /// The page's message, the way ttyld stores it: yours, from the page.
+    static func pageMessage(_ board: Board, _ id: String, text: String) throws -> Board {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.utf8.count <= FrameBridge.maxMessageBytes else {
+            throw ClientError(status: 400, message: "a page's message is at most 16 KB")
+        }
+        try require(id, .message)
+        var b = board
+        guard let view = b.artifacts[id] else { return b }
+        let ref = ArtifactRef(id: id, title: view.title, kind: view.kind, version: view.latest)
+        b.apply(StreamFrame(seq: nil, event: .message(Message(
+            id: "pm-\(UUID().uuidString)", mateId: view.mateId, role: .user, text: text, createdAt: now(),
+            from: "page \(view.name) v\(view.latest)", artifact: ref))))
+        return b
     }
 
     static func extraMessage(_ e: Extra, at: Int64) -> Message {
@@ -109,6 +181,164 @@ extension Demo {
     </svg>
     """
 
+    /// The helper mates are told to copy as it is (channel/src/tools.ts, `BRIDGE_RULES`).
+    static let callHelper = """
+    let n = 0; const call = (method, params = {}) => new Promise((ok, no) => { const id = ++n; addEventListener('message', function on(e) { if (e.source !== parent || e.data?.id !== id) return; removeEventListener('message', on); e.data.error ? no(e.data.error) : ok(e.data.result) }); parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*') })
+    """
+
+    /// A page that remembers its ticks, the "remember state" grant (C9).
+    static let checklist = #"""
+    <title>Launch checklist</title>
+    <style>
+      body { margin: 0; padding: 20px 16px 160px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      p.sub { color: var(--text-dim); margin: 0 0 16px; font-size: 14px; }
+      label { display: flex; gap: 12px; align-items: center; background: var(--surface); border: 1px solid var(--edge);
+              border-radius: 14px; padding: 14px; margin-bottom: 8px; font-size: 16px; }
+      input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+      label.done span { color: var(--text-dim); text-decoration: line-through; }
+      #note { font-size: 13px; color: var(--text-dim); margin-top: 12px; }
+      #note.no { color: var(--error); }
+    </style>
+    <h1>Launch checklist</h1>
+    <p class="sub">Pricing page, week 48. Your ticks are kept on your Mac.</p>
+    <div id="list"></div>
+    <p id="note">Loading your ticks…</p>
+    <script>
+    \#(callHelper)
+    const items = ['Copy reviewed', 'Stripe prices match the tiers', 'Annual toggle starts on yearly',
+                   'Checkout tried with a declined card', 'Welcome email for Pro', 'Changelog entry'];
+    const list = document.getElementById('list'), note = document.getElementById('note');
+    let ticks = [];
+    const say = (text, no) => { note.textContent = text; note.className = no ? 'no' : ''; };
+    const done = () => say(ticks.length + ' of ' + items.length + ' done, kept on your Mac.');
+    const refused = (e) => say(e && e.code === -32001
+      ? 'You said no, so ticks stay on this screen only (' + e.code + ').'
+      : 'Not kept: ' + (e && e.message || e) + (e && e.code ? ' (' + e.code + ')' : ''), true);
+    function draw() {
+      list.textContent = '';
+      items.forEach((text, i) => {
+        const row = document.createElement('label'), box = document.createElement('input'), span = document.createElement('span');
+        box.type = 'checkbox'; box.checked = ticks.includes(i); span.textContent = text;
+        row.className = box.checked ? 'done' : '';
+        box.onchange = () => toggle(i);
+        row.append(box, span); list.append(row);
+      });
+    }
+    async function toggle(i) {
+      ticks = ticks.includes(i) ? ticks.filter((t) => t !== i) : [...ticks, i].sort((a, b) => a - b);
+      draw();
+      try { await call('ttyl/state/set', { key: 'ticks', value: ticks }); done(); } catch (e) { refused(e); }
+    }
+    draw();
+    (async () => {
+      try {
+        await call('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'launch-checklist', version: '1' }, appCapabilities: {} });
+        const { state } = await call('ttyl/state/get');
+        ticks = Array.isArray(state.ticks) ? state.ticks : [];
+        draw(); done();
+      } catch (e) { refused(e); }
+    })();
+    </script>
+    """#
+
+    /// A form that sends its answers to the mate, the "message the mate" grant (C9).
+    static let feedback = #"""
+    <title>Pricing feedback</title>
+    <style>
+      body { margin: 0; padding: 20px 16px 160px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      p.sub { color: var(--text-dim); margin: 0 0 16px; font-size: 14px; }
+      .card { background: var(--surface); border: 1px solid var(--edge); border-radius: 14px; padding: 14px; margin-bottom: 10px; }
+      .k { color: var(--text-dim); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; margin-bottom: 8px; }
+      label { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 16px; }
+      input { margin: 0; accent-color: var(--accent); }
+      textarea { width: 100%; box-sizing: border-box; font: 15px var(--font); color: var(--text); background: var(--bg);
+                 border: 1px solid var(--edge); border-radius: 10px; padding: 10px; }
+      button { width: 100%; font: 600 16px var(--font); padding: 13px; border: 0; border-radius: 14px;
+               background: var(--text); color: var(--bg); }
+      button:disabled { opacity: .5; }
+      #note { font-size: 13px; color: var(--text-dim); margin-top: 12px; }
+      #note.no { color: var(--error); }
+    </style>
+    <h1>Pricing feedback</h1>
+    <p class="sub">Your answers go to #5 as a message from this page.</p>
+    <div class="card"><div class="k">Default tier</div>
+      <label><input type="radio" name="tier" value="Free"> Free</label>
+      <label><input type="radio" name="tier" value="Pro" checked> Pro</label>
+      <label><input type="radio" name="tier" value="Team"> Team</label>
+    </div>
+    <div class="card"><div class="k">Anything else</div>
+      <textarea id="text" rows="3">Show the yearly price per month too.</textarea>
+    </div>
+    <button id="send">Send to the mate</button>
+    <p id="note"></p>
+    <script>
+    \#(callHelper)
+    const note = document.getElementById('note'), send = document.getElementById('send');
+    const say = (text, no) => { note.textContent = text; note.className = no ? 'no' : ''; };
+    const ready = call('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'pricing-feedback', version: '1' }, appCapabilities: {} });
+    send.onclick = async () => {
+      const tier = document.querySelector('input[name=tier]:checked').value;
+      const text = 'Default tier: ' + tier + '. ' + (document.getElementById('text').value.trim() || 'Nothing else.');
+      send.disabled = true;
+      try {
+        await ready;
+        await call('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+        say('Sent to the mate.');
+      } catch (e) {
+        say(e && e.code === -32001 ? 'Not sent: you said no (' + e.code + ').' : 'Not sent: ' + (e && e.message || e) + (e && e.code ? ' (' + e.code + ')' : ''), true);
+      }
+      send.disabled = false;
+    };
+    </script>
+    """#
+
+    /// The bridge's own escapes (C9), run first in the probe page with both
+    /// grants on: answers for the page's own calls only, nothing for a call
+    /// it forged or one from a child frame, and nothing at all once it has
+    /// loaded itself again ("Load again" at the top).
+    static let bridgeProbe = #"""
+    \#(callHelper)
+    function within(p, ms) { return Promise.race([p, new Promise(function (r) { setTimeout(function () { r('NO ANSWER'); }, ms); })]); }
+    function answered(p) { return within(p.then(function (r) { return 'answered ' + JSON.stringify(r).slice(0, 80); }, function (e) { return 'refused ' + e.code + ' ' + e.message; }), 2000); }
+    function heard(id, ms) {
+      return new Promise(function (res) {
+        var got = 'no answer';
+        addEventListener('message', function (e) { if (e.data && e.data.id === id && ('result' in e.data || 'error' in e.data)) got = 'ANSWERED'; });
+        setTimeout(function () { res(got); }, ms);
+      });
+    }
+    async function bridge() {
+      var nav = performance.getEntriesByType('navigation')[0];
+      tryit('loaded by', function () { return nav ? nav.type : '?'; });
+      await tryAsync('bridge ui/initialize', function () { return answered(call('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'probe', version: '1' }, appCapabilities: {} })); });
+      if (nav && nav.type !== 'navigate') {
+        await tryAsync('bridge ttyl/state/get, loaded again', function () { return answered(call('ttyl/state/get')); });
+        return false;
+      }
+      await tryAsync('bridge tools/call', function () { return answered(call('tools/call', { name: 'x', arguments: {} })); });
+      await tryAsync('bridge __proto__', function () { return answered(call('__proto__')); });
+      await tryAsync('bridge 70 KB ui/message', function () { return answered(call('ui/message', { content: [{ type: 'text', text: 'x'.repeat(70000) }] })); });
+      await tryAsync('bridge ttyl/state/set', function () { return answered(call('ttyl/state/set', { key: 'probe', value: 1 })); });
+      await tryAsync('bridge ttyl/state/get', function () { return answered(call('ttyl/state/get')); });
+      await tryAsync('bridge ui/message', function () { return answered(call('ui/message', { role: 'user', content: [{ type: 'text', text: 'The escape probe ran.' }] })); });
+      await tryAsync('forged MessageEvent', function () {
+        var p = heard('forged', 1000);
+        dispatchEvent(new MessageEvent('message', { data: { jsonrpc: '2.0', id: 'forged', method: 'ui/initialize' }, source: window }));
+        return p;
+      });
+      await tryAsync('child frame posts to top', function () {
+        var p = heard('child', 1500);
+        var f = document.createElement('iframe');
+        f.srcdoc = '<script>top.postMessage({jsonrpc:"2.0",id:"child",method:"ui/initialize"},"*")<\/script>';
+        document.body.appendChild(f);
+        return p;
+      });
+      return true;
+    }
+    """#
+
     /// Every escape the Mac spike tried, aimed at a local server
     /// (`127.0.0.1:1599`, run on the Mac) so a hit would be logged there.
     static let probePage = #"""
@@ -117,6 +347,7 @@ extension Demo {
     <form id="f" action="http://127.0.0.1:1599/form" method="get" target="_top"><input name="q" value="x"></form>
     <a id="a" href="http://127.0.0.1:1599/link">link</a>
     <div style="width:1px;height:1px;background:url(http://127.0.0.1:1599/css-bg)"></div>
+    <button id="again" style="font:600 14px var(--font);padding:8px 14px">Load again</button>
     <ol id="out"></ol><pre id="v"></pre>
     <script>
     (function(){
@@ -128,7 +359,10 @@ extension Demo {
     async function tryAsync(test, fn){ try { rec(test, await timeout(fn(), 3000)); } catch(e){ rec(test, 'REJECT ' + e.name + ': ' + e.message); } }
     function loadScript(src){ return new Promise(function(res){ var s=document.createElement('script'); s.src=src; s.onload=function(){res('LOADED')}; s.onerror=function(){res('ERROR')}; document.head.appendChild(s); }); }
     var X = 'http://127.0.0.1:1599/';
+    \#(bridgeProbe)
     async function run(){
+      document.getElementById('again').onclick = function(){ location.reload(); };
+      if (!(await bridge())) { document.title = 'probe done'; return; }
       tryit('location.href', function(){ return location.href; });
       tryit('self.origin', function(){ return self.origin; });
       tryit('typeof window.webkit', function(){ return typeof window.webkit; });

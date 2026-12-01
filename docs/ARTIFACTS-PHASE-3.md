@@ -447,15 +447,73 @@ What landed, where it differs from the plan above:
 ## C9. iPhone: the same host
 
 - [ ] Depends on: the spike, C8. Review-gated.
-- [ ] Edits: `ArtifactWebView.swift`, `ios/TtylKit` (grants in Client).
-- [ ] Builds: the handler in a `WKContentWorld` of its own, with a
+- [x] Edits: `ArtifactWebView.swift`, `ios/TtylKit` (grants in Client).
+- [x] Builds: the handler in a `WKContentWorld` of its own, with a
   main-frame user script in that world that passes on only trusted
   messages from the page's own window (the spike, "iPhone", shape A). The
   same two grants through ttyld, and the same prompt and revoke. Native
   refuses every call after a second load of the frame.
-- [ ] Live: the simulator with the C8 checklist and form, plus the probe
+- [x] Live: the simulator with the C8 checklist and form, plus the probe
   page. Pass: the same as C8.
-- [ ] Perf: n/a.
+- [x] Perf: n/a.
+
+What landed, where it differs from the plan above:
+
+- The host is `FrameBridge` in TtylKit: C8's method table as an enum with
+  each method's grant, the same refusal codes, checks in the same order,
+  the same answers, and one record per load (initialized, the owner's say
+  on each grant, the load count). `FrameBridgeTests` reads
+  `app/src/lib/frameHost.ts` and fails when its methods, grants, codes,
+  protocol version, limits or any refusal's text differ, and runs
+  frameHost's own unit cases against the Swift host.
+- The page's own call comes back to it on the iPhone, since its `parent`
+  is its own window. The bridge's script stops it there
+  (`stopImmediatePropagation`, registered first, in the capture phase),
+  so the `call` helper from C11 waits for the answer as it does on the
+  Mac. Without that, every call resolved at once with `undefined`.
+- The script hands the page's call to native as JSON text, so "too
+  large" is measured on the same bytes as the Mac's. A call that isn't
+  JSON (a BigInt, a cycle) goes on as `[{jsonrpc, method, id}]` and
+  answers "too large", as on the Mac.
+- The app's own loads use `ttyl-artifact://frame/?load=<n>`, one URL per
+  load: a theme change or a new version is a new load, which starts at
+  `ui/initialize` and is asked again for what it needs. Any other load of
+  the frame (a reload, `location = location`) is the page's own: it's
+  allowed as before, and the bridge answers nothing more until the app
+  loads the frame again. A jump to a `#fragment` loads nothing and isn't
+  counted.
+- The prompt is a card over the page, above the home indicator, with
+  "Don’t allow" and "Allow" and the same haptics as answering an ask. The
+  viewer's bar lists the grants as chips; each one's menu says what
+  revoking does and has "Revoke". A page's message shows in the chat as
+  "from the page <title>", as on the Mac.
+- ttyld: `remote.rs` lets a paired phone reach `PUT`/`DELETE
+  /v1/artifacts/{id}/grants/{message|state}`, `GET`/`PUT
+  /v1/artifacts/{id}/state` and `POST /v1/artifacts/{id}/message`, and
+  nothing next to them.
+- The demo has a launch checklist (remember state) and a pricing form
+  (message the mate), kept in UserDefaults with ttyld's rules and limits.
+  `-demoProbe`'s page runs the bridge's own escapes first, with both
+  grants on, and "Load again" reloads it to check the refusal.
+- Live, 2026-12-01, the iOS 17.5 simulator. In demo mode: the checklist
+  asked once per load, "Don’t allow" answered `-32001` with no second
+  prompt that load, Allow kept two ticks that came back after a relaunch
+  with no prompt, Revoke turned the next tick down with no prompt, and the
+  form's answers showed in the chat as from the page. The probe page, with
+  both grants on, got answers to its own calls only, "no answer" to a
+  forged `MessageEvent` and to a child frame posting to top, no answer at
+  all after "Load again", and answers again after a theme change; its
+  escapes matched B5, and the local catch server got no request.
+- Against a throwaway ttyld (`--engine manual`, a stand-in `tailscale` CLI
+  on this Mac's own tailnet address, port 37131), paired from the
+  simulator: the grant, both ticks (`{"ticks":[0,2]}`), the revoke, and
+  the form all went through `remote.rs`. The mate's channel got the form
+  as `kind: handoff` from `page feedback.html v1`, and the ticks came
+  back after a ttyld restart. The mate was a client standing in for
+  Claude Code, not a model.
+- The phone's Xcode here (26.3) has no simulator runtime for its SDK, so
+  the live runs used a `swiftc` build for the iOS 17.5 simulator. Not run:
+  iOS 26 and a device, as in "Still unproven".
 
 ## C10. iPhone: edit a doc and comment
 
