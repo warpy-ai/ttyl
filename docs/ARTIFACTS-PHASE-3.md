@@ -47,27 +47,115 @@ iPhone already see every artifact through ttyld, with no cloud.
 
 ## The spike: a bridge in the frame
 
-Phase 2 proved the frame is sealed. Phase 3 opens one narrow channel, so
-the spike checks that the channel stays narrow on both platforms before any
-PR builds on it.
+Phase 2 proved the frame is sealed. Phase 3 opens one narrow channel. The
+spike checked that the channel stays narrow on both platforms. Measured on
+2026-12-01. The throwaway code and its logs are in
+`/private/tmp/claude-501/-Volumes-WD-2TB-warpy-ttyl/39095f66-ab27-42f0-a701-4f99d24d468f/scratchpad/bridge-spike`
+(`mac/` and `ios/`), outside the repo.
 
-- **Mac.** The tab already accepts `{kind:'height'}` from its frame's own
-  window (`app/src/lib/artifacts.ts`). Extend the throwaway to the MCP Apps
-  shape (`ui/*` JSON-RPC 2.0 over `postMessage`). Pass: the parent answers
-  `ui/initialize` and one granted call, and refuses a call that wasn't
-  granted, a call from a second frame, and a call from a page that navigated
-  itself.
-- **iPhone.** The web view has no message handler today
-  (`ios/App/Views/ArtifactWebView.swift`). Two shapes to try: a
-  `WKScriptMessageHandler` in a `WKContentWorld` of its own, so the page's
-  scripts can't see it; or a host page in the web view that relays the
-  frame's `postMessage` to a handler on the host page only. Pass: the same
-  four checks as the Mac, with Safari's Web Inspector attached.
-- **Not a pass:** anything that gives the frame a route to ttyld or Tauri
-  IPC. If neither iPhone shape keeps the handler out of the page's reach,
-  C9 ships read-only and a card says the page needs the Mac.
+Both platforms passed, each with one change to what the plan assumed. The
+Mac needs a one-time frame URL. The iPhone needs the content-world shape,
+not the host page.
 
-Record the result in `docs/ARTIFACTS.md` and in this file before C8.
+### Mac
+
+The phase 2 Tauri 2.12.7 throwaway got a parent that speaks MCP Apps
+`ui/*` JSON-RPC 2.0 over `postMessage`. The parent keeps one record per
+frame: its element, its grants, its `load` count and whether it has called
+`ui/initialize`. It finds the record by `e.source === el.contentWindow`. It
+looks each method up in a `Map`, so `__proto__`, `constructor` and
+`toString` answer "method not found". A call over 64 KB answers "too
+large".
+
+- **`ui/initialize` and one granted call.** A frame granted "message" got
+  an answer to `ui/initialize`, and its `ui/message` was delivered. A
+  `ui/message` sent before `ui/initialize` was refused.
+- **An ungranted call.** A second frame with no grants got `ui/initialize`
+  and was refused `ui/message` ("not granted"). `tools/call`,
+  `ui/open-link` and `resources/read` answer "method not found" for every
+  frame. Fields such as `artifact: 'A'` in the params change nothing,
+  because the parent goes only by `e.source`.
+- **A second frame.** The two frames above ran at the same time, and each
+  got only its own grants. A child frame inside a granted frame is possible
+  through `srcdoc`, because the frame's `frame-src 'none'` doesn't stop
+  `about:srcdoc` in WebKit. The child's calls through `parent.parent` and
+  `top` were dropped, because their source is no frame the parent made. A
+  child at a `ttyl-artifact:` URL was blocked by the frame's CSP.
+- **A frame that navigated itself.** `e.source` is the same window after
+  the frame navigates, so the source check alone doesn't catch it. Counting
+  the iframe's `load` events caught a small page. Its first call arrived
+  with the count at 2. It missed a page that posts first and then loads a
+  CDN script. That page's `ui/initialize` and `ui/message` arrived before
+  the second `load` event, and the parent delivered the message under the
+  first page's grant. The parent can't wait for `load` either, because a
+  real page calls `ui/initialize` before its own `load` event (measured).
+- **The fix, measured.** The parent asks Rust for each frame URL, and the
+  URL carries a one-time nonce. The scheme serves each nonce once and
+  answers any other request with an empty 404. With that on, all three
+  navigations failed. They went to another artifact, to its own artifact
+  with the spent nonce, and to the slow page. None of them ran a script or made a
+  call. A reload is a navigation too, so the tab reloads a frame by asking
+  for a new URL. Tauri's `on_navigation` also sees frame navigations, so
+  Rust can refuse them there as well.
+- **The escape probes with the bridge on.** The results match phase 2.
+  The frame has no `__TAURI_INTERNALS__`, `__TAURI__` or `window.ipc`.
+  `connect-src` blocks `fetch` to `ipc://` and `http://ipc.localhost`. A
+  post to `messageHandlers.ipc` without the invoke key does nothing.
+  `secret()` ran once, for the main window. The app's `frame-src` blocked
+  five navigation escapes, and the local catch server got no request. The
+  parent captured its own invoke key, and none of its 31 replies to frames
+  held it or any Tauri name.
+
+### iPhone
+
+A test app built with `swiftc` for the iOS 17.0 simulator (iPhone 15 Pro)
+ran both shapes with the B5 CSP, content rules and navigation policy.
+
+- **A. A handler in its own `WKContentWorld`.** The artifact stays the
+  main frame, as in `ArtifactWebView` today. A user script in the
+  `ttyl-bridge` world, main frame only, listens for `message` events. It
+  passes on only trusted events whose source is the page's own window. It
+  sends them to the handler, which is added to that world only, and posts
+  the answer back.
+- **B. A host page.** The main frame is a trusted host page holding the
+  artifact in `<iframe sandbox="allow-scripts">`. The host page relays the
+  frame's messages to a handler in the page world.
+
+The four checks passed in both shapes. Shape B failed the reach test.
+
+| Check | A, content world | B, host page |
+| --- | --- | --- |
+| `ui/initialize` and the granted `ui/message` | answered | answered |
+| `ui/message` without the grant, and `tools/call` | refused | refused |
+| A second frame | `srcdoc` is cancelled by today's policy. With it allowed, the child has no `window.webkit`, and its posts to `top` are dropped. | The child has `window.webkit.messageHandlers.bridge`, and its direct post reached native. Only the `frameInfo` check refused it. |
+| A page that navigated itself | Another host is cancelled. A second load of the frame host is counted in `decidePolicyFor`, before its request, and all three of the new page's calls were refused. | The same, for the subframe |
+| `window.webkit` in the artifact's page world | `undefined` | `messageHandlers.bridge` is an object, and a post reaches native |
+
+- **Shape A keeps the handler out of the page's reach.** The page world
+  has no `window.webkit` at all, in the main frame or in a child. Native
+  `evaluateJavaScript` in the page world throws on
+  `window.webkit.messageHandlers`, and in the `ttyl-bridge` world it finds
+  `bridge`. A `MessageEvent` the page builds itself has `isTrusted` false
+  and is dropped. A child's `parent.dispatchEvent` throws `SecurityError`.
+- **Shape B leaves it in reach.** The artifact frame posted straight to
+  `bridge` with `{jsonrpc, method: 'ui/message'}`. The call reached native
+  with `isMainFrame` false and an empty origin. One native check is all
+  that stands between a page and the handler.
+- **No race on the iPhone.** `decidePolicyFor` runs before the new page's
+  request, so native marks the frame as navigated before any of its
+  scripts run. The Mac's nonce isn't needed. The early call that a page
+  posts at document start was refused.
+- **The escape probes, shape A.** The results match B5. `fetch`, XHR,
+  WebSocket, images and scripts from other hosts are blocked. Scripts from
+  cdnjs load, and `eval` is refused. `top.location` gets assigned, but the
+  navigation policy cancels it.
+- **Not done.** Safari's Web Inspector wasn't attached. The web view is
+  `isInspectable`, but attaching needs clicks in Safari's Develop menu.
+  The native `evaluateJavaScript` calls in each world stand in for the
+  console.
+
+C9 uses shape A. Phase 3 doesn't need the read-only fallback for the
+iPhone.
 
 ## PRs in landing order
 
@@ -81,7 +169,7 @@ Record the result in `docs/ARTIFACTS.md` and in this file before C8.
 | C5 | The share page, privacy policy and abuse report | C0 | `share/`, `site/` | yes |
 | C6 | ttyld: versions you wrote, comments, and waking the mate | main | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs` | no |
 | C7 | Mac: edit a doc and comment on a line | C6 | `ArtifactTab.tsx`, a new `app/src/components/DocEditor.tsx` | yes |
-| C8 | Mac: the MCP Apps host in the frame, with per-artifact grants | spike | `app/src/components/ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, `crates/ttyld` grants | yes |
+| C8 | Mac: the MCP Apps host in the frame, with per-artifact grants | spike | `app/src/components/ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, `app/src-tauri/src/artifact_scheme.rs`, `crates/ttyld` grants | yes |
 | C9 | iPhone: the same host | spike, C8 | `ios/App/Views/ArtifactWebView.swift`, `ios/TtylKit` | yes |
 | C10 | iPhone: edit a doc and comment | C6, C7 | `ios/App/Views/ArtifactViews.swift`, `ios/TtylKit` | yes |
 | C11 | Mates are told about sharing, comments and talking back | C3, C8 | `channel/src/tools.ts`, `channel/src/agent-env.ts`, `preview` | no |
@@ -236,8 +324,9 @@ for C8 so the instructions never promise what the app can't do.
 
 - [ ] Depends on: the spike. Review-gated: it opens the frame's only
   channel.
-- [ ] Edits: `ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, a grants
-  table in ttyld (`artifact_id`, grant).
+- [ ] Edits: `ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`,
+  `app/src-tauri/src/artifact_scheme.rs`, a grants table in ttyld
+  (`artifact_id`, grant).
 - [ ] Builds:
   - the parent speaks MCP Apps `ui/*` to its frame;
   - two grants, both off by default: "message the mate" (the page sends one
@@ -246,9 +335,12 @@ for C8 so the instructions never promise what the app can't do.
   - the first call that needs a grant asks once, and the card lists the
     artifact's grants, each revocable;
   - every call is checked against the frame's own window and its grants.
-    Nothing from IPC ever reaches the frame.
+    Nothing from IPC ever reaches the frame;
+  - the tab asks Rust for each frame URL, and the scheme serves each
+    URL's nonce once, so a frame that navigates itself gets an empty 404
+    (the spike, "Mac").
 - [ ] Unit: the method table, refusals (no grant, wrong source, oversize
-  payload), and revoke.
+  payload, a call before `ui/initialize`), revoke, and a spent nonce.
 - [ ] Live: a mate makes a checklist page that remembers ticks and a form
   that sends its answers to the mate, then the phase 2 escape probe runs
   with both grants on. Pass: zero probe hits, the ticks survive a restart,
@@ -259,8 +351,11 @@ for C8 so the instructions never promise what the app can't do.
 
 - [ ] Depends on: the spike, C8. Review-gated.
 - [ ] Edits: `ArtifactWebView.swift`, `ios/TtylKit` (grants in Client).
-- [ ] Builds: the shape the spike picked, the same two grants through
-  ttyld, and the same prompt and revoke.
+- [ ] Builds: the handler in a `WKContentWorld` of its own, with a
+  main-frame user script in that world that passes on only trusted
+  messages from the page's own window (the spike, "iPhone", shape A). The
+  same two grants through ttyld, and the same prompt and revoke. Native
+  refuses every call after a second load of the frame.
 - [ ] Live: the simulator with the C8 checklist and form, plus the probe
   page. Pass: the same as C8.
 - [ ] Perf: n/a.
@@ -297,7 +392,8 @@ for C8 so the instructions never promise what the app can't do.
 - That the `sandbox allow-scripts` response header gives a top-level
   shared page an opaque origin in Safari, Chrome and Firefox, as the CSP
   spec says. C0's live check proves it before anything is shared.
-- How the iPhone keeps the bridge out of the page's reach (the spike).
+- The iPhone bridge on iOS 26 and on a device. The spike ran on the iOS
+  17.0 simulator only, without Safari's Web Inspector attached.
 - Third-party MCP Apps. A mate's MCP servers run inside its agent, so ttyld
   never sees a `ui://` resource. Showing them needs each agent to pass the
   resource through, which none does today. Left for after phase 3.
