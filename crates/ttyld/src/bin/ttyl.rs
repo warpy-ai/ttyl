@@ -1362,6 +1362,16 @@ async fn main() -> anyhow::Result<()> {
                         "[{}] artifact {} v{}: {}",
                         a.mate_id, a.id, a.latest, a.title
                     ),
+                    StreamEvent::ArtifactComment { comment: c } => println!(
+                        "artifact {} v{} line {}: {}{}",
+                        c.artifact_id,
+                        c.version,
+                        c.line,
+                        c.body,
+                        c.resolved_by
+                            .map(|n| format!(" (resolved by v{n})"))
+                            .unwrap_or_default()
+                    ),
                     StreamEvent::Approval { approval } => println!(
                         "approval {}: {} {}",
                         approval.id, approval.tool_name, approval.input_preview

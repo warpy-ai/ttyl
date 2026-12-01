@@ -2797,6 +2797,7 @@ impl Core {
         let now = now_ms();
         self.tick_routines(now);
         self.release_due(now);
+        self.send_due_comments(now);
         // Before waking: a sleeping mate with a handoff for another session
         // starts there, not in the session it slept in.
         self.switch_due(None);
@@ -3569,6 +3570,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 }
 
 mod activity;
+mod artifact_edits;
 mod artifacts;
 mod attention;
 mod cleanup;

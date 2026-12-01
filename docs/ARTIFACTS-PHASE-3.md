@@ -177,11 +177,11 @@ instructions never promise what the app can't do.
 
 ## C6. ttyld: your edits, comments, and waking the mate
 
-- [ ] Depends on: main.
-- [ ] Edits: `core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs`, a
+- [x] Depends on: main.
+- [x] Edits: `core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs`, a
   `comments(artifact_id, n, line, body, author, resolved, created_at)`
   table, and the version row's `author`.
-- [ ] Builds:
+- [x] Builds:
   - `POST /v1/artifacts/{id}/edit {"base": n, "text": …}` makes a new
     version written by you. A `base` that isn't the latest answers 409, so
     you never overwrite a version the mate just made.
@@ -196,12 +196,35 @@ instructions never promise what the app can't do.
   - The mate's reply resolves a comment when it publishes a version that
     changes that line.
   - Docs only for now. Other text kinds answer 400.
-- [ ] Unit: edit on the latest, edit on a stale base, the batching window,
+- [x] Unit: edit on the latest, edit on a stale base, the batching window,
   resolve on a changed line.
 - [ ] Live: on an isolated ttyld, with a Claude, a Codex and an ACP mate
   each holding a meal plan, edit Tuesday and comment on Thursday. Pass:
   each mate wakes, publishes v+1 that keeps your edit and changes Thursday.
-- [ ] Perf: n/a.
+- [x] Perf: n/a.
+
+What landed, where it differs from the plan above:
+
+- The table is `artifact_comments`, beside `artifact_versions`, with an
+  `id`, the `msg_id` and `sent_at` of the message that told the mate, and
+  `resolved_by` (the mate's version that changed the line) for `resolved`.
+  `GET /v1/artifacts/{id}/comments` lists them, and the stream sends
+  `{type: "artifact_comment", comment}` when one is added, sent or resolved.
+  The code is in `core/artifact_edits.rs`.
+- The source file is written only while it still holds the edited version.
+  When the mate changed it since (not yet published), removed it or made it
+  a link, ttyld leaves it alone and the message says so; the diff in the
+  message is what the mate applies.
+- The message is in your voice, as anything else you send the mate: "I
+  edited Meal plan as v4, from v3", the diff, and where the file is.
+  Comments end "Change the doc for them and publish it again". An edit
+  also carries any comments still waiting for their batch.
+- A batch goes out from the watchdog, so up to 5 s after its 30 s. A mate
+  that isn't open keeps its comments until it is; an edit to a closed
+  mate's doc makes the version and tells no one.
+- Live: Claude and cursor-agent (ACP) passed, so the box stays open for
+  Codex. Codex isn't installed on the test Mac; it gets the same owner
+  message as the others, through `Core::send`.
 
 ## C7. Mac: edit a doc and comment
 
