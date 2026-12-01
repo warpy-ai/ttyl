@@ -1214,6 +1214,7 @@ impl Core {
     ) -> Result<MateView> {
         // A restart ends a wrap-up in flight: it gets its fallback outcome,
         // and what was to follow runs first.
+        open_live(&self.lock(), id)?;
         self.end_wrap_up(id, now_ms(), true);
         let (spec, settled) = {
             let mut inner = self.lock();
@@ -3289,7 +3290,7 @@ fn read_box(
         };
         let mut stmt = inner.db.prepare(
             "SELECT role, kind, text, from_label FROM messages
-             WHERE session_id = ?1 AND NOT (role = 'user' AND kind = 'system')
+             WHERE session_id = ?1 AND NOT (role = 'user' AND kind IN ('system', 'wrap_up'))
              ORDER BY seq DESC LIMIT ?2",
         )?;
         let rows = stmt

@@ -6290,6 +6290,9 @@ async fn read_box_reads_the_current_session_or_the_one_asked_for() {
     assert!(!now.contains("otter"), "{now}");
     let then = read(Some(&first)).unwrap();
     assert!(then.contains("owner: The code word is otter"), "{then}");
+    // ttyld's wrap-up prompt isn't the owner's; the mate's answer shows.
+    assert!(!then.contains("Wrap up this session"), "{then}");
+    assert!(then.contains("Noted the code word."), "{then}");
     assert!(!then.contains("Draft the notes"), "{then}");
     assert!(
         then.contains(&first),
