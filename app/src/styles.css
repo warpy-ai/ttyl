@@ -678,6 +678,7 @@ button { font: inherit; color: inherit; }
   background: var(--fill-soft); color: var(--text); font-size: 13px; text-align: left;
 }
 .art-card:hover { background: var(--fill); }
+.art-note { white-space: pre-wrap; margin-bottom: 6px; max-height: 12em; overflow: auto; }
 .art-card-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-glyph { flex: none; color: var(--text-dim); }
 .answers { display: flex; gap: 6px; flex-wrap: wrap; }

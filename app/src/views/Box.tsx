@@ -224,6 +224,7 @@ function Message({
         {m.role === 'user' && m.from && <div className="to">{t('from {name}', { name: m.from })}</div>}
         {m.role === 'user' && m.recipients && <div className="to">{t('to {names}', { names: m.recipients })}</div>}
         {m.role === 'user' && m.routine && <div className="to">{t('routine')}</div>}
+        {m.role === 'user' && m.artifact && <div className="art-note">{m.text}</div>}
         {m.artifact ? (
           <button className="art-card" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
             <ArtifactGlyph kind={m.artifact.kind} />
