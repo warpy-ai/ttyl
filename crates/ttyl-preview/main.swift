@@ -79,6 +79,7 @@ var METHODS = new Map([
       return b.text
     }).join(' ').trim()
     if (!text) throw bad('the message is empty')
+    if (new TextEncoder().encode(text).length > 16384) throw { code: -32000, message: 'the call failed', why: "a page's message is at most 16 KB" }
     return {}
   }]],
   ['ttyl/state/get', ['state', function () { return { state: Object.fromEntries(state) } }]],

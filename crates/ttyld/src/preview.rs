@@ -337,6 +337,7 @@ post(4, 'ttyl/state/set', { value: 1 })
 post(5, 'ui/message', { content: [{ type: 'text', text: 'x'.repeat(70000) }] })
 post(6, 'ttyl/state/set', { key: 'big', value: 'x'.repeat(65000) })
 post(7, 'ttyl/state/set', { key: 'more', value: 'x'.repeat(1000) })
+post(8, 'ui/message', { content: [{ type: 'text', text: 'x'.repeat(17000) }] })
 </script>";
         let r = rendered(&bin, page).await;
         let said: Vec<_> = r.console.iter().map(|e| e.message.as_str()).collect();
@@ -348,6 +349,7 @@ post(7, 'ttyl/state/set', { key: 'more', value: 'x'.repeat(1000) })
                 "ttyl/state/set answered -32602: key must be a non-empty string",
                 "ui/message answered -32600: the call is over 64 KB",
                 "ttyl/state/set answered -32000: a page keeps at most 64 KB",
+                "ui/message answered -32000: a page's message is at most 16 KB",
             ],
             "{:?}",
             r.console
@@ -356,7 +358,7 @@ post(7, 'ttyl/state/set', { key: 'more', value: 'x'.repeat(1000) })
             .console
             .iter()
             .all(|e| e.kind == ConsoleKind::Bridge && e.level == ConsoleLevel::Error));
-        assert_eq!(r.grants, [ArtifactGrant::State]);
+        assert_eq!(r.grants, [ArtifactGrant::Message, ArtifactGrant::State]);
     }
 
     /// The real helper: what a page throws or logs reaches the mate as its
