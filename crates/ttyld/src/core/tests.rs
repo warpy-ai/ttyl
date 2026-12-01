@@ -5086,12 +5086,38 @@ fn box_log(core: &Core, id: &str) -> Vec<(String, Option<u32>)> {
         .collect()
 }
 
+/// The folder the mate's worker is told to publish from (`TTYL_ARTIFACTS`).
+fn artifacts_of(core: &Core, id: &str) -> PathBuf {
+    let rec = core.lock().live.get(id).unwrap().rec.clone();
+    core.prepare_launch(&core.lock(), &rec).unwrap().artifacts
+}
+
+/// The sessions of the messages announcing the mate's artifact versions.
+fn announced_in(core: &Core, id: &str) -> Vec<Option<String>> {
+    core.messages(id, None, 50)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.artifact.is_some())
+        .map(|m| m.session)
+        .collect()
+}
+
+/// Each of the mate's artifacts in workspace `n`: its title and latest
+/// version.
+fn artifacts_in(core: &Core, id: &str, n: u32) -> Vec<(String, u32)> {
+    core.artifacts(Some(n), Some(id))
+        .unwrap()
+        .into_iter()
+        .map(|a| (a.title, a.latest))
+        .collect()
+}
+
 #[tokio::test]
 async fn the_artifacts_folder_is_published_when_a_turn_ends() {
     let f = fixture();
     let a = new(&f.core);
     let (conn, _rx) = connect(&f.core, &a.id);
-    let plan = f.core.artifact_folder(&a.id).unwrap().join("meal-plan.md");
+    let plan = artifacts_of(&f.core, &a.id).join("meal-plan.md");
     std::fs::write(&plan, "# Monday").unwrap();
     assert!(f.core.artifacts(None, Some(&a.id)).unwrap().is_empty());
 
@@ -5143,7 +5169,7 @@ async fn the_folder_publishes_its_own_files_in_write_order_and_skips_the_rest() 
     let f = fixture();
     let a = new(&f.core);
     let (conn, _rx) = connect(&f.core, &a.id);
-    let dir = f.core.artifact_folder(&a.id).unwrap();
+    let dir = artifacts_of(&f.core, &a.id);
     let at = |name: &str, secs: u64| {
         let file = std::fs::File::options()
             .write(true)
@@ -5183,10 +5209,7 @@ async fn each_mate_publishes_only_its_own_folder() {
     let (a, b) = (new(&f.core), new(&f.core));
     let (ca, _ra) = connect(&f.core, &a.id);
     let (cb, _rb) = connect(&f.core, &b.id);
-    let (da, db) = (
-        f.core.artifact_folder(&a.id).unwrap(),
-        f.core.artifact_folder(&b.id).unwrap(),
-    );
+    let (da, db) = (artifacts_of(&f.core, &a.id), artifacts_of(&f.core, &b.id));
     assert_ne!(da, db);
     std::fs::write(da.join("plan.md"), "a's plan").unwrap();
     run_turn(&f.core, &b.id, cb, "m_1");
@@ -5211,7 +5234,7 @@ async fn a_deleted_folder_artifact_stays_deleted() {
     let f = fixture();
     let a = new(&f.core);
     let (conn, _rx) = connect(&f.core, &a.id);
-    let plan = f.core.artifact_folder(&a.id).unwrap().join("plan.md");
+    let plan = artifacts_of(&f.core, &a.id).join("plan.md");
     std::fs::write(&plan, "# plan").unwrap();
     run_turn(&f.core, &a.id, conn, "m_1");
     let id = f.core.artifacts(None, Some(&a.id)).unwrap()[0].id.clone();
@@ -5230,22 +5253,6 @@ async fn a_deleted_folder_artifact_stays_deleted() {
         .unwrap();
     f.core.delete_artifact(&other).unwrap();
     assert!(elsewhere.exists());
-}
-
-/// The folder the mate's worker is told to publish from (`TTYL_ARTIFACTS`).
-fn artifacts_of(core: &Core, id: &str) -> PathBuf {
-    let rec = core.lock().live.get(id).unwrap().rec.clone();
-    core.prepare_launch(&core.lock(), &rec).unwrap().artifacts
-}
-
-/// The sessions of the messages announcing the mate's artifact versions.
-fn announced_in(core: &Core, id: &str) -> Vec<Option<String>> {
-    core.messages(id, None, 50)
-        .unwrap()
-        .into_iter()
-        .filter(|m| m.artifact.is_some())
-        .map(|m| m.session)
-        .collect()
 }
 
 #[tokio::test]
@@ -5275,6 +5282,64 @@ async fn a_clear_announces_the_last_turns_file_in_the_session_that_wrote_it() {
         vec![Some(first)],
         "the new session is {next}"
     );
+}
+
+#[tokio::test]
+async fn a_moved_mate_starts_a_new_artifact_in_its_new_workspace() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    for (turn, text) in [("m_1", "# one"), ("m_2", "# one, again")] {
+        std::fs::write(artifacts_of(&f.core, &a.id).join("plan.md"), text).unwrap();
+        run_turn(&f.core, &a.id, conn, turn);
+    }
+
+    // Workspace 2 has its own folder, so the move restarts the mate there.
+    let dir = tempfile::tempdir().unwrap();
+    f.core
+        .put_workspace(
+            2,
+            PutWorkspace {
+                dirs: Some(vec![dir.path().display().to_string()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let (conn, _rx) = connect(&f.core, &a.id);
+    std::fs::write(artifacts_of(&f.core, &a.id).join("plan.md"), "# two").unwrap();
+    run_turn(&f.core, &a.id, conn, "m_3");
+
+    assert_eq!(artifacts_in(&f.core, &a.id, 1), vec![("Plan".into(), 2)]);
+    assert_eq!(artifacts_in(&f.core, &a.id, 2), vec![("Plan".into(), 1)]);
+}
+
+#[tokio::test]
+async fn a_mate_moved_without_a_restart_still_publishes_its_folder() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let folder = artifacts_of(&f.core, &a.id);
+    f.core
+        .patch(
+            &a.id,
+            PatchMate {
+                workspace: Some(2),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    std::fs::write(folder.join("notes.md"), "# notes").unwrap();
+    run_turn(&f.core, &a.id, conn, "m_1");
+    assert_eq!(artifacts_in(&f.core, &a.id, 2), vec![("Notes".into(), 1)]);
 }
 
 /// Every row a query returns, its columns joined with ` | `.

@@ -812,7 +812,8 @@ impl Core {
         // In the owner's directories, or in a worktree each
         // (core/workspaces.rs `layout`).
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
-        let artifacts = self.artifact_folder(&rec.id)?;
+        let session_ws = sessions::workspace_of(&inner.db, &rec.id)?.unwrap_or(rec.workspace);
+        let artifacts = self.artifact_folder(&rec.id, session_ws)?;
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
@@ -1216,7 +1217,7 @@ impl Core {
     }
 
     /// [`Core::restart`]. `between` runs once the old worker has stopped
-    /// and what it left in its artifacts folder is published, and before
+    /// and what it left in its artifacts folders is published, and before
     /// the new one starts, so it can change the worker's files, and says
     /// what the new worker gets to pick the conversation up.
     fn restart_with(
@@ -1247,7 +1248,7 @@ impl Core {
             self.engine.stop(&s);
         }
         self.engine.stop(id);
-        self.publish_folder(id);
+        self.publish_folders(id);
         let context = {
             let mut inner = self.lock();
             between(&mut inner, &spec).and_then(|c| {
