@@ -131,12 +131,12 @@
         }
       }
     },
-    "AGENT": {
+    "Agent": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "AGENTE"
+            "value": "Agente"
           }
         }
       }
@@ -521,16 +521,6 @@
         }
       }
     },
-    "In the background it joins the honeycomb and taps you when it needs you.": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Em segundo plano ele entra na colmeia e te cutuca quando precisar de você."
-          }
-        }
-      }
-    },
     "Later": {
       "localizations": {
         "pt-BR": {
@@ -601,12 +591,12 @@
         }
       }
     },
-    "New mate": {
+    "New workspace {n}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parça novo"
+            "value": "Novo workspace {n}"
           }
         }
       }
@@ -1041,6 +1031,16 @@
         }
       }
     },
+    "Start a mate…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar um parça…"
+          }
+        }
+      }
+    },
     "Start and watch": {
       "localizations": {
         "pt-BR": {
@@ -1311,16 +1311,6 @@
         }
       }
     },
-    "WORKSPACE": {
-      "localizations": {
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "WORKSPACE"
-          }
-        }
-      }
-    },
     "Waiting": {
       "localizations": {
         "pt-BR": {
@@ -1391,12 +1381,12 @@
         }
       }
     },
-    "What should it do?": {
+    "Watch": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O que ele deve fazer?"
+            "value": "Acompanhar"
           }
         }
       }
@@ -1627,6 +1617,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "precisa da sua resposta"
+          }
+        }
+      }
+    },
+    "new": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "novo"
           }
         }
       }
