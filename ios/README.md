@@ -57,10 +57,11 @@ The app is `sh.ttyl.phone` in team `4Q82Y5P7LU`, App Store Connect app
 6840314019.
 
 - **From GitHub:** Actions › TestFlight › Run workflow (or push a tag
-  `ios-v0.1.0`). It archives with the iOS 26 SDK, signs with cloud-managed
-  certificates through the App Store Connect API key (`APPLE_API_KEY`,
-  `APPLE_API_ISSUER`, `APPLE_API_KEY_P8`, Admin role) and uploads. The build
-  number is the run number.
+  `ios-v0.1.0`). It archives with the iOS 26 SDK, signed ad hoc, then signs
+  the export with the cloud-managed distribution certificate through the App
+  Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`,
+  `APPLE_API_KEY_P8`, Admin role) and uploads. The build number is the run
+  number. No run creates a certificate.
 - **From your Mac:** `xcodegen generate`, open the project, pick
   "Any iOS Device", Product › Archive, then Distribute App › TestFlight &
   App Store. Raise `CURRENT_PROJECT_VERSION` first if CI already used it.
