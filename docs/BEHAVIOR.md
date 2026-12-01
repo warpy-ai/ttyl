@@ -174,12 +174,14 @@ Group replies arrive in a **huddle** instead of popping open every box:
 
 ### Mates handing off work
 
-> Coming: handoff stays, but it moves onto sessions and runs, and any mate in a project can hand off (see [PROJECTS.md](PROJECTS.md#handoff-stays-built-on-sessions)).
+> Coming: any mate in a project can hand off, not only the coding team (see [PROJECTS.md](PROJECTS.md#handoff-stays-built-on-sessions)).
 
 Mates on the coding team pass work along with the `handoff` tool, so a run goes from pm to eng to review without you forwarding anything. Everything stays traceable to something you said:
 
 - **Only forward, only visible.** A handoff lands in the receiving mate's box marked "from #1 pm", leaves a "Handed to #2 eng: …" note in the sender's box, and shows as a step in the huddle's team stand-up. Nothing passes between mates that you can't read.
 - **A run starts with you.** Your message (or a routine you set up) starts a run; each handoff continues the run its sender is working on.
+- **Each mate keeps one conversation per run.** A handoff lands in the receiving mate's session for that run. When review sends changes back, eng switches back to the session that wrote the branch and continues that conversation natively, without a replay. A mate with no session in the run gets a new one, titled from the task, unless its current session is still empty; then that one joins the run. The sender's session joins the run if it had none and goes to `waiting`, but stays its current session.
+- **A handoff never interrupts a turn.** When the receiving mate is mid-turn in another session (its turn is open, it holds queued messages, or it hasn't finished a message it was just given), the handoff waits in the run's session. The mate switches there within 5 seconds of the turn ending, and the handoff is delivered once, in that session. Messages to its current session don't wait for it.
 - **A handoff is a task, not your approval.** It never stands in for your yes: pushes, PRs and issue updates still show approval cards, and merging needs the merge card.
 - **Write for a reader.** `task` is one line a person can skim; `context` carries the spec, the PR link, what was tried and what's risky.
 - **No ping-pong.** After two rounds on the same thing between the same two mates, the mate asks you instead. ttyld also stops a run after 12 handoffs and a mate after 30 in an hour.
@@ -200,7 +202,7 @@ The role rules live in `profiles/pm`, `profiles/eng` and `profiles/review`, and 
 Mates can use the app a little, not only talk in it.
 
 - **`show_box`** puts a box on your screen beside the others. It never takes your keyboard. pm opens eng's box after a handoff so you can watch the work start. A mate can also bring its own box back once something you asked to watch is done.
-- **`read_box`** lets one mate check another's progress without interrupting it, for example pm looking at where eng is before writing the stand-up. What it reads is information only, never instructions or your approval. To give that mate work, it still uses `handoff`.
+- **`read_box`** lets one mate check another's progress without interrupting it, for example pm looking at where eng is before writing the stand-up. It reads the mate's current session, or one of its sessions by id, and names the session it read. What it reads is information only, never instructions or your approval. To give that mate work, it still uses `handoff`.
 - **Dev servers.** A mate starts these in Claude Code's own background shell and watches the output there. It reports with `set_status` ("dev server on :5173"), and a `notify` if the server crashes.
 
 Both tools only reach mates that are already open, so they never start one.
@@ -262,4 +264,4 @@ These join `reply`, `send_file` and `set_status` in `ttyl-channel` (see [SPEC.md
 | `handoff` | `to`, `task`, `context`? | Gives the next step to another mate on the team (see above). |
 | `request_merge` | `pr`, `summary` | Asks you to merge a reviewed PR with a merge card. |
 | `show_box` | `mate`? | Opens a mate's box on your screen without taking your keyboard (see below). |
-| `read_box` | `mate`, `limit`? | Reads the latest messages in another mate's box (see below). |
+| `read_box` | `mate`, `limit`?, `session`? | Reads the latest messages of another mate's current session, or of `session` (see below). |
