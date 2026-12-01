@@ -17,7 +17,7 @@ export type ChannelFrame =
   | { type: 'artifact'; req: number; path: string; title?: string; data_b64: string }
   | { type: 'notify'; req: number; title?: string; body: string }
   | { type: 'show_box'; req: number; mate?: string }
-  | { type: 'read_box'; req: number; mate: string; limit?: number }
+  | { type: 'read_box'; req: number; mate: string; limit?: number; session?: string }
   | { type: 'handoff'; req: number; to: string; task: string; context?: string }
   | { type: 'request_merge'; req: number; pr: string; summary: string }
   | { type: 'start_branch'; req: number; name: string }
@@ -104,7 +104,7 @@ export type Request =
   | { type: 'artifact'; path: string; title?: string; data_b64: string }
   | { type: 'notify'; title?: string; body: string }
   | { type: 'show_box'; mate?: string }
-  | { type: 'read_box'; mate: string; limit?: number }
+  | { type: 'read_box'; mate: string; limit?: number; session?: string }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
   /** One branch across every worktree the mate has. */

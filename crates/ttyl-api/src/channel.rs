@@ -87,13 +87,16 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mate: Option<String>,
     },
-    /// Reads the latest messages in another mate's box. `ttyld` answers
-    /// with an [`DaemonFrame::Answer`] holding the transcript.
+    /// Reads the latest messages in another mate's box: its current
+    /// session's, or those of `session`, one of its sessions. `ttyld`
+    /// answers with an [`DaemonFrame::Answer`] holding the transcript.
     ReadBox {
         req: u64,
         mate: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         limit: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     /// Hands work to another mate (docs/BEHAVIOR.md, "Mates handing off
     /// work"). `to` is a name or number; ttyld starts a mate of that name

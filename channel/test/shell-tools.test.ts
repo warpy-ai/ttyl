@@ -67,7 +67,12 @@ describe.skipIf(!existsSync(TTYL))('ttyl handoff from a mate shell', () => {
     const read = await ttyl(['read-box', 'eng', '--limit', '5'], { TTYL_TOOLS_SOCKET: sock })
     expect(read.out).toBe('owner: fix it\n#2 eng: on it')
     expect((await ttyl(['show-box'], { TTYL_TOOLS_SOCKET: sock })).code).toBe(0)
-    expect(sent).toEqual([{ type: 'read_box', mate: 'eng', limit: 5 }, { type: 'show_box' }])
+    expect((await ttyl(['read-box', 'eng', '--session', 'se_1'], { TTYL_TOOLS_SOCKET: sock })).code).toBe(0)
+    expect(sent).toEqual([
+      { type: 'read_box', mate: 'eng', limit: 5 },
+      { type: 'show_box' },
+      { type: 'read_box', mate: 'eng', session: 'se_1' },
+    ])
   })
 
   test("ttyld's refusal comes back on stderr with exit 1", async () => {

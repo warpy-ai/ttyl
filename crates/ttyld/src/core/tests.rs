@@ -3205,6 +3205,7 @@ async fn mates_show_and_read_each_others_boxes() {
             req: 4,
             mate: b.number.to_string(),
             limit: Some(5),
+            session: None,
         },
     );
     let Some(DaemonFrame::Answer { req: 4, text }) = read else {
@@ -5807,4 +5808,46 @@ async fn a_handoff_waits_for_a_busy_receivers_turn_and_arrives_once() {
     };
     assert_eq!(of("Changes: add a header row"), Some(s1.clone()));
     assert_eq!(of("Draft the notes"), Some(s2));
+}
+
+#[tokio::test]
+async fn read_box_reads_the_current_session_or_the_one_asked_for() {
+    let f = fixture();
+    let a = new(&f.core);
+    let b = new(&f.core);
+    let (ca, _arx) = connect(&f.core, &a.id);
+    let _b1 = connect(&f.core, &b.id);
+    f.core.send(to(&[&b.id], "The code word is otter")).unwrap();
+    let first = f.core.get(&b.id).unwrap().session.unwrap();
+    f.core.switch_session(&b.id, None).unwrap();
+    let _b2 = connect(&f.core, &b.id);
+    f.core.send(to(&[&b.id], "Draft the notes")).unwrap();
+    let read = |session: Option<&str>| {
+        helper_frame(
+            &f.core,
+            &a.id,
+            ca,
+            ChannelFrame::ReadBox {
+                req: 4,
+                mate: b.number.to_string(),
+                limit: None,
+                session: session.map(Into::into),
+            },
+        )
+    };
+
+    let now = read(None).unwrap();
+    assert!(now.contains("owner: Draft the notes"), "{now}");
+    assert!(!now.contains("otter"), "{now}");
+    let then = read(Some(&first)).unwrap();
+    assert!(then.contains("owner: The code word is otter"), "{then}");
+    assert!(!then.contains("Draft the notes"), "{then}");
+    assert!(
+        then.contains(&first),
+        "the header names the session: {then}"
+    );
+    // Another mate's session isn't one of b's.
+    let mine = f.core.get(&a.id).unwrap().session.unwrap();
+    let err = read(Some(&mine)).unwrap_err();
+    assert!(err.contains("has no session"), "{err}");
 }

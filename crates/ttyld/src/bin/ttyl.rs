@@ -182,6 +182,9 @@ enum Cmd {
         /// How many messages (1 to 50, default 20).
         #[arg(long)]
         limit: Option<u32>,
+        /// One of its sessions instead of its current one.
+        #[arg(long)]
+        session: Option<String>,
     },
     /// Inside a mate: open a mate's box on the person's screen (your own
     /// when no mate is given).
@@ -731,10 +734,17 @@ async fn main() -> anyhow::Result<()> {
             }
             shell_tool("handoff", args).await
         }
-        Cmd::ReadBox { mate, limit } => {
+        Cmd::ReadBox {
+            mate,
+            limit,
+            session,
+        } => {
             let mut args = serde_json::json!({ "mate": mate });
             if let Some(n) = limit {
                 args["limit"] = n.into();
+            }
+            if let Some(s) = session {
+                args["session"] = s.into();
             }
             shell_tool("read_box", args).await
         }
