@@ -143,7 +143,8 @@ impl Core {
                 CreateMate {
                     profile: Some(p.rec.profile.clone()),
                     name,
-                    workspace: Some(p.rec.workspace),
+                    // It works where its parent runs.
+                    workspace: Some(sessions::runs_in(&inner.db, &p.rec)),
                     model: req.model.clone().or_else(|| p.rec.model.clone()),
                 },
             )

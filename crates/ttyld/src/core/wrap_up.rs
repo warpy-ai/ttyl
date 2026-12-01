@@ -20,7 +20,7 @@ const OUTCOME_CHARS: usize = 120;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum After {
     /// To that session of the mate's, or to a new one.
-    Switch(Option<String>),
+    Switch(sessions::To),
     Sleep,
     Archive,
 }
@@ -375,10 +375,12 @@ impl Core {
     fn run_after(&self, id: &str, after: After) -> Result<()> {
         match after {
             After::Switch(to) => {
-                if to.is_some() && to == current_session(&self.lock().db, id)? {
-                    return Ok(());
+                if let sessions::To::Session(s) = &to {
+                    if Some(s) == current_session(&self.lock().db, id)?.as_ref() {
+                        return Ok(());
+                    }
                 }
-                self.restart_with(id, |inner, spec| self.swap(inner, id, to.as_deref(), spec))
+                self.restart_with(id, |inner, spec| self.swap(inner, id, &to, spec))
                     .map(|_| ())
             }
             After::Sleep => {

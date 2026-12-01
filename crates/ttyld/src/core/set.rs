@@ -73,7 +73,7 @@ impl super::Core {
                 .map(|l| l.rec.clone())
                 .ok_or_else(|| super::CoreError::NotFound(format!("no open mate {id}")))?;
             let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
-            let ws = super::workspaces::load(&inner.db, rec.workspace);
+            let ws = super::workspaces::load(&inner.db, super::sessions::runs_in(&inner.db, &rec));
             (
                 profile_dir.join("workspaces").join(&rec.id),
                 profile_dir,

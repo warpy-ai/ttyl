@@ -209,14 +209,14 @@ across each other at every step.
 | # | PR | Waits for | Why there | Status |
 | --- | --- | --- | --- | --- |
 | 1 | 3.0a Artifacts follow the session | trunk | C6 and C8 route by its rules | merged, #194 |
-| 2 | 3.0 Memory folders | 3.0a | both edit `prepare_launch` | open, #197 |
-| 2 | C8 Mac frame host | 3.0a | in parallel with 3.0: app files and a grants table only | open, #198, review-gated |
-| 3 | 3.1 Wrap-up and journal | 3.0 | | branch `projects-3.1`, review-gated |
+| 2 | 3.0 Memory folders | 3.0a | both edit `prepare_launch` | merged, #197 |
+| 2 | C8 Mac frame host | 3.0a | in parallel with 3.0: app files and a grants table only | merged, #198 |
+| 3 | 3.1 Wrap-up and journal | 3.0 | | merged, #201 |
 | 4 | C6 Edits and comments wake the mate | 3.0a | landed before 3.1; its switch gains 3.1's wrap-up when 3.1 lands | merged, #191 |
-| 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | |
+| 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | merged, #205 |
 | 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | |
-| 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | branch `artifacts-c7`, review-gated |
-| 6 | 3.3 Global mates | 3.2 | | |
+| 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | open, #206, review-gated |
+| 6 | 3.3 Global mates | 3.2 | | merged, #207 |
 | 6 | 3.6 Consolidation pass | 3.5 | | |
 | 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only | |
 | 7 | 3.4 The app | 3.3, 3.6, C7 | all edit `Box.tsx`, so C7 and 3.6 land first | |
@@ -427,9 +427,11 @@ Stop any Vite server on 1420 afterwards.
 
 ## 3.2 A mate launches in its current session's project
 
-- [ ] Depends on: 3.1.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 3.1.
+- [x] Edits: the files in the table above, plus `core/set.rs`,
+  `core/helpers.rs` and `docs/SPEC.md`. `sessions::start` is unchanged (see
+  below).
+- [x] Builds:
   - `prepare_launch` reads the workspace of the mate's current session
     (dirs, env, worktrees, project memory), not `mates.workspace`.
   - Moving a mate (`PATCH /v1/mates/:id {workspace}`) moves its current
@@ -439,25 +441,55 @@ Stop any Vite server on 1420 afterwards.
   - `SessionView.workspace`.
   - Artifacts need nothing more. 3.0a already files them and picks the
     fallback folder by the session's workspace.
+  - Found while building it:
+    - `prepare_launch` ran before `swap`, so a resume of a session from
+      another workspace launched in the old session's folders, and the
+      native resume compared the target's folder with the old worker's, so
+      it replayed instead. `swap` now prepares the launch for the session it
+      moves to and hands it back to `restart_with`.
+    - A move decided whether to restart from `mates.workspace`; it now
+      compares where the current session was with where it goes.
+    - Everything else that asks where a mate runs reads the session too:
+      the context note, terminals and the set (`core/set.rs`), the
+      worktrees an archive removes, and where a helper starts.
+    - A new session (a new mate's, a clear's, a handoff's) still starts in
+      `mates.workspace`, so `sessions::start` didn't change. A clear from a
+      session in another project goes home. 3.3's `clear {workspace}` and
+      handoffs into P choose otherwise.
 
   Behavior doesn't change: every session of a project mate is in its
-  workspace.
-- [ ] Result: nothing visible. A session's project now decides where its
+  workspace, except one resumed from before a move.
+- [x] Result: nothing visible. A session's project now decides where its
   mate runs.
-- [ ] Unit: a session put in workspace 3 by hand launches with workspace 3's
-  dirs and `projects/3`. A move to workspace 2 moves the current session and
-  leaves an older one in 1. All of `core/tests.rs` passes unchanged.
-- [ ] Live: move a mate from workspace 1 (dirs `/tmp/t3/a`) to workspace 2
+- [x] Unit (`core/tests/launch.rs`): a session put in workspace 3 by hand
+  launches with workspace 3's dirs, variables, context and `projects/3`, and
+  a change to 3 restarts it while one to 1 doesn't. A move to workspace 2
+  moves the current session and leaves an older one in 1. Going back to a
+  workspace-1 session runs in 1's folders and resumes its own conversation;
+  a clear from there starts in 2. A helper starts where its parent runs. All
+  of `core/tests.rs` passes unchanged.
+- [x] Live: move a mate from workspace 1 (dirs `/tmp/t3/a`) to workspace 2
   (dirs `/tmp/t3/b`) and ask it for `pwd`. It passes when it answers
   `/tmp/t3/b` and its project word is workspace 2's.
-- [ ] Perf: n/a. One indexed query per launch.
-- [ ] Tauri shell checks.
+
+  Measured 2026-12-01, Claude Code 2.1.332, throwaway ttyld under
+  `/tmp/t32`, project words lantern (1) and quill (2): in 1, `pwd` was
+  `/private/tmp/t32/a` and the word lantern. After a clear and the move,
+  `/private/tmp/t32/b` and quill; the older session stayed in 1. Resuming
+  that session ran in `/private/tmp/t32/a` with lantern and quoted its
+  first question, resumed natively (its transcript grew, no replay note). A
+  clear from it started in 2: `/private/tmp/t32/b`, quill.
+- [x] Perf: n/a. One indexed query per launch.
+- [ ] Tauri shell checks: not run here (the Mac's disk is nearly full); CI's
+  "app shell (macOS)" job runs them.
 
 ## 3.3 Global mates and invites
 
-- [ ] Depends on: 3.2.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 3.2.
+- [x] Edits: the files in the table above, plus `core/sessions.rs`,
+  `core/wrap_up.rs`, `core/workspaces.rs`, `core/routines.rs`,
+  `app/src/lib/types.ts` and `crates/ttyld/tests/roster_perf.rs`.
+- [x] Builds:
   - `mates.global` and `roster_invites`, with `global` and `invited` on
     `MateView`.
   - `PATCH /v1/mates/:id {global}`. Turning it off is refused while the
@@ -476,24 +508,90 @@ Stop any Vite server on 1420 afterwards.
   - `POST /v1/mates/:id/clear {workspace}` starts the new session in that
     project, the mate's home or one it's invited to.
   - Archiving a global mate drops its invites.
-- [ ] Result: one `research` mate, with one memory and one journal, works
+  - Found while building it:
+    - The roster is one membership rule, `Record::in_roster` (own
+      workspace or an invite), that `by_name`, `name_taken`, renames, the
+      team's role mates and a routine's mate all use. Invites live on the
+      mate in memory, loaded at start, so listing mates reads no new rows.
+    - A name said in a workspace now reaches only its roster. The old
+      fallback to the lowest-numbered mate anywhere went, and with it the
+      handoff's special case for another workspace's team. A number still
+      reaches any mate, and its new session starts in the receiver's own
+      workspace unless the receiver is in the run's roster.
+    - "The sender's workspace" is where it works, its current session's,
+      for both name lookups and a new run's workspace.
+    - `sessions::start` takes the workspace, and a switch carries
+      `To::Session` or `To::New(n)`. A new session whose invite was dropped
+      during the wrap-up starts in the mate's own workspace.
+    - A handoff joins the receiver's unused current session only when that
+      session is in the run's workspace.
+    - Moving a global mate's own workspace leaves a current session in a
+      workspace it is invited into where it is (3.2's move took it along).
+      Moving it into one of those drops that invite.
+    - Removing a workspace takes its invited mates out of the roster, and
+      one working there goes back to its own workspace with that session.
+    - The clear body is optional. `ttyl-client` sends an empty body with a
+      JSON content type, which axum's `Option<Json>` refuses, so the route
+      reads the bytes.
+    - A session from an old invite can still be resumed, and runs where it
+      is, like a project mate's session from before a move. Reopening an
+      archived global mate keeps `global` and no invites.
+    - `WorkspaceView.mates` stays the workspace's own mates; showing
+      invited mates in a workspace's row is 3.4.
+- [x] Result: one `research` mate, with one memory and one journal, works
   in any project it's invited to, with that project's folders and memory.
-- [ ] Unit:
+- [x] Unit (`core/tests/roster.rs`):
   - Invite, the name clash refusal, and the two refusals above.
   - `by_name("research", Some(2))` finds the global mate once it's invited
     to 2, and not before.
   - A handoff from workspace 2 creates its session in 2. Clear with a
     workspace it isn't invited to is refused.
-- [ ] Live: a global Claude mate `research` homed in workspace 1, invited
+  - Also: the API routes and a restart keep invites; archiving drops
+    them; a home move leaves invited work in place; removing a workspace
+    sends its guest home; a global mate's artifact made in workspace 2 is
+    filed under 2.
+- [x] Live: a global Claude mate `research` homed in workspace 1, invited
   into workspace 2 (dirs `/tmp/t3/b`). A mate in 2 runs `ttyl handoff
   research "say the project word and pwd"`. It passes when research answers
   with workspace 2's project word and `/tmp/t3/b`, its journal line names
   the session, and after removing the invite the same handoff is refused
   with a message naming the project. Repeat the handoff from an OpenCode
   mate.
-- [ ] Perf: `GET /v1/mates` with 200 mates and 50 invites, on trunk with
+
+  Measured 2026-12-01, Claude Code 2.1.332, throwaway ttyld under
+  `/tmp/t33` (workspace 1 dirs `/tmp/t33/a`, word lantern; workspace 2
+  dirs `/tmp/t33/b`, word quill). Inviting `research` before it was global
+  was refused. A Claude `pm` in 2 handed off with its `handoff` tool:
+  research switched to a new session in 2, "say the project word and
+  pwd", and answered quill and `/private/tmp/t33/b`. Removing the invite
+  then was refused ("working in workspace 2 (bee) now"). A clear wrapped
+  that session up, and `JOURNAL.md` read `- 2026-12-01 · say the project
+  word and pwd · waiting · Told pm the project word (quill) and pwd
+  (/private/tmp/t33/b); nothing new to save.` After removing the invite,
+  the same handoff was refused: "no mate named `research` is in workspace
+  2 (bee) and there is no `research` profile to start one in". `clear
+  {"workspace": 3}` was refused, and `clear {"workspace": 2}` after a new
+  invite ran it in `/private/tmp/t33/b` with quill.
+
+  Not run as written: a Claude mate has no `ttyl` on its PATH (MATE-CLI.md:
+  only Codex and ACP workers serve the shell tools), so the Claude step
+  used the `handoff` tool. The OpenCode repeat, which is where `ttyl
+  handoff` applies, didn't run: OpenCode's API key has expired ("This API
+  key has expired" from `opencode run`).
+- [x] Perf: `GET /v1/mates` with 200 mates and 50 invites, on trunk with
   200 mates first. It fails above trunk's median plus 10%.
-- [ ] Tauri shell checks.
+
+  `crates/ttyld/tests/roster_perf.rs`, release, the same file on trunk
+  (8115fd2), 200 reads each after 20 warm-ups, four runs alternating:
+  trunk medians 3,522, 3,549, 3,558 and 3,513 µs; the branch 3,567,
+  3,537, 3,536 and 3,531 µs, within the runs' spread and under the 3,889
+  µs gate. The branch's responses carry the 50 invites (1,400 bytes more:
+  `"global":true,"invited":[5]` on 50 mates). A read costs about 18 µs a
+  mate. Not profiled: from the code, that is the per-mate queries `view`
+  already ran, and the invites add none, since they are kept in memory.
+- [ ] Tauri shell checks: not run here (the Mac's disk is nearly full);
+  CI's "app shell (macOS)" job runs them. `MateView` and `PatchMate` gain
+  fields with serde defaults, and the shell builds neither by hand.
 
 ## 3.4 Memory, journal and invites in the app
 

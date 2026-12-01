@@ -278,11 +278,11 @@ export const TOOLS = [
   {
     name: 'handoff',
     description:
-      "Hand the next step to another mate on the team, by name (pm, eng, review) or number. ttyl starts that mate if it isn't open. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
+      "Hand the next step to another mate in this workspace, by name (pm, eng, review, or a global mate invited in) or by number. ttyl starts that mate if it isn't open. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
     inputSchema: {
       type: 'object',
       properties: {
-        to: { type: 'string', description: 'The mate: a name like "eng" or a number like "2".' },
+        to: { type: 'string', description: 'The mate: a name in this workspace like "eng", or a number like "2".' },
         task: { type: 'string', description: 'One line: what they should do ("LIN-42: add CSV export").' },
         context: {
           type: 'string',

@@ -34,6 +34,14 @@ pub struct MateView {
     /// mate icons by it beside the input bar.
     #[serde(default = "first_workspace")]
     pub workspace: u32,
+    /// A global mate can be invited into any workspace's roster
+    /// (`POST /v1/workspaces/{n}/roster`), and works there in a session of
+    /// that workspace.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub global: bool,
+    /// The workspaces it is invited into, besides its own, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub invited: Vec<u32>,
     /// The Claude model the mate runs on (`opus`, `sonnet`, `haiku` or a
     /// full model id); `None` uses its profile's default.
     #[serde(default)]
@@ -299,6 +307,10 @@ pub struct SessionView {
     /// characters. `None` until it is first wrapped up.
     #[serde(default)]
     pub outcome: Option<String>,
+    /// The workspace it belongs to (1-based). Its mate runs there while it
+    /// is the mate's current session. Older ttyld builds leave it out.
+    #[serde(default = "first_workspace")]
+    pub workspace: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -361,6 +373,25 @@ pub struct PatchMate {
     /// Puts the mate off (⌘L in the inbox), or brings it back.
     #[serde(default)]
     pub later: Option<Later>,
+    /// Makes it a global mate, which can be invited into any workspace.
+    /// Turning it off is refused while it is invited anywhere.
+    #[serde(default)]
+    pub global: Option<bool>,
+}
+
+/// `POST /v1/mates/{id}/clear`. The body is optional.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ClearMate {
+    /// The workspace the new session starts in: the mate's own (the
+    /// default) or one it is invited into.
+    #[serde(default)]
+    pub workspace: Option<u32>,
+}
+
+/// `POST /v1/workspaces/{n}/roster`: invites a global mate in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InviteMate {
+    pub mate_id: String,
 }
 
 /// What a mate may do without asking you. Full access (Claude Code's
