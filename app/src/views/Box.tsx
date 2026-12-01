@@ -1161,9 +1161,15 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           </div>
         </div>
       )}
-      {merges.map((m) => (
-        <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
-      ))}
+      {merges.length > 0 && (
+        // A stack of merge asks scrolls on its own, so it never pushes the
+        // messages (or the cards past the fold) out of reach.
+        <div className="merge-tray">
+          {merges.map((m) => (
+            <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
+          ))}
+        </div>
+      )}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
       <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>

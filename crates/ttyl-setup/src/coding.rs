@@ -555,9 +555,11 @@ mod tests {
             home: "/nonexistent".into(),
             path: Some("/nonexistent/bin".into()),
         };
+        // The search always includes system dirs like /opt/homebrew/bin, so
+        // an agent installed there on this machine can't read as missing.
         let list: Vec<_> = CODING_AGENTS
             .iter()
-            .filter(|a| a.id != "claude")
+            .filter(|a| a.id != "claude" && env.find(a.command).is_none())
             .map(|a| check_coding_agent(&env, a, false, false))
             .collect();
         assert!(list

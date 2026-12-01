@@ -277,6 +277,7 @@ async fn main() -> anyhow::Result<()> {
             callback_port: integrations::CALLBACK_PORT,
             providers: integrations::catalog(),
             apps: integrations::builtin_apps(),
+            gh_cli: ttyl_setup::Env::current().find("gh"),
         },
         Arc::clone(&store),
         core.event_sender(),
