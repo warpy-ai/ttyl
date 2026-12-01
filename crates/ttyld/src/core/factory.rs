@@ -583,7 +583,8 @@ impl Core {
         {
             return None;
         }
-        let Some(to_label) = inner.live.get(&to_id).map(Live::label) else {
+        let Some((to_label, to_rec)) = inner.live.get(&to_id).map(|l| (l.label(), l.rec.clone()))
+        else {
             return Some(Err("that mate just closed".into()));
         };
         let from_label = inner.live.get(from).map(Live::label).unwrap_or_default();
@@ -595,6 +596,9 @@ impl Core {
             None => task.clone(),
         };
         let result = (|| -> rusqlite::Result<HandoffView> {
+            // The receiver continues its own conversation in the run: the
+            // message waits in that session until the mate is in it.
+            let session = sessions::of_run(&inner.db, &to_rec, &run, &task, now)?;
             let mut msg = insert_message(
                 &mut inner,
                 &to_id,
@@ -606,11 +610,18 @@ impl Core {
                 None,
             )?;
             inner.db.execute(
-                "UPDATE messages SET from_label = ?2, run = ?3 WHERE id = ?1",
-                params![msg.id, from_label, run],
+                "UPDATE messages SET from_label = ?2, run = ?3, session_id = ?4 WHERE id = ?1",
+                params![msg.id, from_label, run, session],
             )?;
+            if msg.session.as_deref() == Some(session.as_str()) {
+                inner.db.execute(
+                    "UPDATE sessions SET state = ?2 WHERE id = ?1",
+                    params![session, SessionState::Active.as_str()],
+                )?;
+            }
             msg.from = Some(from_label.clone());
             msg.run = Some(run.clone());
+            msg.session = Some(session);
             let h = HandoffView {
                 id: new_id("h"),
                 run: run.clone(),
@@ -630,6 +641,7 @@ impl Core {
                 ],
             )?;
             sessions::note_run(&inner.db, &run, from_workspace, &task, now)?;
+            sessions::hand_over(&inner.db, from, &run)?;
             // Handing off answers what the sender was working on.
             mark_answered(&mut inner, from, None, now)?;
             let mut note = insert_message(
@@ -675,7 +687,13 @@ impl Core {
         let _ = flush(&mut inner, &to_id);
         self.refresh(&mut inner, &to_id, false);
         self.refresh(&mut inner, from, false);
+        let _ = self.publish_session(&inner, from);
+        let _ = self.publish_session(&inner, &to_id);
         self.emit(StreamEvent::Handoff { handoff: h });
+        drop(inner);
+        // Into its session in the run now, unless it is mid-turn; then the
+        // tick does it once the turn ends.
+        self.switch_due(Some(&to_id));
         Some(Ok(()))
     }
 

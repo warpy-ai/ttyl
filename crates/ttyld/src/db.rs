@@ -192,6 +192,9 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_mate ON sessions(mate_id, updated_at);
 CREATE INDEX IF NOT EXISTS sessions_workspace ON sessions(workspace, updated_at);
+-- A mate has at most one session in a run: the one handoffs in it land in.
+CREATE UNIQUE INDEX IF NOT EXISTS sessions_mate_run ON sessions(mate_id, run_id)
+    WHERE run_id IS NOT NULL;
 
 -- One piece of work across mates: a chain of handoffs. Its id is the
 -- `run` its handoffs and messages carry.

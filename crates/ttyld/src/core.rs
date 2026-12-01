@@ -690,7 +690,7 @@ impl Core {
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;
             }
-            let session = sessions::start(&inner.db, &rec, rec.created_at)?;
+            let session = sessions::start(&inner.db, &rec, rec.created_at, None)?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -2770,6 +2770,9 @@ impl Core {
         let now = now_ms();
         self.tick_routines(now);
         self.release_due(now);
+        // Before waking: a sleeping mate with a handoff for another session
+        // starts there, not in the session it slept in.
+        self.switch_due(None);
         self.wake_due();
         self.hibernate_idle(now);
         self.close_long_settled(now);
@@ -2985,6 +2988,8 @@ fn insert_message(
 }
 
 /// Sends every undelivered owner message to the channel, oldest first.
+/// A message for another of the mate's sessions waits until the mate
+/// switches to it (`Core::switch_due`).
 fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
     let Some(l) = inner.live.get(mate_id) else {
         return Ok(());
@@ -3006,7 +3011,9 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         let mut stmt = inner.db.prepare(
             "SELECT id, kind, text, grp, recipients, from_label, run, attachments FROM messages
              WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
-               AND (hold_until IS NULL OR hold_until <= ?2) ORDER BY seq",
+               AND (hold_until IS NULL OR hold_until <= ?2)
+               AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?1))
+             ORDER BY seq",
         )?;
         let rows = stmt.query_map(params![mate_id, now_ms()], |r| {
             Ok((
@@ -3315,6 +3322,7 @@ fn recent_transcript(db: &Connection, mate_id: &str, n: u32) -> rusqlite::Result
         "SELECT role, text FROM messages
          WHERE session_id = (SELECT session_id FROM mates WHERE id = ?1)
            AND kind IN ('chat', 'handoff')
+           AND NOT (role = 'user' AND delivered_at IS NULL)
          ORDER BY seq DESC LIMIT ?2",
     )?;
     let mut lines: Vec<String> = stmt
