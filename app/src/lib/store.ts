@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
-import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
+import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView, WorkspaceView } from './types.ts'
 import { mergeArtifact } from './artifacts.ts'
 import { mergeComment } from './docEdit.ts'
 import { mergeMessage } from './sessions.ts'
+import { rosters } from './roster.ts'
 import { t } from './i18n/index.ts'
 
 export interface DaemonState {
@@ -18,6 +19,8 @@ export interface DaemonState {
   connected: boolean
   /** Mates that just passed on a group message, for the faint tick. */
   passed: Set<string>
+  /** Each workspace's roster: its own mates, then the global mates invited in (lib/roster.ts). */
+  rosters: Map<number, MateView[]>
 }
 
 /** Live view of every open mate and pending approval. */
@@ -105,6 +108,7 @@ export function useDaemon(bridge: Shell): DaemonState {
       const all = [...mates.values()].sort((a, b) => a.number - b.number)
       return {
       mates: all.filter((m) => !m.parent),
+      rosters: rosters(all),
       helpers: all.filter((m) => m.parent),
       approvals: [...approvals.values()].sort((a, b) => a.created_at - b.created_at),
       merges: [...merges.values()].sort((a, b) => a.created_at - b.created_at),
@@ -114,6 +118,25 @@ export function useDaemon(bridge: Shell): DaemonState {
     },
     [mates, approvals, merges, connected, passed],
   )
+}
+
+/** Every workspace ttyld knows (with mates or created), kept current. */
+export function useWorkspaceList(bridge: Shell): Map<number, WorkspaceView> {
+  const [list, setList] = useState(new Map<number, WorkspaceView>())
+  useEffect(() => {
+    const put = (w: WorkspaceView) => setList((m) => new Map(m).set(w.n, w))
+    bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then((ws) => ws.forEach(put), () => {})
+    return bridge.onEvent((ev) => {
+      if (ev.type === 'workspace') put(ev.workspace)
+      if (ev.type === 'workspace_removed')
+        setList((m) => {
+          const next = new Map(m)
+          next.delete(ev.n)
+          return next
+        })
+    })
+  }, [bridge])
+  return list
 }
 
 /** One mate's conversation, kept current. */

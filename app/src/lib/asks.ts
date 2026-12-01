@@ -56,3 +56,13 @@ export function typingIn(target: EventTarget | null): boolean {
   if (!el || !el.tagName) return false
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable
 }
+
+/**
+ * What a card's window-wide keys mean: ⌘⏎ yes, ⌘⌫ no. A key going into a
+ * text field is the field's: there ⌘⌫ deletes the line, and the input bar
+ * answers the card itself on an empty field.
+ */
+export function cardKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'target'>): 'yes' | 'no' | null {
+  if (!e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || typingIn(e.target)) return null
+  return e.key === 'Enter' ? 'yes' : e.key === 'Backspace' ? 'no' : null
+}

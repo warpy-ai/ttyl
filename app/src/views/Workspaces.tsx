@@ -14,8 +14,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
-import { ago, label, type DaemonState } from '../lib/store.ts'
-import type { MateView, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
+import { ago, label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { canInvite, guestIn, inRoster, projectName, rosterCalls } from '../lib/roster.ts'
+import type { MateView, WorkspaceUpdate } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
@@ -162,29 +163,28 @@ export interface Workspace {
 }
 
 /**
- * Mates grouped by workspace, in workspace then mate order. `created` adds
- * the workspaces that exist with nobody in them yet.
+ * The workspaces in number order, each with its roster (lib/roster.ts):
+ * an invited global mate shows in every workspace it is in. `created`
+ * adds the workspaces that exist with nobody in them yet.
  */
-export function workspacesOf(mates: MateView[], created: Iterable<number> = []): Workspace[] {
-  const by = new Map<number, MateView[]>()
-  for (const n of created) by.set(n, [])
-  for (const c of [...mates].sort((a, b) => a.number - b.number)) {
-    const n = c.workspace ?? 1
-    by.set(n, [...(by.get(n) ?? []), c])
-  }
-  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([n, mates]) => ({ n, mates }))
+export function workspacesOf(rosters: ReadonlyMap<number, MateView[]>, created: Iterable<number> = []): Workspace[] {
+  const ns = [...new Set([...rosters.keys(), ...created])].sort((a, b) => a - b)
+  return ns.map((n) => ({ n, mates: rosters.get(n) ?? [] }))
 }
 
 export function Workspaces({ bridge, state, target, setTarget, active, setActive, rowStyle = 'expand', reserve = 16 }: Props) {
   const [hover, setHover] = useState<{ c: MateView; x: number; y: number } | null>(null)
-  const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean } | null>(null)
+  // A mate's menu: Archive asks in place, Invite lists the projects it can
+  // join, and a refusal from ttyld shows at its foot.
+  const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean; invite?: boolean; error?: string } | null>(null)
   const [more, setMore] = useState<{ n: number; x: number; y: number } | null>(null)
   // The workspaces folded into "…", listed under it.
   const [overflow, setOverflow] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const list = useWorkspaceList(bridge)
-  const groups = workspacesOf(state.mates, list.keys())
+  const groups = workspacesOf(state.rosters, list.keys())
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
+  const calls = rosterCalls(bridge, names)
   // The current workspace's highlight slides to it (docs/DESIGN.md).
   const row = useRef<HTMLDivElement>(null)
   const [glow, setGlow] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -235,10 +235,11 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const targeted = (id: string) =>
     target.some((t) => t.kind === 'all' || (t.kind === 'mate' && t.id === id) || (t.kind === 'workspace' && t.ids.includes(id)))
 
-  function click(c: MateView, e: React.MouseEvent) {
+  /** A click on mate `c`'s icon in workspace `n`'s group. */
+  function click(c: MateView, n: number, e: React.MouseEvent) {
     setMenu(null)
     setMore(null)
-    setActive(c.workspace ?? 1)
+    setActive(n)
     if (e.metaKey) {
       const has = target.some((t) => t.kind === 'mate' && t.id === c.id)
       const base = target.filter((t) => t.kind === 'mate')
@@ -253,7 +254,23 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     // window.confirm() never shows in the app's webview, so archiving asks
     // inside the menu instead.
     if (what === 'archive') return setMenu((m) => (m ? { ...m, confirm: true } : m))
+    if (what === 'invite') return setMenu((m) => (m ? { ...m, invite: true } : m))
+    const [verb = '', arg] = what.split(':')
+    const roster: Record<string, () => Promise<string>> = {
+      global: () => calls.makeGlobal(c),
+      invite: () => calls.invite(c, Number(arg)),
+      remove: () => calls.uninvite(c, Number(arg)),
+    }
+    if (verb in roster) {
+      // A refusal (a name the project has, a mate working there) stays in the menu.
+      return roster[verb]!().then(
+        () => setMenu(null),
+        (e) => setMenu((m) => (m ? { ...m, invite: false, error: String((e as Error).message ?? e) } : m)),
+      )
+    }
     setMenu(null)
+    if (what === 'memory') void bridge.openMemory({ mate: c.id }).catch(() => {})
+    if (what === 'journal') void bridge.openJournal(c.id)
     if (what === 'rename') setRenaming(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
     if (what.startsWith('move:')) {
@@ -275,7 +292,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     setMenu(null)
     setMore(null)
     setOverflow(null)
-    for (const c of state.mates) if ((c.workspace ?? 1) !== w.n) await bridge.hideBox(c.id).catch(() => {})
+    for (const c of state.mates) if (!inRoster(c, w.n)) await bridge.hideBox(c.id).catch(() => {})
     for (const c of w.mates) await bridge.openBox(c.id, { focus: false }).catch(() => {})
   }
 
@@ -285,18 +302,19 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const dragged = useRef(false)
   const [ghost, setGhost] = useState<{ c: MateView; x: number; y: number } | null>(null)
 
-  const icon = (c: MateView) => {
+  /** Mate `c`'s icon in workspace `n`'s group. */
+  const icon = (c: MateView, n: number) => {
     // Settled (idle, last reply seen) fades; Later wears the crescent.
     const group = attentionOf(c, Date.now())
     return (
       <button
         key={c.id}
         className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${group === 'settled' ? ' settled' : ''}`}
-        aria-label={`ttyl ${c.number}, ${c.name ?? t('unnamed')}, ${statusLabel(c.status)}${c.asleep ? `, ${t('asleep')}` : ''}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
+        aria-label={`ttyl ${c.number}, ${c.name ?? t('unnamed')}, ${statusLabel(c.status)}${c.global ? `, ${t('global')}` : ''}${c.asleep ? `, ${t('asleep')}` : ''}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
         onClick={(e) => {
           // The click that ends a drag isn't a click.
           if (dragged.current) return void (dragged.current = false)
-          click(c, e)
+          click(c, n, e)
         }}
         onPointerDown={(e) => {
           if (e.button !== 0) return
@@ -354,6 +372,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         )}
         {c.status === 'waiting' && c.unread > 0 && <span className="unread" style={{ background: tintVar(c.slot) }} />}
         {state.passed.has(c.id) && <span className="passed">✓</span>}
+        {c.global && <GlobalMark guest={guestIn(c, n)} />}
       </button>
     )
   }
@@ -410,7 +429,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               >
                 {tabs ? nameOf(w.n) : w.n}
               </button>
-              {w.mates.slice(0, shownOf(w.n)).map(icon)}
+              {w.mates.slice(0, shownOf(w.n)).map((c) => icon(c, w.n))}
               {hidden.length > 0 && (
                 <button
                   className={`ws-more mono${needs ? ' needs' : ''}`}
@@ -458,7 +477,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
 
       {opened && (
         <div className="ws-pop glass" style={{ left: more.x, top: more.y }} role="group" aria-label={t('More in workspace {n}', { n: opened.n })}>
-          {opened.mates.slice(shownOf(opened.n)).map(icon)}
+          {opened.mates.slice(shownOf(opened.n)).map((c) => icon(c, opened.n))}
         </div>
       )}
 
@@ -469,7 +488,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             return (
               <>
                 <div>
-                  <span className="mono">#{c.number}</span> {c.name ?? t('unnamed')} · {statusLabel(c.status)}{c.asleep ? ` · ${t('asleep')}` : ''} · {ago(c.status_since)}
+                  <span className="mono">#{c.number}</span> {c.name ?? t('unnamed')} · {statusLabel(c.status)}{c.global ? ` · ${t('global')}` : ''}{c.asleep ? ` · ${t('asleep')}` : ''} · {ago(c.status_since)}
                 </div>
                 {c.status === 'running' || c.status === 'stalled' ? (
                   <MateStatus mate={c} className="mate-status" />
@@ -494,10 +513,43 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               </button>
               <button onClick={() => setMenu(null)}>{t('Cancel')}</button>
             </>
+          ) : menu.invite ? (
+            <>
+              <div className="menu-head">{t('Invite {name} to', { name: label(menu.c) })}</div>
+              {groups
+                .filter((w) => canInvite(menu.c, w.n))
+                .map((w) => (
+                  <button key={w.n} onClick={() => act(`invite:${w.n}`, menu.c)}>
+                    <span className="mono">{w.n}</span> · {projectName(w.n, names)}
+                  </button>
+                ))}
+              <button onClick={() => setMenu(null)}>{t('Cancel')}</button>
+            </>
           ) : (
             <>
               <button onClick={() => act('rename', menu.c)}>{t('Rename…')}</button>
               <button onClick={() => act('minimize', menu.c)}>{t('Minimize')}</button>
+              <hr />
+              {!menu.c.global ? (
+                <button onClick={() => act('global', menu.c)} title={t('A global mate can be invited into any project, with one memory and one journal')}>
+                  {t('Make global')}
+                </button>
+              ) : (
+                groups.some((w) => canInvite(menu.c, w.n)) && <button onClick={() => act('invite', menu.c)}>{t('Invite to project…')}</button>
+              )}
+              {groups
+                .filter((w) => guestIn(menu.c, w.n))
+                .map((w) => (
+                  <button key={w.n} onClick={() => act(`remove:${w.n}`, menu.c)}>
+                    {t('Remove from {project}', { project: projectName(w.n, names) })}
+                  </button>
+                ))}
+              <button onClick={() => act('memory', menu.c)} title={t('Its own memory folder, in Finder')}>
+                {t('Open memory')}
+              </button>
+              <button onClick={() => act('journal', menu.c)} title={t('One line per session it wrapped up')}>
+                {t('Open journal')}
+              </button>
               <hr />
               <div className="menu-head">{t('Move to workspace')}</div>
               {groups
@@ -512,6 +564,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               <button onClick={() => act('archive', menu.c)}>{t('Archive mate…')}</button>
             </>
           )}
+          {menu.error && <div className="menu-note error">{menu.error}</div>}
         </div>
       )}
 
@@ -567,6 +620,22 @@ function Badge({ c }: { c: MateView }) {
   )
 }
 
+/**
+ * A global mate's mark, at the icon's foot: a globe. In a project it was
+ * invited into, the globe sits on a dashed rim, a guest's.
+ */
+function GlobalMark({ guest }: { guest: boolean }) {
+  return (
+    <span className={`global-badge${guest ? ' guest' : ''}`} title={guest ? t('Global, invited here') : t('Global')} aria-hidden>
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.1">
+        <circle cx="6" cy="6" r="4.6" />
+        <ellipse cx="6" cy="6" rx="2" ry="4.6" />
+        <path d="M1.6 6h8.8" />
+      </svg>
+    </span>
+  )
+}
+
 /** The dock menu's "Rename…": Enter saves (empty clears), Esc or clicking away cancels. */
 function RenameField({ mate, rename, onDone }: { mate: MateView; rename(mate: MateView, name: string): Promise<string | null>; onDone(): void }) {
   const [value, setValue] = useState(mate?.name ?? '')
@@ -601,23 +670,4 @@ function RenameField({ mate, rename, onDone }: { mate: MateView; rename(mate: Ma
       )}
     </div>
   )
-}
-
-/** Every workspace ttyld knows (with mates or created), kept current. */
-export function useWorkspaceList(bridge: Bridge): Map<number, WorkspaceView> {
-  const [list, setList] = useState(new Map<number, WorkspaceView>())
-  useEffect(() => {
-    const put = (w: WorkspaceView) => setList((m) => new Map(m).set(w.n, w))
-    bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then((ws) => ws.forEach(put), () => {})
-    return bridge.onEvent((ev) => {
-      if (ev.type === 'workspace') put(ev.workspace)
-      if (ev.type === 'workspace_removed')
-        setList((m) => {
-          const next = new Map(m)
-          next.delete(ev.n)
-          return next
-        })
-    })
-  }, [bridge])
-  return list
 }

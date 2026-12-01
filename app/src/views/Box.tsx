@@ -6,20 +6,22 @@ import { Thumb } from '../components/Thumb.tsx'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
-import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
+import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { projectName } from '../lib/roster.ts'
+import { JOURNAL_TAB, JournalTab } from '../components/Journal.tsx'
 import { sessionDividers, useSessions, type SessionDivider } from '../lib/sessions.ts'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, SessionView, TurnView, WorkspaceView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, SessionView, TurnView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
-import { latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
+import { cardKey, latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
@@ -104,9 +106,8 @@ export function ApprovalCard({
   useEffect(() => {
     if (!keys) return
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.defaultPrevented) return
-      if (e.key === 'Enter') (e.preventDefault(), answer('allow'))
-      if (e.key === 'Backspace') (e.preventDefault(), answer('deny'))
+      const k = cardKey(e)
+      if (k) (e.preventDefault(), answer(k === 'yes' ? 'allow' : 'deny'))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -326,19 +327,23 @@ function Divider({ d }: { d: SessionDivider }) {
 
 /**
  * The box header's session menu (⌘⇧S): a new session first, then the
- * mate's saved ones, newest first. ↑↓ move, ⏎ resumes, Esc closes.
+ * mate's saved ones, newest first, each with what it did and, when it
+ * isn't the mate's own, its project. ↑↓ move, ⏎ resumes, Esc closes.
  */
 function SessionMenu({
   bridge,
   mateId,
   current,
   sessions,
+  projectOf,
   onClose,
 }: {
   bridge: Bridge
   mateId: string
   current: string | undefined
   sessions: SessionView[]
+  /** A session's project, when it isn't the mate's own workspace. */
+  projectOf(s: SessionView): string | null
   onClose(): void
 }) {
   const rows: (SessionView | null)[] = [null, ...sessions.filter((s) => s.id !== current)]
@@ -392,7 +397,11 @@ function SessionMenu({
           {s ? (
             <>
               <AgentIcon agent={s.agent} size={11} />
-              <span className="sess-title">{s.title}</span>
+              <span className="sess-text">
+                <span className="sess-title">{s.title}</span>
+                {s.outcome && <span className="sess-outcome">{s.outcome}</span>}
+              </span>
+              {projectOf(s) && <span className="dim sess-ws">{projectOf(s)}</span>}
               <span className="dim">{ago(s.updated_at)}</span>
             </>
           ) : (
@@ -424,24 +433,6 @@ export function guessRepo(mate: MateView, related: MateView[], workspace: MateVi
     if (last) return last.repo || repoOf(last.url)
   }
   return null
-}
-
-/** The GitHub repositories (`owner/name`) a workspace works in, kept current. */
-function useWorkspaceGithub(bridge: Bridge, n: number | undefined): string[] {
-  const [github, setGithub] = useState<string[]>([])
-  useEffect(() => {
-    if (!n) return
-    let live = true
-    bridge.api<WorkspaceView>('GET', `/v1/workspaces/${n}`).then((w) => live && setGithub(w.github ?? []), () => {})
-    const off = bridge.onEvent((ev) => {
-      if (ev.type === 'workspace' && ev.workspace.n === n) setGithub(ev.workspace.github ?? [])
-    })
-    return () => {
-      live = false
-      off()
-    }
-  }, [bridge, n])
-  return github
 }
 
 /** Side panel width: dragged by the divider, the same for every box. */
@@ -494,7 +485,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const turns = useTurns(bridge, mateId)
   // Helpers: mates this one started, in the same strip and panel.
   const helpers = state.helpers.filter((h) => h.parent === mateId)
-  const github = useWorkspaceGithub(bridge, mate?.workspace)
+  // Every workspace: the mate's GitHub repositories, and the names of the
+  // projects its sessions ran in.
+  const wsList = useWorkspaceList(bridge)
+  const github = wsList.get(mate?.workspace ?? 1)?.github ?? []
   const [subTabs, setSubTabs] = useState<string[]>([])
   const [subActive, setSubActive] = useState<string | null>(null)
   // The mate's artifacts at their newest, and what each open artifact tab shows.
@@ -521,6 +515,15 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const openArtifactRef = useRef(openArtifact)
   openArtifactRef.current = openArtifact
   useEffect(() => bridge.onOpenArtifact(mateId, (a) => openArtifactRef.current(a)), [bridge, mateId])
+  // ⌘K or the mate menu asked for its journal.
+  useEffect(
+    () =>
+      bridge.onOpenJournal(mateId, () => {
+        setSubTabs((t) => (t.includes(JOURNAL_TAB) ? t : [...t, JOURNAL_TAB]))
+        setSubActive(JOURNAL_TAB)
+      }),
+    [bridge, mateId],
+  )
   // A new version moves a tab that was on the latest; one on an older version stays.
   useEffect(() => {
     setArtTabs((tabs) => {
@@ -592,7 +595,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const helperIds = helpers.map((h) => h.id).join(' ')
   useEffect(() => {
     const known = new Set([...subagents.map((a) => a.id), ...helpers.map((h) => h.id)])
-    const keep = (t: string) => known.has(t) || parsePullTab(t) != null || parseArtifactTab(t) != null
+    const keep = (t: string) => known.has(t) || t === JOURNAL_TAB || parsePullTab(t) != null || parseArtifactTab(t) != null
     if (subTabs.some((t) => !keep(t))) {
       const rest = subTabs.filter(keep)
       setSubTabs(rest)
@@ -806,6 +809,13 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const rail = railSections(messages)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
+  // A global mate works in the project of its current session: say which
+  // when it isn't its own.
+  const home = mate.workspace ?? 1
+  const names = new Map([...wsList.values()].map((w) => [w.n, w.name] as const))
+  const projectOf = (s: SessionView) => (s.workspace != null && s.workspace !== home ? projectName(s.workspace, names) : null)
+  const here = sessions.find((s) => s.id === mate.session)
+  const away = mate.global && here ? projectOf(here) : null
   const stateText = mate.asleep
     ? t('{status} · asleep', { status: statusLabel(mate.status) })
     : mate.status_note && !live
@@ -919,6 +929,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
         ) : (
           <span className="state">{stateText}</span>
         )}
+        {away && (
+          <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
+            {t('in {project}', { project: away })}
+          </span>
+        )}
         {mate.branch && (
           <span className="branch-chip mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
@@ -973,7 +988,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               </svg>
               <span>{currentTitle ?? t('New session')}</span>
             </button>
-            {sessionsOpen && <SessionMenu bridge={bridge} mateId={mateId} current={mate.session} sessions={sessions} onClose={() => setSessionsOpen(false)} />}
+            {sessionsOpen && <SessionMenu bridge={bridge} mateId={mateId} current={mate.session} sessions={sessions} projectOf={projectOf} onClose={() => setSessionsOpen(false)} />}
           </span>
         )}
         {pane.tabs}
@@ -1174,7 +1189,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
         // messages (or the cards past the fold) out of reach.
         <div className="merge-tray">
           {merges.map((m) => (
-            <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
+            <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={focused && !approval && m.id === merges[0]?.id} />
           ))}
         </div>
       )}
@@ -1183,7 +1198,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           <MemoryPassCard bridge={bridge} pass={pass} name={name} keys={focused && !approval && merges.length === 0} />
         </div>
       )}
-      {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}
+      {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} keys={focused} />}
       <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
       </div>
       </div>
@@ -1215,7 +1230,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               bridge={bridge}
               approval={a}
               name={who}
-              keys={!approval}
+              keys={focused && !approval}
               onDeny={() => document.getElementById(`helper-note-${a.mate_id}`)?.focus()}
             />}
           artifacts={artifacts}
@@ -1227,6 +1242,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             })
           }
           comments={comments}
+          journal={<JournalTab sessions={sessions} projectOf={projectOf} />}
           tabs={subTabs}
           active={subActive}
           onPick={setSubActive}

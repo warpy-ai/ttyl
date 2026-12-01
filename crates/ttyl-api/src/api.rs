@@ -394,6 +394,15 @@ pub struct InviteMate {
     pub mate_id: String,
 }
 
+/// A memory folder on the Mac ttyld runs on: a mate's own
+/// (`GET /v1/mates/{id}/memory`) or a workspace's project memory
+/// (`GET /v1/workspaces/{n}/memory`), for the app to open.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemoryFolder {
+    /// Its full path. ttyld makes the folder if it isn't there yet.
+    pub path: String,
+}
+
 /// What a mate may do without asking you. Full access (Claude Code's
 /// bypass mode) is left out on purpose: ttyl's asks are the safety net.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

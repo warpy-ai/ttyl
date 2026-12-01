@@ -220,7 +220,7 @@ across each other at every step.
 | 6 | 3.3 Global mates | 3.2 | | merged, #207 |
 | 6 | 3.6 Consolidation pass | 3.5 | | branch `projects-3.6`, review-gated |
 | 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only | |
-| 7 | 3.4 The app | 3.3, 3.6, C7 | all edit `Box.tsx`, so C7 and 3.6 land first | |
+| 7 | 3.4 The app | 3.3, 3.6, C7 | all edit `Box.tsx`, so C7 and 3.6 land first | branch `projects-3.4`, review-gated |
 | 7 | C10 iPhone edit and comment | C7 | | |
 | 8 | C11 Mates are told | C8, 3.5 | both edit `tools.ts` and `agent-env.ts`, and share 3.0's 8 KB budget | branch `artifacts-c11` |
 
@@ -597,34 +597,99 @@ Stop any Vite server on 1420 afterwards.
 
 ## 3.4 Memory, journal and invites in the app
 
-- [ ] Depends on: 3.3.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 3.3.
+- [x] Edits: the files in the table above except `commands-builtin.ts`
+  (`/clear` already covers a clear, and ⌘K covers the rest), plus
+  `lib/roster.ts` (new), `components/Journal.tsx` (new), `lib/store.ts`,
+  `lib/stage.ts`, `lib/bridge.ts`, `lib/bridge-tauri.ts`, `lib/asks.ts`,
+  `views/Bar.tsx`, `views/WorkspaceSettings.tsx` (workspace settings live
+  there, not in `Manage.tsx`), `components/Subagents.tsx`,
+  `components/MergeCard.tsx`, `components/MemoryPass.tsx`, `styles.css`,
+  `app/src-tauri/src/daemon.rs` and `lib.rs`. In ttyld: `core/memory.rs`,
+  `api.rs`, `crates/ttyl-api/src/api.rs` and `docs/SPEC.md`.
+- [x] Builds:
+  - One roster rule in the app, `inRoster` in `lib/roster.ts`, the same
+    as ttyld's `Record::in_roster`. The store keeps each workspace's
+    roster (its own mates, then the global mates invited in), and the
+    workspace row draws it. `guestIn` and `canInvite` decide Remove and
+    Invite.
+  - A global mate wears a globe at the foot of its icon in every group it
+    is in, on a dashed rim where it is a guest. Workspace settings list the
+    guests with a dashed edge.
+  - ⌘K entries are a table, each with a `when`: Make <mate> global (not
+    global yet), Invite <mate> to <project> (a global mate, a project it
+    isn't in), Start <mate> in <project> (a global mate and a project in
+    its roster, as a clear with a workspace), Remove <mate> from <project> (only
+    where invited), Open <mate>'s memory, Open <mate>'s journal, and Open
+    <project> memory.
+  - The mate menu (right-click an icon) has Make global or Invite to
+    project…, Remove from <project> for each project it was invited into,
+    Open memory and Open journal. It shares the predicates with ⌘K, and
+    a refusal from ttyld shows at its foot.
   - The box's session menu shows each session's outcome under its title,
-    and its project when that isn't the box's.
-  - The box header shows "in <project>" when a global mate's current
-    session is in another project.
-  - An invited global mate shows in each project's workspace group, with a
-    mark for global.
-  - Mate menu: Make global, Invite to project…, Remove from <project>, Open
-    memory (the mate's folder), Open journal.
-  - Workspace settings: a Project memory row that opens the folder.
-  - ⌘K: "Invite <mate> to <project>", "Start <mate> in <project>" (clear
-    with a workspace), "Open <project> memory", "Open <mate>'s journal".
-    Every action above has a keyboard path.
-  - `demo.ts` gets a global mate and outcomes, and pt-BR gets the strings.
-- [ ] Result: the owner invites `research` into a project from ⌘K, sees it
-  in that project's row, and reads its journal from the box.
-- [ ] Unit: `palette.ts` lists the new entries only where they apply (no
-  Invite for a project mate, no Remove where it isn't invited).
-  `bun run typecheck` and the app tests pass.
-- [ ] Live: open the app against the throwaway ttyld (Browser pane, as in
-  phase 2). With the keyboard only: make a mate global, invite it into
-  workspace 2, start it there, clear it, open its journal. It passes when
-  every step works without the mouse, the mark shows in both workspace
-  groups, and the journal shows the cleared session with its outcome.
-  Check light and dark.
-- [ ] Perf: n/a.
+    and its project when it isn't the mate's own. The header shows "in
+    <project>" while a global mate's current session is in another
+    project.
+  - Workspace settings have a Project memory row with the folder's path
+    and Open folder.
+  - ttyld says where the folders are: `GET /v1/mates/{id}/memory` and
+    `GET /v1/workspaces/{n}/memory` answer `{"path"}` and make the folder
+    with its index when it isn't there yet. The shell's `open_memory`
+    opens it in Finder, as `open_mate_folder` does.
+  - `demo.ts`: `research` is global, at home in ttyl and invited into
+    workspace 2 (`site`), with older sessions that carry outcomes, one in
+    site. The demo daemon answers the 3.3 routes with ttyld's refusals and
+    stores ttyld's fallback outcome on a clear. pt-BR has every string.
+  - Found while building it:
+    - **The journal opens beside the chat, not in an editor.** "Open
+      journal" adds a Journal tab to the box's side panel: one line per
+      wrapped-up session (those with an outcome), newest first, with the
+      date, title, state, outcome and project. It reads the same sessions
+      ttyld writes `JOURNAL.md` from. ttyld rewrites that file after every
+      wrap-up, so an edit made in an editor would vanish. The tab also
+      works in the demo and keeps the keyboard in ttyl. "Open memory" does
+      open the folder in Finder.
+    - No way back from global in the app. A global mate with no invites
+      behaves like a project mate, and `PATCH {global: false}` still
+      works.
+    - Opening the box of a global mate invited into the workspace you are
+      in keeps you in that workspace. Before, opening a box always moved
+      you to the mate's own workspace.
+    - An ask for a box's journal waits until the box listens, as an
+      artifact does, so ⌘K can open a box and its journal in one step.
+    - The approval card's ⌘⌫ denied the approval while you typed ⌘⌫ in
+      the input bar, since the card listened on the whole window. The
+      approval, merge and memory pass cards now read their keys through
+      one rule, `cardKey` in `lib/asks.ts`, which leaves a text field
+      alone. Every box is mounted in the one window, so each box's
+      approval and merge card also answered ⌘⏎ at once. Their keys now
+      follow the focused box, as the memory pass card's did.
+- [x] Result: the owner invites `research` into a project from ⌘K, sees
+  it in that project's row with its globe, and reads its journal in its
+  box.
+- [x] Unit: `lib/palette.test.ts` (the new entries show only where they
+  apply, and each runs its hook), `lib/roster.test.ts` (rosters, guests,
+  who can be invited), `lib/stage.test.ts` (a guest's box keeps you in the
+  workspace, and a journal ask waits for its box), `views/cards.test.tsx` (⌘⌫
+  and ⌘⏎ in a text field answer no card, and outside one they do. It
+  fails on main for the approval and merge cards), and in ttyld
+  `the_app_finds_a_mates_memory_and_a_projects_memory_to_open`.
+  `bun run typecheck` and 316 app tests pass.
+- [ ] Live: the walk ran in the browser demo (Vite on 1423), keyboard
+  only. ⌘K made `code` global, invited it into site, and started it there.
+  The globe showed in both groups and the header read "in site". A
+  message, a reply, then `/clear` and ⌘K "Open #2 code's journal" showed
+  the cleared session with its outcome and "in site". The session menu
+  (⌘⇧S) showed outcomes and "site". Checked in dark and light, and in
+  pt-BR. The mate menu's Invite and Remove worked, and removing a mate
+  working in site showed ttyld's refusal. Against a throwaway ttyld
+  (manual engine) the two routes answered the folders, made a new
+  project's folder with its index, and answered 404 for an unknown mate
+  and workspace 0. Not run: the real app against a throwaway ttyld with a
+  Claude mate, and `open_memory` (the Tauri shell wasn't built here).
+- [x] Perf: n/a.
+- [ ] Tauri shell checks: not run here (the Mac's disk is nearly full).
+  `open_memory` follows `open_mate_folder` line for line.
 - [ ] Review gate: the owner tries the menus, ⌘K entries and marks in the
   app before merge.
 

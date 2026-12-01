@@ -17,6 +17,7 @@ import { isIssue, onIssueMarked, parsePullTab } from '../lib/pulls.ts'
 import { PullTab } from './PullTab.tsx'
 import { ArtifactGlyph, ArtifactTab } from './ArtifactTab.tsx'
 import { parseArtifactTab, type ArtifactTab as ArtTab } from '../lib/artifacts.ts'
+import { JOURNAL_TAB, JournalGlyph } from './Journal.tsx'
 import { t, tn } from '../lib/i18n/index.ts'
 
 const STATUS_WORD: Record<SubagentStatus, string> = {
@@ -165,6 +166,7 @@ function tabOf(
   helpers: MateView[],
   artifacts: Map<string, ArtifactView>,
 ): { name: string; title: string; icon: string; kind?: ArtifactKind; dot: SubagentStatus | 'ask' | null } | null {
+  if (id === JOURNAL_TAB) return { name: t('Journal'), title: t('One line per session it wrapped up'), icon: 'journal', dot: null }
   const art = parseArtifactTab(id)
   if (art) {
     const a = artifacts.get(art)
@@ -198,7 +200,10 @@ export function SubagentPanel({
   artTabs,
   onArtTab,
   comments,
+  journal,
 }: {
+  /** The journal tab's content (components/Journal.tsx). */
+  journal: ReactNode
   /** The mate's artifacts at their newest, and what each artifact tab shows. */
   artifacts: Map<string, ArtifactView>
   artTabs: Record<string, ArtTab>
@@ -232,8 +237,9 @@ export function SubagentPanel({
   const artTab = art ? artTabs[art] : undefined
   const helper = helpers.find((x) => x.id === active)
   const a = agents.find((x) => x.id === active)
-  if (!a && !helper && !pull && !artTab) return null
-  const running = pull || artTab ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
+  const journalOn = active === JOURNAL_TAB
+  if (!a && !helper && !pull && !artTab && !journalOn) return null
+  const running = pull || artTab || journalOn ? false : helper ? helper.status === 'running' || helper.status === 'stalled' : a!.status === 'running'
   const stop = () =>
     void bridge.api('POST', helper ? `/v1/mates/${helper.id}/stop` : `/v1/mates/${mateId}/subagents/${a!.id}/stop`).catch(() => {})
 
@@ -241,7 +247,7 @@ export function SubagentPanel({
     <aside
       className="sub-panel"
       style={{ width }}
-      aria-label={artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
+      aria-label={journalOn ? t('Journal') : artTab ? t('Artifact {name}', { name: artifacts.get(art!)?.title ?? '' }) : pull ? t('Pull request {ref}', { ref: `${pull.repo}#${pull.n}` }) : helper ? t('Helper {name}', { name: label(helper) }) : t('Subagent {name}', { name: subagentName(a!) })}
     >
       <div className="sub-tabs">
         {tabs.map((id) => {
@@ -250,7 +256,7 @@ export function SubagentPanel({
           return (
             <span key={id} className={`sub-tab${id === active ? ' on' : ''}`}>
               <button className="sub-tab-pick" onClick={() => onPick(id)} title={tab.title}>
-                {tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
+                {tab.kind ? <ArtifactGlyph kind={tab.kind} size={12} /> : tab.icon === 'journal' ? <JournalGlyph /> : tab.icon === 'pr' ? <PrGlyph /> : tab.icon === 'issue' ? <IssueGlyph /> : <AgentIcon agent={tab.icon} size={12} />}
                 <span className="sub-name">{tab.name}</span>
                 {tab.dot && <Dot status={tab.dot} />}
               </button>
@@ -276,7 +282,9 @@ export function SubagentPanel({
           </svg>
         </button>
       </div>
-      {art && artTab ? (
+      {journalOn ? (
+        journal
+      ) : art && artTab ? (
         <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} />
       ) : pull ? (
         <PullTab key={active} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />

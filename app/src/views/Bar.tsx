@@ -7,7 +7,8 @@ import { boxShortcut } from '../lib/shortcuts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { matesIn, route, switchTo, targetIds, toRequest, workspaceSlug, WORKSPACE_WORD, type Route, type Target } from '../lib/routing.ts'
-import { label, useMessages, type DaemonState } from '../lib/store.ts'
+import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { rosterCalls } from '../lib/roster.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, SendResult, SessionView, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
@@ -44,7 +45,6 @@ import {
   type Stashed,
 } from '../lib/drafts.ts'
 import { Thumb } from '../components/Thumb.tsx'
-import { useWorkspaceList } from './Workspaces.tsx'
 import {
   decide,
   meter,
@@ -827,13 +827,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   function paletteList() {
     const focus = () => requestAnimationFrame(() => input.current?.focus())
+    const names = new Map([...wsList.values()].flatMap((w) => (w.name ? [[w.n, w.name] as const] : [])))
+    const roster = rosterCalls(bridge, names)
+    const say = (done: Promise<string>) => void done.then(setCmdNote, (e) => setError(String((e as Error).message ?? e)))
     return paletteActions(
       {
         mates: open,
         workspaces: workspaceNumbers,
         active: workspace,
         commands: allCommands(),
-        names: new Map([...wsList.values()].flatMap((w) => (w.name ? [[w.n, w.name] as const] : []))),
+        names,
       },
       {
         talkTo: (m) => targetNumber(m.number),
@@ -860,6 +863,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           setText(`/${name} `)
           focus()
         },
+        makeGlobal: (m) => say(roster.makeGlobal(m)),
+        invite: (m, n) => say(roster.invite(m, n)),
+        uninvite: (m, n) => say(roster.uninvite(m, n)),
+        // Its box shows the new session, and the next line you type goes to it.
+        startIn: (m, n) => say(roster.startIn(m, n).then((note) => (targetNumber(m.number), note))),
+        openMemory: (of) => void bridge.openMemory(of).catch((e) => setError(String((e as Error).message ?? e))),
+        journal: (m) => void bridge.openJournal(m.id),
       },
     )
   }

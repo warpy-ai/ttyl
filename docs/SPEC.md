@@ -268,6 +268,8 @@ const mcp = new Server(
 | GET | `/v1/workspaces/{n}/sessions` | A workspace's sessions, newest first, paged with `before` (an `updated_at`) and `limit` |
 | POST | `/v1/workspaces/{n}/roster` | Invite a global mate (`{"mate_id"}`) into the workspace's roster. Returns its `MateView`. 409 for a mate that isn't global or whose name the roster has |
 | DELETE | `/v1/workspaces/{n}/roster/{mate_id}` | Take an invited mate out of the roster. 409 while its current session is in that workspace, and for its own workspace |
+| GET | `/v1/mates/{id}/memory` | The mate's own memory folder, `{"path"}`, rewritten as its next launch would leave it, for the app's "Open memory". 400 for a helper, which has none |
+| GET | `/v1/workspaces/{n}/memory` | The workspace's project memory folder, `{"path"}`, made with its index when no mate has worked there yet |
 | POST | `/v1/workspaces/{n}/memory-pass` | Run a consolidation pass of the workspace's project memory now, whatever the week says (see "Consolidation pass" under Profiles). Returns its `MemoryPassView`. 409 while one is open, with no mate to lead it, while its lead works in another workspace, or with no subjects |
 | POST | `/v1/memory-passes/{id}` | Answer a proposed pass with `{"action": "accept"}` or `{"action": "reject"}`. Returns its `MemoryPassView`. 409 while it runs, once it is answered, and on accept when a file it changes was written since |
 | GET | `/v1/approvals` | Open approval requests |

@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
+import { cardKey } from '../lib/asks.ts'
 import { live as isLive, setChoice, setMark } from '../lib/merge-set.ts'
 import type { MergeScope, MergeView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
@@ -55,9 +56,9 @@ export function MergeCard({
   useEffect(() => {
     if (!live) return
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return
-      if (e.key === 'Enter' && choice !== 'waiting') (e.preventDefault(), void answer('merge', primary))
-      if (e.key === 'Backspace') (e.preventDefault(), setDeclining(true))
+      const k = cardKey(e)
+      if (k === 'yes' && choice !== 'waiting') (e.preventDefault(), void answer('merge', primary))
+      if (k === 'no') (e.preventDefault(), setDeclining(true))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

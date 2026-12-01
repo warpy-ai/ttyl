@@ -223,6 +223,11 @@ export interface MemoryPassView {
 /** Where a session stands: the mate works in its `active` one; `/clear` sets it aside as `waiting`. */
 export type SessionState = 'active' | 'waiting' | 'done' | 'archived'
 
+/** A memory folder on the Mac ttyld runs on (`GET /v1/mates/{id}/memory`, `GET /v1/workspaces/{n}/memory`). */
+export interface MemoryFolder {
+  path: string
+}
+
 /** One piece of a mate's work, saved to come back to (`GET /v1/mates/{id}/sessions`). */
 export interface SessionView {
   id: string

@@ -37,6 +37,7 @@ export function createTauriBridge(): Shell {
     artifactFrameUrl: (id, version) => invoke('artifact_frame_url', { id, version }),
     openTerminal: (mateId) => invoke('open_terminal', { id: mateId }),
     openMateFolder: (mateId, editor) => invoke('open_mate_folder', { id: mateId, editor }),
+    openMemory: (of) => invoke('open_memory', of),
     onFileDrop: (cb) => {
       let off: (() => void) | null = null
       let dead = false

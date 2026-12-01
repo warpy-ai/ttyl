@@ -427,3 +427,54 @@ async fn a_session_reads_its_rosters_memory_and_writes_only_its_own() {
     let spec = launch(&f, &pm2.id);
     assert!(spec.team_memory.iter().all(|d| !spec.add_dirs.contains(d)));
 }
+
+#[tokio::test]
+async fn the_app_finds_a_mates_memory_and_a_projects_memory_to_open() {
+    let f = fixture();
+    let (research, pm2) = research_and_pm2(&f);
+    let memory = f.core.config().memory_dir.canonicalize().unwrap();
+    let folder = |uri: String| {
+        let core = Arc::clone(&f.core);
+        async move {
+            let (status, _, body) = api(&core, "GET", &uri).await;
+            (
+                status,
+                serde_json::from_slice::<ttyl_api::api::MemoryFolder>(&body).ok(),
+            )
+        }
+    };
+
+    // The mate's own folder, with what its launch writes there.
+    let (status, mine) = folder(format!("/v1/mates/{}/memory", research.id)).await;
+    assert_eq!(status, 200);
+    let mine = std::path::PathBuf::from(mine.unwrap().path);
+    assert_eq!(mine, memory.join("mates").join(&research.id));
+    assert!(mine.join("CLAUDE.md").is_file() && mine.join("memory").is_dir());
+
+    // A project nobody has worked in yet gets its folder and index.
+    let (status, project) = folder("/v1/workspaces/7/memory".into()).await;
+    assert_eq!(status, 200);
+    let project = std::path::PathBuf::from(project.unwrap().path);
+    assert_eq!(project, memory.join("projects/7"));
+    assert!(project.join("CLAUDE.md").is_file() && project.join("memory").is_dir());
+
+    // A helper has no memory of its own; an unknown mate has none at all.
+    let helper = f
+        .core
+        .start_helper(
+            &pm2.id,
+            ttyl_api::api::StartHelper {
+                task: "check the docs".into(),
+                name: None,
+                model: None,
+                agent_type: None,
+            },
+        )
+        .unwrap();
+    let (status, _) = folder(format!("/v1/mates/{}/memory", helper.id)).await;
+    assert_eq!(status, 400);
+    let (status, _) = folder("/v1/mates/c_nobody/memory".into()).await;
+    assert_eq!(status, 404);
+    let (status, _) = folder("/v1/workspaces/0/memory".into()).await;
+    assert_eq!(status, 404);
+}

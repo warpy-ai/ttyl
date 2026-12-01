@@ -5,6 +5,7 @@
 import type { SlashCommand } from './commands.ts'
 import { statusLabel } from './status.ts'
 import { label } from './store.ts'
+import { canInvite, guestIn, inRoster, projectName, type MemoryOf } from './roster.ts'
 import type { MateView } from './types.ts'
 import { t } from './i18n/index.ts'
 
@@ -41,7 +42,40 @@ export interface PaletteHooks {
   setup(): void
   /** Puts `/name ` in the field, for the command's arguments. */
   command(name: string): void
+  makeGlobal(mate: MateView): void
+  invite(mate: MateView, n: number): void
+  uninvite(mate: MateView, n: number): void
+  /** A new session for the mate in project `n` (a clear with a workspace). */
+  startIn(mate: MateView, n: number): void
+  openMemory(of: MemoryOf): void
+  /** The mate's box with its journal beside the chat. */
+  journal(mate: MateView): void
 }
+
+/** A ⌘K entry that applies to a mate, or to a mate and a project, `when` it says. */
+interface Entry<A extends unknown[]> {
+  id: string
+  when(...a: A): boolean
+  label(name: string, project: string): string
+  hint(): string
+  run(h: PaletteHooks, ...a: A): void
+}
+
+/**
+ * The entries about a mate's memory, journal and projects
+ * (docs/PROJECTS-PHASE-3.md, 3.4): no Invite for a project mate, no Remove
+ * where it isn't invited, Start only where it may work.
+ */
+export const MATE_ENTRIES: Entry<[MateView]>[] = [
+  { id: 'global', when: (m) => !m.global, label: (name) => t('Make {name} global', { name }), hint: () => t('then invite it into any project'), run: (h, m) => h.makeGlobal(m) },
+  { id: 'memory', when: () => true, label: (name) => t("Open {name}'s memory", { name }), hint: () => t('its own memory folder, in Finder'), run: (h, m) => h.openMemory({ mate: m.id }) },
+  { id: 'journal', when: () => true, label: (name) => t("Open {name}'s journal", { name }), hint: () => t('one line per session it wrapped up'), run: (h, m) => h.journal(m) },
+]
+export const PROJECT_ENTRIES: Entry<[MateView, number]>[] = [
+  { id: 'invite', when: canInvite, label: (name, project) => t('Invite {name} to {project}', { name, project }), hint: () => t("it works there with that project's folders and memory"), run: (h, m, n) => h.invite(m, n) },
+  { id: 'start', when: (m, n) => !!m.global && inRoster(m, n), label: (name, project) => t('Start {name} in {project}', { name, project }), hint: () => t('saves its session and starts a new one there'), run: (h, m, n) => h.startIn(m, n) },
+  { id: 'remove', when: guestIn, label: (name, project) => t('Remove {name} from {project}', { name, project }), hint: () => t('it leaves that roster; its sessions there are kept'), run: (h, m, n) => h.uninvite(m, n) },
+]
 
 export const SETTINGS_TABS = ['workspaces', 'skills', 'routines', 'profiles', 'apps', 'voice', 'phone'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
@@ -109,11 +143,17 @@ export function paletteActions(
       out.push({ id: `stop:${m.id}`, group: 'Mates', label: t('Stop {name}', { name }), hint: t('queued messages still run'), run: () => h.stop(m) })
     out.push({ id: `sessions:${m.id}`, group: 'Mates', label: t('Resume a session of {name}…', { name }), hint: t('its saved sessions, newest first'), run: () => h.sessions(m) })
     out.push({ id: `archive:${m.id}`, group: 'Mates', label: t('Archive {name}…', { name }), hint: t('leaves the roster and keeps its sessions, after you confirm'), run: () => h.archive(m) })
+    for (const e of MATE_ENTRIES) if (e.when(m)) out.push({ id: `${e.id}:${m.id}`, group: 'Mates', label: e.label(name, ''), hint: e.hint(), run: () => e.run(h, m) })
+    for (const e of PROJECT_ENTRIES)
+      for (const n of o.workspaces)
+        if (e.when(m, n)) out.push({ id: `${e.id}:${m.id}:${n}`, group: 'Mates', label: e.label(name, projectName(n, o.names)), hint: e.hint(), run: () => e.run(h, m, n) })
   }
   for (const n of o.workspaces)
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })
   out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
+  for (const n of o.workspaces)
+    out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })
   out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: '⌥⌘A', run: h.arrange })
   out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: '⌥⌘M', run: h.minimizeAll })
   out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: '⌘`', run: h.cycle })
