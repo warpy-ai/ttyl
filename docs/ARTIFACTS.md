@@ -109,7 +109,10 @@ For agents without ttyl's tools:
   `.ttyl/artifacts/` in its workspace is published automatically at the end of
   the turn (ttyld already knows when a turn ends). It needs no tool support,
   so it works for an agent whose MCP support is broken.
-- **Where the fallback folder lives (open for phase 2).** Since workspaces
+- **Where the fallback folder lives.** Settled: one folder per mate and
+  project, `data_dir/mates/<id>/artifacts/<project>/`, passed as an extra
+  directory and as `TTYL_ARTIFACTS` (phase 1's A4, and projects 3.0a for
+  the project). The reasoning that led there: since workspaces
   stopped copying (mates now work right in your directories, worktrees
   opt-in), `.ttyl/artifacts/` in the working directory lands in your own
   checkout. It shows up in `git status`, can get committed, and mates that
@@ -308,8 +311,8 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
 Made by Lucas on 2026-11-29.
 
 1. **How mates make artifacts:** write a file, then call `artifact` with its
-   path, plus the `.ttyl/artifacts/` folder as a fallback. The fallback's
-   exact location is still open (see "Where the fallback folder lives").
+   path, plus a fallback folder. Where that folder lives is settled under
+   "Where the fallback folder lives".
 2. **Network inside pages:** no network except a small CDN allowlist (cdnjs,
    jsdelivr, unpkg), like Claude. Scripts and styles load from those hosts,
    and `connect-src` stays `'none'`.
