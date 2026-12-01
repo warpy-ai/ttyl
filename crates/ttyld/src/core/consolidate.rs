@@ -284,26 +284,28 @@ fn prompt(
             let last = s.last_used.map_or_else(|| "never".to_owned(), date);
             let unused = if s.unused(now) { " · unused" } else { "" };
             format!(
-                "- memory/{} · {} · {} · {last}{unused}\n",
+                "- {} · {} · {} · {last}{unused}\n",
                 s.file, s.summary, s.uses
             )
         })
         .collect();
     format!(
         "Tidy the memory of {project}: ttyl's weekly pass, which you lead as this project's first mate.\n\n\
-         Work only in the copy at {copy}/, which holds every subject file of {memory}/. When \
-         this turn ends, ttyl shows the person what you changed in the copy as a diff to accept \
-         or reject. Nothing in {memory}/ changes before that, so don't edit it.\n\n\
+         Work only in the copy at {copy}/: it holds every subject file of {memory}/, side by \
+         side. When this turn ends, ttyl shows the person what you changed in the copy as a diff \
+         to accept or reject. Nothing in {memory}/ changes before that, so don't edit it.\n\n\
          In the copy:\n\
          - Merge subjects that say the same thing into one file, its first line a summary, and \
          delete the others.\n\
          - Delete each subject marked unused: no recall has returned it in 30 days. Keep one only \
          if a mate would still need it.\n\
          - Leave every other file as it is.\n\
-         To delete a file, remove it or leave it empty.\n\n\
+         Read and change the files with your file tools: a shell command waits for the person to \
+         allow it. To delete a file, leave it empty.\n\n\
          The index lists each subject by its first line in {index_bytes} bytes. Its cap is \
          {}{over}.\n\n\
-         Subjects, newest first: file · first line · times recall returned it · last returned\n\
+         Subjects in the copy, newest first: file · first line · times recall returned it · last \
+         returned\n\
          {lines}\n\
          Then reply with one line: what you merged and what you propose to drop.",
         memory::INDEX_BYTES,

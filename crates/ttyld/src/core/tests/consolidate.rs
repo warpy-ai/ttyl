@@ -329,22 +329,22 @@ async fn the_prompt_carries_usage_and_marks_the_unused() {
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let line = |file: &str| {
         text.lines()
-            .find(|l| l.starts_with(&format!("- memory/{file} · ")))
+            .find(|l| l.starts_with(&format!("- {file} · ")))
             .unwrap_or_else(|| panic!("no {file} in {text}"))
             .to_owned()
     };
     assert_eq!(
         line("old-vpn.md"),
-        format!("- memory/old-vpn.md · The VPN is at vpn.old.example. · 1 · {today}")
+        format!("- old-vpn.md · The VPN is at vpn.old.example. · 1 · {today}")
     );
     assert_eq!(
         line("deploys.md"),
-        "- memory/deploys.md · Deploys run `make ship`. · 0 · never · unused"
+        "- deploys.md · Deploys run `make ship`. · 0 · never · unused"
     );
     // Too new to be unused.
     assert_eq!(
         line("new-api.md"),
-        "- memory/new-api.md · The API moved to `crates/api`. · 0 · never"
+        "- new-api.md · The API moved to `crates/api`. · 0 · never"
     );
     // Newest first, and the cap.
     assert!(text.find("new-api.md").unwrap() < text.find("deploys.md").unwrap());
