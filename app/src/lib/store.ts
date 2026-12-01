@@ -3,6 +3,7 @@ import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { SubagentDetail, ApprovalView, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView } from './types.ts'
 import { mergeArtifact } from './artifacts.ts'
+import { mergeMessage } from './sessions.ts'
 import { t } from './i18n/index.ts'
 
 export interface DaemonState {
@@ -129,10 +130,9 @@ export function useMessages(bridge: Shell, mateId: string): MessageView[] {
       .catch(() => {})
     const off = bridge.onEvent((ev) => {
       if (ev.type === 'message' && ev.message.mate_id === mateId) {
-        // A search message comes again when its results land.
-        setMessages((ms) =>
-          ms.some((m) => m.id === ev.message.id) ? ms.map((m) => (m.id === ev.message.id ? ev.message : m)) : [...ms, ev.message],
-        )
+        // A search message comes again when its results land, and one you
+        // sent while the mate wrapped up comes again in its next session.
+        setMessages((ms) => mergeMessage(ms, ev.message))
       } else if (ev.type === 'message_deleted' && ev.mate_id === mateId) {
         // A queued message you took back before the mate started on it.
         setMessages((ms) => ms.filter((m) => m.id !== ev.id))

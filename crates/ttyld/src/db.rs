@@ -337,6 +337,10 @@ const MIGRATIONS: &[&str] = &[
     // Who wrote an artifact version: `owner` for an edit
     // (core/artifact_edits.rs), the mate when NULL.
     "ALTER TABLE artifact_versions ADD COLUMN author TEXT",
+    // The wrap-up (core/wrap_up.rs): the session's one-line outcome, and
+    // the `seq` of the newest message the last wrap-up covered.
+    "ALTER TABLE sessions ADD COLUMN outcome TEXT",
+    "ALTER TABLE sessions ADD COLUMN wrapped_at INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

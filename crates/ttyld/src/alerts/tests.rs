@@ -80,6 +80,15 @@ async fn question_error_and_reply() {
 }
 
 #[tokio::test]
+async fn a_wrap_up_answer_is_no_reply_to_alert() {
+    let (a, mut rx) = setup(Timing::default());
+    let mut answer = reply("r1", "m1", "Fixed the redirect loop.", Some("w1"));
+    answer.wrap_up = true;
+    a.on_event(&StreamEvent::Message { message: answer });
+    assert!(alerts(&mut rx).is_empty());
+}
+
+#[tokio::test]
 async fn approval_announces_itself_not_the_ask() {
     let (a, mut rx) = setup(Timing::default());
     let approval: ApprovalView = serde_json::from_value(json!({

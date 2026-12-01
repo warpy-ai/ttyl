@@ -478,6 +478,7 @@ mod tests {
         dir: tempfile::TempDir,
         mate: String,
         rx: mpsc::UnboundedReceiver<DaemonFrame>,
+        conn: u64,
     }
 
     /// A mate with a connected channel, and its meal plan's v1 published
@@ -499,7 +500,7 @@ mod tests {
         let mate = core.create(CreateMate::default()).unwrap().id;
         let secret = core.lock().live.get(&mate).unwrap().rec.secret.clone();
         let (tx, rx) = mpsc::unbounded_channel();
-        core.channel_hello(&mate, &secret, tx).unwrap();
+        let conn = core.channel_hello(&mate, &secret, tx).unwrap();
         let source = dir.path().join("meal-plan.md");
         std::fs::write(&source, plan).unwrap();
         let (id, _) = core
@@ -510,6 +511,7 @@ mod tests {
             dir,
             mate,
             rx,
+            conn,
         };
         f.told();
         (f, id, source)
@@ -531,15 +533,29 @@ mod tests {
         fn connect(&mut self) {
             let secret = self.core.lock().live[&self.mate].rec.secret.clone();
             let (tx, rx) = mpsc::unbounded_channel();
-            self.core.channel_hello(&self.mate, &secret, tx).unwrap();
+            self.conn = self.core.channel_hello(&self.mate, &secret, tx).unwrap();
             self.rx = rx;
         }
 
-        /// The owner clears the mate: a new session, connected.
+        /// The owner clears the mate: it answers its wrap-up, when it gets
+        /// one, and starts a new session, connected.
         fn clear(&mut self) -> Option<String> {
-            let next = self.core.switch_session(&self.mate, None).unwrap().id;
+            self.core.switch_session(&self.mate, None).unwrap();
+            if self.core.lock().live[&self.mate].wrap_up.is_some() {
+                self.core.channel_frame(
+                    &self.mate,
+                    self.conn,
+                    ChannelFrame::Reply {
+                        req: 1,
+                        text: "Wrapped up.".into(),
+                        msg_id: None,
+                        options: vec![],
+                        speak: None,
+                    },
+                );
+            }
             self.connect();
-            Some(next)
+            self.session()
         }
 
         fn session(&self) -> Option<String> {

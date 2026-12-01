@@ -2,7 +2,8 @@
 //! `projects/<workspace>/` and `mates/<id>/` in `Config.memory_dir`. Mates
 //! write one file per subject in a folder's `memory/`; ttyld writes the
 //! folder's `CLAUDE.md`, rebuilding its index from each file's first line at
-//! every launch, so no two writers share a file.
+//! every launch and wrap-up, so no two writers share a file. It also writes
+//! the mate's `JOURNAL.md`, from its sessions.
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -13,17 +14,50 @@ use super::Record;
 const SUMMARY_CHARS: usize = 120;
 /// What the mate's `CLAUDE.md` imports when ttyld has written one.
 const JOURNAL: &str = "JOURNAL.md";
+/// An index's entries stay within this many bytes. Over it, the newest
+/// subjects are listed and the wrap-up asks the mate to merge subjects.
+pub(super) const INDEX_BYTES: usize = 4096;
+/// The journal lists at most this many sessions, and its lines stay within
+/// [`JOURNAL_BYTES`]: with 3.0's 20 subjects in each index, a Codex mate's
+/// instructions then stay within 8 KB more than before the memory folders.
+pub(super) const JOURNAL_SESSIONS: usize = 30;
+const JOURNAL_BYTES: usize = 1024;
 
 /// The memory folders a mate's session gets.
 pub(super) struct Folders {
     pub project: PathBuf,
     /// `None` for a helper, which gets only the project's.
     pub mate: Option<PathBuf>,
+    /// The folders whose index is over [`INDEX_BYTES`].
+    pub over_cap: Vec<PathBuf>,
 }
 
-/// Makes `rec`'s folders for a session in `workspace` and rebuilds their
+/// One wrapped-up session in the mate's journal.
+pub(super) struct Entry {
+    /// When it last changed (Unix ms).
+    pub at: i64,
+    pub title: String,
+    pub state: String,
+    pub outcome: Option<String>,
+}
+
+/// The mate's newest wrapped-up sessions, newest first, out of `total`.
+#[derive(Default)]
+pub(super) struct Journal {
+    pub entries: Vec<Entry>,
+    pub total: usize,
+}
+
+/// Makes `rec`'s folders for a session in `workspace`, writes the mate's
+/// `JOURNAL.md` from `journal` once it has a session, and rebuilds both
 /// indexes.
-pub(super) fn prepare(root: &Path, workspace: u32, rec: &Record) -> std::io::Result<Folders> {
+pub(super) fn prepare(
+    root: &Path,
+    workspace: u32,
+    rec: &Record,
+    journal: &Journal,
+) -> std::io::Result<Folders> {
+    let mut over_cap = Vec::new();
     let project = folder(
         &root.join("projects").join(workspace.to_string()),
         &format!(
@@ -31,6 +65,7 @@ pub(super) fn prepare(root: &Path, workspace: u32, rec: &Record) -> std::io::Res
              What every mate working in workspace {workspace} knows about this project: where \
              things live, how to run it, decisions and their reasons. {RULES}"
         ),
+        &mut over_cap,
     )?;
     let mate = match rec.parent {
         Some(_) => None,
@@ -39,18 +74,28 @@ pub(super) fn prepare(root: &Path, workspace: u32, rec: &Record) -> std::io::Res
                 Some(name) => format!("{name} (#{})", rec.number),
                 None => format!("#{}", rec.number),
             };
+            let dir = root.join("mates").join(&rec.id);
+            std::fs::create_dir_all(&dir)?;
+            if !journal.entries.is_empty() {
+                write(&dir.join(JOURNAL), &journal_text(journal))?;
+            }
             Some(folder(
-                &root.join("mates").join(&rec.id),
+                &dir,
                 &format!(
                     "# Your memory\n\n\
                      You are {who}, a mate in the {} profile. This folder is yours alone and \
                      follows you to every project: lessons and conventions from your role. {RULES}",
                     rec.profile
                 ),
+                &mut over_cap,
             )?)
         }
     };
-    Ok(Folders { project, mate })
+    Ok(Folders {
+        project,
+        mate,
+        over_cap,
+    })
 }
 
 const RULES: &str = "Each subject is one file in `memory/` whose first line sums it up. ttyl \
@@ -59,44 +104,124 @@ file, never this one.";
 
 /// Makes `dir` and its `memory/`, and writes its `CLAUDE.md`: `header`,
 /// the index, and the journal import once there is a journal. Returns the
-/// folder's canonical path.
-fn folder(dir: &Path, header: &str) -> std::io::Result<PathBuf> {
+/// folder's canonical path, and adds it to `over_cap` when its index is
+/// over [`INDEX_BYTES`].
+fn folder(dir: &Path, header: &str, over_cap: &mut Vec<PathBuf>) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir.join("memory"))?;
-    let mut text = format!("{header}\n\n## Index\n\n{}", index(&dir.join("memory")));
+    let (index, over) = index(&dir.join("memory"));
+    let mut text = format!("{header}\n\n## Index\n\n{index}");
     if dir.join(JOURNAL).is_file() {
         text.push_str(&format!("\n@{JOURNAL}\n"));
     }
-    let file = dir.join("CLAUDE.md");
-    if std::fs::read_to_string(&file).ok().as_deref() != Some(text.as_str()) {
-        // Through a rename, so a session starting now never reads half of it.
-        let tmp = dir.join(".CLAUDE.md.tmp");
-        std::fs::write(&tmp, &text)?;
-        std::fs::rename(&tmp, &file)?;
+    write(&dir.join("CLAUDE.md"), &text)?;
+    let dir = dir.canonicalize()?;
+    if over {
+        over_cap.push(dir.clone());
     }
-    dir.canonicalize()
+    Ok(dir)
 }
 
-/// One line per `*.md` file in `dir`, by name, with its first line.
-fn index(dir: &Path) -> String {
-    let mut entries: Vec<String> = std::fs::read_dir(dir)
+/// Writes `text` to `file` when it holds something else, through a rename,
+/// so a session starting now never reads half of it.
+fn write(file: &Path, text: &str) -> std::io::Result<()> {
+    if std::fs::read_to_string(file).ok().as_deref() == Some(text) {
+        return Ok(());
+    }
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = file.with_file_name(format!(".{name}.tmp"));
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, file)
+}
+
+/// One line per `*.md` file in `dir`, by name, with its first line, and
+/// whether they were over [`INDEX_BYTES`]. Over it, only the newest
+/// subjects are listed, and the index says how many it left out.
+fn index(dir: &Path) -> (String, bool) {
+    let mut entries: Vec<(String, std::time::SystemTime)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".md") && !name.starts_with('.'))
+        .filter_map(|e| {
+            let modified = e.metadata().and_then(|m| m.modified()).ok()?;
+            Some((e.file_name().into_string().ok()?, modified))
+        })
+        .filter(|(name, _)| name.ends_with(".md") && !name.starts_with('.'))
         .collect();
     if entries.is_empty() {
-        return "- (empty)\n".into();
+        return ("- (empty)\n".into(), false);
     }
-    entries.sort();
-    entries
+    // Newest first, to keep those when they don't all fit.
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let mut lines: Vec<(String, String)> = entries
         .iter()
-        .map(|name| match summary(&dir.join(name)) {
-            s if s.is_empty() => format!("- memory/{name}\n"),
-            s => format!("- memory/{name}: {s}\n"),
+        .map(|(name, _)| {
+            let line = match summary(&dir.join(name)) {
+                s if s.is_empty() => format!("- memory/{name}\n"),
+                s => format!("- memory/{name}: {s}\n"),
+            };
+            (name.clone(), line)
         })
-        .collect()
+        .collect();
+    let all = lines.len();
+    let over = lines.iter().map(|(_, l)| l.len()).sum::<usize>() > INDEX_BYTES;
+    let note = |left: usize| {
+        format!("- ({left} older subjects not listed: this index is over its 4 KB cap)\n")
+    };
+    if over {
+        let mut used = note(all).len();
+        let kept = lines
+            .iter()
+            .take_while(|(_, l)| {
+                used += l.len();
+                used <= INDEX_BYTES
+            })
+            .count();
+        lines.truncate(kept);
+    }
+    lines.sort();
+    let mut text: String = lines.iter().map(|(_, l)| l.as_str()).collect();
+    if over {
+        text.push_str(&note(all - lines.len()));
+    }
+    (text, over)
+}
+
+/// `JOURNAL.md`: one line per session, newest first, as
+/// `- 2026-12-01 · login fix · done · fixed the redirect loop, #57`, within
+/// [`JOURNAL_BYTES`], then how many older ones it leaves out.
+fn journal_text(journal: &Journal) -> String {
+    let mut lines = String::new();
+    let mut shown = 0;
+    for e in journal.entries.iter().take(JOURNAL_SESSIONS) {
+        let date = chrono::DateTime::from_timestamp_millis(e.at)
+            .map(|d| {
+                d.with_timezone(&chrono::Local)
+                    .format("%Y-%m-%d")
+                    .to_string()
+            })
+            .unwrap_or_default();
+        let mut line = format!("- {date} · {} · {}", e.title, e.state);
+        if let Some(o) = &e.outcome {
+            line.push_str(&format!(" · {o}"));
+        }
+        line.push('\n');
+        if shown > 0 && lines.len() + line.len() > JOURNAL_BYTES {
+            break;
+        }
+        lines.push_str(&line);
+        shown += 1;
+    }
+    let mut text = format!(
+        "## Journal\n\nYour sessions, newest first: date · title · state · what it did.\n\n{lines}"
+    );
+    if journal.total > shown {
+        text.push_str(&format!(
+            "- ({} older sessions not listed)\n",
+            journal.total - shown
+        ));
+    }
+    text
 }
 
 /// The file's first non-blank line, without heading marks, cut to
@@ -162,7 +287,7 @@ mod tests {
         std::fs::write(memory.join("notes.txt"), "not a subject").unwrap();
         std::fs::write(memory.join("._deploys.md"), "macOS sidecar").unwrap();
 
-        let folders = prepare(root.path(), 2, &rec("c_1", None)).unwrap();
+        let folders = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
         let text = read(&folders.project.join("CLAUDE.md"));
         let index = text.split("## Index\n\n").nth(1).unwrap();
         assert_eq!(
@@ -177,7 +302,7 @@ mod tests {
         assert!(text.starts_with("# Project memory\n\nWhat every mate working in workspace 2"));
 
         // Running it again changes nothing.
-        let again = prepare(root.path(), 2, &rec("c_1", None)).unwrap();
+        let again = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
         assert_eq!(read(&again.project.join("CLAUDE.md")), text);
         let names: Vec<_> = std::fs::read_dir(&again.project)
             .unwrap()
@@ -189,7 +314,7 @@ mod tests {
     #[test]
     fn a_mate_gets_its_own_folder_and_a_helper_none() {
         let root = tempfile::tempdir().unwrap();
-        let mate = prepare(root.path(), 2, &rec("c_1", None)).unwrap();
+        let mate = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
         let own = mate.mate.unwrap();
         assert_eq!(own, root.path().join("mates/c_1").canonicalize().unwrap());
         assert!(own.join("memory").is_dir());
@@ -199,12 +324,130 @@ mod tests {
 
         // Once there is a journal, Claude Code imports it.
         std::fs::write(own.join("JOURNAL.md"), "- 2026-12-01 · login fix\n").unwrap();
-        prepare(root.path(), 2, &rec("c_1", None)).unwrap();
+        prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
         assert!(read(&own.join("CLAUDE.md")).ends_with("- (empty)\n\n@JOURNAL.md\n"));
 
-        let helper = prepare(root.path(), 2, &rec("c_2", Some("c_1"))).unwrap();
+        let helper = prepare(
+            root.path(),
+            2,
+            &rec("c_2", Some("c_1")),
+            &Journal::default(),
+        )
+        .unwrap();
         assert!(helper.mate.is_none());
         assert!(!root.path().join("mates/c_2").exists());
         assert_eq!(helper.project, mate.project);
+    }
+
+    #[test]
+    fn an_index_over_its_cap_lists_the_newest_subjects_and_how_many_it_left_out() {
+        let root = tempfile::tempdir().unwrap();
+        let memory = root.path().join("projects/2/memory");
+        std::fs::create_dir_all(&memory).unwrap();
+        // 40 subjects of about 150 bytes each, oldest first.
+        let start = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        for i in 0..40 {
+            let path = memory.join(format!("subject-{i:02}.md"));
+            std::fs::write(&path, format!("{i:02} {}", "fact ".repeat(30))).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(start + std::time::Duration::from_secs(i))
+                .unwrap();
+        }
+
+        let folders = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        assert_eq!(folders.over_cap, std::slice::from_ref(&folders.project));
+        let text = read(&folders.project.join("CLAUDE.md"));
+        let index = text.split("## Index\n\n").nth(1).unwrap();
+        assert!(index.len() <= INDEX_BYTES, "{} bytes", index.len());
+        let listed: Vec<&str> = index
+            .lines()
+            .filter_map(|l| l.strip_prefix("- memory/subject-"))
+            .map(|l| &l[..2])
+            .collect();
+        let left = 40 - listed.len();
+        assert!(left > 0);
+        assert!(
+            listed.contains(&"39") && !listed.contains(&"00"),
+            "{listed:?}"
+        );
+        assert!(
+            index.ends_with(&format!(
+                "- ({left} older subjects not listed: this index is over its 4 KB cap)\n"
+            )),
+            "{index}"
+        );
+
+        // Under the cap again, nothing is left out.
+        for i in 0..30 {
+            std::fs::remove_file(memory.join(format!("subject-{i:02}.md"))).unwrap();
+        }
+        let folders = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        assert!(folders.over_cap.is_empty());
+        assert!(!read(&folders.project.join("CLAUDE.md")).contains("not listed"));
+    }
+
+    fn entry(n: usize, outcome: Option<&str>) -> Entry {
+        Entry {
+            at: 1_764_590_400_000 - n as i64 * 86_400_000,
+            title: format!("session {n}"),
+            state: "waiting".into(),
+            outcome: outcome.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn the_journal_has_a_line_per_session_newest_first_within_its_cap() {
+        let root = tempfile::tempdir().unwrap();
+        let journal = Journal {
+            entries: vec![
+                entry(0, Some("fixed the redirect loop, #57")),
+                entry(1, None),
+            ],
+            total: 2,
+        };
+        let folders = prepare(root.path(), 2, &rec("c_1", None), &journal).unwrap();
+        let own = folders.mate.unwrap();
+        let text = read(&own.join("JOURNAL.md"));
+        let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("- ")).collect();
+        let date = |n: usize| {
+            chrono::DateTime::from_timestamp_millis(entry(n, None).at)
+                .unwrap()
+                .with_timezone(&chrono::Local)
+                .format("%Y-%m-%d")
+                .to_string()
+        };
+        assert_eq!(
+            lines,
+            [
+                format!(
+                    "- {} · session 0 · waiting · fixed the redirect loop, #57",
+                    date(0)
+                ),
+                format!("- {} · session 1 · waiting", date(1)),
+            ]
+        );
+        assert!(read(&own.join("CLAUDE.md")).ends_with("\n@JOURNAL.md\n"));
+
+        // Long lines stop at the byte cap, and it says how many it left out.
+        let long = "x".repeat(120);
+        let journal = Journal {
+            entries: (0..JOURNAL_SESSIONS)
+                .map(|n| entry(n, Some(&long)))
+                .collect(),
+            total: 45,
+        };
+        prepare(root.path(), 2, &rec("c_1", None), &journal).unwrap();
+        let text = read(&own.join("JOURNAL.md"));
+        let shown: Vec<&str> = text.lines().filter(|l| l.contains(" · session ")).collect();
+        let bytes: usize = shown.iter().map(|l| l.len() + 1).sum();
+        assert!(bytes <= JOURNAL_BYTES, "{bytes}");
+        assert!(shown[0].contains("session 0 ·"));
+        assert!(text.ends_with(&format!(
+            "- ({} older sessions not listed)\n",
+            45 - shown.len()
+        )));
     }
 }

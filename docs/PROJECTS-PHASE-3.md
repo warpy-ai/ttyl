@@ -184,7 +184,7 @@ fallback folder       = data_dir/mates/<id>/artifacts/<project>/
 | --- | --- | --- | --- |
 | 3.0a | Artifacts follow the session | trunk | `crates/ttyld/src/core/artifacts.rs`, `core/sessions.rs` (`switch_session`, `swap`), `core.rs` (`prepare_launch`), `docs/ARTIFACTS.md` |
 | 3.0 | Memory folders, and every agent reads and writes them | trunk | `crates/ttyld/src/main.rs`, `paths.rs`, `core.rs`, `core/memory.rs` (new), `core/profiles.rs`, `engine.rs`, `channel/src/agent-env.ts`, `sdk.ts`, `tools.ts`, `sdk-main.ts`, `profiles/*/CLAUDE.md`, `docs/SPEC.md`, `docs/BEHAVIOR.md` |
-| 3.1 | The wrap-up and the journal | 3.0 | `crates/ttyld/src/db.rs`, `core.rs`, `core/memory.rs`, `core/sessions.rs`, `core/sleep.rs`, `core/attention.rs`, `crates/ttyl-api/src/api.rs`, `app/src/lib/types.ts`, `app/src/views/Box.tsx`, `docs/BEHAVIOR.md`, `docs/SPEC.md` |
+| 3.1 | The wrap-up and the journal | 3.0 | `crates/ttyld/src/db.rs`, `core.rs`, `core/wrap_up.rs` (new), `core/memory.rs`, `core/sessions.rs`, `core/sleep.rs`, `core/attention.rs`, `alerts.rs`, `crates/ttyl-api/src/api.rs`, `app/src-tauri/src/daemon.rs`, `app/src/lib/types.ts`, `sessions.ts`, `store.ts`, `history.ts`, `i18n/pt-BR.ts`, `app/src/views/Box.tsx`, `docs/BEHAVIOR.md`, `docs/SPEC.md` |
 | 3.2 | A mate launches in its current session's project | 3.1 | `core.rs` (`prepare_launch`, move), `core/workspaces.rs`, `core/sessions.rs` (`start`), `crates/ttyl-api/src/api.rs`, `app/src/lib/types.ts` |
 | 3.3 | Global mates and invites | 3.2 | `db.rs`, `core.rs` (`by_name`, `name_taken`), `core/roster.rs` (new), `core/factory.rs` (handoff), `api.rs`, `crates/ttyl-api/src/api.rs`, `channel/src/tools.ts`, `docs/SPEC.md` |
 | 3.4 | Memory, journal and invites in the app | 3.3 | `app/src/views/Box.tsx`, `Workspaces.tsx`, `Manage.tsx`, `app/src/lib/palette.ts`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts` |
@@ -211,7 +211,7 @@ across each other at every step.
 | 1 | 3.0a Artifacts follow the session | trunk | C6 and C8 route by its rules | merged, #194 |
 | 2 | 3.0 Memory folders | 3.0a | both edit `prepare_launch` | open, #197 |
 | 2 | C8 Mac frame host | 3.0a | in parallel with 3.0: app files and a grants table only | open, #198, review-gated |
-| 3 | 3.1 Wrap-up and journal | 3.0 | | next |
+| 3 | 3.1 Wrap-up and journal | 3.0 | | branch `projects-3.1`, review-gated |
 | 4 | C6 Edits and comments wake the mate | 3.0a | landed before 3.1; its switch gains 3.1's wrap-up when 3.1 lands | merged, #191 |
 | 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | |
 | 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | |
@@ -350,9 +350,9 @@ Stop any Vite server on 1420 afterwards.
 
 ## 3.1 The wrap-up and the journal
 
-- [ ] Depends on: 3.0.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 3.0.
+- [x] Edits: the files in the table above.
+- [x] Builds:
   - `sessions.outcome` and `sessions.wrapped_at`, and `outcome` on
     `SessionView`.
   - `wrap_up(mate, after)` as in the data shape, used by `switch_session`
@@ -361,17 +361,23 @@ Stop any Vite server on 1420 afterwards.
   - `make_room` and an asleep archive write the fallback outcome with no
     turn.
   - `JOURNAL.md` rewritten after each wrap-up: `- 2026-12-01 · login fix ·
-    done · fixed the redirect loop, #57`, newest first.
+    done · fixed the redirect loop, #57`, newest first. At most 30
+    sessions and 1 KB of lines, then how many it left out: 30 full lines
+    are 3 to 6 KB, past 3.0's budget (see Perf).
   - Each `CLAUDE.md` index has a byte cap, 4 KB to start (the Codex budget
     in 3.0 has about 1.4 KB left). Over the cap, the index lists the newest
     subjects, says how many it left out, and the wrap-up prompt asks the mate
     to merge subjects.
   - The box shows the wrap-up prompt as "Wrapping up 'login fix'…" and its
     reply above the divider. Messages typed during it show as queued.
-- [ ] Result: the owner clears a mate after some work. The box says what
+  - Found while building it: a clear stops a running turn before the
+    wrap-up; a wrap-up out of time stops its turn, so an approval nobody
+    answers doesn't hang; a restart during a wrap-up ends it and then runs
+    its switch; the answer raises no alert and isn't unread.
+- [x] Result: the owner clears a mate after some work. The box says what
   the session did, the journal has the line, and a lasting fact from it is
   in the right layer.
-- [ ] Unit (stub engine):
+- [x] Unit (stub engine):
   - A clear with new messages sends one `wrap_up` event, stores the reply's
     first line as `outcome`, and switches after the reply.
   - A clear with nothing new since `wrapped_at` switches at once.
@@ -384,7 +390,8 @@ Stop any Vite server on 1420 afterwards.
     new messages sleeps with no turn.
   - `make_room` and an asleep archive store the fallback with no event.
   - `JOURNAL.md` keeps one line per session after two wrap-ups.
-- [ ] Live, once with a Claude mate, then OpenCode and Codex:
+- [x] Live, once with a Claude mate (OpenCode and Codex not run, see
+  Unproven):
   1. Ask the mate to explain `/tmp/t3/r/README.md`, and say "this project
      ships on Fridays".
   2. Clear it.
@@ -395,11 +402,26 @@ Stop any Vite server on 1420 afterwards.
   `projects/<n>/memory/`. With `TTYL_HIBERNATE_MINUTES=1`, a second
   exchange and a minute's wait give one more wrap-up in the audit log
   (`wrap_up`), then `mate_asleep`.
-- [ ] Perf: time from `POST /v1/mates/:id/clear` to the new session's
+
+  Measured 2026-12-01, Claude Code 2.1.332, throwaway ttyld: all four
+  held. The box API shows the prompt and the answer in the first session,
+  then the new one; the fact was in `projects/2/memory/release-cadence.md`
+  (the mate filed it when told, before the wrap-up); clear to the new
+  session's hello took 3.4 s with the wrap-up; the audit log has
+  `wrap_up`, `session_switch`, then `wrap_up`, `mate_asleep`. The app
+  itself wasn't opened.
+- [x] Perf: time from `POST /v1/mates/:id/clear` to the new session's
   hello. Measure trunk first, ten clears. With nothing new to wrap up, it
   fails above trunk's median plus 10%. With a wrap-up, it fails above
   trunk's median plus 45 seconds, the cap.
-- [ ] Tauri shell checks.
+
+  Two runs of ten each: trunk 257.5 and 270.0 ms, nothing new 271.0 and
+  263.5 ms (within the run-to-run spread). With a wrap-up, 2,870 ms (2,254
+  to 3,559), almost all one Claude turn on a session with nothing to file.
+  A Codex mate's composed instructions, 3.0's 20 subjects per layer: 3.0
+  adds 6,754 bytes, 3.1 adds 1,020 to 1,096 more (the journal, 4 to 7
+  lines), 7,850 in all against the 8,192 gate.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner clears and resumes a mate in the app and
   reads the wrap-up line before merge.
 
@@ -599,7 +621,11 @@ answered.
 ## Unproven
 
 - Codex and OpenCode end to end (3.0, 3.1, 3.3). Codex isn't installed here
-  and OpenCode's key has expired. Unit tests cover the composed
+  and OpenCode's key has expired.
+- A wrap-up's memory write in Ask mode waits for the owner's approval, so
+  one before sleep, with the owner away, runs out of time and files
+  nothing. Allow rules for the memory folders, left open in 3.0, would fix
+  it. Unit tests cover the composed
   instructions, `writableRoots` and the wrap-up for both. The live steps
   wait for a Mac with both.
 - Whether OpenCode writes into the memory folders without a prompt for each

@@ -152,8 +152,11 @@ function Message({
   latest,
   grants,
   onArtifact,
+  wrapTitle,
 }: {
   bridge: Bridge
+  /** For ttyld's wrap-up prompt: the title of the session it wraps up. */
+  wrapTitle?: string
   /** For an artifact message: the artifact's newest version, when known. */
   latest?: number
   /** For an artifact message: what its page may do, when known. */
@@ -224,6 +227,12 @@ function Message({
             →
           </span>
           {m.text}
+        </div>
+      ) : m.wrap_up && m.role === 'user' ? (
+        // ttyld asked the mate to file what lasts and say what the session did;
+        // its answer follows as a reply.
+        <div className="msg handoff-note" title={time}>
+          {t('Wrapping up “{title}”…', { title: wrapTitle || '…' })}
         </div>
       ) : (
       <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}${queued ? ' queued' : ''}`} title={queued ? t('{time} · queued', { time }) : time}>
@@ -452,7 +461,7 @@ export function workedFor(reply: MessageView, asked: MessageView): number | null
 /** The box's rail: one dash per message, longer for yours. Newest last. */
 export function railSections(messages: MessageView[], max = 40) {
   return messages
-    .filter((m) => (m.role === 'user' || m.role === 'mate') && !m.search)
+    .filter((m) => (m.role === 'user' || m.role === 'mate') && !m.search && !(m.wrap_up && m.role === 'user'))
     .slice(-max)
     .map((m) => ({
       id: `m-${m.id}`,
@@ -1075,6 +1084,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
             onArtifact={openArtifact}
+            wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}

@@ -790,6 +790,7 @@ const ptBR: Record<string, string> = {
   // views/Box.tsx, lib/status.ts
   'saved “{saved}”, back to “{back}”': 'salvou “{saved}”, voltou pra “{back}”',
   'saved as “{title}”': 'salvo como “{title}”',
+  'Wrapping up “{title}”…': 'Fechando “{title}”…',
   'Sessions': 'Sessões',
   'New session': 'Sessão nova',
   'Nothing saved yet. /clear saves this session and starts a new one.': 'Nada salvo ainda. /clear salva esta sessão e começa uma nova.',
