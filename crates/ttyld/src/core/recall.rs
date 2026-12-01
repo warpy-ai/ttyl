@@ -1,12 +1,13 @@
 //! The recall index (docs/PROJECTS-PHASE-3.md, 3.5, and docs/PROJECTS.md,
 //! "Finding who knows what"): one SQLite FTS5 index over every memory
 //! subject file and every session, so a mate finds who knows what with the
-//! `recall` tool.
+//! `recall` tool, and its index points at another mate's matching subject.
 //!
 //! The index is derived. [`sync`] brings `recall_docs` in step with the
 //! memory folders, reading a file again only when its mtime changes, and
 //! with `sessions`. From an empty table it gives the same rows. It runs
-//! before each recall.
+//! before each recall and at each wrap-up, never at a launch, which only
+//! reads the "See also" lines the last wrap-up stored.
 //!
 //! Keyword search only, bm25 over the `unicode61` tokenizer: the 3.5
 //! prototype found nothing for embeddings to win, and the owner chose no
@@ -14,6 +15,8 @@
 //! search: stay in the mate's project, send every word of the question
 //! OR'd, keep a session's first request in its row, merge copies of one
 //! conversation, and break ties by recency.
+
+use std::collections::BTreeMap;
 
 use ttyl_api::channel::RecallScope;
 
@@ -28,7 +31,18 @@ const FIRST_REQUEST_CHARS: usize = 2000;
 const TITLE_CHARS: usize = 120;
 const EXCERPT_CHARS: usize = 240;
 
-/// Who a recall is for.
+/// A subject in a mate's index gets a "See also" line when the best match
+/// in a teammate's memory shares at least this many words with it that no
+/// third memory subject in the project uses. Unmeasured: the prototype had
+/// too few memory subjects to set it (scripts/recall-proto/RESULTS.md), so
+/// it starts strict.
+pub(super) const SEE_ALSO_WORDS: usize = 2;
+/// A mate's index has at most this many "See also" lines, for its newest
+/// subjects: each line is about 40 bytes of a Codex mate's instructions,
+/// and those have about 550 bytes left under 3.0's 8 KB budget.
+pub(super) const SEE_ALSO_LINES: usize = 5;
+
+/// Who a recall or a "See also" is for.
 pub(super) struct Asker<'a> {
     pub mate: &'a str,
     /// The workspace its current session is in.
@@ -70,6 +84,31 @@ impl Core {
             )
         })();
         found.map_err(|e| format!("couldn't search the recall index: {e}"))
+    }
+
+    /// At the wrap-up of `session`: brings the index up to date and stores
+    /// a "See also" for each subject the mate wrote since the session
+    /// began.
+    pub(super) fn note_see_also(&self, inner: &Inner, rec: &Record, session: &str) {
+        let noted = (|| {
+            let (workspace, began): (u32, i64) = inner.db.query_row(
+                "SELECT workspace, created_at FROM sessions WHERE id = ?1",
+                [session],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let team = teammates(inner, rec, workspace);
+            let who = Asker {
+                mate: &rec.id,
+                workspace,
+                session: Some(session),
+                team: &team,
+            };
+            sync(&inner.db, &self.cfg.memory_dir)?;
+            note(&inner.db, &who, began)
+        })();
+        if let Err(e) = noted {
+            tracing::warn!("couldn't find {}'s See also lines: {e}", rec.id);
+        }
     }
 }
 
@@ -394,4 +433,123 @@ impl Hit {
             format!("{head}\n  {}\n", truncate(&excerpt, EXCERPT_CHARS))
         }
     }
+}
+
+/// Stores, for each of `who`'s subjects changed since `since` (Unix ms),
+/// its best match in a teammate's memory when the two share at least
+/// [`SEE_ALSO_WORDS`] words that no third memory subject in the project
+/// uses, and forgets the match it had otherwise.
+fn note(db: &Connection, who: &Asker, since: i64) -> rusqlite::Result<()> {
+    let team = serde_json::to_string(who.team).unwrap_or_default();
+    let written: Vec<(String, String, String)> = db
+        .prepare(
+            "SELECT source, title, body FROM recall_docs
+             WHERE kind = 'memory' AND mate_id = ?1 AND updated_at >= ?2",
+        )?
+        .query_map(params![who.mate, since], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut best = db.prepare(
+        "SELECT d.mate_id, d.source, d.title || char(10) || d.body
+         FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
+         WHERE recall_fts MATCH ?1 AND d.kind = 'memory'
+           AND d.mate_id IN (SELECT value FROM json_each(?2))
+         ORDER BY bm25(recall_fts), d.updated_at DESC LIMIT 1",
+    )?;
+    // How many memory subjects in the project use a word, up to 3.
+    let mut subjects_with = db.prepare(
+        "SELECT count(*) FROM (
+             SELECT 1 FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
+             WHERE recall_fts MATCH ?1 AND d.kind = 'memory'
+               AND (d.mate_id = ?2 OR d.mate_id IN (SELECT value FROM json_each(?3))
+                    OR d.mate_id IS NULL AND d.workspace = ?4)
+             LIMIT 3)",
+    )?;
+    let mut store = db.prepare(
+        "INSERT INTO recall_see_also (mate_id, subject, other_mate, other)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (mate_id, subject) DO UPDATE SET
+             other_mate = excluded.other_mate, other = excluded.other",
+    )?;
+    let mut forget =
+        db.prepare("DELETE FROM recall_see_also WHERE mate_id = ?1 AND subject = ?2")?;
+    for (source, title, body) in written {
+        let words = words(&format!("{title}\n{body}"));
+        let found = match words.len() >= SEE_ALSO_WORDS && !who.team.is_empty() {
+            true => best
+                .query_row(params![any_of(&words), team], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })
+                .optional()?,
+            false => None,
+        };
+        let mut rare = 0;
+        if let Some((_, _, text)) = &found {
+            let theirs: HashSet<String> = self::words(text).into_iter().collect();
+            for w in words.iter().filter(|w| theirs.contains(*w)) {
+                let n: i64 = subjects_with.query_row(
+                    params![format!("\"{w}\""), who.mate, team, who.workspace],
+                    |r| r.get(0),
+                )?;
+                if n <= 2 {
+                    rare += 1;
+                }
+                if rare == SEE_ALSO_WORDS {
+                    break;
+                }
+            }
+        }
+        match found {
+            Some((mate, other, _)) if rare >= SEE_ALSO_WORDS => {
+                store.execute(params![who.mate, source, mate, other])?
+            }
+            _ => forget.execute(params![who.mate, source])?,
+        };
+    }
+    Ok(())
+}
+
+/// The "See also" lines a mate's index shows, by its subject's file name,
+/// like "research knows memory/stripe.md": those its wrap-ups stored whose
+/// two files are still under `root` and whose other mate is open, for its
+/// newest subjects, up to [`SEE_ALSO_LINES`].
+pub(super) fn see_also(
+    db: &Connection,
+    root: &Path,
+    mate: &str,
+) -> rusqlite::Result<BTreeMap<String, String>> {
+    let rows: Vec<(String, String, Option<String>, u32)> = db
+        .prepare(
+            "SELECT s.subject, s.other, t.name, t.number
+             FROM recall_see_also s JOIN mates t ON t.id = s.other_mate
+             WHERE s.mate_id = ?1 AND t.closed_at IS NULL",
+        )?
+        .query_map([mate], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let changed = |source: &str| std::fs::metadata(root.join(source)).and_then(|m| m.modified());
+    let mut lines: Vec<(std::time::SystemTime, String, String)> = rows
+        .into_iter()
+        .filter_map(|(subject, other, name, number)| {
+            let at = changed(&subject).ok()?;
+            changed(&other).ok()?;
+            let file = |s: &str| s.rsplit('/').next().unwrap_or_default().to_owned();
+            let who = name.unwrap_or_else(|| format!("#{number}"));
+            Some((
+                at,
+                file(&subject),
+                format!("{who} knows memory/{}", file(&other)),
+            ))
+        })
+        .collect();
+    lines.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    Ok(lines
+        .into_iter()
+        .take(SEE_ALSO_LINES)
+        .map(|(_, file, line)| (file, line))
+        .collect())
 }

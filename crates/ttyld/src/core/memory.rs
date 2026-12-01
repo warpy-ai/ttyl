@@ -5,6 +5,7 @@
 //! every launch and wrap-up, so no two writers share a file. It also writes
 //! the mate's `JOURNAL.md`, from its sessions.
 
+use std::collections::BTreeMap;
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
 
@@ -50,12 +51,14 @@ pub(super) struct Journal {
 
 /// Makes `rec`'s folders for a session in `workspace`, writes the mate's
 /// `JOURNAL.md` from `journal` once it has a session, and rebuilds both
-/// indexes.
+/// indexes. `see_also` adds a line under each of the mate's subjects it
+/// names, like "See also: research knows memory/stripe.md".
 pub(super) fn prepare(
     root: &Path,
     workspace: u32,
     rec: &Record,
     journal: &Journal,
+    see_also: &BTreeMap<String, String>,
 ) -> std::io::Result<Folders> {
     let mut over_cap = Vec::new();
     let project = folder(
@@ -65,6 +68,7 @@ pub(super) fn prepare(
              What every mate working in workspace {workspace} knows about this project: where \
              things live, how to run it, decisions and their reasons. {RULES}"
         ),
+        &BTreeMap::new(),
         &mut over_cap,
     )?;
     let mate = match rec.parent {
@@ -87,6 +91,7 @@ pub(super) fn prepare(
                      follows you to every project: lessons and conventions from your role. {RULES}",
                     rec.profile
                 ),
+                see_also,
                 &mut over_cap,
             )?)
         }
@@ -103,12 +108,17 @@ writes this file and rebuilds the index below from those first lines: add or edi
 file, never this one.";
 
 /// Makes `dir` and its `memory/`, and writes its `CLAUDE.md`: `header`,
-/// the index, and the journal import once there is a journal. Returns the
-/// folder's canonical path, and adds it to `over_cap` when its index is
-/// over [`INDEX_BYTES`].
-fn folder(dir: &Path, header: &str, over_cap: &mut Vec<PathBuf>) -> std::io::Result<PathBuf> {
+/// the index with `see_also`, and the journal import once there is a
+/// journal. Returns the folder's canonical path, and adds it to `over_cap`
+/// when its index is over [`INDEX_BYTES`].
+fn folder(
+    dir: &Path,
+    header: &str,
+    see_also: &BTreeMap<String, String>,
+    over_cap: &mut Vec<PathBuf>,
+) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir.join("memory"))?;
-    let (index, over) = index(&dir.join("memory"));
+    let (index, over) = index(&dir.join("memory"), see_also);
     let mut text = format!("{header}\n\n## Index\n\n{index}");
     if dir.join(JOURNAL).is_file() {
         text.push_str(&format!("\n@{JOURNAL}\n"));
@@ -133,10 +143,11 @@ fn write(file: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&tmp, file)
 }
 
-/// One line per `*.md` file in `dir`, by name, with its first line, and
-/// whether they were over [`INDEX_BYTES`]. Over it, only the newest
-/// subjects are listed, and the index says how many it left out.
-fn index(dir: &Path) -> (String, bool) {
+/// One line per `*.md` file in `dir`, by name, with its first line and
+/// any "See also" under it, and whether they were over [`INDEX_BYTES`].
+/// Over it, only the newest subjects are listed, and the index says how
+/// many it left out.
+fn index(dir: &Path, see_also: &BTreeMap<String, String>) -> (String, bool) {
     let mut entries = subjects(dir);
     if entries.is_empty() {
         return ("- (empty)\n".into(), false);
@@ -146,10 +157,13 @@ fn index(dir: &Path) -> (String, bool) {
     let mut lines: Vec<(String, String)> = entries
         .iter()
         .map(|(name, _)| {
-            let line = match summary(&dir.join(name)) {
+            let mut line = match summary(&dir.join(name)) {
                 s if s.is_empty() => format!("- memory/{name}\n"),
                 s => format!("- memory/{name}: {s}\n"),
             };
+            if let Some(other) = see_also.get(name) {
+                line.push_str(&format!("  See also: {other}\n"));
+            }
             (name.clone(), line)
         })
         .collect();
@@ -295,7 +309,14 @@ mod tests {
         std::fs::write(memory.join("notes.txt"), "not a subject").unwrap();
         std::fs::write(memory.join("._deploys.md"), "macOS sidecar").unwrap();
 
-        let folders = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        let folders = prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &Journal::default(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
         let text = read(&folders.project.join("CLAUDE.md"));
         let index = text.split("## Index\n\n").nth(1).unwrap();
         assert_eq!(
@@ -310,7 +331,14 @@ mod tests {
         assert!(text.starts_with("# Project memory\n\nWhat every mate working in workspace 2"));
 
         // Running it again changes nothing.
-        let again = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        let again = prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &Journal::default(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
         assert_eq!(read(&again.project.join("CLAUDE.md")), text);
         let names: Vec<_> = std::fs::read_dir(&again.project)
             .unwrap()
@@ -322,7 +350,14 @@ mod tests {
     #[test]
     fn a_mate_gets_its_own_folder_and_a_helper_none() {
         let root = tempfile::tempdir().unwrap();
-        let mate = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        let mate = prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &Journal::default(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
         let own = mate.mate.unwrap();
         assert_eq!(own, root.path().join("mates/c_1").canonicalize().unwrap());
         assert!(own.join("memory").is_dir());
@@ -332,7 +367,14 @@ mod tests {
 
         // Once there is a journal, Claude Code imports it.
         std::fs::write(own.join("JOURNAL.md"), "- 2026-12-01 · login fix\n").unwrap();
-        prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &Journal::default(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
         assert!(read(&own.join("CLAUDE.md")).ends_with("- (empty)\n\n@JOURNAL.md\n"));
 
         let helper = prepare(
@@ -340,6 +382,7 @@ mod tests {
             2,
             &rec("c_2", Some("c_1")),
             &Journal::default(),
+            &BTreeMap::new(),
         )
         .unwrap();
         assert!(helper.mate.is_none());
@@ -365,7 +408,14 @@ mod tests {
                 .unwrap();
         }
 
-        let folders = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        let folders = prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &Journal::default(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
         assert_eq!(folders.over_cap, std::slice::from_ref(&folders.project));
         let text = read(&folders.project.join("CLAUDE.md"));
         let index = text.split("## Index\n\n").nth(1).unwrap();
@@ -392,7 +442,14 @@ mod tests {
         for i in 0..30 {
             std::fs::remove_file(memory.join(format!("subject-{i:02}.md"))).unwrap();
         }
-        let folders = prepare(root.path(), 2, &rec("c_1", None), &Journal::default()).unwrap();
+        let folders = prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &Journal::default(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
         assert!(folders.over_cap.is_empty());
         assert!(!read(&folders.project.join("CLAUDE.md")).contains("not listed"));
     }
@@ -416,7 +473,14 @@ mod tests {
             ],
             total: 2,
         };
-        let folders = prepare(root.path(), 2, &rec("c_1", None), &journal).unwrap();
+        let folders = prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &journal,
+            &BTreeMap::new(),
+        )
+        .unwrap();
         let own = folders.mate.unwrap();
         let text = read(&own.join("JOURNAL.md"));
         let lines: Vec<&str> = text.lines().filter(|l| l.starts_with("- ")).collect();
@@ -447,7 +511,14 @@ mod tests {
                 .collect(),
             total: 45,
         };
-        prepare(root.path(), 2, &rec("c_1", None), &journal).unwrap();
+        prepare(
+            root.path(),
+            2,
+            &rec("c_1", None),
+            &journal,
+            &BTreeMap::new(),
+        )
+        .unwrap();
         let text = read(&own.join("JOURNAL.md"));
         let shown: Vec<&str> = text.lines().filter(|l| l.contains(" · session ")).collect();
         let bytes: usize = shown.iter().map(|l| l.len() + 1).sum();

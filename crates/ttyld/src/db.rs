@@ -297,7 +297,8 @@ END;
 "#;
 
 /// The recall index (core/recall.rs): one row per memory subject file and
-/// per session, derived from the memory folders and `sessions`. `kind` is
+/// per session, derived from the memory folders and `sessions`, and the
+/// "See also" lines the wrap-ups found. `kind` is
 /// `memory` or `journal`. A project's memory has no `mate_id`, a mate's
 /// memory no `workspace`. `source` is a memory file's path under
 /// `memory_dir`, or a session's id. `uses` and `last_used` count the
@@ -332,6 +333,16 @@ CREATE TRIGGER IF NOT EXISTS recall_docs_update AFTER UPDATE OF title, body ON r
         VALUES ('delete', old.id, old.title, old.body);
     INSERT INTO recall_fts (rowid, title, body) VALUES (new.id, new.title, new.body);
 END;
+-- A mate's subject and another mate's that matches it, found at the
+-- wrap-up that changed the subject: a "See also" line in its index. Both
+-- are `source` paths under `memory_dir`.
+CREATE TABLE IF NOT EXISTS recall_see_also (
+    mate_id     TEXT NOT NULL,
+    subject     TEXT NOT NULL,
+    other_mate  TEXT NOT NULL,
+    other       TEXT NOT NULL,
+    PRIMARY KEY (mate_id, subject)
+);
 "#;
 
 /// Columns added after the first release, applied to older databases.

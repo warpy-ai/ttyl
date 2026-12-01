@@ -1,4 +1,5 @@
-//! The recall index and the `recall` tool (docs/PROJECTS-PHASE-3.md, 3.5).
+//! The recall index, the `recall` tool and "See also"
+//! (docs/PROJECTS-PHASE-3.md, 3.5).
 
 use super::*;
 use ttyl_api::channel::RecallScope;
@@ -389,4 +390,148 @@ async fn copies_of_one_conversation_show_once_the_newest_first() {
     assert!(text.contains(&new), "{text}");
     assert!(!text.contains(&old), "{text}");
     assert!(text.contains(&other), "{text}");
+}
+
+/// The index part of a mate's memory `CLAUDE.md`.
+fn mate_index(f: &Fixture, m: &MateView) -> String {
+    let text =
+        std::fs::read_to_string(f.core.cfg.memory_dir.join(mate_folder(m)).join("CLAUDE.md"))
+            .unwrap();
+    let index = text.split("## Index\n\n").nth(1).unwrap();
+    index.split("\n@JOURNAL.md").next().unwrap().to_owned()
+}
+
+/// One session of `m`'s in which it files `files` (name, text, seconds
+/// from now for its mtime), then a clear and its wrap-up.
+fn session_filing(
+    f: &Fixture,
+    m: &MateView,
+    conn: u64,
+    rx: &mut mpsc::UnboundedReceiver<DaemonFrame>,
+    files: &[(&str, &str, u64)],
+) {
+    f.core.send(to(&[&m.id], "how does billing work?")).unwrap();
+    let now = std::time::SystemTime::now();
+    for (file, text, later) in files {
+        let path = subject(f, &mate_folder(m), file, text);
+        set_mtime(&path, now + std::time::Duration::from_secs(*later));
+    }
+    f.core.switch_session(&m.id, None).unwrap();
+    answer_wrap_up(&f.core, &m.id, conn, rx, "Filed how billing works.");
+}
+
+#[tokio::test]
+async fn a_wrap_up_adds_see_also_above_the_threshold_and_not_below() {
+    let f = fixture();
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let research = in_ws(&f.core, "research", None, 2);
+    let elsewhere = in_ws(&f.core, "eng", None, 3);
+    subject(
+        &f,
+        &mate_folder(&research),
+        "stripe.md",
+        "How Stripe webhooks reach us\n\nA refund arrives as a charge.refunded event.\n",
+    );
+    subject(
+        &f,
+        &mate_folder(&research),
+        "fridays.md",
+        "We ship on Fridays\n",
+    );
+    subject(
+        &f,
+        &mate_folder(&elsewhere),
+        "deploys.md",
+        "Deploys run make ship\n",
+    );
+    let (conn, mut rx) = connect(&f.core, &pm.id);
+    session_filing(
+        &f,
+        &pm,
+        conn,
+        &mut rx,
+        &[
+            ("billing.md", "Billing uses Stripe webhooks\n", 0),
+            ("deploys.md", "Deploys run make ship\n", 0),
+        ],
+    );
+
+    // "stripe" and "webhooks" are in no other subject: two rare words.
+    // "ship" is one, and the eng in workspace 3 is no teammate.
+    let above = "- memory/billing.md: Billing uses Stripe webhooks\n  \
+                 See also: research knows memory/stripe.md\n\
+                 - memory/deploys.md: Deploys run make ship\n";
+    assert_eq!(mate_index(&f, &pm), above);
+    // A launch keeps what the wrap-up found.
+    let rec = f.core.lock().live.get(&pm.id).unwrap().rec.clone();
+    f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+    assert_eq!(mate_index(&f, &pm), above);
+
+    // Once a third subject in the project says "Stripe", only "webhooks"
+    // is rare, and the next wrap-up that changes billing.md drops the line.
+    subject(
+        &f,
+        "projects/2",
+        "payments.md",
+        "Payments go through Stripe\n",
+    );
+    let (conn, mut rx) = connect(&f.core, &pm.id);
+    session_filing(
+        &f,
+        &pm,
+        conn,
+        &mut rx,
+        &[(
+            "billing.md",
+            "Billing uses Stripe webhooks\n\nRetried for three days.\n",
+            1,
+        )],
+    );
+    assert!(
+        !mate_index(&f, &pm).contains("See also"),
+        "{}",
+        mate_index(&f, &pm)
+    );
+}
+
+#[tokio::test]
+async fn see_also_shows_for_the_newest_subjects_up_to_its_line_cap() {
+    let f = fixture();
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let research = in_ws(&f.core, "research", None, 2);
+    let texts: Vec<String> = (0..7).map(|i| format!("quokka{i} wombat{i}")).collect();
+    for (i, text) in texts.iter().enumerate() {
+        subject(&f, &mate_folder(&research), &format!("q{i}.md"), text);
+    }
+    let names: Vec<String> = (0..7).map(|i| format!("s{i}.md")).collect();
+    let files: Vec<(&str, &str, u64)> = (0..7)
+        .map(|i| (names[i].as_str(), texts[i].as_str(), i as u64))
+        .collect();
+    let (conn, mut rx) = connect(&f.core, &pm.id);
+    session_filing(&f, &pm, conn, &mut rx, &files);
+    let index = mate_index(&f, &pm);
+    let pointed: Vec<&str> = index
+        .lines()
+        .filter_map(|l| l.strip_prefix("  See also: research knows memory/"))
+        .collect();
+    assert_eq!(
+        pointed,
+        ["q2.md", "q3.md", "q4.md", "q5.md", "q6.md"],
+        "{index}"
+    );
+
+    // research's subject goes, and so does the line pointing at it.
+    std::fs::remove_file(
+        f.core
+            .cfg
+            .memory_dir
+            .join(mate_folder(&research))
+            .join("memory/q6.md"),
+    )
+    .unwrap();
+    let rec = f.core.lock().live.get(&pm.id).unwrap().rec.clone();
+    f.core.prepare_launch(&f.core.lock(), &rec).unwrap();
+    let index = mate_index(&f, &pm);
+    assert!(!index.contains("q6.md"), "{index}");
+    assert!(index.contains("research knows memory/q1.md"), "{index}");
 }
