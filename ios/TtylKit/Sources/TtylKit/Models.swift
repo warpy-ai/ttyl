@@ -162,14 +162,64 @@ public struct ArtifactRef: Codable, Equatable, Sendable, Hashable {
     }
 }
 
+/// Who wrote an artifact version or a comment: the mate, or you with an
+/// edit (docs/ARTIFACTS-PHASE-3.md, C6).
+public enum ArtifactAuthor: String, Codable, Sendable {
+    case mate, owner
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ArtifactAuthor(rawValue: raw) ?? .mate
+    }
+}
+
 public struct ArtifactVersion: Codable, Equatable, Sendable, Hashable {
     public var n: Int
     public var size: Int64
     public var createdAt: Int64
+    /// The mate, or you when you edited it (a Mac older than C6 sends none).
+    public var author: ArtifactAuthor
 
-    public init(n: Int, size: Int64, createdAt: Int64) {
-        self.n = n; self.size = size; self.createdAt = createdAt
+    enum CodingKeys: String, CodingKey { case n, size, createdAt, author }
+
+    public init(n: Int, size: Int64, createdAt: Int64, author: ArtifactAuthor = .mate) {
+        self.n = n; self.size = size; self.createdAt = createdAt; self.author = author
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        n = try c.decode(Int.self, forKey: .n)
+        size = try c.decode(Int64.self, forKey: .size)
+        createdAt = try c.decode(Int64.self, forKey: .createdAt)
+        author = try c.decodeIfPresent(ArtifactAuthor.self, forKey: .author) ?? .mate
+    }
+}
+
+/// Your comment on one line of a doc version
+/// (`GET /v1/artifacts/{id}/comments`, docs/ARTIFACTS-PHASE-3.md, C6).
+public struct ArtifactComment: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var artifactId: String
+    public var version: Int
+    /// From 1, in `version`'s text.
+    public var line: Int
+    public var body: String
+    public var author: ArtifactAuthor
+    public var createdAt: Int64
+    /// When the mate was sent it: comments within 30 s of the first go out together.
+    public var sentAt: Int64?
+    /// The mate's version that changed the line, which answers it.
+    public var resolvedBy: Int?
+
+    public init(id: String, artifactId: String, version: Int, line: Int, body: String,
+                author: ArtifactAuthor = .owner, createdAt: Int64, sentAt: Int64? = nil, resolvedBy: Int? = nil) {
+        self.id = id; self.artifactId = artifactId; self.version = version; self.line = line
+        self.body = body; self.author = author; self.createdAt = createdAt
+        self.sentAt = sentAt; self.resolvedBy = resolvedBy
+    }
+
+    /// Whether it still waits for the mate: no version of its has changed the line.
+    public var isOpen: Bool { resolvedBy == nil }
 }
 
 /// A file a mate published to look at again (`GET /v1/artifacts/{id}`).

@@ -29,6 +29,8 @@ public enum StreamEvent: Equatable, Sendable {
     case message(Message)
     /// An artifact got a new version or a new title.
     case artifact(ArtifactView)
+    /// A comment on a doc was added, sent to the mate, or answered.
+    case artifactComment(ArtifactComment)
     case approval(Approval)
     case approvalResolved(id: String, mateId: String)
     case usage(Usage)
@@ -54,7 +56,7 @@ public struct StreamFrame: Equatable, Sendable {
 extension StreamFrame: Decodable {
     enum Key: String, CodingKey {
         case type, seq, mates, approvals, mate, id, mateId, message, approval
-        case usage, workspace, n, alert, artifact
+        case usage, workspace, n, alert, artifact, comment
     }
 
     public init(from decoder: Decoder) throws {
@@ -76,6 +78,8 @@ extension StreamFrame: Decodable {
             event = .message(try c.decode(Message.self, forKey: .message))
         case "artifact":
             event = .artifact(try c.decode(ArtifactView.self, forKey: .artifact))
+        case "artifact_comment":
+            event = .artifactComment(try c.decode(ArtifactComment.self, forKey: .comment))
         case "approval":
             event = .approval(try c.decode(Approval.self, forKey: .approval))
         case "approval_resolved":
