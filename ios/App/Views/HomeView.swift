@@ -6,7 +6,7 @@ import TtylKit
 /// done. Typing happens inside a mate, never here.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
-    @State private var showWorkspaces = false
+    @State private var tab: HomeTab = .home
     @State private var showNewMate = false
     @State private var showSettings = false
     @State private var showAllDone = false
@@ -17,22 +17,28 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $model.path) {
             ZStack(alignment: .bottom) {
-                if mates.isEmpty {
-                    VStack(spacing: 0) {
-                        TopBar(onHost: { showSettings = true })
-                        if model.connection == .connecting && model.board.host.isEmpty {
-                            Connecting(name: model.pairing?.macName ?? "Mac")
-                        } else {
-                            EmptyHome(onStart: { showNewMate = true })
+                page(.home) {
+                    if mates.isEmpty {
+                        VStack(spacing: 0) {
+                            TopBar(onHost: { showSettings = true })
+                            if model.connection == .connecting && model.board.host.isEmpty {
+                                Connecting(name: model.pairing?.macName ?? "Mac")
+                            } else {
+                                EmptyHome(onStart: { showNewMate = true })
+                            }
                         }
+                    } else {
+                        queue
                     }
-                } else {
-                    queue
                 }
-                FloatingBar(onWorkspaces: { showWorkspaces = true }, onNew: { showNewMate = true })
+                page(.workspaces) {
+                    WorkspacesView(onPinchIn: { tab = .home })
+                }
+                PillBar(tab: $tab, onNew: { showNewMate = true })
                     .padding(.bottom, 8)
             }
             .animation(Motion.fade, value: mates.isEmpty)
+            .animation(Motion.fade, value: tab)
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
@@ -44,7 +50,15 @@ struct HomeView: View {
         }
         .sheet(isPresented: $showNewMate) { NewMateSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showSettings) { SettingsView() }
-        .fullScreenCover(isPresented: $showWorkspaces) { WorkspacesView(onPinchIn: { showWorkspaces = false }) }
+    }
+
+    /// Both pages stay mounted so home keeps its scroll and the comb doesn't
+    /// unfold again on the way back.
+    private func page<C: View>(_ p: HomeTab, @ViewBuilder _ content: () -> C) -> some View {
+        content()
+            .opacity(tab == p ? 1 : 0)
+            .allowsHitTesting(tab == p)
+            .accessibilityHidden(tab != p)
     }
 
     private var queue: some View {
@@ -57,7 +71,7 @@ struct HomeView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TopBar(onHost: { showSettings = true })
-                HoneycombView(mates: mates, onOpen: open, onPinchOut: { showWorkspaces = true })
+                HoneycombView(mates: mates, onOpen: open, onPinchOut: { tab = .workspaces })
                     .padding(.horizontal, -16)
                 if let b = model.briefing {
                     BriefingCard(briefing: b, onReview: review, onDismiss: {
@@ -466,36 +480,72 @@ struct BriefingCard: View {
 
 // ---- floating bar -------------------------------------------------------------
 
-/// Workspaces and a new mate, floating over the bottom of home.
-struct FloatingBar: View {
-    var onWorkspaces: () -> Void
+enum HomeTab: CaseIterable {
+    case home, workspaces
+
+    var icon: String {
+        switch self {
+        case .home: return "house"
+        case .workspaces: return "square.grid.2x2"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .home: return t("Home")
+        case .workspaces: return t("Workspaces")
+        }
+    }
+}
+
+/// The Home and Workspaces tabs and a new mate, floating over the bottom of
+/// the screen.
+struct PillBar: View {
+    @Binding var tab: HomeTab
     var onNew: () -> Void
+    @Namespace private var selection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button(action: onWorkspaces) {
-                Label("Workspaces", systemImage: "square.grid.2x2")
-                    .font(.system(size: 14, weight: .medium))
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                ForEach(HomeTab.allCases, id: \.self) { page in
+                    Button { tab = page } label: {
+                        Image(systemName: page.icon)
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(tab == page ? Theme.bg : Theme.dim)
+                            .frame(width: 58, height: 44)
+                            .background {
+                                if tab == page {
+                                    Capsule().fill(Theme.text).matchedGeometryEffect(id: "selected", in: selection)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(page.label)
+                    .accessibilityAddTraits(tab == page ? .isSelected : [])
+                }
             }
-            .buttonStyle(.plain)
+            .padding(4)
+            .background(.ultraThinMaterial, in: Capsule())
+            .background(Theme.surface.opacity(0.7), in: Capsule())
+            .overlay(Capsule().stroke(Theme.edge))
+            .animation(reduceMotion ? nil : Motion.settle, value: tab)
             Button(action: onNew) {
-                Label("New mate", systemImage: "plus")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.bg)
-                    .padding(.horizontal, 16)
-                    .frame(height: 44)
-                    .background(Theme.text, in: Capsule())
+                Image(systemName: "plus")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .frame(width: 52, height: 52)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .background(Theme.surface.opacity(0.7), in: Circle())
+                    .overlay(Circle().stroke(Theme.edge))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("New mate")
         }
-        .foregroundStyle(Theme.text)
-        .padding(4)
-        .background(.ultraThinMaterial, in: Capsule())
-        .background(Theme.surface.opacity(0.7), in: Capsule())
-        .overlay(Capsule().stroke(Theme.edge))
         .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+        .sensoryFeedback(.selection, trigger: tab)
     }
 }
 
