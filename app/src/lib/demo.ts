@@ -1738,6 +1738,8 @@ export function createDemoBridge(): Shell {
       if (action === 'copy') await navigator.clipboard?.writeText(artifacts.get(aid)?.bodies.get(version) ?? '').catch(() => {})
       return true
     },
+    // No scheme in a browser: the frame stays empty.
+    artifactFrameUrl: async (aid, version) => `ttyl-artifact://${aid}/${version}`,
     openTerminal: async () => {},
     openMateFolder: async () => {},
     onFocusChange: () => () => {},

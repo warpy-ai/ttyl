@@ -15,7 +15,6 @@ import {
   changesFrom,
   extOf,
   frameHeight,
-  frameUrl,
   framed,
   hasSource,
   imageType,
@@ -177,7 +176,7 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
         {pane === 'changes' && from !== null ? (
           <Changes bridge={bridge} id={id} from={from} to={tab.version} />
         ) : framed(a.kind) && pane === 'preview' ? (
-          <Frame key={tab.version} id={id} version={tab.version} title={a.title} />
+          <Frame key={tab.version} bridge={bridge} id={id} version={tab.version} title={a.title} />
         ) : !loaded || loaded.version !== tab.version ? (
           <div className="sub-live">{t('Loading…')}</div>
         ) : 'error' in loaded ? (
@@ -193,11 +192,23 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
 /**
  * A page or a diagram, running in a frame with no route to the app: an
  * opaque origin, the scheme's CSP, and nothing ever sent to it. All it may
- * do is ask to be as tall as its content.
+ * do is ask to be as tall as its content. Its URL loads once, so the page
+ * can't navigate itself to another.
  */
-function Frame({ id, version, title }: { id: string; version: number; title: string }) {
+function Frame({ bridge, id, version, title }: { bridge: Bridge; id: string; version: number; title: string }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState<number | null>(null)
+  const [url, setUrl] = useState<string | { error: string } | null>(null)
+  useEffect(() => {
+    let live = true
+    bridge
+      .artifactFrameUrl(id, version)
+      .then((u) => live && setUrl(u))
+      .catch((e) => live && setUrl({ error: String((e as Error).message ?? e) }))
+    return () => {
+      live = false
+    }
+  }, [bridge, id, version])
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       const h = frameHeight(e, ref.current?.contentWindow)
@@ -206,11 +217,12 @@ function Frame({ id, version, title }: { id: string; version: number; title: str
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [])
+  if (url && typeof url !== 'string') return <div className="sub-error">{url.error}</div>
   return (
     <>
       {height === null && <div className="sub-live">{t('Loading…')}</div>}
       {/* It is always as tall as its content, so it never shows a scroll bar of its own. */}
-      <iframe ref={ref} className="art-frame" sandbox="allow-scripts" scrolling="no" src={frameUrl(id, version)} title={title} style={{ height: height ?? 0 }} />
+      {url && <iframe key={url} ref={ref} className="art-frame" sandbox="allow-scripts" scrolling="no" src={url} title={title} style={{ height: height ?? 0 }} />}
     </>
   )
 }
