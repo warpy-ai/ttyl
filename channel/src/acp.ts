@@ -8,6 +8,7 @@ import type { AgentSpec } from './agents.ts'
 import { chunkedDraft, type LiveSink } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
+import { memoryAccess, NO_MEMORY, type FileCall, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import { TOOLS } from './tools.ts'
@@ -27,6 +28,8 @@ export interface AcpOptions {
   /** Keeps the session id, so a restart resumes it where the agent can. */
   home: string
   version: string
+  /** The memory folders it reads or writes without asking (memory-access.ts). */
+  memory?: MemoryRoots
   log?(m: string): void
 }
 
@@ -102,6 +105,25 @@ function isTtylTool(call: any, servers: Map<string, string>, otherServers: strin
   return named(call?.name, 'mcp_ttyl_') || (call?.kind === 'other' && named(call?.title, 'ttyl_'))
 }
 
+/** The path fields an agent's raw tool input may carry, beside its locations. */
+const PATH_FIELDS = ['path', 'file_path', 'filePath', 'absolute_path', 'notebook_path']
+
+/**
+ * A permission request's tool call on files, for the memory rule: an edit
+ * or delete writes, a read or search reads, at every location it names and
+ * every path in its raw input. A move, or a call naming no location, is
+ * none: its destination may be anywhere.
+ */
+export function acpFileCall(call: any): FileCall | null {
+  const kind = call?.kind
+  const op = kind === 'edit' || kind === 'delete' ? 'write' : kind === 'read' || kind === 'search' ? 'read' : null
+  const locations: unknown[] = Array.isArray(call?.locations) ? call.locations.map((l: any) => l?.path) : []
+  if (!op || !locations.length || !locations.every((p) => typeof p === 'string' && p)) return null
+  const raw = call?.rawInput && typeof call.rawInput === 'object' ? call.rawInput : {}
+  const named = PATH_FIELDS.flatMap((k) => (typeof raw[k] === 'string' && raw[k] ? [raw[k] as string] : []))
+  return { op, paths: [...(locations as string[]), ...named] }
+}
+
 /** The option to pick for an allow or a deny: once, never "always". */
 export function permissionOutcome(b: Behavior, options: { optionId: string; kind: string }[]) {
   const want = b === 'allow' ? 'allow_once' : 'reject_once'
@@ -168,7 +190,9 @@ export function createAcp(o: AcpOptions): Backend {
     // tool check read `command`.
     const input = typeof raw.command !== 'string' && typeof raw.CommandLine === 'string' ? { ...raw, command: raw.CommandLine } : raw
     const tool = call.kind === 'execute' ? 'Bash' : call.kind === 'edit' ? 'Edit' : call.kind === 'fetch' ? 'WebFetch' : (call.kind ?? 'tool')
-    const b = turn?.stopped ? 'deny' : isTtylTool(call, servers, otherServers) ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
+    // ttyl's own tools and the mate's memory (memory-access.ts) need no card.
+    const free = isTtylTool(call, servers, otherServers) || memoryAccess(o.memory ?? NO_MEMORY, acpFileCall(call), o.cwd) === 'allow'
+    const b = turn?.stopped ? 'deny' : free ? 'allow' : await o.ask({ tool, description: call.title ?? '', input })
     return permissionOutcome(b, Array.isArray(p?.options) ? p.options : [])
   })
 

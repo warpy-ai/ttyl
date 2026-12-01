@@ -116,6 +116,8 @@ export function memoryRules(env: Record<string, string | undefined>, profileDir?
       ...(mate ? [`About your own role, for you alone: $TTYL_MATE_MEMORY/memory/ (${mate}/memory/).`] : []),
       'One file per subject, its first line a summary; update a file before adding another.',
       'ttyl writes the CLAUDE.md and JOURNAL.md in those folders: never edit them.',
+      // Plan mode tells Claude never to edit; these folders aren't the project.
+      `Saving to ${mate ? '$TTYL_PROJECT_MEMORY or $TTYL_MATE_MEMORY' : '$TTYL_PROJECT_MEMORY'} needs no approval in any mode, plan mode too.`,
       'Before asking the person something a mate may know, call recall.',
     ].join(' '),
   ]

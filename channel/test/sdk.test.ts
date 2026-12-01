@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Options } from '@anthropic-ai/claude-agent-sdk'
@@ -16,8 +16,10 @@ import {
   type PluginEntry,
   type KeyLookup,
   type Sdk,
+  type WorkerOptions,
 } from '../src/sdk.ts'
 import type { Hub } from '../src/tools.ts'
+import { memoryLayout } from './memory-layout.ts'
 
 class FakeHub implements Hub {
   requests: Request[] = []
@@ -51,6 +53,11 @@ interface Ctx {
   call(name: string, args: Record<string, unknown>): Promise<unknown>
   /** Asks for a built-in tool, as Claude Code does before running it. */
   ask(tool: string, input: Record<string, unknown>): Promise<{ behavior: string }>
+  /**
+   * Uses a built-in tool in Ask mode, as Claude Code does: its PreToolUse
+   * hooks first, then canUseTool unless a hook decided.
+   */
+  use(tool: string, input: Record<string, unknown>): Promise<string>
   /** Streams a raw SDK message, as the model's turn would. */
   emit(message: unknown): void
   options: Options
@@ -128,6 +135,18 @@ function fakeSdk(script: Script, fold = true) {
             call: (name, args) => server.find((t) => t.name === name)!.handler(args),
             ask: (tool, input) =>
               options.canUseTool!(tool, input, { signal: new AbortController().signal } as any) as any,
+            use: async (tool, input) => {
+              for (const m of options.hooks?.PreToolUse ?? []) {
+                if (m.matcher && !new RegExp(`^(?:${m.matcher})$`).test(tool)) continue
+                for (const h of m.hooks) {
+                  const out = (await h({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input } as any, undefined, { signal: new AbortController().signal })) as any
+                  const decision = out?.hookSpecificOutput?.permissionDecision
+                  if (decision) return decision
+                }
+              }
+              const r = (await options.canUseTool!(tool, input, { signal: new AbortController().signal } as any)) as any
+              return r.behavior
+            },
             steered: () => (folded.length ? Promise.resolve(folded.shift()!) : new Promise((r) => (onFold = r))),
           }
           const STOP = Symbol('stop')
@@ -166,6 +185,7 @@ function setup(
   mode: 'api_key' | 'subscription' = 'api_key',
   plugins?: () => PluginEntry[],
   fold = true,
+  extra: Partial<WorkerOptions> = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
   const profileDir = join(dir, 'profile')
@@ -187,6 +207,7 @@ function setup(
       claudePath: '/usr/local/bin/claude',
       ...(plugins ? { plugins } : {}),
       baseEnv: { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 'plan-token', ANTHROPIC_API_KEY: 'other' },
+      ...extra,
     })
   return { hub, runs, inputs, live, worker: make(), make, profileDir, home }
 }
@@ -507,6 +528,60 @@ describe('approvals', () => {
     worker.verdict(req.request_id, 'deny')
     await worker.idle()
     expect(hub.requests[0]).toMatchObject({ text: 'deny' })
+  })
+})
+
+describe('memory needs no approval', () => {
+  test("in every mode, its own and its project memory are written and its teammates' read with no card; anything else asks", async () => {
+    const m = memoryLayout()
+    symlinkSync(m.repo, join(m.own, 'memory/out'))
+    const free: [string, Record<string, unknown>][] = [
+      ['Write', { file_path: join(m.own, 'memory/role.md'), content: 'x' }],
+      ['Edit', { file_path: join(m.project, 'memory/deploys.md'), old_string: 'a', new_string: 'b' }],
+      ['Write', { file_path: join(m.project, 'consolidation/memory/deploys.md'), content: 'x' }],
+      ['Read', { file_path: join(m.teammate, 'memory/stripe.md') }],
+      ['Grep', { pattern: 'Stripe', path: m.teammate }],
+      ['Glob', { pattern: '**/*.md', path: join(m.teammate, 'memory') }],
+    ]
+    const asked: [string, Record<string, unknown>][] = [
+      ['Write', { file_path: join(m.teammate, 'memory/stripe.md'), content: 'x' }],
+      ['Read', { file_path: join(m.other, 'memory/secret.md') }],
+      ['Write', { file_path: `${m.own}/memory/../../../../repo/x.md`, content: 'x' }],
+      ['Write', { file_path: join(m.own, 'memory/out/x.md'), content: 'x' }],
+      ['Glob', { pattern: '../../../**', path: m.teammate }],
+      ['Write', { file_path: join(m.repo, 'README.md'), content: 'x' }],
+      ['Bash', { command: `touch ${join(m.own, 'memory/role.md')}` }],
+    ]
+    for (const mode of ['ask', 'plan'] as const) {
+      const got: string[] = []
+      const { hub, worker } = setup(
+        async (_t, ctx) => {
+          for (const [tool, input] of [...free, ...asked]) got.push(await ctx.use(tool, input))
+          // Plan mode asks canUseTool even after the hook allowed.
+          for (const [tool, input] of free) got.push((await ctx.ask(tool, input)).behavior)
+          return 'filed'
+        },
+        undefined,
+        undefined,
+        undefined,
+        true,
+        { memory: m.roots },
+      )
+      worker.control({ type: 'settings', permission_mode: mode })
+      worker.deliver('remember for this project that deploys run make ship', meta('m_1'))
+      // The owner turns down every card.
+      let answered = 0
+      while (got.length < 2 * free.length + asked.length) {
+        const cards = hub.sent.filter((f) => f.type === 'permission_request') as Extract<ChannelFrame, { type: 'permission_request' }>[]
+        for (const c of cards.slice(answered)) worker.verdict(c.request_id, 'deny')
+        answered = cards.length
+        await Bun.sleep(1)
+      }
+      await worker.idle()
+      expect(got).toEqual([...free.map(() => 'allow'), ...asked.map(() => 'deny'), ...free.map(() => 'allow')])
+      const cards = hub.sent.filter((f) => f.type === 'permission_request') as Extract<ChannelFrame, { type: 'permission_request' }>[]
+      expect(cards.map((c) => c.tool_name)).toEqual(asked.map(([tool]) => tool))
+    }
   })
 })
 

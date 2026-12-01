@@ -836,6 +836,12 @@ impl Core {
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
         let artifacts = self.artifact_folder(&rec.id, n)?;
         let memory = self.memory_of(inner, rec, n)?;
+        // Read only, so not in `add_dirs` (docs/PROJECTS-PHASE-3.md,
+        // "Memory needs no approval").
+        let team_memory = recall::teammates(inner, rec, n)
+            .into_iter()
+            .map(|id| self.cfg.memory_dir.join("mates").join(id))
+            .collect();
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
@@ -848,6 +854,7 @@ impl Core {
             artifacts,
             project_memory: memory.project,
             mate_memory: memory.mate,
+            team_memory,
             repos: layout.repos,
             shared: layout.shared,
             owner_dir: layout.owner_dir,

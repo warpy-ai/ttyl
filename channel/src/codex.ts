@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { chunkedDraft, type LiveSink } from './activity.ts'
 import { codexItemLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
+import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
 import type { Behavior, PermissionMode } from './protocol.ts'
 import type { Rpc } from './rpc.ts'
 import type { Ask, Backend, TurnInput, TurnResult } from './turns.ts'
@@ -20,6 +21,8 @@ export interface CodexOptions {
   cwd: string
   /** Folders outside it the mate may write to (its worktrees' git folders). */
   writableRoots: string[]
+  /** The memory folders it reads or writes without asking (memory-access.ts). */
+  memory?: MemoryRoots
   /** The model to ask Codex for; its own default when absent. */
   model?: string
   /** Persona and rules, from the profile's CLAUDE.md. */
@@ -112,6 +115,23 @@ function inputs(t: TurnInput) {
   return [{ type: 'text', text: t.text, text_elements: [] }, ...t.images.map((path) => ({ type: 'localImage', path }))]
 }
 
+/**
+ * Every path a Codex file change writes, a move's destination included;
+ * null when one of them isn't named.
+ */
+export function codexChangePaths(item: any): string[] | null {
+  const changes: any[] = Array.isArray(item?.changes) ? item.changes : []
+  const paths: string[] = []
+  for (const c of changes) {
+    if (typeof c?.path !== 'string' || !c.path) return null
+    paths.push(c.path)
+    const to = c.kind?.move_path ?? c.kind?.movePath
+    if (to != null && typeof to !== 'string') return null
+    if (to) paths.push(to)
+  }
+  return paths.length ? paths : null
+}
+
 /** A Codex item that is a step of its own, as one line. */
 export function codexStepLine(item: any): string | null {
   const str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
@@ -152,6 +172,8 @@ export function createCodex(o: CodexOptions): Backend {
   const chunks = chunkedDraft(live)
   /** Whether a notification belongs to the running turn. */
   const ours = (p: any) => !!turn && (!turn.id || !p?.turnId || p.turnId === turn.id)
+  /** Each file change's paths, by item id: its approval names only the item. */
+  const changes = new Map<string, string[] | null>()
 
   // What it writes and thinks, as it streams.
   o.rpc.on('item/agentMessage/delta', (p: any) => {
@@ -164,6 +186,7 @@ export function createCodex(o: CodexOptions): Backend {
   o.rpc.on('item/reasoning/textDelta', thinking)
   // Each tool as it starts.
   o.rpc.on('item/started', (p: any) => {
+    if (p?.item?.type === 'fileChange' && typeof p.item.id === 'string') changes.set(p.item.id, codexChangePaths(p.item))
     if (!ours(p)) return
     const line = codexStepLine(p?.item)
     if (!line) return
@@ -173,6 +196,7 @@ export function createCodex(o: CodexOptions): Backend {
 
   o.rpc.on('item/completed', (p: any) => {
     const item = p?.item
+    if (item?.type === 'fileChange') changes.delete(item.id)
     const line = codexItemLine(item)
     if (line) record(o.home, [line])
     if (turn && item?.type === 'agentMessage' && typeof item.text === 'string' && (!turn.id || p.turnId === turn.id)) {
@@ -214,9 +238,12 @@ export function createCodex(o: CodexOptions): Backend {
   o.rpc.handle('item/commandExecution/requestApproval', (p: any) =>
     command(p, 'Bash', p?.reason ?? '', { command: p?.command ?? '', ...(p?.cwd ? { cwd: p.cwd } : {}) }),
   )
-  o.rpc.handle('item/fileChange/requestApproval', (p: any) =>
-    command(p, 'Edit', p?.reason || 'Change files', p?.grantRoot ? { folder: p.grantRoot } : {}),
-  )
+  o.rpc.handle('item/fileChange/requestApproval', (p: any) => {
+    // Its memory needs no card; a change Codex named no paths for asks.
+    const paths = changes.get(p?.itemId)
+    if (memoryAccess(o.memory ?? NO_MEMORY, paths ? { op: 'write', paths } : null, o.cwd) === 'allow') return { decision: 'accept' }
+    return command(p, 'Edit', p?.reason || 'Change files', p?.grantRoot ? { folder: p.grantRoot } : {})
+  })
   // An MCP server's question. Codex asks this way before an MCP tool call;
   // a form with fields or a link to open has nothing an approval can fill.
   o.rpc.handle('mcpServer/elicitation/request', async (p: any) => {

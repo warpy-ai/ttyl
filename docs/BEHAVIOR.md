@@ -68,6 +68,10 @@ Claude Code's permission settings in the profile decide which tool calls need yo
 | Web search and fetching pages | Network calls that send data (POST to an API, uploads) |
 | Named read-only commands (`ls`, `git status`, `git diff`, test runners listed in the profile) | Installing packages or changing system settings |
 | MCP read tools | MCP tools that send, post, create or delete |
+| Reading and writing its own memory and its project's memory, in every mode | Writing a teammate's memory, or touching another project's memory |
+| Reading its teammates' memory, so a `recall` hit opens in full | |
+
+Memory is ttyl's own rule, not the profile's settings. A mate's memory is its state, not your repository, so a wrap-up before sleep files what it learned with nobody there to approve it. You decided this on 2026-12-01 (docs/SPEC.md, "No approval").
 
 ### Layer 2: judgement (in `CLAUDE.md`)
 

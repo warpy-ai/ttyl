@@ -11,7 +11,8 @@
 // loads; TTYL_ADD_DIRS lists the git folders behind
 // its worktrees and the folders below; TTYL_ARTIFACTS is the folder ttyld
 // publishes from when a turn ends; TTYL_PROJECT_MEMORY and TTYL_MATE_MEMORY
-// are the project's and the mate's memory (a helper has no mate memory);
+// are the project's and the mate's memory (a helper has no mate memory),
+// and TTYL_TEAM_MEMORY its teammates', which it only reads;
 // TTYL_CLAUDE is the owner's installed `claude`. The working directory is
 // the workspace.
 
@@ -30,6 +31,7 @@ import { createCodex } from './codex.ts'
 import { Rpc, processTransport } from './rpc.ts'
 import { createWorker, readPlugins, type Worker } from './sdk.ts'
 import { createTurnWorker } from './turns.ts'
+import { memoryRoots } from './memory-access.ts'
 import { removeStaleSockets, serveShellTools } from './shell-tools.ts'
 
 const need = (name: string): string => {
@@ -80,12 +82,15 @@ const hub = new HubClient(() => readEnvFile(envFile), {
 // The mate's model says which agent it runs on (src/agents.ts).
 const picked = parseModel(process.env.TTYL_MODEL)
 const addDirs = (process.env.TTYL_ADD_DIRS ?? '').split(':').filter(Boolean)
+// The folders its memory rule allows, resolved once (src/memory-access.ts).
+const memory = memoryRoots(process.env)
 worker = picked.agent.protocol === 'claude' ? createWorker({
   hub,
   sdk: { query, createSdkMcpServer, tool },
   profileDir,
   workspace: process.cwd(),
   addDirs,
+  memory,
   model: picked.model,
   home,
   claudePath: claudePath(),
@@ -133,7 +138,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
       const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log: stderr }), { jsonrpc: agent.protocol === 'acp', log })
       // Read at each start, like the Claude worker, so a new connector is there.
       const mcpServers = { ...loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log), ...ttylServer }
-      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers }
+      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory }
       return agent.protocol === 'codex'
         ? createCodex({
             ...common,

@@ -127,7 +127,7 @@ How each agent reaches the layers:
 | --- | --- | --- |
 | Claude | `--add-dir` for both folders, plus `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`, so each `CLAUDE.md` loads natively | cwd and add-dirs |
 | Codex | `agentInstructions` adds the project and mate `CLAUDE.md` and `JOURNAL.md` | both folders join `writableRoots` through `TTYL_ADD_DIRS` |
-| ACP | the same composed text | its own tools, approved in the box |
+| ACP | the same composed text | its own tools; memory with no card (see [Memory needs no approval](#memory-needs-no-approval)) |
 
 ttyld passes the two folders as `TTYL_PROJECT_MEMORY` and
 `TTYL_MATE_MEMORY` and in `TTYL_ADD_DIRS`. The channel's shared
@@ -190,6 +190,7 @@ fallback folder       = data_dir/mates/<id>/artifacts/<project>/
 | 3.4 | Memory, journal and invites in the app | 3.3 | `app/src/views/Box.tsx`, `Workspaces.tsx`, `Manage.tsx`, `app/src/lib/palette.ts`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts` |
 | 3.5 | The recall index, `recall`, and "See also" | 3.1 | `crates/ttyld/src/core/recall.rs` (new), `db.rs`, `core/memory.rs`, `core.rs` (tools), `channel/src/tools.ts`, `docs/SPEC.md` |
 | 3.6 | The consolidation pass | 3.5 | `crates/ttyld/src/core/consolidate.rs` (new), `db.rs`, `core.rs`, `core/memory.rs`, `core/profiles.rs`, `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/components/MemoryPass.tsx` (new), `app/src/views/Box.tsx` |
+| Memory, no approval | A mate touches its memory with no card | 3.5 | `crates/ttyld/src/engine.rs`, `core.rs`, `core/recall.rs`, `channel/src/memory-access.ts` (new), `sdk.ts`, `codex.ts`, `acp.ts`, `sdk-main.ts`, `tools.ts`, `docs/SPEC.md`, `docs/BEHAVIOR.md` |
 
 The order is a line. 3.0a fixes what artifacts assume about sessions before
 anything builds on them. 3.0 builds the folders that 3.1's prompt names. 3.1
@@ -708,7 +709,9 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
   chargeback stripe webhook", got research's note as a hit, and replied
   that research's memory says billing uses Stripe webhooks. It tried to
   read the note's file too, which asks the owner first: another mate's
-  folder isn't one of its `--add-dir` folders.
+  folder isn't one of its `--add-dir` folders. Closed on 2026-12-01: a
+  teammate's memory is read with no card now (see
+  [Memory needs no approval](#memory-needs-no-approval)).
 - [x] Perf: index 500 subject files and 1,000 sessions; fails above 2 s cold
   or 50 ms for a query at p95. Also log the index's size on disk.
 
@@ -854,12 +857,87 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
   is in every mate's context, so a mate rarely needs to `recall` it, and it
   can look unused while it is read every day. The message asks the lead to
   keep one a mate still needs; a week of real use says whether that's
-  enough. A Codex or ACP lead, and a lead in Ask mode, which waits for the
-  owner on every write to the copy.
+  enough. A Codex or ACP lead is unproven too.
+- Closed on 2026-12-01: a lead in Ask mode waited for the owner on every
+  write to the copy. The copy sits inside the project's memory, which needs
+  no approval now (see [Memory needs no approval](#memory-needs-no-approval)).
 - Known gap: the box finds an open proposal among the 200 newest messages
   it loads. A lead with more than that since its pass hides the card, and
   the project's next passes wait for an answer nobody sees. Archiving the
   lead clears it.
+
+## Memory needs no approval
+
+**The owner decided on 2026-12-01: a mate's memory is its own state, not
+the project's repository.** Touching it never asks the owner, in any
+permission mode, on any agent. Before, a wrap-up in Ask mode waited for an
+approval and ran out of time at 45 seconds, so a wrap-up before sleep filed
+nothing. A 3.6 lead would wait on every file, and a 3.5 `recall` hit opened
+only through a card.
+
+The rule:
+
+| Folder | Read | Write |
+| --- | --- | --- |
+| Its own, `mates/<id>/` (`TTYL_MATE_MEMORY`) | no card | no card |
+| Its project's, `projects/<n>/` (`TTYL_PROJECT_MEMORY`), with 3.6's `consolidation/` copy inside it | no card | no card |
+| A teammate's: another open mate in its project's roster, helpers aside (`TTYL_TEAM_MEMORY`) | no card | asks |
+| Another project's memory, the repositories, the owner's folders, anything else | as before | as before |
+
+- One function decides. `memoryAccess(roots, {op, paths}, cwd)` in
+  `channel/src/memory-access.ts` answers `allow` or `ask`, and every path
+  of a call must be inside a folder its op allows.
+- The worker resolves the folders once, at start (`memoryRoots`). Each
+  path is resolved through its symlinks before the comparison, so `/tmp`
+  and `/private/tmp` match. A path with `..` always asks. A symlink out of
+  memory asks, and so does a symlink that points nowhere yet.
+- ttyld passes the teammates' folders as `TTYL_TEAM_MEMORY`
+  (`LaunchSpec.team_memory`, from `recall::teammates`). They stay out of
+  `--add-dir`, which would let Claude write there.
+- For Claude, a `PreToolUse` hook on `Read`, `Glob`, `Grep`, `Write`, `Edit`,
+  `MultiEdit` and `NotebookEdit` allows what the rule allows, ahead of the
+  permission mode and auto mode's classifier. `canUseTool` applies the same
+  check, because plan mode still asks for a write the hook allowed. A
+  `Glob` pattern that starts at `/` or climbs out with `..` asks.
+- For Codex, the file change approval names only the item, so the worker keeps
+  each change's paths from `item/started`, a move's destination included,
+  and accepts a change wholly inside memory.
+- For ACP, `session/request_permission` with kind `edit` or `delete` writes,
+  and kind `read` or `search` reads, at every location and every path field
+  in its raw input. A `move`, or a call that names no location, asks.
+- The shared memory rules say saving to the two folders needs no approval
+  in any mode, plan mode too. Without that sentence, a Claude mate in plan
+  mode never tried the write and asked through `ExitPlanMode` instead.
+- Shell commands still ask, since they name no path the rule can trust.
+  The tmux engine isn't covered, because Claude Code's own terminal prompt
+  answers there. A teammate added after the mate launched is readable from
+  its next launch.
+
+Unit: `channel/test/memory-access.test.ts` (the rule on real folders and
+symlinks), the `memory needs no approval` tests in `sdk.test.ts` (Claude
+in Ask and plan mode) and `agents.test.ts` (Codex and ACP), and
+`a_session_reads_its_rosters_memory_and_writes_only_its_own` in
+`core/tests/roster.rs`.
+
+Live, 2026-12-01, Claude Code 2.1.332, a throwaway ttyld with workspace 1
+on `/tmp/tm/r`, `research` and `pm` in Ask mode. The `approvals` table
+counts every card ever raised.
+
+| Step | Cards |
+| --- | ---: |
+| `research` files `billing.md` (741 bytes) in its own memory | 0 |
+| `pm`: "remember for this project that deploys run `make ship`" | 0 |
+| `pm` calls `recall`, opens research's note with `Read` and quotes its last line, past the 240-character excerpt | 0 |
+| A clear: the wrap-up files `api-versioning.md`, a decision `pm` was told to hold until the session ended | 0 |
+| `pm` writes `/tmp/tm/r/notes.txt` | 1 |
+| `pm` writes into research's memory, reads `projects/2/memory/`, and writes a `..` path that lands outside | 3 |
+| Plan mode: "remember for this project that on-call rotates every Monday" | 0 |
+
+The plan-mode step needed two fixes, both found live. Before them it raised
+an `ExitPlanMode` card, then a `Write` card. A second wrap-up on the final code
+filed `release-notes.md` with no card. Codex and ACP ran only in unit
+tests: Codex isn't installed here, OpenCode's key has expired, and
+cursor-agent is out of usage.
 
 ## Questions for the owner
 
@@ -881,17 +959,18 @@ answered.
 
 ## Unproven
 
-- Codex and OpenCode end to end (3.0, 3.1, 3.3, 3.5, 3.6). Codex isn't installed here
-  and OpenCode's key has expired.
-- A wrap-up's memory write in Ask mode waits for the owner's approval, so
-  one before sleep, with the owner away, runs out of time and files
-  nothing. Allow rules for the memory folders, left open in 3.0, would fix
-  it. Unit tests cover the composed
-  instructions, `writableRoots` and the wrap-up for both. The live steps
-  wait for a Mac with both.
+- Codex and OpenCode end to end (3.0, 3.1, 3.3, 3.5, 3.6, and memory
+  with no approval). Codex isn't installed here and OpenCode's key has expired.
+  Unit tests cover the composed instructions, `writableRoots`, the wrap-up
+  and the memory rule for both. The live steps wait for a Mac with both.
+- Closed on 2026-12-01: a wrap-up's memory write in Ask mode waited for the
+  owner's approval, so one before sleep, with the owner away, ran out of
+  time and filed nothing. Memory needs no approval now (see
+  [Memory needs no approval](#memory-needs-no-approval)).
 - Whether OpenCode writes into the memory folders without a prompt for each
-  file, or asks every time. If it asks every time, 3.0 adds the folders to
-  its allowed paths, if ACP or OpenCode's config offers one.
+  file, or asks every time. If it asks, the worker answers its
+  `session/request_permission` with no card, as long as the request names
+  the file's path. Not run live.
 - Gemini CLI and Cursor's agent read the composed instructions the same
   way. Nobody has run them with memory.
 - The Claude double-load check above is the model's own listing of its
