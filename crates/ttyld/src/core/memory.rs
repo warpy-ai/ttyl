@@ -103,9 +103,10 @@ pub(super) fn prepare(
     })
 }
 
-const RULES: &str = "Each subject is one file in `memory/` whose first line sums it up. ttyl \
-writes this file and rebuilds the index below from those first lines: add or edit a subject \
-file, never this one.";
+/// What both folders' `CLAUDE.md` say about who writes what. A Codex mate
+/// reads it twice, within 3.0's 8 KB budget, so it stays short.
+const RULES: &str =
+    "ttyl writes this file, listing each `memory/` file by its first line: edit those, never this.";
 
 /// Makes `dir` and its `memory/`, and writes its `CLAUDE.md`: `header`,
 /// the index with `see_also`, and the journal import once there is a
