@@ -218,9 +218,13 @@ Both tools only reach mates that are already open, so they never start one.
 
 ## Memory
 
-> Coming: owner, project and mate memory as three layers, and a journal of the sessions each mate worked on (see [PROJECTS.md](PROJECTS.md#memory-in-three-layers)).
+> Coming: a journal of the sessions each mate worked on, and a wrap-up at the end of each session (see [PROJECTS-PHASE-3.md](PROJECTS-PHASE-3.md#31-the-wrap-up-and-the-journal)).
 
-Memory belongs to the profile, not to one mate, so what one mate learns the next one knows.
+A mate remembers in three layers, so what one mate learns reaches the mates that need it, on Claude, Codex or an ACP agent alike:
+
+- **About you** (owner memory): who you are, your preferences, corrections that apply everywhere. It belongs to the profile, so every mate in that profile knows it.
+- **About the project** (project memory): where things live, how to run it, decisions and their reasons. Every mate working on the project reads and writes it, whatever its profile.
+- **About its own role** (mate memory): lessons and conventions one mate learned. Only that mate reads it, and it follows the mate to every project.
 
 ### What gets remembered
 
@@ -230,10 +234,10 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 
 ### How
 
-- Memory is plain files in `memory/` with an index in `CLAUDE.md` (see [SPEC.md](SPEC.md#profiles-memory-skills-and-routines)). One file per subject (a person, a project, your preferences), not one per fact.
+- Memory is plain files, one per subject (a person, a tool, your preferences), not one per fact. Owner memory is the profile's `memory/`, with an index the mates keep in its `CLAUDE.md`. Project and mate memory live in `~/ttyl/memory`, and ttyl rebuilds their index from each file's first line every time a mate starts (see [SPEC.md](SPEC.md#profiles-memory-skills-and-routines)).
 - A mate writes memory when it learns something lasting, not at the end of every message. Each write shows a small "noted" chip in the box. Hover shows what was noted, and click opens the file.
 - **Closing a mate** gives it one last turn to save anything lasting from the conversation ("Wrapping up: noted 2 things"). Then the session ends.
-- **Forgetting.** "Forget that" or "forget what you know about X" makes the mate remove the entry and confirm what it removed. Since profiles are committed nightly, nothing is lost for good by mistake.
+- **Forgetting.** "Forget that" or "forget what you know about X" makes the mate remove the entry and confirm what it removed. Since profiles and memory are committed nightly, nothing is lost for good by mistake.
 - Before acting on a remembered fact that might be stale (a file path, a person's role, a deadline), a mate checks it first.
 
 ## How many mates

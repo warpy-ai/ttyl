@@ -521,6 +521,7 @@ describe('compliance', () => {
       HOME: '/home/me',
       ANTHROPIC_API_KEY: 'sk-ant-test',
       CLAUDE_CONFIG_DIR: join(home, 'config'),
+      CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1',
     })
     expect(o.permissionMode).toBe('default')
     expect(JSON.stringify(o)).not.toContain('bypass')
@@ -577,16 +578,43 @@ describe('compliance', () => {
     expect(JSON.stringify(o.systemPrompt)).toContain(`$TTYL_ARTIFACTS (${artifacts})`)
   })
 
+  test('Claude knows its memory folders, in its prompt and its shell, and loads their CLAUDE.md', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-sdk-'))
+    const memory = { TTYL_PROJECT_MEMORY: '/m/projects/2', TTYL_MATE_MEMORY: '/m/mates/c_1' }
+    const { sdk, runs } = fakeSdk(async () => 'ok', true)
+    const worker = createWorker({
+      hub: new FakeHub(),
+      sdk,
+      profileDir: dir,
+      workspace: dir,
+      addDirs: ['/m/projects/2', '/m/mates/c_1'],
+      home: dir,
+      apiKey: () => ({ ok: true, key: 'k' }),
+      baseEnv: { PATH: '/bin', ...memory },
+    })
+    worker.deliver('hi', meta('m_1'))
+    await worker.idle()
+    const o = runs[0]!
+    expect(o.env).toMatchObject({ ...memory, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' })
+    expect(o.additionalDirectories).toEqual([dir, '/m/projects/2', '/m/mates/c_1'])
+    const prompt = JSON.stringify(o.systemPrompt)
+    expect(prompt).toContain(`${dir}/memory/`)
+    expect(prompt).toContain('$TTYL_PROJECT_MEMORY/memory/ (/m/projects/2/memory/)')
+    expect(prompt).toContain('$TTYL_MATE_MEMORY/memory/ (/m/mates/c_1/memory/)')
+  })
+
   test('sdkEnv passes only what the SDK needs', () => {
     const base = { PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_OAUTH_TOKEN: 't', ANTHROPIC_AUTH_TOKEN: 'u', ANTHROPIC_API_KEY: 'x' }
+    const addDirsClaudeMd = { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' }
     expect(sdkEnv(base, { kind: 'key', key: 'k' }, '/h')).toEqual({
       PATH: '/bin',
       HOME: '/home/me',
       ANTHROPIC_API_KEY: 'k',
       CLAUDE_CONFIG_DIR: '/h/config',
+      ...addDirsClaudeMd,
     })
     // Plan mode: no key, no token, and Claude Code's own config folder.
-    expect(sdkEnv(base, { kind: 'plan' }, '/h')).toEqual({ PATH: '/bin', HOME: '/home/me' })
+    expect(sdkEnv(base, { kind: 'plan' }, '/h')).toEqual({ PATH: '/bin', HOME: '/home/me', ...addDirsClaudeMd })
   })
 
   test("subscription mode runs the owner's claude on its own login, with no key", async () => {
@@ -595,7 +623,7 @@ describe('compliance', () => {
     await worker.idle()
     expect(runs.length).toBe(1)
     expect(runs[0]!.pathToClaudeCodeExecutable).toBe('/usr/local/bin/claude')
-    expect(runs[0]!.env).toEqual({ PATH: '/bin', HOME: '/home/me' })
+    expect(runs[0]!.env).toEqual({ PATH: '/bin', HOME: '/home/me', CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: '1' })
     expect(hub.requests).toEqual([{ type: 'reply', text: 'hi', msg_id: 'm_1' }])
   })
 })

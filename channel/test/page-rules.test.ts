@@ -56,7 +56,7 @@ describe('mates know how to make a page or a diagram', () => {
   test('Claude, Codex and ACP mates all get it', () => {
     const artifact = TOOLS.find((t) => t.name === 'artifact')!
     expect(artifact.description).toContain(PAGE_RULES)
-    for (const text of [INSTRUCTIONS, agentInstructions('/nonexistent-profile', undefined, '/d/artifacts')]) {
+    for (const text of [INSTRUCTIONS, agentInstructions('/nonexistent-profile', undefined, { TTYL_ARTIFACTS: '/d/artifacts' })]) {
       expect(text).toContain('.mmd')
       expect(text).toContain('one .html file')
     }

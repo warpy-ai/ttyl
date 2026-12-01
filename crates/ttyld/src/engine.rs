@@ -50,6 +50,12 @@ pub struct LaunchSpec {
     /// The mate's own artifacts folder, outside the workspace
     /// (`TTYL_ARTIFACTS`): ttyld publishes what's in it when a turn ends.
     pub artifacts: PathBuf,
+    /// The project's memory folder (`TTYL_PROJECT_MEMORY`, core/memory.rs),
+    /// also in `add_dirs`.
+    pub project_memory: PathBuf,
+    /// The mate's own memory folder (`TTYL_MATE_MEMORY`), also in
+    /// `add_dirs`; `None` for a helper.
+    pub mate_memory: Option<PathBuf>,
     /// The shared plugins' folders, loaded by every session.
     pub plugins: Vec<PathBuf>,
     /// `plugins.json`, which the SDK worker re-reads before each turn.
@@ -105,7 +111,17 @@ impl TmuxEngine {
             format!("TTYL_ENV_FILE={}", spec.env_file.display()),
             "-e".into(),
             format!("TTYL_ARTIFACTS={}", spec.artifacts.display()),
+            "-e".into(),
+            format!("TTYL_PROJECT_MEMORY={}", spec.project_memory.display()),
+            // Without it Claude Code reads no `--add-dir` folder's CLAUDE.md:
+            // not the profile's persona, not the memory indexes.
+            "-e".into(),
+            "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1".into(),
         ];
+        if let Some(dir) = &spec.mate_memory {
+            cmd.push("-e".into());
+            cmd.push(format!("TTYL_MATE_MEMORY={}", dir.display()));
+        }
         for (k, v) in &spec.env {
             cmd.push("-e".into());
             cmd.push(format!("{k}={v}"));
@@ -230,6 +246,8 @@ impl Engine for CommandEngine {
                 std::env::join_paths(&spec.add_dirs).unwrap_or_default(),
             )
             .env("TTYL_ARTIFACTS", &spec.artifacts)
+            .env("TTYL_PROJECT_MEMORY", &spec.project_memory)
+            .envs(spec.mate_memory.iter().map(|d| ("TTYL_MATE_MEMORY", d)))
             .stdin(std::process::Stdio::null())
             .spawn()
             .with_context(|| format!("could not start {}", self.program))?;
@@ -377,6 +395,8 @@ mod tests {
             plugins_file: "/d/plugins.json".into(),
             add_dirs: vec!["/r/app/.git".into(), "/d/c_abc/artifacts".into()],
             artifacts: "/d/c_abc/artifacts".into(),
+            project_memory: "/m/projects/1".into(),
+            mate_memory: Some("/m/mates/c_abc".into()),
         };
         let cmd = e.command(&spec).join(" ");
         assert!(cmd.starts_with("tmux new-session -d -s ttyl-c_abc -c /p/default/workspaces/c_abc"));
@@ -384,6 +404,9 @@ mod tests {
         assert!(cmd.contains("claude --dangerously-load-development-channels server:ttyl"));
         assert!(cmd.contains("--mcp-config /d/c_abc/mcp.json"));
         assert!(cmd.contains("-e TTYL_ARTIFACTS=/d/c_abc/artifacts"));
+        assert!(cmd.contains("-e TTYL_PROJECT_MEMORY=/m/projects/1"));
+        assert!(cmd.contains("-e TTYL_MATE_MEMORY=/m/mates/c_abc"));
+        assert!(cmd.contains("-e CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1"));
         assert!(cmd.contains("--add-dir /r/app/.git"));
         assert!(cmd.contains("--add-dir /d/c_abc/artifacts"));
         assert!(cmd.contains("--model sonnet"));
@@ -449,6 +472,8 @@ mod tests {
             plugins_file: "/d/plugins.json".into(),
             add_dirs: vec![],
             artifacts: "/d/artifacts".into(),
+            project_memory: "/m/projects/1".into(),
+            mate_memory: None,
         };
         e.start(&spec).unwrap();
         assert_eq!(e.alive("c_1"), Some(true));
@@ -473,14 +498,17 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_is_told_its_artifacts_folder() {
+    fn a_worker_is_told_its_artifacts_and_memory_folders() {
         let tmp = tempfile::tempdir().unwrap();
         let out = tmp.path().join("out");
         let e = CommandEngine::new(
             "/bin/sh".into(),
             vec![
                 "-c".into(),
-                format!("printf %s \"$TTYL_ARTIFACTS\" > '{}'", out.display()),
+                format!(
+                    "printf '%s %s %s' \"$TTYL_ARTIFACTS\" \"$TTYL_PROJECT_MEMORY\" \"$TTYL_MATE_MEMORY\" > '{}'",
+                    out.display()
+                ),
             ],
         );
         let d = tmp.path();
@@ -502,6 +530,8 @@ mod tests {
             plugins_file: d.join("plugins.json"),
             add_dirs: vec![],
             artifacts: "/d/c_1/artifacts".into(),
+            project_memory: "/m/projects/1".into(),
+            mate_memory: Some("/m/mates/c_1".into()),
         })
         .unwrap();
         for _ in 0..100 {
@@ -510,7 +540,10 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        assert_eq!(std::fs::read_to_string(out).unwrap(), "/d/c_1/artifacts");
+        assert_eq!(
+            std::fs::read_to_string(out).unwrap(),
+            "/d/c_1/artifacts /m/projects/1 /m/mates/c_1"
+        );
     }
 
     #[test]

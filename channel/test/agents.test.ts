@@ -5,7 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAcp, permissionOutcome, pickMode } from '../src/acp.ts'
-import { agentEnv, agentInstructions } from '../src/agent-env.ts'
+import { agentEnv, agentInstructions, folderEnv } from '../src/agent-env.ts'
 import { agentById, parseModel } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
 import type { McpServer } from '../src/mcp-config.ts'
@@ -107,8 +107,48 @@ describe('agents', () => {
     const dir = '/d/mates/c_1/artifacts'
     expect(agentEnv({ PATH: '/bin', TTYL_ARTIFACTS: dir }).TTYL_ARTIFACTS).toBe(dir)
     const profile = mkdtempSync(join(tmpdir(), 'ttyl-profile-'))
-    expect(agentInstructions(profile, undefined, dir)).toContain(`$TTYL_ARTIFACTS (${dir})`)
+    expect(agentInstructions(profile, undefined, { TTYL_ARTIFACTS: dir })).toContain(`$TTYL_ARTIFACTS (${dir})`)
     expect(agentInstructions(profile)).not.toContain('TTYL_ARTIFACTS')
+  })
+
+  test('another agent reads the project memory, its own and its journal, each once under its path', () => {
+    const profile = mkdtempSync(join(tmpdir(), 'ttyl-profile-'))
+    writeFileSync(join(profile, 'CLAUDE.md'), '# You are a mate\n\nThe code word is heron.')
+    const project = mkdtempSync(join(tmpdir(), 'ttyl-project-'))
+    const mate = mkdtempSync(join(tmpdir(), 'ttyl-mate-'))
+    writeFileSync(join(project, 'CLAUDE.md'), '# Project memory\n\n- memory/words.md: The project word is lantern.\n')
+    writeFileSync(join(mate, 'CLAUDE.md'), '# Your memory\n\n- memory/words.md: The mate word is quill.\n\n@JOURNAL.md\n')
+    writeFileSync(join(mate, 'JOURNAL.md'), '- 2026-12-01 · login fix · done\n')
+    const env = { TTYL_PROJECT_MEMORY: project, TTYL_MATE_MEMORY: mate }
+    const text = agentInstructions(profile, undefined, env)
+    const count = (s: string) => text.split(s).length - 1
+    const files = [
+      [join(project, 'CLAUDE.md'), 'The project word is lantern.'],
+      [join(mate, 'CLAUDE.md'), 'The mate word is quill.'],
+      [join(mate, 'JOURNAL.md'), 'login fix · done'],
+    ]
+    let after = text.indexOf('The code word is heron.')
+    for (const [path, line] of files) {
+      expect(count(`# ${path}\n\n`)).toBe(1)
+      expect(count(line!)).toBe(1)
+      expect(text.indexOf(`# ${path}`)).toBeGreaterThan(after)
+      after = text.indexOf(line!)
+      expect(after).toBeGreaterThan(text.indexOf(`# ${path}`))
+    }
+    expect(text).toContain(`${profile}/memory/`)
+    expect(text).toContain(`$TTYL_PROJECT_MEMORY/memory/ (${project}/memory/)`)
+    expect(text).toContain(`$TTYL_MATE_MEMORY/memory/ (${mate}/memory/)`)
+    expect(agentEnv({ PATH: '/bin', TTYL_ENV_FILE: '/x', ...env })).toMatchObject(env)
+    expect(folderEnv({ TTYL_ENV_FILE: '/x', TTYL_ARTIFACTS: '/a', ...env })).toEqual({ TTYL_ARTIFACTS: '/a', ...env })
+  })
+
+  test('a helper gets only the project memory', () => {
+    const project = mkdtempSync(join(tmpdir(), 'ttyl-project-'))
+    writeFileSync(join(project, 'CLAUDE.md'), '# Project memory\n\n- (empty)\n')
+    const text = agentInstructions(mkdtempSync(join(tmpdir(), 'ttyl-profile-')), undefined, { TTYL_PROJECT_MEMORY: project })
+    expect(text).toContain(`$TTYL_PROJECT_MEMORY/memory/ (${project}/memory/)`)
+    expect(text).toContain(`# ${join(project, 'CLAUDE.md')}`)
+    expect(text).not.toContain('TTYL_MATE_MEMORY')
   })
 
   test('permission modes map to Codex policies, never full access', () => {

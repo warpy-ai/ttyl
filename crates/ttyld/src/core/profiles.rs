@@ -245,9 +245,9 @@ impl Core {
         Ok(())
     }
 
-    /// Commits every profile folder to a local git repo once a night, so
-    /// memory changes can be reviewed and rolled back. Runs git on its own
-    /// thread; returns whether a snapshot was started.
+    /// Commits the profiles folder and the memory folder each to a local git
+    /// repo once a night, so memory changes can be reviewed and rolled back.
+    /// Runs git on its own thread; returns whether a snapshot was started.
     pub fn snapshot_profiles_if_due(&self, now: i64) -> bool {
         let due_at = local_today_at_ms(now, SNAPSHOT_HOUR);
         let last: i64 = {
@@ -276,18 +276,25 @@ impl Core {
                 [now.to_string()],
             );
         }
-        let dir = self.cfg.profiles_dir.clone();
+        let profiles = self.cfg.profiles_dir.clone();
+        let memory = self.cfg.memory_dir.clone();
         std::thread::spawn(move || {
-            if let Err(e) = snapshot(&dir) {
+            if let Err(e) = snapshot(&profiles) {
                 tracing::warn!("profile snapshot failed: {e:#}");
+            }
+            // Made at the first mate's launch.
+            if memory.is_dir() {
+                if let Err(e) = snapshot(&memory) {
+                    tracing::warn!("memory snapshot failed: {e:#}");
+                }
             }
         });
         true
     }
 }
 
-/// `git add -A && git commit` in the profiles folder, creating the repo and
-/// its `.gitignore` the first time. Returns whether anything was committed.
+/// `git add -A && git commit` in `dir`, creating the repo and its
+/// `.gitignore` the first time. Returns whether anything was committed.
 pub fn snapshot(dir: &Path) -> anyhow::Result<bool> {
     if !dir.join(".git").exists() {
         let out = git(dir, &["init", "-q"])?;

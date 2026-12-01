@@ -34,6 +34,9 @@ struct Args {
     /// Where profile folders live.
     #[arg(long, env = "TTYL_PROFILES_DIR")]
     profiles_dir: Option<PathBuf>,
+    /// Where project and mate memory live.
+    #[arg(long, env = "TTYL_MEMORY_DIR")]
+    memory_dir: Option<PathBuf>,
     /// Loopback port for the channel hub; 0 picks a free one.
     #[arg(long, default_value_t = 0)]
     hub_port: u16,
@@ -241,6 +244,7 @@ async fn main() -> anyhow::Result<()> {
         Config {
             data_dir: data_dir.clone(),
             profiles_dir: profiles_dir.clone(),
+            memory_dir: args.memory_dir.unwrap_or_else(paths::memory_dir),
             channel_command,
         },
         engine,

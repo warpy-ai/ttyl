@@ -39,7 +39,7 @@ import { searchTracker } from './search.ts'
 import { activitySender, activityTracker } from './activity.ts'
 import { artifactsRule } from './agent-env.ts'
 import { agentToHelper, agentTracker } from './subagents.ts'
-import { ArgsSchemas, TOOLS, callTool, instructionsFor, toolContent, type Hub } from './tools.ts'
+import { ArgsSchemas, TOOLS, callTool, instructionsFor, memoryRules, toolContent, type Hub } from './tools.ts'
 
 /** The bits of the SDK the worker uses; fakes in tests. */
 export interface Sdk {
@@ -327,7 +327,19 @@ export interface Worker {
 const GONE = /No conversation found with session ID/
 
 /** Variables the SDK may see. Everything else, plan tokens included, stays out. */
-const PASS_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL', 'TERM', 'TTYL_ARTIFACTS']
+const PASS_ENV = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LANG',
+  'LC_ALL',
+  'TMPDIR',
+  'SHELL',
+  'TERM',
+  'TTYL_ARTIFACTS',
+  'TTYL_PROJECT_MEMORY',
+  'TTYL_MATE_MEMORY',
+]
 
 export function sdkEnv(
   base: Record<string, string | undefined>,
@@ -336,6 +348,10 @@ export function sdkEnv(
 ): Record<string, string> {
   const env: Record<string, string> = {}
   for (const k of PASS_ENV) if (base[k]) env[k] = base[k]!
+  // Without it Claude Code reads no additional directory's CLAUDE.md: not
+  // the profile's persona when the session runs outside the profile, not
+  // the memory indexes.
+  env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD = '1'
   if (auth.kind === 'key') {
     env.ANTHROPIC_API_KEY = auth.key
     env.CLAUDE_CONFIG_DIR = join(home, 'config')
@@ -558,7 +574,7 @@ export function createWorker(o: WorkerOptions): Worker {
       systemPrompt: {
         type: 'preset',
         preset: 'claude_code',
-        append: [instructionsFor(o.locale), ...artifactsRule(env.TTYL_ARTIFACTS)].join(' '),
+        append: [instructionsFor(o.locale), ...artifactsRule(env.TTYL_ARTIFACTS), ...memoryRules(env, o.profileDir)].join(' '),
       },
       mcpServers: { ...outside, ttyl: ttylServer },
       ...(plugins.length
