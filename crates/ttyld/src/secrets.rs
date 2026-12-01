@@ -18,10 +18,15 @@ pub trait SecretStore: Send + Sync {
 }
 
 /// The platform's store: the login Keychain on macOS, files elsewhere.
+/// `TTYL_SECRETS=file` picks the files on a Mac too, for a throwaway
+/// ttyld: each new build is a new binary to the Keychain, which asks for
+/// the login password again.
 pub fn platform_store(data_dir: &std::path::Path) -> Box<dyn SecretStore> {
     #[cfg(target_os = "macos")]
     {
-        let _ = data_dir;
+        if std::env::var_os("TTYL_SECRETS").is_some_and(|v| v == "file") {
+            return Box::new(FileStore::new(data_dir.join("secrets")));
+        }
         Box::new(KeychainStore)
     }
     #[cfg(not(target_os = "macos"))]
@@ -151,5 +156,17 @@ mod tests {
         store.delete("token:default:linear").unwrap();
         store.delete("token:default:linear").unwrap();
         assert_eq!(store.get("token:default:linear").unwrap(), None);
+    }
+
+    #[test]
+    fn ttyl_secrets_file_keeps_a_throwaway_ttyld_off_the_keychain() {
+        let dir = tempfile::tempdir().unwrap();
+        std::env::set_var("TTYL_SECRETS", "file");
+        let store = platform_store(dir.path());
+        store.set("throwaway-check", "abc").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("secrets/throwaway-check")).unwrap(),
+            "abc"
+        );
     }
 }
