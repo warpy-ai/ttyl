@@ -186,12 +186,12 @@ fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(menu)
 }
 
-/// The menu bar menu. Lists approvals waiting on you and recently closed
+/// The menu bar menu. Lists approvals waiting on you and recently archived
 /// mates, so it is rebuilt when those change.
 pub fn tray_menu(
     app: &AppHandle,
     waiting: &[(String, String)],
-    closed: &[ttyl_api::api::ClosedMate],
+    archived: &[ttyl_api::api::ArchivedMate],
 ) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
     if !waiting.is_empty() {
@@ -283,8 +283,8 @@ pub fn tray_menu(
         true,
         None::<&str>,
     )?)?;
-    let recent = Submenu::with_id(app, "recent", tr("Reopen"), !closed.is_empty())?;
-    for c in closed.iter().take(10) {
+    let recent = Submenu::with_id(app, "recent", tr("Reopen"), !archived.is_empty())?;
+    for c in archived.iter().take(10) {
         let name = c.name.clone().unwrap_or_else(|| tr("unnamed").into());
         let snippet: String = c
             .last_message
