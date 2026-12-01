@@ -17,6 +17,7 @@ fn fixture() -> Fixture {
         Config {
             data_dir: dir.path().join("data"),
             profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
         Arc::new(ManualEngine),
@@ -1130,6 +1131,7 @@ async fn reopened_core_keeps_open_mates() {
     let cfg = Config {
         data_dir: dir.path().join("data"),
         profiles_dir: dir.path().join("profiles"),
+        memory_dir: dir.path().join("memory"),
         channel_command: vec!["bun".into(), "x.ts".into()],
     };
     std::fs::create_dir_all(&cfg.data_dir).unwrap();
@@ -1199,6 +1201,51 @@ async fn each_session_gets_its_own_artifacts_folder_outside_the_workspace() {
     assert_ne!(sa.artifacts, sb.artifacts);
     assert!(sb.add_dirs.contains(&sb.artifacts));
     assert!(!sb.add_dirs.contains(&sa.artifacts));
+}
+
+#[tokio::test]
+async fn a_session_gets_its_project_memory_and_a_mate_its_own() {
+    let f = fixture();
+    let a = f
+        .core
+        .create(CreateMate {
+            workspace: Some(2),
+            ..Default::default()
+        })
+        .unwrap();
+    let h = f
+        .core
+        .start_helper(
+            &a.id,
+            ttyl_api::api::StartHelper {
+                task: "check the docs".into(),
+                name: None,
+                model: None,
+                agent_type: None,
+            },
+        )
+        .unwrap();
+    let spec = |id: &str| {
+        let rec = f.core.lock().live.get(id).unwrap().rec.clone();
+        f.core.prepare_launch(&f.core.lock(), &rec).unwrap()
+    };
+    let (sa, sh) = (spec(&a.id), spec(&h.id));
+    let root = f.core.config().memory_dir.canonicalize().unwrap();
+    let project = root.join("projects/2");
+    let own = root.join("mates").join(&a.id);
+    assert!(sa.add_dirs.contains(&project));
+    assert!(sa.add_dirs.contains(&own));
+    assert_eq!(sa.project_memory, project);
+    assert_eq!(sa.mate_memory, Some(own.clone()));
+    assert!(own.join("CLAUDE.md").is_file());
+
+    assert!(sh.add_dirs.contains(&project));
+    assert!(!sh
+        .add_dirs
+        .iter()
+        .any(|d| d.starts_with(root.join("mates"))));
+    assert_eq!(sh.mate_memory, None);
+    assert!(!root.join("mates").join(&h.id).exists());
 }
 
 #[tokio::test]
@@ -2227,6 +2274,7 @@ fn the_old_global_team_moves_into_the_workspace_with_its_repository() {
         Config {
             data_dir: dir.path().join("data"),
             profiles_dir: profiles.clone(),
+            memory_dir: dir.path().join("memory"),
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
         Arc::new(ManualEngine),
@@ -3925,6 +3973,7 @@ async fn an_idle_mate_sleeps_and_wakes_on_its_next_message() {
         Config {
             data_dir: dir.path().join("data"),
             profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
         engine.clone(),
@@ -4004,6 +4053,7 @@ async fn a_new_mate_shows_while_its_session_starts() {
         Config {
             data_dir: dir.path().join("data"),
             profiles_dir: dir.path().join("profiles"),
+            memory_dir: dir.path().join("memory"),
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
         engine.clone(),

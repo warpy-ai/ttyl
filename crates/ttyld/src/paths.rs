@@ -29,3 +29,8 @@ pub fn socket_path() -> PathBuf {
 pub fn profiles_dir() -> PathBuf {
     home().join("ttyl/profiles")
 }
+
+/// `~/ttyl/memory`.
+pub fn memory_dir() -> PathBuf {
+    home().join("ttyl/memory")
+}
