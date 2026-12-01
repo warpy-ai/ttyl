@@ -647,6 +647,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         await bridge.api('POST', `/v1/approvals/${ask.approval.id}`, { behavior: how === 'yes' ? 'allow' : 'deny' })
       } else if (ask.kind === 'merge' && typeof how === 'string') {
         await bridge.api('POST', `/v1/merges/${ask.merge.id}`, how === 'yes' ? { action: 'merge' } : { action: 'decline', note: null })
+      } else if (ask.kind === 'memory_pass' && typeof how === 'string') {
+        await bridge.api('POST', `/v1/memory-passes/${ask.pass.id}`, { action: how === 'yes' ? 'accept' : 'reject' })
       } else if (ask.kind === 'options' && typeof how === 'number') {
         const o = ask.options[how]
         if (!o) return
@@ -1689,28 +1691,31 @@ function AskStrip({ ask, mate, onAnswer }: { ask: Ask; mate: MateView; onAnswer(
     )
   }
   const approval = ask.kind === 'approval'
+  const pass = ask.kind === 'memory_pass'
   return (
     <div className="ask-strip glass" role="alertdialog" aria-label={t('{name} is waiting on you', { name: label(mate) })}>
       {who}
       {/* Plain text only: these fields come from the session. */}
       <span className="what">
-        {approval ? (
+        {ask.kind === 'approval' ? (
           <>
             {tx('wants to use {tool}', { tool: <span className="mono">{ask.approval.tool_name}</span> })}
           </>
-        ) : (
+        ) : ask.kind === 'merge' ? (
           <>
             {tx('asks you to merge {pr}', { pr: <span className="mono">{`${ask.merge.repo}#${ask.merge.number}`}</span> })}
           </>
+        ) : (
+          t('proposes tidying the project memory')
         )}
       </span>
       <button className="chip answer" onClick={() => onAnswer('no')}>
         <kbd className="key">⌘⌫</kbd>
-        {approval ? t('Deny') : t('Not yet')}
+        {approval ? t('Deny') : pass ? t('Reject') : t('Not yet')}
       </button>
       <button className="chip answer primary" onClick={() => onAnswer('yes')}>
         <kbd className="key">⌘⏎</kbd>
-        {approval ? t('Allow') : t('Merge')}
+        {approval ? t('Allow') : pass ? t('Accept') : t('Merge')}
       </button>
     </div>
   )

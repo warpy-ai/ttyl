@@ -1337,6 +1337,7 @@ const ptBR: Record<string, string> = {
   'rewritten': 'reescrito',
   'Changes to {file}': 'Mudanças em {file}',
   '{name} proposes tidying the project memory': '{name} propõe organizar a memória do projeto',
+  'proposes tidying the project memory': 'propõe organizar a memória do projeto',
   '{n} subject rewritten': '{n} assunto reescrito',
   '{n} subjects rewritten': '{n} assuntos reescritos',
   '{n} subject dropped': '{n} assunto removido',
