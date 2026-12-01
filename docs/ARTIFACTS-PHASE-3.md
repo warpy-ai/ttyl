@@ -86,10 +86,16 @@ Record the result in `docs/ARTIFACTS.md` and in this file before C8.
 | C10 | iPhone: edit a doc and comment | C6, C7 | `ios/App/Views/ArtifactViews.swift`, `ios/TtylKit` | yes |
 | C11 | Mates are told about sharing, comments and talking back | C3, C8 | `channel/src/tools.ts`, `channel/src/agent-env.ts`, `preview` | no |
 
-C0, C1, C6 and the spike start from main and share no files. C3 and C4 run
-in parallel once C1 lands. C3, C7 and C8 all edit `ArtifactTab.tsx`, so they
-land one after another in that order. C11 waits for C3 and C8 so the
-instructions never promise what the app can't do.
+**Sharing is deferred** (Lucas, 2026-12-01). C0 to C5 wait until ttyl.sh's
+DNS moves to Cloudflare and sharing is picked up again. C1's work so far
+stays on branch `artifacts-c1`. Phase 3 goes on with editing and comments
+(C6, C7, C10), pages that talk back (the spike, C8, C9) and C11 without its
+sharing part.
+
+C6 and the spike start from main. C1 and C6 edit the same ttyld files, so
+whichever lands second brings main in with a merge commit. C7 and C8 both
+edit `ArtifactTab.tsx`, so they land one after another, C7 first. C11 waits
+for C8 so the instructions never promise what the app can't do.
 
 ## C0. The share service
 
@@ -271,11 +277,11 @@ instructions never promise what the app can't do.
 
 ## C11. Mates are told
 
-- [ ] Depends on: C3, C8.
+- [ ] Depends on: C8. The sharing sentence waits for C3.
 - [ ] Edits: `channel/src/tools.ts` (the `artifact` and `preview`
   descriptions), `channel/src/agent-env.ts`.
-- [ ] Builds: a mate learns that a shared link is public to anyone who has
-  it, so it never publishes secrets in an artifact you may share; that your
+- [ ] Builds: a mate learns (once sharing ships) that a shared link is public
+  to anyone who has it, so it never publishes secrets in an artifact; that your
   edits and comments arrive as a message and its next version should keep
   your edit; and how to ask for the two grants with MCP Apps calls. `preview`
   answers the bridge's calls with a stub, so a mate can check an
