@@ -3,12 +3,13 @@
 
 import { glyph } from '../lib/attach.ts'
 import { Thumb } from '../components/Thumb.tsx'
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
-import { ago, label, useArtifacts, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
+import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, type DaemonState } from '../lib/store.ts'
 import { sessionDividers, useSessions, type SessionDivider } from '../lib/sessions.ts'
-import { artifactTabId, onLatest, openAt, parseArtifactTab, type ArtifactTab } from '../lib/artifacts.ts'
+import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
+import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
@@ -25,7 +26,7 @@ import { agentOf } from '../lib/agents.ts'
 import { statusLabel } from '../lib/status.ts'
 import { githubUrl, pickRepo, repoOf, type Refs } from '../lib/refs.ts'
 import { githubRef, parsePullTab, pullTabId } from '../lib/pulls.ts'
-import { t, tx } from '../lib/i18n/index.ts'
+import { t, tn, tx } from '../lib/i18n/index.ts'
 import { renameMate } from '../lib/names.ts'
 
 const TEN_MIN = 10 * 60_000
@@ -151,6 +152,7 @@ function Message({
   turn,
   latest,
   grants,
+  comments,
   onArtifact,
   wrapTitle,
 }: {
@@ -161,6 +163,8 @@ function Message({
   latest?: number
   /** For an artifact message: what its page may do, when known. */
   grants?: ArtifactGrant[]
+  /** For an artifact message: how many of its doc's comments are still open. */
+  comments?: number
   onArtifact(a: ArtifactRef): void
   /** Resolves links and #N references in the mate's words. */
   refs: Refs
@@ -252,6 +256,7 @@ function Message({
             <span className="art-card-title">{m.artifact.title}</span>
             <span className="dim mono">v{m.artifact.version}</span>
             {latest != null && latest > m.artifact.version && <span className="dim">{t('v{n} is newer', { n: latest })}</span>}
+            {!!comments && <span className="chip">{tn(comments, '{n} open comment', '{n} open comments')}</span>}
             {grants?.includes('message') && <span className="chip">{t('Can message the mate')}</span>}
             {grants?.includes('state') && <span className="chip">{t('Remembers state')}</span>}
           </button>
@@ -488,6 +493,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const [subActive, setSubActive] = useState<string | null>(null)
   // The mate's artifacts at their newest, and what each open artifact tab shows.
   const artifacts = useArtifacts(bridge, mateId)
+  const docIds = useMemo(() => [...artifacts.values()].filter((a) => a.kind === 'doc').map((a) => a.id), [artifacts])
+  const comments = useArtifactComments(bridge, docIds)
   const [artTabs, setArtTabs] = useState<Record<string, ArtifactTab>>({})
   const openSub = (id: string) => {
     if (subActive === id) return setSubActive(null)
@@ -501,7 +508,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   }
   // A card opens its artifact's tab at the card's version.
   const openArtifact = (a: ArtifactRef) => {
-    setArtTabs((tabs) => ({ ...tabs, [a.id]: openAt(a.version, artifacts.get(a.id)?.latest) }))
+    setArtTabs((tabs) => ({ ...tabs, [a.id]: reopen(tabs[a.id], a.version, artifacts.get(a.id)?.latest) }))
     showSub(artifactTabId(a.id))
   }
   // Manage's Artifacts asked this box to show one; the ref keeps `artifacts` current.
@@ -1083,6 +1090,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
+            comments={m.artifact && comments.get(m.artifact.id)?.filter(isOpen).length}
             onArtifact={openArtifact}
             wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
           />,
@@ -1199,7 +1207,13 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             />}
           artifacts={artifacts}
           artTabs={artTabs}
-          onArtTab={(id, tab) => setArtTabs((tabs) => ({ ...tabs, [id]: tab }))}
+          onArtTab={(id, next) =>
+            setArtTabs((tabs) => {
+              const tab = typeof next === 'function' ? tabs[id] && next(tabs[id]) : next
+              return tab ? { ...tabs, [id]: tab } : tabs
+            })
+          }
+          comments={comments}
           tabs={subTabs}
           active={subActive}
           onPick={setSubActive}

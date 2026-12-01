@@ -79,6 +79,65 @@ export function toHtml(src: string, streaming = false): string {
   return marked.parse(text, { async: false }) as string
 }
 
+/** A piece of a doc you can comment on: a top-level block, or one item of a top-level list. */
+export interface DocBlock {
+  /** The source line it starts on, from 1. */
+  line: number
+  /** Its Markdown, which renders alone as it does in the doc. */
+  text: string
+  /** It goes on a list the block before it started. */
+  item: boolean
+}
+
+/**
+ * A doc cut into the blocks it renders as, each with the line it starts
+ * on, so a comment can be put on a line of what you read. A list's items
+ * are blocks of their own; an ordered one keeps its number. Link
+ * definitions go with every block, since any of them may use one.
+ */
+export function docBlocks(src: string): DocBlock[] {
+  const text = src.replace(/\r\n?/g, '\n')
+  const tokens = marked.lexer(text)
+  const defs = tokens.filter((t) => t.type === 'def').map((t) => t.raw.trim())
+  const tail = defs.length ? `\n\n${defs.join('\n')}` : ''
+  const out: DocBlock[] = []
+  // Where in `text` the last block ended, and the line that is.
+  let at = 0
+  let line = 1
+  const lineOf = (i: number) => {
+    for (let j = at; j < i; j++) if (text.charCodeAt(j) === 10) line++
+    at = i
+    return line
+  }
+  // `raw` as it is in the source, `shown` as it renders alone.
+  const add = (raw: string, shown: string, item: boolean) => {
+    const found = text.indexOf(raw, at)
+    out.push({ line: lineOf(found < 0 ? at : found), text: shown.trimEnd() + tail, item })
+    if (found >= 0) lineOf(found + raw.length)
+  }
+  for (const tok of tokens) {
+    if (tok.type === 'space' || tok.type === 'def') continue
+    if (tok.type !== 'list') {
+      add(tok.raw, tok.raw, false)
+      continue
+    }
+    const list = tok as Tokens.List
+    const first = list.start === '' ? 1 : list.start
+    list.items.forEach((it, i) =>
+      // Alone, "1." would start at 1: an ordered item says where it stands.
+      add(it.raw, list.ordered ? it.raw.replace(/^(\s*)\d{1,9}([.)])/, `$1${first + i}$2`) : it.raw, i > 0),
+    )
+  }
+  return out
+}
+
+/** The block a line (from 1) belongs to: the last one starting at or before it. */
+export function blockOf(blocks: readonly DocBlock[], line: number): number {
+  let i = 0
+  while (i + 1 < blocks.length && blocks[i + 1]!.line <= line) i++
+  return i
+}
+
 /** Hosts images may load from: GitHub's own, which is where pull requests,
  * issues and comments keep them (the CSP allows the same). */
 const IMAGE_HOSTS =

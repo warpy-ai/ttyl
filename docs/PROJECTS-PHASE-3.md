@@ -215,8 +215,8 @@ across each other at every step.
 | 4 | C6 Edits and comments wake the mate | 3.0a | landed before 3.1; its switch gains 3.1's wrap-up when 3.1 lands | merged, #191 |
 | 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | merged, #205 |
 | 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | |
-| 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | |
-| 6 | 3.3 Global mates | 3.2 | | branch `projects-3.3` |
+| 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | open, #206, review-gated |
+| 6 | 3.3 Global mates | 3.2 | | merged, #207 |
 | 6 | 3.6 Consolidation pass | 3.5 | | |
 | 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only | |
 | 7 | 3.4 The app | 3.3, 3.6, C7 | all edit `Box.tsx`, so C7 and 3.6 land first | |

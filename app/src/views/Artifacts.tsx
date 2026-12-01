@@ -5,10 +5,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { mergeArtifact, openAt } from '../lib/artifacts.ts'
-import { ago, label } from '../lib/store.ts'
-import type { ArtifactView, ArchivedMate, MateView, WorkspaceView } from '../lib/types.ts'
+import { ago, label, useArtifactComments } from '../lib/store.ts'
+import { isOpen } from '../lib/docEdit.ts'
+import type { ArtifactComment, ArtifactView, ArchivedMate, MateView, WorkspaceView } from '../lib/types.ts'
 import { ArtifactGlyph, ArtifactTab } from '../components/ArtifactTab.tsx'
-import { t } from '../lib/i18n/index.ts'
+import { t, tn } from '../lib/i18n/index.ts'
 
 /** What the list shows: one workspace or all of them, and the words a title or file name must hold. */
 export interface ArtifactFilter {
@@ -57,6 +58,8 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
   }, [bridge])
 
   const rows = useMemo(() => shownArtifacts(all?.values() ?? [], filter), [all, filter])
+  const docIds = useMemo(() => [...(all?.values() ?? [])].filter((a) => a.kind === 'doc').map((a) => a.id), [all])
+  const comments = useArtifactComments(bridge, docIds)
   const open = new Map(mates.map((m) => [m.id, m]))
   const gone = new Map(archived.map((m) => [m.id, m]))
   const mateName = (id: string) => {
@@ -88,7 +91,7 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
     }
   }
 
-  if (viewing) return <Viewer bridge={bridge} artifact={viewing} who={mateName(viewing.mate_id)} onBack={() => setViewing(null)} />
+  if (viewing) return <Viewer bridge={bridge} artifact={viewing} who={mateName(viewing.mate_id)} comments={comments.get(viewing.id)} onBack={() => setViewing(null)} />
 
   return (
     <div className="manage-body artifacts">
@@ -126,43 +129,59 @@ export function ArtifactsTab({ bridge }: { bridge: Bridge }) {
       )}
       {all && all.size > 0 && rows.length === 0 && <p className="dim empty">{t('No artifacts match.')}</p>}
       <ul className="routines">
-        {rows.map((a) => (
-          <li key={a.id}>
-            <button className="main" onClick={() => show(a)} title={open.has(a.mate_id) ? t('Open it beside the chat') : t('Show it here')}>
-              <div className="line1">
-                <ArtifactGlyph kind={a.kind} />
-                <span className="who">{a.title}</span>
-                <span className="chip">v{a.latest}</span>
-              </div>
-              <div className="line3 dim">
-                {mateName(a.mate_id)} · {wsName(a.workspace_id)} · <span className="mono">{a.name}</span> · {ago(a.updated_at)}
-              </div>
-            </button>
-            <div className="row-actions">
-              {confirm === a.id ? (
-                <>
-                  <button className="btn" onClick={() => setConfirm(null)}>
-                    {t('Cancel')}
+        {rows.map((a) => {
+          const notes = comments.get(a.id)?.filter(isOpen).length ?? 0
+          return (
+            <li key={a.id}>
+              <button className="main" onClick={() => show(a)} title={open.has(a.mate_id) ? t('Open it beside the chat') : t('Show it here')}>
+                <div className="line1">
+                  <ArtifactGlyph kind={a.kind} />
+                  <span className="who">{a.title}</span>
+                  <span className="chip">v{a.latest}</span>
+                  {notes > 0 && <span className="chip">{tn(notes, '{n} open comment', '{n} open comments')}</span>}
+                </div>
+                <div className="line3 dim">
+                  {mateName(a.mate_id)} · {wsName(a.workspace_id)} · <span className="mono">{a.name}</span> · {ago(a.updated_at)}
+                </div>
+              </button>
+              <div className="row-actions">
+                {confirm === a.id ? (
+                  <>
+                    <button className="btn" onClick={() => setConfirm(null)}>
+                      {t('Cancel')}
+                    </button>
+                    <button className="btn danger" autoFocus onClick={() => void remove(a)}>
+                      {t('Delete')}
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn" title={t('Deletes every version')} onClick={() => setConfirm(a.id)}>
+                    {t('Delete…')}
                   </button>
-                  <button className="btn danger" autoFocus onClick={() => void remove(a)}>
-                    {t('Delete')}
-                  </button>
-                </>
-              ) : (
-                <button className="btn" title={t('Deletes every version')} onClick={() => setConfirm(a.id)}>
-                  {t('Delete…')}
-                </button>
-              )}
-            </div>
-          </li>
-        ))}
+                )}
+              </div>
+            </li>
+          )
+        })}
       </ul>
     </div>
   )
 }
 
 /** An archived mate's artifact, shown in the tab since there is no chat to open it beside. */
-function Viewer({ bridge, artifact, who, onBack }: { bridge: Bridge; artifact: ArtifactView; who: string; onBack(): void }) {
+function Viewer({
+  bridge,
+  artifact,
+  who,
+  comments,
+  onBack,
+}: {
+  bridge: Bridge
+  artifact: ArtifactView
+  who: string
+  comments?: ArtifactComment[]
+  onBack(): void
+}) {
   const [tab, setTab] = useState(() => openAt(artifact.latest))
   return (
     <div className="manage-body artifact-viewer">
@@ -174,7 +193,7 @@ function Viewer({ bridge, artifact, who, onBack }: { bridge: Bridge; artifact: A
         <span className="dim">{who}</span>
       </div>
       <div className="artifact-viewer-body">
-        <ArtifactTab bridge={bridge} id={artifact.id} view={artifact} tab={tab} onTab={setTab} />
+        <ArtifactTab bridge={bridge} id={artifact.id} view={artifact} tab={tab} onTab={setTab} comments={comments} />
       </div>
     </div>
   )

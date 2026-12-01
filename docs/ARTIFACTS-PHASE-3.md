@@ -357,16 +357,48 @@ What landed, where it differs from the plan above:
 
 ## C7. Mac: edit a doc and comment
 
-- [ ] Depends on: C6. Review-gated.
-- [ ] Edits: `ArtifactTab.tsx`, a new `DocEditor.tsx`.
-- [ ] Builds: "Edit" turns the doc into a plain Markdown editor. Save makes
+- [x] Depends on: C6. Review-gated.
+- [x] Edits: `ArtifactTab.tsx`, a new `DocEditor.tsx`.
+- [x] Builds: "Edit" turns the doc into a plain Markdown editor. Save makes
   the version and wakes the mate. Selecting a line offers "Comment"; open
   comments show in the margin and as a count on the card. A stale base
   says the mate published meanwhile and offers its version.
-- [ ] Unit: the stale-base flow and comment anchoring after a new version.
+- [x] Unit: the stale-base flow and comment anchoring after a new version.
 - [ ] Live: in the B0 sandbox app with a real mate. Screenshots of an edit,
   a comment, and the mate's version that answers both.
-- [ ] Perf: n/a.
+- [x] Perf: n/a.
+
+What landed, where it differs from the plan above:
+
+- The doc reads a block at a time: each top-level block, and each item of
+  a top-level list, renders alone with a margin beside it. A comment goes
+  on the block's first line, and a comment on any line of a block shows
+  under that block. A paragraph that spans lines takes one comment line.
+- Picking a line works three ways: hover the block and click "+" in the
+  margin, select text in the block, or focus the doc and press ↑↓ (or j
+  and k). C or ⏎ opens the comment on the picked block, and E opens the
+  editor. In the editor, ⌘S saves and Esc leaves, after asking when you
+  changed something.
+- Open comments show under their block with "not sent yet", "sent to the
+  mate", or "answered in v5". An open comment made on another version
+  follows its line through the diff from that version to the one shown.
+  When its line changed, it shows at the top under "On lines that changed
+  since". A resolved comment shows only on the version it was made on.
+  The open count is on every card of the doc in the chat and on its row
+  in Manage's Artifacts.
+- Your edit lives in the artifact tab's state in the box, so it outlasts
+  switching side-panel tabs and opening the doc's card again.
+- A stale base shows as soon as the stream brings the newer version, not
+  only when ttyld answers 409. The editor shows what the newer version
+  changed and offers three ways on: "Add v5's changes to mine", when they
+  touch other lines than yours, "Save mine over v5", and "Start over from
+  v5". The version picker marks the versions you wrote as "yours".
+- The app reads each doc's comments with one
+  `GET /v1/artifacts/{id}/comments`, then keeps them current from the
+  stream. A count on `ArtifactView` would save those reads. C7 leaves it
+  out to keep to app files, as the queue in projects phase 3 asks.
+- The browser demo edits and comments on the meal plan, and its mate
+  answers a comment with a version that changes the line.
 
 ## C8. Mac: the MCP Apps host
 

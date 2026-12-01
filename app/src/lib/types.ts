@@ -128,9 +128,28 @@ export interface ArtifactView {
   created_at: number
   updated_at: number
   /** Versions kept, oldest first; old ones are pruned (never the first), so numbers can skip. */
-  versions: { n: number; size: number; created_at: number }[]
+  versions: { n: number; size: number; created_at: number; author?: ArtifactAuthor }[]
   /** What its page may do through the frame's bridge; empty until the owner allows something. */
   grants: ArtifactGrant[]
+}
+
+/** Who wrote an artifact version or a comment: the mate, or you (`POST .../edit`). Absent means the mate. */
+export type ArtifactAuthor = 'mate' | 'owner'
+
+/** A comment on one line of a doc version (`GET /v1/artifacts/{id}/comments`, docs/ARTIFACTS-PHASE-3.md, C6). */
+export interface ArtifactComment {
+  id: string
+  artifact_id: string
+  version: number
+  /** From 1, in `version`'s text. */
+  line: number
+  body: string
+  author: ArtifactAuthor
+  created_at: number
+  /** Once the mate was told: comments within 30 s of the first go out together. */
+  sent_at?: number
+  /** The mate's version that changed the line, which resolves it. */
+  resolved_by?: number
 }
 
 /** What a page may do through its frame's bridge (docs/ARTIFACTS-PHASE-3.md, C8): message its mate, or remember state. */
@@ -444,6 +463,8 @@ export type StreamEvent =
   | { type: 'session'; session: SessionView }
   /** An artifact got a new version or a new title. */
   | { type: 'artifact'; artifact: ArtifactView }
+  /** A comment on a doc was added, sent to the mate or resolved. */
+  | { type: 'artifact_comment'; comment: ArtifactComment }
   | { type: 'message_deleted'; id: string; mate_id: string }
   | { type: 'approval'; approval: ApprovalView }
   | { type: 'approval_resolved'; id: string; mate_id: string; behavior: Behavior | null }

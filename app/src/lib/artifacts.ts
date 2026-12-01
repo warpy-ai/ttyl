@@ -1,6 +1,7 @@
 // Artifacts in a mate's box (docs/ARTIFACTS-PHASE-1.md, A5): the newest
 // version of each one, and what an open artifact tab shows.
 
+import type { DocEdit } from './docEdit.ts'
 import type { ArtifactKind, ArtifactView } from './types.ts'
 
 /** An open artifact tab: the version on screen, and whether it moves to each new one. */
@@ -10,6 +11,8 @@ export interface ArtifactTab {
   follow: boolean
   /** It just moved to a new version on its own, to say "Updated to v<n>". */
   moved: boolean
+  /** Your edit of a doc while you make it (docs/ARTIFACTS-PHASE-3.md, C7); absent while viewing. */
+  edit?: DocEdit
 }
 
 const PREFIX = 'artifact:'
@@ -34,7 +37,13 @@ export function openAt(version: number, latest = version): ArtifactTab {
  */
 export function onLatest(tab: ArtifactTab, latest: number): ArtifactTab {
   if (!tab.follow || latest <= tab.version) return tab
-  return { version: latest, follow: true, moved: true }
+  return { ...tab, version: latest, follow: true, moved: true }
+}
+
+/** A card opened its artifact's tab at `version`: a tab already open keeps the edit you are making in it. */
+export function reopen(tab: ArtifactTab | undefined, version: number, latest?: number): ArtifactTab {
+  const next = openAt(version, latest)
+  return tab?.edit && tab.edit.at !== 'viewing' ? { ...next, edit: tab.edit } : next
 }
 
 /** The newer version a tab offers ("v<n> available"), if any. */
