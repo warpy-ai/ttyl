@@ -710,6 +710,62 @@ pub struct ArtifactView {
     /// The versions kept, oldest first. Old ones are pruned, never the
     /// first, so the numbers can skip.
     pub versions: Vec<ArtifactVersion>,
+    /// What its page may do through the frame's bridge, in order. Empty
+    /// until the owner allows something.
+    #[serde(default)]
+    pub grants: Vec<ArtifactGrant>,
+}
+
+/// What a page may do through the Mac's frame bridge
+/// (docs/ARTIFACTS-PHASE-3.md, C8). Both are off until the owner allows
+/// them, and either can be taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ArtifactGrant {
+    /// "Message the mate": the page sends its mate a text message.
+    Message,
+    /// "Remember state": a small key-value store kept for the page.
+    State,
+}
+
+impl ArtifactGrant {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Message => "message",
+            Self::State => "state",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "message" => Some(Self::Message),
+            "state" => Some(Self::State),
+            _ => None,
+        }
+    }
+}
+
+/// The most a page with the "state" grant keeps, as JSON.
+pub const MAX_ARTIFACT_STATE_BYTES: usize = 64 * 1024;
+
+/// `GET /v1/artifacts/{id}/state`, and what `PUT` answers: what a page
+/// with the "state" grant keeps.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtifactState {
+    pub state: serde_json::Map<String, serde_json::Value>,
+}
+
+/// `PUT /v1/artifacts/{id}/state`: sets one key. `null` removes it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetArtifactState {
+    pub key: String,
+    pub value: serde_json::Value,
+}
+
+/// `POST /v1/artifacts/{id}/message`: the page's text message to its mate,
+/// for a page with the "message" grant. Answers the stored [`MessageView`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageMessage {
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

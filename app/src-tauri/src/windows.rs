@@ -5,13 +5,15 @@
 //! closing it only hides it, and ttyl stays in the menu bar.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window,
     WindowEvent,
 };
+
+use crate::artifact_scheme;
 
 const MAIN: &str = "main";
 
@@ -47,8 +49,11 @@ fn main_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     }
     let (x, y, w, h) = work_area(app);
     let (ww, wh) = ((w - 80.0).min(1440.0), (h - 60.0).min(900.0));
+    let nonces = Arc::clone(&app.state::<Arc<artifact_scheme::Nonces>>());
     let builder = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .initialization_script(crate::language::boot_script())
+        // It sees the artifact frames' navigations too.
+        .on_navigation(move |url| artifact_scheme::may_navigate(&nonces, url))
         .title("ttyl")
         .resizable(true)
         .min_inner_size(760.0, 480.0)

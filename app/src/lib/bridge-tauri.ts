@@ -34,6 +34,7 @@ export function createTauriBridge(): Shell {
     openFile: (id, name, reveal) => invoke('open_file', { id, name, reveal: !!reveal }),
     artifactBytes: async (id, version) => new Uint8Array(await invoke<ArrayBuffer>('artifact_bytes', { id, version })),
     artifactFile: (id, version, name, action) => invoke('artifact_file', { id, version, name, action }),
+    artifactFrameUrl: (id, version) => invoke('artifact_frame_url', { id, version }),
     openTerminal: (mateId) => invoke('open_terminal', { id: mateId }),
     openMateFolder: (mateId, editor) => invoke('open_mate_folder', { id: mateId, editor }),
     onFileDrop: (cb) => {

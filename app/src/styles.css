@@ -680,6 +680,9 @@ button { font: inherit; color: inherit; }
 .art-card:hover { background: var(--fill); }
 .art-note { white-space: pre-wrap; margin-bottom: 6px; max-height: 12em; overflow: auto; }
 .art-card-title { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-card .chip { height: 20px; padding: 0 6px; font-size: 11px; color: var(--text-dim); }
+/* A page's message to its mate: who sent it opens the page. */
+.msg button.to { display: block; border: 0; background: none; padding: 0; font: inherit; font-size: 11px; color: var(--text-dim); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .art-glyph { flex: none; color: var(--text-dim); }
 .answers { display: flex; gap: 6px; flex-wrap: wrap; }
 .chip.answer { border: 0; padding: 0 10px; cursor: default; }
@@ -1946,6 +1949,10 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .sub-meta .link.art-newer { color: var(--text); font-weight: 600; }
 .art-image { max-width: 100%; height: auto; align-self: flex-start; border-radius: 6px; background: var(--fill-soft); }
 .art-frame { flex: none; display: block; width: 100%; border: 0; border-radius: 6px; background: transparent; }
+/* What a page may do, each revocable, and a page asking for more. */
+.art-grants { padding-top: 0; padding-bottom: 6px; }
+.art-grant { display: inline-flex; gap: 6px; align-items: baseline; }
+.art-ask { flex: none; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; border-radius: 8px; background: var(--fill); font-size: 12px; color: var(--text); }
 .art-changes-head { flex: none; font-size: 12px; color: var(--text-dim); }
 .art-diff { flex: none; border-radius: 6px; overflow-x: auto; background: var(--fill-soft); }
 .art-diff .pr-line { cursor: text; }

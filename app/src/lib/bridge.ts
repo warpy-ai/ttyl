@@ -64,6 +64,11 @@ export interface Shell {
    * you cancel), or saves a copy to Downloads and opens it or shows it in Finder.
    */
   artifactFile(id: string, version: number, name: string, action: 'copy' | 'save' | 'open' | 'reveal'): Promise<boolean>
+  /**
+   * The URL an artifact tab's frame loads a page or a diagram from, good
+   * for one load (app/src-tauri/src/artifact_scheme.rs). A reload asks again.
+   */
+  artifactFrameUrl(id: string, version: number): Promise<string>
   openTerminal(mateId: string): Promise<void>
   /** The mate's folder of worktrees in Finder, or (`editor`) the whole set in the editor. */
   openMateFolder(mateId: string, editor: boolean): Promise<void>

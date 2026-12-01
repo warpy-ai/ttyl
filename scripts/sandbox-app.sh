@@ -43,13 +43,16 @@ fi
 # The default temp folder keeps the socket path under macOS's 104 bytes.
 dir=$(mktemp -d "${TMPDIR:-/tmp}/ttyl-sandbox.XXXXXX")
 dir=$(cd "$dir" && pwd -P)
-mkdir -p "$dir/ttyld" "$dir/profiles" "$dir/app"
+mkdir -p "$dir/ttyld" "$dir/profiles" "$dir/memory" "$dir/app"
 socket="$dir/ttyld.sock"
 # Past any onboarding version, so the window opens on the app, not Setup.
 printf '{"version":1000000}' >"$dir/app/onboarding.json"
 
+# Its secrets in files, not your Keychain: every new build would ask for the
+# login password again.
 # shellcheck disable=SC2086 # TTYLD_ARGS is a word list
-"$TTYLD_BIN" --data-dir "$dir/ttyld" --profiles-dir "$dir/profiles" --socket "$socket" \
+TTYL_SECRETS=file "$TTYLD_BIN" --data-dir "$dir/ttyld" --profiles-dir "$dir/profiles" \
+  --memory-dir "$dir/memory" --socket "$socket" \
   ${TTYLD_ARGS:-} >"$dir/ttyld.log" 2>&1 &
 ttyld_pid=$!
 echo "$ttyld_pid" >"$dir/ttyld.pid"

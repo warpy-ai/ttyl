@@ -124,7 +124,12 @@ export interface ArtifactView {
   updated_at: number
   /** Versions kept, oldest first; old ones are pruned (never the first), so numbers can skip. */
   versions: { n: number; size: number; created_at: number }[]
+  /** What its page may do through the frame's bridge; empty until the owner allows something. */
+  grants: ArtifactGrant[]
 }
+
+/** What a page may do through its frame's bridge (docs/ARTIFACTS-PHASE-3.md, C8): message its mate, or remember state. */
+export type ArtifactGrant = 'message' | 'state'
 
 /** What changed between two versions of a text artifact (`GET /v1/artifacts/{id}/changes?from=&to=`). */
 export interface ArtifactChanges {

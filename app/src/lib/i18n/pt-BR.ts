@@ -1284,6 +1284,17 @@ const ptBR: Record<string, string> = {
   'Artifact {name}': 'Artefato {name}',
   'Open it beside the chat': 'Abrir ao lado da conversa',
   'v{n} is newer': 'a v{n} é mais nova',
+  // components/ArtifactTab.tsx, views/Box.tsx (a page that talks back)
+  'Can message the mate': 'Pode mandar mensagem pro parça',
+  'Remembers state': 'Guarda estado',
+  'Revoke': 'Revogar',
+  'Stop the page messaging the mate': 'Impedir a página de mandar mensagem pro parça',
+  'Stop the page remembering, and forget what it kept': 'Impedir a página de guardar estado e apagar o que ela guardou',
+  'The page asks': 'A página pede',
+  'This page wants to message the mate.': 'Esta página quer mandar mensagem pro parça.',
+  'This page wants to remember state, up to 64 KB.': 'Esta página quer guardar estado, até 64 KB.',
+  'Don’t allow': 'Não permitir',
+  'from the page {title}': 'da página {title}',
 }
 
 export default ptBR

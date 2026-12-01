@@ -389,6 +389,21 @@ What landed, where it differs from the plan above:
   - the tab asks Rust for each frame URL, and the scheme serves each
     URL's nonce once, so a frame that navigates itself gets an empty 404
     (the spike, "Mac").
+- [ ] The bridge as built, for C9 and C11 to match:
+  - methods: `ui/initialize`; `ui/message` (`content` text blocks, grant
+    "message"); `ttyl/state/get` → `{state}` and `ttyl/state/set`
+    `{key, value}`, where `null` removes the key (grant "state"). MCP Apps
+    has no storage method, so state is a `ttyl/` extension, advertised in
+    `hostCapabilities.experimental["ttyl/state"]`;
+  - errors: `-32601` method not found, `-32600` too large, `-32602`
+    invalid params, `-32002` not initialized, `-32001` not granted,
+    `-32000` the call failed;
+  - ttyld: `PUT`/`DELETE /v1/artifacts/{id}/grants/{message|state}`,
+    `GET`/`PUT /v1/artifacts/{id}/state`, `POST /v1/artifacts/{id}/message`.
+    Revoking "state" forgets it. The page's message reaches the mate as a
+    `handoff` from `page <file> v<n>`, so no engine reads it as your words;
+  - a diagram draws again in place on a theme change, since a reload
+    gets an empty 404.
 - [ ] Unit: the method table, refusals (no grant, wrong source, oversize
   payload, a call before `ui/initialize`), revoke, and a spent nonce.
 - [ ] Live: a mate makes a checklist page that remembers ticks and a form
