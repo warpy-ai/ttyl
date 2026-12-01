@@ -189,12 +189,31 @@ public struct ArtifactView: Codable, Equatable, Sendable, Identifiable {
     /// The versions kept, oldest first. Old ones are pruned, never the
     /// first, so the numbers can skip.
     public var versions: [ArtifactVersion]
+    /// What its page may do through the bridge, in order. Empty until the
+    /// owner allows something; a grant this phone doesn't know is left out.
+    public var grants: [ArtifactGrant]
 
     public init(id: String, mateId: String, workspaceId: Int, title: String, kind: ArtifactKind,
-                name: String, latest: Int, createdAt: Int64, updatedAt: Int64, versions: [ArtifactVersion]) {
+                name: String, latest: Int, createdAt: Int64, updatedAt: Int64, versions: [ArtifactVersion],
+                grants: [ArtifactGrant] = []) {
         self.id = id; self.mateId = mateId; self.workspaceId = workspaceId; self.title = title
         self.kind = kind; self.name = name; self.latest = latest; self.createdAt = createdAt
-        self.updatedAt = updatedAt; self.versions = versions
+        self.updatedAt = updatedAt; self.versions = versions; self.grants = grants
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        mateId = try c.decode(String.self, forKey: .mateId)
+        workspaceId = try c.decode(Int.self, forKey: .workspaceId)
+        title = try c.decode(String.self, forKey: .title)
+        kind = try c.decode(ArtifactKind.self, forKey: .kind)
+        name = try c.decode(String.self, forKey: .name)
+        latest = try c.decode(Int.self, forKey: .latest)
+        createdAt = try c.decode(Int64.self, forKey: .createdAt)
+        updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
+        versions = try c.decode([ArtifactVersion].self, forKey: .versions)
+        grants = (try c.decodeIfPresent([String].self, forKey: .grants) ?? []).compactMap(ArtifactGrant.init(rawValue:))
     }
 }
 
