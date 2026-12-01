@@ -9,7 +9,7 @@ import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import { matesIn, route, switchTo, targetIds, toRequest, workspaceSlug, WORKSPACE_WORD, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, type DaemonState } from '../lib/store.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, SendResult, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, SendResult, SessionView, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
@@ -22,7 +22,7 @@ import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { Palette } from './Palette.tsx'
-import { ago, backgroundNote, groupMates, laterChoices, needsYouCount, type LaterChoice } from '../lib/inbox.ts'
+import { ago, backgroundNote, groupMates, laterChoices, mergeSettled, needsYouCount, settledRows, type LaterChoice } from '../lib/inbox.ts'
 import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
 import { paletteActions } from '../lib/palette.ts'
 import {
@@ -313,21 +313,24 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [expanded, setExpanded] = useState<Set<Attention>>(() => new Set(['needs_you']))
   const [sel, setSel] = useState<string | null>(null)
   const [archivedList, setArchivedList] = useState<ArchivedMate[]>([])
+  const [settledList, setSettledList] = useState<SessionView[]>([])
+  useEffect(() => bridge.onEvent((ev) => ev.type === 'session' && setSettledList((l) => mergeSettled(l, ev.session))), [bridge])
   const [laterMenu, setLaterMenu] = useState<{ choices: LaterChoice[]; active: number } | null>(null)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 30_000)
     return () => clearInterval(t)
   }, [])
-  const groups = useMemo(() => groupMates(open, now), [open, now])
-  const rows = useMemo(() => inboxRows(groups, archivedList, expanded), [groups, archivedList, expanded])
+  const groups = useMemo(() => groupMates(open, now, settledList), [open, now, settledList])
+  const settled = useMemo(() => settledRows(settledList, open), [settledList, open])
+  const rows = useMemo(() => inboxRows(groups, settled, archivedList, expanded), [groups, settled, archivedList, expanded])
   const needsYou = needsYouCount(open, now)
   const selIndex = useRef(0)
 
   function selectRow(row: InboxRow | undefined) {
     if (!row) return setSel(null)
     setSel(rowId(row))
-    if (row.kind === 'mate') setTarget([{ kind: 'mate', id: row.mate.id }])
+    if (row.kind !== 'archived') setTarget([{ kind: 'mate', id: row.mate.id }])
   }
 
   function openInbox() {
@@ -335,11 +338,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     setPalette(false)
     setLaterMenu(null)
     bridge.api<ArchivedMate[]>('GET', '/v1/archived').then(setArchivedList, () => setArchivedList([]))
-    const g = groupMates(ctx.current.open, Date.now())
+    bridge.api<SessionView[]>('GET', '/v1/sessions/settled').then(setSettledList, () => setSettledList([]))
+    const g = groupMates(ctx.current.open, Date.now(), settledList)
     const first: Attention = g.needs_you.length ? 'needs_you' : g.working.length ? 'working' : 'needs_you'
     const exp = new Set<Attention>(['needs_you', first])
     setExpanded(exp)
-    selectRow(inboxRows(g, [], exp)[0])
+    selectRow(inboxRows(g, [], [], exp)[0])
     setInbox(true)
     input.current?.focus()
   }
@@ -377,11 +381,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const at = cur?.kind === 'mate' ? order.indexOf(cur.group) : cur ? 3 : -1
     for (let k = 1; k <= 4; k++) {
       const g = order[(at + (back ? -k : k) + 8) % 4]!
-      const has = groups[g].length || (g === 'settled' && archivedList.length)
+      const has = groups[g].length || (g === 'settled' && settled.length + archivedList.length)
       if (!has) continue
       const exp = new Set(expanded).add(g)
       setExpanded(exp)
-      const first = inboxRows(groups, archivedList, exp).find((r) => (r.kind === 'mate' ? r.group === g : g === 'settled'))
+      const first = inboxRows(groups, settled, archivedList, exp).find((r) => (r.kind === 'mate' ? r.group === g : g === 'settled'))
       return selectRow(first)
     }
   }
@@ -403,6 +407,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         setArchivedList((l) => l.filter((c) => c.id !== row.archived.id))
         setTarget([{ kind: 'mate', id: m.id }])
         return void bridge.openBox(m.id, { focus: false })
+      }
+      if (row.kind === 'session') {
+        // A mate's settled session is its current one: its next message
+        // wakes it there. Any other is resumed first.
+        if (what === 'settle') return
+        if (row.mate.session !== row.session.id) await bridge.api('POST', `/v1/mates/${row.mate.id}/sessions/${row.session.id}/resume`)
+        setTarget([{ kind: 'mate', id: row.mate.id }])
+        return void bridge.openBox(row.mate.id, { focus: false })
       }
       const id = row.mate.id
       if (what === 'open') void bridge.openBox(id, { focus: false })
@@ -1120,6 +1132,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         {inbox && !palette && (
           <Inbox
             groups={groups}
+            settled={settled}
             archived={archivedList}
             expanded={expanded}
             selected={sel}

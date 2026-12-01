@@ -2045,6 +2045,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .ib-who .mono { font-size: 11px; color: var(--text-dim); }
 .ib-ws { font-size: 10px; color: var(--text-dim); }
 .ib-back { font-size: 10px; color: var(--later); }
+.ib-session { min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ib-line { font-size: 12.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ib-row.sel .ib-line { color: var(--text); }
 .ib-age { font-size: 10.5px; color: var(--text-dim); white-space: nowrap; }

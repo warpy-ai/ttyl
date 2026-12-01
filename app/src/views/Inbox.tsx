@@ -6,28 +6,63 @@
 import { useEffect, useRef } from 'react'
 import { Glyph } from '../lib/glyphs.tsx'
 import { label } from '../lib/store.ts'
-import { ago, GROUPS, rowLine, type Grouped, type LaterChoice } from '../lib/inbox.ts'
+import { ago, GROUPS, rowLine, type Grouped, type LaterChoice, type SettledRow } from '../lib/inbox.ts'
 import type { Attention, ArchivedMate, MateView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
-/** One selectable line: a mate in the roster, or an archived one to reopen. */
-export type InboxRow = { kind: 'mate'; mate: MateView; group: Attention } | { kind: 'archived'; archived: ArchivedMate }
+/**
+ * One selectable line: a mate in the roster, a settled session of one (⏎
+ * resumes it), or an archived mate to reopen.
+ */
+export type InboxRow =
+  | { kind: 'mate'; mate: MateView; group: Attention }
+  | ({ kind: 'session' } & SettledRow)
+  | { kind: 'archived'; archived: ArchivedMate }
 
-export const rowId = (r: InboxRow) => (r.kind === 'mate' ? r.mate.id : `archived:${r.archived.id}`)
+export const rowId = (r: InboxRow) =>
+  r.kind === 'mate' ? r.mate.id : r.kind === 'session' ? `session:${r.session.id}` : `archived:${r.archived.id}`
 
 /** The rows ↑↓ walk, in order: every expanded group's. */
-export function inboxRows(groups: Grouped, archived: ArchivedMate[], expanded: Set<Attention>): InboxRow[] {
+export function inboxRows(groups: Grouped, settled: SettledRow[], archived: ArchivedMate[], expanded: Set<Attention>): InboxRow[] {
   const out: InboxRow[] = []
   for (const g of GROUPS) {
     if (!expanded.has(g.id)) continue
     for (const m of groups[g.id]) out.push({ kind: 'mate', mate: m, group: g.id })
-    if (g.id === 'settled') for (const c of archived) out.push({ kind: 'archived', archived: c })
+    if (g.id !== 'settled') continue
+    for (const s of settled) out.push({ kind: 'session', ...s })
+    for (const c of archived) out.push({ kind: 'archived', archived: c })
   }
   return out
 }
 
+/** A settled session's row: its mate, asleep, and what the session was. */
+function SessionRow({ row, now, sel, onSelect, onOpen }: { row: SettledRow; now: number; sel: boolean; onSelect(): void; onOpen(): void }) {
+  const { session: s, mate: m } = row
+  return (
+    <div
+      className={`ib-row session${sel ? ' sel' : ''} settled`}
+      role="option"
+      aria-selected={sel}
+      onMouseDown={(e) => (e.preventDefault(), onSelect())}
+      onDoubleClick={onOpen}
+    >
+      <span className="ib-icon">
+        <Glyph slot={m.slot} size={18} />
+      </span>
+      <span className="ib-text">
+        <span className="ib-who">
+          <span className="mono">#{m.number}</span> <b>{m.name ?? t('unnamed')}</b> <span className="ib-session">{s.title}</span>
+        </span>
+        <span className="ib-line">{s.last_message ?? t('No messages')}</span>
+      </span>
+      <span className="ib-age mono">{sel ? t('⏎ resume') : ago(s.updated_at, now)}</span>
+    </div>
+  )
+}
+
 interface Props {
   groups: Grouped
+  settled: SettledRow[]
   archived: ArchivedMate[]
   expanded: Set<Attention>
   selected: string | null
@@ -81,12 +116,12 @@ function MateRow({ m, group, now, sel, onSelect, onOpen }: { m: MateView; group:
   )
 }
 
-export function Inbox({ groups, archived, expanded, selected, now, later, onSelect, onOpen, onToggle, onLater }: Props) {
+export function Inbox({ groups, settled, archived, expanded, selected, now, later, onSelect, onOpen, onToggle, onLater }: Props) {
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
     list.current?.querySelector('.ib-row.sel')?.scrollIntoView({ block: 'nearest' })
   }, [selected])
-  const count = (g: Attention) => groups[g].length + (g === 'settled' ? archived.length : 0)
+  const count = (g: Attention) => groups[g].length + (g === 'settled' ? settled.length + archived.length : 0)
   return (
     <div className="inbox glass" role="dialog" aria-label={t('Inbox')}>
       <div className="ib-list" role="listbox" ref={list}>
@@ -112,6 +147,20 @@ export function Inbox({ groups, archived, expanded, selected, now, later, onSele
                       onOpen={() => onOpen({ kind: 'mate', mate: m, group: g.id })}
                     />
                   ))}
+                  {g.id === 'settled' &&
+                    settled.map((s) => {
+                      const row: InboxRow = { kind: 'session', ...s }
+                      return (
+                        <SessionRow
+                          key={s.session.id}
+                          row={s}
+                          now={now}
+                          sel={selected === rowId(row)}
+                          onSelect={() => onSelect(row)}
+                          onOpen={() => onOpen(row)}
+                        />
+                      )
+                    })}
                   {g.id === 'settled' &&
                     archived.map((c) => {
                       const row: InboxRow = { kind: 'archived', archived: c }
@@ -167,4 +216,4 @@ export function Inbox({ groups, archived, expanded, selected, now, later, onSele
 }
 
 /** The label used when the selected row is named elsewhere. */
-export const rowLabel = (r: InboxRow) => (r.kind === 'mate' ? label(r.mate) : (r.archived.name ?? t('archived mate')))
+export const rowLabel = (r: InboxRow) => (r.kind === 'archived' ? (r.archived.name ?? t('archived mate')) : label(r.mate))

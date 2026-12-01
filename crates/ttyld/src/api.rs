@@ -47,6 +47,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
+        .route("/v1/sessions/settled", get(settled_sessions))
         .route(
             "/v1/workspaces/{n}/team",
             get(team)
@@ -539,6 +540,10 @@ async fn workspace_sessions(
         page.before,
         page.limit.unwrap_or(100),
     )?))
+}
+
+async fn settled_sessions(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.settled_sessions()?))
 }
 
 async fn send(

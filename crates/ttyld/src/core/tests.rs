@@ -3626,14 +3626,32 @@ async fn a_mate_settled_for_a_day_sleeps_and_wakes_in_its_session() {
         assert_eq!(session_state(&f.core, &v.id).1, SessionState::Done);
     }
     assert_eq!(f.core.list().len(), 2);
+    // The inbox's Settled group lists both sessions, with their mates.
+    let settled = |core: &Core| -> Vec<String> {
+        let mut m: Vec<String> = core
+            .settled_sessions()
+            .unwrap()
+            .into_iter()
+            .map(|s| s.mate_id.unwrap())
+            .collect();
+        m.sort();
+        m
+    };
+    let mut both = vec![a.id.clone(), b.id.clone()];
+    both.sort();
+    assert_eq!(settled(&f.core), both);
 
-    // The next message wakes it in the same session, active again.
+    // The next message wakes it in the same session, active again, and it
+    // leaves the Settled list. An archived mate's sessions leave it too.
     f.core.send(to(&[&a.id], "back to it")).unwrap();
     assert!(!f.core.get(&a.id).unwrap().asleep);
     assert_eq!(
         session_state(&f.core, &a.id),
         (session, SessionState::Active)
     );
+    assert_eq!(settled(&f.core), vec![b.id.clone()]);
+    f.core.archive(&b.id).unwrap();
+    assert!(settled(&f.core).is_empty());
 }
 
 // ---- pull requests (core/prs.rs) -----------------------------------------

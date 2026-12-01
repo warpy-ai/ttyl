@@ -141,6 +141,7 @@ const ptBR: Record<string, string> = {
   'next group': 'próximo grupo',
   'close': 'fechar',
   'archived mate': 'parça arquivado',
+  '⏎ resume': '⏎ retomar',
   'ws {n}': 'ws {n}',
   'Shared · change it in Apps': 'Compartilhado · mude em Apps',
   'App…': 'App…',

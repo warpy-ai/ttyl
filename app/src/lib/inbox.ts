@@ -3,7 +3,7 @@
 // out each mate's group (`attention`); `attentionOf` mirrors its rule so a
 // row moves the moment you read a reply, before the next event arrives.
 
-import type { Attention, LaterReq, MateView, Status } from './types.ts'
+import type { Attention, LaterReq, MateView, SessionView, Status } from './types.ts'
 import { t, locale } from './i18n/index.ts'
 
 /** A mate stalled this long needs you (ttyl-api STALLED_NEEDS_YOU_MS). */
@@ -31,16 +31,48 @@ export type Grouped = Record<Attention, MateView[]>
 /** Most urgent first within Needs you: asks, then errors, then the rest. */
 const URGENCY: Record<Status, number> = { ask: 0, error: 1, stalled: 2, waiting: 3, running: 4 }
 
-/** Open mates by group, newest first. Helpers live in their parent's row. */
-export function groupMates(mates: MateView[], now: number): Grouped {
+/**
+ * Mates in the roster by group, newest first. Helpers live in their
+ * parent's row, and a settled mate whose session settled too shows as that
+ * session (`settledRows`), not twice.
+ */
+export function groupMates(mates: MateView[], now: number, settled: SessionView[] = []): Grouped {
   const out: Grouped = { needs_you: [], working: [], later: [], settled: [] }
-  for (const m of mates) if (!m.parent) out[attentionOf(m, now)].push(m)
+  const asSession = new Set(settled.map((s) => s.id))
+  for (const m of mates) {
+    if (m.parent) continue
+    const g = attentionOf(m, now)
+    if (g !== 'settled' || !m.session || !asSession.has(m.session)) out[g].push(m)
+  }
   const newest = (a: MateView, b: MateView) => b.status_since - a.status_since
   out.needs_you.sort((a, b) => URGENCY[a.status] - URGENCY[b.status] || newest(a, b))
   out.working.sort(newest)
   out.later.sort((a, b) => laterKey(a) - laterKey(b))
   out.settled.sort((a, b) => (b.settled_since ?? 0) - (a.settled_since ?? 0))
   return out
+}
+
+/** A settled session in the Settled group, with the mate it belongs to. */
+export interface SettledRow {
+  session: SessionView
+  mate: MateView
+}
+
+/** Settled sessions of mates in the roster, newest first. */
+export function settledRows(settled: SessionView[], mates: MateView[]): SettledRow[] {
+  const byId = new Map(mates.map((m) => [m.id, m]))
+  return settled
+    .flatMap((session) => {
+      const mate = session.mate_id ? byId.get(session.mate_id) : undefined
+      return mate && !mate.parent && session.state === 'done' ? [{ session, mate }] : []
+    })
+    .sort((a, b) => b.session.updated_at - a.session.updated_at)
+}
+
+/** Keeps the Settled list current as sessions change on the stream. */
+export function mergeSettled(list: SessionView[], s: SessionView): SessionView[] {
+  const rest = list.filter((x) => x.id !== s.id)
+  return s.state === 'done' ? [s, ...rest] : rest
 }
 
 /** "Until it changes" sorts last. */
