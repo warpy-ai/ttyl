@@ -3,11 +3,12 @@ import TtylKit
 
 /// Home: the honeycomb as an overview, then the queue. What needs you comes
 /// first, with its decision a tap away; then what's working, put off, and
-/// done. Typing happens inside a mate, never here.
+/// done. The field in the bar starts a new mate; talking to one happens
+/// inside it.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: HomeTab = .home
-    @State private var showNewMate = false
+    @FocusState private var composing: Bool
     @State private var showSettings = false
     @State private var showAllDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -24,7 +25,7 @@ struct HomeView: View {
                             if model.connection == .connecting && model.board.host.isEmpty {
                                 Connecting(name: model.pairing?.macName ?? "Mac")
                             } else {
-                                EmptyHome(onStart: { showNewMate = true })
+                                EmptyHome(onStart: { composing = true })
                             }
                         }
                     } else {
@@ -34,11 +35,19 @@ struct HomeView: View {
                 page(.workspaces) {
                     WorkspacesView(onPinchIn: { tab = .home })
                 }
-                PillBar(tab: $tab, onNew: { showNewMate = true })
+                if composing {
+                    // Tapping away puts the keyboard down and keeps the draft.
+                    Color.black.opacity(0.35)
+                        .ignoresSafeArea()
+                        .onTapGesture { composing = false }
+                        .transition(.opacity)
+                }
+                HomeBar(tab: $tab, composing: $composing)
                     .padding(.bottom, 8)
             }
             .animation(Motion.fade, value: mates.isEmpty)
             .animation(Motion.fade, value: tab)
+            .animation(Motion.fade, value: composing)
             .background(Theme.bg.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Route.self) { route in
@@ -48,7 +57,6 @@ struct HomeView: View {
                 }
             }
         }
-        .sheet(isPresented: $showNewMate) { NewMateSheet().presentationDetents([.large]) }
         .sheet(isPresented: $showSettings) { SettingsView() }
     }
 
@@ -59,6 +67,8 @@ struct HomeView: View {
             .opacity(tab == p ? 1 : 0)
             .allowsHitTesting(tab == p)
             .accessibilityHidden(tab != p)
+            // The keyboard lifts the bar, not the comb.
+            .ignoresSafeArea(.keyboard)
     }
 
     private var queue: some View {
@@ -475,77 +485,6 @@ struct BriefingCard: View {
             }
         }
         return s
-    }
-}
-
-// ---- floating bar -------------------------------------------------------------
-
-enum HomeTab: CaseIterable {
-    case home, workspaces
-
-    var icon: String {
-        switch self {
-        case .home: return "house"
-        case .workspaces: return "square.grid.2x2"
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .home: return t("Home")
-        case .workspaces: return t("Workspaces")
-        }
-    }
-}
-
-/// The Home and Workspaces tabs and a new mate, floating over the bottom of
-/// the screen.
-struct PillBar: View {
-    @Binding var tab: HomeTab
-    var onNew: () -> Void
-    @Namespace private var selection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 2) {
-                ForEach(HomeTab.allCases, id: \.self) { page in
-                    Button { tab = page } label: {
-                        Image(systemName: page.icon)
-                            .font(.system(size: 17, weight: .medium))
-                            .foregroundStyle(tab == page ? Theme.bg : Theme.dim)
-                            .frame(width: 58, height: 44)
-                            .background {
-                                if tab == page {
-                                    Capsule().fill(Theme.text).matchedGeometryEffect(id: "selected", in: selection)
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(page.label)
-                    .accessibilityAddTraits(tab == page ? .isSelected : [])
-                }
-            }
-            .padding(4)
-            .background(.ultraThinMaterial, in: Capsule())
-            .background(Theme.surface.opacity(0.7), in: Capsule())
-            .overlay(Capsule().stroke(Theme.edge))
-            .animation(reduceMotion ? nil : Motion.settle, value: tab)
-            Button(action: onNew) {
-                Image(systemName: "plus")
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(Theme.text)
-                    .frame(width: 52, height: 52)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .background(Theme.surface.opacity(0.7), in: Circle())
-                    .overlay(Circle().stroke(Theme.edge))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("New mate")
-        }
-        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
-        .sensoryFeedback(.selection, trigger: tab)
     }
 }
 
