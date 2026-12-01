@@ -373,7 +373,9 @@ pub(super) fn search(
             RecallScope::Team => "this project's memory, its mates' memory or its sessions",
         };
         return Ok(format!(
-            "Nothing in {place} matches “{asked}”. Ask the person if you need it."
+            "Nothing in {place} matches “{asked}”. The search matches words, not meaning: \
+             try the words a note about it would use (the system, the vendor, the feature) \
+             before you ask the person."
         ));
     }
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
