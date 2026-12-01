@@ -77,7 +77,7 @@ The short version: [[⌥Space]] to bring the window up and type, `@name` or [[�
 | [[⌥⌘A]] | Even out every session and put an expanded one back. |
 | [[⌥⌘M]] | Hide every session. Again, with none showing, bring the same sessions back. |
 | [[⌘]]] / [[⌘[]] | Open (or next tab of) / close the helpers side panel. |
-| [[⌘⇧W]] | Close the mate (confirm in the card). On a terminal tab: close the tab. |
+| [[⌘⇧W]] | Archive the mate (confirm in the card). On a terminal tab: close the tab. |
 
 ## Voice
 
@@ -93,7 +93,7 @@ The short version: [[⌥Space]] to bring the window up and type, `@name` or [[�
 | --- | --- |
 | Click a mate's icon in the title bar | Switch to it and open its session. |
 | [[⌘]]-click an icon | Add it to a group target. |
-| Right-click an icon | Rename, Minimize, Move to workspace, Close mate. |
+| Right-click an icon | Rename, Minimize, Move to workspace, Archive mate. |
 | Click a workspace's name | Show that workspace. Right-click for its settings. |
 | Drag a header onto a session | Swap them. |
 | Drag the gap between sessions | Move the split. |

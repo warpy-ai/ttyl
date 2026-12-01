@@ -12,9 +12,9 @@ ttyl sorts your mates for you. [Helpers](/docs/helpers/) show on their parent's 
 | **Needs you** | An approval, question, merge or error; a reply you haven't seen; back from Later; or stalled for 10 minutes. |
 | **Working** | Running, or stalled for under 10 minutes. Background sends land here. |
 | **Later** | Put off with [[⌘L]]. Its notifications wait until the time comes, or until it replies, asks or fails. |
-| **Settled** | Idle with its last reply read, then closed mates from the last 30 days. |
+| **Settled** | Idle with its last reply read, then settled sessions (newest first), then mates archived in the last 30 days. |
 
-Later mates wear a small sand crescent on their icon. Settled icons fade until you hover or target them. A mate settled for a day closes itself, unless its session is open.
+Later mates wear a small sand crescent on their icon. Settled icons fade until you hover or target them. A mate settled for a day settles its session and sleeps; it stays in the roster, and your next message wakes it in that session.
 
 ## The Inbox column
 
@@ -36,7 +36,7 @@ Each row shows the mate, its workspace and one line: the question, the error, or
 | --- | --- |
 | [[↑]] [[↓]] | Move the highlight, and the target with it. |
 | Type, then [[⏎]] | Reply to the highlighted mate. |
-| [[⌘O]] | Open its session and mark it read. [[⏎]] on an empty field does the same, and reopens a closed mate. |
+| [[⌘O]] | Open its session and mark it read. [[⏎]] on an empty field does the same, resumes a settled session, and reopens an archived mate. |
 | [[⌘⏎]] / [[⌘⌫]] / [[⌥1]]–[[⌥9]] | Allow, deny or pick an answer, through the ask strip under the stack. |
 | [[⌘E]] | Settle it: mark it read and bring it out of Later. |
 | [[⌘L]] | Put it off until later. |

@@ -7,7 +7,7 @@ description: Every open mate is a session in the window, with its conversation, 
 
 Each open mate is a session in the [window](/docs/desktop/), a solid panel tiled beside the others.
 
-- **Header**: the mate's glyph and agent, `#3 research`, its status in words (`running · reading 4 files`), pull request chips, then the tab strip, and open in editor, stop, minimize, focus, expand and close. The header is the drag handle.
+- **Header**: the mate's glyph and agent, `#3 research`, its status in words (`running · reading 4 files`), pull request chips, then the tab strip, and open in editor, stop, minimize, focus, expand and hide. The header is the drag handle.
 - **Messages**: yours right-aligned in a bubble; the mate's as plain text with Markdown, so long answers read like notes. Replies stream in word by word. Code blocks are highlighted, with a copy button.
 - **Status line**: while the mate works, an animated status at the foot of the conversation ("Analyzing · reading the tiling code · 42s"). A reply that took more than five seconds gets a quiet `Worked for 1m 04s`.
 - **Rail**: once there are three messages, a dash per message runs down the right edge instead of a scrollbar. Dashes grow as the pointer nears; click one to jump to that message.
@@ -42,7 +42,7 @@ Under the header, a tab strip. **Stream**, the conversation, is always first. `+
 Opening a session gives it a share of the window; the others slide over to make room. They share the space under the title bar and above the input bar, beside the [Inbox column](/docs/inbox/#the-inbox-column) while it shows.
 
 - A session gets a column of its own while one still fits at **320 pt** wide. After that it joins the column with the fewest sessions and they stack.
-- Hiding or closing a session gives its space back to its neighbours.
+- Hiding a session gives its space back to its neighbours.
 - Sessions glide into place on a quick curve with a soft landing, and new ones pop in.
 
 ![Three mate sessions tiled side by side above the input bar](/shots/guide/tiles-three.webp)
@@ -72,7 +72,7 @@ Opening a session gives it a share of the window; the others slide over to make 
 | [[⌘W]] / [[⌘M]] | Hide the focused session. The mate keeps working. |
 | [[⌘T]] | A new terminal tab in the focused session. |
 | [[⌃Tab]] | The next tab. |
-| [[⌘⇧W]] or [[⌥]]-click `×` | Close the mate (asks once, then it saves its memory). On a terminal tab, [[⌘⇧W]] closes that tab. |
+| [[⌘⇧W]] or [[⌥]]-click `×` | Archive the mate (asks once, then it saves its memory and leaves the roster). On a terminal tab, [[⌘⇧W]] closes that tab. |
 | [[⌘J]] | Move the keyboard into the addressed mate's session; arrows, Page Up/Down and Space scroll. Again to come back. |
 | [[⌘L]] | Back to the input bar. |
 

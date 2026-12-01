@@ -22,8 +22,8 @@ ttyl send @all daily, por favor
 ttyl log research                         # a conversa dele
 ttyl rename 3 api
 ttyl restart research                     # um parça cuja sessão morreu
-ttyl close research                       # salva a memória, depois encerra a sessão
-ttyl closed                               # fechados nos últimos 30 dias
+ttyl archive research                     # salva a memória, sai da lista, guarda as sessões
+ttyl archived                             # arquivados nos últimos 30 dias
 ttyl reopen <id>
 ttyl watch                                # mostra eventos ao vivo
 ttyl status                               # quem está fazendo o quê

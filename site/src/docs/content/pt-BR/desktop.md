@@ -22,7 +22,7 @@ Passe o mouse num ícone pra ver `#3 research · rodando · 2 min` e a nota atua
 | Clicar num ícone | Abre ou foca a sessão do parça, chama ele, torna o workspace dele o atual. |
 | [[⌘]]-clique | Põe o parça num destino em grupo (ou tira). |
 | Clique duplo | Expande a sessão por cima das outras. |
-| Clique direito | Renomear · Minimizar · Mover pro workspace · Fechar parça. |
+| Clique direito | Renomear · Minimizar · Mover pro workspace · Arquivar parça. |
 | Arrastar pra barra | Anexa a sessão do parça [como contexto](/docs/input-bar/#give-a-mate-another-mates-work). |
 
 ## Sessões {#sessions}
@@ -71,7 +71,7 @@ Tirar um print (os dois ⇧)
 Organizar janelas            ⌥⌘A
 Workspaces…  Daily do time
 Skills…  Rotinas…  Perfis…  Apps…  Celular…
-Reabrir ›                    parças fechados nos últimos 30 dias
+Reabrir ›                    parças arquivados nos últimos 30 dias
 Voz: Desligado ›             Desligado · Segurar para falar (⌃⌥Space) · Microfone aberto ⌥⌘V
 Ler respostas em voz alta ›  Desligado · Quando eu falar · Curto · Toda resposta · Parar de falar
 Vozes e notificações…

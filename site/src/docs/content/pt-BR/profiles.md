@@ -43,7 +43,7 @@ O `CLAUDE.md` do perfil define quem são os parças dele. Os parças são úteis
 | 2 | Espirituoso | Padrão. Uma linha seca quando o clima deixa. |
 | 3 | Sem filtro (de leve) | Zoa o seu código (com carinho). Nunca pra perfis que lidam com outras pessoas. |
 
-Mude no meio da conversa: `pega leve`, `spice 3` ou `fica sem graça` define pra aquele parça até ele fechar.
+Mude no meio da conversa: `pega leve`, `spice 3` ou `fica sem graça` define pra aquele parça até ele ser arquivado.
 
 ## Memória {#memory}
 
@@ -52,7 +52,7 @@ A memória é do perfil, então o que um parça aprende o próximo já sabe.
 - **Lembrado**: fatos duradouros sobre você e o seu trabalho (pessoas, projetos, preferências, decisões e o porquê), e correções, pra nenhum parça repetir um erro.
 - **Nunca lembrado**: segredos, tokens, qualquer coisa que você marcar como privada, detalhes de tarefas pontuais.
 - Cada escrita mostra uma fichinha `anotado` na janela. Passe o mouse pra ver o que foi anotado; clique pra abrir o arquivo.
-- Fechar um parça dá a ele um último turno pra salvar o que for duradouro.
+- Arquivar um parça dá a ele um último turno pra salvar o que for duradouro.
 - `esquece isso` ou `esquece o que você sabe sobre X` tira a entrada e diz o que foi tirado.
 
 A memória é Markdown comum em `memory/`, um arquivo por assunto, com índice no `CLAUDE.md`.

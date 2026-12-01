@@ -41,7 +41,7 @@ A hollow ring means no progress for a while. [[⌘.]] stops the turn; `ttyl rest
 
 ### I can't start another mate
 
-Nine are open at most. ttyl closes the oldest *settled* mate to make room; if none is settled, close one ([[⌘⇧W]]) or settle one in the inbox ([[⌘E]]).
+Nine sessions run at most. ttyl settles the mate that has been idle longest to make room; when all nine are busy, wait for one to finish, archive one ([[⌘⇧W]]) or settle one in the inbox ([[⌘E]]).
 
 ### Voice doesn't hear me
 

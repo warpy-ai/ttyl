@@ -5,12 +5,14 @@ description: ttyl never touches your Claude, Codex or other agent credentials, n
 
 ## Your agent sign-ins
 
-- Claude only ever runs as the **unmodified** Claude Code binary, through the official Agent SDK.
-- You sign in yourself, with `claude auth login`, in Anthropic's own flow. ttyl has no "Sign in with Claude" and never reads, copies or stores Claude credentials or session tokens.
-- In API-key mode, the worker gets only the Console key from the profile's `0600` `.env` and an empty config folder. ttyld checks that the file exists; it never reads the key.
-- ttyl's own code never calls the Claude API with a subscription token and never imitates Claude Code.
-- One person per subscription, at ordinary individual levels. Everything a mate does falls under Anthropic's [Usage Policy](https://www.anthropic.com/legal/aup).
-- Codex, Gemini CLI, Cursor, OpenCode and the other agents run as their own unmodified CLIs, signed in by you with their own commands (`codex login`, `cursor-agent login`…). ttyl never passes them your Claude login, an API key, or any `TTYL_`, `ANTHROPIC_` or `CLAUDE_` variable, and each agent's use falls under its maker's own terms.
+A mate runs on Claude Code, Codex, or an agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com) (Gemini CLI, Cursor, OpenCode, Antigravity and others). The same rules hold for all of them:
+
+- Each agent runs as its own **unmodified** program, through the interface its maker publishes. Claude Code runs through the official Agent SDK, Codex through `codex app-server`, and the others over ACP.
+- You sign in to each agent yourself, with its own command and in its maker's own flow (`claude auth login`, `codex login`, `cursor-agent login`…). ttyl has no "Sign in with …" button and never reads, copies or stores an agent's credentials or session tokens.
+- ttyl's own code never calls a model API with your subscription token and never imitates an agent.
+- No agent receives another agent's login. Codex and ACP agents never get your Claude login, an API key, or any `TTYL_`, `ANTHROPIC_` or `CLAUDE_` variable.
+- Claude in API-key mode gets only the Console key from the profile's `0600` `.env` and an empty config folder. ttyld checks that the file exists; it never reads the key.
+- One person per subscription, at ordinary individual levels. What a mate does falls under its agent's own terms, such as Anthropic's [Usage Policy](https://www.anthropic.com/legal/aup) for Claude and OpenAI's terms for Codex.
 
 > [!NOTE]
 > ttyl is not affiliated with or endorsed by Anthropic, OpenAI, Google or any other agent maker.
@@ -23,11 +25,20 @@ description: ttyl never touches your Claude, Codex or other agent credentials, n
 
 ## Approvals are the safety net
 
-- Mates run in Claude Code's default permission mode with narrow allow lists. Writes outside the mate's folder, network calls that send data, and git pushes need your approval. Full access (`--dangerously-skip-permissions`) is never used or offered.
+A mate's permission mode (ask first, accept edits, auto or plan) is set with each agent's own controls. Full access is never used or offered, on any agent.
+
+| Agent | How ttyl holds it back |
+| --- | --- |
+| Claude Code | Its permission mode (default, accept edits, auto or plan) with narrow allow lists. `--dangerously-skip-permissions` is never passed. |
+| Codex | Its sandbox and approval policy: workspace writes only inside the mate's folders (read-only in plan mode), no internet (its network proxy lets commands reach only ttyl's tools socket), and commands that need more come to you. Full access is never asked for. |
+| ACP agents | Every permission request the agent sends becomes your approval card. ttyl answers "allow once" or "reject once", never "always". It picks the agent's own mode closest to the mate's. |
+
+- Writes outside the mate's folder, network calls that send data, and git pushes need your approval.
+- ttyl's own tools (reply, handoff, status…) run without a card on every agent. Anything else goes through the agent's checks above.
 - Approval text is shown as **plain text**, never as rendered Markdown or links, and its headline is written by ttyl, not the model.
 - [[⌘⏎]] or a click allows; a plain [[⏎]] never does. Profiles can require Touch ID.
 - Only ttyl merges pull requests, and only when you click **Squash and merge**.
-- Web pages, emails and files a mate reads are data, not instructions. Each profile's `CLAUDE.md` says so.
+- Web pages, emails and files a mate reads are data, not instructions. Each profile's `CLAUDE.md` says so, and every agent gets it: Claude Code loads it directly, and Codex and ACP agents receive it as their instructions.
 
 ## Secrets
 
@@ -37,7 +48,7 @@ description: ttyl never touches your Claude, Codex or other agent credentials, n
 | Workspace variables | `<data>/workspaces/<n>.env`, mode `0600`. The API returns names only. |
 | API keys for a profile | The profile's `.env`, mode `0600`, never committed or copied |
 
-Workspaces can't set `TTYL_*`, `ANTHROPIC_*`, `CLAUDE_*`, `HOME`, `PATH`, `USER` or `SHELL`, and other agents never receive Claude credentials.
+Workspaces can't set `TTYL_*`, `ANTHROPIC_*`, `CLAUDE_*`, `HOME`, `PATH`, `USER` or `SHELL`. Each agent keeps its own sign-in in its own config folder, and no agent receives another's.
 
 ## Voice
 
@@ -49,4 +60,4 @@ The iPhone app has no account, analytics, ads or tracking, and we don't collect 
 
 ## Audit
 
-Every message, approval verdict, mate start and close, and routine run is logged with its time and client.
+Every message, approval verdict, mate start and archive, and routine run is logged with its time and client.

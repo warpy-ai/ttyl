@@ -40,8 +40,8 @@ research, code: comparem notas  → research e code
 | `@workspace:nome` que não bate com nenhum workspace | Fica como texto. Os nomes batem ignorando maiúsculas, com espaços virando traços ("My App" é `my-app`). |
 | `@palavra` no meio da frase que não é ninguém | Fica como texto. Só uma menção desconhecida *no começo* inicia um parça. |
 | Um nome no começo que também é palavra (`nota, comprar leite`) | Vai pro `nota`. Comece com um espaço ou `\nota,` pra mandar como está. |
-| Um número cujo parça acabou de fechar | Fica reservado por 10 minutos, pra [[⌘3]] nunca cair num desconhecido. |
-| Um destino fecha enquanto você digita | A ficha dele fica vermelha e o envio trava até você tirar ela. |
+| Um número cujo parça acabou de ser arquivado | Fica reservado por 10 minutos, pra [[⌘3]] nunca cair num desconhecido. |
+| Um destino é arquivado enquanto você digita | A ficha dele fica vermelha e o envio trava até você tirar ela. |
 
 ## Vários parças, uma mensagem {#many-mates-one-message}
 
@@ -63,6 +63,10 @@ Um parça novo só tem o número. Depois da primeira resposta ele sugere um nome
 
 ## Quantos parças {#how-many-mates}
 
-Até nove abertos ao mesmo tempo, numerados de `1` a `9` ([ajudantes](/docs/helpers/) não contam). Iniciar um décimo fecha o parça *resolvido* mais antigo, de preferência um sem janela aberta; só quando nenhum está resolvido o início é recusado.
+Quantos você quiser. Um parça fica na lista, com o número dele, até você arquivar. Números acima de `9` também funcionam: [[⌘1]]–[[⌘9]] chegam de `1` a `9`, e os maiores vão pelo nome, [[⌘K]] ou `@nome`.
 
-Fechar um parça dá a ele um último turno pra salvar o que valer a pena lembrar ("Fechando: anotei 2 coisas"). Parças fechados ficam no grupo Resolvidos da caixa de entrada por 30 dias; reabrir um começa uma sessão nova com as últimas 20 mensagens como contexto.
+O limite é de sessões rodando: nove ao mesmo tempo ([ajudantes](/docs/helpers/) não contam). Quando um parça precisa iniciar ou acordar com nove rodando, o que está parado há mais tempo resolve a sessão dele e vai dormir. Ele mantém o número e o lugar, e sua próxima mensagem acorda ele na mesma sessão. Se nenhum dos nove está parado, o início é recusado: deixe um terminar ou arquive um.
+
+Um parça parado há um dia resolve do mesmo jeito. A sessão dele vai pro [grupo Resolvidos](/docs/inbox/), e o parça dorme até você escrever pra ele.
+
+Arquivar um parça ([[⌘⇧W]]) tira ele da lista. Antes ele salva o que valer a pena lembrar, e as sessões dele ficam guardadas. Parças arquivados ficam no grupo Resolvidos por 30 dias; reabrir um começa uma sessão nova com as últimas 20 mensagens como contexto.

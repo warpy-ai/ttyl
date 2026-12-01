@@ -5,12 +5,14 @@ description: O ttyl nunca encosta nas credenciais do Claude, do Codex ou de outr
 
 ## Os logins dos seus agentes {#your-agent-sign-ins}
 
-- O Claude só roda como o binário do Claude Code **sem modificação**, pelo Agent SDK oficial.
-- Quem faz login é você, com `claude auth login`, no fluxo da própria Anthropic. O ttyl não tem "Entrar com o Claude" e nunca lê, copia nem guarda credenciais ou tokens de sessão do Claude.
-- No modo chave de API, o worker recebe só a chave do Console do `.env` `0600` do perfil e uma pasta de config vazia. O ttyld confere se o arquivo existe; ele nunca lê a chave.
-- O código do próprio ttyl nunca chama a API do Claude com um token de assinatura e nunca imita o Claude Code.
-- Uma pessoa por assinatura, em níveis comuns de uso individual. Tudo que um parça faz está sujeito à [Política de Uso](https://www.anthropic.com/legal/aup) da Anthropic.
-- Codex, Gemini CLI, Cursor, OpenCode e os outros agentes rodam como as próprias CLIs sem modificação, logados por você com os comandos deles (`codex login`, `cursor-agent login`…). O ttyl nunca passa pra eles o seu login do Claude, uma chave de API nem nenhuma variável `TTYL_`, `ANTHROPIC_` ou `CLAUDE_`, e o uso de cada agente segue os termos do próprio fabricante.
+Um parça roda no Claude Code, no Codex ou num agente que fala o [Agent Client Protocol](https://agentclientprotocol.com) (Gemini CLI, Cursor, OpenCode, Antigravity e outros). As mesmas regras valem pra todos:
+
+- Cada agente roda como o próprio programa **sem modificação**, pela interface que o fabricante publica. O Claude Code roda pelo Agent SDK oficial, o Codex pelo `codex app-server`, e os outros pelo ACP.
+- Quem faz login em cada agente é você, com o comando dele e no fluxo do próprio fabricante (`claude auth login`, `codex login`, `cursor-agent login`…). O ttyl não tem botão "Entrar com …" e nunca lê, copia nem guarda credenciais ou tokens de sessão de um agente.
+- O código do próprio ttyl nunca chama a API de um modelo com o token da sua assinatura e nunca imita um agente.
+- Nenhum agente recebe o login de outro. O Codex e os agentes ACP nunca recebem o seu login do Claude, uma chave de API nem nenhuma variável `TTYL_`, `ANTHROPIC_` ou `CLAUDE_`.
+- O Claude no modo chave de API recebe só a chave do Console do `.env` `0600` do perfil e uma pasta de config vazia. O ttyld confere se o arquivo existe; ele nunca lê a chave.
+- Uma pessoa por assinatura, em níveis comuns de uso individual. O que um parça faz segue os termos do agente dele, como a [Política de Uso](https://www.anthropic.com/legal/aup) da Anthropic pro Claude e os termos da OpenAI pro Codex.
 
 > [!NOTE]
 > O ttyl não tem vínculo nem aval da Anthropic, da OpenAI, do Google ou de nenhum outro fabricante de agente.
@@ -23,11 +25,20 @@ description: O ttyl nunca encosta nas credenciais do Claude, do Codex ou de outr
 
 ## As aprovações são a rede de proteção {#approvals-are-the-safety-net}
 
-- Os parças rodam no modo de permissão padrão do Claude Code com listas de permitidos bem estreitas. Escritas fora da pasta do parça, chamadas de rede que mandam dados e pushes no git precisam da sua aprovação. Acesso total (`--dangerously-skip-permissions`) nunca é usado nem oferecido.
+O modo de permissão de um parça (perguntar antes, aceitar edições, auto ou plano) é aplicado com os controles do próprio agente. Acesso total nunca é usado nem oferecido, em nenhum agente.
+
+| Agente | Como o ttyl segura ele |
+| --- | --- |
+| Claude Code | O modo de permissão dele (padrão, aceitar edições, auto ou plano) com listas de permitidos bem estreitas. `--dangerously-skip-permissions` nunca é passado. |
+| Codex | O sandbox e a política de aprovação dele: escrita só nas pastas do parça (só leitura no modo plano), sem internet (o proxy de rede dele só deixa os comandos chegarem ao socket de ferramentas do ttyl), e comandos que precisam de mais vêm pra você. Acesso total nunca é pedido. |
+| Agentes ACP | Todo pedido de permissão que o agente manda vira o seu cartão de aprovação. O ttyl responde "permitir uma vez" ou "recusar uma vez", nunca "sempre". Ele escolhe o modo do próprio agente mais perto do modo do parça. |
+
+- Escritas fora da pasta do parça, chamadas de rede que mandam dados e pushes no git precisam da sua aprovação.
+- As ferramentas do próprio ttyl (resposta, handoff, status…) rodam sem cartão em todo agente. O resto passa pelas verificações do agente acima.
 - O texto da aprovação aparece como **texto puro**, nunca como Markdown renderizado ou link, e a manchete dele é escrita pelo ttyl, não pelo modelo.
 - [[⌘⏎]] ou um clique permite; um [[⏎]] simples nunca permite. Perfis podem exigir Touch ID.
 - Só o ttyl faz merge de pull requests, e só quando você clica em **Squash and merge**.
-- Páginas web, e-mails e arquivos que um parça lê são dados, não instruções. O `CLAUDE.md` de cada perfil diz isso.
+- Páginas web, e-mails e arquivos que um parça lê são dados, não instruções. O `CLAUDE.md` de cada perfil diz isso, e todo agente recebe ele: o Claude Code carrega direto, e o Codex e os agentes ACP recebem como instruções.
 
 ## Segredos {#secrets}
 
@@ -37,7 +48,7 @@ description: O ttyl nunca encosta nas credenciais do Claude, do Codex ou de outr
 | Variáveis do workspace | `<data>/workspaces/<n>.env`, modo `0600`. A API devolve só os nomes. |
 | Chaves de API de um perfil | O `.env` do perfil, modo `0600`, nunca com commit nem copiado |
 
-Workspaces não podem definir `TTYL_*`, `ANTHROPIC_*`, `CLAUDE_*`, `HOME`, `PATH`, `USER` nem `SHELL`, e outros agentes nunca recebem credenciais do Claude.
+Workspaces não podem definir `TTYL_*`, `ANTHROPIC_*`, `CLAUDE_*`, `HOME`, `PATH`, `USER` nem `SHELL`. Cada agente guarda o próprio login na própria pasta de config, e nenhum recebe o de outro.
 
 ## Voz {#voice}
 
@@ -49,4 +60,4 @@ O app do iPhone não tem conta, analytics, anúncios nem rastreamento, e a gente
 
 ## Auditoria {#audit}
 
-Toda mensagem, veredito de aprovação, início e fechamento de parça e execução de rotina fica registrada com a hora e o cliente.
+Toda mensagem, veredito de aprovação, início e arquivamento de parça e execução de rotina fica registrada com a hora e o cliente.

@@ -40,8 +40,8 @@ research, code: compare notes   → both research and code
 | `@workspace:name` that matches no workspace | Stays plain text. Names are matched ignoring case, with spaces as dashes ("My App" is `my-app`). |
 | `@word` mid-sentence that names nobody | Stays plain text. Only a *leading* unknown mention starts a mate. |
 | A leading name that's also a word (`note, buy milk`) | Routes to `note`. Start with a space or `\note,` to send it literally. |
-| A number whose mate just closed | Reserved for 10 minutes, so [[⌘3]] never lands on a stranger. |
-| A target closes while you type | Its chip turns red and sending is blocked until you remove it. |
+| A number whose mate was just archived | Reserved for 10 minutes, so [[⌘3]] never lands on a stranger. |
+| A target is archived while you type | Its chip turns red and sending is blocked until you remove it. |
 
 ## Many mates, one message
 
@@ -63,6 +63,10 @@ A new mate only has its number. After its first reply it suggests a name once (`
 
 ## How many mates
 
-Up to nine are open at once, numbered `1`–`9` ([helpers](/docs/helpers/) don't count). Starting a tenth closes the oldest *settled* mate, preferring one whose box isn't open; only when none is settled is the start refused.
+As many as you like. A mate stays in the roster, with its number, until you archive it. Numbers past `9` work too: [[⌘1]]–[[⌘9]] reach `1` to `9`, and higher ones go by name, [[⌘K]] or `@name`.
 
-Closing a mate gives it one last turn to save anything worth remembering ("Wrapping up: noted 2 things"). Closed mates stay in the inbox's Settled group for 30 days; reopening one starts a new session with its last 20 messages as context.
+What's capped is running sessions: nine at once ([helpers](/docs/helpers/) don't count). When a mate needs to start or wake with nine running, the one that has been idle longest settles its session and goes to sleep. It keeps its number and its place, and your next message wakes it in the same session. If none of the nine is idle, the start is refused: let one finish, or archive one.
+
+A mate idle for a day settles the same way. Its session moves to the inbox's [Settled group](/docs/inbox/), and the mate sleeps until you write to it.
+
+Archiving a mate ([[⌘⇧W]]) takes it out of the roster. It saves anything worth remembering first, and its sessions are kept. Archived mates stay in the Settled group for 30 days; reopening one starts a new session with its last 20 messages as context.
