@@ -94,27 +94,52 @@ struct Latest {
 }
 
 impl Core {
-    /// The mate's artifacts folder (docs/ARTIFACTS.md, "Fallback folder"),
-    /// made if missing. It's outside the workspace, so the owner's checkout
-    /// stays clean and no two mates share one. Canonical, so a file in it
-    /// has one path however it's reached.
-    pub(super) fn artifact_folder(&self, mate_id: &str) -> std::io::Result<PathBuf> {
-        let dir = self
-            .cfg
+    fn artifacts_root(&self, mate_id: &str) -> PathBuf {
+        self.cfg
             .data_dir
             .join("mates")
             .join(mate_id)
-            .join("artifacts");
+            .join("artifacts")
+    }
+
+    /// The mate's artifacts folder for one workspace (docs/ARTIFACTS.md,
+    /// "Fallback folder"), made if missing. It's outside the workspace, so
+    /// the owner's checkout stays clean, no two mates share one, and the
+    /// same file name in two workspaces is two artifacts. Canonical, so a
+    /// file in it has one path however it's reached.
+    pub(super) fn artifact_folder(
+        &self,
+        mate_id: &str,
+        workspace: u32,
+    ) -> std::io::Result<PathBuf> {
+        let dir = self.artifacts_root(mate_id).join(workspace.to_string());
         std::fs::create_dir_all(&dir)?;
         dir.canonicalize()
     }
 
-    /// When a turn of the mate's ended since the last call, publishes each
-    /// file at the top of its artifacts folder, oldest first, as the next
-    /// version of the artifact for that path. A file is read again only
-    /// once its size or mtime changes, so a file publishing refuses
-    /// (binary, too big) is logged once, and the mate's box hears nothing
-    /// of it.
+    /// Each of the mate's artifacts folders. A worker keeps the folder it
+    /// started with when its mate moves without a restart, so all of them
+    /// are published.
+    fn artifact_folders(&self, mate_id: &str) -> Vec<PathBuf> {
+        let Ok(root) = self.artifacts_root(mate_id).canonicalize() else {
+            return Vec::new();
+        };
+        std::fs::read_dir(root)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .filter(|e| {
+                e.file_name()
+                    .to_str()
+                    .is_some_and(|n| n.parse::<u32>().is_ok())
+            })
+            .map(|e| e.path())
+            .collect()
+    }
+
+    /// [`Self::publish_folders`] when a turn of the mate's ended since the
+    /// last call.
     /// Never call with the core locked.
     pub(super) fn publish_artifact_folder(&self, mate_id: &str) {
         let ended = self
@@ -122,16 +147,22 @@ impl Core {
             .live
             .get_mut(mate_id)
             .is_some_and(|l| std::mem::take(&mut l.turn_ended));
-        if !ended {
-            return;
+        if ended {
+            self.publish_folders(mate_id);
         }
-        let Ok(dir) = self.artifact_folder(mate_id) else {
-            return;
-        };
-        let mut files: Vec<(SystemTime, PathBuf, u64)> = std::fs::read_dir(&dir)
+    }
+
+    /// Publishes each file at the top of the mate's artifacts folders,
+    /// oldest first, as the next version of the artifact for that path. A
+    /// file is read again only once its size or mtime changes, so a file
+    /// publishing refuses (binary, too big) is logged once, and the mate's
+    /// box hears nothing of it.
+    /// Never call with the core locked.
+    pub(super) fn publish_folders(&self, mate_id: &str) {
+        let mut files: Vec<(SystemTime, PathBuf, u64)> = self
+            .artifact_folders(mate_id)
             .into_iter()
-            .flatten()
-            .flatten()
+            .flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten().flatten())
             .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
             .filter_map(|e| {
                 // Not followed, so links and folders are left out.
@@ -211,14 +242,7 @@ impl Core {
         let source = source_path.to_string_lossy().into_owned();
         let title = title.and_then(clean_title);
         let mut inner = self.lock();
-        let workspace: u32 = inner
-            .db
-            .query_row(
-                "SELECT workspace FROM mates WHERE id = ?1",
-                [mate_id],
-                |r| r.get(0),
-            )
-            .optional()?
+        let workspace = sessions::workspace_of(&inner.db, mate_id)?
             .ok_or_else(|| CoreError::NotFound(format!("no mate `{mate_id}`")))?;
         let latest: Option<Latest> = inner
             .db
@@ -454,6 +478,25 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
     }
 
+    /// The session of the message that announced the artifact's latest
+    /// version, where a message about the artifact belongs
+    /// (docs/PROJECTS-PHASE-3.md, "The data shape").
+    pub fn artifact_session(&self, id: &str) -> Result<Option<String>> {
+        let inner = self.lock();
+        inner
+            .db
+            .query_row(
+                "SELECT m.session_id FROM artifacts a
+                 JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
+                 LEFT JOIN messages m ON m.id = v.msg_id
+                 WHERE a.id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
+    }
+
     /// Artifacts, most recently updated first, from one workspace or one
     /// mate when given.
     pub fn artifacts(
@@ -559,8 +602,9 @@ impl Core {
     }
 
     /// Deletes an artifact and every version's file, and its source when
-    /// that's in the mate's artifacts folder, or the next turn's end would
-    /// publish it again. The messages that announced it stay, without it.
+    /// that's in one of the mate's artifacts folders, or the next turn's end
+    /// would publish it again. The messages that announced it stay, without
+    /// it.
     pub fn delete_artifact(&self, id: &str) -> Result<()> {
         let (mate_id, source): (String, String) = {
             let inner = self.lock();
@@ -579,7 +623,11 @@ impl Core {
             found
         };
         let source = Path::new(&source);
-        if source.parent() == self.artifact_folder(&mate_id).ok().as_deref() {
+        if self
+            .artifact_folders(&mate_id)
+            .iter()
+            .any(|d| source.parent() == Some(d.as_path()))
+        {
             let _ = std::fs::remove_file(source);
         }
         match std::fs::remove_dir_all(self.cfg.data_dir.join("artifacts").join(id)) {

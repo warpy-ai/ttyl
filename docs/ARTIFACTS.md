@@ -109,7 +109,10 @@ For agents without ttyl's tools:
   `.ttyl/artifacts/` in its workspace is published automatically at the end of
   the turn (ttyld already knows when a turn ends). It needs no tool support,
   so it works for an agent whose MCP support is broken.
-- **Where the fallback folder lives (open for phase 2).** Since workspaces
+- **Where the fallback folder lives.** Settled: one folder per mate and
+  project, `data_dir/mates/<id>/artifacts/<project>/`, passed as an extra
+  directory and as `TTYL_ARTIFACTS` (phase 1's A4, and projects 3.0a for
+  the project). The reasoning that led there: since workspaces
   stopped copying (mates now work right in your directories, worktrees
   opt-in), `.ttyl/artifacts/` in the working directory lands in your own
   checkout. It shows up in `git status`, can get committed, and mates that
@@ -195,6 +198,13 @@ The phone reaches the same routes over the existing Tailscale listener.
     frame's `connect-src 'none'` blocks the IPC fetch. A scheme gets no
     capability of its own (Tauri treats it as local), so the app must never
     pass the frame anything that comes from IPC.
+  - **The bridge in phase 3.** The parent answers a call only from a
+    frame it made, found by `e.source`, and only with that frame's grants.
+    `e.source` stays the same window after the frame navigates, and a
+    navigated page can call before the frame's `load` event. So each frame
+    URL carries a one-time nonce from Rust, and the scheme answers a spent
+    nonce with an empty 404. The phase 3 spike measured this
+    (`docs/ARTIFACTS-PHASE-3.md`, "The spike").
 - Light and dark: the frame gets `data-theme` and the app's CSS tokens as a
   `<style>` it can use, and the mate's instructions ask for both themes and a
   phone-width layout, like Claude Code's artifact contract.
@@ -238,7 +248,11 @@ mate's file. It works with the app closed:
   `table`: native views. `code`: monospaced text with the share sheet.
 - `page` and diagrams: a `WKWebView` with
   - a non-persistent `WKWebsiteDataStore`,
-  - no `WKScriptMessageHandler` (no bridge to the app),
+  - no `WKScriptMessageHandler` (no bridge to the app). Phase 3 adds one in
+    a `WKContentWorld` of its own, so the page's world has no
+    `window.webkit` at all (measured by the phase 3 spike). A host page
+    that relays to a handler in the page world was rejected, because the
+    sandboxed frame could post to that handler directly,
   - a `WKContentRuleList` that blocks every network load except the CDN
     allowlist,
   - content from a `WKURLSchemeHandler` for `ttyl-artifact://`, which fetches
@@ -253,10 +267,11 @@ Three options, in the order I'd do them:
 1. **Export** (phase 1): save or share the file itself, or print a `doc` or
    `page` to PDF. No server, nothing leaves the Mac unless the person sends it.
 2. **ttyl.sh links** (phase 3): "Share" uploads that one version to object
-   storage (Vercel Blob or Cloudflare R2) under an unguessable slug and gives
-   `https://ttyl.sh/a/<slug>`. HTML is served from a separate domain (for
-   example `ttyl-content.sh`) so a shared page can never touch ttyl.sh cookies
-   or the docs. Unshare deletes it. This is ttyl's first cloud service, so it
+   storage (Cloudflare R2) under an unguessable slug and gives
+   `https://share.ttyl.sh/<slug>`. Every shared document is served with
+   `Content-Security-Policy: sandbox allow-scripts`, so it runs on an opaque
+   origin and can never touch ttyl.sh cookies, and ttyl.sh sets none on
+   `.ttyl.sh`. Unshare deletes it. This is ttyl's first cloud service, so it
    brings storage cost, abuse reports and a privacy policy update with it.
 3. **Tailscale Funnel from ttyld**: no cloud, but only works while the Mac is
    awake and opens a public door into ttyld. Not recommended.
@@ -271,6 +286,8 @@ Shape it as an **MCP Apps host** (`ui/*` JSON-RPC over `postMessage`), not a
 ttyl-only API. Then the same bridge serves both a mate's own artifacts and any
 MCP server that ships an MCP App UI, which mates' connectors increasingly will.
 Grants are per artifact and shown on the card (for example "can message #3").
+The phase 3 spike proved the channel stays narrow on the Mac and on the
+iPhone. The measurements are in `docs/ARTIFACTS-PHASE-3.md` ("The spike").
 
 Also later: the person edits a `doc` in place or comments on a line, and the
 mate wakes with "Lucas edited the plan (v4)" plus the diff.
@@ -288,7 +305,7 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
    ACP mates stop asking before ttyl's tools; a `preview` tool. (ttyl's tools
    for Codex and ACP mates and the fallback folder landed in phase 1.) Plan:
    `docs/ARTIFACTS-PHASE-2.md`.
-3. **Share and interact.** ttyl.sh share links on a separate content domain;
+3. **Share and interact.** Share links on `share.ttyl.sh`;
    the MCP Apps bridge with per-artifact grants; edit and comment on docs that
    wake the mate. Plan: `docs/ARTIFACTS-PHASE-3.md`.
 
@@ -297,11 +314,26 @@ mate wakes with "Lucas edited the plan (v4)" plus the diff.
 Made by Lucas on 2026-11-29.
 
 1. **How mates make artifacts:** write a file, then call `artifact` with its
-   path, plus the `.ttyl/artifacts/` folder as a fallback. The fallback's
-   exact location is still open (see "Where the fallback folder lives").
+   path, plus a fallback folder. Where that folder lives is settled under
+   "Where the fallback folder lives".
 2. **Network inside pages:** no network except a small CDN allowlist (cdnjs,
    jsdelivr, unpkg), like Claude. Scripts and styles load from those hosts,
    and `connect-src` stays `'none'`.
 3. **Sharing:** export only for now, ttyl.sh links in phase 3.
 4. **Interactive artifacts:** an MCP Apps host, in phase 3.
 5. **Name:** "Artifacts" in the UI and in the code.
+
+Made by Lucas on 2026-12-01, for phase 3 (details in
+`docs/ARTIFACTS-PHASE-3.md`, "Decisions"):
+
+6. **Share storage:** Cloudflare R2 behind a Worker. ttyl.sh stays on
+   Vercel.
+7. **Share domain:** `share.ttyl.sh`, with every shared document sandboxed
+   to an opaque origin and no cookies on `.ttyl.sh`. ttyl.sh's DNS moves to
+   Cloudflare so a Worker can serve it.
+8. **Who may share:** anyone signed in with GitHub through ttyld's
+   device-flow sign-in. Shares are keyed to the GitHub user id.
+9. **What a link reaches:** one frozen version at an unguessable 128-bit
+   slug, readable by anyone with the link, with no expiry. Unshare deletes
+   the bytes.
+10. **Limits:** 5 MB per shared version, 200 live shares per GitHub user.

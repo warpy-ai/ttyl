@@ -283,7 +283,8 @@ Each session's starting folder resolves to a project the way T3 does it:
 - `/`, the home folder, anything under `/tmp`, `/private/tmp` or `$TMPDIR`,
   `~/Downloads`, and `~/Documents/Codex` (those chats take their project root
   from Codex's database instead)
-- ttyl's data folder and the mates' folders (`~/ttyl/profiles/*/workspaces`)
+- ttyl's data folder, the memory folder (`~/ttyl/memory`) and the mates'
+  folders (`~/ttyl/profiles/*/workspaces`)
 - Codex threads with `originator: "ttyl"`
 - any native id already in a mate's SDK folder or already imported
 
@@ -403,11 +404,11 @@ Made by Lucas on 2026-11-30.
 
 ## Open questions
 
-- **Where project and mate memory live on disk.**
-  - The leading option: project memory in `~/ttyl/projects/<n>/memory/`, and
-    mate memory in its profile folder under `mates/<name>/memory/`.
-  - Both should stay in the nightly memory commit.
-  - Neither should go in the owner's repository unless asked.
+- **Where project and mate memory live on disk:** settled in
+  [PROJECTS-PHASE-3.md](PROJECTS-PHASE-3.md). Both live in `~/ttyl/memory/`,
+  its own git repo committed nightly: `projects/<n>/` and `mates/<id>/`.
+  A mate's folder is keyed by id, since a name changes on rename and a mate
+  can move to another profile.
 - **What ⌘1–⌘9 address** once mates persist: the mates of the current project
   in roster order, or the running sessions. Until phase 6 they reach mate
   numbers 1 to 9, and numbers past nine go by name, ⌘K or `@name` (2.4).

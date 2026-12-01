@@ -4,9 +4,12 @@
 # (ios-v0.1.0 ships version 0.1.0). The build number is the run number, so
 # every upload is new to App Store Connect.
 #
-# Signing is automatic and cloud managed: xcodebuild signs in to App Store
-# Connect with the API key, registers the bundle id and fetches the
-# distribution certificate and profile itself. No .p12 or profile needed.
+# The archive is signed ad hoc, with no certificate. The export signs it for
+# the App Store with Apple's cloud-managed distribution certificate: xcodebuild
+# signs in to App Store Connect with the API key and fetches the profile
+# itself. No .p12 or profile needed. Archiving with automatic signing made a
+# new Apple Development certificate on every run, because each runner starts
+# with an empty keychain, until the account hit Apple's limit.
 # It uses the same secrets as the Mac release:
 #   APPLE_API_KEY      the key ID
 #   APPLE_API_ISSUER   the issuer ID
@@ -88,19 +91,13 @@ jobs:
 
       - name: Archive
         working-directory: ios
-        env:
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
           set -o pipefail
           xcodebuild archive \
             -project ttyl.xcodeproj -scheme ttyl -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath build/ttyl.xcarchive \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$APPLE_API_KEY" \
-            -authenticationKeyIssuerID "$APPLE_API_ISSUER" \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
             MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
             | tail -n 300
 

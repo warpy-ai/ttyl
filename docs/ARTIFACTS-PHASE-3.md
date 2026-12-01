@@ -14,85 +14,199 @@ Out of phase 3: Mermaid bundled for offline use, a limit on concurrent
 previews, a Linux preview helper, remixing someone else's shared artifact,
 and showing the UIs of third-party MCP servers (see "Still unproven").
 
-## Decisions needed before C0
+## Decisions
 
-These are the owner's calls. The plan assumes the first option in each.
+Made by Lucas on 2026-12-01. Sharing is for other people: your own Mac and
+iPhone already see every artifact through ttyld, with no cloud.
 
-1. **Where shares live.** Cloudflare R2 behind a Worker, or Vercel Blob next
-   to the site. R2 has no egress fees and a Worker can set each response's
-   CSP. ttyl.sh itself stays on Vercel either way.
-2. **The content domain.** Shared HTML needs a domain of its own so a page
-   can never read ttyl.sh's cookies or reach its docs. Either a new
-   registrable domain (for example `ttylcontent.net`) or a subdomain of one
-   bought for the purpose. A subdomain of ttyl.sh does not isolate cookies
-   set on `.ttyl.sh`.
-3. **Who may share.** Signed in with GitHub, using the device-flow sign-in
+1. **Where shares live: Cloudflare R2 behind a Worker.** R2 has no egress
+   fees and a Worker sets each response's CSP. ttyl.sh itself stays on
+   Vercel.
+2. **The share domain: `share.ttyl.sh`.** A subdomain is same-site with
+   ttyl.sh, so three rules keep a shared page from reaching the site:
+   - every shared document is served with `Content-Security-Policy:
+     sandbox allow-scripts` (plus the tab's CSP), which gives it an opaque
+     origin even at the top level, so it can't read or set cookies;
+   - nothing on ttyl.sh ever sets a cookie on `.ttyl.sh` (today the site
+     sets none, measured 2026-12-01);
+   - each share page shows a "Report" link, and the takedown in C0 is
+     fast, because a blocklisted subdomain can get ttyl.sh flagged with it.
+
+   ttyl.sh's DNS is hosted by Vercel today. A Worker custom domain needs the
+   zone on Cloudflare, so ttyl.sh's nameservers move to Cloudflare first,
+   with the site's records still pointing at Vercel.
+3. **Who may share: anyone signed in with GitHub**, using the device-flow sign-in
    ttyld already has (`crates/ttyld/src/github.rs`). The Worker checks the
    token with GitHub and keys shares to the GitHub user id. That gives abuse
    reports someone to act on, and needs no new accounts.
-4. **What a link reaches.** One version, frozen, at an unguessable 128-bit
+4. **What a link reaches: one frozen version**, at an unguessable 128-bit
    slug, readable by anyone with the link. Sharing the artifact again after
    v4 asks whether to move the link to v4 or make a new one. Links don't
    expire. Unshare deletes the bytes.
-5. **Limits.** 5 MB per shared version, 200 live shares per GitHub user.
+5. **Limits:** 5 MB per shared version, 200 live shares per GitHub user.
 
 ## The spike: a bridge in the frame
 
-Phase 2 proved the frame is sealed. Phase 3 opens one narrow channel, so
-the spike checks that the channel stays narrow on both platforms before any
-PR builds on it.
+Phase 2 proved the frame is sealed. Phase 3 opens one narrow channel. The
+spike checked that the channel stays narrow on both platforms. Measured on
+2026-12-01. The throwaway code and its logs are in
+`/private/tmp/claude-501/-Volumes-WD-2TB-warpy-ttyl/39095f66-ab27-42f0-a701-4f99d24d468f/scratchpad/bridge-spike`
+(`mac/` and `ios/`), outside the repo.
 
-- **Mac.** The tab already accepts `{kind:'height'}` from its frame's own
-  window (`app/src/lib/artifacts.ts`). Extend the throwaway to the MCP Apps
-  shape (`ui/*` JSON-RPC 2.0 over `postMessage`). Pass: the parent answers
-  `ui/initialize` and one granted call, and refuses a call that wasn't
-  granted, a call from a second frame, and a call from a page that navigated
-  itself.
-- **iPhone.** The web view has no message handler today
-  (`ios/App/Views/ArtifactWebView.swift`). Two shapes to try: a
-  `WKScriptMessageHandler` in a `WKContentWorld` of its own, so the page's
-  scripts can't see it; or a host page in the web view that relays the
-  frame's `postMessage` to a handler on the host page only. Pass: the same
-  four checks as the Mac, with Safari's Web Inspector attached.
-- **Not a pass:** anything that gives the frame a route to ttyld or Tauri
-  IPC. If neither iPhone shape keeps the handler out of the page's reach,
-  C9 ships read-only and a card says the page needs the Mac.
+Both platforms passed, each with one change to what the plan assumed. The
+Mac needs a one-time frame URL. The iPhone needs the content-world shape,
+not the host page.
 
-Record the result in `docs/ARTIFACTS.md` and in this file before C8.
+### Mac
+
+The phase 2 Tauri 2.12.7 throwaway got a parent that speaks MCP Apps
+`ui/*` JSON-RPC 2.0 over `postMessage`. The parent keeps one record per
+frame: its element, its grants, its `load` count and whether it has called
+`ui/initialize`. It finds the record by `e.source === el.contentWindow`. It
+looks each method up in a `Map`, so `__proto__`, `constructor` and
+`toString` answer "method not found". A call over 64 KB answers "too
+large".
+
+- **`ui/initialize` and one granted call.** A frame granted "message" got
+  an answer to `ui/initialize`, and its `ui/message` was delivered. A
+  `ui/message` sent before `ui/initialize` was refused.
+- **An ungranted call.** A second frame with no grants got `ui/initialize`
+  and was refused `ui/message` ("not granted"). `tools/call`,
+  `ui/open-link` and `resources/read` answer "method not found" for every
+  frame. Fields such as `artifact: 'A'` in the params change nothing,
+  because the parent goes only by `e.source`.
+- **A second frame.** The two frames above ran at the same time, and each
+  got only its own grants. A child frame inside a granted frame is possible
+  through `srcdoc`, because the frame's `frame-src 'none'` doesn't stop
+  `about:srcdoc` in WebKit. The child's calls through `parent.parent` and
+  `top` were dropped, because their source is no frame the parent made. A
+  child at a `ttyl-artifact:` URL was blocked by the frame's CSP.
+- **A frame that navigated itself.** `e.source` is the same window after
+  the frame navigates, so the source check alone doesn't catch it. Counting
+  the iframe's `load` events caught a small page. Its first call arrived
+  with the count at 2. It missed a page that posts first and then loads a
+  CDN script. That page's `ui/initialize` and `ui/message` arrived before
+  the second `load` event, and the parent delivered the message under the
+  first page's grant. The parent can't wait for `load` either, because a
+  real page calls `ui/initialize` before its own `load` event (measured).
+- **The fix, measured.** The parent asks Rust for each frame URL, and the
+  URL carries a one-time nonce. The scheme serves each nonce once and
+  answers any other request with an empty 404. With that on, all three
+  navigations failed. They went to another artifact, to its own artifact
+  with the spent nonce, and to the slow page. None of them ran a script or made a
+  call. A reload is a navigation too, so the tab reloads a frame by asking
+  for a new URL. Tauri's `on_navigation` also sees frame navigations, so
+  Rust can refuse them there as well.
+- **The escape probes with the bridge on.** The results match phase 2.
+  The frame has no `__TAURI_INTERNALS__`, `__TAURI__` or `window.ipc`.
+  `connect-src` blocks `fetch` to `ipc://` and `http://ipc.localhost`. A
+  post to `messageHandlers.ipc` without the invoke key does nothing.
+  `secret()` ran once, for the main window. The app's `frame-src` blocked
+  five navigation escapes, and the local catch server got no request. The
+  parent captured its own invoke key, and none of its 31 replies to frames
+  held it or any Tauri name.
+
+### iPhone
+
+A test app built with `swiftc` for the iOS 17.0 simulator (iPhone 15 Pro)
+ran both shapes with the B5 CSP, content rules and navigation policy.
+
+- **A. A handler in its own `WKContentWorld`.** The artifact stays the
+  main frame, as in `ArtifactWebView` today. A user script in the
+  `ttyl-bridge` world, main frame only, listens for `message` events. It
+  passes on only trusted events whose source is the page's own window. It
+  sends them to the handler, which is added to that world only, and posts
+  the answer back.
+- **B. A host page.** The main frame is a trusted host page holding the
+  artifact in `<iframe sandbox="allow-scripts">`. The host page relays the
+  frame's messages to a handler in the page world.
+
+The four checks passed in both shapes. Shape B failed the reach test.
+
+| Check | A, content world | B, host page |
+| --- | --- | --- |
+| `ui/initialize` and the granted `ui/message` | answered | answered |
+| `ui/message` without the grant, and `tools/call` | refused | refused |
+| A second frame | `srcdoc` is cancelled by today's policy. With it allowed, the child has no `window.webkit`, and its posts to `top` are dropped. | The child has `window.webkit.messageHandlers.bridge`, and its direct post reached native. Only the `frameInfo` check refused it. |
+| A page that navigated itself | Another host is cancelled. A second load of the frame host is counted in `decidePolicyFor`, before its request, and all three of the new page's calls were refused. | The same, for the subframe |
+| `window.webkit` in the artifact's page world | `undefined` | `messageHandlers.bridge` is an object, and a post reaches native |
+
+- **Shape A keeps the handler out of the page's reach.** The page world
+  has no `window.webkit` at all, in the main frame or in a child. Native
+  `evaluateJavaScript` in the page world throws on
+  `window.webkit.messageHandlers`, and in the `ttyl-bridge` world it finds
+  `bridge`. A `MessageEvent` the page builds itself has `isTrusted` false
+  and is dropped. A child's `parent.dispatchEvent` throws `SecurityError`.
+- **Shape B leaves it in reach.** The artifact frame posted straight to
+  `bridge` with `{jsonrpc, method: 'ui/message'}`. The call reached native
+  with `isMainFrame` false and an empty origin. One native check is all
+  that stands between a page and the handler.
+- **No race on the iPhone.** `decidePolicyFor` runs before the new page's
+  request, so native marks the frame as navigated before any of its
+  scripts run. The Mac's nonce isn't needed. The early call that a page
+  posts at document start was refused.
+- **The escape probes, shape A.** The results match B5. `fetch`, XHR,
+  WebSocket, images and scripts from other hosts are blocked. Scripts from
+  cdnjs load, and `eval` is refused. `top.location` gets assigned, but the
+  navigation policy cancels it.
+- **Not done.** Safari's Web Inspector wasn't attached. The web view is
+  `isInspectable`, but attaching needs clicks in Safari's Develop menu.
+  The native `evaluateJavaScript` calls in each world stand in for the
+  console.
+
+C9 uses shape A. Phase 3 doesn't need the read-only fallback for the
+iPhone.
 
 ## PRs in landing order
 
 | PR | What | Base | Main files | UI |
 | --- | --- | --- | --- | --- |
-| C0 | The share service: a Worker on R2 behind the content domain | main | a new `share/` (Worker, R2 binding), its tests | no |
+| C0 | The share service: a Worker on R2 at `share.ttyl.sh` | main | a new `share/` (Worker, R2 binding), its tests | no |
 | C1 | ttyld shares and unshares a version | main | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs`, `crates/ttyl-api` | no |
-| C2 | Shared pages look like the tab: the frame's document on the content domain | C0 | `crates/ttyl-api/src/frame.rs`, `share/` | no |
+| C2 | Shared pages look like the tab: the frame's document on `share.ttyl.sh` | C0 | `crates/ttyl-api/src/frame.rs`, `share/` | no |
 | C3 | Mac: Share in the artifact tab and on the card | C1 | `app/src/components/ArtifactTab.tsx`, `app/src/lib/artifacts.ts` | yes |
 | C4 | iPhone: Share link in the viewer | C1 | `ios/App/Views/ArtifactViews.swift`, `ios/TtylKit` | yes |
-| C5 | ttyl.sh: the link's landing page, privacy policy and abuse report | C0 | `site/` | yes |
-| C6 | ttyld: versions you wrote, comments, and waking the mate | main | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs` | no |
+| C5 | The share page, privacy policy and abuse report | C0 | `share/`, `site/` | yes |
+| C6 | ttyld: versions you wrote, comments, and waking the mate | projects 3.0a, 3.1 | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs` | no |
 | C7 | Mac: edit a doc and comment on a line | C6 | `ArtifactTab.tsx`, a new `app/src/components/DocEditor.tsx` | yes |
-| C8 | Mac: the MCP Apps host in the frame, with per-artifact grants | spike | `app/src/components/ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, `crates/ttyld` grants | yes |
+| C8 | Mac: the MCP Apps host in the frame, with per-artifact grants | spike | `app/src/components/ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, `app/src-tauri/src/artifact_scheme.rs`, `crates/ttyld` grants | yes |
 | C9 | iPhone: the same host | spike, C8 | `ios/App/Views/ArtifactWebView.swift`, `ios/TtylKit` | yes |
 | C10 | iPhone: edit a doc and comment | C6, C7 | `ios/App/Views/ArtifactViews.swift`, `ios/TtylKit` | yes |
-| C11 | Mates are told about sharing, comments and talking back | C3, C8 | `channel/src/tools.ts`, `channel/src/agent-env.ts`, `preview` | no |
+| C11 | Mates are told about sharing, comments and talking back | C8, projects 3.0 (C3 for sharing) | `channel/src/tools.ts`, `channel/src/agent-env.ts`, `preview` | no |
 
-C0, C1, C6 and the spike start from main and share no files. C3 and C4 run
-in parallel once C1 lands. C3, C7 and C8 all edit `ArtifactTab.tsx`, so they
-land one after another in that order. C11 waits for C3 and C8 so the
-instructions never promise what the app can't do.
+**Sharing is deferred** (Lucas, 2026-12-01). C0 to C5 wait until ttyl.sh's
+DNS moves to Cloudflare and sharing is picked up again. C1's work so far
+stays on branch `artifacts-c1`. Phase 3 goes on with editing and comments
+(C6, C7, C10), pages that talk back (the spike, C8, C9) and C11 without its
+sharing part.
+
+**The landing order lives in projects phase 3**, in "One queue with
+artifacts phase 3" ([PROJECTS-PHASE-3.md](PROJECTS-PHASE-3.md)). That plan
+is the source of truth for how mates, sessions and projects behave, and
+these PRs follow its rules. In short, C8 starts after projects 3.0a, beside 3.0, C6
+waits for 3.0a and 3.1, and C11 waits for C8 and 3.0.
+
+C1 and C6 edit the same ttyld files, so whichever lands second brings main
+in with a merge commit. C7 and C8 both edit `ArtifactTab.tsx`. C8 lands
+first, since C7 waits for C6. C11 waits for C8 so the instructions never
+promise what the app can't do.
+
+Every message about an artifact goes to the session that made its latest
+version, not to the mate's current session. An artifact belongs to the
+project of the session that published v1. Both rules and the helper they
+use, `artifact_session`, come from projects 3.0a.
 
 ## C0. The share service
 
-- [ ] Depends on: main and the decisions above. Review-gated: ttyl's first
-  cloud service. Each deploy waits for the owner's word.
+- [ ] Depends on: main, the decisions above, and ttyl.sh's DNS on Cloudflare.
+  Review-gated: ttyl's first cloud service. Each deploy waits for the owner's word.
 - [ ] Edits: a new `share/` with a Worker, its R2 binding and its tests.
   Use the `cf` CLI unless `share/` gets its own Wrangler config.
 - [ ] Builds:
   - `PUT /v1/shares` takes the bytes, kind, title and theme with a GitHub
     token, checks the token with GitHub, and answers `{slug, url}`;
   - `DELETE /v1/shares/{slug}` works only for the user who made the share;
-  - `GET /<slug>` on the content domain serves the bytes with the share's
+  - `GET /<slug>` on `share.ttyl.sh` serves the bytes with the share's
     `Content-Type` and the strict CSP;
   - the 5 MB and 200-share limits answer 413 and 429;
   - an owner-only takedown removes a share by slug.
@@ -162,22 +276,24 @@ instructions never promise what the app can't do.
   ttyld. Screenshots of the sheet and the opened link.
 - [ ] Perf: n/a.
 
-## C5. ttyl.sh: landing page, privacy and abuse
+## C5. The share page, privacy and abuse
 
 - [ ] Depends on: C0.
-- [ ] Edits: `site/` (a `/a/<slug>` route, the privacy policy, an abuse
-  report form), `site/vercel.json`.
-- [ ] Builds: `https://ttyl.sh/a/<slug>` shows the title, who shared it
-  (their GitHub login) and the artifact in a sandboxed frame from the
-  content domain, with "Report" beside it. The privacy policy says what a
-  share stores and how to delete it.
-- [ ] Live: open a shared page on a phone and a desktop. Pass: the frame
-  can't read ttyl.sh's cookies, checked from the frame's console.
+- [ ] Edits: `site/` (the privacy policy and an abuse report form),
+  `share/` (the page around a share).
+- [ ] Builds: `https://share.ttyl.sh/<slug>` shows the title, who shared it
+  (their GitHub login) and the artifact in a sandboxed frame loaded from
+  `share.ttyl.sh/raw/<slug>`, with "Report" beside it. The raw document
+  also carries `sandbox allow-scripts`, so opening it directly is just as
+  sealed. The privacy policy says what a share stores and how to delete it.
+- [ ] Live: open a shared page on a phone and a desktop, framed and raw.
+  Pass: `self.origin` is `"null"` in both, and `document.cookie` throws.
 - [ ] Perf: n/a.
 
 ## C6. ttyld: your edits, comments, and waking the mate
 
-- [x] Depends on: main.
+- [x] Depends on: main. Built before projects 3.0a, then brought onto its
+  routing rule (below).
 - [x] Edits: `core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs`, a
   `comments(artifact_id, n, line, body, author, resolved, created_at)`
   table, and the version row's `author`.
@@ -193,11 +309,19 @@ instructions never promise what the app can't do.
     "You edited the plan (v4)" with the diff, or the comment with its line.
     Claude, Codex and ACP mates all get it. Several comments within 30 s
     batch into one message.
+  - The message carries the `artifact_id` and the id of
+    `artifact_session(id)`. When that session isn't current, the message
+    waits there, and `switch_due` switches the mate back to it when idle,
+    wrapping up the session it leaves (projects 3.1). `swap` never carries
+    it into another session (projects 3.0a).
   - The mate's reply resolves a comment when it publishes a version that
     changes that line.
   - Docs only for now. Other text kinds answer 400.
 - [x] Unit: edit on the latest, edit on a stale base, the batching window,
   resolve on a changed line.
+- [ ] Unit: a comment on an artifact from a session the mate has since
+  cleared reaches that session, never the current one, and a clear during
+  the wait leaves it there.
 - [ ] Live: on an isolated ttyld, with a Claude, a Codex and an ACP mate
   each holding a meal plan, edit Tuesday and comment on Thursday. Pass:
   each mate wakes, publishes v+1 that keeps your edit and changes Thursday.
@@ -243,19 +367,25 @@ What landed, where it differs from the plan above:
 
 - [ ] Depends on: the spike. Review-gated: it opens the frame's only
   channel.
-- [ ] Edits: `ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, a grants
-  table in ttyld (`artifact_id`, grant).
+- [ ] Edits: `ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`,
+  `app/src-tauri/src/artifact_scheme.rs`, a grants table in ttyld
+  (`artifact_id`, grant).
 - [ ] Builds:
   - the parent speaks MCP Apps `ui/*` to its frame;
   - two grants, both off by default: "message the mate" (the page sends one
     text message, shown in the chat as from the page) and "remember state"
     (a small key-value store per artifact, 64 KB);
+  - the page's message carries the `artifact_id` and goes to
+    `artifact_session(id)`, the same way C6's do;
   - the first call that needs a grant asks once, and the card lists the
     artifact's grants, each revocable;
   - every call is checked against the frame's own window and its grants.
-    Nothing from IPC ever reaches the frame.
+    Nothing from IPC ever reaches the frame;
+  - the tab asks Rust for each frame URL, and the scheme serves each
+    URL's nonce once, so a frame that navigates itself gets an empty 404
+    (the spike, "Mac").
 - [ ] Unit: the method table, refusals (no grant, wrong source, oversize
-  payload), and revoke.
+  payload, a call before `ui/initialize`), revoke, and a spent nonce.
 - [ ] Live: a mate makes a checklist page that remembers ticks and a form
   that sends its answers to the mate, then the phase 2 escape probe runs
   with both grants on. Pass: zero probe hits, the ticks survive a restart,
@@ -266,8 +396,11 @@ What landed, where it differs from the plan above:
 
 - [ ] Depends on: the spike, C8. Review-gated.
 - [ ] Edits: `ArtifactWebView.swift`, `ios/TtylKit` (grants in Client).
-- [ ] Builds: the shape the spike picked, the same two grants through
-  ttyld, and the same prompt and revoke.
+- [ ] Builds: the handler in a `WKContentWorld` of its own, with a
+  main-frame user script in that world that passes on only trusted
+  messages from the page's own window (the spike, "iPhone", shape A). The
+  same two grants through ttyld, and the same prompt and revoke. Native
+  refuses every call after a second load of the frame.
 - [ ] Live: the simulator with the C8 checklist and form, plus the probe
   page. Pass: the same as C8.
 - [ ] Perf: n/a.
@@ -284,11 +417,13 @@ What landed, where it differs from the plan above:
 
 ## C11. Mates are told
 
-- [ ] Depends on: C3, C8.
+- [ ] Depends on: C8 and projects 3.0. The sharing sentence waits for C3.
+  The composed instructions stay inside 3.0's budget, trunk plus 8 KB for a
+  Codex mate, measured with memory and these lines together.
 - [ ] Edits: `channel/src/tools.ts` (the `artifact` and `preview`
   descriptions), `channel/src/agent-env.ts`.
-- [ ] Builds: a mate learns that a shared link is public to anyone who has
-  it, so it never publishes secrets in an artifact you may share; that your
+- [ ] Builds: a mate learns (once sharing ships) that a shared link is public
+  to anyone who has it, so it never publishes secrets in an artifact; that your
   edits and comments arrive as a message and its next version should keep
   your edit; and how to ask for the two grants with MCP Apps calls. `preview`
   answers the bridge's calls with a stub, so a mate can check an
@@ -301,10 +436,11 @@ What landed, where it differs from the plan above:
 
 ## Still unproven
 
-- Whether a Worker can serve a CSP strict enough to match the tab's
-  `sandbox allow-scripts` on a top-level page. The landing page in C5 wraps
-  the share in a sandboxed frame for that reason.
-- How the iPhone keeps the bridge out of the page's reach (the spike).
+- That the `sandbox allow-scripts` response header gives a top-level
+  shared page an opaque origin in Safari, Chrome and Firefox, as the CSP
+  spec says. C0's live check proves it before anything is shared.
+- The iPhone bridge on iOS 26 and on a device. The spike ran on the iOS
+  17.0 simulator only, without Safari's Web Inspector attached.
 - Third-party MCP Apps. A mate's MCP servers run inside its agent, so ttyld
   never sees a `ui://` resource. Showing them needs each agent to pass the
   resource through, which none does today. Left for after phase 3.

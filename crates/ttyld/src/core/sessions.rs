@@ -148,6 +148,18 @@ pub(super) fn hand_over(db: &Connection, mate_id: &str, run: &str) -> rusqlite::
     Ok(())
 }
 
+/// The workspace of the mate's current session, or the mate's own when it
+/// has none. `None` when there is no such mate.
+pub(super) fn workspace_of(db: &Connection, mate_id: &str) -> rusqlite::Result<Option<u32>> {
+    db.query_row(
+        "SELECT COALESCE(s.workspace, m.workspace) FROM mates m
+         LEFT JOIN sessions s ON s.id = m.session_id WHERE m.id = ?1",
+        [mate_id],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
 /// A message just went into the mate's current session.
 pub(super) fn touch(db: &Connection, mate_id: &str, at: i64) -> rusqlite::Result<()> {
     db.execute(
@@ -307,11 +319,12 @@ impl Core {
             params![mate_id, next],
         )?;
         // What the owner sent that the old session never got goes to the
-        // new one. Messages waiting for another session stay there.
+        // new one. Messages waiting for another session, and messages about
+        // an artifact, stay where they are.
         tx.execute(
             "UPDATE messages SET session_id = ?2
              WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
-               AND (session_id IS NULL OR session_id = ?3)",
+               AND artifact_id IS NULL AND (session_id IS NULL OR session_id = ?3)",
             params![mate_id, next, saved],
         )?;
         tx.commit()?;
