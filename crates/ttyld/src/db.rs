@@ -226,6 +226,22 @@ CREATE TABLE IF NOT EXISTS audit_log (
     mate_id    TEXT,
     detail     TEXT NOT NULL
 );
+
+-- What the owner let an artifact's page do (core/grants.rs). `grant` is
+-- an `ArtifactGrant`: `message` or `state`. No row means not allowed.
+CREATE TABLE IF NOT EXISTS artifact_grants (
+    artifact_id  TEXT NOT NULL,
+    grant        TEXT NOT NULL,
+    created_at   INTEGER NOT NULL,
+    PRIMARY KEY (artifact_id, grant)
+);
+
+-- What a page with the `state` grant keeps: one JSON object per artifact.
+CREATE TABLE IF NOT EXISTS artifact_state (
+    artifact_id  TEXT PRIMARY KEY,
+    state        TEXT NOT NULL,
+    updated_at   INTEGER NOT NULL
+);
 "#;
 
 pub fn open(path: &std::path::Path) -> rusqlite::Result<Connection> {

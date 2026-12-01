@@ -7,15 +7,16 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
 use ttyl_api::api::{
-    AnswerApproval, AnswerMerge, ArtifactChanges, CloneRepo, ConnectIntegration, CreateMate,
-    CreateProfile, CreateRoutine, ErrorBody, IntegrationApp, IssueState, LocaleView, MergeAction,
-    PatchMate, PatchProfile, PatchRoutine, PullComment, PullMerge, PullReview, PutLocale,
-    PutRemote, RemoteView, RenderIn, RestoreArtifact, SendMessage,
+    AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, CloneRepo,
+    ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody, IntegrationApp,
+    IssueState, LocaleView, MergeAction, PageMessage, PatchMate, PatchProfile, PatchRoutine,
+    PullComment, PullMerge, PullReview, PutLocale, PutRemote, RemoteView, RenderIn,
+    RestoreArtifact, SendMessage, SetArtifactState,
 };
 
 use crate::core::{Core, CoreError};
@@ -153,6 +154,15 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/artifacts/{id}/v/{n}/raw", get(artifact_raw))
         .route("/v1/artifacts/{id}/restore", post(restore_artifact))
         .route("/v1/artifacts/{id}/changes", get(artifact_changes))
+        .route(
+            "/v1/artifacts/{id}/grants/{grant}",
+            put(grant_artifact).delete(revoke_artifact),
+        )
+        .route(
+            "/v1/artifacts/{id}/state",
+            get(artifact_state).put(set_artifact_state),
+        )
+        .route("/v1/artifacts/{id}/message", post(page_message))
         .route("/v1/messages/{id}/attachments/{n}", get(message_attachment))
         .route(
             "/v1/uploads",
@@ -1014,6 +1024,47 @@ async fn restore_artifact(
     Json(body): Json<RestoreArtifact>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.restore_artifact(&id, body.version)?))
+}
+
+/// The owner lets an artifact's page do something (docs/ARTIFACTS-PHASE-3.md,
+/// C8). Answers the artifact after.
+async fn grant_artifact(
+    State(core): State<Arc<Core>>,
+    Path((id, grant)): Path<(String, ArtifactGrant)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.grant_artifact(&id, grant)?))
+}
+
+async fn revoke_artifact(
+    State(core): State<Arc<Core>>,
+    Path((id, grant)): Path<(String, ArtifactGrant)>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.revoke_artifact(&id, grant)?))
+}
+
+async fn artifact_state(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    let state = core.artifact_state(&id)?;
+    Ok(Json(ArtifactState { state }))
+}
+
+async fn set_artifact_state(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<SetArtifactState>,
+) -> ApiResult<impl IntoResponse> {
+    let state = core.set_artifact_state(&id, &body.key, body.value)?;
+    Ok(Json(ArtifactState { state }))
+}
+
+async fn page_message(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(body): Json<PageMessage>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.page_message(&id, &body.text)?))
 }
 
 /// A page or a diagram rendered as a mate's `preview` tool renders it.
