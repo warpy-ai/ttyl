@@ -5,7 +5,7 @@
 import { realpathSync, readFileSync, statSync } from 'node:fs'
 import { basename, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import type { ArtifactAck, ChannelFrame, PreviewAnswer, Request } from './protocol.ts'
+import type { ArtifactAck, ArtifactGrant, ChannelFrame, PreviewAnswer, Request } from './protocol.ts'
 
 /** How to use the mate tools, for every agent; how a reply goes out differs (INSTRUCTIONS, agent-env.ts). */
 export const TOOL_RULES = [
@@ -575,20 +575,25 @@ args: unknown,
   }
 }
 
-/** What a mate reads beside the picture: its size, then each console entry. */
+/** The grants as the person sees them asked. */
+const GRANT_NAMES: Record<ArtifactGrant, string> = { message: '"message the mate"', state: '"remember state"' }
+
+/** What a mate reads beside the picture: its size, the grants it asks for, then each console entry. */
 export function previewText(r: Exclude<PreviewAnswer, { unavailable: string }>): string {
   const size = r.clipped
     ? `The page is ${r.content_height}px tall; the picture shows the top ${r.height}px.`
     : `The page is ${r.content_height}px tall.`
+  const asks = r.grants?.length ? ` It asks the person for ${r.grants.map((g) => GRANT_NAMES[g]).join(' and ')}.` : ''
   const settled = r.timed_out ? ' It was still loading or resizing after 2.5 s; this is how it looked then.' : ''
-  if (!r.console.length) return `Rendered in ${r.ms} ms. ${size}${settled} No console errors or warnings.`
+  const head = `Rendered in ${r.ms} ms. ${size}${asks}${settled}`
+  if (!r.console.length) return `${head} No console errors or warnings.`
   const errors = r.console.filter((e) => e.level === 'error').length
   const lines = r.console.map((e) => {
     const at = e.line ? ` line ${e.line}${e.column ? `:${e.column}` : ''}` : ''
     return `- ${e.level} (${e.kind}${at}): ${e.message}`
   })
   return [
-    `Rendered in ${r.ms} ms. ${size}${settled} ${errors} error${errors === 1 ? '' : 's'}, ${r.console.length - errors} warning${r.console.length - errors === 1 ? '' : 's'}:`,
+    `${head} ${errors} error${errors === 1 ? '' : 's'}, ${r.console.length - errors} warning${r.console.length - errors === 1 ? '' : 's'}:`,
     ...lines,
   ].join('\n')
 }
