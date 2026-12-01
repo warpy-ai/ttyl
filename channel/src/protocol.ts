@@ -19,6 +19,7 @@ export type ChannelFrame =
   | { type: 'notify'; req: number; title?: string; body: string }
   | { type: 'show_box'; req: number; mate?: string }
   | { type: 'read_box'; req: number; mate: string; limit?: number; session?: string }
+  | { type: 'recall'; req: number; query: string; scope?: RecallScope }
   | { type: 'handoff'; req: number; to: string; task: string; context?: string }
   | { type: 'request_merge'; req: number; pr: string; summary: string }
   | { type: 'start_branch'; req: number; name: string }
@@ -117,10 +118,13 @@ export type DaemonFrame =
   | { type: 'stop_subagent'; task_id: string }
   /** `artifact` is set on the ack of an artifact publish. */
   | { type: 'ack'; req: number; ok: boolean; error?: string; artifact?: ArtifactAck }
-  /** A successful ack carrying text back to the tool (read_box). */
+  /** A successful ack carrying text back to the tool (read_box, recall). */
   | { type: 'answer'; req: number; text: string }
   /** What a preview rendered; a failure is an ack. */
   | { type: 'preview'; req: number; answer: PreviewAnswer }
+
+/** What a recall searches: each takes in the one before it. */
+export type RecallScope = 'mine' | 'project' | 'team'
 
 /** What a mate may do without asking (ttyld's `PermissionMode`). */
 export type PermissionMode = 'ask' | 'accept_edits' | 'plan' | 'auto'
@@ -142,6 +146,8 @@ export type Request =
   | { type: 'notify'; title?: string; body: string }
   | { type: 'show_box'; mate?: string }
   | { type: 'read_box'; mate: string; limit?: number; session?: string }
+  /** Searches what mates know, in the mate's project (docs/PROJECTS-PHASE-3.md, 3.5). */
+  | { type: 'recall'; query: string; scope?: RecallScope }
   | { type: 'handoff'; to: string; task: string; context?: string }
   | { type: 'request_merge'; pr: string; summary: string }
   /** One branch across every worktree the mate has. */
