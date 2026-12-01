@@ -77,6 +77,27 @@ export function languageRule(locale?: string): string {
   ].join(' ')
 }
 
+/**
+ * Where a mate files what it learns, for every agent (docs/PROJECTS-PHASE-3.md):
+ * the person in the profile, the project and its own role in the folders
+ * ttyld passes. A helper gets only the project's.
+ */
+export function memoryRules(env: Record<string, string | undefined>, profileDir?: string): string[] {
+  const project = env.TTYL_PROJECT_MEMORY
+  if (!project) return []
+  const mate = env.TTYL_MATE_MEMORY
+  return [
+    [
+      'Save each lasting fact in the memory layer it belongs to.',
+      `About the person: your profile's memory/${profileDir ? ` (${profileDir}/memory/)` : ''}, as its CLAUDE.md says.`,
+      `About this project, for every mate working on it: $TTYL_PROJECT_MEMORY/memory/ (${project}/memory/).`,
+      ...(mate ? [`About doing your own role, for you alone: $TTYL_MATE_MEMORY/memory/ (${mate}/memory/).`] : []),
+      'One file per subject, its first line a one-line summary; update a file before adding another.',
+      'Never edit the CLAUDE.md or JOURNAL.md in the project or mate folder: ttyl writes them, rebuilding each index from those first lines.',
+    ].join(' '),
+  ]
+}
+
 /** INSTRUCTIONS with the language rule for the owner's language. */
 export function instructionsFor(locale?: string): string {
   return `${INSTRUCTIONS} ${languageRule(locale)}`

@@ -4,7 +4,7 @@
 import { accessSync, constants, existsSync, readFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { searchDirs } from './agents.ts'
-import { languageRule, TOOL_RULES } from './tools.ts'
+import { languageRule, memoryRules, TOOL_RULES } from './tools.ts'
 
 export const VERSION = '0.1.0'
 
@@ -23,16 +23,24 @@ export function findCommand(command: string, env: Record<string, string | undefi
   return null
 }
 
+/** ttyl's variables an agent keeps: the folders it writes in. */
+const FOLDER_VARS = ['TTYL_ARTIFACTS', 'TTYL_PROJECT_MEMORY', 'TTYL_MATE_MEMORY']
+
+/** The folder variables set in `base`, for a shell that inherits only core variables. */
+export function folderEnv(base: Record<string, string | undefined>): Record<string, string> {
+  return Object.fromEntries(FOLDER_VARS.flatMap((k) => (base[k] ? [[k, base[k]]] : [])))
+}
+
 /**
  * The environment the agent runs with: the owner's, plus the workspace's
  * variables (an agent's own API key can live there), without ttyl's own
- * keys, except its artifacts folder, or any Claude credential.
+ * keys, except the folders it writes in, or any Claude credential.
  */
 export function agentEnv(base: Record<string, string | undefined>): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined) continue
-    if (k.startsWith('TTYL_') && k !== 'TTYL_ARTIFACTS') continue
+    if (k.startsWith('TTYL_') && !FOLDER_VARS.includes(k)) continue
     if (k.startsWith('ANTHROPIC_') || k.startsWith('CLAUDE_')) continue
     env[k] = v
   }
@@ -59,8 +67,35 @@ export function artifactsRule(dir: string | undefined): string[] {
   ]
 }
 
-/** The profile's persona and memory index, with how ttyl shows replies and the mate tools. */
-export function agentInstructions(profileDir: string, locale?: string, artifacts?: string): string {
+/**
+ * What Claude Code loads from the memory folders (each CLAUDE.md and the
+ * mate's `@JOURNAL.md` import), by the variable naming the folder. Other
+ * agents get them as text.
+ */
+const MEMORY_FILES = [
+  ['TTYL_PROJECT_MEMORY', 'CLAUDE.md'],
+  ['TTYL_MATE_MEMORY', 'CLAUDE.md'],
+  ['TTYL_MATE_MEMORY', 'JOURNAL.md'],
+] as const
+
+/** Each memory file that exists, under a heading with its path. */
+function memoryFiles(env: Record<string, string | undefined>): string[] {
+  return MEMORY_FILES.flatMap(([v, file]) => {
+    const dir = env[v]
+    if (!dir) return []
+    const path = join(dir, file)
+    const text = existsSync(path) ? readFileSync(path, 'utf8').trim() : ''
+    return text ? ['', `# ${path}`, '', text] : []
+  })
+}
+
+/**
+ * The profile's persona and memory index, then the project's and the mate's
+ * memory, with how ttyl shows replies and the mate tools. `env` names the
+ * folders ttyld gave the mate (`TTYL_ARTIFACTS`, `TTYL_PROJECT_MEMORY`,
+ * `TTYL_MATE_MEMORY`).
+ */
+export function agentInstructions(profileDir: string, locale?: string, env: Record<string, string | undefined> = {}): string {
   const path = join(profileDir, 'CLAUDE.md')
   const persona = existsSync(path) ? readFileSync(path, 'utf8').trim() : ''
   return [
@@ -70,10 +105,12 @@ export function agentInstructions(profileDir: string, locale?: string, artifacts
     'Messages that come from ttyl itself, a routine or another mate arrive wrapped in <channel source="ttyl" ...> tags.',
     `The ttyl MCP server's tools are how you act in the app. ${TOOL_RULES}`,
     `Your profile folder is ${profileDir}: memory files the persona below mentions are there.`,
-    ...artifactsRule(artifacts),
+    ...artifactsRule(env.TTYL_ARTIFACTS),
+    ...memoryRules(env, profileDir),
     languageRule(locale),
     SHELL_TOOLS_RULE,
     ...(persona ? ['', persona] : []),
+    ...memoryFiles(env),
   ].join('\n')
 }
 

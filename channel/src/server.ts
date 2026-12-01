@@ -7,7 +7,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { TRUSTED_SENDERS, type Behavior, type EventMeta } from './protocol.ts'
-import { INSTRUCTIONS, TOOLS, callTool, toolContent, type Hub, type ToolAnswer } from './tools.ts'
+import { INSTRUCTIONS, TOOLS, callTool, memoryRules, toolContent, type Hub, type ToolAnswer } from './tools.ts'
 
 export { INSTRUCTIONS, MAX_FILE_BYTES, workspaceFile, type Hub } from './tools.ts'
 
@@ -64,7 +64,9 @@ export function createChannelServer(hub: Hub, opts: { workspace?: string } = {})
         experimental: { 'claude/channel': {}, 'claude/channel/permission': {} },
         tools: {},
       },
-      instructions: INSTRUCTIONS,
+      // The tmux engine gives Claude Code the memory folders, and Claude
+      // Code gives its MCP servers its environment.
+      instructions: [INSTRUCTIONS, ...memoryRules(process.env)].join(' '),
     },
   )
 

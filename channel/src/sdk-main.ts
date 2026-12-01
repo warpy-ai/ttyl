@@ -9,9 +9,11 @@
 // the SDK's config and session id; TTYL_MCP_CONFIG lists the profile's
 // connectors and integrations; TTYL_PLUGINS lists the plugins every mate
 // loads; TTYL_ADD_DIRS lists the git folders behind
-// its worktrees; TTYL_ARTIFACTS is the folder ttyld publishes from when a
-// turn ends; TTYL_CLAUDE is the owner's installed `claude`. The working
-// directory is the workspace.
+// its worktrees and the folders below; TTYL_ARTIFACTS is the folder ttyld
+// publishes from when a turn ends; TTYL_PROJECT_MEMORY and TTYL_MATE_MEMORY
+// are the project's and the mate's memory (a helper has no mate memory);
+// TTYL_CLAUDE is the owner's installed `claude`. The working directory is
+// the workspace.
 
 import { mkdirSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -22,7 +24,7 @@ import { HubClient } from './hub.ts'
 import { loadMcpServers, ttylCommand, type McpServer } from './mcp-config.ts'
 import { toolsSocket } from './relay.ts'
 import { createAcp } from './acp.ts'
-import { agentEnv, agentInstructions, agentNotices, findCommand, VERSION } from './agent-env.ts'
+import { agentEnv, agentInstructions, agentNotices, findCommand, folderEnv, VERSION } from './agent-env.ts'
 import { parseModel, type AgentSpec } from './agents.ts'
 import { createCodex } from './codex.ts'
 import { Rpc, processTransport } from './rpc.ts'
@@ -98,7 +100,7 @@ hub.start()
 /** A mate on Codex or an Agent Client Protocol agent, signed in with its own login. */
 function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   const cwd = process.cwd()
-  const instructions = agentInstructions(profileDir, locale, process.env.TTYL_ARTIFACTS)
+  const instructions = agentInstructions(profileDir, locale, process.env)
   // `ttyl handoff` and friends from the agent's shell (docs/MATE-CLI.md).
   // One socket per worker: during a restart two workers for one mate can
   // overlap, and closing a server deletes its socket file.
@@ -113,7 +115,6 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   const ttyl = ttylCommand(process.env.TTYL_MCP_CONFIG)
   const ttylServer: Record<string, McpServer> = ttyl ? { ttyl: { type: 'stdio', ...ttyl, env: { TTYL_TOOLS: socket } } } : {}
   if (!ttyl) log('no ttyl server in the MCP config: the agent gets no mate tools')
-  const artifacts = process.env.TTYL_ARTIFACTS
   return createTurnWorker({
     hub,
     log,
@@ -140,7 +141,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
             toolsSocket: shellSocket,
             ...(model ? { model } : {}),
             // A Codex config that inherits only core variables would hide these from the shell.
-            shellEnv: { TTYL_TOOLS_SOCKET: shellSocket, ...(artifacts ? { TTYL_ARTIFACTS: artifacts } : {}) },
+            shellEnv: { TTYL_TOOLS_SOCKET: shellSocket, ...folderEnv(process.env) },
           })
         : createAcp({ ...common, agent })
     },
