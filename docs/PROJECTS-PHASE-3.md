@@ -236,8 +236,10 @@ with `scripts/tauri.sh`'s `CARGO_TARGET_DIR`:
 
 Every live box runs a throwaway ttyld, never the owner's:
 `TTYL_DATA_DIR=/tmp/t3/d`, `TTYL_PROFILES_DIR=/tmp/t3/p`,
-`TTYL_MEMORY_DIR=/tmp/t3/m`, `TTYL_SOCKET=/tmp/t3/s.sock`. Keep the paths
-short: past about 104 characters the tools socket can't bind. Claude in
+`TTYL_MEMORY_DIR=/tmp/t3/m`, `TTYL_SOCKET=/tmp/t3/s.sock`, and
+`TTYL_SECRETS=file`, so a fresh build never asks for the login Keychain
+password. Keep the paths short: past about 104 characters the tools socket
+can't bind. Claude in
 plan mode still keeps its transcripts in `~/.claude`, as every mate does.
 Stop any Vite server on 1420 afterwards.
 
