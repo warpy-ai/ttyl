@@ -164,6 +164,17 @@ pub(super) fn workspace_of(db: &Connection, mate_id: &str) -> rusqlite::Result<O
     .optional()
 }
 
+/// The workspace the mate runs in: its current session's, which decides
+/// its folders, variables, worktrees, context and project memory
+/// (docs/PROJECTS-PHASE-3.md, 3.2). That is the mate's own workspace
+/// unless it went back to a session from before a move.
+pub(super) fn runs_in(db: &Connection, rec: &Record) -> u32 {
+    workspace_of(db, &rec.id)
+        .ok()
+        .flatten()
+        .unwrap_or(rec.workspace)
+}
+
 /// A message just went into the mate's current session.
 pub(super) fn touch(db: &Connection, mate_id: &str, at: i64) -> rusqlite::Result<()> {
     db.execute(
@@ -364,8 +375,7 @@ impl Core {
             self.emit(StreamEvent::Message { message });
         }
         // The journal says where each session stands now.
-        let workspace = workspace_of(&inner.db, mate_id)?.unwrap_or(rec.workspace);
-        if let Err(e) = self.memory_of(inner, &rec, workspace) {
+        if let Err(e) = self.memory_of(inner, &rec, runs_in(&inner.db, &rec)) {
             tracing::warn!("couldn't write {mate_id}'s journal: {e}");
         }
         let view = Self::view(inner, open_live(inner, mate_id)?);

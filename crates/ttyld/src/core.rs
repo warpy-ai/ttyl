@@ -761,10 +761,12 @@ impl Core {
         Ok(name)
     }
 
-    /// Writes the env file and MCP config for a mate's session.
+    /// Writes the env file and MCP config for a mate's session, in the
+    /// workspace of its current session (`sessions::runs_in`).
     fn prepare_launch(&self, inner: &Inner, rec: &Record) -> Result<LaunchSpec> {
-        let ws = workspaces::load(&inner.db, rec.workspace);
-        let ws_env = workspaces::load_env(&self.cfg.data_dir, rec.workspace);
+        let n = sessions::runs_in(&inner.db, rec);
+        let ws = workspaces::load(&inner.db, n);
+        let ws_env = workspaces::load_env(&self.cfg.data_dir, n);
         let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
         let workspace = profile_dir.join("workspaces").join(&rec.id);
         std::fs::create_dir_all(&workspace)?;
@@ -820,9 +822,8 @@ impl Core {
         // In the owner's directories, or in a worktree each
         // (core/workspaces.rs `layout`).
         let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
-        let session_ws = sessions::workspace_of(&inner.db, &rec.id)?.unwrap_or(rec.workspace);
-        let artifacts = self.artifact_folder(&rec.id, session_ws)?;
-        let memory = self.memory_of(inner, rec, session_ws)?;
+        let artifacts = self.artifact_folder(&rec.id, n)?;
+        let memory = self.memory_of(inner, rec, n)?;
         Ok(LaunchSpec {
             mate_id: rec.id.clone(),
             mode: profiles::profile_mode(&profile_dir),
@@ -1174,7 +1175,7 @@ impl Core {
             let mut inner = self.lock();
             match inner.live.get(id) {
                 Some(l) if l.closing => inner.live.remove(id).map(|l| {
-                    let ws = workspaces::load(&inner.db, l.rec.workspace);
+                    let ws = workspaces::load(&inner.db, sessions::runs_in(&inner.db, &l.rec));
                     (l.rec.profile, ws)
                 }),
                 _ => None,
