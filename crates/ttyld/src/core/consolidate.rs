@@ -137,11 +137,14 @@ fn lead(inner: &Inner, n: u32) -> Option<&Live> {
 
 /// The subject files of a `memory/` folder (or the lead's copy) by name,
 /// with their text. A file that isn't UTF-8 isn't a subject anyone can
-/// merge, so it is left out, and left alone.
+/// merge, so it is left out, and left alone. Nor is a blank one: a lead
+/// that may edit files but not run `rm` (Claude's accept-edits mode)
+/// drops a subject by emptying it.
 fn read_subjects(dir: &Path) -> BTreeMap<String, String> {
     memory::subjects(dir)
         .into_iter()
         .filter_map(|(name, _)| Some((name.clone(), std::fs::read_to_string(dir.join(name)).ok()?)))
+        .filter(|(_, text)| !text.trim().is_empty())
         .collect()
 }
 
@@ -296,7 +299,8 @@ fn prompt(
          delete the others.\n\
          - Delete each subject marked unused: no recall has returned it in 30 days. Keep one only \
          if a mate would still need it.\n\
-         - Leave every other file as it is.\n\n\
+         - Leave every other file as it is.\n\
+         To delete a file, remove it or leave it empty.\n\n\
          The index lists each subject by its first line in {index_bytes} bytes. Its cap is \
          {}{over}.\n\n\
          Subjects, newest first: file · first line · times recall returned it · last returned\n\

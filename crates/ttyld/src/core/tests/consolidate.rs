@@ -88,7 +88,8 @@ fn tidy(f: &Fixture, lead: &MateView, conn: u64, msg: &str) {
     )
     .unwrap();
     std::fs::remove_file(copy.join("shipping.md")).unwrap();
-    std::fs::remove_file(copy.join("old-vpn.md")).unwrap();
+    // A lead that can edit but not run `rm` empties the file instead.
+    std::fs::write(copy.join("old-vpn.md"), "\n").unwrap();
     reply_to(
         &f.core,
         &lead.id,
