@@ -332,6 +332,10 @@ impl Alerter {
     }
 
     fn on_message(self: &Arc<Self>, st: &mut State, m: &MessageView) {
+        // A wrap-up and the mate's answer to it show in the box only.
+        if m.wrap_up {
+            return;
+        }
         match m.role {
             Role::User => {
                 if m.routine.is_some() {

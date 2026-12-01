@@ -691,8 +691,9 @@ fn on_message(app: &AppHandle, daemon: &Daemon, m: &MessageView) {
                 }
             }
         }
-        // A helper's replies reach its parent, which speaks for it.
-        Role::Mate if daemon.view(&m.mate_id).is_some_and(|c| c.parent.is_some()) => {}
+        // A helper's replies reach its parent, which speaks for it, and an
+        // answer to a wrap-up is read in the box, not aloud.
+        Role::Mate if m.wrap_up || daemon.view(&m.mate_id).is_some_and(|c| c.parent.is_some()) => {}
         Role::Mate => {
             let routine = m
                 .reply_to
