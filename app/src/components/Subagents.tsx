@@ -5,11 +5,11 @@
 // their parent; helpers are mates of their own and take messages directly.
 // Everything shown here comes from the model and is plain text.
 
-import { useEffect, useRef, useState, type ReactNode, type UIEvent } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type SetStateAction, type UIEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { agentOf, modelLabel } from '../lib/agents.ts'
 import { label, useMessages } from '../lib/store.ts'
-import type { ApprovalView, ArtifactKind, ArtifactView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
+import type { ApprovalView, ArtifactComment, ArtifactKind, ArtifactView, MateView, Status, SubagentDetail, SubagentStatus } from '../lib/types.ts'
 import { AgentIcon } from './AgentIcon.tsx'
 import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
@@ -197,11 +197,14 @@ export function SubagentPanel({
   artifacts,
   artTabs,
   onArtTab,
+  comments,
 }: {
   /** The mate's artifacts at their newest, and what each artifact tab shows. */
   artifacts: Map<string, ArtifactView>
   artTabs: Record<string, ArtTab>
-  onArtTab(id: string, tab: ArtTab): void
+  onArtTab(id: string, tab: SetStateAction<ArtTab>): void
+  /** The comments on the mate's docs, by artifact id. */
+  comments: Map<string, ArtifactComment[]>
   /** Set by the divider beside it. */
   width: number
   /** Links and #N references in the helper's words. */
@@ -274,7 +277,7 @@ export function SubagentPanel({
         </button>
       </div>
       {art && artTab ? (
-        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} />
+        <ArtifactTab key={active} bridge={bridge} id={art} view={artifacts.get(art)} tab={artTab} onTab={(next) => onArtTab(art, next)} comments={comments.get(art)} />
       ) : pull ? (
         <PullTab key={active} bridge={bridge} repo={pull.repo} n={pull.n} mateId={mateId} mateName={mateName} refs={refs} />
       ) : helper ? (

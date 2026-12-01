@@ -1957,6 +1957,35 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .art-diff { flex: none; border-radius: 6px; overflow-x: auto; background: var(--fill-soft); }
 .art-diff .pr-line { cursor: text; }
 .art-diff .pr-line:hover { box-shadow: none; }
+/* A doc as you read it (components/DocEditor.tsx): a block at a time, the
+   gaps a whole reply has, and a margin that counts open comments. */
+.doc { flex: none; display: flex; flex-direction: column; gap: 6px; outline: none; }
+.doc-block { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: 4px; row-gap: 4px; margin-left: -6px; border-radius: 6px; }
+.doc-block.item { margin-top: -3px; }
+.doc-block.picked { box-shadow: inset 2px 0 var(--ask); background: var(--fill-soft); }
+.doc-block:not(:first-child) .md > div > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0.4em; }
+.doc-gutter { grid-column: 1; align-self: start; height: 19px; border: 0; border-radius: 5px; padding: 0; background: none; color: var(--text-dim); font: 600 11px/19px var(--font); opacity: 0; }
+.doc-block:hover .doc-gutter, .doc-block.picked .doc-gutter, .doc-gutter.has { opacity: 1; }
+.doc-gutter:hover { background: var(--fill); color: var(--text); }
+.doc-gutter.has { background: var(--ask); color: #17171a; }
+.doc-text { grid-column: 2; min-width: 0; }
+.doc-note, .doc-compose { grid-column: 2; }
+.doc-note { padding: 5px 8px; border-radius: 7px; border: 1px solid var(--ask); background: var(--fill-soft); font: 12px/17px var(--font); }
+.doc-note.resolved { border-color: var(--edge); opacity: 0.7; }
+.doc-note-body { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.doc-note-meta { font-size: 11px; color: var(--text-dim); }
+.doc-compose textarea { width: 100%; resize: none; border: 1px solid var(--edge); border-radius: 7px; outline: none; background: var(--fill-soft); color: var(--text); font: 12px/17px var(--font); padding: 5px 8px; }
+.doc-adrift { display: grid; gap: 4px; padding-bottom: 6px; border-bottom: 1px solid var(--edge); }
+.doc-adrift-head { font-size: 11px; color: var(--text-dim); }
+/* The doc as Markdown while you edit it, and a newer version that came in meanwhile. */
+.doc-editor { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.doc-edit-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 12px; }
+.doc-edit-bar .btn, .doc-stale-actions .btn { padding: 4px 10px; font-size: 12px; }
+.doc-source { flex: 1; min-height: 240px; resize: none; border: 1px solid var(--edge); border-radius: 8px; outline: none; background: var(--fill-soft); color: var(--text); font: 12px/18px var(--mono); padding: 8px 10px; }
+.doc-source:focus { border-color: color-mix(in srgb, var(--text) 30%, transparent); }
+.doc-stale { flex: none; display: grid; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--ask); background: var(--fill); font-size: 12px; color: var(--text); }
+.doc-stale-diff { max-height: 160px; overflow-y: auto; }
+.doc-stale-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .pr-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pr-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; }
 .pr-btn:hover:not(:disabled) { background: var(--fill); }

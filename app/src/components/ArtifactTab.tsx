@@ -4,13 +4,16 @@
 // renderer, code shows as text, SVG loads as an image, and a page or a
 // diagram runs only in a sandboxed frame (docs/ARTIFACTS-PHASE-2.md, B4).
 // A page may talk back to its mate through the frame's bridge, with only
-// the grants you gave it (docs/ARTIFACTS-PHASE-3.md, C8).
+// the grants you gave it (docs/ARTIFACTS-PHASE-3.md, C8). A doc you can
+// edit and comment on, which wakes the mate (C7, components/DocEditor.tsx).
 
-import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type SetStateAction } from 'react'
 import { AppWindow, FileCode, FileText, ImageIcon, Network, Table } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { ArtifactChanges, ArtifactGrant, ArtifactKind, ArtifactView } from '../lib/types.ts'
+import type { ArtifactChanges, ArtifactComment, ArtifactGrant, ArtifactKind, ArtifactView } from '../lib/types.ts'
 import { frameHost, type FramePort } from '../lib/frameHost.ts'
+import { editDoc, VIEWING, type DocEditEvent } from '../lib/docEdit.ts'
+import { DocEditor, DocView } from './DocEditor.tsx'
 import {
   afterRestore,
   available,
@@ -30,7 +33,7 @@ import {
 import { diffRows, type DiffRow } from '../lib/pulls.ts'
 import { prismLanguage } from '../lib/markdown.ts'
 import { ago } from '../lib/store.ts'
-import { CodeBlock, GLASS, Reply } from './Reply.tsx'
+import { CodeBlock, GLASS } from './Reply.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 const GLYPHS = { doc: FileText, code: FileCode, table: Table, image: ImageIcon, page: AppWindow, diagram: Network }
@@ -43,7 +46,24 @@ export function ArtifactGlyph({ kind, size = 14 }: { kind: ArtifactKind; size?: 
 
 type Loaded = { version: number; bytes: Uint8Array } | { version: number; error: string }
 
-export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; id: string; view?: ArtifactView; tab: Tab; onTab(next: Tab): void }) {
+const NO_COMMENTS: readonly ArtifactComment[] = []
+
+export function ArtifactTab({
+  bridge,
+  id,
+  view,
+  tab,
+  onTab,
+  comments = NO_COMMENTS,
+}: {
+  bridge: Bridge
+  id: string
+  view?: ArtifactView
+  tab: Tab
+  onTab(next: SetStateAction<Tab>): void
+  /** A doc's comments, oldest first. */
+  comments?: readonly ArtifactComment[]
+}) {
   // The box keeps every artifact of its mate; one it doesn't know yet is read here.
   const [own, setOwn] = useState<ArtifactView | { error: string } | null>(null)
   useEffect(() => {
@@ -83,13 +103,28 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
       live = false
     }
   }, [bridge, id, tab.version])
+  const loadedText = useMemo(() => (loaded && 'bytes' in loaded ? new TextDecoder().decode(loaded.bytes) : ''), [loaded])
 
   // "Updated to v<n>" for a moment after the tab moved on its own.
   useEffect(() => {
     if (!tab.moved) return
-    const h = setTimeout(() => onTab({ ...tab, moved: false }), 2500)
+    const h = setTimeout(() => onTab((t) => ({ ...t, moved: false })), 2500)
     return () => clearTimeout(h)
   }, [tab.moved, tab.version])
+
+  // Your edit of a doc lives in the tab, so it outlasts switching tabs.
+  const edit = tab.edit ?? VIEWING
+  const update = (e: DocEditEvent) =>
+    onTab((t) => {
+      const now = t.edit ?? VIEWING
+      const next = editDoc(now, e)
+      return next === now ? t : { ...t, edit: next }
+    })
+  // A version the mate publishes meanwhile turns the edit stale before you save.
+  const latest = a?.latest
+  useEffect(() => {
+    if (latest != null) update({ do: 'latest', latest })
+  }, [latest])
 
   const [picked, setPicked] = useState<ArtifactPane>('preview')
   const [done, setDone] = useState<string | null>(null)
@@ -131,6 +166,23 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
       setActError(String((e as Error).message ?? e))
     }
   }
+  // The shown version's text, once read.
+  const text = loaded && loaded.version === tab.version && 'bytes' in loaded ? loadedText : null
+  const canEdit = a.kind === 'doc' && tab.version === a.latest && text !== null
+  const startEdit = () => canEdit && update({ do: 'edit', base: tab.version, text })
+  // Your text as the version after `base`. ttyld refuses a base that isn't the latest.
+  const save = async (base: number, body: string) => {
+    update({ do: 'save' })
+    try {
+      const next = await bridge.api<ArtifactView>('POST', `/v1/artifacts/${id}/edit`, { base, text: body })
+      if (!view) setOwn(next)
+      onTab(afterRestore(next, base))
+    } catch (e) {
+      const now = await bridge.api<ArtifactView>('GET', `/v1/artifacts/${id}`).catch(() => null)
+      update({ do: 'failed', error: String((e as Error).message ?? e), latest: now?.latest ?? base })
+    }
+  }
+  const editing = edit.at !== 'viewing'
 
   return (
     <>
@@ -138,6 +190,7 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
         <select
           className="art-version"
           value={tab.version}
+          disabled={editing}
           aria-label={t('Version')}
           onChange={(e) => {
             const n = Number(e.target.value)
@@ -146,37 +199,46 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
         >
           {[...a.versions].reverse().map((v) => (
             <option key={v.n} value={v.n}>
-              {v.n === a.latest ? t('v{n} (latest) · {when}', { n: v.n, when: ago(v.created_at) }) : t('v{n} · {when}', { n: v.n, when: ago(v.created_at) })}
+              {versionLabel(v, a.latest)}
             </option>
           ))}
         </select>
-        {tab.moved ? (
+        {editing ? null : tab.moved ? (
           <span className="art-note">{t('Updated to v{n}', { n: tab.version })}</span>
         ) : newer ? (
           <button className="link art-newer" onClick={() => onTab(openAt(newer, a.latest))}>
             {t('v{n} available', { n: newer })}
           </button>
         ) : null}
-        {canRestore(tab, a.latest) && (
+        {!editing && canRestore(tab, a.latest) && (
           <button className="link" title={t('Publish v{n} again as the newest version', { n: tab.version })} onClick={() => void restore()}>
             {t('Restore')}
           </button>
         )}
-        <span style={{ flex: 1 }} />
-        {!raster && (
-          <button className="link" onClick={() => void act('copy')}>
-            {done ?? t('Copy')}
+        {canEdit && !editing && (
+          <button className="link" title={t('Edit the Markdown (E)')} onClick={startEdit}>
+            {t('Edit')}
           </button>
         )}
-        <button className="link" onClick={() => void act('save')}>
-          {t('Save as…')}
-        </button>
-        <button className="link" title={t('Open in the default app')} onClick={() => void act('open')}>
-          {t('Open in app')}
-        </button>
-        <button className="link" onClick={() => void act('reveal')}>
-          {t('Show in Finder')}
-        </button>
+        <span style={{ flex: 1 }} />
+        {!editing && (
+          <>
+            {!raster && (
+              <button className="link" onClick={() => void act('copy')}>
+                {done ?? t('Copy')}
+              </button>
+            )}
+            <button className="link" onClick={() => void act('save')}>
+              {t('Save as…')}
+            </button>
+            <button className="link" title={t('Open in the default app')} onClick={() => void act('open')}>
+              {t('Open in app')}
+            </button>
+            <button className="link" onClick={() => void act('reveal')}>
+              {t('Show in Finder')}
+            </button>
+          </>
+        )}
       </div>
       {a.kind === 'page' && a.grants.length > 0 && (
         <div className="sub-meta art-grants">
@@ -194,7 +256,7 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
           ))}
         </div>
       )}
-      {offered.length > 1 && (
+      {offered.length > 1 && !editing && (
         <div className="pr-views" role="tablist">
           {offered.map((p) => (
             <button key={p} role="tab" aria-selected={pane === p} className={`pr-view${pane === p ? ' on' : ''}`} onClick={() => setPicked(p)}>
@@ -205,7 +267,9 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
       )}
       <div className="sub-body art-body">
         {actError && <div className="sub-error">{actError}</div>}
-        {pane === 'changes' && from !== null ? (
+        {edit.at !== 'viewing' ? (
+          <DocEditor bridge={bridge} id={id} edit={edit} author={(n) => a.versions.find((v) => v.n === n)?.author} update={update} save={(base, body) => void save(base, body)} />
+        ) : pane === 'changes' && from !== null ? (
           <Changes bridge={bridge} id={id} from={from} to={tab.version} />
         ) : framed(a.kind) && pane === 'preview' ? (
           <Frame key={tab.version} bridge={bridge} id={id} version={tab.version} title={a.title} page={a.kind === 'page'} grants={grants} setGrant={setGrant} />
@@ -213,12 +277,21 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
           <div className="sub-live">{t('Loading…')}</div>
         ) : 'error' in loaded ? (
           <div className="sub-error">{loaded.error}</div>
+        ) : a.kind === 'doc' && pane === 'preview' ? (
+          <DocView bridge={bridge} id={id} version={tab.version} text={loadedText} comments={comments} onEdit={canEdit ? startEdit : undefined} />
         ) : (
           <Version a={a} bytes={loaded.bytes} source={toggles && pane === 'source'} />
         )}
       </div>
     </>
   )
+}
+
+/** A version in the picker, "v4 (latest) · yours · 2m", saying which ones you wrote. */
+function versionLabel(v: ArtifactView['versions'][number], latest: number): string {
+  const vars = { n: v.n, when: ago(v.created_at) }
+  if (v.author === 'owner') return v.n === latest ? t('v{n} (latest) · yours · {when}', vars) : t('v{n} · yours · {when}', vars)
+  return v.n === latest ? t('v{n} (latest) · {when}', vars) : t('v{n} · {when}', vars)
 }
 
 /** A grant a page asked for, waiting for your answer. */
@@ -374,7 +447,6 @@ function Version({ a, bytes, source }: { a: ArtifactView; bytes: Uint8Array; sou
   const text = useMemo(() => (image ? '' : new TextDecoder().decode(bytes)), [image, bytes])
 
   if (url) return <img className="art-image" src={url} alt={a.title} />
-  if (a.kind === 'doc' && !source) return <Reply text={text} fresh={false} className="sub-reply" />
   if (a.kind === 'table' && !source) {
     const [head = [], ...rows] = parseTable(text, extOf(a.name) === 'tsv' ? '\t' : ',')
     return (
