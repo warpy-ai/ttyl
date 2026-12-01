@@ -90,6 +90,44 @@ enum Theme {
     }
 }
 
+enum Motion {
+    static let comb = Animation.spring(response: 0.45, dampingFraction: 0.85)
+    static let settle = Animation.spring(response: 0.35, dampingFraction: 0.9)
+    static let fade = Animation.easeInOut(duration: 0.2)
+    static let ringDelay = 0.03
+
+    static func unfold(ring: Int, reduce: Bool) -> Animation {
+        reduce ? fade : comb.delay(Double(ring) * ringDelay)
+    }
+
+    static func unfoldScale(_ shown: Bool, reduce: Bool) -> CGFloat {
+        shown || reduce ? 1 : 0.4
+    }
+
+    static func shake(reduce: Bool) -> some Keyframes<CGFloat> {
+        let d: CGFloat = reduce ? 0 : 8
+        return KeyframeTrack {
+            for x in [d, -d, d, -d, 0] { LinearKeyframe(x, duration: 0.06, timingCurve: .easeInOut) }
+        }
+    }
+
+    static func slide(_ edge: Edge, reduce: Bool) -> AnyTransition {
+        reduce ? crossFade : .opacity.combined(with: .move(edge: edge))
+    }
+
+    static func leave(_ edge: Edge, reduce: Bool) -> AnyTransition {
+        reduce ? crossFade : .asymmetric(insertion: .opacity, removal: .move(edge: edge).combined(with: .opacity))
+    }
+
+    static func page(reduce: Bool) -> AnyTransition {
+        reduce ? crossFade : .asymmetric(
+            insertion: .move(edge: .trailing).combined(with: .opacity),
+            removal: .move(edge: .leading).combined(with: .opacity))
+    }
+
+    private static let crossFade = AnyTransition.opacity.animation(fade)
+}
+
 extension UIColor {
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,

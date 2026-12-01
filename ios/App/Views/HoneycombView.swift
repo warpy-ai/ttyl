@@ -18,6 +18,7 @@ struct HoneycombView: View {
     @State private var drag: CGSize = .zero
     /// Off while another screen covers home, so the halos stop drawing.
     @State private var onScreen = true
+    @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(Prefs.floating) private var animated = true
 
@@ -60,7 +61,10 @@ struct HoneycombView: View {
                 ZStack {
                     ghosts(cells, in: geo.size)
                     halos(placed, time: time)
-                    ForEach(placed) { p in bubble(p, time: time) }
+                    ForEach(placed) { p in
+                        Bubble(p: p, centered: p.index == centerIndex, spin: spin(p, time),
+                               appeared: appeared, reduce: reduceMotion, onOpen: onOpen)
+                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }
@@ -73,11 +77,14 @@ struct HoneycombView: View {
         .frame(height: Self.height)
         .clipped()
         .sensoryFeedback(.selection, trigger: centerIndex)
-        .onAppear { onScreen = true }
+        .onAppear {
+            onScreen = true
+            appeared = true
+        }
         .onDisappear { onScreen = false }
         .onChange(of: mates.first?.id) { _, _ in
             // Something new is most urgent: bring it to the middle.
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { centerId = nil }
+            withAnimation(reduceMotion ? nil : Motion.comb) { centerId = nil }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your mates")
@@ -131,7 +138,8 @@ struct HoneycombView: View {
 
     /// Soft glows, turned into dither cells by the shader.
     private func halos(_ placed: [Placed], time: Double) -> some View {
-        Canvas { ctx, _ in
+        let ringAfterLast = Honeycomb.ring(max(placed.count - 1, 0)) + 1
+        return Canvas { ctx, _ in
             for p in placed {
                 let r = p.diameter / 2
                 switch p.state {
@@ -151,6 +159,10 @@ struct HoneycombView: View {
         }
         .layerEffect(ShaderLibrary.dither(.float(cell)),
                      maxSampleOffset: CGSize(width: CGFloat(cell), height: CGFloat(cell)))
+        // 0.001, not 0, so the dither shader is built in home's first draw:
+        // built mid-unfold, it stalled the comb for about 140 ms.
+        .opacity(appeared ? 1 : 0.001)
+        .animation(Motion.unfold(ring: ringAfterLast, reduce: reduceMotion), value: appeared)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -187,42 +199,64 @@ struct HoneycombView: View {
         time * 2 * .pi / 1.4 + Double(p.index) * 1.7
     }
 
-    private func bubble(_ p: Placed, time: Double) -> some View {
-        let helpers = model.board.helpers(of: p.mate.id)
-        return ZStack {
-            // Opaque underneath, so a faded bubble never shows the dither through it.
-            Circle().fill(Theme.bg)
+    private struct Bubble: View {
+        @EnvironmentObject var model: AppModel
+        let p: Placed
+        let centered: Bool
+        let spin: Double
+        let appeared: Bool
+        let reduce: Bool
+        var onOpen: (Mate) -> Void
+        @State private var shakes = 0
+
+        var body: some View {
+            let helpers = model.board.helpers(of: p.mate.id)
             ZStack {
-                MateBubble(mate: p.mate, state: p.state, size: p.diameter, badge: false, spin: spin(p, time))
-                ForEach(Array(helpers.prefix(4).enumerated()), id: \.element.id) { j, h in
-                    let o = Honeycomb.satellite(index: j, radius: Double(p.diameter) * 0.62)
-                    HelperDot(state: model.board.bubble(of: h), size: max(7, p.diameter * 0.2))
-                        .offset(x: CGFloat(o.dx), y: CGFloat(o.dy))
+                // Opaque underneath, so a faded bubble never shows the dither through it.
+                Circle().fill(Theme.bg)
+                ZStack {
+                    MateBubble(mate: p.mate, state: p.state, size: p.diameter, badge: false, spin: spin)
+                    ForEach(Array(helpers.prefix(4).enumerated()), id: \.element.id) { j, h in
+                        let o = Honeycomb.satellite(index: j, radius: Double(p.diameter) * 0.62)
+                        HelperDot(state: model.board.bubble(of: h), size: max(7, p.diameter * 0.2))
+                            .offset(x: CGFloat(o.dx), y: CGFloat(o.dy))
+                    }
+                }
+                .opacity(p.opacity)
+            }
+            .frame(width: p.diameter, height: p.diameter)
+            .overlay(alignment: .top) {
+                if p.scale > 0.6 {
+                    // On a plate of the background, so it reads over the dither.
+                    Text(verbatim: "#\(p.mate.number)")
+                        .font(Theme.mono(9 + 3 * p.scale, .medium))
+                        .foregroundStyle(centered ? Theme.text : Theme.dim)
+                        .padding(.horizontal, 4)
+                        .background(Theme.bg, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .fixedSize()
+                        .offset(y: p.diameter + 3)
+                        .opacity(p.opacity)
                 }
             }
-            .opacity(p.opacity)
-        }
-        .frame(width: p.diameter, height: p.diameter)
-        .overlay(alignment: .top) {
-            if p.scale > 0.6 {
-                // On a plate of the background, so it reads over the dither.
-                Text(verbatim: "#\(p.mate.number)")
-                    .font(Theme.mono(9 + 3 * p.scale, .medium))
-                    .foregroundStyle(p.index == centerIndex ? Theme.text : Theme.dim)
-                    .padding(.horizontal, 4)
-                    .background(Theme.bg, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .fixedSize()
-                    .offset(y: p.diameter + 3)
-                    .opacity(p.opacity)
+            .scaleEffect(Motion.unfoldScale(appeared, reduce: reduce))
+            .opacity(appeared ? 1 : 0)
+            .animation(Motion.unfold(ring: Honeycomb.ring(p.index), reduce: reduce), value: appeared)
+            .keyframeAnimator(initialValue: CGFloat(0), trigger: shakes) { content, x in
+                content.offset(x: x)
+            } keyframes: { _ in
+                Motion.shake(reduce: reduce)
             }
+            .position(p.point)
+            .zIndex(centered ? 1 : 0)
+            .onChange(of: p.state == .error) { _, crashed in
+                if crashed { shakes += 1 }
+            }
+            .onTapGesture { onOpen(p.mate) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { onOpen(p.mate) }
         }
-        .position(p.point)
-        .zIndex(p.index == centerIndex ? 1 : 0)
-        .onTapGesture { onOpen(p.mate) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "#\(p.mate.number) \(p.mate.name ?? ""), \(MateBubble.describe(p.state))"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { onOpen(p.mate) }
     }
 
     // ---- gestures ----------------------------------------------------------
@@ -248,7 +282,7 @@ struct HoneycombView: View {
                     centerId = mates[i].id
                     drag = carry
                 }
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.82)) { drag = .zero }
+                withAnimation(Motion.comb) { drag = .zero }
             }
     }
 }

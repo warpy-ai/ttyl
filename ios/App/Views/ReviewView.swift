@@ -8,6 +8,7 @@ import TtylKit
 struct ReviewView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The mate whose ask to show first (a helper's ask counts for its parent).
     let mateId: String
     @State private var currentId: String?
@@ -33,9 +34,7 @@ struct ReviewView: View {
                 ScrollView {
                     page(a)
                         .id(a.id)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)))
+                        .transition(Motion.page(reduce: reduceMotion))
                 }
                 .scrollIndicators(.hidden)
                 actions(a)
@@ -241,7 +240,7 @@ struct ReviewView: View {
     }
 
     private func advance(from a: Approval) {
-        withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) {
+        withAnimation(Motion.settle) {
             answered.insert(a.id)
             currentId = nil
         }
