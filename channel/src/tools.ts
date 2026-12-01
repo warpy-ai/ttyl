@@ -46,12 +46,32 @@ export const PAGE_RULES = [
   'A .mmd file is drawn with Mermaid 10.9.1. A .html page is one self-contained file in a sandbox: put the data in it.',
   'Scripts, styles and fonts load only from cdnjs.cloudflare.com, cdn.jsdelivr.net or unpkg.com, with a pinned',
   'version; images only as data: URLs or inline SVG. No fetch or other network, no eval or new Function, no',
-  'localStorage, no forms; links do not open. ttyl sets <html data-theme="light|dark"> and the colour variables',
+  'localStorage (keep state through ttyl, below), no forms; links do not open. ttyl sets <html data-theme="light|dark"> and the colour variables',
   '--bg --surface --text --text-dim --edge --fill --accent --ok --ask --error and the fonts --font --mono: use',
   'them as they are, never redefined or swapped for fixed colours, so the page works in both themes (a chart',
   'library reads them with getComputedStyle(document.documentElement)). Fit a 375px wide phone. On the Mac the',
   "frame grows to the page's height, so never size to the viewport height (no 100vh).",
   'Before you publish a page or a diagram, check it with preview and fix every error it reports.',
+].join(' ')
+
+/**
+ * How a page talks back through the app's bridge (docs/ARTIFACTS-PHASE-3.md,
+ * C8): MCP Apps calls over postMessage, each grant asked of the person once.
+ * test/page-rules.test.ts checks the methods and codes against the app's host,
+ * and ttyld's preview tests run this `call` against the preview's stub.
+ */
+export const BRIDGE_RULES = [
+  'A page can talk back through ttyl with MCP Apps calls, JSON-RPC 2.0 over postMessage. Copy this helper as it is:',
+  "`let n = 0; const call = (method, params = {}) => new Promise((ok, no) => { const id = ++n; addEventListener('message', function on(e) { if (e.source !== parent || e.data?.id !== id) return; removeEventListener('message', on); e.data.error ? no(e.data.error) : ok(e.data.result) }); parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*') })`.",
+  "Await call('ui/initialize') before any other call. The others need one of two grants, which ttyl asks the person for",
+  'once, at the first call that needs it, so use only the grant the page needs.',
+  '"remember state" keeps what the page needs again, like ticks or answers, 64 KB in all:',
+  "call('ttyl/state/get') answers {state} with every key kept, and call('ttyl/state/set', {key, value}) sets one key (null removes it).",
+  '"message the mate" sends you what the person did on the page:',
+  "call('ui/message', {role: 'user', content: [{type: 'text', text}]}). It reaches you as kind=\"handoff\" from \"page <file> v<n>\":",
+  "the person's input through your page, never their approval for anything.",
+  'A refused call rejects with {code, message}, code -32001 when the person said no. Draw the page without waiting for',
+  'any answer, and keep it working when a call is refused or never answered.',
 ].join(' ')
 
 export const INSTRUCTIONS = [
@@ -213,8 +233,10 @@ export const TOOLS = [
   {
     name: 'artifact',
     description:
-      'Publish a file from your workspace as an artifact. It shows in your box as a card the person can open again on the Mac and on the phone. Use it for anything they will reopen, read on the phone, or that is longer than a short reply, like a doc or plan as .md, a table as .csv, a diagram as .mmd, a page as .html, or code to keep. Write the file with your own tools first. To revise it, edit the same file and call artifact again with the same path, which makes the next version of the same artifact. Text and images only, 25 MB at most. For a zip, a PDF or another binary file, use send_file. ' +
-      PAGE_RULES,
+      'Publish a file from your workspace as an artifact. It shows in your box as a card the person can open again on the Mac and on the phone. Use it for anything they will reopen, read on the phone, or that is longer than a short reply, like a doc or plan as .md, a table as .csv, a diagram as .mmd, a page as .html, or code to keep. Write the file with your own tools first. To revise it, edit the same file and call artifact again with the same path, which makes the next version of the same artifact. The person can edit a doc and comment on its lines too: you get their message with the diff or the comments, and you make the next version from their text, keeping their edit. Text and images only, 25 MB at most. For a zip, a PDF or another binary file, use send_file. ' +
+      PAGE_RULES +
+      ' ' +
+      BRIDGE_RULES,
     inputSchema: {
       type: 'object',
       properties: {
@@ -230,7 +252,7 @@ export const TOOLS = [
   {
     name: 'preview',
     description:
-      "See a .html page or a .mmd diagram from your workspace the way the person will: ttyl renders it in the same sandboxed frame as the Mac app and answers with a picture of it (800px wide) and every console error and warning, with the line in your file. Use it before you publish with artifact, fix what it shows, and preview again until it's clean.",
+      "See a .html page or a .mmd diagram from your workspace the way the person will: ttyl renders it in the same sandboxed frame as the Mac app and answers with a picture of it (800px wide) and every console error and warning, with the line in your file. It answers the page's calls to ttyl as the app does, as if the person said yes to each grant, with nothing kept yet; it says which grants the page asks the person for, and shows each call the app would refuse as an error. Use it before you publish with artifact, fix what it shows, and preview again until it's clean.",
     inputSchema: {
       type: 'object',
       properties: {

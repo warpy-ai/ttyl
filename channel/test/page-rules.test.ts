@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { agentInstructions } from '../src/agent-env.ts'
-import { INSTRUCTIONS, PAGE_RULES, TOOLS } from '../src/tools.ts'
+import { BRIDGE_RULES, INSTRUCTIONS, PAGE_RULES, TOOLS } from '../src/tools.ts'
 
 // What mates are told about pages must be what the frames do, on both platforms.
 const root = join(import.meta.dir, '..', '..')
@@ -84,9 +84,33 @@ describe('mates know how to make a page or a diagram', () => {
     expect(stub).toContain('MAX = 65536')
   })
 
+  test('what mates are told about the bridge is what the app does', () => {
+    const told = new Set([...BRIDGE_RULES.matchAll(/'((?:ui|ttyl)\/[a-z/]+)'/g)].map(([, m]) => m))
+    expect(told).toEqual(new Set(hostMethods().keys()))
+    // The preview explains every other refusal.
+    expect(codes(BRIDGE_RULES)).toEqual(new Set(['-32001']))
+    expect(host).toContain('notGranted: -32001')
+    for (const grant of ['"remember state"', '"message the mate"', '64 KB', 'kind="handoff" from "page <file> v<n>"']) {
+      expect(BRIDGE_RULES).toContain(grant)
+    }
+    // ttyld's preview tests run this helper against the preview's stub.
+    const preview = readFileSync(join(root, 'crates/ttyld/src/preview.rs'), 'utf8')
+    expect(BRIDGE_RULES).toContain(/const CALL: &str = "([^"]+)";/.exec(preview)![1])
+    // The page's message comes as ttyld sends it.
+    expect(readFileSync(join(root, 'crates/ttyld/src/core/grants.rs'), 'utf8')).toContain('format!("page {name} v{version}")')
+  })
+
+  test('mates are told that your edits and comments come back to them', () => {
+    const artifact = TOOLS.find((t) => t.name === 'artifact')!.description
+    expect(artifact).toContain('edit a doc and comment on its lines')
+    expect(artifact).toContain('keeping their edit')
+  })
+
   test('Claude, Codex and ACP mates all get it', () => {
     const artifact = TOOLS.find((t) => t.name === 'artifact')!
     expect(artifact.description).toContain(PAGE_RULES)
+    expect(artifact.description).toContain(BRIDGE_RULES)
+    expect(TOOLS.find((t) => t.name === 'preview')!.description).toContain('which grants the page asks the person for')
     for (const text of [INSTRUCTIONS, agentInstructions('/nonexistent-profile', undefined, { TTYL_ARTIFACTS: '/d/artifacts' })]) {
       expect(text).toContain('.mmd')
       expect(text).toContain('one .html file')
