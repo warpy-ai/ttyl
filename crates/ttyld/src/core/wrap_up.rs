@@ -190,8 +190,8 @@ impl Core {
              what will matter later in the memory layer it belongs to (about the person, {}/; \
              about this project, {}/memory/{mate}), one file per subject with its first line \
              as a summary, updating a file before adding another. {merge}Then reply with one \
-             line saying what this session did and where it ended, like “fixed the redirect \
-             loop, opened #57”. That line goes in your journal.",
+             line of at most 100 characters saying what this session did and where it ended, \
+             like “fixed the redirect loop, opened #57”. That line goes in your journal.",
             profile.display(),
             folders.project.display(),
         ))
