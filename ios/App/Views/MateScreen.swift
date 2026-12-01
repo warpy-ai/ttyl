@@ -35,8 +35,15 @@ struct MateScreen: View {
                 model.close(old)
                 model.open(new)
             }
-            .onDisappear { model.close(shownId) }
+            .onDisappear {
+                model.close(shownId)
+                model.artifactOpen = nil
+            }
             .sheet(item: $denying) { a in AskSheet(approval: a).presentationDetents([.medium, .large]) }
+            .background {
+                // The artifact viewer hangs here, not on its card, which can scroll out of the list.
+                Color.clear.sheet(item: $model.artifactOpen) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
+            }
         } else {
             VStack(spacing: 12) {
                 Text("This mate closed.").font(.system(size: 17, weight: .semibold))
@@ -397,11 +404,16 @@ struct MessageRow: View {
                         Spacer(minLength: 60)
                         Text(message.text)
                             .font(.system(size: Theme.Size.body))
+                            // Your edit or comments on a doc, as ttyld told the mate: the diff can be long.
+                            .lineLimit(message.artifact == nil ? nil : 6)
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .background(Theme.raised, in: UnevenRoundedRectangle(
                                 topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18))
                             .textSelection(.enabled)
                     }
+                }
+                if let artifact = message.artifact {
+                    ArtifactCard(ref: artifact)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

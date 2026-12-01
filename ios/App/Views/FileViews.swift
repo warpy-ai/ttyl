@@ -248,15 +248,17 @@ struct FileSheet: View {
 /// markdown, text or code, or Quick Look for anything else (PDF, Office,
 /// audio, video). Knows nothing about messages, so other places (artifacts)
 /// can show files with it too: `bar` sits under the title. A caller that
-/// picks the pane itself (artifacts) passes `pane`, and `changes` is drawn
-/// for `.changes`; without one, the toolbar flips between drawn and source.
-struct FileViewer<Bar: View, Changes: View>: View {
+/// picks the pane itself (artifacts) passes `pane`, and draws `own` in place
+/// of the file when `owned` (the changes, or a doc you comment on and edit);
+/// without one, the toolbar flips between drawn and source.
+struct FileViewer<Bar: View, Own: View>: View {
     let name: String
     let url: URL
     var title: String?
     var pane: ArtifactPane?
+    var owned = false
     @ViewBuilder var bar: () -> Bar
-    @ViewBuilder var changes: () -> Changes
+    @ViewBuilder var own: () -> Own
     @State private var flipped = false
 
     private var source: Bool { pane.map { $0 == .source } ?? flipped }
@@ -265,7 +267,7 @@ struct FileViewer<Bar: View, Changes: View>: View {
         let kind = FileKind(name: name)
         NavigationStack {
             Group {
-                if pane == .changes { changes() } else { content(kind) }
+                if owned { own() } else { content(kind) }
             }
                 .safeAreaInset(edge: .top, spacing: 0) { bar() }
                 .background(Theme.bg)
@@ -346,9 +348,9 @@ struct FileViewer<Bar: View, Changes: View>: View {
     }
 }
 
-extension FileViewer where Bar == EmptyView, Changes == EmptyView {
+extension FileViewer where Bar == EmptyView, Own == EmptyView {
     init(name: String, url: URL) {
-        self.init(name: name, url: url, bar: { EmptyView() }, changes: { EmptyView() })
+        self.init(name: name, url: url, bar: { EmptyView() }, own: { EmptyView() })
     }
 }
 

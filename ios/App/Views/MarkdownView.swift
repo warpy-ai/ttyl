@@ -8,7 +8,11 @@ struct MarkdownView: View {
     var size: CGFloat = 15
 
     init(_ text: String, size: CGFloat = 15) {
-        self.blocks = Markdown.blocks(text)
+        self.init(blocks: Markdown.blocks(text), size: size)
+    }
+
+    init(blocks: [MarkdownBlock], size: CGFloat = 15) {
+        self.blocks = blocks
         self.size = size
     }
 

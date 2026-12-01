@@ -7,7 +7,9 @@ import TtylKit
 /// for a new version of the release notes every 15 seconds, `-demoProbe` for
 /// the escape probe page, `-demoConnectFor 3` for three seconds of the
 /// connecting screen first, `-demoCrashAfter 5` for #2 to crash five seconds
-/// after the board shows). Debug builds only; nothing here talks to a Mac.
+/// after the board shows, `-demoOpen m4` to start in #4's conversation).
+/// You can edit and comment on the release notes, and #4 answers with a
+/// version of its own. Debug builds only; nothing here talks to a Mac.
 enum Demo {
     static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     static var briefing: Bool { ProcessInfo.processInfo.arguments.contains("-demoBriefing") }
@@ -94,6 +96,7 @@ enum Demo {
             ],
         ]
         b.artifacts = [notes.id: notesView(latest: 3, at: now - 18 * min)]
+        b.comments = [notes.id: notesComments(now: now)]
         for e in extras { b.artifacts[e.ref.id] = extraView(e, at: now - 9 * min) }
         b.turns = [
             "m5": Turn(id: "y1", startedAt: now - 10 * min, entries: [
@@ -115,6 +118,15 @@ enum Demo {
 
     static let notes = ArtifactRef(id: "art1", title: "Release notes", kind: .doc, version: 1)
 
+    /// The release notes' points, in the order the mate writes them.
+    static let notesLines = [
+        "- **iPhone app.** A queue home under the honeycomb, and asks you answer in one tap.",
+        "- **Projects.** No cap on projects; ttyld picks the workspace numbers.",
+        "- **Artifacts.** A mate publishes a file once and you see every version of it.",
+        "- **Artifacts on the phone.** Cards in the conversation open the version they announce.",
+        "- **Faster CI.** Only the jobs whose files changed run.",
+    ]
+
     static func notesView(latest: Int, at: Int64) -> ArtifactView {
         let versions = (1...latest).map {
             ArtifactVersion(n: $0, size: Int64(artifactBytes(notes.id, version: $0).count),
@@ -131,56 +143,137 @@ enum Demo {
         return Message(id: "rv\(n)", mateId: "m4", role: .mate, text: notes.title, createdAt: at, artifact: ref)
     }
 
+    /// The release notes' comments when the demo starts: one on v2 that v3
+    /// answered, and one on v3 the mate has.
+    static func notesComments(now: Int64) -> [ArtifactComment] {
+        [ArtifactComment(id: "cm-1", artifactId: notes.id, version: 2, line: 3, body: "Lead with the iPhone app",
+                         createdAt: now - 24 * 60_000, sentAt: now - 23 * 60_000, resolvedBy: 3),
+         ArtifactComment(id: "cm-2", artifactId: notes.id, version: 3, line: 5, body: "Say which artifacts the phone draws",
+                         createdAt: now - 10 * 60_000, sentAt: now - 9 * 60_000)]
+    }
+
+    /// The text of the versions made while the demo runs (the mate's,
+    /// yours and restores), by "<id> <n>".
+    static var bodies: [String: String] = [:]
+
+    static func textOf(_ id: String, _ n: Int) -> String {
+        String(decoding: artifactBytes(id, version: n), as: UTF8.self)
+    }
+
     static func artifactBytes(_ id: String, version n: Int) -> Data {
-        if let from = restoredFrom["\(id) \(n)"] { return artifactBytes(id, version: from) }
+        if let body = bodies["\(id) \(n)"] { return Data(body.utf8) }
         if let e = extras.first(where: { $0.ref.id == id }) { return Data(e.body.utf8) }
-        let lines = [
-            "- **iPhone app.** A queue home under the honeycomb, and asks you answer in one tap.",
-            "- **Projects.** No cap on projects; ttyld picks the workspace numbers.",
-            "- **Artifacts.** A mate publishes a file once and you see every version of it.",
-            "- **Artifacts on the phone.** Cards in the conversation open the version they announce.",
-            "- **Faster CI.** Only the jobs whose files changed run.",
-        ]
+        let lines = notesLines
         let body = n == 1
             ? "ttyl 0.9 is a big one. We rebuilt the iPhone app, lifted the limit on projects, and made CI faster.\n\n" + lines[0] + "\n" + lines[1] + "\n" + lines[4]
             : lines.prefix(min(n, lines.count)).joined(separator: "\n")
         return Data("# ttyl v0.9 (draft \(n))\n\n\(body)\n".utf8)
     }
 
-    /// The release notes get a new version, the way the stream would say it.
-    static func published(_ board: Board) -> Board {
+    /// The mate's next version of a doc, on top of the latest whoever
+    /// wrote it, so your edit stays: the draft number moves on, and the
+    /// next point it hasn't written yet goes in.
+    static func published(_ board: Board, _ id: String = notes.id) -> Board {
+        guard let view = board.artifacts[id] else { return board }
+        let n = view.latest + 1
+        var lines = textOf(id, view.latest).components(separatedBy: "\n")
+        if let i = lines.firstIndex(where: { $0.hasPrefix("# ttyl v0.9") }) { lines[i] = "# ttyl v0.9 (draft \(n))" }
+        // A point is there when its lead-in is ("- **Projects."), however you reworded the rest.
+        let lead = { (point: String) in point.firstIndex(of: ".").map { String(point[...$0]) } ?? point }
+        if let missing = notesLines.first(where: { p in !lines.contains { $0.hasPrefix(lead(p)) } }) {
+            let at = lines.lastIndex(where: { $0.hasPrefix("- ") }).map { $0 + 1 } ?? max(lines.count - 1, 0)
+            lines.insert(missing, at: at)
+        }
+        return withVersion(board, id, text: lines.joined(separator: "\n"), author: .mate, card: view.title, answers: true)
+    }
+
+    /// The mate answers your comment the way the Mac's demo does: a
+    /// version that changes its line, which answers it.
+    static func answering(_ board: Board, _ c: ArtifactComment) -> Board {
+        guard let view = board.artifacts[c.artifactId], board.comments[c.artifactId]?.first(where: { $0.id == c.id })?.isOpen == true,
+              let at = DocLines.mapLine(changes(c.artifactId, from: c.version, to: view.latest).diff, line: c.line)
+        else { return board }
+        var lines = textOf(c.artifactId, view.latest).components(separatedBy: "\n")
+        guard at <= lines.count else { return board }
+        lines[at - 1] += " (changed for your comment)"
+        return withVersion(board, c.artifactId, text: lines.joined(separator: "\n"), author: .mate, card: view.title,
+                           answers: true)
+    }
+
+    /// A new version, the way ttyld makes one: its card in the
+    /// conversation and the artifact's new view. One the mate published
+    /// (`answers`) answers each open comment on a line it changed.
+    static func withVersion(_ board: Board, _ id: String, text: String, author: ArtifactAuthor, card: String,
+                            answers: Bool = false) -> Board {
         var b = board
-        guard var view = b.artifacts[notes.id] else { return b }
+        guard var view = b.artifacts[id] else { return b }
         let at = now()
-        view.latest += 1
+        let n = view.latest + 1
+        bodies["\(id) \(n)"] = text
+        view.latest = n
         view.updatedAt = at
-        view.versions.append(ArtifactVersion(
-            n: view.latest, size: Int64(artifactBytes(notes.id, version: view.latest).count), createdAt: at))
-        b.apply(StreamFrame(seq: nil, event: .message(artifactMessage(view.latest, at: at))))
+        view.versions.append(ArtifactVersion(n: n, size: Int64(text.utf8.count), createdAt: at, author: author))
+        let ref = ArtifactRef(id: id, title: view.title, kind: view.kind, version: n)
+        b.apply(StreamFrame(seq: nil, event: .message(Message(
+            id: "v-\(id)-\(n)", mateId: view.mateId, role: .mate, text: card, createdAt: at, artifact: ref))))
         b.apply(StreamFrame(seq: nil, event: .artifact(view)))
+        guard answers else { return b }
+        for c in b.comments[id] ?? [] where c.isOpen && c.version < n
+            && DocLines.mapLine(changes(id, from: c.version, to: n).diff, line: c.line) == nil {
+            var answered = c
+            answered.resolvedBy = n
+            b.apply(StreamFrame(seq: nil, event: .artifactComment(answered)))
+        }
         return b
     }
 
-    /// The version each restored one copied, by "<id> <n>".
-    static var restoredFrom: [String: Int] = [:]
+    /// Your edit, the way ttyld takes it: refused on a stale base, nothing
+    /// when it changes nothing, else the next version, written by you, and
+    /// your message to the mate with the diff.
+    static func edited(_ board: Board, _ id: String, base: Int, text: String) throws -> Board {
+        guard let view = board.artifacts[id] else { throw ClientError(status: 404, message: "no such artifact") }
+        guard base == view.latest else {
+            throw ClientError(status: 409, message: "v\(view.latest) is the latest now; edit that instead")
+        }
+        guard text != textOf(id, base) else { return board }
+        let n = base + 1
+        var b = withVersion(board, id, text: text, author: .owner, card: "Edited v\(base) as v\(n)")
+        let diff = changes(id, from: base, to: n).diff.trimmingCharacters(in: .newlines)
+        let told = "I edited \(view.title) as v\(n), from v\(base). It's saved to `\(view.name)`, so your next change starts from mine.\n\n```diff\n\(diff)\n```"
+        b.apply(StreamFrame(seq: nil, event: .message(Message(
+            id: "ed-\(id)-\(n)", mateId: view.mateId, role: .user, text: told, createdAt: now() + 1,
+            artifact: ArtifactRef(id: id, title: view.title, kind: view.kind, version: n)))))
+        return b
+    }
+
+    /// Your comment, as ttyld stores it: not sent yet.
+    static func comment(_ id: String, version: Int, line: Int, body: String) -> ArtifactComment {
+        ArtifactComment(id: "cm-\(UUID().uuidString.prefix(8))", artifactId: id, version: version, line: line,
+                        body: body.trimmingCharacters(in: .whitespacesAndNewlines), createdAt: now())
+    }
+
+    /// The comment goes out to the mate, as ttyld's batch sends it (the
+    /// demo waits a moment, not 30 seconds), in your voice.
+    static func sent(_ board: Board, _ c: ArtifactComment) -> Board {
+        var b = board
+        guard let view = b.artifacts[c.artifactId] else { return b }
+        var sent = c
+        sent.sentAt = now()
+        b.apply(StreamFrame(seq: nil, event: .artifactComment(sent)))
+        let quoted = textOf(c.artifactId, c.version).components(separatedBy: "\n")[c.line - 1].trimmingCharacters(in: .whitespaces)
+        let told = "Comments on \(view.title) (`\(view.name)`). Change the doc for them and publish it again:\n\n- v\(c.version), line \(c.line) (\"\(quoted)\"): \(c.body)"
+        b.apply(StreamFrame(seq: nil, event: .message(Message(
+            id: "cs-\(c.id)", mateId: view.mateId, role: .user, text: told, createdAt: now(),
+            artifact: ArtifactRef(id: view.id, title: view.title, kind: view.kind, version: view.latest)))))
+        return b
+    }
 
     /// A restore, the way ttyld does it: version `n`'s bytes as the next
     /// version with "Restored v<n> as v<m>", unless they equal the latest's.
     static func restored(_ board: Board, _ id: String, version n: Int) -> Board {
-        var b = board
-        guard var view = b.artifacts[id], artifactBytes(id, version: n) != artifactBytes(id, version: view.latest)
-        else { return b }
-        let at = now()
-        view.latest += 1
-        view.updatedAt = at
-        restoredFrom["\(id) \(view.latest)"] = n
-        view.versions.append(ArtifactVersion(n: view.latest, size: Int64(artifactBytes(id, version: n).count), createdAt: at))
-        let ref = ArtifactRef(id: id, title: view.title, kind: view.kind, version: view.latest)
-        b.apply(StreamFrame(seq: nil, event: .message(Message(
-            id: "rs-\(id)-\(view.latest)", mateId: view.mateId, role: .mate,
-            text: "Restored v\(n) as v\(view.latest)", createdAt: at, artifact: ref))))
-        b.apply(StreamFrame(seq: nil, event: .artifact(view)))
-        return b
+        guard let view = board.artifacts[id], artifactBytes(id, version: n) != artifactBytes(id, version: view.latest)
+        else { return board }
+        return withVersion(board, id, text: textOf(id, n), author: .mate, card: "Restored v\(n) as v\(view.latest + 1)")
     }
 
     /// The changes between two versions as one hunk of the whole file, the
