@@ -113,7 +113,7 @@ impl Core {
 }
 
 /// The other open mates in workspace `n`'s roster, helpers aside.
-fn teammates(inner: &Inner, rec: &Record, n: u32) -> Vec<String> {
+pub(super) fn teammates(inner: &Inner, rec: &Record, n: u32) -> Vec<String> {
     let mut ids: Vec<String> = roster::roster(inner, n)
         .filter(|l| l.rec.id != rec.id && l.rec.parent.is_none())
         .map(|l| l.rec.id.clone())

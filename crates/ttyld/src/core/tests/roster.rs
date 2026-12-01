@@ -378,3 +378,52 @@ async fn a_global_mates_artifact_in_workspace_2_is_filed_there() {
     );
     assert!(artifacts_in(&f.core, &research.id, 1).is_empty());
 }
+
+#[tokio::test]
+async fn a_session_reads_its_rosters_memory_and_writes_only_its_own() {
+    let f = fixture();
+    let (research, pm2) = research_and_pm2(&f);
+    let eng2 = in_ws(&f.core, "eng", None, 2);
+    let pm1 = in_ws(&f.core, "pm", None, 1);
+    let helper = f
+        .core
+        .start_helper(
+            &pm2.id,
+            ttyl_api::api::StartHelper {
+                task: "check the docs".into(),
+                name: None,
+                model: None,
+                agent_type: None,
+            },
+        )
+        .unwrap();
+    let memory = f.core.config().memory_dir.clone();
+    let folder = |id: &str| memory.join("mates").join(id);
+    let sorted = |mut v: Vec<std::path::PathBuf>| {
+        v.sort();
+        v
+    };
+
+    // Workspace 2's own mates, helpers aside; never workspace 1's.
+    assert_eq!(launch(&f, &pm2.id).team_memory, vec![folder(&eng2.id)]);
+    f.core.invite(2, &research.id).unwrap();
+    assert_eq!(
+        launch(&f, &pm2.id).team_memory,
+        sorted(vec![folder(&eng2.id), folder(&research.id)])
+    );
+    // A helper reads its parent's too.
+    assert_eq!(
+        launch(&f, &helper.id).team_memory,
+        sorted(vec![
+            folder(&pm2.id),
+            folder(&eng2.id),
+            folder(&research.id)
+        ])
+    );
+    // The global mate at home reads workspace 1's roster.
+    assert_eq!(launch(&f, &research.id).team_memory, vec![folder(&pm1.id)]);
+
+    // Read only: none of them is a folder Claude may write in.
+    let spec = launch(&f, &pm2.id);
+    assert!(spec.team_memory.iter().all(|d| !spec.add_dirs.contains(d)));
+}
