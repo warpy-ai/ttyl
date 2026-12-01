@@ -26,7 +26,7 @@ fn title_of(text: &str) -> Option<String> {
 const SELECT_SESSIONS: &str =
     "SELECT s.id, s.title, s.state, s.agent, s.mate_id, s.run_id, s.updated_at,
             (SELECT m.text FROM messages m
-             WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up')
+             WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up', 'memory_pass')
              ORDER BY m.seq DESC LIMIT 1),
             s.outcome, s.workspace
      FROM sessions s";
@@ -132,7 +132,7 @@ pub(super) fn of_run(
                AND workspace = ?4
                AND NOT EXISTS (SELECT 1 FROM messages m
                                WHERE m.session_id = sessions.id AND m.role = 'user'
-                                 AND m.kind != 'system')
+                                 AND m.kind NOT IN ('system', 'memory_pass'))
              RETURNING id",
             params![
                 mate.id,

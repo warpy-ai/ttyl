@@ -1326,6 +1326,28 @@ const ptBR: Record<string, string> = {
   'Save mine over v{n}': 'Salvar o meu por cima da v{n}',
   'Throw away your text and edit v{n}': 'Descartar seu texto e editar a v{n}',
   'Start over from v{n}': 'Recomeçar da v{n}',
+  // components/MemoryPass.tsx: the weekly memory pass in the lead's box
+  'Tidying the project memory…': 'Organizando a memória do projeto…',
+  'Proposed changes to the project memory': 'Mudanças propostas na memória do projeto',
+  'Accepted {n} change to the project memory': 'Aceita {n} mudança na memória do projeto',
+  'Accepted {n} changes to the project memory': 'Aceitas {n} mudanças na memória do projeto',
+  'Rejected the memory changes: nothing changed': 'Mudanças na memória recusadas: nada mudou',
+  'Nothing in the project memory to tidy': 'Nada pra organizar na memória do projeto',
+  'dropped': 'removido',
+  'rewritten': 'reescrito',
+  'Changes to {file}': 'Mudanças em {file}',
+  '{name} proposes tidying the project memory': '{name} propõe organizar a memória do projeto',
+  'proposes tidying the project memory': 'propõe organizar a memória do projeto',
+  '{n} subject rewritten': '{n} assunto reescrito',
+  '{n} subjects rewritten': '{n} assuntos reescritos',
+  '{n} subject dropped': '{n} assunto removido',
+  '{n} subjects dropped': '{n} assuntos removidos',
+  '{n} subject added': '{n} assunto novo',
+  '{n} subjects added': '{n} assuntos novos',
+  'Nothing changes until you accept. Old versions stay in the memory folder’s git.': 'Nada muda até você aceitar. As versões antigas ficam no git da pasta de memória.',
+  'Reject': 'Recusar',
+  'Accept': 'Aceitar',
+  'Accepting…': 'Aceitando…',
 }
 
 export default ptBR

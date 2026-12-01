@@ -11,7 +11,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
-use ttyl_api::api::{AddComment, EditArtifact};
+use ttyl_api::api::{AddComment, AnswerMemoryPass, EditArtifact};
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, ClearMate,
     CloneRepo, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody,
@@ -51,6 +51,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
+        .route("/v1/workspaces/{n}/memory-pass", post(consolidate_now))
+        .route("/v1/memory-passes/{id}", post(answer_memory_pass))
         .route("/v1/sessions/settled", get(settled_sessions))
         .route(
             "/v1/workspaces/{n}/team",
@@ -563,6 +565,31 @@ async fn uninvite(
     Path((n, mate)): Path<(u32, String)>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.uninvite(n, &mate)?))
+}
+
+/// Runs a consolidation pass of a workspace's memory now
+/// (docs/PROJECTS-PHASE-3.md, 3.6).
+async fn consolidate_now(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.consolidate_now(n))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
+}
+
+/// The owner's answer to a proposed pass. Accepting commits the memory
+/// folder around it, so it runs off the async threads.
+async fn answer_memory_pass(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<AnswerMemoryPass>,
+) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.answer_memory_pass(&id, req.action))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
 }
 
 async fn resume_session(

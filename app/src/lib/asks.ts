@@ -2,11 +2,13 @@
 // work with mates from the keyboard alone (docs/DESIGN.md, "Answering from
 // the keyboard"). Pure, so the rules are easy to test.
 
-import type { ApprovalView, MergeView, MessageView } from './types.ts'
+import { openPass } from './memory-pass.ts'
+import type { ApprovalView, MemoryPassView, MergeView, MessageView } from './types.ts'
 
 export type Ask =
   | { kind: 'approval'; approval: ApprovalView }
   | { kind: 'merge'; merge: MergeView }
+  | { kind: 'memory_pass'; pass: MemoryPassView }
   | { kind: 'options'; options: string[] }
 
 /** At most nine options get a number key. */
@@ -21,7 +23,8 @@ export function latestOptions(messages: MessageView[]): string[] {
 
 /**
  * The one thing a mate is waiting on, most urgent first: an approval (the
- * mate is blocked on it), then a merge, then a question with options.
+ * mate is blocked on it), then a merge, then a memory pass it proposed,
+ * then a question with options.
  */
 export function pendingAsk(
   mateId: string,
@@ -33,6 +36,8 @@ export function pendingAsk(
   if (approval) return { kind: 'approval', approval }
   const merge = merges.find((m) => m.mate_id === mateId && m.state === 'open')
   if (merge) return { kind: 'merge', merge }
+  const pass = openPass(messages)
+  if (pass) return { kind: 'memory_pass', pass }
   const options = latestOptions(messages)
   return options.length ? { kind: 'options', options } : null
 }

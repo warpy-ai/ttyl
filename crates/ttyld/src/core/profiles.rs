@@ -296,6 +296,17 @@ impl Core {
 /// `git add -A && git commit` in `dir`, creating the repo and its
 /// `.gitignore` the first time. Returns whether anything was committed.
 pub fn snapshot(dir: &Path) -> anyhow::Result<bool> {
+    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    commit_all(dir, &format!("Nightly snapshot {date}"))
+}
+
+/// [`snapshot`] with its own commit message. One commit at a time: the
+/// nightly snapshot runs on its own thread, and a memory pass the owner
+/// accepts commits the same folder (core/consolidate.rs), and two at once
+/// would fight over git's index lock.
+pub(super) fn commit_all(dir: &Path, message: &str) -> anyhow::Result<bool> {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _held = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     if !dir.join(".git").exists() {
         let out = git(dir, &["init", "-q"])?;
         anyhow::ensure!(
@@ -318,11 +329,7 @@ pub fn snapshot(dir: &Path) -> anyhow::Result<bool> {
     if staged.status.success() {
         return Ok(false);
     }
-    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
-    let out = git(
-        dir,
-        &["commit", "-q", "-m", &format!("Nightly snapshot {date}")],
-    )?;
+    let out = git(dir, &["commit", "-q", "-m", message])?;
     anyhow::ensure!(
         out.status.success(),
         "git commit: {}",

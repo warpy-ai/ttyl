@@ -192,6 +192,32 @@ export interface MessageView {
   session?: string
   /** Part of a session's wrap-up: ttyld's prompt (a `user` message, shown as "Wrapping up …") or the mate's answer. */
   wrap_up?: boolean
+  /** On ttyld's prompt for a consolidation pass: the pass as it stands. The message comes again when it changes. */
+  memory_pass?: MemoryPassView
+}
+
+/** Where a consolidation pass of a project's memory stands (docs/PROJECTS-PHASE-3.md, 3.6). */
+export type MemoryPassState = 'running' | 'proposed' | 'accepted' | 'rejected' | 'empty' | 'skipped'
+
+/** One subject file a pass changes, with a unified diff of the change. */
+export interface MemoryChange {
+  /** Its name in the project's `memory/`. */
+  file: string
+  kind: 'added' | 'changed' | 'dropped'
+  diff: string
+}
+
+/** A project's lead merges subjects that say the same thing and proposes dropping unused ones; nothing changes until you accept. */
+export interface MemoryPassView {
+  id: string
+  workspace: number
+  /** The lead that ran it, whose box shows it. */
+  mate_id: string
+  state: MemoryPassState
+  /** Empty until the turn ends. */
+  changes?: MemoryChange[]
+  created_at: number
+  resolved_at?: number
 }
 
 /** Where a session stands: the mate works in its `active` one; `/clear` sets it aside as `waiting`. */

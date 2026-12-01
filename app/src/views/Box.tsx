@@ -17,6 +17,8 @@ import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, S
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
+import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
+import { openPass } from '../lib/memory-pass.ts'
 import { latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
@@ -232,6 +234,10 @@ function Message({
           </span>
           {m.text}
         </div>
+      ) : m.memory_pass && m.role === 'user' ? (
+        // ttyld asked the project's lead to tidy its memory; the diff waits
+        // for you in a card at the foot of the box.
+        <MemoryPassNote pass={m.memory_pass} time={time} />
       ) : m.wrap_up && m.role === 'user' ? (
         // ttyld asked the mate to file what lasts and say what the session did;
         // its answer follows as a reply.
@@ -466,7 +472,7 @@ export function workedFor(reply: MessageView, asked: MessageView): number | null
 /** The box's rail: one dash per message, longer for yours. Newest last. */
 export function railSections(messages: MessageView[], max = 40) {
   return messages
-    .filter((m) => (m.role === 'user' || m.role === 'mate') && !m.search && !(m.wrap_up && m.role === 'user'))
+    .filter((m) => (m.role === 'user' || m.role === 'mate') && !m.search && !((m.wrap_up || m.memory_pass) && m.role === 'user'))
     .slice(-max)
     .map((m) => ({
       id: `m-${m.id}`,
@@ -665,6 +671,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   useEffect(() => bridge.onAskArchive((id) => id === mateId && setArchiving(true)), [bridge, mateId])
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
+  // A memory pass this mate ran as its project's lead, waiting for you.
+  const pass = openPass(messages)
   // Suggested answers under the latest message; 1–9 pick them from the keyboard.
   const options = latestOptions(messages)
   const answerOption = (o: string) =>
@@ -683,7 +691,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   useEffect(() => {
     follow.current = true
     toBottom()
-  }, [messages, approval?.id, merges.length, mate?.status, mate?.status_note, archiving])
+  }, [messages, approval?.id, merges.length, pass?.id, mate?.status, mate?.status_note, archiving])
 
   useEffect(() => {
     const el = list.current
@@ -1168,6 +1176,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           {merges.map((m) => (
             <MergeCard key={m.id} bridge={bridge} merge={m} name={name} keys={!approval && m.id === merges[0]?.id} />
           ))}
+        </div>
+      )}
+      {pass && (
+        <div className="merge-tray">
+          <MemoryPassCard bridge={bridge} pass={pass} name={name} keys={focused && !approval && merges.length === 0} />
         </div>
       )}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} />}

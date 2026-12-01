@@ -189,7 +189,7 @@ fallback folder       = data_dir/mates/<id>/artifacts/<project>/
 | 3.3 | Global mates and invites | 3.2 | `db.rs`, `core.rs` (`by_name`, `name_taken`), `core/roster.rs` (new), `core/factory.rs` (handoff), `api.rs`, `crates/ttyl-api/src/api.rs`, `channel/src/tools.ts`, `docs/SPEC.md` |
 | 3.4 | Memory, journal and invites in the app | 3.3 | `app/src/views/Box.tsx`, `Workspaces.tsx`, `Manage.tsx`, `app/src/lib/palette.ts`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts` |
 | 3.5 | The recall index, `recall`, and "See also" | 3.1 | `crates/ttyld/src/core/recall.rs` (new), `db.rs`, `core/memory.rs`, `core.rs` (tools), `channel/src/tools.ts`, `docs/SPEC.md` |
-| 3.6 | The consolidation pass | 3.5 | `crates/ttyld/src/core/recall.rs`, `core/memory.rs`, `core/routines.rs`, `app/src/views/Box.tsx` |
+| 3.6 | The consolidation pass | 3.5 | `crates/ttyld/src/core/consolidate.rs` (new), `db.rs`, `core.rs`, `core/memory.rs`, `core/profiles.rs`, `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/components/MemoryPass.tsx` (new), `app/src/views/Box.tsx` |
 | Memory, no approval | A mate touches its memory with no card | 3.5 | `crates/ttyld/src/engine.rs`, `core.rs`, `core/recall.rs`, `channel/src/memory-access.ts` (new), `sdk.ts`, `codex.ts`, `acp.ts`, `sdk-main.ts`, `tools.ts`, `docs/SPEC.md`, `docs/BEHAVIOR.md` |
 
 The order is a line. 3.0a fixes what artifacts assume about sessions before
@@ -215,10 +215,10 @@ across each other at every step.
 | 3 | 3.1 Wrap-up and journal | 3.0 | | merged, #201 |
 | 4 | C6 Edits and comments wake the mate | 3.0a | landed before 3.1; its switch gains 3.1's wrap-up when 3.1 lands | merged, #191 |
 | 5 | 3.2 Launch in the session's project | 3.1 | both edit `core/sessions.rs` | merged, #205 |
-| 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | branch `projects-3.5` |
+| 5 | 3.5 Recall index | 3.1 | in parallel with 3.2: a new module, `db.rs` and `tools.ts` | merged, #208 |
 | 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only | open, #206, review-gated |
 | 6 | 3.3 Global mates | 3.2 | | merged, #207 |
-| 6 | 3.6 Consolidation pass | 3.5 | | |
+| 6 | 3.6 Consolidation pass | 3.5 | | branch `projects-3.6`, review-gated |
 | 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only | |
 | 7 | 3.4 The app | 3.3, 3.6, C7 | all edit `Box.tsx`, so C7 and 3.6 land first | |
 | 7 | C10 iPhone edit and comment | C7 | | |
@@ -230,8 +230,9 @@ in "Waits for", not for every row above it. Migrations are appended to
 until it is picked up again.
 
 Review-gated (the owner tries them in the app before merge): **3.1** (clear
-now shows a wrap-up line first) and **3.4** (new menus, ⌘K entries and
-roster marks). 3.0, 3.2 and 3.3 change no interaction.
+now shows a wrap-up line first), **3.4** (new menus, ⌘K entries and
+roster marks) and **3.6** (a weekly proposal card in the lead's box, with
+Accept and Reject). 3.0, 3.2 and 3.3 change no interaction.
 
 Tauri shell checks: **3.1, 3.2 and 3.3** touch `crates/ttyl-api`. Each runs,
 with `scripts/tauri.sh`'s `CARGO_TARGET_DIR`:
@@ -734,25 +735,136 @@ Design: [PROJECTS.md](PROJECTS.md), "Finding who knows what".
 
 ## 3.6 The consolidation pass
 
-- [ ] Depends on: 3.5, for `uses` and `last_used`.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
-  - Once a week per project, as a routine, the project's lead gets one turn
-    with the project memory's index, each subject's `uses` and `last_used`,
-    and the cap. It merges subjects that say the same thing and proposes
-    dropping those no `recall` returned in 30 days.
-  - Its changes show in the box as a diff, and nothing is deleted until the
-    owner accepts. The memory folder's git history keeps every old version.
-  - Skipped for a project with no new memory since the last pass.
-- [ ] Result: a project's memory stays under its cap without the owner
-  pruning it.
-- [ ] Unit: the pass is skipped with nothing new; the prompt carries usage;
-  a rejected proposal changes no file.
-- [ ] Live: seed 40 subjects, 10 of them unused for 31 days and 5 near
-  duplicates, and run the pass. It passes when the diff merges the
-  duplicates, proposes the 10, and the index is back under its cap.
-- [ ] Perf: n/a. One turn a week per project.
+- [x] Depends on: 3.5, for `uses` and `last_used`.
+- [x] Edits: `crates/ttyld/src/core/consolidate.rs` (new), `db.rs`,
+  `core.rs` (the prompt's message), `core/memory.rs`, `core/profiles.rs`,
+  `api.rs`, `lib.rs`, `crates/ttyl-api/src/api.rs`,
+  `app/src/components/MemoryPass.tsx` (new), `lib/memory-pass.ts` (new),
+  `views/Box.tsx`, `lib/types.ts`, `lib/history.ts`, `i18n/pt-BR.ts`,
+  `styles.css`, `docs/SPEC.md`, `docs/BEHAVIOR.md`. `core/recall.rs` and
+  `core/routines.rs` didn't change (see below).
+- [x] Builds:
+  - The data shape: a pass is a row of `memory_passes` (workspace, lead,
+    its prompt's message, `state`, the subject files it began from while it
+    runs, the changes once it ends, a digest of the memory it left).
+    `running` goes to `proposed` and then `accepted` or `rejected`, or ends
+    `empty` (no change, or its lead or its prompt went away) or `skipped`
+    (nothing new). The lead works in a copy, `projects/<n>/consolidation/`,
+    and ttyld diffs the copy against the files it was made from, so the
+    memory folder doesn't change until the owner accepts.
+  - Once a week per project, the lead gets one message from ttyld with the
+    copy's path, each subject's first line, `uses` and `last_used`, the
+    index's size and the cap. It merges subjects that say the same thing
+    and drops those marked unused. It is a turn message, not standing
+    instructions: a Codex mate's composed instructions gain nothing.
+  - The box shows a line where ttyld asked, and while the pass waits, a
+    card with each changed file as a diff, Reject (⌘⌫) and Accept (⌘⏎).
+    Accepting commits the memory folder before and after, so its git
+    history keeps every old version, and refuses when a file it changes
+    was written since the pass.
+  - A project with nothing new since its last pass gets a `skipped` row
+    and no turn. Its first pass waits until a subject is a week old.
+  - `POST /v1/workspaces/{n}/memory-pass` runs one now;
+    `POST /v1/memory-passes/{id} {action}` answers it.
+  - Found while building it:
+    - **The lead** is the project's first mate (PROJECTS.md, "The
+      pieces"): the open mate whose own workspace it is, created first,
+      helpers and invited global mates aside. Its current session must be
+      in the project, or the pass waits. An open proposal whose lead was
+      archived is rejected at the next check, since no box can answer it.
+    - **Not a routine.** A routine is a fixed prompt to a named mate; this
+      one is built from the index each time and goes to whoever leads. The
+      check runs on ttyld's hourly loop, beside the worktree sweep, and the
+      message behaves like a routine's: it waits behind a running turn and
+      wakes a sleeping lead. `core/routines.rs` didn't change, nor
+      `core/recall.rs`: the pass reads `uses` and `last_used` from
+      `recall_docs` after `recall::sync`.
+    - **Unused** also needs the file unchanged for 30 days. A subject
+      filed last week has never been returned either.
+    - **The pass ends when its turn does**: the lead has taken the message
+      and isn't mid-turn, as a switch waits for. A reply alone doesn't end
+      it, since a mate can reply before it finishes. A turn still running
+      after a day (an approval nobody answered) is stopped and the copy
+      taken as it is, so one stuck pass can't hold up the next.
+    - **Deleting** needs a command, which waits for the owner in Claude's
+      accept-edits mode. An emptied file in the copy counts as deleted, and
+      the message says to use file tools (Live, below).
+    - The nightly snapshot commits the memory folder on its own thread, so
+      an accept could collide with it on git's index lock (a unit test
+      did). Commits to a folder now take turns.
+    - From a review of the branch: an ended pass closes its prompt (it was
+      left to be sent again on a reconnect, or to run from the worker's
+      queue, with no copy to work in); a restart ends a running pass
+      `empty`, like a wrap-up, rather than proposing a half-done copy;
+      "nothing new" also compares which subjects are unused, since memory
+      nobody writes still ages, and a pass whose lead never got to it
+      counts for nothing; an accept that stopped partway finishes when
+      tried again; the prompt is left out of a session's preview,
+      `read_box` and the run a handoff joins; and the input bar answers a
+      pass like a merge card, while the card's keys leave a field being
+      typed in alone.
+- [x] Result: a project's memory stays under its cap without the owner
+  pruning it (Live: 5,314 bytes of index to 3,459).
+- [x] Unit (`core/tests/consolidate.rs`): the lead works in a copy and the
+  diff names each file (rewritten, dropped); a rejected proposal changes no
+  file and makes no commit; accepting applies the changes between two
+  commits and rebuilds the index; a file written since refuses the accept;
+  the prompt carries `uses`, `last_used` and the unused mark (and not for
+  a new subject); a week with nothing new is skipped and something new
+  runs; the first pass waits for a week-old subject; the lead is the
+  first own mate, not a guest, and the next one leads when it's archived;
+  no change ends `empty`, a reply mid-turn waits for the turn's end, and
+  a day-long turn is stopped and proposed; the two routes; a pass its lead
+  never got closes its prompt and doesn't count as seen; subjects aging
+  into unused make the next pass run; a partial accept finishes on retry;
+  a restart ends a running pass. App: `lib/memory-pass.test.ts`,
+  `lib/asks.test.ts`, the history and pt-BR tests.
+- [x] Live, once with a Claude mate as the lead (Codex not installed, see
+  Unproven): 40 subjects in workspace 1, 25 distinct and recent, 5 near
+  duplicates about `make test`, 10 unchanged for 31 days and never
+  returned; the index at 5,314 bytes, over the cap. `pm` in accept-edits
+  mode.
+
+  Measured 2026-12-01, Claude Code 2.1.332, throwaway ttyld under
+  `/tmp/t36`. The first run failed: the message listed subjects as
+  `memory/x.md`, so the lead looked for `consolidation/memory/`, and it
+  read the copy with one shell command, which waited for approval. Stopping
+  its turn ended the pass `empty` with the copy gone and no file changed.
+  The message now lists bare file names and says to use file tools.
+
+  Run again, the pass was proposed 26.6 s after it started, with 15
+  changes: `tests.md` rewritten from the five duplicates, the other four
+  dropped, and the 10 unused dropped; no other file. The lead read and
+  wrote only the copy (34 reads, 31 writes, no command). The memory was
+  byte for byte the same until the accept. Accepting left 26 subjects and
+  an index of 3,459 bytes, under the cap with nothing left out, and the
+  memory folder's git has "Before memory pass" and "Memory pass …,
+  accepted", the dropped files readable at the first. A third pass, after
+  adding one more duplicate of `deploys.md`, proposed dropping it in 12 s;
+  rejecting it changed no file and made no commit. The app wasn't opened:
+  the card was rendered once to HTML outside it.
+
+  With the review fixes: killing ttyld while the lead worked and starting
+  it again ended that pass `empty`, with no digest, its prompt answered,
+  the copy gone and the memory's 27 files untouched. The next pass merged
+  the duplicate again and was accepted. Its lead kept the other 26,
+  saying they had 0 recalls "only because their first lines are already
+  in the index every mate loads" (see Unproven).
+- [x] Perf: n/a. One turn a week per project; the hourly check is a query
+  per project, and a folder listing for one with no pass yet.
 - [ ] Review gate: the owner accepts and rejects one pass in the app.
+- Unproven: whether "unused" is the right signal. A subject the index lists
+  is in every mate's context, so a mate rarely needs to `recall` it, and it
+  can look unused while it is read every day. The message asks the lead to
+  keep one a mate still needs; a week of real use says whether that's
+  enough. A Codex or ACP lead is unproven too.
+- Closed on 2026-12-01: a lead in Ask mode waited for the owner on every
+  write to the copy. The copy sits inside the project's memory, which needs
+  no approval now (see [Memory needs no approval](#memory-needs-no-approval)).
+- Known gap: the box finds an open proposal among the 200 newest messages
+  it loads. A lead with more than that since its pass hides the card, and
+  the project's next passes wait for an answer nobody sees. Archiving the
+  lead clears it.
 
 ## Memory needs no approval
 
@@ -847,8 +959,8 @@ answered.
 
 ## Unproven
 
-- Codex and OpenCode end to end (3.0, 3.1, 3.3, 3.5, and memory with no
-  approval). Codex isn't installed here and OpenCode's key has expired.
+- Codex and OpenCode end to end (3.0, 3.1, 3.3, 3.5, 3.6, and memory
+  with no approval). Codex isn't installed here and OpenCode's key has expired.
   Unit tests cover the composed instructions, `writableRoots`, the wrap-up
   and the memory rule for both. The live steps wait for a Mac with both.
 - Closed on 2026-12-01: a wrap-up's memory write in Ask mode waited for the

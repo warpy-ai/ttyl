@@ -416,7 +416,7 @@ pub(super) fn current_run(inner: &Inner, mate_id: &str) -> Option<String> {
         .db
         .query_row(
             "SELECT kind, run FROM messages
-             WHERE mate_id = ?1 AND role = 'user' AND kind != 'system'
+             WHERE mate_id = ?1 AND role = 'user' AND kind NOT IN ('system', 'memory_pass')
                AND delivered_at IS NOT NULL
              ORDER BY seq DESC LIMIT 1",
             [mate_id],

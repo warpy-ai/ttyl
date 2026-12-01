@@ -65,7 +65,8 @@ pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Resul
     });
 
     // Worktrees and branches closed mates left behind (core/cleanup.rs),
-    // once a day.
+    // once a day, and each project's weekly memory pass
+    // (core/consolidate.rs) when it is due.
     let sweeper = Arc::clone(&core);
     tokio::spawn(async move {
         let mut every = tokio::time::interval(Duration::from_secs(3600));
@@ -75,6 +76,11 @@ pub async fn serve_socket(core: Arc<core::Core>, socket: &Path) -> anyhow::Resul
                 let core = Arc::clone(&sweeper);
                 let _ = tokio::task::spawn_blocking(move || core.sweep()).await;
             }
+            let core = Arc::clone(&sweeper);
+            let _ = tokio::task::spawn_blocking(move || {
+                core.tick_memory_passes(crate::util::now_ms());
+            })
+            .await;
         }
     });
 

@@ -25,6 +25,9 @@ test('history is your own prompts, newest first, without repeats', () => {
     msg('6', 'user', 'daily summary', { routine: 'r1' }),
     msg('7', 'system', 'Stopped'),
     msg('8', 'user', 'Wrap up this session, “run the tests”: …', { wrap_up: true }),
+    msg('9', 'user', 'Tidy the memory of workspace 2: …', {
+      memory_pass: { id: 'mp_1', workspace: 2, mate_id: 'c1', state: 'running', created_at: 0 },
+    }),
   ])
   expect(h).toEqual(['run the tests', 'fix the build'])
 })

@@ -23,6 +23,16 @@ describe('pendingAsk', () => {
     expect(pendingAsk('m1', [], [{ ...merge, state: 'merged' }], q)).toEqual({ kind: 'options', options: ['yes', 'no'] })
     expect(pendingAsk('m2', [approval], [merge], [])).toBeNull()
   })
+
+  test('a proposed memory pass comes after a merge and before options', () => {
+    const pass = { id: 'mp1', workspace: 2, mate_id: 'm1', state: 'proposed', created_at: 0 } as const
+    const ms = [{ ...msg('user'), memory_pass: pass }, ...q]
+    expect(pendingAsk('m1', [], [merge], ms)?.kind).toBe('merge')
+    expect(pendingAsk('m1', [], [], ms)).toEqual({ kind: 'memory_pass', pass })
+    // Once answered, the options are next again.
+    const answered = [{ ...msg('user'), memory_pass: { ...pass, state: 'accepted' as const } }, ...q]
+    expect(pendingAsk('m1', [], [], answered)?.kind).toBe('options')
+  })
 })
 
 describe('optionIndex', () => {
