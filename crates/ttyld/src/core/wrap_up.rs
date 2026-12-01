@@ -260,12 +260,20 @@ impl Core {
             let Some(w) = &l.wrap_up else {
                 return;
             };
-            let over =
-                force || now >= w.until || l.channel.is_none() || answered(&inner.db, &w.prompt);
-            if !over {
+            let answered = answered(&inner.db, &w.prompt);
+            let connected = l.channel.is_some();
+            let timed_out = !force && !answered && connected && now >= w.until;
+            if !(force || answered || !connected || timed_out) {
                 return;
             }
             let w = inner.live.get_mut(id).unwrap().wrap_up.take().unwrap();
+            if timed_out {
+                // Its turn stops, so nothing is left waiting on it, such as
+                // an approval for a memory write the owner never answered.
+                if let Err(e) = self.stop_turn(&mut inner, id, "Wrap-up stopped after 45 seconds") {
+                    tracing::warn!("couldn't stop {id}'s wrap-up: {e}");
+                }
+            }
             let answer: Option<String> = inner
                 .db
                 .query_row(

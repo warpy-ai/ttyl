@@ -6471,7 +6471,7 @@ async fn a_clear_with_nothing_new_since_the_last_wrap_up_switches_at_once() {
 #[tokio::test]
 async fn a_wrap_up_with_no_answer_ends_after_45_seconds_with_the_last_reply() {
     let f = fixture();
-    let (a, _conn, mut rx) = worked(
+    let (a, conn, mut rx) = worked(
         &f,
         "fix the login redirect",
         "\n  Fixed the redirect loop.\nThe cookie was stale.",
@@ -6479,12 +6479,31 @@ async fn a_wrap_up_with_no_answer_ends_after_45_seconds_with_the_last_reply() {
     let first = f.core.get(&a.id).unwrap().session.unwrap();
     f.core.switch_session(&a.id, None).unwrap();
     assert_eq!(events(&mut rx).len(), 1);
+    // It asks to write a memory file, and nobody answers.
+    f.core.channel_frame(
+        &a.id,
+        conn,
+        ChannelFrame::PermissionRequest {
+            request_id: "p1".into(),
+            tool_name: "Write".into(),
+            description: "memory/redirects.md".into(),
+            input_preview: "Redirects loop when the cookie is stale.".into(),
+        },
+    );
+    assert_eq!(f.core.approvals().unwrap().len(), 1);
 
     let asked = now_ms();
     f.core.settle_wrap_ups(asked + wrap_up::WRAP_UP_MS - 1_000);
     assert_eq!(f.core.get(&a.id).unwrap().session, Some(first.clone()));
     f.core.settle_wrap_ups(asked + wrap_up::WRAP_UP_MS);
     assert_ne!(f.core.get(&a.id).unwrap().session, Some(first.clone()));
+    // Its turn was stopped, and the card went with it.
+    let mut stopped = false;
+    while let Ok(frame) = rx.try_recv() {
+        stopped |= matches!(frame, DaemonFrame::Stop);
+    }
+    assert!(stopped);
+    assert!(f.core.approvals().unwrap().is_empty());
     assert_eq!(
         sessions_of(&f, &a.id)[&first].outcome.as_deref(),
         Some("Fixed the redirect loop.")
