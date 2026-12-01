@@ -19,7 +19,10 @@ import type { AddCustomApp } from './custom-apps.ts'
 import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
+import { mapLine } from './docEdit.ts'
 import type {
+  ArtifactAuthor,
+  ArtifactComment,
   ArtifactKind,
   ArtifactView,
   GithubRepo,
@@ -110,6 +113,48 @@ function msg(mate_id: string, role: MessageView['role'], text: string, ago = 0, 
   }
 }
 
+/** A unified diff of two texts with three lines of context, as `git diff` writes it (what ttyld's `/changes` answers). */
+function unifiedDiff(a: string, b: string, from: number, to: number): string {
+  const lines = (t: string) => (t.endsWith('\n') ? t.slice(0, -1) : t).split('\n')
+  const x = lines(a)
+  const y = lines(b)
+  // The longest common subsequence from each pair of positions to the end.
+  const L = Array.from({ length: x.length + 1 }, () => new Array<number>(y.length + 1).fill(0))
+  for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i]![j] = x[i] === y[j] ? L[i + 1]![j + 1]! + 1 : Math.max(L[i + 1]![j]!, L[i]![j + 1]!)
+  const ops: { t: ' ' | '-' | '+'; s: string; i: number; j: number }[] = []
+  let i = 0
+  let j = 0
+  while (i < x.length || j < y.length) {
+    if (i < x.length && j < y.length && x[i] === y[j]) ops.push({ t: ' ', s: x[i]!, i: i++, j: j++ })
+    else if (j < y.length && (i >= x.length || L[i]![j + 1]! > L[i + 1]![j]!)) ops.push({ t: '+', s: y[j]!, i, j: j++ })
+    else ops.push({ t: '-', s: x[i]!, i: i++, j })
+  }
+  const changed = ops.flatMap((o, k) => (o.t === ' ' ? [] : [k]))
+  if (!changed.length) return ''
+  // Changes up to six unchanged lines apart share a hunk, with three lines of context around it.
+  const groups: [number, number][] = []
+  for (const k of changed) {
+    const last = groups[groups.length - 1]
+    if (last && k - last[1] <= 7) last[1] = k
+    else groups.push([k, k])
+  }
+  let out = `--- a/v${from}\n+++ b/v${to}\n`
+  for (const [first, last] of groups) {
+    const hunk = ops.slice(Math.max(0, first - 3), Math.min(ops.length, last + 4))
+    const olds = hunk.filter((o) => o.t !== '+').length
+    const news = hunk.filter((o) => o.t !== '-').length
+    out += `@@ -${hunk[0]!.i + (olds ? 1 : 0)},${olds} +${hunk[0]!.j + (news ? 1 : 0)},${news} @@\n${hunk.map((o) => o.t + o.s).join('\n')}\n`
+  }
+  return out
+}
+
+/** Where line `line` of `before` is in `after`, or null when `after` changed it. */
+function mapDemoLine(before: string, after: string, line: number): number | null {
+  return mapLine(unifiedDiff(before, after, 0, 0), line)
+}
+
+const changedLine = (before: string, after: string, line: number) => mapDemoLine(before, after, line) === null
+
 const WITTY = [
   'Done. It was less dramatic than the error message suggested.',
   "Short version: it works now. Long version: a trailing comma, as is tradition.",
@@ -192,6 +237,8 @@ export function createDemoBridge(): Shell {
   }
   /** Artifacts by id, with every version's text (`/v1/artifacts`). */
   const artifacts = new Map<string, { view: ArtifactView; bodies: Map<number, string> }>()
+  /** Comments on those that are docs, by artifact id (docs/ARTIFACTS-PHASE-3.md, C6). */
+  const docComments = new Map<string, ArtifactComment[]>()
   const approvals = new Map<string, ApprovalView>()
   let witty = 0
 
@@ -933,7 +980,7 @@ export function createDemoBridge(): Shell {
     }
   }
 
-  function publish(mateId: string, name: string, title: string, kind: ArtifactKind, body: string, ago = 0) {
+  function publish(mateId: string, name: string, title: string, kind: ArtifactKind, body: string, ago = 0, author?: ArtifactAuthor) {
     let a = [...artifacts.values()].find((x) => x.view.mate_id === mateId && x.view.name === name)
     if (!a) {
       a = { view: { id: id('a'), mate_id: mateId, workspace_id: 1, title, kind, name, latest: 0, created_at: now() - ago, updated_at: 0, versions: [], grants: [] }, bodies: new Map() }
@@ -941,11 +988,67 @@ export function createDemoBridge(): Shell {
     }
     const n = a.view.latest + 1
     a.bodies.set(n, body)
-    a.view = { ...a.view, latest: n, updated_at: now() - ago, versions: [...a.view.versions, { n, size: body.length, created_at: now() - ago }] }
-    const m = msg(mateId, 'mate', title, ago, { artifact: { id: a.view.id, title, kind, version: n } })
+    a.view = { ...a.view, latest: n, updated_at: now() - ago, versions: [...a.view.versions, { n, size: body.length, created_at: now() - ago, author }] }
+    const m = msg(mateId, 'mate', author === 'owner' ? `Edited v${n - 1} as v${n}` : title, ago, { artifact: { id: a.view.id, title, kind, version: n } })
     messages.get(mateId)!.push(m)
     events.emit({ type: 'message', message: m })
     events.emit({ type: 'artifact', artifact: a.view })
+    // The mate's version answers each open comment on a line it changed (ttyld's resolve_comments).
+    if (author !== 'owner') {
+      for (const c of docComments.get(a.view.id) ?? []) {
+        if (c.resolved_by != null || c.version >= n) continue
+        const before = a.bodies.get(c.version)
+        if (before != null && changedLine(before, body, c.line)) {
+          c.resolved_by = n
+          events.emit({ type: 'artifact_comment', comment: { ...c } })
+        }
+      }
+    }
+    return a
+  }
+
+  /** Your comment on a line of a doc. A moment later the mate has it, and then answers with a version that changes the line. */
+  function addComment(aid: string, b: { version: number; line: number; body: string }): ArtifactComment {
+    const a = artifacts.get(aid)!
+    const text = a.bodies.get(b.version)
+    if (text == null) throw new Error('no such artifact version')
+    const lines = Math.max(1, text.split('\n').length - (text.endsWith('\n') ? 1 : 0))
+    if (!b.body?.trim()) throw new Error('the comment is empty')
+    if (b.line < 1 || b.line > lines) throw new Error(`v${b.version} has lines 1 to ${lines}`)
+    const c: ArtifactComment = { id: id('cm'), artifact_id: aid, version: b.version, line: b.line, body: b.body.trim(), author: 'owner', created_at: now() }
+    docComments.set(aid, [...(docComments.get(aid) ?? []), c])
+    events.emit({ type: 'artifact_comment', comment: { ...c } })
+    setTimeout(() => {
+      c.sent_at = now()
+      events.emit({ type: 'artifact_comment', comment: { ...c } })
+    }, 1500)
+    setTimeout(() => {
+      if (c.resolved_by != null) return
+      const latest = a.bodies.get(a.view.latest)!
+      const at = mapDemoLine(a.bodies.get(c.version)!, latest, c.line)
+      if (at == null) return
+      const next = latest.split('\n')
+      // A table row keeps its cells: the note goes in the last one.
+      const row = next[at - 1]!
+      next[at - 1] = /\|\s*$/.test(row) ? row.replace(/\s*\|\s*$/, ' (changed for your comment) |') : `${row} (changed for your comment)`
+      publish(a.view.mate_id, a.view.name, a.view.title, a.view.kind, next.join('\n'))
+    }, 6000)
+    return c
+  }
+
+  /** Your text as the next version of a doc, edited from `base` (ttyld refuses a stale base). */
+  function ownerEdit(aid: string, b: { base: number; text: string }): ArtifactView {
+    const a = artifacts.get(aid)!
+    if (b.base !== a.view.latest) throw new Error(`v${a.view.latest} is the latest now; edit that instead`)
+    if (b.text === a.bodies.get(b.base)) return a.view
+    publish(a.view.mate_id, a.view.name, a.view.title, a.view.kind, b.text, 0, 'owner')
+    const n = a.view.latest
+    const told = msg(a.view.mate_id, 'user', `I edited ${a.view.title} as v${n}, from v${b.base}.\n\n\`\`\`diff\n${unifiedDiff(a.bodies.get(b.base)!, b.text, b.base, n).trim()}\n\`\`\``, 0, {
+      artifact: { id: aid, title: a.view.title, kind: a.view.kind, version: n },
+    })
+    messages.get(a.view.mate_id)!.push(told)
+    events.emit({ type: 'message', message: told })
+    return a.view
   }
 
   /** A helper of `parentId` (docs/DESIGN.md, "Helpers and side panels"). */
@@ -1238,6 +1341,17 @@ export function createDemoBridge(): Shell {
       }
       const a = artifacts.get(rid)
       if (!a) fail('no such artifact')
+      if (sub === 'comments') return (method === 'POST' ? addComment(rid, body as { version: number; line: number; body: string }) : [...(docComments.get(rid) ?? [])]) as T
+      if (sub === 'edit') return ownerEdit(rid, body as { base: number; text: string }) as T
+      if (sub === 'changes') {
+        const q = new URLSearchParams(path.split('?')[1] ?? '')
+        const from = Number(q.get('from'))
+        const to = Number(q.get('to'))
+        const x = a!.bodies.get(from)
+        const y = a!.bodies.get(to)
+        if (x == null || y == null) fail('no such artifact version')
+        return { from, to, diff: unifiedDiff(x!, y!, from, to) } as T
+      }
       return a!.view as T
     }
     if (res === 'skills') {
