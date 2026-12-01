@@ -239,3 +239,34 @@ async fn going_back_to_a_session_in_another_workspace_runs_it_there() {
     assert_eq!(last().cwd, two);
     assert_eq!(resumes().as_deref(), Some("native-two"));
 }
+
+#[tokio::test]
+async fn a_move_restarts_by_where_the_mate_runs_not_where_it_belonged() {
+    let engine = Arc::new(Launches::default());
+    let f = fixture_on(engine.clone());
+    let a = new(&f.core);
+    f.core
+        .wait_started(&a.id, std::time::Duration::from_secs(10));
+    let (_one, one) = folder_for(&f, 1, "Workspace one's note.");
+    let last = || engine.0.lock().unwrap().last().unwrap().clone();
+
+    // Workspaces 2 and 3 have no folders or variables. The mate leaves
+    // workspace 1 for 2, then goes back to a session it had in 1.
+    let first = current(&f, &a.id).id;
+    f.core.switch_session(&a.id, None).unwrap();
+    moved(&f, &a.id, 2);
+    let second = current(&f, &a.id).id;
+    f.core.switch_session(&a.id, Some(&first)).unwrap();
+    assert_eq!(last().cwd, one);
+
+    // Moving it to 3 takes that session along. 2 and 3 launch alike, but
+    // the mate runs in 1's folder, so it restarts.
+    let launches = engine.0.lock().unwrap().len();
+    moved(&f, &a.id, 3);
+    assert_eq!(engine.0.lock().unwrap().len(), launches + 1);
+    let spec = last();
+    assert_eq!(spec.cwd, spec.workspace);
+    let all = sessions_of(&f, &a.id);
+    assert_eq!(all[&first].workspace, 3);
+    assert_eq!(all[&second].workspace, 2);
+}

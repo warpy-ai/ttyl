@@ -979,8 +979,11 @@ impl Core {
         }
         if let Some(ws) = req.workspace {
             workspaces::check_n(ws)?;
-            let from = inner.live.get(id).unwrap().rec.workspace;
-            if ws != from {
+            let home = inner.live.get(id).unwrap().rec.workspace;
+            // It runs where its current session is, and the session moves
+            // with it.
+            let from = sessions::runs_in(&inner.db, &inner.live.get(id).unwrap().rec);
+            if ws != home {
                 if let Some(n) = inner.live.get(id).unwrap().rec.name.clone() {
                     if name_taken(&inner, &n, ws, Some(id)) {
                         return Err(CoreError::Conflict(format!(
