@@ -443,6 +443,25 @@ impl Core {
             .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
     }
 
+    /// The session of the message that announced the artifact's latest
+    /// version, where a message about the artifact belongs
+    /// (docs/PROJECTS-PHASE-3.md, "The data shape").
+    pub fn artifact_session(&self, id: &str) -> Result<Option<String>> {
+        let inner = self.lock();
+        inner
+            .db
+            .query_row(
+                "SELECT m.session_id FROM artifacts a
+                 JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
+                 LEFT JOIN messages m ON m.id = v.msg_id
+                 WHERE a.id = ?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| CoreError::NotFound("no such artifact".into()))
+    }
+
     /// Artifacts, most recently updated first, from one workspace or one
     /// mate when given.
     pub fn artifacts(

@@ -319,11 +319,12 @@ impl Core {
             params![mate_id, next],
         )?;
         // What the owner sent that the old session never got goes to the
-        // new one. Messages waiting for another session stay there.
+        // new one. Messages waiting for another session, and messages about
+        // an artifact, stay where they are.
         tx.execute(
             "UPDATE messages SET session_id = ?2
              WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
-               AND (session_id IS NULL OR session_id = ?3)",
+               AND artifact_id IS NULL AND (session_id IS NULL OR session_id = ?3)",
             params![mate_id, next, saved],
         )?;
         tx.commit()?;

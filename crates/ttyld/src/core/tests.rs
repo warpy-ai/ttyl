@@ -5342,6 +5342,64 @@ async fn a_mate_moved_without_a_restart_still_publishes_its_folder() {
     assert_eq!(artifacts_in(&f.core, &a.id, 2), vec![("Notes".into(), 1)]);
 }
 
+#[tokio::test]
+async fn an_artifacts_session_is_the_session_of_its_latest_version() {
+    let f = fixture();
+    let a = new(&f.core);
+    let plan = Path::new("/work/plan.md");
+    let (id, _) = f.core.publish_artifact(&a.id, plan, b"# v1", None).unwrap();
+    let first = f.core.get(&a.id).unwrap().session;
+    assert_eq!(f.core.artifact_session(&id).unwrap(), first);
+
+    let next = f.core.switch_session(&a.id, None).unwrap().id;
+    assert_eq!(f.core.artifact_session(&id).unwrap(), first);
+    f.core.publish_artifact(&a.id, plan, b"# v2", None).unwrap();
+    assert_eq!(f.core.artifact_session(&id).unwrap(), Some(next));
+    assert!(matches!(
+        f.core.artifact_session("a_nope"),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_message_about_an_artifact_waits_in_its_session_across_a_clear() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (id, _) = f
+        .core
+        .publish_artifact(&a.id, Path::new("/work/plan.md"), b"# plan", None)
+        .unwrap();
+    let first = f.core.get(&a.id).unwrap().session;
+    // Nothing reaches the mate: its worker isn't connected.
+    f.core.send(to(&[&a.id], "tighten the intro")).unwrap();
+    f.core.send(to(&[&a.id], "then the docs")).unwrap();
+    f.core
+        .lock()
+        .db
+        .execute(
+            "UPDATE messages SET artifact_id = ?2, artifact_version = 1
+             WHERE mate_id = ?1 AND text = ?3",
+            params![a.id, id, "tighten the intro"],
+        )
+        .unwrap();
+
+    let next = Some(f.core.switch_session(&a.id, None).unwrap().id);
+    let session_of = |text: &str| {
+        f.core
+            .messages(&a.id, None, 50)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.text == text)
+            .unwrap()
+            .session
+    };
+    assert_eq!(session_of("tighten the intro"), first);
+    assert_eq!(session_of("then the docs"), next);
+
+    f.core.switch_due(Some(&a.id));
+    assert_eq!(f.core.get(&a.id).unwrap().session, first);
+}
+
 /// Every row a query returns, its columns joined with ` | `.
 fn table(db: &Connection, sql: &str) -> Vec<String> {
     use rusqlite::types::Value;
