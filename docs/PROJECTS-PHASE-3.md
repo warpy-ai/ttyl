@@ -57,6 +57,22 @@ These settle the open question in PROJECTS.md and shape every PR below.
 - **A mate's launch reads `mates.workspace`** (`prepare_launch` in
   `core.rs`): dirs, env, worktrees. Sessions already carry their own
   `workspace`, but nothing reads it at launch.
+- **Artifacts know their mate, not their session.** Read from the code on
+  2026-12-01, not yet run:
+  - `publish_version` files a new artifact under `mates.workspace`
+    (`core/artifacts.rs`), and a new version keeps the artifact's first
+    workspace. A mate moved to another project that publishes `plan.md`
+    again adds v2 to the old project's artifact.
+  - The fallback folder is one per mate, `data_dir/mates/<id>/artifacts/`,
+    and an artifact is keyed by `(mate_id, source_path)`. A global mate
+    writing `plan.md` in project 2 would add a version to project 1's plan.
+  - The folder is published at each turn end and when the channel drops.
+    A clear stops the worker and `swap` moves `mates.session_id`, so files
+    from the old session's last turn can be announced in the new session.
+  - Every message to a mate goes to its current session (`insert_message`).
+    A message with its own `session_id` waits there, and `switch_due` moves
+    the mate to it when idle. `swap` carries undelivered owner messages
+    into the next session.
 
 ## The data shape
 
@@ -129,7 +145,8 @@ The wrap-up:
    event. The prompt names the session's title and the three folders.
 4. It holds the mate's other deliveries until the reply that answers it, or
    45 seconds. Owner messages sent meanwhile wait, then go to whatever
-   session is current after `after`.
+   session is current after `after`. A message already tied to a session,
+   such as a handoff or a comment on an artifact, stays with that session.
 5. The reply's first line becomes `outcome`, and `wrapped_at` moves up.
    With no reply, `outcome` is the mate's last reply's first line, cut at
    120 characters. `JOURNAL.md` and both indexes are rewritten.
@@ -140,20 +157,71 @@ A mate made to sleep to free a slot (`make_room`) gets no wrap-up turn,
 since the start waiting for that slot shouldn't wait on it. Its journal
 line uses the fallback outcome.
 
+Artifacts follow the session that made them:
+
+```text
+an artifact's project = the project of the session that published v1
+an artifact's session = the session of its latest version's message
+                        (artifact_versions.msg_id → messages.session_id)
+fallback folder       = data_dir/mates/<id>/artifacts/<project>/
+```
+
+- The session is derived, so the schema gains no column. A version made in
+  a later session moves the artifact to that session.
+- One folder per project keeps `source_path` apart across projects, so the
+  `(mate_id, source_path)` key needs no table rebuild.
+- A message about an artifact (an edit, a comment, a page's message) is
+  stored with that session's id. If the session isn't current, it waits,
+  and `switch_due` switches the mate back to it when idle. With 3.1, that
+  switch wraps up the session being left first.
+- `swap` never carries a message with an `artifact_id` into another
+  session.
+
 ## PRs in landing order
 
 | PR | Change | Depends on | Touches |
 | --- | --- | --- | --- |
+| 3.0a | Artifacts follow the session | trunk | `crates/ttyld/src/core/artifacts.rs`, `core/sessions.rs` (`switch_session`, `swap`), `core.rs` (`prepare_launch`), `docs/ARTIFACTS.md` |
 | 3.0 | Memory folders, and every agent reads and writes them | trunk | `crates/ttyld/src/main.rs`, `paths.rs`, `core.rs`, `core/memory.rs` (new), `core/profiles.rs`, `engine.rs`, `channel/src/agent-env.ts`, `sdk.ts`, `tools.ts`, `sdk-main.ts`, `profiles/*/CLAUDE.md`, `docs/SPEC.md`, `docs/BEHAVIOR.md` |
 | 3.1 | The wrap-up and the journal | 3.0 | `crates/ttyld/src/db.rs`, `core.rs`, `core/memory.rs`, `core/sessions.rs`, `core/sleep.rs`, `core/attention.rs`, `crates/ttyl-api/src/api.rs`, `app/src/lib/types.ts`, `app/src/views/Box.tsx`, `docs/BEHAVIOR.md`, `docs/SPEC.md` |
 | 3.2 | A mate launches in its current session's project | 3.1 | `core.rs` (`prepare_launch`, move), `core/workspaces.rs`, `core/sessions.rs` (`start`), `crates/ttyl-api/src/api.rs`, `app/src/lib/types.ts` |
 | 3.3 | Global mates and invites | 3.2 | `db.rs`, `core.rs` (`by_name`, `name_taken`), `core/roster.rs` (new), `core/factory.rs` (handoff), `api.rs`, `crates/ttyl-api/src/api.rs`, `channel/src/tools.ts`, `docs/SPEC.md` |
 | 3.4 | Memory, journal and invites in the app | 3.3 | `app/src/views/Box.tsx`, `Workspaces.tsx`, `Manage.tsx`, `app/src/lib/palette.ts`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts` |
 
-The order is a line. 3.0 builds the folders that 3.1's prompt names. 3.1
+The order is a line. 3.0a fixes what artifacts assume about sessions before
+anything builds on them. 3.0 builds the folders that 3.1's prompt names. 3.1
 and 3.2 both edit `core/sessions.rs` and `core.rs`, so 3.2 waits rather
 than rebase across 3.1's wrap-up. 3.3 needs 3.2's launch rule. 3.4 is the
 app for everything before it.
+
+### One queue with artifacts phase 3
+
+This plan is the source of truth for how mates, sessions and projects
+behave, in ttyld and in the app. Artifacts phase 3
+([ARTIFACTS-PHASE-3.md](ARTIFACTS-PHASE-3.md)) builds on it and lands in
+the same queue. Both plans edit `core.rs`, `core/sessions.rs`, `db.rs`,
+`Box.tsx` and `channel/src/tools.ts`, so two separate lines would rebase
+across each other at every step.
+
+| # | PR | Waits for | Why there |
+| --- | --- | --- | --- |
+| 1 | 3.0a Artifacts follow the session | trunk | C6 and C8 route by its rules |
+| 2 | 3.0 Memory folders | 3.0a | both edit `prepare_launch` |
+| 2 | C8 Mac frame host | 3.0a | in parallel with 3.0: app files and a grants table only |
+| 3 | 3.1 Wrap-up and journal | 3.0 | |
+| 4 | C6 Edits and comments wake the mate | 3.1 | it switches through 3.1's wrap-up |
+| 5 | 3.2 Launch in the session's project | C6 | both edit `core/sessions.rs` |
+| 5 | C7 Mac edit and comment | C6 | in parallel with 3.2: app files only |
+| 6 | 3.3 Global mates | 3.2 | |
+| 6 | C9 iPhone host | C8 | in parallel with 3.3: iOS files only |
+| 7 | 3.4 The app | 3.3, C7 | both edit `Box.tsx`, so C7 lands first |
+| 7 | C10 iPhone edit and comment | C7 | |
+| 8 | C11 Mates are told | C8, 3.0 | both edit `tools.ts` and `agent-env.ts`, and share 3.0's 8 KB budget |
+
+Rows with the same number run at once. Each one waits for the rows named
+in "Waits for", not for every row above it. Migrations are appended to
+`MIGRATIONS` in landing order. Sharing (C0 to C5) stays out of the queue
+until it is picked up again.
 
 Review-gated (the owner tries them in the app before merge): **3.1** (clear
 now shows a wrap-up line first) and **3.4** (new menus, ⌘K entries and
@@ -171,6 +239,45 @@ Every live box runs a throwaway ttyld, never the owner's:
 short: past about 104 characters the tools socket can't bind. Claude in
 plan mode still keeps its transcripts in `~/.claude`, as every mate does.
 Stop any Vite server on 1420 afterwards.
+
+## 3.0a Artifacts follow the session
+
+- [ ] Depends on: trunk.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `publish_version` files a new artifact under the current session's
+    workspace, not `mates.workspace`. Today the two are equal, so this
+    changes nothing until a mate moves.
+  - `artifact_folder(mate_id, workspace)` is
+    `data_dir/mates/<id>/artifacts/<workspace>/`. `prepare_launch` passes
+    the launching session's workspace. Files already in the old top-level
+    folder were published and stay where they are.
+  - `switch_session` publishes the artifacts folder after the worker stops
+    and before `swap` moves `mates.session_id`, so the last turn's files
+    land in the session that wrote them.
+  - `artifact_session(id)`, the session of the latest version's message,
+    for C6 and C8 to route by.
+  - `swap` carries undelivered owner messages into the next session only
+    when they have no `artifact_id`.
+  - `docs/ARTIFACTS.md` says where the fallback folder lives.
+- [ ] Result: nothing visible today. A moved mate's new `plan.md` starts a
+  new artifact in its new project, and a clear never announces the old
+  session's file in the new one.
+- [ ] Unit:
+  - First, on trunk: a mate writes `plan.md` to its folder and is cleared
+    before its turn-end publish. The test shows which session the version's
+    message lands in. If it is already the old one, the publish-before-swap
+    step is dropped and the test stays.
+  - A mate moved from workspace 1 to 2 that writes `plan.md` again makes a
+    new artifact in 2, and the one in 1 keeps its versions.
+  - `artifact_session` names the session of the latest version, after a
+    clear and a new version.
+  - An undelivered message with an `artifact_id` stays in its session
+    across a clear, and `switch_due` brings the mate back to it.
+  - All of `core/tests.rs` and the artifact tests pass unchanged.
+- [ ] Live: none. No interaction changes, and the units cover the order of
+  events.
+- [ ] Perf: n/a.
 
 ## 3.0 Memory folders reach every agent
 
@@ -255,7 +362,8 @@ Stop any Vite server on 1420 afterwards.
   - With no reply in 45 seconds (test clock), the fallback outcome is
     stored and the switch happens.
   - An owner message sent during the wrap-up is delivered to the new
-    session, never the old one.
+    session, never the old one. A message tied to the old session stays
+    there.
   - Hibernation wraps up once, then sleeps. A second idle stretch with no
     new messages sleeps with no turn.
   - `make_room` and an asleep archive store the fallback with no event.
@@ -291,6 +399,8 @@ Stop any Vite server on 1420 afterwards.
   - A workspace change restarts the mates whose current session is in that
     workspace.
   - `SessionView.workspace`.
+  - Artifacts need nothing more. 3.0a already files them and picks the
+    fallback folder by the session's workspace.
 
   Behavior doesn't change: every session of a project mate is in its
   workspace.

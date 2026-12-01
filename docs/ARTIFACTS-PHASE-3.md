@@ -167,12 +167,12 @@ iPhone.
 | C3 | Mac: Share in the artifact tab and on the card | C1 | `app/src/components/ArtifactTab.tsx`, `app/src/lib/artifacts.ts` | yes |
 | C4 | iPhone: Share link in the viewer | C1 | `ios/App/Views/ArtifactViews.swift`, `ios/TtylKit` | yes |
 | C5 | The share page, privacy policy and abuse report | C0 | `share/`, `site/` | yes |
-| C6 | ttyld: versions you wrote, comments, and waking the mate | main | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs` | no |
+| C6 | ttyld: versions you wrote, comments, and waking the mate | projects 3.0a, 3.1 | `crates/ttyld/src/core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs` | no |
 | C7 | Mac: edit a doc and comment on a line | C6 | `ArtifactTab.tsx`, a new `app/src/components/DocEditor.tsx` | yes |
 | C8 | Mac: the MCP Apps host in the frame, with per-artifact grants | spike | `app/src/components/ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`, `app/src-tauri/src/artifact_scheme.rs`, `crates/ttyld` grants | yes |
 | C9 | iPhone: the same host | spike, C8 | `ios/App/Views/ArtifactWebView.swift`, `ios/TtylKit` | yes |
 | C10 | iPhone: edit a doc and comment | C6, C7 | `ios/App/Views/ArtifactViews.swift`, `ios/TtylKit` | yes |
-| C11 | Mates are told about sharing, comments and talking back | C3, C8 | `channel/src/tools.ts`, `channel/src/agent-env.ts`, `preview` | no |
+| C11 | Mates are told about sharing, comments and talking back | C8, projects 3.0 (C3 for sharing) | `channel/src/tools.ts`, `channel/src/agent-env.ts`, `preview` | no |
 
 **Sharing is deferred** (Lucas, 2026-12-01). C0 to C5 wait until ttyl.sh's
 DNS moves to Cloudflare and sharing is picked up again. C1's work so far
@@ -180,10 +180,21 @@ stays on branch `artifacts-c1`. Phase 3 goes on with editing and comments
 (C6, C7, C10), pages that talk back (the spike, C8, C9) and C11 without its
 sharing part.
 
-C6 and the spike start from main. C1 and C6 edit the same ttyld files, so
-whichever lands second brings main in with a merge commit. C7 and C8 both
-edit `ArtifactTab.tsx`, so they land one after another, C7 first. C11 waits
-for C8 so the instructions never promise what the app can't do.
+**The landing order lives in projects phase 3**, in "One queue with
+artifacts phase 3" ([PROJECTS-PHASE-3.md](PROJECTS-PHASE-3.md)). That plan
+is the source of truth for how mates, sessions and projects behave, and
+these PRs follow its rules. In short, C8 starts after projects 3.0a, beside 3.0, C6
+waits for 3.0a and 3.1, and C11 waits for C8 and 3.0.
+
+C1 and C6 edit the same ttyld files, so whichever lands second brings main
+in with a merge commit. C7 and C8 both edit `ArtifactTab.tsx`. C8 lands
+first, since C7 waits for C6. C11 waits for C8 so the instructions never
+promise what the app can't do.
+
+Every message about an artifact goes to the session that made its latest
+version, not to the mate's current session. An artifact belongs to the
+project of the session that published v1. Both rules and the helper they
+use, `artifact_session`, come from projects 3.0a.
 
 ## C0. The share service
 
@@ -281,7 +292,7 @@ for C8 so the instructions never promise what the app can't do.
 
 ## C6. ttyld: your edits, comments, and waking the mate
 
-- [ ] Depends on: main.
+- [ ] Depends on: projects 3.0a and 3.1.
 - [ ] Edits: `core/artifacts.rs`, `api.rs`, `remote.rs`, `db.rs`, a
   `comments(artifact_id, n, line, body, author, resolved, created_at)`
   table, and the version row's `author`.
@@ -297,11 +308,18 @@ for C8 so the instructions never promise what the app can't do.
     "You edited the plan (v4)" with the diff, or the comment with its line.
     Claude, Codex and ACP mates all get it. Several comments within 30 s
     batch into one message.
+  - The message carries the `artifact_id` and the id of
+    `artifact_session(id)`. When that session isn't current, the message
+    waits there, and `switch_due` switches the mate back to it when idle,
+    wrapping up the session it leaves (projects 3.1). `swap` never carries
+    it into another session (projects 3.0a).
   - The mate's reply resolves a comment when it publishes a version that
     changes that line.
   - Docs only for now. Other text kinds answer 400.
 - [ ] Unit: edit on the latest, edit on a stale base, the batching window,
-  resolve on a changed line.
+  resolve on a changed line. A comment on an artifact from a session the
+  mate has since cleared reaches that session, never the current one, and
+  a clear during the wait leaves it there.
 - [ ] Live: on an isolated ttyld, with a Claude, a Codex and an ACP mate
   each holding a meal plan, edit Tuesday and comment on Thursday. Pass:
   each mate wakes, publishes v+1 that keeps your edit and changes Thursday.
@@ -332,6 +350,8 @@ for C8 so the instructions never promise what the app can't do.
   - two grants, both off by default: "message the mate" (the page sends one
     text message, shown in the chat as from the page) and "remember state"
     (a small key-value store per artifact, 64 KB);
+  - the page's message carries the `artifact_id` and goes to
+    `artifact_session(id)`, the same way C6's do;
   - the first call that needs a grant asks once, and the card lists the
     artifact's grants, each revocable;
   - every call is checked against the frame's own window and its grants.
@@ -372,7 +392,9 @@ for C8 so the instructions never promise what the app can't do.
 
 ## C11. Mates are told
 
-- [ ] Depends on: C8. The sharing sentence waits for C3.
+- [ ] Depends on: C8 and projects 3.0. The sharing sentence waits for C3.
+  The composed instructions stay inside 3.0's budget, trunk plus 8 KB for a
+  Codex mate, measured with memory and these lines together.
 - [ ] Edits: `channel/src/tools.ts` (the `artifact` and `preview`
   descriptions), `channel/src/agent-env.ts`.
 - [ ] Builds: a mate learns (once sharing ships) that a shared link is public

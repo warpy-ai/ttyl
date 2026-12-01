@@ -283,7 +283,8 @@ Each session's starting folder resolves to a project the way T3 does it:
 - `/`, the home folder, anything under `/tmp`, `/private/tmp` or `$TMPDIR`,
   `~/Downloads`, and `~/Documents/Codex` (those chats take their project root
   from Codex's database instead)
-- ttyl's data folder and the mates' folders (`~/ttyl/profiles/*/workspaces`)
+- ttyl's data folder, the memory folder (`~/ttyl/memory`) and the mates'
+  folders (`~/ttyl/profiles/*/workspaces`)
 - Codex threads with `originator: "ttyl"`
 - any native id already in a mate's SDK folder or already imported
 
