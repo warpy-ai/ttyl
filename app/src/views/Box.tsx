@@ -12,7 +12,7 @@ import { artifactTabId, onLatest, openAt, parseArtifactTab, type ArtifactTab } f
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactRef, MateView, MessageView, SessionView, TurnView, WorkspaceView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, SessionView, TurnView, WorkspaceView } from '../lib/types.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
@@ -150,11 +150,14 @@ function Message({
   refs,
   turn,
   latest,
+  grants,
   onArtifact,
 }: {
   bridge: Bridge
   /** For an artifact message: the artifact's newest version, when known. */
   latest?: number
+  /** For an artifact message: what its page may do, when known. */
+  grants?: ArtifactGrant[]
   onArtifact(a: ArtifactRef): void
   /** Resolves links and #N references in the mate's words. */
   refs: Refs
@@ -176,6 +179,8 @@ function Message({
 }) {
   const gap = !prev || m.created_at - prev.created_at > TEN_MIN
   const time = new Date(m.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  // A page's message to its mate (docs/ARTIFACTS-PHASE-3.md, C8): plain text, from the page.
+  const page = m.role === 'user' && !!m.artifact
   const worked = asked ? workedFor(m, asked) : null
   const steps = turn?.entries.length ?? 0
   const [unfolded, setUnfolded] = useState(false)
@@ -221,15 +226,23 @@ function Message({
         </div>
       ) : (
       <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}${queued ? ' queued' : ''}`} title={queued ? t('{time} · queued', { time }) : time}>
-        {m.role === 'user' && m.from && <div className="to">{t('from {name}', { name: m.from })}</div>}
+        {page ? (
+          <button className="to link" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
+            {t('from the page {title}', { title: m.artifact!.title })}
+          </button>
+        ) : (
+          m.role === 'user' && m.from && <div className="to">{t('from {name}', { name: m.from })}</div>
+        )}
         {m.role === 'user' && m.recipients && <div className="to">{t('to {names}', { names: m.recipients })}</div>}
         {m.role === 'user' && m.routine && <div className="to">{t('routine')}</div>}
-        {m.artifact ? (
+        {m.artifact && !page ? (
           <button className="art-card" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
             <ArtifactGlyph kind={m.artifact.kind} />
             <span className="art-card-title">{m.artifact.title}</span>
             <span className="dim mono">v{m.artifact.version}</span>
             {latest != null && latest > m.artifact.version && <span className="dim">{t('v{n} is newer', { n: latest })}</span>}
+            {grants?.includes('message') && <span className="chip">{t('Can message the mate')}</span>}
+            {grants?.includes('state') && <span className="chip">{t('Remembers state')}</span>}
           </button>
         ) : m.file ? (
           <button className="file-chip" onClick={(e) => onFile(m.file!.id, m.file!.name, e.altKey)} title={t('Click to open, ⌥-click to show in Finder')}>
@@ -249,7 +262,7 @@ function Message({
               {speaking ? '■' : '▶'}
             </button>
           </>
-        ) : m.from ? (
+        ) : m.from && !page ? (
           // Another mate's words (a helper's report, a handoff): markdown, like a reply.
           <Reply text={fromText(m.text)} fresh={false} refs={refs} className="from-reply" />
         ) : (
@@ -1058,6 +1071,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             refs={refs}
             turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
+            grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
             onArtifact={openArtifact}
           />,
         ])}

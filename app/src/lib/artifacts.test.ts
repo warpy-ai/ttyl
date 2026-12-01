@@ -13,6 +13,7 @@ const view = (latest: number, title = 'Meal plan'): ArtifactView => ({
   created_at: 1,
   updated_at: latest,
   versions: Array.from({ length: latest }, (_, i) => ({ n: i + 1, size: 10, created_at: i + 1 })),
+  grants: [],
 })
 
 describe('the artifact store', () => {

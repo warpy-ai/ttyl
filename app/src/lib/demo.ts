@@ -936,7 +936,7 @@ export function createDemoBridge(): Shell {
   function publish(mateId: string, name: string, title: string, kind: ArtifactKind, body: string, ago = 0) {
     let a = [...artifacts.values()].find((x) => x.view.mate_id === mateId && x.view.name === name)
     if (!a) {
-      a = { view: { id: id('a'), mate_id: mateId, workspace_id: 1, title, kind, name, latest: 0, created_at: now() - ago, updated_at: 0, versions: [] }, bodies: new Map() }
+      a = { view: { id: id('a'), mate_id: mateId, workspace_id: 1, title, kind, name, latest: 0, created_at: now() - ago, updated_at: 0, versions: [], grants: [] }, bodies: new Map() }
       artifacts.set(a.view.id, a)
     }
     const n = a.view.latest + 1

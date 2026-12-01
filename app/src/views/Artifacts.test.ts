@@ -13,6 +13,7 @@ const art = (id: string, workspace_id: number, updated_at: number, title: string
   created_at: 0,
   updated_at,
   versions: [],
+  grants: [],
 })
 
 const all = [
