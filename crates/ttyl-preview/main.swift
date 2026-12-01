@@ -57,7 +57,16 @@ let CAPTURE = """
 (function () {
   if (location.protocol !== 'ttyl-artifact:') return
   var post = function (o) { try { window.webkit.messageHandlers.ttylConsole.postMessage(o) } catch (_) {} }
-  var str = function (a) { try { return typeof a === 'string' ? a : (a instanceof Error ? (a.stack || String(a)) : JSON.stringify(a)) } catch (_) { return String(a) } }
+  // WebKit's stack has no message and its lines are the served document's,
+  // so an Error is its name and message. JSON has no undefined or function.
+  var str = function (a) {
+    try {
+      if (typeof a === 'string') return a
+      if (a instanceof Error) return String(a)
+      var s = JSON.stringify(a)
+      return s === undefined ? String(a) : s
+    } catch (_) { return String(a) }
+  }
   ;['error', 'warn'].forEach(function (level) {
     var orig = console[level]
     console[level] = function () {

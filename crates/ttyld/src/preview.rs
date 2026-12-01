@@ -116,7 +116,12 @@ pub async fn render(
     let mut rendered = match serde_json::from_slice::<HelperAnswer>(&out.stdout) {
         Ok(HelperAnswer::Rendered(r)) => r,
         Ok(HelperAnswer::Failed { error }) => return Err(format!("preview failed: {error}")),
-        Err(_) => return Err(format!("the preview helper exited with {}", out.status)),
+        Err(e) => {
+            return Err(format!(
+                "the preview helper exited with {} and an answer that didn't parse: {e}",
+                out.status
+            ))
+        }
     };
     for e in &mut rendered.console {
         // Lines are the served document's: past the prelude for a page, and
