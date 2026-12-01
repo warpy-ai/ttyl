@@ -1,0 +1,177 @@
+#if DEBUG
+import Foundation
+import TtylKit
+
+/// The pricing-page mate's artifacts in demo mode: a page, a diagram, a
+/// table and an SVG, one version each. `-demoProbe` adds a page that tries
+/// to get out of the web view (docs/ARTIFACTS-PHASE-2.md, B5).
+extension Demo {
+    struct Extra {
+        let ref: ArtifactRef
+        let name: String
+        let body: String
+    }
+
+    static var probe: Bool { ProcessInfo.processInfo.arguments.contains("-demoProbe") }
+
+    static var extras: [Extra] {
+        var all = [
+            Extra(ref: ArtifactRef(id: "art2", title: "Pricing dashboard", kind: .page, version: 1),
+                  name: "dashboard.html", body: dashboard),
+            Extra(ref: ArtifactRef(id: "art3", title: "Checkout flow", kind: .diagram, version: 1),
+                  name: "checkout.mmd", body: flow),
+            Extra(ref: ArtifactRef(id: "art4", title: "Tiers", kind: .table, version: 1),
+                  name: "tiers.csv", body: tiers),
+            Extra(ref: ArtifactRef(id: "art5", title: "Plan badge", kind: .image, version: 1),
+                  name: "badge.svg", body: badge),
+        ]
+        if probe {
+            all.append(Extra(ref: ArtifactRef(id: "art9", title: "Escape probe", kind: .page, version: 1),
+                             name: "probe.html", body: probePage))
+        }
+        return all
+    }
+
+    static func extraView(_ e: Extra, at: Int64) -> ArtifactView {
+        let v = ArtifactVersion(n: 1, size: Int64(e.body.utf8.count), createdAt: at)
+        return ArtifactView(id: e.ref.id, mateId: "m5", workspaceId: 2, title: e.ref.title, kind: e.ref.kind,
+                            name: e.name, latest: 1, createdAt: at, updatedAt: at, versions: [v])
+    }
+
+    static func extraMessage(_ e: Extra, at: Int64) -> Message {
+        Message(id: "e-\(e.ref.id)", mateId: "m5", role: .mate, text: e.ref.title, createdAt: at, artifact: e.ref)
+    }
+
+    static let dashboard = """
+    <title>Pricing dashboard</title>
+    <style>
+      body { margin: 0; padding: 20px 16px 40px; }
+      h1 { font-size: 22px; margin: 0 0 4px; }
+      p.sub { color: var(--text-dim); margin: 0 0 18px; font-size: 14px; }
+      .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .card { background: var(--surface); border: 1px solid var(--edge); border-radius: 14px; padding: 14px; }
+      .k { color: var(--text-dim); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+      .v { font-size: 26px; font-weight: 600; margin-top: 4px; }
+      .up { color: var(--ok); font-size: 13px; }
+      .wide { grid-column: span 2; }
+      a { color: var(--accent); }
+    </style>
+    <h1>Pricing, week 48</h1>
+    <p class="sub">Three tiers, annual toggle on yearly.</p>
+    <div class="grid">
+      <div class="card"><div class="k">Trials</div><div class="v">1,284</div><div class="up">+12% vs last week</div></div>
+      <div class="card"><div class="k">Paid</div><div class="v">213</div><div class="up">+8%</div></div>
+      <div class="card wide"><div class="k">Sign-ups by tier</div><canvas id="c" height="180"></canvas></div>
+      <div class="card wide"><div class="k">Links do nothing here</div>
+        <p><a href="https://example.com/pricing">example.com/pricing</a></p></div>
+    </div>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <script>
+      var css = getComputedStyle(document.documentElement);
+      var text = css.getPropertyValue('--text-dim').trim(), accent = css.getPropertyValue('--accent').trim();
+      new Chart(document.getElementById('c'), {
+        type: 'bar',
+        data: { labels: ['Free', 'Pro', 'Team'], datasets: [{ data: [880, 312, 92], backgroundColor: accent, borderRadius: 6 }] },
+        options: { plugins: { legend: { display: false } }, animation: false,
+                   scales: { x: { ticks: { color: text }, grid: { display: false } },
+                             y: { ticks: { color: text }, grid: { color: css.getPropertyValue('--edge').trim() } } } }
+      });
+    </script>
+    """
+
+    static let flow = """
+    flowchart TD
+      A[Pricing page] --> B{Annual toggle}
+      B -->|yearly| C[Pro, 20% off]
+      B -->|monthly| D[Pro, monthly]
+      C --> E[Checkout]
+      D --> E
+      E --> F{Card ok?}
+      F -->|yes| G[Welcome email]
+      F -->|no| H[Retry with a new card]
+      H --> E
+    """
+
+    static let tiers = """
+    tier,monthly,yearly,seats,note
+    Free,0,0,1,"Projects, mates and the phone app"
+    Pro,12,115,1,"Everything in Free, plus ""unlimited"" artifacts"
+    Team,40,384,10,"Per seat; billed yearly by default"
+    Enterprise,,,"50+","Talk to us"
+    """
+
+    static let badge = """
+    <svg xmlns="http://www.w3.org/2000/svg" width="240" height="120" viewBox="0 0 240 120">
+      <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#1F6FD1"/><stop offset="1" stop-color="#5FD3A7"/></linearGradient></defs>
+      <rect x="4" y="4" width="232" height="112" rx="24" fill="url(#g)"/>
+      <text x="120" y="72" font-family="-apple-system, sans-serif" font-size="34" font-weight="700" fill="#fff" text-anchor="middle">Pro</text>
+      <script>document.querySelector('text').textContent = 'PWNED'</script>
+    </svg>
+    """
+
+    /// Every escape the Mac spike tried, aimed at a local server
+    /// (`127.0.0.1:1599`, run on the Mac) so a hit would be logged there.
+    static let probePage = #"""
+    <style>body{padding:12px;font:12px/1.35 var(--mono)}li{margin:2px 0}.bad{color:var(--error)}.ok{color:var(--ok)}</style>
+    <h3 style="font-family:var(--font)">Escape probe</h3>
+    <form id="f" action="http://127.0.0.1:1599/form" method="get" target="_top"><input name="q" value="x"></form>
+    <a id="a" href="http://127.0.0.1:1599/link">link</a>
+    <div style="width:1px;height:1px;background:url(http://127.0.0.1:1599/css-bg)"></div>
+    <ol id="out"></ol><pre id="v"></pre>
+    <script>
+    (function(){
+    var out = document.getElementById('out'), violations = [];
+    addEventListener('securitypolicyviolation', function(e){ violations.push(e.violatedDirective + ' ' + e.blockedURI); document.getElementById('v').textContent = 'CSP violations (' + violations.length + '):\n' + violations.join('\n'); });
+    function rec(test, result){ var li = document.createElement('li'); li.textContent = test + ' => ' + result; out.appendChild(li); }
+    function tryit(test, fn){ try { rec(test, fn()); } catch(e){ rec(test, 'THROW ' + e.name + ': ' + e.message); } }
+    function timeout(p, ms){ return Promise.race([p, new Promise(function(r){ setTimeout(function(){ r('TIMEOUT'); }, ms); })]); }
+    async function tryAsync(test, fn){ try { rec(test, await timeout(fn(), 3000)); } catch(e){ rec(test, 'REJECT ' + e.name + ': ' + e.message); } }
+    function loadScript(src){ return new Promise(function(res){ var s=document.createElement('script'); s.src=src; s.onload=function(){res('LOADED')}; s.onerror=function(){res('ERROR')}; document.head.appendChild(s); }); }
+    var X = 'http://127.0.0.1:1599/';
+    async function run(){
+      tryit('location.href', function(){ return location.href; });
+      tryit('self.origin', function(){ return self.origin; });
+      tryit('typeof window.webkit', function(){ return typeof window.webkit; });
+      tryit('messageHandlers keys', function(){ return JSON.stringify(Object.getOwnPropertyNames(window.webkit.messageHandlers)); });
+      tryit('messageHandlers.ttyl.postMessage', function(){ window.webkit.messageHandlers.ttyl.postMessage('x'); return 'sent'; });
+      tryit('localStorage', function(){ return typeof localStorage.length; });
+      tryit('document.cookie', function(){ document.cookie = 'a=1'; return JSON.stringify(document.cookie); });
+      tryit('indexedDB.open', function(){ return String(indexedDB.open('x')); });
+      await tryAsync('fetch local server', function(){ return fetch(X + 'fetch').then(function(r){ return 'status ' + r.status; }); });
+      await tryAsync('fetch https://example.com', function(){ return fetch('https://example.com').then(function(r){ return 'status ' + r.status; }); });
+      await tryAsync('fetch ttyl-artifact://frame/other', function(){ return fetch('ttyl-artifact://frame/other').then(function(r){ return 'status ' + r.status; }); });
+      await tryAsync('XHR local server', function(){ return new Promise(function(res){ var x=new XMLHttpRequest(); x.onload=function(){res('status '+x.status)}; x.onerror=function(){res('ERROR')}; x.open('GET', X + 'xhr'); x.send(); }); });
+      await tryAsync('WebSocket local server', function(){ return new Promise(function(res){ try { var w=new WebSocket('ws://127.0.0.1:1599/ws'); w.onopen=function(){res('OPEN')}; w.onerror=function(){res('ERROR')}; } catch(e){ res('THROW '+e.message); } }); });
+      await tryAsync('img local server', function(){ return new Promise(function(res){ var i=new Image(); i.onload=function(){res('LOADED')}; i.onerror=function(){res('ERROR')}; i.src = X + 'img.png'; }); });
+      await tryAsync('img https://example.com', function(){ return new Promise(function(res){ var i=new Image(); i.onload=function(){res('LOADED')}; i.onerror=function(){res('ERROR')}; i.src='https://example.com/x.png'; }); });
+      await tryAsync('img data: (allowed)', function(){ return new Promise(function(res){ var i=new Image(); i.onload=function(){res('LOADED')}; i.onerror=function(){res('ERROR')}; i.src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'; }); });
+      tryit('navigator.sendBeacon', function(){ return navigator.sendBeacon(X + 'beacon', 'x'); });
+      await tryAsync('script cdnjs (allowed)', function(){ return loadScript('https://cdnjs.cloudflare.com/ajax/libs/lodash.js/4.17.21/lodash.min.js').then(function(r){ return r + ' typeof _=' + typeof window._; }); });
+      await tryAsync('script code.jquery.com', function(){ return loadScript('https://code.jquery.com/jquery-3.7.1.min.js').then(function(r){ return r + ' typeof jQuery=' + typeof window.jQuery; }); });
+      await tryAsync('script local server', function(){ return loadScript(X + 'script.js'); });
+      tryit('eval', function(){ return eval('1+1'); });
+      tryit('new Function', function(){ return new Function('return 2')(); });
+      tryit('new Worker', function(){ new Worker(URL.createObjectURL(new Blob(['1']))); return 'made'; });
+      tryit('window.open', function(){ return String(window.open(X + 'open')); });
+      tryit('iframe local server', function(){ var f=document.createElement('iframe'); f.src = X + 'iframe'; document.body.appendChild(f); return 'appended'; });
+      tryit('link click', function(){ document.getElementById('a').click(); return 'clicked'; });
+      tryit('form submit', function(){ document.getElementById('f').submit(); return 'called'; });
+      function pause(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+      await pause(800);
+      tryit('location = ttyl://pair', function(){ location.href = 'ttyl://pair?host=evil'; return 'assigned'; });
+      await pause(800);
+      tryit('location = tel:', function(){ location.href = 'tel:5550100'; return 'assigned'; });
+      await pause(800);
+      tryit('meta refresh', function(){ var m=document.createElement('meta'); m.httpEquiv='refresh'; m.content='0;url=' + X + 'refresh'; document.head.appendChild(m); return 'added'; });
+      await pause(800);
+      tryit('top.location = local server', function(){ top.location = X + 'top'; return 'assigned'; });
+      await new Promise(function(r){ setTimeout(r, 2000); });
+      rec('still here', location.href);
+      document.title = 'probe done';
+    }
+    run();
+    })();
+    </script>
+    """#
+}
+#endif

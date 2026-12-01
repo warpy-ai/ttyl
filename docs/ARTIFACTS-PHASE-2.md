@@ -229,17 +229,20 @@ can't show.
 
 ## B9. Mates know how to make a page or a diagram
 
-- [ ] Depends on: B4, B5.
-- [ ] Edits: `channel/src/tools.ts` (the `artifact` description),
+- [x] Depends on: B4, B5.
+- [x] Edits: `channel/src/tools.ts` (the `artifact` description),
   `channel/src/agent-env.ts` (the artifacts rule).
-- [ ] Builds: when to make a page or a `.mmd`; one self-contained HTML file;
-  use `[data-theme]` and the `--ttyl-*` tokens for both themes; fit a phone
-  width; scripts and styles only from the three CDN hosts; no network calls,
-  forms or links that need to leave the page.
+- [x] Builds: when to make a page or a `.mmd`; one self-contained HTML file;
+  use `html[data-theme=light|dark]` and the frames' tokens (`--bg --surface
+  --text --text-dim --edge --fill --accent --ok --ask --error --font --mono`)
+  for both themes; fit a phone width; scripts, styles and fonts only from the
+  three CDN hosts; no network calls, `eval`, `localStorage`, forms or links
+  that need to leave the page; no `100vh`, since the Mac frame grows to the
+  page's height.
 - [ ] Live: a Claude, a Codex and a cursor-agent mate each asked for "a
   dashboard of this week's meals". Pass: each publishes a page that renders
   in both themes on the Mac with no CSP violation.
-- [ ] Unit: the instruction tests in channel.
+- [x] Unit: the instruction tests in channel.
 - [ ] Perf: n/a.
 
 ## B10. `preview`: a mate checks its page first

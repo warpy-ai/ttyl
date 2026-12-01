@@ -53,8 +53,8 @@ final class MarkdownTests: XCTestCase {
 
     func testFileKinds() {
         XCTAssertEqual(FileKind(name: "meal-prep.md"), .markdown)
-        XCTAssertEqual(FileKind(name: "tea.mmd"), .text)
-        XCTAssertEqual(FileKind(name: "tea.mermaid"), .text)
+        XCTAssertEqual(FileKind(name: "tea.mmd"), .diagram)
+        XCTAssertEqual(FileKind(name: "tea.mermaid"), .diagram)
         XCTAssertEqual(FileKind(name: "Shot.PNG"), .image)
         XCTAssertEqual(FileKind(name: "main.rs"), .text)
         XCTAssertEqual(FileKind(name: "report.pdf"), .pdf)

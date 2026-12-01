@@ -2,7 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
-import type { StreamEvent } from './types.ts'
+import type { ArtifactRef, StreamEvent } from './types.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
@@ -13,6 +13,7 @@ export type ManageTab =
   | 'workspaces'
   | 'skills'
   | 'routines'
+  | 'artifacts'
   | 'profiles'
   | 'apps'
   | 'voice'
@@ -192,6 +193,10 @@ export interface Bridge extends Shell {
   inbox(): void
   onInbox(cb: () => void): () => void
   onAskClose(cb: (id: string) => void): () => void
+  /** Shows a mate's box with this artifact's tab open beside the chat (Manage's Artifacts). */
+  openArtifact(mateId: string, a: ArtifactRef): Promise<void>
+  /** The box asked to open an artifact: one asked for before the box listens waits for it. */
+  onOpenArtifact(mateId: string, cb: (a: ArtifactRef) => void): () => void
   /** ⌘⇧F: attach this mate above the input bar and hide the other boxes,
    * or end focus mode. */
   toggleFocus(id: string): Promise<void>

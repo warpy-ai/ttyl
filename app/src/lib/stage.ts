@@ -5,7 +5,7 @@
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
 import type { Bridge, ManageTab, Shell, Show } from './bridge.ts'
-import type { MateView } from './types.ts'
+import type { ArtifactRef, MateView } from './types.ts'
 
 type Listener<T> = (v: T) => void
 class Bus<T> {
@@ -53,7 +53,7 @@ export function settingsSheet(name: string, workspace = 1): Sheet {
         ? 'apps'
         : name === 'skills' || name === 'plugins'
           ? 'skills'
-          : name === 'profiles' || name === 'voice' || name === 'phone' || name === 'about'
+          : name === 'profiles' || name === 'artifacts' || name === 'voice' || name === 'phone' || name === 'about'
             ? name
             : 'routines'
   return { kind: 'settings', tab, workspace }
@@ -106,6 +106,9 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const closeAsks = new Bus<string>()
   const sessionAsks = new Bus<string>()
+  // Artifacts to open in a box, by the box's mate; kept until that box listens.
+  const artifactBoxes = new Map<string, Set<(a: ArtifactRef) => void>>()
+  const artifactAsks = new Map<string, ArtifactRef>()
   /** Tells the shell what is on screen (for its notification rules). */
   const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
@@ -222,6 +225,24 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onAskClose: (cb) => closeAsks.on(cb),
     askSessions: (id) => sessionAsks.emit(id),
     onAskSessions: (cb) => sessionAsks.on(cb),
+    openArtifact: async (raw, a) => {
+      const id = topOf(raw)
+      const boxes = artifactBoxes.get(id)
+      if (boxes?.size) for (const cb of [...boxes]) cb(a)
+      else artifactAsks.set(id, a)
+      s.sheet = null
+      await bridge.openBox(id, { focus: true })
+    },
+    onOpenArtifact: (id, cb) => {
+      const boxes = artifactBoxes.get(id) ?? new Set()
+      artifactBoxes.set(id, boxes.add(cb))
+      const asked = artifactAsks.get(id)
+      if (asked) {
+        artifactAsks.delete(id)
+        cb(asked)
+      }
+      return () => void boxes.delete(cb)
+    },
     showManage: async (tab, workspace) => {
       const prev = s.sheet?.kind === 'settings' ? s.sheet : null
       s.sheet = {

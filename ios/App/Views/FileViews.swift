@@ -247,18 +247,26 @@ struct FileSheet: View {
 /// Shows a file by its name and local copy: a zoomable picture, rendered
 /// markdown, text or code, or Quick Look for anything else (PDF, Office,
 /// audio, video). Knows nothing about messages, so other places (artifacts)
-/// can show files with it too: `bar` sits under the title.
-struct FileViewer<Bar: View>: View {
+/// can show files with it too: `bar` sits under the title. A caller that
+/// picks the pane itself (artifacts) passes `pane`, and `changes` is drawn
+/// for `.changes`; without one, the toolbar flips between drawn and source.
+struct FileViewer<Bar: View, Changes: View>: View {
     let name: String
     let url: URL
     var title: String?
+    var pane: ArtifactPane?
     @ViewBuilder var bar: () -> Bar
-    @State private var source = false
+    @ViewBuilder var changes: () -> Changes
+    @State private var flipped = false
+
+    private var source: Bool { pane.map { $0 == .source } ?? flipped }
 
     var body: some View {
         let kind = FileKind(name: name)
         NavigationStack {
-            content(kind)
+            Group {
+                if pane == .changes { changes() } else { content(kind) }
+            }
                 .safeAreaInset(edge: .top, spacing: 0) { bar() }
                 .background(Theme.bg)
                 .navigationTitle(Text(verbatim: title ?? name))
@@ -267,9 +275,9 @@ struct FileViewer<Bar: View>: View {
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { CloseButton() }
                     ToolbarItemGroup(placement: .primaryAction) {
-                        if kind == .markdown {
+                        if kind.hasSource && pane == nil {
                             Button {
-                                source.toggle()
+                                flipped.toggle()
                             } label: {
                                 Image(systemName: source ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
                             }
@@ -301,7 +309,26 @@ struct FileViewer<Bar: View>: View {
             } else {
                 QuickLookView(url: url)
             }
-        case .markdown, .text:
+        case .page where !source, .diagram where !source:
+            if let text = Self.text(url) {
+                ArtifactWebView(content: kind == .page ? .page(text) : .diagram(text))
+                    .ignoresSafeArea(edges: .bottom)
+            } else {
+                QuickLookView(url: url)
+            }
+        case .svg where !source:
+            if let data = try? Data(contentsOf: url) {
+                ArtifactWebView(content: .svg(data)).ignoresSafeArea(edges: .bottom)
+            } else {
+                QuickLookView(url: url)
+            }
+        case .table where !source:
+            if let text = Self.text(url) {
+                TableView(table: DataTable(text, name: name))
+            } else {
+                QuickLookView(url: url)
+            }
+        case .markdown, .text, .page, .diagram, .table, .svg:
             if let text = Self.text(url) {
                 TextFileView(text: text)
             } else {
@@ -319,9 +346,9 @@ struct FileViewer<Bar: View>: View {
     }
 }
 
-extension FileViewer where Bar == EmptyView {
+extension FileViewer where Bar == EmptyView, Changes == EmptyView {
     init(name: String, url: URL) {
-        self.init(name: name, url: url, bar: { EmptyView() })
+        self.init(name: name, url: url, bar: { EmptyView() }, changes: { EmptyView() })
     }
 }
 
@@ -374,7 +401,55 @@ struct TextFileView: View {
     }
 }
 
-private extension String {
+/// A CSV or TSV file as a grid: the header row stays on top, columns as
+/// wide as their longest cell (up to a point), and it scrolls both ways.
+struct TableView: View {
+    let table: DataTable
+
+    private static let charWidth: CGFloat = 8.2
+
+    var body: some View {
+        let widths = table.widths().map { CGFloat($0) * Self.charWidth + 20 }
+        GeometryReader { box in
+            ScrollView([.vertical, .horizontal]) {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
+                    Section {
+                        ForEach(Array(table.rows.dropFirst().enumerated()), id: \.offset) { i, row in
+                            line(row, widths, header: false)
+                                .background(i % 2 == 1 ? Theme.surface.opacity(0.6) : Color.clear)
+                        }
+                    } header: {
+                        if let head = table.rows.first {
+                            line(head, widths, header: true)
+                                .background(Theme.raised)
+                        }
+                    }
+                }
+                .textSelection(.enabled)
+                .padding(.bottom, 24)
+                .frame(minWidth: box.size.width, minHeight: box.size.height, alignment: .topLeading)
+            }
+        }
+    }
+
+    private func line(_ row: [String], _ widths: [CGFloat], header: Bool) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(widths.indices, id: \.self) { c in
+                Text(verbatim: c < row.count ? row[c] : "")
+                    .font(Theme.mono(12.5, header ? .semibold : .regular))
+                    .foregroundStyle(Theme.text)
+                    .lineLimit(header ? 1 : 4)
+                    .padding(.horizontal, 10)
+                    .frame(width: widths[c], alignment: .leading)
+                    .padding(.vertical, 7)
+                    .overlay(alignment: .trailing) { Theme.line.frame(width: 1) }
+            }
+        }
+        .overlay(alignment: .bottom) { Theme.line.frame(height: 1) }
+    }
+}
+
+extension String {
     func leftPad(_ n: Int) -> String {
         count >= n ? self : String(repeating: " ", count: n - count) + self
     }

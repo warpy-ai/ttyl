@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { available, hasSource, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable } from './artifacts.ts'
+import { afterRestore, available, canRestore, changesFrom, panes, frameHeight, frameUrl, framed, hasSource, MAX_FRAME_HEIGHT, mergeArtifact, onLatest, openAt, parseArtifactTab, artifactTabId, parseTable } from './artifacts.ts'
 import type { ArtifactView } from './types.ts'
 
 const view = (latest: number, title = 'Meal plan'): ArtifactView => ({
@@ -70,8 +70,89 @@ test('tables: quotes, separators and new lines in fields', () => {
   ])
 })
 
-describe('a diagram', () => {
-  test('shows as its source until it has a renderer', () => {
-    expect(hasSource('diagram', 'flow.mmd')).toBe(false)
+test('a page and a diagram show rendered in a frame, or as their source', () => {
+  expect(framed('page')).toBe(true)
+  expect(framed('diagram')).toBe(true)
+  expect(framed('doc')).toBe(false)
+  expect(framed('image')).toBe(false)
+  expect(hasSource('page', 'dash.html')).toBe(true)
+  expect(hasSource('diagram', 'flow.mmd')).toBe(true)
+  expect(hasSource('code', 'main.rs')).toBe(false)
+})
+
+describe('the page frame', () => {
+  const frame = { name: 'the frame' }
+  const height = (data: unknown, source: unknown = frame) => frameHeight({ source, data }, frame)
+
+  test('takes a height from its own frame', () => {
+    expect(height({ kind: 'height', height: 420 })).toBe(420)
+    expect(height({ kind: 'height', height: 0 })).toBe(0)
+    expect(height({ kind: 'height', height: 99.2 })).toBe(100)
+  })
+
+  test('ignores a message from any other window', () => {
+    expect(height({ kind: 'height', height: 420 }, { name: 'another frame' })).toBeNull()
+    expect(height({ kind: 'height', height: 420 }, null)).toBeNull()
+    expect(frameHeight({ source: null, data: { kind: 'height', height: 420 } }, null)).toBeNull()
+    expect(frameHeight({ source: undefined, data: { kind: 'height', height: 420 } }, undefined)).toBeNull()
+  })
+
+  test('ignores every other kind of message', () => {
+    for (const data of [{ kind: 'invoke', cmd: 'api' }, { kind: 'theme' }, { height: 420 }, 'height', 420, null, undefined]) {
+      expect(height(data)).toBeNull()
+    }
+  })
+
+  test('ignores a height that is oversize or not a number', () => {
+    expect(height({ kind: 'height', height: MAX_FRAME_HEIGHT })).toBe(MAX_FRAME_HEIGHT)
+    for (const h of [MAX_FRAME_HEIGHT + 1, 1e12, Infinity, NaN, -1, '420', null]) {
+      expect(height({ kind: 'height', height: h })).toBeNull()
+    }
+  })
+
+  test('loads the version from the app scheme', () => {
+    expect(frameUrl('a_k3x9qd2mwa', 3)).toBe('ttyl-artifact://a_k3x9qd2mwa/3')
+  })
+})
+
+describe('changes and restore', () => {
+  const at = (kind: ArtifactView['kind'], name: string, latest = 2): ArtifactView => ({ ...view(latest), kind, name })
+
+  test('Changes is offered for every text kind, page and diagram source included', () => {
+    for (const [kind, name] of [
+      ['doc', 'plan.md'],
+      ['code', 'main.rs'],
+      ['table', 'meals.csv'],
+      ['page', 'dash.html'],
+      ['diagram', 'flow.mmd'],
+    ] as const) {
+      expect(panes(at(kind, name), 2)).toContain('changes')
+      expect(changesFrom(at(kind, name), 2)).toBe(1)
+    }
+  })
+
+  test('no Changes for an image, an SVG included, or for the first version', () => {
+    expect(panes(at('image', 'chart.png'), 2)).toEqual(['preview'])
+    expect(panes(at('image', 'logo.svg'), 2)).toEqual(['preview', 'source'])
+    expect(panes(at('doc', 'plan.md'), 1)).toEqual(['preview', 'source'])
+    expect(panes(at('code', 'main.rs'), 1)).toEqual(['source'])
+  })
+
+  test('changes are measured from the version kept before, when older ones were pruned', () => {
+    const a = { ...view(9), versions: [1, 4, 8, 9].map((n) => ({ n, size: 1, created_at: n })) }
+    expect(changesFrom(a, 9)).toBe(8)
+    expect(changesFrom(a, 8)).toBe(4)
+    expect(changesFrom(a, 1)).toBeNull()
+  })
+
+  test('Restore is hidden on the latest version and offered on an older one', () => {
+    expect(canRestore(openAt(3, 3), 3)).toBe(false)
+    expect(canRestore(openAt(1, 3), 3)).toBe(true)
+  })
+
+  test('after a restore the tab is on the new version and says so', () => {
+    expect(afterRestore(view(3), 2)).toEqual({ version: 3, follow: true, moved: true })
+    // Restoring bytes equal to the latest makes no new version.
+    expect(afterRestore(view(2), 2)).toEqual({ version: 2, follow: true, moved: false })
   })
 })

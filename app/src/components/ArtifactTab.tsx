@@ -1,13 +1,31 @@
 // An artifact in the side panel (docs/ARTIFACTS-PHASE-1.md, A5): one
 // version at a time, drawn with the renderers replies use. A mate wrote
-// it, so nothing in it runs: Markdown goes through the reply renderer, a
-// page and code show as text, SVG loads as an image.
+// it, so nothing in it runs in the app: Markdown goes through the reply
+// renderer, code shows as text, SVG loads as an image, and a page or a
+// diagram runs only in a sandboxed frame (docs/ARTIFACTS-PHASE-2.md, B4).
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { AppWindow, FileCode, FileText, ImageIcon, Network, Table } from 'lucide-react'
 import type { Bridge } from '../lib/bridge.ts'
-import type { ArtifactKind, ArtifactView } from '../lib/types.ts'
-import { available, extOf, hasSource, imageType, openAt, parseTable, type ArtifactTab as Tab } from '../lib/artifacts.ts'
+import type { ArtifactChanges, ArtifactKind, ArtifactView } from '../lib/types.ts'
+import {
+  afterRestore,
+  available,
+  canRestore,
+  changesFrom,
+  extOf,
+  frameHeight,
+  frameUrl,
+  framed,
+  hasSource,
+  imageType,
+  openAt,
+  panes,
+  parseTable,
+  type ArtifactPane,
+  type ArtifactTab as Tab,
+} from '../lib/artifacts.ts'
+import { diffRows, type DiffRow } from '../lib/pulls.ts'
 import { prismLanguage } from '../lib/markdown.ts'
 import { ago } from '../lib/store.ts'
 import { CodeBlock, GLASS, Reply } from './Reply.tsx'
@@ -58,7 +76,7 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
     return () => clearTimeout(h)
   }, [tab.moved, tab.version])
 
-  const [source, setSource] = useState(false)
+  const [picked, setPicked] = useState<ArtifactPane>('preview')
   const [done, setDone] = useState<string | null>(null)
   const [actError, setActError] = useState<string | null>(null)
 
@@ -72,6 +90,9 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
 
   const newer = available(tab, a.latest)
   const toggles = hasSource(a.kind, a.name)
+  const offered = panes(a, tab.version)
+  const pane = offered.includes(picked) ? picked : offered[0]!
+  const from = changesFrom(a, tab.version)
   const raster = a.kind === 'image' && extOf(a.name) !== 'svg'
   const act = async (action: 'copy' | 'save' | 'open' | 'reveal') => {
     setActError(null)
@@ -81,6 +102,16 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
         setDone(t('Copied'))
         setTimeout(() => setDone(null), 2000)
       }
+    } catch (e) {
+      setActError(String((e as Error).message ?? e))
+    }
+  }
+  const restore = async () => {
+    setActError(null)
+    try {
+      const next = await bridge.api<ArtifactView>('POST', `/v1/artifacts/${id}/restore`, { version: tab.version })
+      if (!view) setOwn(next)
+      onTab(afterRestore(next, a.latest))
     } catch (e) {
       setActError(String((e as Error).message ?? e))
     }
@@ -111,6 +142,11 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
             {t('v{n} available', { n: newer })}
           </button>
         ) : null}
+        {canRestore(tab, a.latest) && (
+          <button className="link" title={t('Publish v{n} again as the newest version', { n: tab.version })} onClick={() => void restore()}>
+            {t('Restore')}
+          </button>
+        )}
         <span style={{ flex: 1 }} />
         {!raster && (
           <button className="link" onClick={() => void act('copy')}>
@@ -127,28 +163,93 @@ export function ArtifactTab({ bridge, id, view, tab, onTab }: { bridge: Bridge; 
           {t('Show in Finder')}
         </button>
       </div>
-      {toggles && (
+      {offered.length > 1 && (
         <div className="pr-views" role="tablist">
-          {(
-            [
-              [false, t('Preview')],
-              [true, t('Source')],
-            ] as const
-          ).map(([v, word]) => (
-            <button key={word} role="tab" aria-selected={source === v} className={`pr-view${source === v ? ' on' : ''}`} onClick={() => setSource(v)}>
-              {word}
+          {offered.map((p) => (
+            <button key={p} role="tab" aria-selected={pane === p} className={`pr-view${pane === p ? ' on' : ''}`} onClick={() => setPicked(p)}>
+              {p === 'preview' ? t('Preview') : p === 'source' ? t('Source') : t('Changes')}
             </button>
           ))}
         </div>
       )}
       <div className="sub-body art-body">
         {actError && <div className="sub-error">{actError}</div>}
-        {!loaded || loaded.version !== tab.version ? (
+        {pane === 'changes' && from !== null ? (
+          <Changes bridge={bridge} id={id} from={from} to={tab.version} />
+        ) : framed(a.kind) && pane === 'preview' ? (
+          <Frame key={tab.version} id={id} version={tab.version} title={a.title} />
+        ) : !loaded || loaded.version !== tab.version ? (
           <div className="sub-live">{t('Loading…')}</div>
         ) : 'error' in loaded ? (
           <div className="sub-error">{loaded.error}</div>
         ) : (
-          <Version a={a} bytes={loaded.bytes} source={toggles && source} />
+          <Version a={a} bytes={loaded.bytes} source={toggles && pane === 'source'} />
+        )}
+      </div>
+    </>
+  )
+}
+
+/**
+ * A page or a diagram, running in a frame with no route to the app: an
+ * opaque origin, the scheme's CSP, and nothing ever sent to it. All it may
+ * do is ask to be as tall as its content.
+ */
+function Frame({ id, version, title }: { id: string; version: number; title: string }) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const h = frameHeight(e, ref.current?.contentWindow)
+      if (h !== null) setHeight(h)
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+  return (
+    <>
+      {height === null && <div className="sub-live">{t('Loading…')}</div>}
+      {/* It is always as tall as its content, so it never shows a scroll bar of its own. */}
+      <iframe ref={ref} className="art-frame" sandbox="allow-scripts" scrolling="no" src={frameUrl(id, version)} title={title} style={{ height: height ?? 0 }} />
+    </>
+  )
+}
+
+/** What changed from one version to the next, drawn like a pull request's diff. */
+function Changes({ bridge, id, from, to }: { bridge: Bridge; id: string; from: number; to: number }) {
+  const [got, setGot] = useState<{ key: string; rows: DiffRow[] } | { key: string; error: string } | null>(null)
+  const key = `${from}:${to}`
+  useEffect(() => {
+    let live = true
+    bridge
+      .api<ArtifactChanges>('GET', `/v1/artifacts/${id}/changes?from=${from}&to=${to}`)
+      .then((c) => live && setGot({ key, rows: diffRows(c.diff) }))
+      .catch((e) => live && setGot({ key, error: String((e as Error).message ?? e) }))
+    return () => {
+      live = false
+    }
+  }, [bridge, id, key])
+
+  if (!got || got.key !== key) return <div className="sub-live">{t('Loading…')}</div>
+  if ('error' in got) return <div className="sub-error">{got.error}</div>
+  if (!got.rows.length) return <div className="sub-live">{t('v{to} is the same as v{from}', { from, to })}</div>
+  return (
+    <>
+      <div className="art-changes-head">{t('Changes from v{from} to v{to}', { from, to })}</div>
+      <div className="pr-diff mono art-diff" role="table">
+        {got.rows.map((r, i) =>
+          r.t === 'hunk' || r.t === 'note' ? (
+            <div key={i} className="pr-hunk">
+              {r.text}
+            </div>
+          ) : (
+            <div key={i} className={`pr-line ${r.t}`} role="row">
+              <span className="pr-ln">{r.old ?? ''}</span>
+              <span className="pr-ln">{r.new ?? ''}</span>
+              <span className="pr-sign">{r.t === 'add' ? '+' : r.t === 'del' ? '−' : ' '}</span>
+              <span className="pr-code">{r.text || ' '}</span>
+            </div>
+          ),
         )}
       </div>
     </>

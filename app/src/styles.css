@@ -876,6 +876,13 @@ button { font: inherit; color: inherit; }
 .switch input:checked + span { background: var(--text); }
 .switch input:checked + span::after { transform: translateX(12px); background: var(--glass); }
 .switch input:focus-visible + span { outline: 2px solid var(--ring); outline-offset: 1px; }
+/* Manage's Artifacts (views/Artifacts.tsx). */
+.artifacts-filter { display: flex; align-items: center; gap: 8px; }
+.artifacts-filter .apps-search { flex: 1; min-width: 0; padding: 7px 10px; }
+.artifacts-filter .who { font-weight: 600; }
+.artifacts .line1 svg { flex: none; align-self: center; color: var(--text-dim); }
+.artifacts .line3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.artifact-viewer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: var(--fill-soft); }
 .routine-form label { display: flex; flex-direction: column; gap: 4px; }
 .routine-form label > span { font-size: 12px; font-weight: 600; color: var(--text-dim); }
 .routine-form small, .manage-body > small { font-size: 12px; }
@@ -1937,6 +1944,11 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .art-note { color: var(--text); }
 .sub-meta .link.art-newer { color: var(--text); font-weight: 600; }
 .art-image { max-width: 100%; height: auto; align-self: flex-start; border-radius: 6px; background: var(--fill-soft); }
+.art-frame { flex: none; display: block; width: 100%; border: 0; border-radius: 6px; background: transparent; }
+.art-changes-head { flex: none; font-size: 12px; color: var(--text-dim); }
+.art-diff { flex: none; border-radius: 6px; overflow-x: auto; background: var(--fill-soft); }
+.art-diff .pr-line { cursor: text; }
+.art-diff .pr-line:hover { box-shadow: none; }
 .pr-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .pr-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; }
 .pr-btn:hover:not(:disabled) { background: var(--fill); }

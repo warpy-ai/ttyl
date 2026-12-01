@@ -23,6 +23,7 @@ import { VoiceSettings } from './VoiceSettings.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import { SkillsTab } from './Skills.tsx'
 import { PhoneTab } from './Phone.tsx'
+import { ArtifactsTab } from './Artifacts.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
 
@@ -33,6 +34,7 @@ const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'apps', label: t('Apps') },
   { tab: 'skills', label: t('Skills') },
   { tab: 'routines', label: t('Routines') },
+  { tab: 'artifacts', label: t('Artifacts') },
   { tab: 'profiles', label: t('Profiles') },
   { tab: 'voice', label: t('Voice & alerts') },
   { tab: 'phone', label: t('Phone') },
@@ -103,6 +105,8 @@ export function Manage({
           <SkillsTab bridge={bridge} />
         ) : tab === 'routines' ? (
           <Routines bridge={bridge} profiles={profiles.items ?? []} onChange={() => setProfilesVersion((v) => v + 1)} />
+        ) : tab === 'artifacts' ? (
+          <ArtifactsTab bridge={bridge} />
         ) : tab === 'profiles' ? (
           <Profiles bridge={bridge} list={profiles} />
         ) : tab === 'apps' ? (
