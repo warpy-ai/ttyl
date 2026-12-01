@@ -28,7 +28,7 @@ const SELECT_SESSIONS: &str =
             (SELECT m.text FROM messages m
              WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up')
              ORDER BY m.seq DESC LIMIT 1),
-            s.outcome
+            s.outcome, s.workspace
      FROM sessions s";
 
 fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
@@ -44,6 +44,7 @@ fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
             .get::<_, Option<String>>(7)?
             .map(|t| truncate(&t, MAX_LAST_MESSAGE)),
         outcome: r.get(8)?,
+        workspace: r.get(9)?,
     })
 }
 
