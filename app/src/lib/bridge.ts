@@ -3,6 +3,7 @@
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
 import type { ArtifactRef, StreamEvent } from './types.ts'
+import type { MemoryOf } from './roster.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
 import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption } from './speech.ts'
@@ -72,6 +73,8 @@ export interface Shell {
   openTerminal(mateId: string): Promise<void>
   /** The mate's folder of worktrees in Finder, or (`editor`) the whole set in the editor. */
   openMateFolder(mateId: string, editor: boolean): Promise<void>
+  /** A memory folder in Finder: a mate's own, or a project's (`GET /v1/mates/{id}/memory`). */
+  openMemory(of: MemoryOf): Promise<void>
   onFocusChange(cb: (focused: boolean) => void): () => void
   /**
    * Files dragged from Finder over the window: `over` while hovering,
@@ -185,6 +188,10 @@ export interface Bridge extends Shell {
   /** Asks a mate's box to open its session menu (⌘K "Resume a session of …"). */
   askSessions(id: string): void
   onAskSessions(cb: (id: string) => void): () => void
+  /** Shows a mate's box with its journal open beside the chat (⌘K, the mate menu). */
+  openJournal(id: string): Promise<void>
+  /** The box asked to open its journal: an ask made before the box listens waits for it. */
+  onOpenJournal(mateId: string, cb: () => void): () => void
   /**
    * Text selected in a mate's reply, quoted into the input bar. With a
    * `note` it waits as a note instead, sent with your next message.

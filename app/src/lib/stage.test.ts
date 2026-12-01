@@ -31,3 +31,34 @@ describe("Manage's Artifacts opens one beside its mate's chat", () => {
     expect(got).toEqual([plan])
   })
 })
+
+describe('a mate in several rosters (docs/PROJECTS-PHASE-3.md, 3.4)', () => {
+  const research = { id: 'm1', workspace: 1, global: true, invited: [2] } as MateView
+
+  test('opening a global mate invited where you are keeps you there; elsewhere it takes you home', async () => {
+    const stage = createStage(shell, () => [research])
+    stage.setWorkspace(2)
+    await stage.bridge.openBox('m1')
+    expect(stage.get().workspace).toBe(2)
+    stage.setWorkspace(3)
+    await stage.bridge.openBox('m1')
+    expect(stage.get().workspace).toBe(1)
+  })
+
+  test('its journal opens in its box, once, whether or not the box listens yet', async () => {
+    const stage = createStage(shell, () => [research], { kind: 'settings', tab: 'workspaces', workspace: 1 })
+    await stage.bridge.openJournal('m1')
+    expect(stage.get()).toMatchObject({ sheet: null, focused: 'm1' })
+    let opened = 0
+    const off = stage.bridge.onOpenJournal('m1', () => opened++)
+    expect(opened).toBe(1)
+    await stage.bridge.openJournal('m1')
+    expect(opened).toBe(2)
+    off()
+    // A box that closed doesn't hear it; the next one to listen does.
+    await stage.bridge.openJournal('m1')
+    expect(opened).toBe(2)
+    stage.bridge.onOpenJournal('m1', () => opened++)
+    expect(opened).toBe(3)
+  })
+})

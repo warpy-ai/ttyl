@@ -53,6 +53,37 @@ describe('command palette', () => {
     expect(matchPalette(all, 'zzz')).toEqual([])
   })
 
+  test('memory, journal and invites show only where they apply (docs/PROJECTS-PHASE-3.md, 3.4)', () => {
+    const calls: string[] = []
+    const hooks = new Proxy({} as PaletteHooks, {
+      get: (_t, key) => (...args: unknown[]) =>
+        calls.push([String(key), ...args.map((a) => (typeof a === 'object' && a && 'id' in a ? (a as MateView).id : JSON.stringify(a)))].join(' ')),
+    })
+    // research is global, at home in 1 and invited into 2; code is workspace 1's own.
+    const research = { ...mate(1, 'research', 'waiting'), workspace: 1, global: true, invited: [2] } as MateView
+    const code = { ...mate(2, 'code', 'running'), workspace: 1 } as MateView
+    const all = paletteActions({ mates: [research, code], workspaces: [1, 2, 3], active: 1, commands: [], names: new Map([[1, 'ttyl'], [2, 'bee']]) }, hooks)
+    const labels = all.map((a) => a.label)
+    const about = (who: string) => labels.filter((l) => l.includes(who) && /^(Invite|Start|Remove|Make)/.test(l))
+
+    // Invite only where the global mate isn't yet; Start where it may work; Remove only where it's a guest.
+    expect(about('#1 research')).toEqual(['Invite #1 research to workspace 3', 'Start #1 research in ttyl', 'Start #1 research in bee', 'Remove #1 research from bee'])
+    // A project mate: no Invite, no Start, no Remove, but it can be made global.
+    expect(about('#2 code')).toEqual(['Make #2 code global'])
+    // Every mate's memory and journal, and every project's memory.
+    for (const who of ['#1 research', '#2 code']) expect(labels).toContain(`Open ${who}'s journal`)
+    expect(labels).toContain("Open #2 code's memory")
+    expect(labels.filter((l) => l.endsWith(' memory') && l.startsWith('Open ') && !l.includes('#'))).toEqual(['Open ttyl memory', 'Open bee memory', 'Open workspace 3 memory'])
+
+    matchPalette(all, 'invite research')[0]!.run()
+    matchPalette(all, 'start research bee')[0]!.run()
+    matchPalette(all, 'remove research')[0]!.run()
+    matchPalette(all, 'journal research')[0]!.run()
+    matchPalette(all, 'open bee memory')[0]!.run()
+    matchPalette(all, 'make code global')[0]!.run()
+    expect(calls).toEqual(['invite c_1 3', 'startIn c_1 2', 'uninvite c_1 2', 'journal c_1', 'openMemory {"workspace":2}', 'makeGlobal c_2'])
+  })
+
   test('running an action calls its hook', () => {
     const calls: string[] = []
     const all = build(calls)

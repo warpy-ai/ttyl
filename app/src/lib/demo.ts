@@ -1856,6 +1856,7 @@ export function createDemoBridge(): Shell {
     artifactFrameUrl: async (aid, version) => `ttyl-artifact://${aid}/${version}`,
     openTerminal: async () => {},
     openMateFolder: async () => {},
+    openMemory: async () => {},
     onFocusChange: () => () => {},
     onFileDrop: () => () => {},
     onSnapshot: () => () => {},

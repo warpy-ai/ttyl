@@ -6,6 +6,7 @@
 
 import type { Bridge, ManageTab, Shell, Show } from './bridge.ts'
 import type { ArtifactRef, MateView } from './types.ts'
+import { inRoster } from './roster.ts'
 
 type Listener<T> = (v: T) => void
 class Bus<T> {
@@ -67,7 +68,8 @@ export interface Stage {
   setWorkspace(n: number): void
   /** Runs what the shell asked to show. */
   show(what: Show): void
-  /** The workspace a mate lives in (helpers: their parent's). */
+  /** The workspace a mate lives in (helpers: their parent's), or the one
+   *  you are in when it is invited there. */
   workspaceOf(id: string): number | null
 }
 
@@ -109,6 +111,9 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   // Artifacts to open in a box, by the box's mate; kept until that box listens.
   const artifactBoxes = new Map<string, Set<(a: ArtifactRef) => void>>()
   const artifactAsks = new Map<string, ArtifactRef>()
+  // Boxes asked to show their journal, kept until that box listens.
+  const journalBoxes = new Map<string, () => void>()
+  const journalAsks = new Set<string>()
   /** Tells the shell what is on screen (for its notification rules). */
   const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
@@ -123,8 +128,9 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     const all = mates()
     const m = all.find((x) => x.id === id)
     if (!m) return null
-    const top = m.parent ? all.find((x) => x.id === m.parent) : m
-    return (top ?? m).workspace ?? 1
+    const top = (m.parent ? all.find((x) => x.id === m.parent) : m) ?? m
+    // Opening a global mate invited here keeps you here.
+    return inRoster(top, s.workspace) ? s.workspace : (top.workspace ?? 1)
   }
   /** Helpers open in their parent's side panel, not as their own tile. */
   const topOf = (id: string): string => {
@@ -232,6 +238,19 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       else artifactAsks.set(id, a)
       s.sheet = null
       await bridge.openBox(id, { focus: true })
+    },
+    openJournal: async (raw) => {
+      const id = topOf(raw)
+      const box = journalBoxes.get(id)
+      if (box) box()
+      else journalAsks.add(id)
+      s.sheet = null
+      await bridge.openBox(id, { focus: true })
+    },
+    onOpenJournal: (id, cb) => {
+      journalBoxes.set(id, cb)
+      if (journalAsks.delete(id)) cb()
+      return () => void (journalBoxes.get(id) === cb && journalBoxes.delete(id))
     },
     onOpenArtifact: (id, cb) => {
       const boxes = artifactBoxes.get(id) ?? new Set()

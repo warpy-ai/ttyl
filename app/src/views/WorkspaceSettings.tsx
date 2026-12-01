@@ -9,7 +9,8 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { cleanupLine, keptIn, shortPath } from '../lib/cleanup.ts'
 import { label } from '../lib/store.ts'
-import type { CleanupView, MateView, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
+import { guestIn } from '../lib/roster.ts'
+import type { CleanupView, MateView, MemoryFolder, PutWorkspace, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { rowsToEnv, sameChoices, sourcesOf, type EnvRow, type RepoChoice } from '../lib/workspace-form.ts'
 import { resolveRepos } from './NewWorkspace.tsx'
 import { WorkspaceTeam } from './Team.tsx'
@@ -82,6 +83,8 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
     .filter((k) => draft.env[k] !== null)
     .sort()
   const members = mates.filter((c) => (c.workspace ?? 1) === workspace).sort((a, b) => a.number - b.number)
+  // Global mates invited in: in the roster, but removing the workspace only takes them out of it.
+  const guests = mates.filter((c) => !c.parent && guestIn(c, workspace)).sort((a, b) => a.number - b.number)
   const tabs = [...new Set([...list.map((w) => w.n), workspace])].sort((a, b) => a - b)
   // A draft tab for a new workspace; saving it asks ttyld for the number.
   const next = Math.max(0, ...tabs) + 1
@@ -172,9 +175,9 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
       </div>
 
       <div className="ws-members">
-        {members.length ? (
-          members.map((c) => (
-            <span key={c.id} className="chip">
+        {members.length || guests.length ? (
+          [...members, ...guests].map((c) => (
+            <span key={c.id} className={`chip${guests.includes(c) ? ' guest' : ''}`} title={guests.includes(c) ? t('Global, invited here') : undefined}>
               <Glyph slot={c.slot} size={16} />
               {label(c)}
             </span>
@@ -249,6 +252,8 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
 
       <WorkspaceTeam bridge={bridge} workspace={workspace} saved={!!current} hasRepo={!!current && ((current.resolved ?? []).length > 0 || dirsOf(current).length > 0)} />
 
+      {current && <ProjectMemory bridge={bridge} workspace={workspace} />}
+
       {current && <Cleanup bridge={bridge} workspace={workspace} />}
 
       {error && <div className="manage-error">{error}</div>}
@@ -267,6 +272,35 @@ export function WorkspaceSettings({ bridge, workspace, setWorkspace }: { bridge:
           {busy ? t('Saving…') : current ? t('Save') : t('Create workspace')}
         </button>
       </footer>
+    </div>
+  )
+}
+
+/** Where the project's memory lives, and a button that opens it in Finder (docs/PROJECTS-PHASE-3.md, 3.4). */
+function ProjectMemory({ bridge, workspace }: { bridge: Bridge; workspace: number }) {
+  const [path, setPath] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    setPath(null)
+    setError(null)
+    bridge.api<MemoryFolder>('GET', `/v1/workspaces/${workspace}/memory`).then((f) => setPath(f.path), () => {})
+  }, [bridge, workspace])
+  const open = () => void bridge.openMemory({ workspace }).catch((e) => setError(String((e as Error).message ?? e)))
+  return (
+    <div className="field cleanup">
+      <span>{t('Project memory')}</span>
+      <div className="cleanup-line">
+        <span className="dim mono" title={path ?? undefined}>
+          {path ? path.replace(/^\/Users\/[^/]+/, '~') : '…'}
+        </span>
+        <button type="button" className="btn" onClick={open}>
+          {t('Open folder')}
+        </button>
+      </div>
+      {error && <div className="manage-error">{error}</div>}
+      <small className="dim">
+        {t('What every mate working here knows about this project, one file per subject. Mates write the files and ttyl keeps the index; the folder’s git history keeps every old version.')}
+      </small>
     </div>
   )
 }

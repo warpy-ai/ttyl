@@ -81,6 +81,7 @@ pub fn run() {
             artifact_scheme::artifact_frame_url,
             daemon::open_terminal,
             daemon::open_mate_folder,
+            daemon::open_memory,
             daemon::open_url,
             terms::term_attach,
             terms::term_write,

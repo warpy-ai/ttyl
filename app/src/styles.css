@@ -1474,6 +1474,7 @@ button { font: inherit; color: inherit; }
 .ws-tabs button.on { background: var(--fill); color: var(--text); box-shadow: inset 0 0 0 1px var(--edge); }
 .ws-tabs button.add { width: 28px; padding: 0; justify-content: center; font-size: 16px; }
 .ws-members { display: flex; gap: 6px; flex-wrap: wrap; min-height: 26px; align-items: center; font-size: 13px; }
+.ws-members .chip.guest { background: transparent; border: 1px dashed var(--text-dim); }
 .ws-env { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .ws-env li { display: flex; align-items: center; gap: 8px; }
 .ws-env li > .mono:first-child:not(input) { min-width: 160px; font-size: 13px; }
@@ -2111,6 +2112,17 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
   display: grid; place-items: center; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
 }
 .ws.small .dock-icon .later-badge { width: 10px; height: 10px; top: -3px; left: -3px; }
+/* A global mate wears a globe at its foot; in a project it was invited
+   into, on a dashed rim (views/Workspaces.tsx, GlobalMark). */
+.dock-icon .global-badge {
+  position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); width: 12px; height: 12px; border-radius: 50%;
+  display: grid; place-items: center; color: var(--text-dim); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
+  backdrop-filter: blur(8px); pointer-events: none;
+}
+.dock-icon .global-badge svg { width: 9px; height: 9px; }
+.dock-icon .global-badge.guest { box-shadow: none; border: 1px dashed var(--text-dim); color: var(--text); }
+.ws.small .dock-icon .global-badge { width: 10px; height: 10px; bottom: -5px; }
+.ws.small .dock-icon .global-badge svg { width: 7px; height: 7px; }
 
 /* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
 :root { --link: #2f6bd3; }
@@ -2336,11 +2348,32 @@ body { background: var(--window-bg); }
 }
 .sessions-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sessions-chip:hover, .sessions-chip.on { color: var(--text); }
-.menu.sessions-menu { position: absolute; top: 24px; left: 0; z-index: 20; width: 280px; max-height: 320px; overflow-y: auto; outline: none; }
+.menu.sessions-menu { position: absolute; top: 24px; left: 0; z-index: 20; width: 320px; max-height: 320px; overflow-y: auto; outline: none; }
 .menu.sessions-menu button { display: flex; align-items: center; gap: 8px; }
 .menu.sessions-menu button.active { background: var(--fill); }
 .menu.sessions-menu .sess-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu.sessions-menu .dim { font-size: 11px; color: var(--text-dim); }
+.menu.sessions-menu .sess-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+.menu.sessions-menu .sess-outcome { font-size: 11px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.sessions-menu .sess-ws { flex: none; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A global mate working in another project's session (views/Box.tsx). */
+.away-chip {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; border: 1px dashed var(--text-dim);
+  color: var(--text); font-size: 11px; max-width: 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto;
+}
+/* The journal tab (components/Journal.tsx): one line per wrapped-up session. */
+.journal { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.journal .empty { color: var(--text-dim); font-size: 12.5px; line-height: 1.5; }
+.journal-row { display: flex; flex-direction: column; gap: 3px; padding-bottom: 9px; border-bottom: 1px solid var(--edge); }
+.journal-row:last-child { border-bottom: 0; }
+.journal-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 12px; }
+.journal-head .mono { flex: none; font-size: 11px; }
+.journal-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.journal-state { flex: none; font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: var(--fill); color: var(--text-dim); }
+.journal-state.active { color: var(--text); }
+.journal-outcome { font-size: 12.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+.journal-project { font-size: 11px; }
+.sub-tab .journal-glyph { flex: none; color: var(--text-dim); }
 .menu-note.error { color: var(--error); }
 .msg.session-divider {
   flex: none; align-self: stretch; display: flex; align-items: center; gap: 10px;

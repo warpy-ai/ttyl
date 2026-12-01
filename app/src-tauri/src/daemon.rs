@@ -336,6 +336,32 @@ pub async fn open_mate_folder(
     Ok(())
 }
 
+/// Opens a memory folder in Finder: the mate's own with `mate`, else
+/// workspace `workspace`'s project memory. ttyld names the folder and makes
+/// it if it isn't there yet.
+#[tauri::command]
+pub async fn open_memory(
+    daemon: tauri::State<'_, Arc<Daemon>>,
+    mate: Option<String>,
+    workspace: Option<u32>,
+) -> Result<(), String> {
+    #[derive(serde::Deserialize)]
+    struct Folder {
+        path: String,
+    }
+    let route = match (mate, workspace) {
+        (Some(id), _) => format!("/v1/mates/{id}/memory"),
+        (None, Some(n)) => format!("/v1/workspaces/{n}/memory"),
+        (None, None) => return Err("which memory: a mate or a workspace?".into()),
+    };
+    let folder: Folder = daemon.client.get(&route).await.map_err(|e| e.to_string())?;
+    std::process::Command::new("open")
+        .arg(&folder.path)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Starts ttyld if nothing answers on the socket, and replaces one that is
 /// older than this app (still running from before an update or a rebuild),
 /// whose missing endpoints would make parts of the app fail.
