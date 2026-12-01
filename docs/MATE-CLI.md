@@ -39,14 +39,14 @@ ttyld doesn't change. To ttyld the frame looks exactly like one from a Claude ma
 
 ```sh
 ttyl handoff eng "fix LIN-12" --context "spec is in #1's box"
-ttyl read-box eng --limit 20
+ttyl read-box eng --limit 20 [--session <id>]
 ttyl show-box eng
 ```
 
 - If `TTYL_TOOLS_SOCKET` is set, the commands send to that socket and print `text`, or print `error` on stderr and exit 1.
 - If it isn't set, they print `ttyl handoff only works inside a mate; to give a mate work, use ttyl send` and exit 2. The owner has no handoff: when the owner gives a mate work, that's a message.
 - `--context -` reads the context from stdin, so an agent can pipe a long spec without quoting it.
-- `read-box` prints the same `owner:` / `#2 eng:` / `handoff from #1 pm:` lines the tool returns.
+- `read-box` prints the same `owner:` / `#2 eng:` / `handoff from #1 pm:` lines the tool returns: the mate's current session, or with `--session` one of its sessions. The first line names the session.
 
 The commands belong to the `ttyl` binary, so they use the PATH entries `agentEnv` already adds and need no new install.
 

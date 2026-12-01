@@ -690,7 +690,7 @@ impl Core {
             if rec.workspace != 1 {
                 workspaces::ensure(&inner.db, rec.workspace)?;
             }
-            let session = sessions::start(&inner.db, &rec, rec.created_at)?;
+            let session = sessions::start(&inner.db, &rec, rec.created_at, None)?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -1988,7 +1988,13 @@ impl Core {
         {
             return self.on_artifact(mate_id, conn, req, &path, title.as_deref(), &data_b64);
         }
-        if let ChannelFrame::ReadBox { req, mate, limit } = frame {
+        if let ChannelFrame::ReadBox {
+            req,
+            mate,
+            limit,
+            session,
+        } = frame
+        {
             let inner = self.lock();
             let current = inner
                 .live
@@ -1998,15 +2004,17 @@ impl Core {
             if current != Some(conn) {
                 return None;
             }
-            return Some(match read_box(&inner, mate_id, &mate, limit) {
-                Ok(text) => DaemonFrame::Answer { req, text },
-                Err(e) => DaemonFrame::Ack {
-                    req,
-                    ok: false,
-                    error: Some(e),
-                    artifact: None,
+            return Some(
+                match read_box(&inner, mate_id, &mate, limit, session.as_deref()) {
+                    Ok(text) => DaemonFrame::Answer { req, text },
+                    Err(e) => DaemonFrame::Ack {
+                        req,
+                        ok: false,
+                        error: Some(e),
+                        artifact: None,
+                    },
                 },
-            });
+            );
         }
         let (req, result) = {
             let mut inner = self.lock();
@@ -2771,6 +2779,9 @@ impl Core {
         let now = now_ms();
         self.tick_routines(now);
         self.release_due(now);
+        // Before waking: a sleeping mate with a handoff for another session
+        // starts there, not in the session it slept in.
+        self.switch_due(None);
         self.wake_due();
         self.hibernate_idle(now);
         self.close_long_settled(now);
@@ -2986,6 +2997,8 @@ fn insert_message(
 }
 
 /// Sends every undelivered owner message to the channel, oldest first.
+/// A message for another of the mate's sessions waits until the mate
+/// switches to it (`Core::switch_due`).
 fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
     let Some(l) = inner.live.get(mate_id) else {
         return Ok(());
@@ -3007,7 +3020,9 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         let mut stmt = inner.db.prepare(
             "SELECT id, kind, text, grp, recipients, from_label, run, attachments FROM messages
              WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
-               AND (hold_until IS NULL OR hold_until <= ?2) ORDER BY seq",
+               AND (hold_until IS NULL OR hold_until <= ?2)
+               AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?1))
+             ORDER BY seq",
         )?;
         let rows = stmt.query_map(params![mate_id, now_ms()], |r| {
             Ok((
@@ -3174,28 +3189,56 @@ const READ_BOX_MSG_CHARS: usize = 2_000;
 /// role, kind, text and handoff sender of one message in a box.
 type BoxLine = (String, String, String, Option<String>);
 
-/// The latest messages in a mate's box, oldest first, one per paragraph.
-fn read_box(inner: &Inner, from: &str, want: &str, limit: Option<u32>) -> Result<String, String> {
+/// The latest messages in a mate's box, oldest first, one per paragraph:
+/// those of its current session, or of `session`, one of its sessions.
+fn read_box(
+    inner: &Inner,
+    from: &str,
+    want: &str,
+    limit: Option<u32>,
+    session: Option<&str>,
+) -> Result<String, String> {
     let id = open_mate(inner, from, want)?;
     let l = inner.live.get(&id).ok_or("that mate just closed")?;
     let who = l.label();
     let limit = limit.unwrap_or(READ_BOX_DEFAULT).clamp(1, READ_BOX_MAX);
-    let rows = (|| -> rusqlite::Result<Vec<BoxLine>> {
+    let read = (|| -> rusqlite::Result<Option<(String, String, Vec<BoxLine>)>> {
+        let found: Option<(String, String)> = inner
+            .db
+            .query_row(
+                "SELECT id, title FROM sessions
+                 WHERE mate_id = ?1 AND id = COALESCE(?2, (SELECT session_id FROM mates WHERE id = ?1))",
+                params![id, session.map(str::trim)],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((sid, title)) = found else {
+            return Ok(None);
+        };
         let mut stmt = inner.db.prepare(
             "SELECT role, kind, text, from_label FROM messages
-             WHERE mate_id = ?1 AND NOT (role = 'user' AND kind = 'system')
+             WHERE session_id = ?1 AND NOT (role = 'user' AND kind = 'system')
              ORDER BY seq DESC LIMIT ?2",
         )?;
         let rows = stmt
-            .query_map(params![id, limit], |r| {
+            .query_map(params![sid, limit], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?
-            .collect();
-        rows
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Some((sid, title, rows)))
     })()
     .map_err(|e| format!("couldn't read that box: {e}"))?;
+    let Some((sid, title, rows)) = read else {
+        return Err(match session {
+            Some(s) => format!("{who} has no session `{}`", s.trim()),
+            None => format!("{who} has no session yet"),
+        });
+    };
     let status = format!("{:?}", l.derived.status).to_ascii_lowercase();
-    let mut out = format!("{who}'s box ({status}), latest {} messages:\n", rows.len());
+    let mut out = format!(
+        "{who}'s box ({status}), session {sid} \"{title}\", latest {} messages:\n",
+        rows.len()
+    );
     for (role, kind, text, from_label) in rows.into_iter().rev() {
         let speaker = match (role.as_str(), kind.as_str()) {
             ("user", "handoff") => {
@@ -3316,6 +3359,7 @@ fn recent_transcript(db: &Connection, mate_id: &str, n: u32) -> rusqlite::Result
         "SELECT role, text FROM messages
          WHERE session_id = (SELECT session_id FROM mates WHERE id = ?1)
            AND kind IN ('chat', 'handoff')
+           AND NOT (role = 'user' AND delivered_at IS NULL)
          ORDER BY seq DESC LIMIT ?2",
     )?;
     let mut lines: Vec<String> = stmt

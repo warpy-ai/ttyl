@@ -56,24 +56,96 @@ pub(super) fn resume_file(agent: &str) -> String {
     }
 }
 
-/// A new session of the mate's. The caller makes it the mate's current one.
-pub(super) fn start(db: &Connection, mate: &Record, at: i64) -> rusqlite::Result<String> {
+/// A new session of the mate's. Without `run`, the caller makes it the
+/// mate's current one. With `run`, a handoff's run and task, it is the
+/// mate's session in that run, titled from the task, and waits for the mate
+/// to switch to it.
+pub(super) fn start(
+    db: &Connection,
+    mate: &Record,
+    at: i64,
+    run: Option<(&str, &str)>,
+) -> rusqlite::Result<String> {
     let id = new_id("se");
+    let (run_id, title, state) = match run {
+        None => (None, NEW_TITLE.to_owned(), SessionState::Active),
+        Some((run, task)) => (
+            Some(run),
+            title_of(task).unwrap_or_else(|| UNTITLED.into()),
+            SessionState::Waiting,
+        ),
+    };
     db.execute(
-        "INSERT INTO sessions (id, workspace, mate_id, title, state, agent, created_at,
+        "INSERT INTO sessions (id, workspace, mate_id, run_id, title, state, agent, created_at,
                                updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
         params![
             id,
             mate.workspace,
             mate.id,
-            NEW_TITLE,
-            SessionState::Active.as_str(),
+            run_id,
+            title,
+            state.as_str(),
             crate::agents::agent_of(mate.model.as_deref()).id,
             at
         ],
     )?;
     Ok(id)
+}
+
+/// The session a handoff in `run` lands in for the receiving mate: its
+/// session in the run; else its current session when nobody has asked it
+/// anything yet (only ttyld's notes and the mate's answers to them) and it
+/// is in no run, which joins the run; else a new one in the run
+/// (docs/PROJECTS-PHASE-2.md, "2.3 Handoff on sessions and runs").
+pub(super) fn of_run(
+    db: &Connection,
+    mate: &Record,
+    run: &str,
+    task: &str,
+    at: i64,
+) -> rusqlite::Result<String> {
+    let found: Option<String> = db
+        .query_row(
+            "SELECT id FROM sessions WHERE mate_id = ?1 AND run_id = ?2",
+            params![mate.id, run],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    let unused: Option<String> = db
+        .query_row(
+            "UPDATE sessions SET run_id = ?2, title = ?3
+             WHERE id = (SELECT session_id FROM mates WHERE id = ?1) AND run_id IS NULL
+               AND NOT EXISTS (SELECT 1 FROM messages m
+                               WHERE m.session_id = sessions.id AND m.role = 'user'
+                                 AND m.kind != 'system')
+             RETURNING id",
+            params![mate.id, run, title_of(task).as_deref().unwrap_or(UNTITLED)],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match unused {
+        Some(id) => Ok(id),
+        None => start(db, mate, at, Some((run, task))),
+    }
+}
+
+/// The sender of a handoff: its current session joins the run when it is in
+/// none and the mate has no other session there, and waits. It stays the
+/// mate's current session.
+pub(super) fn hand_over(db: &Connection, mate_id: &str, run: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE sessions SET state = ?3,
+                run_id = CASE WHEN run_id IS NULL AND NOT EXISTS
+                                   (SELECT 1 FROM sessions s WHERE s.mate_id = ?1 AND s.run_id = ?2)
+                              THEN ?2 ELSE run_id END
+         WHERE id = (SELECT session_id FROM mates WHERE id = ?1)",
+        params![mate_id, run, SessionState::Waiting.as_str()],
+    )?;
+    Ok(())
 }
 
 /// A message just went into the mate's current session.
@@ -189,7 +261,7 @@ impl Core {
             |r| r.get(0),
         )?;
         let (next, context) = match to {
-            None => (start(&tx, &rec, now)?, Context::Native),
+            None => (start(&tx, &rec, now, None)?, Context::Native),
             Some(to) => {
                 let (was_on, id, ran_in): (String, Option<String>, Option<String>) = tx.query_row(
                     "SELECT agent, native_id, cwd FROM sessions WHERE id = ?1",
@@ -234,11 +306,13 @@ impl Core {
             "UPDATE mates SET session_id = ?2 WHERE id = ?1",
             params![mate_id, next],
         )?;
-        // What the owner sent that the old session never got goes to the new one.
+        // What the owner sent that the old session never got goes to the
+        // new one. Messages waiting for another session stay there.
         tx.execute(
             "UPDATE messages SET session_id = ?2
-             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL",
-            params![mate_id, next],
+             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
+               AND (session_id IS NULL OR session_id = ?3)",
+            params![mate_id, next, saved],
         )?;
         tx.commit()?;
         Self::audit(
@@ -252,6 +326,45 @@ impl Core {
         let view = Self::view(inner, open_live(inner, mate_id)?);
         self.emit(StreamEvent::Mate { mate: view });
         Ok(context)
+    }
+
+    /// Moves each open mate that isn't mid-turn to the session its oldest
+    /// waiting message is in, when that isn't its current one: a handoff
+    /// into the receiver's session in another run. The message reaches the
+    /// worker once it starts there. Runs on every tick and after a handoff.
+    pub(super) fn switch_due(&self, only: Option<&str>) {
+        let due: Vec<(String, String)> = {
+            let inner = self.lock();
+            let now = now_ms();
+            inner
+                .live
+                .values()
+                .filter(|l| !l.closing && only.is_none_or(|m| m == l.rec.id))
+                .filter_map(|l| {
+                    let (next, current): (Option<String>, Option<String>) = inner
+                        .db
+                        .query_row(
+                            "SELECT m.session_id, c.session_id
+                             FROM messages m JOIN mates c ON c.id = m.mate_id
+                             WHERE m.mate_id = ?1 AND m.role = 'user' AND m.delivered_at IS NULL
+                               AND (m.hold_until IS NULL OR m.hold_until <= ?2)
+                             ORDER BY m.seq LIMIT 1",
+                            params![l.rec.id, now],
+                            |r| Ok((r.get(0)?, r.get(1)?)),
+                        )
+                        .optional()
+                        .ok()
+                        .flatten()?;
+                    let next = next.filter(|n| current.as_ref() != Some(n))?;
+                    (!mid_turn(&inner, l)).then(|| (l.rec.id.clone(), next))
+                })
+                .collect()
+        };
+        for (mate, to) in due {
+            if let Err(e) = self.switch_session(&mate, Some(&to)) {
+                tracing::warn!("couldn't move {mate} to session {to}: {e}");
+            }
+        }
     }
 
     /// A mate's sessions, open or closed, newest first
@@ -376,6 +489,29 @@ impl Core {
         }
         Ok(())
     }
+}
+
+/// Whether the mate's worker is in a turn, or holds or was just given a
+/// message it hasn't finished a turn on. A switch restarts the worker, so
+/// it waits for this to clear.
+fn mid_turn(inner: &Inner, l: &Live) -> bool {
+    if l.turns.last().is_some_and(|t| t.ended_at.is_none()) || !l.waiting.is_empty() {
+        return true;
+    }
+    let since = l
+        .turns
+        .last()
+        .and_then(|t| t.ended_at)
+        .unwrap_or(l.started_at);
+    inner
+        .db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE mate_id = ?1 AND role = 'user'
+                              AND delivered_at >= ?2 AND answered_at IS NULL)",
+            params![l.rec.id, since],
+            |r| r.get(0),
+        )
+        .unwrap_or(true)
 }
 
 /// Gives each mate without a session, open or closed, one session that
