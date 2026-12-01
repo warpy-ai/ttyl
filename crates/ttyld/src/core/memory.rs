@@ -61,16 +61,7 @@ pub(super) fn prepare(
     see_also: &BTreeMap<String, String>,
 ) -> std::io::Result<Folders> {
     let mut over_cap = Vec::new();
-    let project = folder(
-        &root.join("projects").join(workspace.to_string()),
-        &format!(
-            "# Project memory\n\n\
-             What every mate working in workspace {workspace} knows about this project: where \
-             things live, how to run it, decisions and their reasons. {RULES}"
-        ),
-        &BTreeMap::new(),
-        &mut over_cap,
-    )?;
+    let project = project(root, workspace, &mut over_cap)?;
     let mate = match rec.parent {
         Some(_) => None,
         None => {
@@ -101,6 +92,25 @@ pub(super) fn prepare(
         mate,
         over_cap,
     })
+}
+
+/// Makes workspace `workspace`'s project folder and writes its
+/// `CLAUDE.md`, as [`folder`] does. Returns its canonical path.
+pub(super) fn project(
+    root: &Path,
+    workspace: u32,
+    over_cap: &mut Vec<PathBuf>,
+) -> std::io::Result<PathBuf> {
+    folder(
+        &root.join("projects").join(workspace.to_string()),
+        &format!(
+            "# Project memory\n\n\
+             What every mate working in workspace {workspace} knows about this project: where \
+             things live, how to run it, decisions and their reasons. {RULES}"
+        ),
+        &BTreeMap::new(),
+        over_cap,
+    )
 }
 
 /// What both folders' `CLAUDE.md` say about who writes what. A Codex mate
@@ -134,7 +144,7 @@ fn folder(
 
 /// Writes `text` to `file` when it holds something else, through a rename,
 /// so a session starting now never reads half of it.
-fn write(file: &Path, text: &str) -> std::io::Result<()> {
+pub(super) fn write(file: &Path, text: &str) -> std::io::Result<()> {
     if std::fs::read_to_string(file).ok().as_deref() == Some(text) {
         return Ok(());
     }
@@ -149,25 +159,10 @@ fn write(file: &Path, text: &str) -> std::io::Result<()> {
 /// Over it, only the newest subjects are listed, and the index says how
 /// many it left out.
 fn index(dir: &Path, see_also: &BTreeMap<String, String>) -> (String, bool) {
-    let mut entries = subjects(dir);
-    if entries.is_empty() {
+    let mut lines = entries(dir, see_also);
+    if lines.is_empty() {
         return ("- (empty)\n".into(), false);
     }
-    // Newest first, to keep those when they don't all fit.
-    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let mut lines: Vec<(String, String)> = entries
-        .iter()
-        .map(|(name, _)| {
-            let mut line = match summary(&dir.join(name)) {
-                s if s.is_empty() => format!("- memory/{name}\n"),
-                s => format!("- memory/{name}: {s}\n"),
-            };
-            if let Some(other) = see_also.get(name) {
-                line.push_str(&format!("  See also: {other}\n"));
-            }
-            (name.clone(), line)
-        })
-        .collect();
     let all = lines.len();
     let over = lines.iter().map(|(_, l)| l.len()).sum::<usize>() > INDEX_BYTES;
     let note = |left: usize| {
@@ -190,6 +185,27 @@ fn index(dir: &Path, see_also: &BTreeMap<String, String>) -> (String, bool) {
         text.push_str(&note(all - lines.len()));
     }
     (text, over)
+}
+
+/// Each subject's index line in a `memory/` folder, by name, newest first:
+/// its first line and any "See also" under it.
+fn entries(dir: &Path, see_also: &BTreeMap<String, String>) -> Vec<(String, String)> {
+    let mut found = subjects(dir);
+    // Newest first, to keep those when they don't all fit.
+    found.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    found
+        .into_iter()
+        .map(|(name, _)| {
+            let mut line = match summary(&dir.join(&name)) {
+                s if s.is_empty() => format!("- memory/{name}\n"),
+                s => format!("- memory/{name}: {s}\n"),
+            };
+            if let Some(other) = see_also.get(&name) {
+                line.push_str(&format!("  See also: {other}\n"));
+            }
+            (name, line)
+        })
+        .collect()
 }
 
 /// The subject files in a `memory/` folder, `*.md` and not hidden, by name
@@ -247,7 +263,7 @@ fn journal_text(journal: &Journal) -> String {
 
 /// The file's first non-blank line, without heading marks, cut to
 /// [`SUMMARY_CHARS`].
-fn summary(path: &Path) -> String {
+pub(super) fn summary(path: &Path) -> String {
     let Ok(file) = std::fs::File::open(path) else {
         return String::new();
     };
