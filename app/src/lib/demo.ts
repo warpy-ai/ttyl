@@ -20,6 +20,7 @@ import { AGENTS } from './agents.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
 import { mapLine } from './docEdit.ts'
+import { inRoster } from './roster.ts'
 import type {
   ArtifactAuthor,
   ArtifactComment,
@@ -194,7 +195,7 @@ export function createDemoBridge(): Shell {
    * saves the one it is in, ⌘⇧S resumes one. Made when its box first loads.
    */
   const sessions = new Map<string, SessionView[]>()
-  const newSession = (c: MateView, title = 'New session'): SessionView => ({
+  const newSession = (c: MateView, title = 'New session', workspace = c.workspace ?? 1): SessionView => ({
     id: id('se'),
     title: title.replace(/\s+/g, ' ').slice(0, 60),
     state: 'active',
@@ -203,6 +204,7 @@ export function createDemoBridge(): Shell {
     run_id: null,
     updated_at: now(),
     last_message: null,
+    workspace,
   })
   const sessionsOf = (c: MateView): SessionView[] => {
     let list = sessions.get(c.id)
@@ -296,6 +298,7 @@ export function createDemoBridge(): Shell {
   ]
   const wsSettings = new Map<number, { name: string | null; dirs: string[]; worktrees: boolean; sources?: WorkspaceSource[]; context: string; env: Record<string, string> }>([
     [1, { name: 'ttyl', dirs: ['~/code/ttyl'], worktrees: false, context: 'This is the ttyl repo. Use bun, never npm. Run `bun run test` before saying something works.', env: { API_BASE: 'http://localhost:5179' } }],
+    [2, { name: 'site', dirs: ['~/code/site'], worktrees: false, context: 'ttyl.sh: the marketing site.', env: {} }],
   ])
   const wsView = (n: number): WorkspaceView => {
     const st = wsSettings.get(n)
@@ -341,6 +344,12 @@ export function createDemoBridge(): Shell {
         c.workspace = 1
         emitMate(c)
       }
+      // Its invited mates leave its roster.
+      for (const c of mates.values())
+        if (c.invited?.includes(n)) {
+          c.invited = c.invited.filter((x) => x !== n)
+          emitMate(c)
+        }
       wsSettings.delete(n)
       events.emit({ type: 'workspace_removed', n })
       return { moved: moved.map((c) => c.id) }
@@ -494,6 +503,28 @@ export function createDemoBridge(): Shell {
     const last = [...list].reverse().find((m) => m.role === 'mate')
     if (c && last && !c.last_reply) c.last_reply = last.text.split('\n').find((l) => l.trim())?.trim()
   }
+  // research is a global mate (docs/PROJECTS-PHASE-3.md, 3.3): at home in
+  // ttyl and invited into site. Its wrapped-up sessions keep the line the
+  // wrap-up left, which its journal and session menu show.
+  {
+    const research = mates.get('c_demo1')!
+    Object.assign(research, { global: true, invited: [2] })
+    const list = sessionsOf(research)
+    for (const [title, outcome, workspace, state, hours] of [
+      ['Tray menu on double click', 'The double-click tray bug is fixed upstream in 2.11.3; nothing to change on our side.', 1, 'waiting', 26],
+      ['Pricing page headline', 'Drafted three headlines for the pricing page; you picked “Mates that remember”.', 2, 'done', 50],
+    ] as const)
+      list.push({ ...newSession(research, title, workspace), state, outcome, updated_at: now() - hours * 3_600_000, last_message: outcome })
+  }
+  /** The wrap-up's line for a session it leaves: ttyld's fallback, the mate's last reply's first line. */
+  const outcomeOf = (c: MateView, session: string): string | undefined =>
+    [...(messages.get(c.id) ?? [])]
+      .reverse()
+      .find((m) => m.role === 'mate' && m.session === session)
+      ?.text.split('\n')
+      .find((l) => l.trim())
+      ?.trim()
+      .slice(0, 120)
   // Subagents the research mate started (docs/DESIGN.md, "Helpers and side panels").
   const subagents = new Map<string, SubagentDetail[]>()
   {
@@ -1285,6 +1316,28 @@ export function createDemoBridge(): Shell {
     return { ...remote }
   }
 
+  /** Invites (`POST /v1/workspaces/:n/roster`) and removals, refused as ttyld refuses them. */
+  function rosterApi(method: string, n: number, mateId: string): MateView {
+    const c = mates.get(mateId)
+    if (!c) throw new Error(`no open mate \`${mateId}\``)
+    const who = c.name ? `#${c.number} ${c.name}` : `#${c.number}`
+    const ws = (k: number) => `workspace ${k}${wsSettings.get(k)?.name ? ` (${wsSettings.get(k)!.name})` : ''}`
+    if (method === 'POST') {
+      if (!c.global) throw new Error(`${who} isn't a global mate: make it global first`)
+      if (!inRoster(c, n) && c.name && [...mates.values()].some((m) => m.id !== c.id && !m.parent && m.name === c.name && inRoster(m, n)))
+        throw new Error(`${ws(n)} already has a mate named \`${c.name}\`; rename one first`)
+      if (!inRoster(c, n)) c.invited = [...(c.invited ?? []), n].sort((a, b) => a - b)
+      if (!wsSettings.has(n)) wsSettings.set(n, { name: null, dirs: [], worktrees: false, context: '', env: {} })
+    } else {
+      if ((c.workspace ?? 1) === n) throw new Error(`${ws(n)} is ${who}'s own workspace`)
+      const current = sessions.get(c.id)?.find((s) => s.id === c.session)
+      if (current?.workspace === n) throw new Error(`${who} is working in ${ws(n)} now: clear it or switch it to another session first`)
+      c.invited = (c.invited ?? []).filter((x) => x !== n)
+    }
+    emitMate(c)
+    return { ...c }
+  }
+
   async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
     await new Promise((r) => setTimeout(r, 30))
     const parts = path.split('?')[0]!.split('/').filter(Boolean)
@@ -1301,6 +1354,8 @@ export function createDemoBridge(): Shell {
       return null as T
     }
     if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid), body) as T
+    if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
+    if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
     if (res === 'github' && rid === 'issues') {
       const [, , , owner, name, num, action] = parts
@@ -1408,10 +1463,18 @@ export function createDemoBridge(): Shell {
         return [...(messages.get(rid) ?? [])] as T
       }
       if (sub === 'sessions' && method === 'GET') return sessionsOf(c).map((s) => ({ ...s })) as T
+      if (sub === 'memory' && method === 'GET') {
+        if (c.parent) fail('a helper has no memory of its own')
+        return { path: `/Users/you/ttyl/memory/mates/${c.id}` } as T
+      }
       if (sub === 'clear' || (sub === 'sessions' && parts[5] === 'resume')) {
         const list = sessionsOf(c)
         const from = list.find((s) => s.id === c.session)!
-        const to = sub === 'clear' ? newSession(c) : (list.find((s) => s.id === parts[4] && s.id !== c.session) ?? fail('no such session'))!
+        // A clear can start the new session in a project the mate is invited into.
+        const into = sub === 'clear' ? (body as { workspace?: number } | undefined)?.workspace : undefined
+        if (into != null && !inRoster(c, into)) fail(`it isn't in workspace ${into}'s roster: invite it there first`)
+        const to = sub === 'clear' ? newSession(c, 'New session', into ?? c.workspace ?? 1) : (list.find((s) => s.id === parts[4] && s.id !== c.session) ?? fail('no such session'))!
+        from.outcome ??= outcomeOf(c, from.id)
         from.state = 'waiting'
         to.state = 'active'
         to.updated_at = now()
@@ -1511,6 +1574,12 @@ export function createDemoBridge(): Shell {
           effort?: string
           permission_mode?: MateView['permission_mode']
           later?: LaterReq
+          global?: boolean
+        }
+        if (p.global !== undefined && p.global !== !!c.global) {
+          if (c.parent) fail("a helper can't be global")
+          if (!p.global && c.invited?.length) fail(`it is invited into workspace ${c.invited.join(', ')}: remove it there first`)
+          c.global = p.global
         }
         if (p.workspace !== undefined) {
           if (!(Number.isInteger(p.workspace) && p.workspace >= 1)) throw new Error('workspaces are numbered from 1')
