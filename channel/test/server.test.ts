@@ -18,7 +18,7 @@ class FakeHub implements Hub {
   async request(req: Request) {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
-    return req.type === 'read_box' ? this.answer : undefined
+    return req.type === 'read_box' || req.type === 'recall' ? this.answer : undefined
   }
   /** What ttyld acks an artifact with. */
   published: ArtifactAck = { id: 'a_1', version: 1, title: 'Untitled' }
@@ -89,7 +89,7 @@ describe('capabilities', () => {
   test('lists the eight tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['artifact', 'close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['artifact', 'close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })
@@ -160,6 +160,19 @@ describe('tools', () => {
       { type: 'show_box', mate: 'eng' },
       { type: 'read_box', mate: 'eng', limit: 5 },
       { type: 'read_box', mate: 'eng', session: 'se_1' },
+    ])
+  })
+
+  test('recall asks ttyld and hands back its answer', async () => {
+    hub.answer = 'Recall for “stripe refunds”, best first.\n- research knows: How Stripe webhooks reach us (/m/stripe.md)\n'
+    const r = await client.callTool({ name: 'recall', arguments: { query: 'stripe refunds' } })
+    expect((r.content as { text: string }[])[0]!.text).toContain('research knows')
+    await client.callTool({ name: 'recall', arguments: { query: 'deploys', scope: 'project' } })
+    const bad = await client.callTool({ name: 'recall', arguments: { query: 'x', scope: 'everyone' } })
+    expect(bad.isError).toBe(true)
+    expect(hub.requests).toEqual([
+      { type: 'recall', query: 'stripe refunds' },
+      { type: 'recall', query: 'deploys', scope: 'project' },
     ])
   })
 

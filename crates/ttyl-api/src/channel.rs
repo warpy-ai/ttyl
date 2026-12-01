@@ -109,6 +109,15 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
     },
+    /// Searches what mates know (docs/PROJECTS-PHASE-3.md, 3.5): memory
+    /// and sessions in the mate's project. `ttyld` answers with an
+    /// [`DaemonFrame::Answer`] listing the hits.
+    Recall {
+        req: u64,
+        query: String,
+        #[serde(default)]
+        scope: RecallScope,
+    },
     /// Hands work to another mate (docs/BEHAVIOR.md, "Mates handing off
     /// work"). `to` is a name or number; ttyld starts a mate of that name
     /// in the profile of the same name when none is open.
@@ -312,6 +321,21 @@ pub enum DaemonFrame {
     },
 }
 
+/// What a [`ChannelFrame::Recall`] searches, in the mate's project. Each
+/// takes in the one before it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecallScope {
+    /// The mate's own memory, and its own sessions in the project.
+    Mine,
+    /// And the project's memory.
+    Project,
+    /// And the memory of the other mates in the project's roster, and
+    /// every session in the project.
+    #[default]
+    Team,
+}
+
 /// The artifact version a publish made, or the latest one when the file
 /// had not changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -411,6 +435,29 @@ mod tests {
                 body: "deploy is live".into()
             }
         );
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "recall", "req": 5, "query": "stripe refunds"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Recall {
+                req: 5,
+                query: "stripe refunds".into(),
+                scope: RecallScope::Team,
+            }
+        );
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "recall", "req": 6, "query": "x", "scope": "mine"
+        }))
+        .unwrap();
+        assert!(matches!(
+            f,
+            ChannelFrame::Recall {
+                scope: RecallScope::Mine,
+                ..
+            }
+        ));
     }
 
     #[test]

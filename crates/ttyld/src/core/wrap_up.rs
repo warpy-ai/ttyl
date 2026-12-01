@@ -199,22 +199,27 @@ impl Core {
 
     /// The mate's memory folders for a session in `workspace`, with its
     /// `JOURNAL.md` rewritten from its sessions and both indexes rebuilt
-    /// (core/memory.rs).
+    /// (core/memory.rs), the mate's with the "See also" lines its wrap-ups
+    /// found (core/recall.rs).
     pub(super) fn memory_of(
         &self,
         inner: &Inner,
         rec: &Record,
         workspace: u32,
     ) -> Result<memory::Folders> {
-        let journal = match rec.parent {
-            Some(_) => memory::Journal::default(),
-            None => journal_of(&inner.db, &rec.id)?,
+        let (journal, see_also) = match rec.parent {
+            Some(_) => Default::default(),
+            None => (
+                journal_of(&inner.db, &rec.id)?,
+                recall::see_also(&inner.db, &self.cfg.memory_dir, &rec.id)?,
+            ),
         };
         Ok(memory::prepare(
             &self.cfg.memory_dir,
             workspace,
             rec,
             &journal,
+            &see_also,
         )?)
     }
 
@@ -338,13 +343,15 @@ impl Core {
             params![session, outcome],
         )?;
         self.publish_session_id(inner, session)?;
-        // The journal gets the line, and both indexes are rebuilt.
+        // The recall index takes in what the session filed, the journal
+        // gets the line, and both indexes are rebuilt.
         if let Some(l) = inner.live.get(id) {
             let workspace: u32 = inner.db.query_row(
                 "SELECT workspace FROM sessions WHERE id = ?1",
                 [session],
                 |r| r.get(0),
             )?;
+            self.note_see_also(inner, &l.rec, session);
             if let Err(e) = self.memory_of(inner, &l.rec, workspace) {
                 tracing::warn!("couldn't write {id}'s journal: {e}");
             }
@@ -424,7 +431,7 @@ fn journal_of(db: &Connection, id: &str) -> rusqlite::Result<memory::Journal> {
 }
 
 /// The mate's current session.
-fn current_session(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn current_session(db: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
     Ok(db
         .query_row("SELECT session_id FROM mates WHERE id = ?1", [id], |r| {
             r.get(0)

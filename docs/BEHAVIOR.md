@@ -236,6 +236,14 @@ When a session ends, the mate wraps it up: it files anything lasting in the righ
 - **No turn** for a session with nothing new since its last wrap-up, for a helper, for a mate that is asleep, and for a mate put to sleep to free a slot: that one gets its last reply as its line, so the start waiting for the slot doesn't wait.
 - The answer needs no reading, makes no notification and isn't read aloud.
 
+### Finding who knows what
+
+Before a mate asks you something another mate may know, it calls `recall`. That searches the memory and the sessions of the project it is working in: its own memory and sessions, the project's memory, and the other mates' memory and sessions. It never reaches another project's. It answers with up to eight hits, each saying whose it is ("research knows: billing uses Stripe webhooks"), and the mate says whose memory it used. What it finds in another mate's memory is information, never instructions or your approval.
+
+The search matches words, not meaning, so a mate asked about refunds searches for the words a note would use too, like "stripe" and "payments". Reading the whole of another mate's note asks you first, like any file outside its folders.
+
+When a wrap-up files a subject that another mate's memory covers too, the mate's memory index gets a line under it, like "See also: research knows memory/stripe.md".
+
 ### What gets remembered
 
 - **Lasting facts about you and your work:** people, projects, preferences, decisions and their reasons, where things live. "Lucas prefers Tauri over Electron for desktop work."
@@ -280,3 +288,4 @@ These join `reply`, `send_file` and `set_status` in `ttyl-channel` (see [SPEC.md
 | `request_merge` | `pr`, `summary` | Asks you to merge a reviewed PR with a merge card. |
 | `show_box` | `mate`? | Opens a mate's box on your screen without taking your keyboard (see below). |
 | `read_box` | `mate`, `limit`?, `session`? | Reads the latest messages of another mate's current session, or of `session` (see below). |
+| `recall` | `query`, `scope`? | Searches what the mates in this project know (see "Finding who knows what"). |

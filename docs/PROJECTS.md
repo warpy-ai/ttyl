@@ -184,7 +184,7 @@ index.
 natively, so memory stays Markdown in `~/ttyl/memory/`. ttyld keeps a derived
 SQLite FTS5 index next to its database. The index covers:
 - every mate's memory and its project's memory, one row per subject file
-- the journal, one row per session (title and outcome)
+- the journal, one row per session (title, outcome and first request)
 - imported sessions (phase 5): title, first request and outcome
 
 It can be rebuilt from the files and tables at any time, needs no extra
@@ -205,14 +205,17 @@ service, and works offline.
   and sessions match the message, so it can pick by what a mate knows, not
   only by the one line that describes its role.
 
-**Why keyword search first.** None of the five agents studied on 2026-12-01
+**Why keyword search only.** None of the five agents studied on 2026-12-01
 (Claude Code, Codex, OpenBot, OpenCode, T3 Code) uses embeddings for memory.
 They inject a small index and give the model a search tool, keyword search or
-a plain grep. Embeddings would need a model on the Mac (a download of about
-100 MB or more, estimated) or a paid API. The 3.5 prototype measures both on
-the owner's own sessions, and embeddings come in only if they find clearly
-more. If they do, `sqlite-vec` adds a column to the same index, with no new
-service.
+a plain grep. Embeddings would need a model on the Mac (a 134 MB download for
+the smallest strong English one) or a paid API. The 3.5 prototype ran keyword
+search on the owner's own sessions: scoped to the project, FTS5 ranked a
+related session in the top 5 for 55% of queries, and nearest in time did
+almost as well, so embeddings had little room to win
+([RESULTS.md](../scripts/recall-proto/RESULTS.md)). The owner chose keyword
+search only on 2026-12-01, with no model download. If that changes,
+`sqlite-vec` adds a column to the same index, with no new service.
 
 **Keeping memory small means consolidating it, not compressing bytes.** Measured
 on the owner's Mac on 2026-12-01: ttyl's memory folder is 176 KB, Claude Code's
