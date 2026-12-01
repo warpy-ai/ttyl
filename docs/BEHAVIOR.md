@@ -238,13 +238,15 @@ Memory belongs to the profile, not to one mate, so what one mate learns the next
 
 ## How many mates
 
-> Coming: mates become persistent teammates that take on sessions, and the cap moves from open mates to running sessions (see [PROJECTS.md](PROJECTS.md#limits)).
+What's capped is running sessions, not mates (see [PROJECTS.md](PROJECTS.md#limits)). A mate stays in the roster with its number until you archive it.
 
-- At most nine are open at once (the dock size, and roughly what a plan's limits allow when several are busy).
-- Starting a tenth closes the oldest settled mate (idle, last reply seen) to make room, preferring one whose box isn't open. Only when none is settled is the start refused, with a note to close one.
-- A mate settled for 24 hours closes itself, unless its box is open. Its memory is saved first, and it stays in the inbox's Settled group to reopen.
+- At most nine sessions run at once, roughly what a plan's limits allow when several are busy. A session runs while its mate's worker is up; a sleeping mate runs none. Helpers don't count.
+- A mate that starts or wakes with nine running first settles the idle mate that has been quiet longest: its session settles and it sleeps, keeping its number and its place in the roster. Idle means not mid-turn, nothing on its way to it, and no subagent running. When none of the nine is idle, the start is refused with a note to wait or archive a mate, and a message to a sleeping mate is refused the same way.
+- A mate settled for 24 hours (idle, last reply seen) settles its session and sleeps. It doesn't close. The settled session shows in the inbox's Settled group, and your next message wakes the mate in that session, which is active again.
 - A mate idle for 30 minutes (a helper for 10) goes to sleep to free memory: "waiting · asleep" in its box. Your next message wakes it, picking up the same conversation, after a few seconds' start.
-- Closed mates' histories stay in `ttyld` and can be reopened from the menu bar for 30 days. Reopening starts a new session with the last 20 messages as context.
+- Mates aren't capped. A new mate takes the lowest free number, which can be 10 or more. ⌘1–⌘9 reach numbers 1 to 9; higher ones go by name, ⌘K or `@name`.
+- Archiving a mate takes it out of the roster. Its memory is saved first and its sessions are kept, archived. Archived mates can be reopened from the inbox's Settled group for 30 days, with the last 20 messages as context.
+- After a ttyld restart, a mate whose session settled stays asleep, and only the nine mates whose sessions changed last start their workers.
 
 ## Routines
 

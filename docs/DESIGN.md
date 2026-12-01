@@ -42,7 +42,7 @@ Radii: 16 px for boxes, 14 px for the input bar, 12 px for dock icons, 8 px for 
 
 ### Mate identity
 
-Each mate gets two things at creation that stay with it until it closes:
+Each mate gets two things at creation that stay with it until it is archived:
 
 - **A clip glyph.** It is one of nine original clip silhouettes: loop, binder, bulldog, butterfly, hair pin, bag clip, cable clip, money clip and spring clip. Glyphs are assigned in that order, skipping ones in use. They are drawn as 2 px strokes on a 24 px grid, with no faces, eyes or animation of the glyph itself ([compliance rule 7](SPEC.md#compliance-rules)).
 - **A tint.** It is one of nine hues with matched lightness, used only for the glyph stroke, the box's top hairline and the mate's chips. Tints never carry status.
@@ -125,11 +125,11 @@ Workspaces are the owner's projects, numbered from 1 with no cap: ttyld picks ea
 | Click | Open the box, or focus it if it is open. Also sets the sticky target and makes its workspace the current one. |
 | ⌘-click | Add this mate to the sticky target, or remove it. This is how you target a group. |
 | Double-click | Expand the box over the others. |
-| Right-click | Rename · Minimize · Move to workspace (each other workspace, or a new one) · Close mate |
+| Right-click | Rename · Minimize · Move to workspace (each other workspace, or a new one) · Archive mate |
 | Click a workspace's number | Show that workspace: its mates' boxes open and tile, every other box tucks away. |
 | Click `+N` | A row of the hidden icons opens above it. |
 
-When more than nine mates would be open, the tenth start asks you to close one first (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
+Mates aren't capped; nine sessions run at once. A tenth puts the idle mate that has been quiet longest to sleep, and when none is idle the start asks you to wait or archive one (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)). Mates numbered past nine are reached by name, ⌘K or `@name`.
 
 **Workspace settings.** Right-click a workspace's number (or "Workspaces…" in the menu bar menu) to open its settings in the [Settings sheet](#sheets): a row of workspace tabs, the mates in it as chips, then:
 
@@ -173,7 +173,7 @@ menu bar item, notification and mate request opens it on what it names
   workspace is where new mates start.
 - **Tiles:** mates' boxes tile below (see [Tiling](#chat-box)). Drag a
   header onto another box to swap, drag a gap to resize, ⌘⇧E expand,
-  ⌘⇧F focus mode, ⌘M / ⌘W put a box away, ⌘⇧W close the mate, ⌘[ / ⌘]
+  ⌘⇧F focus mode, ⌘M / ⌘W put a box away, ⌘⇧W archive the mate, ⌘[ / ⌘]
   the side panel (the tile widens), ⌥⌘A arrange, ⌥⌘M minimize all (again
   brings them back), ⌘` cycle, ⌘1–9 mate N, ⌘0 the inbox, ⌘K the palette.
 - **Inbox column:** ⌘B (or the title bar's sidebar button) shows the
@@ -267,7 +267,7 @@ Proposal and mockups: [ttyl Helpers and Side Panels](https://claude.ai/artifact/
 - **Starting one.** A mate calls its `start_helper` tool (task, optional name, model and Claude Code agent type). You type `/helper [model] <task>` with one mate addressed (`POST /v1/mates/:id/helpers`). And a background Agent call in a Claude mate (`run_in_background: true`, which pstack's arena and swarm use) becomes a helper: the worker's PreToolUse hook starts it and tells the mate where its work went, so plugins that fan out get helpers you can steer.
 - **What it hears.** Its first message is the task, shown "from #1 research". Each reply it makes also reaches its parent, as "Your helper #10 tray-repro says: …". The parent can `message_helper` and `close_helper` it by name or number.
 - **Where it shows.** Not in the workspace row, the palette, `@all` or the nine dock numbers: helpers are numbered from 10 and live in their parent's box. Their chips come first in the footer strip, with a solid edge, the agent's mark and a dot (pulsing while working, amber when it needs a yes, red on a problem, green when idle). Opening one shows it as a tab in the same side panel as the quick agents: model, agent type, status and "close helper"; its conversation; its approval card, which opens the tab by itself when one arrives; and an input marked "direct" that sends to the helper as is (a steer while it works). Anything that would open a helper's own box opens its parent's.
-- **Limits.** At most four open helpers per mate, and a helper can't start one. They don't count against the nine. Closing a mate closes its helpers.
+- **Limits.** At most four open helpers per mate, and a helper can't start one. They don't count against the nine running sessions. Archiving a mate archives its helpers.
 
 Next up: pop a helper out into its own box, and a worktree per helper so parallel ones don't step on each other.
 
@@ -319,7 +319,7 @@ From left to right it holds:
 
 **Command palette.** ⌘K shows the input bar with a palette over it. The palette is one searchable list of app actions:
 
-- talk to a mate, open its box, stop it, or close it
+- talk to a mate, open its box, stop it, or archive it
 - start a new mate, or message every mate
 - switch, create or set up workspaces
 - arrange, minimize or cycle boxes
@@ -359,11 +359,11 @@ t3code's sidebar sorts tasks like email: Needs attention, Working, Snoozed, Sett
 | **Needs you** | An approval, question, merge or error; a reply you haven't seen; a helper that asks (shown on its parent's row); back from Later; stalled for 10 minutes | You answer, open it, settle it (⌘E) or put it off (⌘L) |
 | **Working** | Running, or stalled under 10 minutes. ⌘⏎ sends land here | It replies, asks or fails |
 | **Later** | Put off with ⌘L: 1 hour, this evening (offered before 17:00), tomorrow 9:00, or until it changes. Its notifications wait; an approval still shows on its icon | The time comes, or it replies, asks or fails. It comes back to Needs you marked "back", with one notification |
-| **Settled** | Idle with its last reply seen, then closed mates from the last 30 days | You message it (back to Working), or reopen a closed one |
+| **Settled** | Idle with its last reply seen; then settled sessions, each as its mate and title, newest first; then mates archived in the last 30 days | You message it (back to Working), ⏎ a settled session to resume it, or reopen an archived mate |
 
 **Settled by a merge.** When a mate links a pull request, a small chip sits in its box header beside the state: `● #76`, green while open, grey as a draft, purple once merged, red if closed; hovering shows the repository and title, clicking opens it on GitHub. When the last open one merges and the mate is idle, it settles by itself, with one quiet line in its box saying which pull request did it. No notification: finished work shouldn't tap you on the shoulder.
 
-"Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its icon. Settled icons fade to 45% until hovered or targeted. A mate settled for a day closes itself (unless its box is open), and with nine open the oldest settled one makes room for a new one (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)).
+"Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its icon. Settled icons fade to 45% until hovered or targeted. A mate settled for a day settles its session and sleeps, and with nine sessions running the idle mate quiet longest does the same to make room. Neither leaves the roster (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)). A mate whose session settled shows once in Settled, as that session.
 
 **The stack (⌘0).** ⌘0, the "N need you ⌘0" chip at the left of the bar, or Inbox in the ⌘K palette opens the stack directly above the bar, as wide as it. Needs you is open (and Working too when nothing needs you); the other groups are one line each, "WORKING (2)", with a rule and a chevron, like t3code. A row is the glyph tile with its status mark (amber "?", red "!", a dot for unread, the crescent for Later), `#3 name`, its workspace, and one line: the question or approval, the error, the first line of the reply, "Back from later · …", or "Until tomorrow 09:00 · …". Its age is on the right.
 
@@ -373,7 +373,7 @@ The highlighted row is the bar's target, so the stack works like an inbox you re
 | --- | --- |
 | ↑ ↓ | Move the highlight (and the target). Prompt history waits until the stack closes |
 | Type, ⏎ | Reply to the highlighted mate. It moves to Working and the highlight passes to the row that took its place |
-| ⏎ on an empty field | Open its box (reopen, for a closed mate) and mark it read |
+| ⏎ on an empty field | Open its box and mark it read; for a settled session, open its mate's box in that session (resuming it first if it isn't the current one); for an archived mate, reopen it |
 | ⌘⏎ · ⌘⌫ · ⌥1–9 | Allow, deny or answer, through the ask strip under the stack |
 | ⌘O | Open its box and mark it read |
 | ⌘E | Settle: mark it read (and bring it out of Later) |
@@ -415,7 +415,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | A leading name that is also an ordinary word, like `note, buy milk` with a mate named `note` | Routes to `note`. To send it literally, start with a space or escape it as `\note,`. The underline hint shows this before you send. |
 | A name that looks like a number | Not allowed. Names must start with a letter. |
 | Two mates whose names differ only in case | Not allowed. Names are unique, ignoring case. |
-| A number whose mate just closed | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
+| A number whose mate was just archived | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
 | `@all` with some mates in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
 | `@all` with no mates open | Treated as no target: starts a new mate. |
 | `@all` versus `@workspace:N` | `@all` reaches every open mate in every workspace. `@workspace:2` (or `@workspace:my-app`, the name matched ignoring case with spaces as dashes) reaches only the mates in workspace 2, never their helpers, and opens the huddle like `@all` when more than one hears it. The @ picker offers workspaces when you type `@w`, `@workspace:`, or a workspace's name. |
