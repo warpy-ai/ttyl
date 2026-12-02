@@ -264,6 +264,23 @@ final class RouteBoardTests: XCTestCase {
         XCTAssertNil(b.sessions["review"])
     }
 
+    func testAMovedSessionsMessagesLeaveTheFirstConversation() {
+        var b = Board()
+        b.load(messages: [
+            Message(id: "x1", mateId: "eng", role: .user, text: "fix the crash", createdAt: 1),
+            Message(id: "x2", mateId: "eng", role: .mate, text: "on it", createdAt: 2),
+        ], for: "eng")
+        b.load(messages: [Message(id: "p1", mateId: "pm", role: .user, text: "plan", createdAt: 0)], for: "pm")
+        // ttyld sends the moved session's messages again with their new mate.
+        b.apply(frame(.message(Message(id: "x1", mateId: "pm", role: .user, text: "fix the crash", createdAt: 1))))
+        b.apply(frame(.message(Message(id: "x2", mateId: "pm", role: .mate, text: "on it", createdAt: 2))))
+        XCTAssertEqual(b.messages["eng"]?.map(\.id), [])
+        XCTAssertEqual(b.messages["pm"]?.map(\.id), ["p1", "x1", "x2"])
+        // A message staying with its mate stays.
+        b.apply(frame(.message(Message(id: "p1", mateId: "pm", role: .user, text: "plan!", createdAt: 0))))
+        XCTAssertEqual(b.messages["pm"]?.first?.text, "plan!")
+    }
+
     func testTheRosterHoldsOwnAndInvitedMatesButNoHelpers() {
         var b = Board()
         for m in [

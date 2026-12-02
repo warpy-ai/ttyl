@@ -63,6 +63,11 @@ public struct Board: Equatable, Sendable {
             approvals = approvals.filter { $0.value.mateId != id }
         case .message(let m):
             if let r = m.route { follow(moved: r) }
+            // A reassigned session's messages come again with their new
+            // mate: they leave the first one's conversation.
+            for (mate, list) in messages where mate != m.mateId && list.contains(where: { $0.id == m.id }) {
+                messages[mate] = list.filter { $0.id != m.id }
+            }
             // Only conversations the phone has loaded; the rest load on open.
             guard var list = messages[m.mateId] else { break }
             if let i = list.firstIndex(where: { $0.id == m.id }) {
