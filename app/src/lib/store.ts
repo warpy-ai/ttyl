@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import type { Target } from './routing.ts'
 import type { SubagentDetail, ApprovalView, ArtifactComment, ArtifactView, MateView, MergeView, MessageView, StreamEvent, TurnView, WorkspaceView } from './types.ts'
+import { loadAgents } from './agents.ts'
 import { mergeArtifact } from './artifacts.ts'
 import { mergeComment } from './docEdit.ts'
 import { mergeMessage } from './sessions.ts'
@@ -36,6 +37,8 @@ export function useDaemon(bridge: Shell): DaemonState {
       const [cs, as] = await Promise.all([
         bridge.api<MateView[]>('GET', '/v1/mates'),
         bridge.api<ApprovalView[]>('GET', '/v1/approvals'),
+        // The agents' names and models, before any mate's mark or model shows.
+        loadAgents(bridge),
       ])
       setMates(new Map(cs.map((c) => [c.id, c])))
       setApprovals(new Map(as.map((a) => [a.id, a])))

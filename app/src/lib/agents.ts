@@ -1,67 +1,85 @@
-// The agents a mate can run on (docs/SPEC.md, "Other agents"). A mate's
-// model names its agent: `opus` is Claude, `codex` is Codex on its default
-// model, `codex/gpt-5.5` is Codex on that model. Mirrors
-// channel/src/agents.ts and crates/ttyld/src/agents.rs.
+// The agents a mate can run on and their models, as ttyld lists them
+// (GET /v1/agents, from crates/ttyld/src/agents.rs). A mate's model names
+// its agent: `opus` is Claude, `codex` is Codex on its default model,
+// `codex/gpt-5.5` is Codex on that model.
 
+import { useSyncExternalStore } from 'react'
 import { t } from './i18n/index.ts'
 
-export interface AgentInfo {
-  id: string
-  label: string
-  maker: string
-  /** Models the picker offers; `null` is the agent's own default. */
-  models: { id: string | null; label: string; hint: string }[]
-  /** Whether the effort setting reaches it. */
-  effort: boolean
-}
-
-export const AGENTS: AgentInfo[] = [
-  {
-    id: 'claude',
-    label: 'Claude',
-    maker: 'Anthropic',
-    effort: true,
-    models: [
-      { id: null, label: t('Default'), hint: t("the profile's model") },
-      { id: 'opus', label: 'Opus', hint: t('most capable') },
-      { id: 'sonnet', label: 'Sonnet', hint: t('fast and capable') },
-      { id: 'haiku', label: 'Haiku', hint: 'fastest' },
-    ],
-  },
-  { id: 'codex', label: 'Codex', maker: 'OpenAI', effort: true, models: [{ id: 'codex', label: 'Codex', hint: t('its default model') }] },
-  { id: 'antigravity', label: 'Antigravity', maker: 'Google', effort: false, models: [{ id: 'antigravity', label: 'Antigravity', hint: t('its default model') }] },
-  { id: 'gemini', label: 'Gemini CLI', maker: 'Google', effort: false, models: [{ id: 'gemini', label: 'Gemini', hint: t('its default model') }] },
-  { id: 'opencode', label: 'OpenCode', maker: 'SST', effort: false, models: [{ id: 'opencode', label: 'OpenCode', hint: t('its configured model') }] },
-  { id: 'cursor', label: 'Cursor', maker: 'Anysphere', effort: false, models: [{ id: 'cursor', label: 'Cursor', hint: t('its default model') }] },
-  { id: 'copilot', label: 'GitHub Copilot', maker: 'GitHub', effort: false, models: [{ id: 'copilot', label: 'Copilot', hint: t('its default model') }] },
-  { id: 'goose', label: 'Goose', maker: 'Block', effort: false, models: [{ id: 'goose', label: 'Goose', hint: t('its configured model') }] },
-  { id: 'qwen', label: 'Qwen Code', maker: 'Alibaba', effort: false, models: [{ id: 'qwen', label: 'Qwen', hint: t('its default model') }] },
-  { id: 'kimi', label: 'Kimi Code', maker: 'Moonshot AI', effort: false, models: [{ id: 'kimi', label: 'Kimi', hint: t('its default model') }] },
-]
-
-/** What ttyld says about each agent (GET /v1/agents). */
+/** What ttyld says about each agent. */
 export interface AgentView {
   id: string
   label: string
   maker: string
   installed: boolean
+  /** Whether the effort setting reaches it. */
+  effort: boolean
+  /** Its own default first; what it said when ttyld last asked, else ttyl's defaults. */
+  models: ModelView[]
 }
 
-export const agentInfo = (id: string): AgentInfo => AGENTS.find((a) => a.id === id) ?? AGENTS[0]
+export interface ModelView {
+  /** A mate's whole model; `null` is Claude on the profile's model. */
+  id: string | null
+  label: string
+  hint: string
+}
 
-/** The agent a model runs on, and the agent's own model id if one is named. */
-export function agentOf(model: string | null | undefined): { agent: AgentInfo; model: string | null } {
+let agents: AgentView[] = []
+const listeners = new Set<() => void>()
+
+/** Keeps ttyld's list; every picker and label reads it. */
+export function setAgents(list: AgentView[]) {
+  agents = list.map((a) => ({ ...a, effort: !!a.effort, models: a.models ?? [] }))
+  for (const l of listeners) l()
+}
+
+/** Asks ttyld again; when it can't answer, the last list stays. */
+export function loadAgents(ttyld: { api<T>(method: string, path: string): Promise<T> }): Promise<void> {
+  return ttyld.api<AgentView[]>('GET', '/v1/agents').then(setAgents, () => {})
+}
+
+const subscribe = (l: () => void) => {
+  listeners.add(l)
+  return () => listeners.delete(l)
+}
+
+/** ttyld's list, re-rendering when it changes. */
+export const useAgents = (): AgentView[] => useSyncExternalStore(subscribe, () => agents)
+
+export const agentView = (id: string): AgentView | undefined => agents.find((a) => a.id === id)
+
+/** The agents to offer: what this Mac has, and Claude always. */
+export const offeredAgents = (list: AgentView[] = agents): AgentView[] => list.filter((a) => a.installed || a.id === 'claude')
+
+/** ttyld's own labels and hints in the page's language; an agent's own words stay as it said them. */
+const BUILT_IN: Record<string, string> = {
+  Default: t('Default'),
+  "the profile's model": t("the profile's model"),
+  'most capable': t('most capable'),
+  'fast and capable': t('fast and capable'),
+  'its default model': t('its default model'),
+  'its configured model': t('its configured model'),
+}
+export const say = (s: string): string => BUILT_IN[s] ?? s
+
+/** The agent a model runs on, and the agent's own model if one is named. */
+export function agentOf(model: string | null | undefined): { id: string; model: string | null } {
   const m = (model ?? '').trim()
   const slash = m.indexOf('/')
   const head = slash >= 0 ? m.slice(0, slash) : m
-  const agent = AGENTS.find((a) => a.id === head)
-  if (!agent || agent.id === 'claude') return { agent: AGENTS[0], model: m || null }
-  return { agent, model: slash >= 0 ? m.slice(slash + 1) || null : null }
+  // ttyld only takes `agent/model` for an agent it knows.
+  if (head !== 'claude' && (slash > 0 || agents.some((a) => a.id === head))) return { id: head, model: slash >= 0 ? m.slice(slash + 1) || null : null }
+  return { id: 'claude', model: m || null }
 }
 
-/** The name shown for a model: `Opus`, `Codex`, `Codex · gpt-5.5`, `claude-opus-5-5`. */
+/** The name shown for a model: `Opus 5.5`, `Codex`, `Codex · gpt-5.5`, `claude-opus-5-5`. */
 export function modelLabel(id: string | null | undefined): string {
-  const { agent, model } = agentOf(id)
-  if (agent.id !== 'claude') return model ? `${agent.models[0].label} · ${model}` : agent.models[0].label
-  return agent.models.find((m) => m.id === (id ?? null))?.label ?? id ?? 'Default'
+  const { id: agent, model } = agentOf(id)
+  const a = agentView(agent)
+  const known = a?.models.find((m) => m.id === (id ?? null))
+  if (agent === 'claude') return known ? say(known.label) : (id ?? t('Default'))
+  const name = a?.models[0]?.label ?? a?.label ?? agent
+  if (!model) return name
+  return `${name} · ${known?.label ?? model}`
 }

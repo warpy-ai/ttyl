@@ -747,6 +747,8 @@ const ptBR: Record<string, string> = {
   'Next new mate': 'Próximo parça novo',
   'Model': 'Modelo',
   'set with /model': 'definido com /model',
+  '{n} model': '{n} modelo',
+  '{n} models': '{n} modelos',
   'Not on this Mac: {names}. Install one and sign in to it, and it shows here.': 'Não estão neste Mac: {names}. Instale um e entre nele, e ele aparece aqui.',
   'Effort': 'Esforço',
   'Med': 'Médio',
