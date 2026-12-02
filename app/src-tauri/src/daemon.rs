@@ -609,6 +609,9 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             );
         }
         StreamEvent::Message { message } => on_message(app, daemon, message),
+        // A routed message's decision: the bar reads it; its message
+        // follows as `message`.
+        StreamEvent::Route { .. } => {}
         // Handoffs show in the boxes and the stand-up; replies notify.
         StreamEvent::Handoff { .. } => {}
         // Nothing on the Mac lists sessions yet.
