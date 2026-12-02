@@ -751,12 +751,14 @@ fn shares_history(agent: &str, profiles: &Path, from: &str, to: &str) -> bool {
     agent != "claude" || !(own(from) || own(to))
 }
 
-/// The session a run's latest handoff landed in: the run's active step.
+/// The session a run's latest handoff landed in: the run's active step. A
+/// handoff that waited as a proposal (4.6) keeps when it was sent, so the
+/// order is when its message landed.
 pub(super) fn active_step(db: &Connection, run: &str) -> rusqlite::Result<Option<String>> {
     db.query_row(
         "SELECT m.session_id FROM handoffs h JOIN messages m ON m.id = h.msg_id
          WHERE h.run = ?1 AND m.session_id IS NOT NULL
-         ORDER BY h.created_at DESC, h.rowid DESC LIMIT 1",
+         ORDER BY m.created_at DESC, h.rowid DESC LIMIT 1",
         [run],
         |r| r.get(0),
     )
