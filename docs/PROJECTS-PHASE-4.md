@@ -834,9 +834,16 @@ on 1420 afterwards.
 
 ## 4.6 Proposed mates
 
-- [ ] Depends on: 4.5.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 4.5.
+- [x] Edits: the files in the table above, plus `db.rs` (`routes.from_id`,
+  `run` and `context`, an index on proposals and one on handoff routes),
+  `core/router.rs`, `core.rs` (`route_json!`, the handoff frame's answer),
+  `bin/ttyl.rs` (`ttyl watch` prints a proposal's name), `lib/types.ts`,
+  `lib/routing.ts`, `styles.css`, the tests (`core/tests/proposals.rs`,
+  `lib/routing.test.ts`, `lib/palette.test.ts`,
+  `channel/test/shell-tools.test.ts`) and `docs/SPEC.md`, `DESIGN.md` and
+  `BEHAVIOR.md`.
+- [x] Builds:
   - A `Propose` stores the route `proposed` and delivers nothing.
   - The bar shows a card for the oldest open proposal in the current
     project: "new mate: billing (payments, Stripe webhooks)". ⏎ creates it
@@ -849,19 +856,80 @@ on 1420 afterwards.
     the sender. The tool answers "proposed a new mate `billing` to the
     owner; it gets the task once they accept". Accepting delivers it as that
     handoff, in its run. The limits count it when it is sent.
-- [ ] Result: new work that fits nobody gets a mate with one key, and
+  - What the plan left open:
+    - Accept, undo and reassign of a proposal are rows of
+      `routes::transition`: a proposal accepts into `delivered` (effect
+      `Create`), undoes into `undone` and reassigns into `reassigned` (effect
+      `Drop`: nothing reached a mate). An accept of anything else is refused
+      (`NotProposed`: "it was already accepted", "it proposes no new mate").
+    - `accept {mate_id}` is the reassign move on a proposal, so a redirect
+      reads `reassigned`, with a new route of rule `owner`, like any
+      reassign. `GET /v1/routes/proposed` lists the open ones for the bar.
+    - An accepted proposal keeps its `propose` decision and gains
+      `mate_id`, so the row still says the router proposed and the owner
+      started the mate. `RouteView` gains `from` and `text` (the latter on a
+      proposed route only). The started mate's message chip reads "→ #6
+      billing · new mate".
+    - A handoff proposal is rule `handoff`; the route keeps the sender, the
+      run and the context, `text` is the task, and the proposed role is the
+      task's first line, so the card shows what accept creates.
+    - Only a name no open mate has anywhere becomes a proposal. A name an
+      open mate has outside the sender's roster, or one a new mate can't
+      have (`design team`), stays the old error.
+    - The sender's side happens when it sends: its work is answered and the
+      run noted, and its box says "Proposed a new mate `billing2` to the
+      owner: …". The receiver's side happens on accept, through
+      `receive_handoff`, the step a direct handoff now uses too; its
+      `handoffs` row carries the time it was sent.
+    - The limits add the sender's proposals that no mate got (`proposed` or
+      `undone`) to its handoffs, so one counts once whatever the answer.
+    - Esc on a handoff proposal declines it, and the sender is told nobody
+      got the task. Its text doesn't go into your field.
+    - The card's keys act only with the field empty: ⏎, Esc, and 1–9 for a
+      mate number in the proposal's project (another digit types). A name
+      goes through ⌘R or **Give to…**, the 4.5 roster. Esc on the card comes
+      before Esc's clearing of the target.
+    - The demo router proposes `billing` or `design` from keywords, and pm
+      hands "billing2" work to a proposal.
+- [x] Result: new work that fits nobody gets a mate with one key, and
   nothing is created without the owner.
-- [ ] Unit: a proposal creates no mate; accept creates it and delivers;
+- [x] Unit: a proposal creates no mate; accept creates it and delivers;
   accept with `mate_id` delivers to that mate and creates none; a name that
   is taken by then is refused with the clash; a handoff to an unknown name
   makes a proposal, and accepting it lands in the run.
-- [ ] Live: a project with `pm` and `eng`. Send "set up Stripe webhooks for
+  - `core/tests/proposals.rs` also covers the table's proposal rows and
+    each refusal, an undo of a proposal, an accept of a route that proposed
+    nothing, a redirected handoff, a declined handoff that tells its sender
+    and still counts, and an accepted one that counts once. App: the card's
+    line and chip, the open list, which proposal the card shows, the keys,
+    and ⌘K's entry.
+- [x] Live: a project with `pm` and `eng`. Send "set up Stripe webhooks for
   refunds" with no target. It passes when the card proposes a mate, ⏎
   creates it, and the new mate's box has the message. Then have `pm` run
   `ttyl handoff billing2 "…"`. It passes when the card names `pm` as the
   sender.
-- [ ] Perf: n/a.
-- [ ] Tauri shell checks.
+  - Run on 2026-12-02 against a throwaway ttyld (`/tmp/t46`), `pm` and
+    `eng` on Haiku with roles, the router on Auto (Claude, `haiku`).
+  - "set up Stripe webhooks for refunds" went to `eng`, clearing into "Set
+    up Stripe refund webhooks" (3.2 s): eng's role covers code in the shop
+    app. "draft the March payroll and file the quarterly sales tax return
+    with the accountant" was proposed in 2.9 s: `finance`, "Drafts payroll
+    and handles sales tax filings and coordination with the accountant." No
+    mate started. The accept started `#3 finance` in project 1 with that
+    role, and its box has the message. Passes on the second message.
+  - A Claude mate has no `ttyl` on its shell (MATE-CLI.md: the shell
+    commands are for Codex and ACP), so `pm` used its `handoff` tool, the
+    same frame. The proposal came with `from` pm, and pm's reply quoted the
+    tool's answer. The accept started `#4 billing2`, whose box has the task
+    and context "from #1 pm" in pm's run, and the run's stand-up lists pm →
+    billing2. Passes. `ttyl handoff`'s output for a proposal is covered by
+    `channel/test/shell-tools.test.ts`.
+  - In the demo (`?team`), keyboard only: the card, ⏎ (`#6 billing` with
+    the message and its chip), `2` (eng gets it, "→ #2 eng · reassigned"),
+    pm's handoff card, ⌘K "Answer the proposal…", Esc putting the message
+    back, the clash refusal and a declined handoff.
+- [x] Perf: n/a.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner accepts one proposal and redirects another.
 
 ## 4.7 Owner reassign of a session or run
