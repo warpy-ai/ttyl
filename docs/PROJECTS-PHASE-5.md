@@ -715,6 +715,13 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     Esc closes; an import keeps going.
   - Onboarding gains the same list as a step after the agents are found,
     skippable.
+  - The list streams (owner's call, 2026-12-02, after 5.2 measured a
+    full scan at 1.3 to 2.9 s against 32 ms for the files alone). The
+    file agents' candidates paint at once; each ACP agent's sessions fold
+    in as its list returns, with a quiet "asking Antigravity…" line until
+    then. ttyld serves this as the files' candidates first and one update
+    per ACP agent (`scan.rs`, `api.rs`), not one answer after the slowest
+    agent.
   - A truncated scan says the list may be incomplete. An agent that
     couldn't list says why (signed out, timed out).
   - The demo has candidates from four agents. pt-BR has the strings.
@@ -728,8 +735,9 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   is ticked, ⏎ imports it with progress, and reopening the sheet marks it
   "already a project". The browser demo has no ttyld behind it, so against
   ttyld the check posts the bodies the sheet sends, as 4.0 did.
-- [ ] Perf: the sheet's first paint after ⌘K, against the scan's own time.
-  It fails above the scan's time plus 200 ms.
+- [ ] Perf: the sheet's first paint after ⌘K, against the file scan's own
+  time (not the ACP agents'). It fails above the file scan's time plus
+  200 ms.
 - [ ] Review gate: the owner imports real projects from the sheet.
 
 ## 5.6 The router picks from the backlog
