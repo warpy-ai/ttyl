@@ -3,7 +3,7 @@
 // code blocks use Rare UI's code block, and `[[⌘K]]` becomes a key cap.
 
 import { Marked, type Token, type Tokens, type TokenizerAndRendererExtension } from 'marked'
-import type { ReactNode } from 'react'
+import { createContext, useContext, type ReactNode } from 'react'
 import { CodeBlock } from '@/components/rare/code-block.tsx'
 import { href as localHref, t as tr } from '@/i18n.ts'
 
@@ -197,19 +197,26 @@ function uniqueId(base: string, seen: Map<string, number>) {
   return n ? `${base}-${n}` : base
 }
 
-export function Markdown({ tokens, ids }: { tokens: Token[]; ids: Heading[] }) {
+/**
+ * Pictures a page can place with a fenced block: ```figure where-ttyl-sits```.
+ * The blog passes its own; the docs pass none.
+ */
+const Figures = createContext<Record<string, () => ReactNode>>({})
+
+export function Markdown({ tokens, ids, figures = {} }: { tokens: Token[]; ids: Heading[]; figures?: Record<string, () => ReactNode> }) {
   let h = 0
   return (
-    <>
+    <Figures.Provider value={figures}>
       {tokens.map((t, i) => {
         if (t.type === 'heading') return <Block key={i} t={t} id={ids[h++]?.id} />
         return <Block key={i} t={t} />
       })}
-    </>
+    </Figures.Provider>
   )
 }
 
 function Block({ t, id }: { t: Token; id?: string }): ReactNode {
+  const figures = useContext(Figures)
   switch (t.type) {
     case 'space':
     case 'html':
@@ -312,6 +319,8 @@ function Block({ t, id }: { t: Token; id?: string }): ReactNode {
     case 'code': {
       const x = t as Tokens.Code
       const [lang = 'text', ...meta] = (x.lang ?? '').split(/\s+/)
+      const figure = lang === 'figure' ? figures[meta[0] ?? ''] : undefined
+      if (figure) return <figure className="my-8">{figure()}</figure>
       const file = meta.join(' ').replace(/^title=/, '').replace(/^"|"$/g, '')
       return (
         <div className="my-6">

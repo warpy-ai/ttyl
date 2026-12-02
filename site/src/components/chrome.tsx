@@ -35,7 +35,7 @@ export function Nav({ base = '' }: { base?: string }) {
     [t('Gallery'), '#gallery'],
     [t('FAQ'), '#faq'],
   ].map(([l, h]) => [l, `${home}${h}`])
-  links.push([t('Docs'), href('/docs/')])
+  links.push([t('Docs'), href('/docs/')], [t('Blog'), href('/blog/')])
   return (
     <header className="sticky top-0 z-50 px-3 pt-3">
       <div
@@ -105,6 +105,7 @@ export function Footer() {
         <div className="grid grid-cols-2 gap-x-10 gap-y-2 font-mono text-[12.5px]">
           <a className="hover:text-ink" href={REPO}>GitHub</a>
           <a className="hover:text-ink" href={href('/docs/')}>{t('Docs')}</a>
+          <a className="hover:text-ink" href={href('/blog/')}>{t('Blog')}</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/docs/DESIGN.md`}>Design</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/docs/BEHAVIOR.md`}>{t('Behaviour')}</a>
           <a className="hover:text-ink" href={`${REPO}/blob/main/LICENSE`}>Apache 2.0</a>
