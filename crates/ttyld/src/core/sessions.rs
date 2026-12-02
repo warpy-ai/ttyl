@@ -15,6 +15,9 @@ const NEW_TITLE: &str = "New session";
 const UNTITLED: &str = "Untitled";
 const MAX_TITLE: usize = 60;
 const MAX_LAST_MESSAGE: usize = 120;
+/// How long [`Core::switch_due`] waits for a mate's worker to finish
+/// starting before it leaves the switch to the next tick.
+const START_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A title from what the owner said: one line, at most 60 characters.
 fn title_of(text: &str) -> Option<String> {
@@ -488,14 +491,26 @@ impl Core {
     /// waiting message is in, when that isn't its current one: a handoff
     /// into the receiver's session in another run. The message reaches the
     /// worker once it starts there. Runs on every tick and after a handoff.
+    /// A mate whose session is being started is left alone: a switch under
+    /// way hasn't made its new session current yet, and a second one would
+    /// start a second worker. A caller with one mate in mind waits for that
+    /// start first; the tick leaves it for its next round.
     pub(super) fn switch_due(&self, only: Option<&str>) {
+        if let Some(id) = only {
+            self.wait_started(id, START_WAIT);
+        }
         let due: Vec<(String, String)> = {
             let inner = self.lock();
             let now = now_ms();
             inner
                 .live
                 .values()
-                .filter(|l| !l.closing && l.wrap_up.is_none() && only.is_none_or(|m| m == l.rec.id))
+                .filter(|l| {
+                    !l.closing
+                        && !l.starting
+                        && l.wrap_up.is_none()
+                        && only.is_none_or(|m| m == l.rec.id)
+                })
                 .filter_map(|l| {
                     let (next, current): (Option<String>, Option<String>) = inner
                         .db
@@ -848,9 +863,11 @@ impl Core {
     }
 
     /// Mate `mate` wraps up session `s`, its current one, and clears into a
-    /// new session in the same project, unless a wrap-up is in flight. An
-    /// archived mate can't leave it, so the reassign is dropped.
+    /// new session in the same project, once a start under way has ended,
+    /// unless a wrap-up is in flight or it has left by then. An archived
+    /// mate can't leave it, so the reassign is dropped.
     fn leave(&self, mate: &str, s: &str, workspace: u32) -> Result<()> {
+        self.wait_started(mate, START_WAIT);
         {
             let inner = self.lock();
             match inner.live.get(mate) {
@@ -861,8 +878,11 @@ impl Core {
                     Self::audit(&inner, "session_reassign_dropped", Some(mate), s);
                     return Ok(());
                 }
-                Some(l) if l.closing || l.wrap_up.is_some() => return Ok(()),
+                Some(l) if l.closing || l.starting || l.wrap_up.is_some() => return Ok(()),
                 Some(_) => {}
+            }
+            if wrap_up::current_session(&inner.db, mate)?.as_deref() != Some(s) {
+                return Ok(());
             }
         }
         self.wrap_up(mate, wrap_up::After::Switch(To::New(workspace)))

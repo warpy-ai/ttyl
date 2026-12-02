@@ -575,3 +575,42 @@ async fn a_message_for_a_session_its_mate_no_longer_has_goes_to_its_current_one(
     f.core.switch_due(Some(&pm.id));
     assert_eq!(current(&f, &pm.id), here);
 }
+
+#[tokio::test]
+async fn a_mate_whose_session_is_starting_moves_once_it_has_started() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (s, _pc, _prx) = pm_waiting_session(&f, &pm.id);
+    // eng is mid-turn, so the session waits for it.
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "Run the tests")).unwrap();
+    f.core.reassign_session(&s, &eng.id).unwrap();
+    assert_eq!(session(&f, &s).0, eng.id);
+    assert_ne!(current(&f, &eng.id), s);
+
+    // Its turn ends while another switch, a wake or a restart is starting
+    // its worker: the tick leaves it, as a second switch would start a
+    // second worker.
+    f.core.lock().live.get_mut(&eng.id).unwrap().starting = true;
+    reply(&f.core, &eng.id, ec, "All green.");
+    f.core.switch_due(None);
+    assert_ne!(current(&f, &eng.id), s);
+
+    // Started, it goes at the next tick, wrapping its own session up first.
+    f.core.lock().live.get_mut(&eng.id).unwrap().starting = false;
+    f.core.switch_due(None);
+    answer_wrap_up(&f.core, &eng.id, ec, &mut erx, "Ran the tests.");
+    assert_eq!(current(&f, &eng.id), s);
+    let restarts = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM audit_log WHERE kind = 'mate_restart' AND mate_id = ?1",
+            [&eng.id],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap();
+    assert_eq!(restarts, 1);
+}
