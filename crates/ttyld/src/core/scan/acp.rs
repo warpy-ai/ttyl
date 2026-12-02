@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use ttyl_api::api::ListFailure;
 
 use crate::agents::{self, Catalog, Sessions};
 use crate::core::quick::Mode;
@@ -68,8 +69,8 @@ pub(crate) struct Listed {
 #[derive(Debug)]
 pub(crate) struct Listing {
     pub agent: &'static str,
-    /// `None` when it couldn't list them; ttyld's log says why.
-    pub sessions: Option<Vec<Listed>>,
+    /// Why it couldn't list them, when it couldn't; ttyld's log says more.
+    pub sessions: std::result::Result<Vec<Listed>, ListFailure>,
 }
 
 /// What a load printed.
@@ -102,30 +103,37 @@ impl Core {
         let lists = catalog
             .listers()
             .into_iter()
-            .map(|(agent, stamp)| async move {
-                let sessions = match self.helper::<List>(agent.id, Op::List, deadline).await {
-                    Ok(list) => {
-                        catalog.learn_lists(agent.id, &stamp, list.lists);
-                        if !list.lists {
-                            return None;
-                        }
-                        Some(list.sessions)
-                    }
-                    Err(e) => {
-                        tracing::info!("couldn't list {}'s sessions: {e:#}", agent.id);
-                        None
-                    }
-                };
-                Some(Listing {
-                    agent: agent.id,
-                    sessions,
-                })
-            });
+            .map(|(agent, stamp)| self.list_one(catalog, agent.id, stamp, deadline));
         futures_util::future::join_all(lists)
             .await
             .into_iter()
             .flatten()
             .collect()
+    }
+
+    /// What `agent`, program `stamp`, lists within `deadline`. `None` when
+    /// its `initialize` offers no list, which the catalog keeps.
+    pub(super) async fn list_one(
+        &self,
+        catalog: &Catalog,
+        agent: &'static str,
+        stamp: String,
+        deadline: Duration,
+    ) -> Option<Listing> {
+        let sessions = match self.helper::<List>(agent, Op::List, deadline).await {
+            Ok(list) => {
+                catalog.learn_lists(agent, &stamp, list.lists);
+                if !list.lists {
+                    return None;
+                }
+                Ok(list.sessions)
+            }
+            Err(e) => {
+                tracing::info!("couldn't list {agent}'s sessions: {e:#}");
+                Err(failure(&e))
+            }
+        };
+        Some(Listing { agent, sessions })
     }
 
     /// The messages session `session` of ACP agent `agent` replays when
@@ -167,6 +175,31 @@ impl Core {
         serde_json::from_str(&line).map_err(|e| {
             CoreError::Internal(anyhow::Error::from(e).context("the helper's answer isn't JSON"))
         })
+    }
+}
+
+/// Why a list failed, as the owner can act on it. An agent that wants a
+/// sign-in says "auth" somewhere, as the ACP worker reads it
+/// (channel/src/acp.ts).
+fn failure(e: &CoreError) -> ListFailure {
+    if e.is_timeout() {
+        return ListFailure::TimedOut;
+    }
+    let text = format!("{e:#}").to_lowercase();
+    let signed_out = [
+        "auth",
+        "sign in",
+        "signed in",
+        "log in",
+        "logged in",
+        "login",
+    ]
+    .iter()
+    .any(|w| text.contains(w));
+    if signed_out {
+        ListFailure::SignedOut
+    } else {
+        ListFailure::Failed
     }
 }
 

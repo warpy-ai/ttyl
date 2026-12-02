@@ -652,6 +652,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             }
         }
         StreamEvent::Hello { .. } | StreamEvent::Remote { .. } | StreamEvent::Import { .. } => {}
+        // A streamed scan's next view: the import sheet reads it.
+        StreamEvent::Scan { .. } => {}
         StreamEvent::Routine { .. }
         | StreamEvent::RoutineDeleted { .. }
         | StreamEvent::Notify { .. }

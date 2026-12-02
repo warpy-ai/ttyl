@@ -741,9 +741,14 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.5 The import sheet
 
-- [ ] Depends on: 5.3.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 5.3.
+- [x] Edits: the files in the table above, and `core/scan.rs`,
+  `core/scan/acp.rs` and `api.rs` (the streamed scan),
+  `crates/ttyl-api/src/api.rs`, `app/src-tauri/src/daemon.rs` and
+  `bin/ttyl.rs` (the `scan` event), `lib/stage.ts`, `views/Window.tsx`,
+  `views/Bar.tsx`, `main.tsx` and `onboarding/steps.ts` (the sheet and the
+  step), `lib/import.ts`, `lib/demo-import.ts` (new) and `docs/SPEC.md`.
+- [x] Builds:
   - ⌘K "Import projects…" opens a sheet that scans (`GET
     /v1/import/candidates`) and lists the candidates, newest first: name,
     folder, repository, an icon per agent with its count, the last 30
@@ -761,22 +766,85 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     then. ttyld serves this as the files' candidates first and one update
     per ACP agent (`scan.rs`, `api.rs`), not one answer after the slowest
     agent.
+  - The data shape: `GET /v1/import/candidates?stream=true` answers with
+    the files' `ScanView`, its `id` and the ACP agents still `asking`;
+    each agent's answer is a `scan` stream event carrying the whole view
+    again with that agent folded in and gone from `asking`. The app
+    already reads the stream, so no new transport: the view with fewer
+    agents asking is the newer, and an event that beats the GET waits
+    for its id. `unlisted` names an agent that couldn't list, with
+    `signed_out`, `timed_out` or `failed`, and `truncated` keeps to the
+    files' budgets and slow folders. Without `stream` the answer waits
+    for every agent, as before (`import_proto.py scan --ttyl` reads it).
+    The scan is `Scan::files`, `fold` per listing (only new folders are
+    resolved) and `survey`; an import still runs them in one go.
   - A truncated scan says the list may be incomplete. An agent that
     couldn't list says why (signed out, timed out).
   - The demo has candidates from four agents. pt-BR has the strings.
-- [ ] Result: the owner sees the projects ttyl found and brings them in
+- [x] Result: the owner sees the projects ttyl found and brings them in
   with one key.
-- [ ] Unit: `lib/import.test.ts`: which candidates start ticked, the
+- [x] Unit: `lib/import.test.ts`: which candidates start ticked, the
   button's count, the agents' line, the "already a project" label; the
-  palette entry.
-- [ ] Live: keyboard only, in the demo, then against a throwaway ttyld with
+  palette entry. Also: ⌘A, a candidate an agent adds later, the newer of
+  two views, the quiet lines, and an import's rows from its events.
+  ttyld: a streamed scan answers with the files before a slow agent,
+  then one event per agent with the same id, and audits once; folding
+  one list at a time ends where one run does; a sign-in error reads as
+  `signed_out` and a missed deadline as `timed_out`.
+- [x] Live: keyboard only, in the demo, then against a throwaway ttyld with
   `/tmp/t5/r3`'s sessions. It passes when ⌘K opens the sheet, `/tmp/t5/r3`
   is ticked, ⏎ imports it with progress, and reopening the sheet marks it
   "already a project". The browser demo has no ttyld behind it, so against
   ttyld the check posts the bodies the sheet sends, as 4.0 did.
-- [ ] Perf: the sheet's first paint after ⌘K, against the file scan's own
+  Measured 2026-12-02 in `/tmp/t55/r3` with one `claude -p` session. The
+  demo, keyboard only: ⌘K "import" ⏎ opened the sheet with "asking
+  Antigravity and Cursor…", Cursor folded in as signed out at 1.5 s and
+  Antigravity's candidate at 4 s; ↓ space, ⌘A twice and ⏎ worked; rows
+  showed "waiting…", "importing… 10 of 25" and "done"; Esc and ⌘K again
+  marked them "already a project". Against ttyld: the streamed answer
+  came in 385 ms (a debug build's first scan) with 23 candidates and `/tmp/t55/r3` ticked, then
+  Cursor's event and Antigravity's; the sheet's body imported it (202,
+  running 0/1, done 1/1, one backlog session), and the next scan marked
+  it "already a project: r3" through the app's own `alreadyLabel`.
+  Only Claude made a session there; the scan listed Antigravity's and
+  Cursor's real sessions and imported none of them. The run's Claude
+  transcript and session-env entry and Cursor's two scan folders were
+  deleted; 20 Antigravity logs that don't name `/tmp/t55` stay.
+  Choices the plan left open: the step comes after This Mac, since the
+  scan needs the background service, and waits for it there. ⌘A again
+  unticks all. A row sent from the open sheet shows how its import
+  ended; a reopened sheet shows the scan's "already a project" instead,
+  and an import still going. A row is unticked once ttyld takes its
+  import, and one ttyld refused stays ticked to send again. A row whose
+  import is going can't be ticked, so ⏎ never sends it twice. ⏎ sends
+  64 projects to a request, as ttyld takes them. The cursor keeps its
+  row when an agent adds a newer project above it. A scan that starts
+  while another still waits on the ACP agents shares their answers, so
+  a reopened sheet, Setup's Back and Continue, or React's development
+  double mount don't start every agent again.
+  Review fixes, measured 2026-12-02: two streamed scans 0.3 s apart on a
+  throwaway ttyld each answered at once (0.17 s and 0.48 s) and got one
+  event per agent under its own id, while the worker ran once for
+  Antigravity and once for Cursor; a third scan after they ended ran
+  each again. In the demo, keyboard only: Antigravity's newer project
+  folded in above the cursor and the cursor stayed; space on a row
+  being imported did nothing, ⌘⇧A ticked only the others ("Import 2
+  projects"); Tab then space on the button sent them and the keyboard
+  came back to the list; each import showed its last step 700 ms before
+  "done".
+- [x] Perf: the sheet's first paint after ⌘K, against the file scan's own
   time (not the ACP agents'). It fails above the file scan's time plus
   200 ms.
+  Measured with a release ttyld, 11 scans in a row: the files' answer
+  took p50 15 ms over the socket (12 to 29, `took_ms` p50 14) and 293 ms
+  on the first scan of a fresh data folder, which builds the cache.
+  Cursor's event came at 0.5 to 0.6 s and Antigravity's at 1.1 to 1.6
+  s; the answer that waits for both took 1.11 to 1.24 s. In the demo the
+  rows were in the page 42 to 79 ms after ⏎, of which 30 ms is the
+  demo's own delay, so the sheet adds 12 to 49 ms (a development build
+  with React's double mount). Put together, not measured end to end
+  (the browser has no ttyld, and the shell's IPC is left out): first
+  paint is about the files' time plus 50 ms, under the 200 ms bar.
 - [ ] Review gate: the owner imports real projects from the sheet.
 
 ## 5.6 The router picks from the backlog

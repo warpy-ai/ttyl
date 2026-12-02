@@ -20,6 +20,7 @@ import { Bar } from './Bar.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
+import { ImportSheet } from './Import.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
@@ -280,6 +281,8 @@ export function Window({ shell, sheet }: Props) {
         <div className="window-sheet" style={{ top: TITLE_H }} ref={sheetRef} tabIndex={-1}>
           {s.sheet.kind === 'setup' ? (
             <Onboarding bridge={bridge} />
+          ) : s.sheet.kind === 'import' ? (
+            <ImportSheet bridge={bridge} />
           ) : (
             <Manage
               bridge={bridge}

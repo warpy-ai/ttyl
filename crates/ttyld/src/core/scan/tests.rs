@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use serde_json::json;
+use ttyl_api::api::ListFailure;
 
 use super::*;
 
@@ -810,7 +811,7 @@ fn an_acp_list_folds_into_the_candidates_through_the_same_rules() {
     cfg.acp = vec![
         acp::Listing {
             agent: "antigravity",
-            sessions: Some(vec![
+            sessions: Ok(vec![
                 listed("ag-1", Some(&shop), 1),
                 listed("ag-2", Some(&src), 40),
                 listed("ag-3", Some(&probe), 1),
@@ -821,7 +822,7 @@ fn an_acp_list_folds_into_the_candidates_through_the_same_rules() {
         },
         acp::Listing {
             agent: "opencode",
-            sessions: Some(vec![listed("oc-1", Some(&site), 2)]),
+            sessions: Ok(vec![listed("oc-1", Some(&site), 2)]),
         },
     ];
 
@@ -849,19 +850,70 @@ fn an_acp_list_folds_into_the_candidates_through_the_same_rules() {
 }
 
 #[test]
-fn an_agent_that_couldnt_list_leaves_the_view_incomplete_without_a_row() {
+fn an_agent_that_couldnt_list_is_named_with_why_and_gets_no_row() {
     let fx = Fx::new();
     let shop = fx.repo(&fx.home.join("shop"));
     fx.claude_in(&shop);
     let mut cfg = fx.cfg();
     cfg.acp = vec![acp::Listing {
         agent: "cursor",
-        sessions: None,
+        sessions: Err(ListFailure::SignedOut),
     }];
 
     let view = run(&cfg).view;
 
-    assert!(view.truncated);
+    assert_eq!(
+        view.unlisted,
+        [Unlisted {
+            agent: "cursor".into(),
+            why: ListFailure::SignedOut
+        }]
+    );
+    // The files' part is whole: `unlisted` says what is missing.
+    assert!(!view.truncated);
     assert_eq!(paths(&view), [shop.to_string_lossy()]);
     assert!(view.agents.iter().all(|a| a.agent != "cursor"));
+}
+
+/// 5.5: each ACP agent's list folds into what the files found, one at a
+/// time, as a streamed scan's events carry them.
+#[test]
+fn folding_one_list_at_a_time_ends_where_one_run_does() {
+    let fx = Fx::new();
+    let shop = fx.repo(&fx.home.join("shop"));
+    let site = fx.repo(&fx.home.join("site"));
+    fx.claude_in(&shop);
+    let mut cfg = fx.cfg();
+    cfg.acp = vec![
+        acp::Listing {
+            agent: "antigravity",
+            sessions: Ok(vec![
+                listed("ag-1", Some(&shop), 1),
+                listed("ag-2", Some(&site), 2),
+            ]),
+        },
+        acp::Listing {
+            agent: "opencode",
+            sessions: Err(ListFailure::TimedOut),
+        },
+    ];
+
+    let mut scan = Scan::files(&cfg);
+    let files = scan.survey(&cfg).view;
+    assert_eq!(paths(&files), [shop.to_string_lossy()]);
+    assert!(files.agents.iter().all(|a| a.agent != "antigravity"));
+    scan.fold(&cfg, &cfg.acp[0]);
+    let one = scan.survey(&cfg).view;
+    assert_eq!(counts(at(&one, &shop)), [("claude", 1), ("antigravity", 1)]);
+    assert_eq!(counts(at(&one, &site)), [("antigravity", 1)]);
+    // The tally starts over each time: a second look counts nothing twice.
+    assert_eq!(scan.survey(&cfg).view.candidates, one.candidates);
+    scan.fold(&cfg, &cfg.acp[1]);
+    let both = scan.survey(&cfg).view;
+
+    let all = run(&cfg).view;
+    assert_eq!(both.candidates, all.candidates);
+    assert_eq!(both.agents, all.agents);
+    assert_eq!(both.unlisted, all.unlisted);
+    assert_eq!(all.unlisted[0].why, ListFailure::TimedOut);
 }
