@@ -724,10 +724,20 @@ async fn settled_sessions(State(core): State<Arc<Core>>) -> ApiResult<impl IntoR
     Ok(Json(core.settled_sessions()?))
 }
 
+#[derive(Deserialize)]
+struct CandidatesQuery {
+    #[serde(default)]
+    stream: bool,
+}
+
 /// The projects other agents' sessions ran in (docs/PROJECTS-PHASE-5.md,
-/// 5.1 and 5.2).
-async fn import_candidates(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.import_candidates().await?))
+/// 5.1 and 5.2). `?stream=true` answers with the files' candidates at once
+/// and sends each ACP agent's list as a `scan` event (5.5).
+async fn import_candidates(
+    State(core): State<Arc<Core>>,
+    Query(q): Query<CandidatesQuery>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.import_candidates(q.stream).await?))
 }
 
 /// Brings candidates in as projects with their recent sessions in the

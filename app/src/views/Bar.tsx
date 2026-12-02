@@ -1068,6 +1068,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         cycle: () => void bridge.cycleBoxes(),
         settings: (t) => void bridge.showManage(t, t === 'workspaces' ? workspace : undefined),
         setup: () => void bridge.showOnboarding(),
+        importProjects: () => void bridge.showImport(),
         command: (name) => {
           setText(`/${name} `)
           focus()

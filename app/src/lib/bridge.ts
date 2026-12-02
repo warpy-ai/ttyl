@@ -242,6 +242,9 @@ export interface Bridge extends Shell {
   /** Setup, as a sheet over the sessions (first run, "Setup…"). */
   showOnboarding(): Promise<void>
   hideOnboarding(): Promise<void>
+  /** The import sheet (⌘K "Import projects…", docs/PROJECTS-PHASE-5.md, 5.5). */
+  showImport(): Promise<void>
+  hideImport(): Promise<void>
 }
 
 let shell: Shell | null = null

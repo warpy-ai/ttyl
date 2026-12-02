@@ -11,6 +11,7 @@ import type { ComponentType } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import type { SetupStatus } from '../lib/setup.ts'
 import { ConnectTools } from '../views/Integrations.tsx'
+import { ImportStep } from '../views/Import.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 export interface PageProps {
@@ -36,6 +37,7 @@ export const PAGES: PageSpec[] = [
   { id: 'welcome', title: t('Welcome') },
   { id: 'agents', title: t('Agents') },
   { id: 'tools', title: t('This Mac') },
+  { id: 'import', title: t('Projects'), optional: true, Component: ImportStep },
   { id: 'permissions', title: t('Permissions') },
   { id: 'phone', title: t('Phone'), optional: true },
   { id: 'integrations', title: t('Your apps'), optional: true, Component: ConnectTools },

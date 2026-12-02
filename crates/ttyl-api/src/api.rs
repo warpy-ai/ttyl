@@ -2109,6 +2109,12 @@ pub enum StreamEvent {
     Import {
         progress: ImportProgress,
     },
+    /// One more ACP agent answered a streamed scan (`GET
+    /// /v1/import/candidates?stream=true`): the whole view again, with that
+    /// agent folded in.
+    Scan {
+        scan: ScanView,
+    },
 }
 
 /// Reaching this Mac's ttyld from a phone over Tailscale
@@ -3036,6 +3042,8 @@ pub struct WorkspaceUpdate {
 
 /// `GET /v1/import/candidates`: the projects the owner works on with other
 /// agents, read from their session files (docs/PROJECTS-PHASE-5.md, 5.1).
+/// With `?stream=true` it answers with the files' candidates at once, and
+/// each ACP agent's list follows as a `scan` event (5.5).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ScanView {
     /// Newest activity first.
@@ -3046,6 +3054,36 @@ pub struct ScanView {
     /// incomplete.
     #[serde(default)]
     pub truncated: bool,
+    /// This scan, so a client tells its `scan` events from another's
+    /// (docs/PROJECTS-PHASE-5.md, 5.5). Empty in an answer that waited for
+    /// every agent.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    /// ACP agents still listing their sessions. Each one's answer comes as
+    /// a `scan` event: this view again, with that agent folded in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asking: Vec<String>,
+    /// ACP agents that couldn't list their sessions, and why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unlisted: Vec<Unlisted>,
+}
+
+/// An ACP agent that couldn't list its sessions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unlisted {
+    pub agent: String,
+    pub why: ListFailure,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ListFailure {
+    /// It wants a sign-in first.
+    SignedOut,
+    /// No answer within the list's deadline.
+    TimedOut,
+    /// Anything else; ttyld's log says what.
+    Failed,
 }
 
 /// A git checkout, or a plain folder, that other agents' sessions ran in.

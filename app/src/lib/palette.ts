@@ -46,6 +46,8 @@ export interface PaletteHooks {
   settings(tab: SettingsTab | 'router'): void
   /** Setup, as on the first run. */
   setup(): void
+  /** The import sheet: the projects other agents' sessions ran in (docs/PROJECTS-PHASE-5.md, 5.5). */
+  importProjects(): void
   /** Puts `/name ` in the field, for the command's arguments. */
   command(name: string): void
   makeGlobal(mate: MateView): void
@@ -194,6 +196,7 @@ export function paletteActions(
   for (const n of o.workspaces)
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })
   out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
+  out.push({ id: 'import', group: 'Workspaces', label: t('Import projects…'), hint: t('the projects your other agents’ sessions ran in'), run: h.importProjects })
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
   for (const n of o.workspaces)
     out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })

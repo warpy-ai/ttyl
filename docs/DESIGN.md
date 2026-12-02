@@ -197,7 +197,7 @@ until you look at it.
 
 ### Sheets
 
-Settings and Setup open as a sheet inside the window: it covers the tiles
+Settings, Setup and the import sheet open as a sheet inside the window: it covers the tiles
 and the input bar under the title bar, opaque, its panel centred up to
 880 px wide. Esc or × closes it and the input bar takes the keyboard
 again. Asking for a mate (a notification, the menu bar) or ⌥Space closes
@@ -459,17 +459,25 @@ The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Wor
 
 ### Setup
 
-The first launch opens the window on Setup, and "Setup…" in the menu bar menu (or "Set up ttyl" in the ⌘K palette) opens it again, as a [sheet](#sheets). Each page is one centered column: a row of dots across the top (the current page is a wide pill; every dot can be clicked to revisit), a large title and one line of why, the page's list, then centered pill buttons (Back · Continue) with "Skip for now" under them on optional pages. Nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway". The pages are Welcome · Agents · This Mac · Permissions · Phone · Your apps · First mate.
+The first launch opens the window on Setup, and "Setup…" in the menu bar menu (or "Set up ttyl" in the ⌘K palette) opens it again, as a [sheet](#sheets). Each page is one centered column: a row of dots across the top (the current page is a wide pill; every dot can be clicked to revisit), a large title and one line of why, the page's list, then centered pill buttons (Back · Continue) with "Skip for now" under them on optional pages. Nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway". The pages are Welcome · Agents · This Mac · Projects · Permissions · Phone · Your apps · First mate.
 
 - **Welcome.** "Build your crew.", a floating row of mate glyphs, and a strip of agent marks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more).
 - **Agents.** "Connect your agents": one joined card with a row per coding agent a mate can run on (crates/ttyl-setup `CODING_AGENTS`, kept in step with crates/ttyld/src/agents.rs and channel/src/agents.ts). Installed agents show first and the rest fold under "More agents (n)". A row has a radio (the agent the first mate runs on), the agent's mark, its name and one line, then its state: a green **Connected** badge, **Sign in** (opens the agent's own login in Terminal, such as `claude auth login` or `codex login`), **Installed** plus Sign in when ttyl can't tell, or **Install** (Homebrew when present, else the maker's script or npm, run visibly in Terminal). Sign-in state comes from the agent's own status command (`claude auth status`, `codex login status`, `cursor-agent status`) or whether its sign-in file exists; ttyl never opens those files ([rule 2](SPEC.md#compliance-rules)). Rows being installed or signed in re-check every 2.5 s. "Claude with a Console API key instead of your plan…" opens the default profile's key mode (its `0600` `.env` in TextEdit; ttyl never reads the key). At least one installed agent is required.
 - **This Mac.** Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
+- **Projects** (optional). The [import sheet](#import-sheet)'s list, once the background service runs: "Bring in your projects", the projects ttyl found in the agents' sessions, and **Import N projects**.
 - **Permissions.** One joined card: Notifications, Terminal (Automation), Microphone, Input Monitoring and Screen Recording (the last three optional), each with an icon, why ttyl wants it and **Grant**. A granted one shows an **Allowed** badge; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. **Check again** sits above the card, and the page also re-checks when the window regains focus.
 - **Phone** (optional). "Take your mates with you": three steps for [remote access](SPEC.md#remote-access). **Install Tailscale** runs `brew install --cask tailscale-app` in Terminal (the row says so before you press it, and macOS asks for the password); without Homebrew it opens Tailscale in the Mac App Store. **Sign in to Tailscale** opens Tailscale.app (standalone or App Store); with only the command-line install (Homebrew's `tailscale` formula) it runs `sudo brew services start tailscale; sudo tailscale up --operator=$USER` in Terminal instead, which prints the sign-in link. Either way the row turns into "Signed in as …" with this Mac's tailnet name once `tailscale status` reports Running. **Let your phone in** is the same switch as Settings › Phone; pairing stays there.
 - **Your apps** (optional). The apps list from Integrations.
 - **First mate.** Agent chips (installed agents, preselected from the Agents page), an optional name and a first message start a mate on that agent and open its box. It answers in the box; nothing opens a terminal.
 
 Finishing writes `onboarding.json` in the data folder, closes the sheet and gives the input bar the keyboard. `ttyl doctor` runs the same checks in a terminal.
+
+### Import sheet
+
+⌘K "Import projects…" opens the import sheet ([PROJECTS-PHASE-5.md](PROJECTS-PHASE-5.md), 5.5): the projects ttyl found in Claude Code's, Codex's and Gemini CLI's session files and in what the ACP agents list, newest first. A row is a tick box, the project's name with its repository (`acme/shop`) in mono, then its folder (`~/code/shop`), the sessions from the last 30 days, its last activity and its linked worktrees, and on the right each agent's mark with its session count. A project already covers a candidate: "already a project: shop" in blue under it. ttyld ticks the new ones active in the last 30 days.
+
+- **It streams.** The session files' candidates paint at once. Each ACP agent's sessions fold in when its list returns, with a quiet line over the list until then, "asking Antigravity and Cursor…", with a dot that pulses. An agent that couldn't list says so and why ("Cursor couldn't list its sessions: signed out."), and a scan a budget or a slow folder cut short says the list may be incomplete. A candidate an agent adds keeps ttyld's tick; the ones you changed keep yours.
+- **Keys.** ↑↓ move, space ticks, ⌘A ticks all (again unticks all), ⏎ imports the ticked: **Import 5 projects ⏎**. Each sent row shows its import as it goes, "waiting…", "importing… 20 of 64", then "done: 61 new sessions in shop" in green or "couldn't import: …" in red. Esc closes the sheet; an import keeps going in ttyld, and reopening the sheet shows it still going, or marks the project "already a project".
 
 ### Notifications
 
