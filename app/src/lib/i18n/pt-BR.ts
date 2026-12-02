@@ -1389,6 +1389,21 @@ const ptBR: Record<string, string> = {
   'Its own memory folder, in Finder': 'A pasta de memória dele, no Finder',
   'Open memory': 'Abrir memória',
   'Open journal': 'Abrir diário',
+  // 4.1: the lead and roles (lib/palette.ts, lib/roster.ts, views/Workspaces.tsx, views/Box.tsx)
+  "Set {name}'s role…": 'Definir o papel de {name}…',
+  'a line on what it covers, under its name': 'uma linha sobre o que ele cobre, embaixo do nome',
+  'A line on what it covers, under its name': 'Uma linha sobre o que ele cobre, embaixo do nome',
+  "Make {name} {project}'s lead": 'Tornar {name} líder de {project}',
+  "Make {project}'s lead": 'Tornar líder de {project}',
+  'it runs the weekly memory pass': 'ele faz a arrumação semanal da memória',
+  'It runs the weekly memory pass': 'Ele faz a arrumação semanal da memória',
+  '{name} leads {project} now.': '{name} agora é o líder de {project}.',
+  'Set role…': 'Definir papel…',
+  'lead': 'líder',
+  'Lead': 'Líder',
+  'what {name} covers': 'o que {name} cobre',
+  "{name}'s role": 'Papel de {name}',
+  'Double-click to change it': 'Clique duas vezes pra mudar',
 }
 
 export default ptBR

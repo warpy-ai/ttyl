@@ -479,6 +479,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const sessions = useSessions(bridge, mateId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   useEffect(() => bridge.onAskSessions((id) => id === mateId && setSessionsOpen(true)), [bridge, mateId])
+  // The role line under the name, open to edit (⌘K or the mate menu asked).
+  const [editingRole, setEditingRole] = useState(false)
+  useEffect(() => bridge.onAskRole((id) => id === mateId && setEditingRole(true)), [bridge, mateId])
   // Subagents: chips in the footer, and the side panel with tabs.
   const subagents = useSubagents(bridge, mateId)
   // What the mate is doing right now, and what it did on recent turns.
@@ -645,7 +648,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const [editing, setEditing] = useState(false)
   // Why the name typed in the header didn't take, shown in place of the status.
   const [nameError, setNameError] = useState<string | null>(null)
-  const stopEditing = () => (setEditing(false), setNameError(null))
+  const stopEditing = () => (setEditing(false), setEditingRole(false), setNameError(null))
   // window.confirm() never shows in the app's webview, so archiving the mate
   // asks with a card in the box instead.
   const [archiving, setArchiving] = useState(false)
@@ -885,43 +888,72 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           if ((e.target as HTMLElement).closest('button, input')) return
           // Attached to the bar in focus mode: it stays put.
           if (attached) return
-          // A double-click on the name renames; anywhere else it expands.
-          // (The window drags the tile by its header: views/Window.tsx.)
-          if (e.detail === 2 && !(e.target as HTMLElement).closest('.title')) void bridge.toggleExpand(mateId)
+          // A double-click on the name renames, on the role edits it;
+          // anywhere else it expands. (The window drags the tile by its
+          // header: views/Window.tsx.)
+          if (e.detail === 2 && !(e.target as HTMLElement).closest('.title, .role')) void bridge.toggleExpand(mateId)
         }}
       >
         <Glyph slot={mate.slot} size={18} />
-        {editing ? (
-          <input
-            autoFocus
-            className={`mono name-edit${nameError ? ' bad' : ''}`}
-            defaultValue={mate.name ?? ''}
-            maxLength={16}
-            placeholder={t('name for #{n}', { n: mate.number })}
-            aria-label={t('Rename #{n}', { n: mate.number })}
-            aria-invalid={!!nameError}
-            onFocus={(e) => e.target.select()}
-            onChange={() => setNameError(null)}
-            onKeyDown={async (e) => {
-              if (e.key === 'Escape') return stopEditing()
-              if (e.key !== 'Enter') return
-              const err = await renameMate(bridge, mate, (e.target as HTMLInputElement).value, state.mates)
-              if (err) setNameError(err)
-              else stopEditing()
-            }}
-            onBlur={() => stopEditing()}
-          />
-        ) : (
-          <span
-            className="title"
-            onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))}
-            onContextMenu={(e) => (e.preventDefault(), setEditing(true))}
-            title={t('Double-click or right-click to rename (or /rename <name>)')}
-          >
-            <AgentIcon agent={agentOf(mate.model).id} size={12} />
-            <span className="mono">#{mate.number}</span> {mate.name}
-          </span>
-        )}
+        <span className="who">
+          {editing ? (
+            <input
+              autoFocus
+              className={`mono name-edit${nameError ? ' bad' : ''}`}
+              defaultValue={mate.name ?? ''}
+              maxLength={16}
+              placeholder={t('name for #{n}', { n: mate.number })}
+              aria-label={t('Rename #{n}', { n: mate.number })}
+              aria-invalid={!!nameError}
+              onFocus={(e) => e.target.select()}
+              onChange={() => setNameError(null)}
+              onKeyDown={async (e) => {
+                if (e.key === 'Escape') return stopEditing()
+                if (e.key !== 'Enter') return
+                const err = await renameMate(bridge, mate, (e.target as HTMLInputElement).value, state.mates)
+                if (err) setNameError(err)
+                else stopEditing()
+              }}
+              onBlur={() => stopEditing()}
+            />
+          ) : (
+            <span
+              className="title"
+              onDoubleClick={(e) => (e.stopPropagation(), setEditing(true))}
+              onContextMenu={(e) => (e.preventDefault(), setEditing(true))}
+              title={t('Double-click or right-click to rename (or /rename <name>)')}
+            >
+              <AgentIcon agent={agentOf(mate.model).id} size={12} />
+              <span className="mono">#{mate.number}</span> {mate.name}
+            </span>
+          )}
+          {editingRole ? (
+            <input
+              autoFocus
+              className={`role-edit${nameError ? ' bad' : ''}`}
+              defaultValue={mate.role ?? ''}
+              maxLength={200}
+              placeholder={t('what {name} covers', { name: label(mate) })}
+              aria-label={t("{name}'s role", { name: label(mate) })}
+              aria-invalid={!!nameError}
+              onFocus={(e) => e.target.select()}
+              onChange={() => setNameError(null)}
+              onKeyDown={async (e) => {
+                if (e.key === 'Escape') return stopEditing()
+                if (e.key !== 'Enter') return
+                const role = (e.target as HTMLInputElement).value
+                await bridge.api('PATCH', `/v1/mates/${mateId}`, { role }).then(stopEditing, (err) => setNameError(String((err as Error).message ?? err)))
+              }}
+              onBlur={() => stopEditing()}
+            />
+          ) : (
+            mate.role && (
+              <span className="role" title={`${mate.role}\n${t('Double-click to change it')}`} onDoubleClick={(e) => (e.stopPropagation(), setEditingRole(true))}>
+                {mate.role}
+              </span>
+            )
+          )}
+        </span>
         {nameError ? (
           <span className="state name-error" role="alert" title={nameError}>
             {nameError}

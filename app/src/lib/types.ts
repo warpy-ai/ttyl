@@ -71,6 +71,8 @@ export interface MateView {
   global?: boolean
   /** The workspaces it is invited into, besides its own. */
   invited?: number[]
+  /** What it covers, for the router: the owner's line, else a team mate's role blurb. */
+  role?: string | null
 }
 
 export interface PrLink {
@@ -675,6 +677,8 @@ export interface WorkspaceView {
   mates: string[]
   /** Whether the coding team (pm, eng, review) is set up here. */
   team?: boolean
+  /** The mate the owner picked to lead it, while open and in its roster; none means its first mate (lib/roster.ts `leadOf`). */
+  lead?: string | null
 }
 
 export type SourceKind = 'repo' | 'folder' | 'code_workspace'

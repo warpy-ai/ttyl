@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { canInvite, guestIn, inRoster, rosters } from './roster.ts'
+import { canInvite, guestIn, inRoster, leadOf, rosters } from './roster.ts'
 import type { MateView } from './types.ts'
 
 const mate = (number: number, workspace: number, extra: Partial<MateView> = {}) => ({ id: `c_${number}`, number, workspace, ...extra }) as MateView
@@ -24,5 +24,21 @@ describe("a project's roster", () => {
     expect([1, 2, 3, 4].filter((n) => canInvite(research, n))).toEqual([4])
     expect([1, 2, 3].filter((n) => canInvite(pm, n))).toEqual([])
     expect([1, 2, 3].filter((n) => guestIn(pm, n))).toEqual([])
+  })
+
+  test("a project's lead is the owner's pick while it is in the roster, else its first own mate (docs/PROJECTS-PHASE-4.md, 4.1)", () => {
+    // research is invited into 1 and created first, but a guest isn't the default.
+    const first = { ...research, workspace: 2, invited: [1], created_at: 1 }
+    const pm = mate(3, 1, { created_at: 2 })
+    const review = mate(1, 1, { created_at: 3 })
+    const child = mate(5, 1, { created_at: 0, parent: 'c_3' })
+    const all = [review, first, child, pm]
+    expect(leadOf(1, null, all)?.id).toBe('c_3')
+    expect(leadOf(1, 'c_1', all)?.id).toBe('c_1')
+    expect(leadOf(1, 'c_4', all)?.id).toBe('c_4')
+    // An archived pick (gone from the list), a helper, or one outside the roster falls back.
+    expect(leadOf(1, 'c_gone', all)?.id).toBe('c_3')
+    expect(leadOf(1, 'c_5', all)?.id).toBe('c_3')
+    expect(leadOf(3, 'c_4', all)).toBeUndefined()
   })
 })
