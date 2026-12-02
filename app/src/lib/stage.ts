@@ -33,11 +33,11 @@ export interface StageState {
   minimized: string[]
   /** ⌥⌘A asks the tiling to start over. */
   arranged: number
-  /** Settings or Setup, over the sessions. */
+  /** Settings, Setup or the import sheet, over the sessions. */
   sheet: Sheet | null
 }
 
-export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { kind: 'setup' }
+export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { kind: 'setup' } | { kind: 'import' }
 
 /**
  * A settings tab by name, from the menu bar menu or a command
@@ -292,6 +292,16 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     hideOnboarding: async () => {
       if (s.sheet?.kind !== 'setup') return
+      s.sheet = null
+      publish()
+      void focusBar()
+    },
+    showImport: async () => {
+      s.sheet = { kind: 'import' }
+      publish()
+    },
+    hideImport: async () => {
+      if (s.sheet?.kind !== 'import') return
       s.sheet = null
       publish()
       void focusBar()

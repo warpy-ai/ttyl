@@ -633,6 +633,95 @@ export type StreamEvent =
   /** A session terminal opened, or its program exited (`exited` set). */
   | { type: 'term'; term: TermView }
   | { type: 'term_closed'; id: string; mate_id: string }
+  /** An import moved on in one project (docs/PROJECTS-PHASE-5.md, 5.3). */
+  | { type: 'import'; progress: ImportProgress }
+  /** One more ACP agent answered a streamed scan: the whole view again (5.5). */
+  | { type: 'scan'; scan: ScanView }
+
+/**
+ * `GET /v1/import/candidates`: the projects ttyl found in other agents'
+ * sessions (docs/PROJECTS-PHASE-5.md, 5.1 to 5.5). With `?stream=true` the
+ * session files' candidates come at once and each ACP agent's list follows
+ * as a `scan` event with the same `id`.
+ */
+export interface ScanView {
+  /** Newest activity first. */
+  candidates: Candidate[]
+  agents: AgentScan[]
+  took_ms: number
+  /** A budget ran out or a folder didn't answer: the list may be incomplete. */
+  truncated: boolean
+  /** The scan's id; absent in an answer that waited for every agent. */
+  id?: string
+  /** ACP agents still listing their sessions. */
+  asking?: string[]
+  /** ACP agents that couldn't list their sessions, and why. */
+  unlisted?: Unlisted[]
+}
+
+/** A git checkout, or a plain folder, other agents' sessions ran in. */
+export interface Candidate {
+  /** `inode:<dev>:<ino>` of the checkout. */
+  key: string
+  path: string
+  name: string
+  /** `owner/name` from the `origin` remote. */
+  repo?: string | null
+  /** Most sessions first. */
+  agents: AgentCount[]
+  sessions: number
+  /** Of those, active in the last 30 days. */
+  recent: number
+  /** Unix ms. */
+  last_active: number
+  /** Linked worktrees its sessions ran in. */
+  worktrees: number
+  /** The project that already covers it. */
+  workspace?: number | null
+  /** New and active in the last 30 days. */
+  ticked: boolean
+}
+
+export interface AgentCount {
+  agent: string
+  sessions: number
+  recent: number
+}
+
+/** What the scan made of one agent's sessions. */
+export interface AgentScan {
+  agent: string
+  sessions: number
+  own: number
+  skipped: number
+  excluded: number
+  gone: number
+  in_project: number
+  recent: number
+  via_worktree: number
+}
+
+export interface Unlisted {
+  agent: string
+  why: 'signed_out' | 'timed_out' | 'failed'
+}
+
+/** One project's import as it goes: when it starts, every 20 sessions, and when it ends. */
+export interface ImportProgress {
+  /** The candidate's key. */
+  key: string
+  /** The project it goes into, once known. */
+  workspace?: number | null
+  state: 'running' | 'done' | 'failed'
+  /** Conversations gone through, of at most `of`. */
+  done: number
+  of: number
+  /** New backlog sessions. */
+  added: number
+  /** Backlog sessions whose transcript changed since the last import. */
+  refreshed: number
+  error?: string | null
+}
 
 /** A terminal a mate session owns, run by ttyld (`GET /v1/mates/{id}/terms`). */
 export interface TermView {

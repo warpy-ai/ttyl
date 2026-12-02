@@ -6,10 +6,10 @@ import { Window } from './views/Window.tsx'
 import './rare.css'
 import './styles.css'
 
-// ttyl has one window. In a browser (the demo) `?sheet=setup` or
-// `?sheet=<settings tab>` opens it on a sheet.
+// ttyl has one window. In a browser (the demo) `?sheet=setup`,
+// `?sheet=import` or `?sheet=<settings tab>` opens it on a sheet.
 const sheet = new URLSearchParams(location.search).get('sheet')
-const first: Sheet | null = sheet === 'setup' ? { kind: 'setup' } : sheet ? settingsSheet(sheet) : null
+const first: Sheet | null = sheet === 'setup' || sheet === 'import' ? { kind: sheet } : sheet ? settingsSheet(sheet) : null
 
 getShell().then((shell) => {
   createRoot(document.getElementById('root')!).render(
