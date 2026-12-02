@@ -26,12 +26,14 @@ use std::io::BufRead as _;
 use std::io::Read as _;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use ttyl_api::api::{AgentCount, AgentScan, Candidate, ScanView};
+use ttyl_api::api::{AgentCount, AgentScan, Candidate, ScanView, StreamEvent, Unlisted};
 
+use crate::agents::Catalog;
 use resolve::{Checkout, Place, Rules};
 
 use super::backlog::{History, Keep, Said};
@@ -506,79 +508,131 @@ impl Tally {
     }
 }
 
-/// Scans every agent's session files and lists the projects they ran in.
+/// Scans every agent's session files, folds in what the ACP agents in
+/// `cfg.acp` listed, and lists the projects they ran in.
 pub(crate) fn run(cfg: &ScanConfig) -> Survey {
-    let started = Instant::now();
-    let cache_path = cfg.data_dir.join("scan-cache.json");
-    let old = Cache::load(&cache_path);
-    let mut new = Cache {
-        version: CACHE_VERSION,
-        ..Default::default()
-    };
-    let mut budget = Budget::default();
-    let mut truncated = false;
-    let mut rows: BTreeMap<Agent, AgentScan> = BTreeMap::new();
-    let mut found = Vec::new();
-    let gemini_folders = gemini::folders(&cfg.gemini_home);
-    for (agent, files_of, read) in FILE_AGENTS {
-        let row = rows.entry(agent).or_insert_with(|| AgentScan {
-            agent: agent.id().into(),
+    let mut scan = Scan::files(cfg);
+    for listing in &cfg.acp {
+        scan.fold(cfg, listing);
+    }
+    scan.survey(cfg)
+}
+
+/// A scan as it goes (docs/PROJECTS-PHASE-5.md, 5.5): every agent's
+/// session files first, then each ACP agent's list as it returns. A folder
+/// is resolved once, when the first session in it turns up.
+pub(crate) struct Scan {
+    started: Instant,
+    found: Vec<Found>,
+    rows: BTreeMap<Agent, AgentScan>,
+    places: HashMap<PathBuf, Place>,
+    /// A budget ran out or a transcript was too long.
+    truncated: bool,
+    unlisted: Vec<Unlisted>,
+}
+
+impl Scan {
+    /// Reads every agent's session files and resolves their folders and
+    /// the projects'.
+    pub(crate) fn files(cfg: &ScanConfig) -> Scan {
+        let started = Instant::now();
+        let cache_path = cfg.data_dir.join("scan-cache.json");
+        let old = Cache::load(&cache_path);
+        let mut new = Cache {
+            version: CACHE_VERSION,
             ..Default::default()
-        });
-        let mut files: Vec<Transcript> = files_of(cfg).into_iter().filter_map(transcript).collect();
-        row.sessions = files.len() as u32;
-        files.sort_by_key(|t| std::cmp::Reverse(t.last));
-        if files.len() > MAX_FILES {
-            truncated = true;
-            row.skipped += (files.len() - MAX_FILES) as u32;
-            files.truncate(MAX_FILES);
-        }
-        for t in files {
-            let key = t.path.to_string_lossy().into_owned();
-            let read = match old.files.get(&key) {
-                Some(c) if c.stamp == t.stamp => c.read.clone(),
-                _ if budget.spent >= MAX_BYTES => {
-                    truncated = true;
-                    row.skipped += 1;
-                    continue;
-                }
-                _ => read(&t.path, &mut budget),
-            };
-            match &read {
-                Read::Session { id, cwd, .. } => found.push(Found {
-                    agent,
-                    native_id: id.clone(),
-                    folder: match agent {
-                        Agent::Gemini => gemini::folder(&t.path, &gemini_folders),
-                        _ => cwd.as_deref().map(PathBuf::from),
-                    },
-                    last: t.last,
-                    source: Source::File(t.path.clone()),
-                }),
-                Read::Own => row.own += 1,
-                Read::Skip(why) => {
-                    row.skipped += 1;
-                    truncated |= *why == Skip::TooLong;
-                }
+        };
+        let mut budget = Budget::default();
+        let mut truncated = false;
+        let mut rows: BTreeMap<Agent, AgentScan> = BTreeMap::new();
+        let mut found = Vec::new();
+        let gemini_folders = gemini::folders(&cfg.gemini_home);
+        for (agent, files_of, read) in FILE_AGENTS {
+            let row = rows.entry(agent).or_insert_with(|| AgentScan {
+                agent: agent.id().into(),
+                ..Default::default()
+            });
+            let mut files: Vec<Transcript> =
+                files_of(cfg).into_iter().filter_map(transcript).collect();
+            row.sessions = files.len() as u32;
+            files.sort_by_key(|t| std::cmp::Reverse(t.last));
+            if files.len() > MAX_FILES {
+                truncated = true;
+                row.skipped += (files.len() - MAX_FILES) as u32;
+                files.truncate(MAX_FILES);
             }
-            new.files.insert(
-                key,
-                Cached {
-                    stamp: t.stamp,
-                    read,
-                },
-            );
+            for t in files {
+                let key = t.path.to_string_lossy().into_owned();
+                let read = match old.files.get(&key) {
+                    Some(c) if c.stamp == t.stamp => c.read.clone(),
+                    _ if budget.spent >= MAX_BYTES => {
+                        truncated = true;
+                        row.skipped += 1;
+                        continue;
+                    }
+                    _ => read(&t.path, &mut budget),
+                };
+                match &read {
+                    Read::Session { id, cwd, .. } => found.push(Found {
+                        agent,
+                        native_id: id.clone(),
+                        folder: match agent {
+                            Agent::Gemini => gemini::folder(&t.path, &gemini_folders),
+                            _ => cwd.as_deref().map(PathBuf::from),
+                        },
+                        last: t.last,
+                        source: Source::File(t.path.clone()),
+                    }),
+                    Read::Own => row.own += 1,
+                    Read::Skip(why) => {
+                        row.skipped += 1;
+                        truncated |= *why == Skip::TooLong;
+                    }
+                }
+                new.files.insert(
+                    key,
+                    Cached {
+                        stamp: t.stamp,
+                        read,
+                    },
+                );
+            }
+        }
+        new.codex_roots = codex::place_chats(&mut found, cfg, old.codex_roots.as_ref());
+        if new != old {
+            new.save(&cache_path);
+        }
+        let projects = cfg.workspaces.iter().flat_map(|(_, dirs)| dirs.iter());
+        let places = resolve::places(
+            folders(&found).chain(projects.cloned()),
+            &cfg.rules,
+            cfg.probe_limit,
+        );
+        Scan {
+            started,
+            found,
+            rows,
+            places,
+            truncated,
+            unlisted: Vec::new(),
         }
     }
-    new.codex_roots = codex::place_chats(&mut found, cfg, old.codex_roots.as_ref());
-    for listing in &cfg.acp {
+
+    /// Folds in what one ACP agent listed. Only the folders no session
+    /// named before are resolved.
+    pub(crate) fn fold(&mut self, cfg: &ScanConfig, listing: &acp::Listing) {
         let agent = Agent::Acp(listing.agent);
-        // One that couldn't list leaves the view incomplete.
-        let Some(sessions) = &listing.sessions else {
-            truncated = true;
-            continue;
+        let sessions = match &listing.sessions {
+            Ok(sessions) => sessions,
+            Err(why) => {
+                self.unlisted.push(Unlisted {
+                    agent: agent.id().into(),
+                    why: *why,
+                });
+                return;
+            }
         };
-        rows.insert(
+        self.rows.insert(
             agent,
             AgentScan {
                 agent: agent.id().into(),
@@ -586,7 +640,8 @@ pub(crate) fn run(cfg: &ScanConfig) -> Survey {
                 ..Default::default()
             },
         );
-        found.extend(sessions.iter().map(|s| Found {
+        let at = self.found.len();
+        self.found.extend(sessions.iter().map(|s| Found {
             agent,
             native_id: s.id.clone(),
             folder: s.cwd.as_deref().map(PathBuf::from),
@@ -595,143 +650,236 @@ pub(crate) fn run(cfg: &ScanConfig) -> Survey {
                 title: s.title.clone(),
             },
         }));
+        let new: Vec<PathBuf> = folders(&self.found[at..])
+            .filter(|p| !self.places.contains_key(p))
+            .collect();
+        if !new.is_empty() {
+            let places = resolve::places(new, &cfg.rules, cfg.probe_limit);
+            self.places.extend(places);
+        }
     }
 
-    let folders = found
-        .iter()
-        .filter_map(|f| f.folder.clone())
-        .filter(|p| p.is_absolute())
-        .chain(
-            cfg.workspaces
-                .iter()
-                .flat_map(|(_, dirs)| dirs.iter().cloned()),
-        );
-    let places = resolve::places(folders, &cfg.rules, cfg.probe_limit);
-
-    let since = cfg.now - RECENT_MS;
-    let mut tallies: HashMap<String, Tally> = HashMap::new();
-    let mut gone = Vec::new();
-    for f in found {
-        let row = rows.get_mut(&f.agent).expect("every agent has a row");
-        if cfg.own.contains(&f.native_id) {
-            row.own += 1;
-            continue;
-        }
-        let Some(place) = f.folder.as_ref().and_then(|p| places.get(p)) else {
-            row.skipped += 1;
-            continue;
-        };
-        let recent = f.last >= since;
-        match place {
-            Place::Excluded => row.excluded += 1,
-            Place::Slow => {
-                row.skipped += 1;
-                truncated = true;
+    /// The candidates as they stand, and each one's sessions.
+    pub(crate) fn survey(&self, cfg: &ScanConfig) -> Survey {
+        let mut truncated = self.truncated;
+        let mut rows = self.rows.clone();
+        let since = cfg.now - RECENT_MS;
+        let mut tallies: HashMap<String, Tally> = HashMap::new();
+        let mut gone = Vec::new();
+        for f in &self.found {
+            let row = rows.get_mut(&f.agent).expect("every agent has a row");
+            if cfg.own.contains(&f.native_id) {
+                row.own += 1;
+                continue;
             }
-            Place::Gone { above } => {
-                row.gone += 1;
-                if let Some(c) = above {
-                    gone.push((f, c, recent));
+            let Some(place) = f.folder.as_ref().and_then(|p| self.places.get(p)) else {
+                row.skipped += 1;
+                continue;
+            };
+            let recent = f.last >= since;
+            match place {
+                Place::Excluded => row.excluded += 1,
+                Place::Slow => {
+                    row.skipped += 1;
+                    truncated = true;
+                }
+                Place::Gone { above } => {
+                    row.gone += 1;
+                    if let Some(c) = above {
+                        gone.push((f, c, recent));
+                    }
+                }
+                Place::Project { checkout, via } => {
+                    row.in_project += 1;
+                    row.recent += u32::from(recent);
+                    row.via_worktree += u32::from(via.is_some());
+                    entry(&mut tallies, checkout).add(f.clone(), recent, via.as_ref());
                 }
             }
-            Place::Project { checkout, via } => {
-                row.in_project += 1;
-                row.recent += u32::from(recent);
-                row.via_worktree += u32::from(via.is_some());
-                entry(&mut tallies, checkout).add(f, recent, via.as_ref());
+        }
+        // A folder since deleted joins the project above it: a checkout, or
+        // a plain folder that is a project of its own.
+        for (f, c, recent) in gone {
+            if c.git || tallies.contains_key(&c.key) {
+                entry(&mut tallies, c).add(f.clone(), recent, None);
             }
         }
-    }
-    // A folder since deleted joins the project above it: a checkout, or a
-    // plain folder that is a project of its own.
-    for (f, c, recent) in gone {
-        if c.git || tallies.contains_key(&c.key) {
-            entry(&mut tallies, c).add(f, recent, None);
-        }
-    }
 
-    let mut covered: HashMap<&str, u32> = HashMap::new();
-    let mut workspaces: Vec<&(u32, Vec<PathBuf>)> = cfg.workspaces.iter().collect();
-    workspaces.sort_by_key(|(n, _)| *n);
-    for (n, dirs) in workspaces {
-        for d in dirs {
-            if let Some(Place::Project { checkout, .. }) = places.get(d) {
-                covered.entry(checkout.key.as_str()).or_insert(*n);
+        let mut covered: HashMap<&str, u32> = HashMap::new();
+        let mut workspaces: Vec<&(u32, Vec<PathBuf>)> = cfg.workspaces.iter().collect();
+        workspaces.sort_by_key(|(n, _)| *n);
+        for (n, dirs) in workspaces {
+            for d in dirs {
+                if let Some(Place::Project { checkout, .. }) = self.places.get(d) {
+                    covered.entry(checkout.key.as_str()).or_insert(*n);
+                }
             }
         }
-    }
 
-    let mut sessions = HashMap::new();
-    let mut candidates: Vec<Candidate> = tallies
-        .into_values()
-        .map(|t| {
-            sessions.insert(t.checkout.key.clone(), t.found);
-            let workspace = covered.get(t.checkout.key.as_str()).copied();
-            let mut agents: Vec<AgentCount> = t.agents.into_values().collect();
-            agents.sort_by_key(|a| std::cmp::Reverse(a.sessions));
-            Candidate {
-                name: t
-                    .checkout
-                    .root
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
-                path: t.checkout.root.to_string_lossy().into_owned(),
-                key: t.checkout.key,
-                repo: t.checkout.repo,
-                agents,
-                sessions: t.sessions,
-                recent: t.recent,
-                last_active: t.last,
-                worktrees: t.worktrees.len() as u32,
-                ticked: workspace.is_none() && t.recent > 0,
-                workspace,
-            }
-        })
-        .collect();
-    candidates.sort_by(|a, b| {
-        b.last_active
-            .cmp(&a.last_active)
-            .then_with(|| a.path.cmp(&b.path))
-    });
+        let mut sessions = HashMap::new();
+        let mut candidates: Vec<Candidate> = tallies
+            .into_values()
+            .map(|t| {
+                sessions.insert(t.checkout.key.clone(), t.found);
+                let workspace = covered.get(t.checkout.key.as_str()).copied();
+                let mut agents: Vec<AgentCount> = t.agents.into_values().collect();
+                agents.sort_by_key(|a| std::cmp::Reverse(a.sessions));
+                Candidate {
+                    name: t
+                        .checkout
+                        .root
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    path: t.checkout.root.to_string_lossy().into_owned(),
+                    key: t.checkout.key,
+                    repo: t.checkout.repo,
+                    agents,
+                    sessions: t.sessions,
+                    recent: t.recent,
+                    last_active: t.last,
+                    worktrees: t.worktrees.len() as u32,
+                    ticked: workspace.is_none() && t.recent > 0,
+                    workspace,
+                }
+            })
+            .collect();
+        candidates.sort_by(|a, b| {
+            b.last_active
+                .cmp(&a.last_active)
+                .then_with(|| a.path.cmp(&b.path))
+        });
 
-    if new != old {
-        new.save(&cache_path);
-    }
-    Survey {
-        view: ScanView {
-            candidates,
-            agents: rows.into_values().collect(),
-            took_ms: started.elapsed().as_millis() as u64,
-            truncated,
-        },
-        sessions,
+        Survey {
+            view: ScanView {
+                candidates,
+                agents: rows.into_values().collect(),
+                took_ms: self.started.elapsed().as_millis() as u64,
+                truncated,
+                unlisted: self.unlisted.clone(),
+                ..Default::default()
+            },
+            sessions,
+        }
     }
 }
 
+/// What a scan shows now, with its id and the agents still listing.
+fn view_of(scan: &Scan, cfg: &ScanConfig, id: &str, asking: &[&str]) -> ScanView {
+    let mut view = scan.survey(cfg).view;
+    view.id = id.into();
+    view.asking = asking.iter().map(|a| (*a).into()).collect();
+    view
+}
+
+/// The absolute folders `found` names.
+fn folders(found: &[Found]) -> impl Iterator<Item = PathBuf> + '_ {
+    found
+        .iter()
+        .filter_map(|f| f.folder.clone())
+        .filter(|p| p.is_absolute())
+}
+
 impl Core {
-    /// `GET /v1/import/candidates`: the ACP agents' lists, then the files.
-    /// `took_ms` counts both. Each scan is audited as `import_scan` with
-    /// its counts and time, never a folder.
-    pub async fn import_candidates(&self) -> Result<ScanView> {
-        let began = Instant::now();
-        let cfg = self.listed_config().await;
-        let unlisted: Vec<&str> = cfg
-            .acp
-            .iter()
-            .filter(|l| l.sessions.is_none())
-            .map(|l| l.agent)
+    /// `GET /v1/import/candidates`: the projects other agents' sessions ran
+    /// in. With `stream`, it answers with the files' candidates at once and
+    /// each ACP agent's list follows as a `scan` event (5.5); without, it
+    /// answers once every agent has listed.
+    pub async fn import_candidates(self: &Arc<Self>, stream: bool) -> Result<ScanView> {
+        let catalog = Arc::clone(&self.agents);
+        self.scan(self.scan_config(), catalog, stream).await
+    }
+
+    /// Scans with `cfg`: the files on a blocking thread, then every ACP
+    /// agent `catalog` lists, asked at once and folded in as each answers.
+    /// Each scan is audited once, as `import_scan` with its counts and
+    /// time, never a folder.
+    pub(super) async fn scan(
+        self: &Arc<Self>,
+        cfg: ScanConfig,
+        catalog: Arc<Catalog>,
+        stream: bool,
+    ) -> Result<ScanView> {
+        let cfg = Arc::new(cfg);
+        let files = {
+            let cfg = Arc::clone(&cfg);
+            tokio::task::spawn_blocking(move || Scan::files(&cfg))
+                .await
+                .map_err(anyhow::Error::from)?
+        };
+        let listers: Vec<(&'static str, String)> = catalog
+            .listers()
+            .into_iter()
+            .map(|(a, stamp)| (a.id, stamp))
             .collect();
-        // Reads files and stats folders: off the async threads.
-        let mut view = tokio::task::spawn_blocking(move || run(&cfg).view)
-            .await
-            .map_err(anyhow::Error::from)?;
-        view.took_ms = began.elapsed().as_millis() as u64;
+        if !stream {
+            return self
+                .finish_scan(files, cfg, catalog, listers, String::new(), |_| {})
+                .await;
+        }
+        let id = crate::util::new_id("scan");
+        let asking: Vec<&str> = listers.iter().map(|(a, _)| *a).collect();
+        let first = view_of(&files, &cfg, &id, &asking);
+        let core = Arc::clone(self);
+        tokio::spawn(async move {
+            let emit = |scan| core.emit(StreamEvent::Scan { scan });
+            if let Err(e) = core
+                .finish_scan(files, cfg, catalog, listers, id, emit)
+                .await
+            {
+                tracing::warn!("a scan failed after its files: {e:#}");
+            }
+        });
+        Ok(first)
+    }
+
+    /// Asks each of `listers` for its sessions, folds each list into `scan`
+    /// as it returns and hands `each` the view after it. Returns the last
+    /// view.
+    async fn finish_scan(
+        &self,
+        mut scan: Scan,
+        cfg: Arc<ScanConfig>,
+        catalog: Arc<Catalog>,
+        listers: Vec<(&'static str, String)>,
+        id: String,
+        mut each: impl FnMut(ScanView),
+    ) -> Result<ScanView> {
+        use futures_util::StreamExt as _;
+        let mut asking: Vec<&str> = listers.iter().map(|(a, _)| *a).collect();
+        let mut lists: futures_util::stream::FuturesUnordered<_> = listers
+            .into_iter()
+            .map(|(agent, stamp)| {
+                let catalog = &catalog;
+                async move {
+                    let listing = self
+                        .list_one(catalog, agent, stamp, acp::LIST_DEADLINE)
+                        .await;
+                    (agent, listing)
+                }
+            })
+            .collect();
+        while let Some((agent, listing)) = lists.next().await {
+            asking.retain(|a| *a != agent);
+            if let Some(listing) = listing {
+                // Resolves folders: off the async threads.
+                let cfg = Arc::clone(&cfg);
+                scan = tokio::task::spawn_blocking(move || {
+                    scan.fold(&cfg, &listing);
+                    scan
+                })
+                .await
+                .map_err(anyhow::Error::from)?;
+            }
+            each(view_of(&scan, &cfg, &id, &asking));
+        }
+        let view = view_of(&scan, &cfg, &id, &asking);
         let agents: Vec<String> = view
             .agents
             .iter()
             .map(|a| format!("{} {}/{}", a.agent, a.in_project, a.sessions))
             .collect();
+        let unlisted: Vec<&str> = view.unlisted.iter().map(|u| u.agent.as_str()).collect();
         let detail = format!(
             "{} candidates; in projects/sessions {}; {} ms{}{}",
             view.candidates.len(),

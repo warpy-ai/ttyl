@@ -1363,6 +1363,16 @@ async fn main() -> anyhow::Result<()> {
                         p.refreshed,
                         p.error.map(|e| format!(" ({e})")).unwrap_or_default()
                     ),
+                    StreamEvent::Scan { scan } => println!(
+                        "scan {}: {} candidates, still asking [{}]{}",
+                        scan.id,
+                        scan.candidates.len(),
+                        scan.asking.join(", "),
+                        scan.unlisted
+                            .iter()
+                            .map(|u| format!("; {} couldn't list ({:?})", u.agent, u.why))
+                            .collect::<String>()
+                    ),
                     StreamEvent::MateClosed { id } => println!("closed {id}"),
                     StreamEvent::Session { session: s } => println!(
                         "[{}] session {} {}: {}",

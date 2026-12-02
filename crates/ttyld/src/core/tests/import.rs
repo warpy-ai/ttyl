@@ -88,7 +88,7 @@ impl Fx {
             .iter()
             .map(|&(agent, ref sessions)| Listing {
                 agent,
-                sessions: Some(sessions.clone()),
+                sessions: Ok(sessions.clone()),
             })
             .collect();
         cfg
