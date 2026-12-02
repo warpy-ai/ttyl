@@ -1741,6 +1741,40 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .queue-strip .label { font-size: 11px; flex: none; }
 .queue-strip .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .queue-strip .more { align-self: flex-start; border: 0; background: none; font: inherit; font-size: 12px; padding: 2px 0 4px; }
+
+/* The last route's chip, with undo and reassign (docs/DESIGN.md, "Routing chips") */
+.route-strip {
+  width: var(--bar-w);
+  margin-bottom: 8px;
+  border-radius: 12px;
+  padding: 4px 8px 4px 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 13px;
+  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
+}
+.route-strip .text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-dim); }
+.msg .route-chip {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin-bottom: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: left;
+}
+.msg .route-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.route-chip:hover span { text-decoration: underline; }
+.route-menu { display: flex; gap: 4px; margin: 2px 0 4px; }
+.msg.user.withdrawn { opacity: 0.6; }
 .stop-btn {
   width: 26px;
   height: 26px;

@@ -319,16 +319,48 @@ export function routedTo(r: RouteView): string | null {
 }
 
 /**
- * The bar's line for a routed message: "routing…" while ttyld decides,
- * then where it went: `→ #2 eng · ↩ resumed “login fix”`.
+ * A route's chip, in the bar and on the message in the box: "routing…"
+ * while ttyld decides, then where it went (`→ #2 eng · ↩ resumed “login
+ * fix”`), and what you did with it since.
  */
 export function routeLine(r: RouteView, nameOf: (id: string) => string): string {
+  if (r.state === 'undone') return t('undone')
+  if (r.state === 'reassigned') return r.reassigned_to ? t('reassigned to {name}', { name: nameOf(r.reassigned_to) }) : t('reassigned')
   const to = routedTo(r)
   if (r.state === 'deciding' || !to) return t('routing…')
   const name = nameOf(to)
-  if (r.rule === 'lead') return t('→ {name} · lead: {why}', { name, why: r.why ?? '' })
+  if (r.rule === 'owner')
+    return r.reassigned_from ? t('→ {name} · reassigned from {from}', { name, from: nameOf(r.reassigned_from) }) : t('→ {name} · reassigned', { name })
+  if (r.rule === 'lead') return t('→ {name} · lead: {why}', { name, why: r.why === 'timeout' ? t('the router timed out') : (r.why ?? '') })
   const d = r.decision!
   if ('switch_back' in d) return t('→ {name} · ↩ resumed “{title}”', { name, title: r.session_title ?? '' })
   if ('clear' in d) return t('→ {name} · new session “{title}”', { name, title: r.session_title ?? d.clear.title ?? '' })
   return `→ ${name}`
+}
+
+/** Routes shown as a chip: the ones ttyld decided, and your reassigns. */
+export function chipped(r: RouteView): boolean {
+  return r.rule === 'router' || r.rule === 'lead' || r.rule === 'owner'
+}
+
+/**
+ * Whether an undo or a reassign may still apply. ttyld refuses the rest
+ * with why: an undo of a message its mate answered.
+ */
+export function movable(r: RouteView): boolean {
+  return !!r.id && (r.state === 'deciding' || r.state === 'delivered')
+}
+
+/** How long after a send ⌘Z and ⌘R act on its route (docs/PROJECTS-PHASE-4.md, Question 3). */
+export const ROUTE_KEYS_MS = 30_000
+
+/** The route of the bar's last routed send, and when it went. */
+export interface SentRoute {
+  route: RouteView
+  at: number
+}
+
+/** Whether ⌘Z and ⌘R act on `last` now: with the field empty, within 30 seconds of the send. */
+export function routeKeysLive(last: SentRoute | null, text: string, now: number): boolean {
+  return !!last && !text && now - last.at < ROUTE_KEYS_MS && movable(last.route)
 }

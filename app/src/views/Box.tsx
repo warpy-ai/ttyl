@@ -15,7 +15,8 @@ import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
 import { TurnSteps } from '../components/TurnSteps.tsx'
 import { SubagentPanel, SubagentStrip } from '../components/Subagents.tsx'
-import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, SessionView, TurnView } from '../lib/types.ts'
+import type { ApprovalView, ArtifactGrant, ArtifactRef, MateView, MessageView, RouteView, SessionView, TurnView } from '../lib/types.ts'
+import { chipped, movable, routeLine } from '../lib/routing.ts'
 import { Reply } from '../components/Reply.tsx'
 import { Search } from '../components/Search.tsx'
 import { MergeCard } from '../components/MergeCard.tsx'
@@ -158,8 +159,11 @@ function Message({
   comments,
   onArtifact,
   wrapTitle,
+  nameOf,
 }: {
   bridge: Bridge
+  /** A mate's label, for a route chip. */
+  nameOf(id: string): string
   /** For ttyld's wrap-up prompt: the title of the session it wraps up. */
   wrapTitle?: string
   /** For an artifact message: the artifact's newest version, when known. */
@@ -246,7 +250,11 @@ function Message({
           {t('Wrapping up “{title}”…', { title: wrapTitle || '…' })}
         </div>
       ) : (
-      <div id={`m-${m.id}`} className={`msg ${m.role}${m.from ? ' from-mate' : ''}${queued ? ' queued' : ''}`} title={queued ? t('{time} · queued', { time }) : time}>
+      <div
+        id={`m-${m.id}`}
+        className={`msg ${m.role}${m.from ? ' from-mate' : ''}${queued ? ' queued' : ''}${m.withdrawn ? ' withdrawn' : ''}`}
+        title={queued ? t('{time} · queued', { time }) : time}
+      >
         {page ? (
           <button className="to link" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
             {t('from the page {title}', { title: m.artifact!.title })}
@@ -256,6 +264,7 @@ function Message({
         )}
         {m.role === 'user' && m.recipients && <div className="to">{t('to {names}', { names: m.recipients })}</div>}
         {m.role === 'user' && m.routine && <div className="to">{t('routine')}</div>}
+        {m.role === 'user' && m.route && chipped(m.route) && <RouteChip r={m.route} withdrawn={!!m.withdrawn} nameOf={nameOf} bridge={bridge} />}
         {m.role === 'user' && m.artifact && !page && <div className="art-note">{m.text}</div>}
         {m.artifact && !page ? (
           <button className="art-card" onClick={() => onArtifact(m.artifact!)} title={t('Open it beside the chat')}>
@@ -290,7 +299,7 @@ function Message({
           <Reply text={fromText(m.text)} fresh={false} refs={refs} className="from-reply" />
         ) : (
           <>
-            {m.text}
+            {m.withdrawn ? <s>{m.text}</s> : m.text}
             {!!m.attachments?.length && (
               <div className="attachments">
                 {m.attachments.map((a) =>
@@ -316,6 +325,41 @@ function Message({
 }
 
 /** Where the mate moved to another session: the one it saved, and the one it went back to. */
+/**
+ * A routed message's chip (docs/PROJECTS-PHASE-4.md, 4.5): where it went.
+ * While a move may apply, a click offers undo and reassign, which the
+ * input bar runs.
+ */
+function RouteChip({ r, withdrawn, nameOf, bridge }: { r: RouteView; withdrawn: boolean; nameOf(id: string): string; bridge: Bridge }) {
+  const [menu, setMenu] = useState(false)
+  const line = routeLine(r, nameOf)
+  const shown = !withdrawn ? line : r.state === 'undone' ? t('withdrawn') : t('withdrawn · {line}', { line })
+  if (!movable(r))
+    return (
+      <div className="route-chip">
+        <span>{shown}</span>
+      </div>
+    )
+  return (
+    <>
+      <button type="button" className="route-chip" aria-expanded={menu} title={t('Undo or reassign it')} onClick={() => setMenu(!menu)}>
+        <span>{shown}</span>
+        <span aria-hidden>▾</span>
+      </button>
+      {menu && (
+        <div className="route-menu">
+          <button className="chip answer" onClick={() => (setMenu(false), bridge.askRoute(r, 'undo'))}>
+            {t('Undo')}
+          </button>
+          <button className="chip answer" onClick={() => (setMenu(false), bridge.askRoute(r, 'reassign'))}>
+            {t('Reassign…')}
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
 function Divider({ d }: { d: SessionDivider }) {
   const saved = d.saved || '…'
   return (
@@ -837,6 +881,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     guessRepo(mate, [...helpers, ...(parent ? [parent] : [])], sameWs),
   )
   const allMates = [...state.mates, ...state.helpers]
+  const nameOf = (id: string) => {
+    const c = allMates.find((x) => x.id === id)
+    return c ? label(c) : t('a closed mate')
+  }
   // A pull request opens as a side panel tab; ⌘-click goes to GitHub.
   const openPull = (r: string, n: number, url: string, how?: { meta: boolean }) => {
     if (how?.meta) return void bridge.openUrl(url).catch(() => {})
@@ -1149,6 +1197,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             comments={m.artifact && comments.get(m.artifact.id)?.filter(isOpen).length}
             onArtifact={openArtifact}
             wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
+            nameOf={nameOf}
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}

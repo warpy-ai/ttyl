@@ -1422,6 +1422,25 @@ const ptBR: Record<string, string> = {
   "each project's lead's agent, on its fastest model": 'o agente do líder de cada projeto, no modelo mais rápido',
   "each call stays in {agent}'s own history": 'cada chamada fica no histórico do próprio {agent}',
   'answers in about {s} s, close to the 10-second wait': 'responde em cerca de {s} s, perto da espera de 10 segundos',
+  // 4.5: chips, undo and reassign (lib/routing.ts, lib/palette.ts, views/Bar.tsx, views/Box.tsx)
+  'undone': 'desfeita',
+  'reassigned': 'reatribuída',
+  'reassigned to {name}': 'reatribuída a {name}',
+  '→ {name} · reassigned': '→ {name} · reatribuída',
+  '→ {name} · reassigned from {from}': '→ {name} · reatribuída de {from}',
+  'the router timed out': 'o roteador não respondeu a tempo',
+  'Undo the last route': 'Desfazer o último encaminhamento',
+  'Reassign the last message…': 'Reatribuir a última mensagem…',
+  'Undone. Your message is back in the field.': 'Desfeito. Sua mensagem voltou para o campo.',
+  'a closed mate': 'um parça fechado',
+  'Reassign to… 1–9 or a name, then ⏎': 'Reatribuir a… 1–9 ou um nome, depois ⏎',
+  'Take it back into the field': 'Trazer de volta para o campo',
+  'Send it to another mate instead': 'Enviar para outro parça',
+  'Undo': 'Desfazer',
+  'Reassign…': 'Reatribuir…',
+  'withdrawn': 'retirada',
+  'withdrawn · {line}': 'retirada · {line}',
+  'Undo or reassign it': 'Desfazer ou reatribuir',
 }
 
 export default ptBR
