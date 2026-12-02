@@ -14,7 +14,9 @@
 //! model download (scripts/recall-proto/RESULTS.md). Its findings shape the
 //! search: stay in the mate's project, send every word of the question
 //! OR'd, keep a session's first request in its row, merge copies of one
-//! conversation, and break ties by recency.
+//! conversation, and break ties by recency. A row also keeps the session's
+//! later owner messages, which docs/PROJECTS-PHASE-4.md ("Measured on the
+//! owner's Mac") found lifts recall of the session a follow-up belongs to.
 
 use std::collections::BTreeMap;
 
@@ -27,6 +29,8 @@ pub(super) const MAX_HITS: usize = 8;
 pub(super) const MAX_BYTES: usize = 2048;
 /// How much of a session's first request its row keeps.
 const FIRST_REQUEST_CHARS: usize = 2000;
+/// How much of a session's later owner messages its row keeps, the newest.
+const LATER_REQUESTS_CHARS: usize = 2000;
 /// A hit's title and excerpt are cut to this many characters.
 const TITLE_CHARS: usize = 120;
 const EXCERPT_CHARS: usize = 240;
@@ -199,19 +203,32 @@ fn subject_text(text: &str) -> (String, String) {
 }
 
 /// One row per session of a mate that isn't a helper, once it has a first
-/// request or an outcome: its title, then the outcome and the first
-/// request. Each session is one conversation, so a resume adds no row.
+/// request or an outcome: its title, then the outcome, the first request,
+/// and its later owner messages in the order they came, cut to their newest
+/// 2,000 characters. A row's time is its newest request's, so a mate's
+/// reply changes no row. Each session is one conversation, so a resume adds
+/// no row.
 fn sync_sessions(db: &Connection) -> rusqlite::Result<()> {
     db.execute(
         "INSERT INTO recall_docs (kind, mate_id, workspace, source, title, body, updated_at)
          SELECT 'journal', mate_id, workspace, id, title,
-                COALESCE(outcome || char(10), '') || COALESCE(first, ''), updated_at
-         FROM (SELECT s.id, s.mate_id, s.workspace, s.title, s.outcome, s.updated_at,
-                      (SELECT substr(m.text, 1, ?1) FROM messages m
-                       WHERE m.session_id = s.id AND m.role = 'user'
-                         AND m.kind IN ('chat', 'handoff', 'routine')
-                       ORDER BY m.seq LIMIT 1) AS first
+                COALESCE(outcome || char(10), '') || COALESCE(first, '')
+                    || COALESCE(char(10) || substr(later, -?2), ''),
+                COALESCE(later_at, first_at, wrapped_at, updated_at)
+         FROM (SELECT s.id, s.mate_id, s.workspace, s.title, s.outcome, s.wrapped_at,
+                      s.updated_at, substr(f.text, 1, ?1) AS first, f.created_at AS first_at,
+                      (SELECT group_concat(m.text, char(10) ORDER BY m.seq) FROM messages m
+                       WHERE m.session_id = s.id AND m.seq > f.seq
+                         AND m.role = 'user' AND m.kind = 'chat') AS later,
+                      (SELECT max(m.created_at) FROM messages m
+                       WHERE m.session_id = s.id AND m.seq > f.seq
+                         AND m.role = 'user' AND m.kind = 'chat') AS later_at
                FROM sessions s JOIN mates t ON t.id = s.mate_id
+               LEFT JOIN messages f ON f.id =
+                   (SELECT m.id FROM messages m
+                    WHERE m.session_id = s.id AND m.role = 'user'
+                      AND m.kind IN ('chat', 'handoff', 'routine')
+                    ORDER BY m.seq LIMIT 1)
                WHERE t.parent_id IS NULL)
          WHERE first IS NOT NULL OR outcome IS NOT NULL
          ON CONFLICT (source) DO UPDATE SET
@@ -222,7 +239,7 @@ fn sync_sessions(db: &Connection) -> rusqlite::Result<()> {
             OR recall_docs.title IS NOT excluded.title
             OR recall_docs.body IS NOT excluded.body
             OR recall_docs.updated_at IS NOT excluded.updated_at",
-        [FIRST_REQUEST_CHARS],
+        [FIRST_REQUEST_CHARS, LATER_REQUESTS_CHARS],
     )?;
     db.execute(
         "DELETE FROM recall_docs WHERE kind = 'journal' AND source NOT IN
