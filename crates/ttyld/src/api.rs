@@ -74,6 +74,8 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/router", get(get_router).patch(patch_router))
         .route("/v1/routes/{id}/undo", post(undo_route))
         .route("/v1/routes/{id}/reassign", post(reassign_route))
+        .route("/v1/routes/proposed", get(proposals))
+        .route("/v1/routes/{id}/accept", post(accept_route))
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route("/v1/plugins/{name}", delete(remove_plugin))
         .route("/v1/skills", get(skills).post(add_skills))
@@ -473,6 +475,21 @@ async fn reassign_route(
     Json(req): Json<ReassignRoute>,
 ) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.reassign_route(&id, &req.mate_id)?))
+}
+
+/// The open proposals of a new mate (docs/PROJECTS-PHASE-4.md, 4.6).
+async fn proposals(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.proposals()?))
+}
+
+/// The owner's answer to a proposed mate: start it, or give the message to
+/// a mate there is.
+async fn accept_route(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::AcceptRoute>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.accept_route(&id, req.mate_id.as_deref())?))
 }
 
 async fn plugins(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
