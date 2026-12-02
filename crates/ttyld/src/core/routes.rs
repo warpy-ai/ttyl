@@ -6,17 +6,26 @@
 //! `deciding` until the router answers, and [`Core::deliver`] links it to
 //! the message it delivers then.
 //!
-//! The owner can undo a route or reassign it to another mate (4.5).
-//! [`transition`] is the one place that says which moves a route allows:
+//! The owner can undo a route or reassign it to another mate (4.5). The
+//! router, or a mate's handoff to a name nobody has, can propose a new
+//! mate instead (4.6): the route waits, `proposed`, with no message, until
+//! the owner accepts it, gives the message to a mate there is, or puts it
+//! back. [`transition`] is the one place that says which moves a route
+//! allows:
 //!
 //! ```text
 //! deciding ──undo──▶ undone        delivered ──undo──▶ undone
 //!     └──reassign──▶ reassigned        └──reassign──▶ reassigned ─▶ a new route, rule `owner`
+//!
+//! proposed ──accept──▶ delivered, to the new mate
+//!     ├──undo──▶ undone
+//!     └──reassign──▶ reassigned ─▶ a new route, rule `owner`
 //! ```
 //!
 //! What a move does to the message depends on where the message stands
-//! ([`Stage`]): an undo of one the mate answered is refused, and nothing
-//! moves an undone or reassigned route again.
+//! ([`Stage`]): an undo of one the mate answered is refused, only a
+//! proposal can be accepted, and nothing moves an undone or reassigned
+//! route again.
 
 use super::*;
 use ttyl_api::api::{RouteDecision, RouteRule, RouteState, RouteView, UndoneRoute};
@@ -75,6 +84,8 @@ pub(super) fn record(
         session_title: None,
         reassigned_from: None,
         reassigned_to: None,
+        from: None,
+        text: None,
     })
 }
 
@@ -148,6 +159,25 @@ pub(super) fn decide(db: &Connection, id: &str, d: &Decided) -> rusqlite::Result
             d.agent,
             d.model
         ],
+    )?;
+    Ok(())
+}
+
+/// Route `id` proposed a new mate: it waits for the owner, with no message.
+pub(super) fn propose(db: &Connection, id: &str) -> rusqlite::Result<RouteView> {
+    db.execute(
+        "UPDATE routes SET state = ?2 WHERE id = ?1",
+        params![id, RouteState::Proposed.as_str()],
+    )?;
+    view(db, id)
+}
+
+/// The owner accepted route `id`'s proposal, which started `mate`: its
+/// decision names that mate.
+fn accepted(db: &Connection, id: &str, mate: &str) -> rusqlite::Result<()> {
+    db.execute(
+        "UPDATE routes SET decision = json_set(decision, '$.propose.mate_id', ?2) WHERE id = ?1",
+        params![id, mate],
     )?;
     Ok(())
 }
@@ -232,11 +262,14 @@ fn mate_of(v: &RouteView) -> Option<&str> {
 
 // ---- undo and reassign (docs/PROJECTS-PHASE-4.md, 4.5) -----------------
 
-/// Where a route and its message stand, for an undo or a reassign.
+/// Where a route and its message stand, for an undo, a reassign or an
+/// accept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Stage {
     /// The router decides, or the route waits behind one: no message yet.
     Deciding,
+    /// It proposed a new mate, which waits for the owner: no message yet.
+    Proposed,
     /// Its message waits for the mate: in its queue, behind a running turn,
     /// held for a limit reset, or in a session the mate hasn't moved to.
     Queued,
@@ -252,12 +285,15 @@ pub(super) enum Stage {
 pub(super) enum Move {
     Undo,
     Reassign,
+    /// The owner's yes to a proposed mate.
+    Accept,
 }
 
 /// What a move does to the message the route delivered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Effect {
-    /// Nothing reached a mate: the router's answer is dropped when it comes.
+    /// Nothing reached a mate: the router's answer, if it is still to
+    /// come, goes nowhere.
     Drop,
     /// The mate gives it back, and the empty session a clear made for it
     /// goes.
@@ -266,6 +302,8 @@ pub(super) enum Effect {
     Withdraw,
     /// The mate keeps it, and its answer.
     Keep,
+    /// The proposed mate starts, and the message goes to it.
+    Create,
 }
 
 /// Why a move is refused.
@@ -275,6 +313,8 @@ pub(super) enum Refused {
     Answered,
     Undone,
     Reassigned,
+    /// An accept of a route that proposed no mate, or no longer does.
+    NotProposed,
 }
 
 /// The moves a route allows: what each does to its message, and the state
@@ -283,15 +323,18 @@ pub(super) fn transition(from: Stage, by: Move) -> Result<(Effect, RouteState), 
     let effect = match (from, by) {
         (Stage::Undone, _) => return Err(Refused::Undone),
         (Stage::Reassigned, _) => return Err(Refused::Reassigned),
+        (Stage::Proposed, Move::Accept) => Effect::Create,
+        (_, Move::Accept) => return Err(Refused::NotProposed),
         (Stage::Answered, Move::Undo) => return Err(Refused::Answered),
         (Stage::Answered, Move::Reassign) => Effect::Keep,
-        (Stage::Deciding, _) => Effect::Drop,
+        (Stage::Deciding | Stage::Proposed, _) => Effect::Drop,
         (Stage::Queued, _) => Effect::Unqueue,
         (Stage::Taken, _) => Effect::Withdraw,
     };
     let to = match by {
         Move::Undo => RouteState::Undone,
         Move::Reassign => RouteState::Reassigned,
+        Move::Accept => RouteState::Delivered,
     };
     Ok((effect, to))
 }
@@ -329,6 +372,7 @@ fn moving(db: &Connection, id: &str) -> Result<Moving> {
 fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
     match r.view.state {
         RouteState::Deciding => return Ok(Stage::Deciding),
+        RouteState::Proposed => return Ok(Stage::Proposed),
         RouteState::Undone => return Ok(Stage::Undone),
         RouteState::Reassigned => return Ok(Stage::Reassigned),
         RouteState::Delivered => {}
@@ -366,6 +410,25 @@ fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
 }
 
 impl Core {
+    /// `GET /v1/routes/proposed`: every open proposal, oldest first.
+    pub fn proposals(&self) -> Result<Vec<RouteView>> {
+        let inner = self.lock();
+        let raw: Vec<String> = inner
+            .db
+            .prepare(concat!(
+                "SELECT ",
+                route_json!(),
+                " FROM routes r WHERE r.state = 'proposed' ORDER BY r.rowid"
+            ))?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(raw
+            .iter()
+            .map(|r| parse_view(r))
+            .collect::<serde_json::Result<_>>()
+            .map_err(anyhow::Error::from)?)
+    }
+
     /// `POST /v1/routes/{id}/undo`: takes the message back from its mate,
     /// as [`transition`] allows, and returns what the owner sent.
     pub fn undo_route(&self, id: &str) -> Result<UndoneRoute> {
@@ -379,6 +442,19 @@ impl Core {
         )?;
         let route = self.publish_moved(&inner, id, kept.as_deref())?;
         Self::audit(&inner, "route_undo", mate_of(&r.view), id);
+        // A mate's handoff the owner didn't take: its sender hears so.
+        if let (RouteState::Proposed, Some(RouteDecision::Propose { name, .. })) =
+            (r.view.state, &r.view.decision)
+        {
+            if let Some(h) = factory::held_handoff(&inner, id)? {
+                let line = format!(
+                    "The owner didn't start `{name}`, so nobody got your handoff \"{}\". \
+                     Hand it to a mate in the project, or tell the owner where it stands.",
+                    truncate(&h.task, 120)
+                );
+                self.tell(&mut inner, &h.from, &line, Some(&h.run));
+            }
+        }
         Ok(UndoneRoute {
             route,
             text: r.text,
@@ -406,23 +482,106 @@ impl Core {
             self.room(&inner, Some(to))?;
         }
         let kept = self.apply(&mut inner, &r, effect)?;
-        Self::engage(&mut inner, to);
-        let msg = self.deliver(
-            &mut inner,
-            to,
-            EventKind::Chat,
-            &r.text,
-            &r.attachments,
-            None,
-            None,
-            Some(About::Reassign(id.to_owned(), r.view.workspace)),
-            IntoSession::Current,
-            None,
-            now_ms(),
-        )?;
+        let about = About::Reassign(id.to_owned(), r.view.workspace);
+        let (route, handed) = self.hand_on(&mut inner, id, &r, to, about)?;
         self.publish_moved(&inner, id, kept.as_deref())?;
         Self::audit(&inner, "route_reassign", Some(to), id);
-        Ok(*msg.route.expect("a reassign's message has its route"))
+        if handed {
+            drop(inner);
+            self.switch_due(Some(to));
+        }
+        Ok(route)
+    }
+
+    /// `POST /v1/routes/{id}/accept`: the owner's yes to a proposed mate.
+    /// It starts in the route's project, on the model new mates get, with
+    /// the proposed name and role, and gets the message. With `mate` a mate
+    /// there is gets it instead, as a reassign. A name a mate in the project
+    /// has by then is refused with the clash. Returns the route that
+    /// delivered it.
+    pub fn accept_route(&self, id: &str, mate: Option<&str>) -> Result<RouteView> {
+        let (name, role, n) = {
+            let inner = self.lock();
+            let r = moving(&inner.db, id)?;
+            self.allowed(&inner, &r, Move::Accept)?;
+            if let Some(to) = mate {
+                drop(inner);
+                return self.reassign_route(id, to);
+            }
+            let Some(RouteDecision::Propose { name, role, .. }) = r.view.decision else {
+                return Err(CoreError::Conflict("it proposes no new mate".into()));
+            };
+            let n = r.view.workspace;
+            if let Some(l) = by_name(&inner, &name, Some(n)) {
+                return Err(CoreError::Conflict(format!(
+                    "{} is in {} now, so a new `{name}` can't start there; give it the \
+                     message instead",
+                    l.label(),
+                    workspaces::title(&inner.db, n)
+                )));
+            }
+            (name, role, n)
+        };
+        let started = self.create(CreateMate {
+            name: Some(name),
+            workspace: Some(n),
+            ..Default::default()
+        })?;
+        let mut inner = self.lock();
+        Self::set_role(&mut inner, &started.id, &role)?;
+        // Answered meanwhile, by another accept or an undo: the mate stays,
+        // and the message doesn't move.
+        let r = moving(&inner.db, id)?;
+        self.allowed(&inner, &r, Move::Accept)?;
+        accepted(&inner.db, id, &started.id)?;
+        let about = About::Route(id.to_owned());
+        let (route, handed) = self.hand_on(&mut inner, id, &r, &started.id, about)?;
+        self.emit(StreamEvent::Route {
+            route: route.clone(),
+        });
+        Self::audit(&inner, "route_accept", Some(&started.id), id);
+        if handed {
+            drop(inner);
+            self.switch_due(Some(&started.id));
+        }
+        Ok(route)
+    }
+
+    /// Gives route `r`'s message to mate `to`, recorded on the route as
+    /// `about` says: a mate's handoff goes on as that handoff, in its run,
+    /// and the owner's message as a chat. Returns the route that delivered
+    /// it, and whether it was a handoff, after which `to` may move into the
+    /// run's session.
+    fn hand_on(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        r: &Moving,
+        to: &str,
+        about: About,
+    ) -> Result<(RouteView, bool)> {
+        let (msg, handed) = match factory::held_handoff(inner, id)? {
+            Some(h) => (self.receive_handoff(inner, &h, to, Some(about))?, true),
+            None => {
+                Self::engage(inner, to);
+                let msg = self.deliver(
+                    inner,
+                    to,
+                    EventKind::Chat,
+                    &r.text,
+                    &r.attachments,
+                    None,
+                    None,
+                    Some(about),
+                    IntoSession::Current,
+                    None,
+                    now_ms(),
+                )?;
+                (msg, false)
+            }
+        };
+        let route = msg.route.expect("a moved message has its route");
+        Ok((*route, handed))
     }
 
     /// What move `by` does to route `r`, or why it can't.
@@ -439,6 +598,10 @@ impl Core {
                 }
                 Refused::Undone => "it was already undone".into(),
                 Refused::Reassigned => "it was already reassigned".into(),
+                Refused::NotProposed => match &r.view.decision {
+                    Some(RouteDecision::Propose { .. }) => "it was already accepted".into(),
+                    _ => "it proposes no new mate".into(),
+                },
             })
         })
     }
@@ -462,7 +625,8 @@ impl Core {
         };
         let open = inner.live.get(&mate).is_some_and(|l| !l.closing);
         match effect {
-            Effect::Drop => Ok(None),
+            // An accept starts its mate itself.
+            Effect::Drop | Effect::Create => Ok(None),
             Effect::Keep => Ok(Some(msg.clone())),
             Effect::Unqueue => {
                 if open {

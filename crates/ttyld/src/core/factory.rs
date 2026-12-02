@@ -12,7 +12,7 @@ use std::process::Command;
 use super::*;
 use ttyl_api::api::{
     ActivityDay, ActivityView, CreateRoutine, FactoryView, HandoffView, IssueSource, MergeState,
-    MergeView, PutWorkspace, RepoActivity, RoleView, RunView,
+    MergeView, PutWorkspace, RepoActivity, RoleView, RouteDecision, RouteState, RouteView, RunView,
 };
 
 /// Handoffs allowed in one run before mates must go back to the owner.
@@ -428,6 +428,59 @@ pub(super) fn current_run(inner: &Inner, mate_id: &str) -> Option<String> {
         .and_then(|(kind, run)| (kind == "handoff").then_some(run).flatten())
 }
 
+/// Who a handoff goes to.
+enum Receiver {
+    Mate(String),
+    /// A name no mate or profile has: a new mate the owner may accept.
+    Proposed(String),
+}
+
+/// A handoff on its way to its receiver: who sent it, from which project,
+/// in which run, and what.
+pub(super) struct Handing {
+    pub from: String,
+    pub from_label: String,
+    pub workspace: u32,
+    pub run: String,
+    pub task: String,
+    pub context: Option<String>,
+    /// When the sender handed it off.
+    pub at: i64,
+}
+
+/// The handoff route `id` holds, when it is a mate's handoff that waited
+/// as a proposal.
+pub(super) fn held_handoff(inner: &Inner, id: &str) -> rusqlite::Result<Option<Handing>> {
+    let row = inner
+        .db
+        .query_row(
+            "SELECT r.from_id, m.number, m.name, r.workspace, r.run, r.text, r.context,
+                    r.created_at
+             FROM routes r LEFT JOIN mates m ON m.id = r.from_id
+             WHERE r.id = ?1 AND r.from_id IS NOT NULL AND r.run IS NOT NULL",
+            [id],
+            |r| {
+                let number: Option<u32> = r.get(1)?;
+                let name: Option<String> = r.get(2)?;
+                Ok(Handing {
+                    from: r.get(0)?,
+                    from_label: match (number, name) {
+                        (Some(n), Some(name)) => format!("#{n} {name}"),
+                        (Some(n), None) => format!("#{n}"),
+                        _ => "a closed mate".into(),
+                    },
+                    workspace: r.get(3)?,
+                    run: r.get(4)?,
+                    task: r.get(5)?,
+                    context: r.get(6)?,
+                    at: r.get(7)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(row)
+}
+
 impl Core {
     /// Open merge requests make their mate's icon show `ask`.
     pub(super) fn open_merges_of(inner: &Inner, mate_id: &str) -> usize {
@@ -443,9 +496,10 @@ impl Core {
 
     /// Finds the mate a handoff goes to: by number any open mate, by name
     /// one in the roster of the workspace the sender works in, starting one
-    /// there when a profile of that name exists. Returns `Err` with a
+    /// there when a profile of that name exists. Any other name a new mate
+    /// can have becomes a proposal to the owner. Returns `Err` with a
     /// message for the sender.
-    fn handoff_target(&self, from: &str, to: &str) -> Result<String, String> {
+    fn handoff_target(&self, from: &str, to: &str) -> Result<Receiver, String> {
         let want = to
             .trim()
             .trim_start_matches(['@', '#'])
@@ -474,6 +528,11 @@ impl Core {
             None => {
                 if self.profile_dir(&want).is_err() {
                     let inner = self.lock();
+                    // No mate anywhere has it: a new mate the owner may
+                    // start. One outside this roster must be invited first.
+                    if router::valid_name(&want) && super::by_name(&inner, &want, None).is_none() {
+                        return Ok(Receiver::Proposed(want));
+                    }
                     let mut there: Vec<(u32, String)> = roster::roster(&inner, from_ws)
                         .filter(|l| l.rec.id != from)
                         .map(|l| (l.rec.number, l.label()))
@@ -504,10 +563,43 @@ impl Core {
         if id == from {
             return Err("that's you; hand it to another mate".into());
         }
-        Ok(id)
+        Ok(Receiver::Mate(id))
     }
 
-    /// The `handoff` tool. `None` when the frame came on a stale connection.
+    /// Handoffs `from` sent in the last hour, and handoffs in `run`. A
+    /// proposal counts from when it was sent until the owner gives it to a
+    /// mate, when its handoff counts instead; one the owner declined still
+    /// counts.
+    pub(super) fn handoffs_sent(
+        inner: &Inner,
+        from: &str,
+        run: Option<&str>,
+        now: i64,
+    ) -> (u32, u32) {
+        let count = |sql: &str, p: &[&dyn rusqlite::ToSql]| -> u32 {
+            inner.db.query_row(sql, p, |r| r.get(0)).unwrap_or(0)
+        };
+        let hour = now - 3_600_000;
+        let sent = count(
+            "SELECT (SELECT COUNT(*) FROM handoffs WHERE from_id = ?1 AND created_at > ?2)
+                  + (SELECT COUNT(*) FROM routes WHERE from_id = ?1 AND created_at > ?2
+                       AND state IN ('proposed', 'undone'))",
+            &[&from, &hour],
+        );
+        let hops = run.map_or(0, |run| {
+            count(
+                "SELECT (SELECT COUNT(*) FROM handoffs WHERE run = ?1)
+                      + (SELECT COUNT(*) FROM routes WHERE from_id IS NOT NULL AND run = ?1
+                           AND state IN ('proposed', 'undone'))",
+                &[&run],
+            )
+        });
+        (sent, hops)
+    }
+
+    /// The `handoff` tool. `None` when the frame came on a stale connection;
+    /// `Some(text)` in the result is the tool's answer when it isn't the
+    /// usual one: a proposal's.
     pub(super) fn on_handoff(
         &self,
         from: &str,
@@ -515,17 +607,16 @@ impl Core {
         to: &str,
         task: &str,
         context: Option<&str>,
-    ) -> Option<Result<(), String>> {
-        let stale = |core: &Core| {
-            let inner = core.lock();
+    ) -> Option<Result<Option<String>, String>> {
+        let live = |inner: &Inner| {
             inner
                 .live
                 .get(from)
                 .and_then(|l| l.channel.as_ref())
                 .map(|c| c.0)
-                != Some(conn)
+                == Some(conn)
         };
-        if stale(self) {
+        if !live(&self.lock()) {
             return None;
         }
         let task = task.trim();
@@ -535,168 +626,255 @@ impl Core {
         let now = now_ms();
         {
             let inner = self.lock();
-            let sent: u32 = inner
-                .db
-                .query_row(
-                    "SELECT COUNT(*) FROM handoffs WHERE from_id = ?1 AND created_at > ?2",
-                    params![from, now - 3_600_000],
-                    |r| r.get(0),
-                )
-                .unwrap_or(0);
+            let run = current_run(&inner, from);
+            let (sent, hops) = Self::handoffs_sent(&inner, from, run.as_deref(), now);
             if sent >= HANDOFFS_PER_HOUR {
                 return Some(Err(format!(
                     "you've handed off {sent} times this hour; stop and reply to the owner"
                 )));
             }
-            if let Some(run) = current_run(&inner, from) {
-                let hops: u32 = inner
-                    .db
-                    .query_row(
-                        "SELECT COUNT(*) FROM handoffs WHERE run = ?1",
-                        [&run],
-                        |r| r.get(0),
-                    )
-                    .unwrap_or(0);
-                if hops >= MAX_RUN_HANDOFFS {
-                    return Some(Err(format!(
-                        "this run has had {hops} handoffs; reply to the owner with where it \
-                         stands instead"
-                    )));
-                }
+            if hops >= MAX_RUN_HANDOFFS {
+                return Some(Err(format!(
+                    "this run has had {hops} handoffs; reply to the owner with where it \
+                     stands instead"
+                )));
             }
         }
-        let to_id = match self.handoff_target(from, to) {
-            Ok(id) => id,
+        let receiver = match self.handoff_target(from, to) {
+            Ok(r) => r,
             Err(e) => return Some(Err(e)),
         };
         let mut inner = self.lock();
-        if inner
-            .live
-            .get(from)
-            .and_then(|l| l.channel.as_ref())
-            .map(|c| c.0)
-            != Some(conn)
-        {
+        if !live(&inner) {
             return None;
         }
-        let Some((to_label, to_rec)) = inner.live.get(&to_id).map(|l| (l.label(), l.rec.clone()))
-        else {
+        let h = Handing {
+            from: from.to_owned(),
+            from_label: inner.live.get(from).map(Live::label).unwrap_or_default(),
+            workspace: inner
+                .live
+                .get(from)
+                .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec)),
+            run: current_run(&inner, from).unwrap_or_else(|| new_id("r")),
+            task: truncate(task, MAX_TASK_CHARS),
+            context: context
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(|c| truncate(c, MAX_TASK_CHARS)),
+            at: now,
+        };
+        let to_id = match receiver {
+            Receiver::Mate(id) => id,
+            Receiver::Proposed(name) => {
+                return Some(self.propose_handoff(&mut inner, &h, &name).map(Some));
+            }
+        };
+        let Some(to_label) = inner.live.get(&to_id).map(Live::label) else {
             return Some(Err("that mate just closed".into()));
         };
-        let from_label = inner.live.get(from).map(Live::label).unwrap_or_default();
-        let from_workspace = inner
-            .live
-            .get(from)
-            .map_or(1, |l| sessions::runs_in(&inner.db, &l.rec));
-        let run = current_run(&inner, from).unwrap_or_else(|| new_id("r"));
-        let task = truncate(task, MAX_TASK_CHARS);
-        let content = match context.map(str::trim).filter(|c| !c.is_empty()) {
-            Some(c) => format!("{task}\n\n{}", truncate(c, MAX_TASK_CHARS)),
-            None => task.clone(),
-        };
-        let result = (|| -> rusqlite::Result<HandoffView> {
-            // The receiver continues its own conversation in the run: the
-            // message waits in that session until the mate is in it. A new
-            // one is in the run's workspace when the receiver is in its
-            // roster.
-            let run_workspace = sessions::run_workspace(&inner.db, &run)?.unwrap_or(from_workspace);
-            let session = sessions::of_run(&inner.db, &to_rec, &run, run_workspace, &task, now)?;
-            let mut msg = insert_message(
-                &mut inner,
-                &to_id,
-                Role::User,
-                EventKind::Handoff,
-                &content,
-                None,
-                None,
-                None,
-            )?;
-            inner.db.execute(
-                "UPDATE messages SET from_label = ?2, run = ?3, session_id = ?4 WHERE id = ?1",
-                params![msg.id, from_label, run, session],
-            )?;
-            if msg.session.as_deref() == Some(session.as_str()) {
-                inner.db.execute(
-                    "UPDATE sessions SET state = ?2 WHERE id = ?1",
-                    params![session, SessionState::Active.as_str()],
-                )?;
-            }
-            msg.from = Some(from_label.clone());
-            msg.run = Some(run.clone());
-            msg.session = Some(session);
-            let h = HandoffView {
-                id: new_id("h"),
-                run: run.clone(),
-                from_id: from.into(),
-                from_label: from_label.clone(),
-                to_id: to_id.clone(),
-                to_label: to_label.clone(),
-                task: task.clone(),
-                msg_id: msg.id.clone(),
-                created_at: now,
-            };
-            inner.db.execute(
-                &format!("INSERT INTO handoffs ({HANDOFF_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"),
-                params![
-                    h.id, h.run, h.from_id, h.from_label, h.to_id, h.to_label, h.task, h.msg_id,
-                    h.created_at
-                ],
-            )?;
-            sessions::note_run(&inner.db, &run, from_workspace, &task, now)?;
-            sessions::hand_over(&inner.db, from, &run)?;
-            // Handing off answers what the sender was working on.
-            mark_answered(&mut inner, from, None, now)?;
-            let mut note = insert_message(
-                &mut inner,
-                from,
-                Role::System,
-                EventKind::Handoff,
-                &format!("Handed to {to_label}: {}", first_line(&task)),
-                None,
-                None,
-                None,
-            )?;
-            inner.db.execute(
-                "UPDATE messages SET run = ?2, delivered_at = ?3, answered_at = ?3 WHERE id = ?1",
-                params![note.id, run, now],
-            )?;
-            note.run = Some(run.clone());
-            self.emit(StreamEvent::Message { message: note });
-            self.emit(StreamEvent::Message { message: msg });
-            Ok(h)
-        })();
-        let h = match result {
-            Ok(h) => h,
-            Err(e) => return Some(Err(e.to_string())),
-        };
-        if let Some(l) = inner.live.get_mut(from) {
+        let sent = self
+            .hand_over_from(&mut inner, &h, &format!("Handed to {to_label}"))
+            .and_then(|()| self.receive_handoff(&mut inner, &h, &to_id, None));
+        if let Err(e) = sent {
+            return Some(Err(e.to_string()));
+        }
+        drop(inner);
+        // Into its session in the run now, unless it is mid-turn; then the
+        // tick does it once the turn ends.
+        self.switch_due(Some(&to_id));
+        Some(Ok(None))
+    }
+
+    /// The sender's side of handoff `h`: its work is answered and waits in
+    /// the run, and its box notes `what` (`Handed to #2 eng`) with the task.
+    fn hand_over_from(&self, inner: &mut Inner, h: &Handing, what: &str) -> Result<()> {
+        sessions::note_run(&inner.db, &h.run, h.workspace, &h.task, h.at)?;
+        sessions::hand_over(&inner.db, &h.from, &h.run)?;
+        // Handing off answers what the sender was working on.
+        mark_answered(inner, &h.from, None, h.at)?;
+        let mut note = insert_message(
+            inner,
+            &h.from,
+            Role::System,
+            EventKind::Handoff,
+            &format!("{what}: {}", first_line(&h.task)),
+            None,
+            None,
+            None,
+        )?;
+        inner.db.execute(
+            "UPDATE messages SET run = ?2, delivered_at = ?3, answered_at = ?3 WHERE id = ?1",
+            params![note.id, h.run, h.at],
+        )?;
+        note.run = Some(h.run.clone());
+        self.emit(StreamEvent::Message { message: note });
+        if let Some(l) = inner.live.get_mut(&h.from) {
             if matches!(l.reported, Some((ChannelState::Working, _))) {
-                l.reported = Some((ChannelState::Done, now));
+                l.reported = Some((ChannelState::Done, h.at));
                 l.reported_note = None;
             }
         }
-        if let Some(l) = inner.live.get_mut(&to_id) {
+        self.refresh(inner, &h.from, false);
+        let _ = self.publish_session(inner, &h.from);
+        Ok(())
+    }
+
+    /// The receiver's side of handoff `h`: mate `to` gets it in its session
+    /// in the run, where it waits until the mate is in it, and the run gains
+    /// a step. `route` is the owner's accept or reassign of a handoff that
+    /// waited as a proposal, which the message records. The caller then
+    /// runs `switch_due` for `to`, without the lock.
+    pub(super) fn receive_handoff(
+        &self,
+        inner: &mut Inner,
+        h: &Handing,
+        to: &str,
+        route: Option<About>,
+    ) -> Result<MessageView> {
+        let Some((to_label, to_rec)) = inner.live.get(to).map(|l| (l.label(), l.rec.clone()))
+        else {
+            return Err(CoreError::NotFound(format!("no open mate `{to}`")));
+        };
+        let now = now_ms();
+        // The receiver continues its own conversation in the run: the
+        // message waits in that session until the mate is in it. A new one
+        // is in the run's workspace when the receiver is in its roster.
+        let run_workspace = sessions::run_workspace(&inner.db, &h.run)?.unwrap_or(h.workspace);
+        let session = sessions::of_run(&inner.db, &to_rec, &h.run, run_workspace, &h.task, now)?;
+        let content = match &h.context {
+            Some(c) => format!("{}\n\n{c}", h.task),
+            None => h.task.clone(),
+        };
+        let mut msg = insert_message(
+            inner,
+            to,
+            Role::User,
+            EventKind::Handoff,
+            &content,
+            None,
+            None,
+            None,
+        )?;
+        inner.db.execute(
+            "UPDATE messages SET from_label = ?2, run = ?3, session_id = ?4 WHERE id = ?1",
+            params![msg.id, h.from_label, h.run, session],
+        )?;
+        if msg.session.as_deref() == Some(session.as_str()) {
+            inner.db.execute(
+                "UPDATE sessions SET state = ?2 WHERE id = ?1",
+                params![session, SessionState::Active.as_str()],
+            )?;
+        }
+        msg.from = Some(h.from_label.clone());
+        msg.run = Some(h.run.clone());
+        msg.session = Some(session);
+        match route {
+            Some(About::Route(id)) => {
+                msg.route = Some(Box::new(routes::link(&inner.db, &id, &msg)?));
+            }
+            Some(About::Reassign(old, n)) => {
+                msg.route = Some(Box::new(routes::replace(inner, &old, n, &msg)?));
+            }
+            _ => {}
+        }
+        let handoff = HandoffView {
+            id: new_id("h"),
+            run: h.run.clone(),
+            from_id: h.from.clone(),
+            from_label: h.from_label.clone(),
+            to_id: to.to_owned(),
+            to_label,
+            task: h.task.clone(),
+            msg_id: msg.id.clone(),
+            // When the sender sent it: the limits count it from then.
+            created_at: h.at,
+        };
+        inner.db.execute(
+            &format!(
+                "INSERT INTO handoffs ({HANDOFF_COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+            ),
+            params![
+                handoff.id,
+                handoff.run,
+                handoff.from_id,
+                handoff.from_label,
+                handoff.to_id,
+                handoff.to_label,
+                handoff.task,
+                handoff.msg_id,
+                handoff.created_at
+            ],
+        )?;
+        self.emit(StreamEvent::Message {
+            message: msg.clone(),
+        });
+        if let Some(l) = inner.live.get_mut(to) {
             l.last_user_msg_at = Some(now);
             l.last_activity_at = now;
             l.nudged = false;
         }
         Self::audit(
-            &inner,
+            inner,
             "handoff",
-            Some(from),
-            &format!("to {to_id} in {} ({} chars)", h.run, content.len()),
+            Some(&h.from),
+            &format!("to {to} in {} ({} chars)", h.run, content.len()),
         );
-        let _ = flush(&mut inner, &to_id);
-        self.refresh(&mut inner, &to_id, false);
-        self.refresh(&mut inner, from, false);
-        let _ = self.publish_session(&inner, from);
-        let _ = self.publish_session(&inner, &to_id);
-        self.emit(StreamEvent::Handoff { handoff: h });
-        drop(inner);
-        // Into its session in the run now, unless it is mid-turn; then the
-        // tick does it once the turn ends.
-        self.switch_due(Some(&to_id));
-        Some(Ok(()))
+        let _ = flush(inner, to);
+        self.refresh(inner, to, false);
+        let _ = self.publish_session(inner, to);
+        self.emit(StreamEvent::Handoff { handoff });
+        Ok(msg)
+    }
+
+    /// A handoff to `name`, which no mate in the sender's project has and no
+    /// profile starts, waits as a proposal for the owner
+    /// (docs/PROJECTS-PHASE-4.md, 4.6). The sender's part is done, as with
+    /// any handoff; the new mate gets it once the owner accepts. Returns the
+    /// tool's answer.
+    fn propose_handoff(
+        &self,
+        inner: &mut Inner,
+        h: &Handing,
+        name: &str,
+    ) -> Result<String, String> {
+        let proposed = (|| -> Result<RouteView> {
+            let id = new_id("rt");
+            let decision = RouteDecision::Propose {
+                name: name.to_owned(),
+                role: truncate(&first_line(&h.task), router::ROLE_CHARS),
+                mate_id: None,
+            };
+            inner.db.execute(
+                "INSERT INTO routes (id, workspace, rule, decision, state, text, from_id, run,
+                                     context, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    id,
+                    h.workspace,
+                    RouteRule::Handoff.as_str(),
+                    serde_json::to_string(&decision).map_err(anyhow::Error::from)?,
+                    RouteState::Proposed.as_str(),
+                    h.task,
+                    h.from,
+                    h.run,
+                    h.context,
+                    h.at
+                ],
+            )?;
+            self.hand_over_from(
+                inner,
+                h,
+                &format!("Proposed a new mate `{name}` to the owner"),
+            )?;
+            Ok(routes::view(&inner.db, &id)?)
+        })();
+        let route = proposed.map_err(|e| e.to_string())?;
+        Self::audit(inner, "route_proposed", Some(&h.from), &route.id);
+        self.emit(StreamEvent::Route { route });
+        Ok(format!(
+            "proposed a new mate `{name}` to the owner; it gets the task once they accept. \
+             Now reply to the person with one line"
+        ))
     }
 
     /// The `request_merge` tool: files a merge card for the owner.

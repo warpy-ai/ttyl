@@ -304,7 +304,8 @@ fn the_prototypes_three_examples_route_as_it_did() {
         ),
         Ok(RouteDecision::Propose {
             name: "billing".into(),
-            role: "payments and Stripe webhooks".into()
+            role: "payments and Stripe webhooks".into(),
+            mate_id: None
         })
     );
     assert_eq!(
@@ -686,10 +687,6 @@ async fn every_failure_goes_to_the_lead_with_why() {
         (
             r#"{"mate": "eng", "session": "se_nope"}"#,
             "no such session for that mate",
-        ),
-        (
-            r#"{"new_mate": {"name": "billing", "role": "payments"}}"#,
-            "proposals come with 4.6",
         ),
     ] {
         answering(&f, answer);

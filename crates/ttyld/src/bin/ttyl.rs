@@ -1368,7 +1368,14 @@ async fn main() -> anyhow::Result<()> {
                         r.workspace,
                         r.state.as_str(),
                         r.rule.as_str(),
-                        r.decision.as_ref().and_then(|d| d.mate_id()).unwrap_or("-"),
+                        match &r.decision {
+                            Some(ttyl_api::api::RouteDecision::Propose {
+                                name,
+                                mate_id: None,
+                                ..
+                            }) => format!("new mate {name}"),
+                            d => d.as_ref().and_then(|d| d.mate_id()).unwrap_or("-").into(),
+                        },
                         r.why.map(|w| format!(" ({w})")).unwrap_or_default()
                     ),
                     StreamEvent::Artifact { artifact: a } => println!(

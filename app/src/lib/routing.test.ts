@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { route, routeKeysLive, routeLine, ROUTE_KEYS_MS, switchTo, toRequest, type Target } from './routing.ts'
+import { chipped, proposalKey, proposalLine, shownProposal, withProposal } from './routing.ts'
 import type { MateView } from './types.ts'
 
 function c(number: number, name: string | null): MateView {
@@ -286,6 +287,59 @@ describe('routeKeysLive', () => {
     expect(routeKeysLive({ ...sent, route: { ...sent.route, state: 'deciding' } }, '', at)).toBe(true)
     expect(routeKeysLive({ ...sent, route: { ...sent.route, state: 'undone' } }, '', at)).toBe(false)
     expect(routeKeysLive({ ...sent, route: { ...sent.route, state: 'reassigned' } }, '', at)).toBe(false)
+  })
+})
+
+describe('proposed mates', () => {
+  const nameOf = (id: string) => ({ c1: '#1 pm', c4: '#4 billing' })[id] ?? id
+  const billing = { propose: { name: 'billing', role: 'payments, Stripe webhooks' } }
+  const proposed = { rule: 'router' as const, id: 'rt_1', state: 'proposed' as const, workspace: 1, decision: billing, text: 'set up Stripe webhooks' }
+
+  test("the card's line, and the chip once you started it", () => {
+    expect(proposalLine(proposed)).toBe('new mate: billing (payments, Stripe webhooks)')
+    expect(proposalLine({ ...proposed, decision: { propose: { name: 'billing2', role: '' } } })).toBe('new mate: billing2')
+    expect(routeLine(proposed, nameOf)).toBe('new mate: billing (payments, Stripe webhooks)')
+    // A proposal has its card, not a chip; the message it delivered does.
+    expect(chipped(proposed)).toBe(false)
+    const started = { ...proposed, state: 'delivered' as const, decision: { propose: { ...billing.propose, mate_id: 'c4' } } }
+    expect(chipped(started)).toBe(true)
+    expect(routeLine(started, nameOf)).toBe('→ #4 billing · new mate')
+  })
+
+  test('the open list follows route events', () => {
+    const second = { ...proposed, id: 'rt_2', workspace: 2 }
+    let list = withProposal(withProposal([], proposed), second)
+    expect(list.map((r) => r.id)).toEqual(['rt_1', 'rt_2'])
+    // Answered: it leaves. A route that never proposed changes nothing.
+    list = withProposal(list, { ...proposed, state: 'delivered' })
+    expect(list.map((r) => r.id)).toEqual(['rt_2'])
+    expect(withProposal(list, { rule: 'router', id: 'rt_9', state: 'delivered', workspace: 1 })).toBe(list)
+  })
+
+  test('the card shows the oldest in your project, or the one ⌘K picked', () => {
+    const later = { ...proposed, id: 'rt_2' }
+    const elsewhere = { ...proposed, id: 'rt_3', workspace: 2 }
+    const list = [elsewhere, proposed, later]
+    expect(shownProposal(list, 1, null)?.id).toBe('rt_1')
+    expect(shownProposal(list, 2, null)?.id).toBe('rt_3')
+    expect(shownProposal(list, 3, null)).toBe(null)
+    expect(shownProposal(list, 1, 'rt_3')?.id).toBe('rt_3')
+    expect(shownProposal(list, 1, 'rt_gone')?.id).toBe('rt_1')
+  })
+
+  test('⏎, Esc and 1–9 act only with the field empty', () => {
+    const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({ key: k, metaKey: false, altKey: false, ctrlKey: false, shiftKey: false, ...mods })
+    expect(proposalKey(key('Enter'), '')).toBe('accept')
+    expect(proposalKey(key('Escape'), '')).toBe('back')
+    expect(proposalKey(key('2'), '')).toBe(2)
+    expect(proposalKey(key('0'), '')).toBe(null)
+    expect(proposalKey(key('e'), '')).toBe(null)
+    // With text every key types, and modifiers belong to other shortcuts.
+    expect(proposalKey(key('Enter'), 'and also')).toBe(null)
+    expect(proposalKey(key('2'), 'x')).toBe(null)
+    expect(proposalKey(key('Enter', { metaKey: true }), '')).toBe(null)
+    expect(proposalKey(key('Enter', { shiftKey: true }), '')).toBe(null)
+    expect(proposalKey(key('2', { altKey: true }), '')).toBe(null)
   })
 })
 

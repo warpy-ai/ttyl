@@ -61,6 +61,8 @@ export interface PaletteHooks {
   undoRoute(): void
   /** Sends it to a mate you pick instead. */
   reassignRoute(): void
+  /** Puts a proposed mate the bar isn't showing on its card (docs/PROJECTS-PHASE-4.md, 4.6). */
+  answerProposal(): void
 }
 
 /** A ⌘K entry that applies to a mate, or to a mate and a project, `when` it says. */
@@ -145,6 +147,8 @@ export function paletteActions(
     picks?: ReadonlyMap<number, string | null | undefined>
     /** The chip of the bar's last route, while an undo or a reassign may apply to it. */
     lastRoute?: string | null
+    /** Proposed mates waiting for you that the bar's card isn't showing. */
+    proposals?: number
   },
   h: PaletteHooks,
 ): PaletteAction[] {
@@ -155,6 +159,8 @@ export function paletteActions(
     out.push({ id: 'route-undo', group: 'Mates', label: t('Undo the last route'), hint: o.lastRoute, keys: '⌘Z', run: h.undoRoute })
     out.push({ id: 'route-reassign', group: 'Mates', label: t('Reassign the last message…'), hint: o.lastRoute, keys: '⌘R', run: h.reassignRoute })
   }
+  if (o.proposals)
+    out.push({ id: 'proposal', group: 'Mates', label: t('Answer the proposal…'), hint: t('new mates waiting: {n}', { n: o.proposals }), run: h.answerProposal })
   for (const m of mates) {
     const name = label(m)
     out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })

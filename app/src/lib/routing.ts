@@ -315,7 +315,7 @@ export function routedTo(r: RouteView): string | null {
   if ('continue' in d) return d.continue.mate_id
   if ('switch_back' in d) return d.switch_back.mate_id
   if ('clear' in d) return d.clear.mate_id
-  return null
+  return d.propose.mate_id ?? null
 }
 
 /**
@@ -324,6 +324,7 @@ export function routedTo(r: RouteView): string | null {
  * fix”`), and what you did with it since.
  */
 export function routeLine(r: RouteView, nameOf: (id: string) => string): string {
+  if (r.state === 'proposed') return proposalLine(r)
   if (r.state === 'undone') return t('undone')
   if (r.state === 'reassigned') return r.reassigned_to ? t('reassigned to {name}', { name: nameOf(r.reassigned_to) }) : t('reassigned')
   const to = routedTo(r)
@@ -335,12 +336,13 @@ export function routeLine(r: RouteView, nameOf: (id: string) => string): string 
   const d = r.decision!
   if ('switch_back' in d) return t('→ {name} · ↩ resumed “{title}”', { name, title: r.session_title ?? '' })
   if ('clear' in d) return t('→ {name} · new session “{title}”', { name, title: r.session_title ?? d.clear.title ?? '' })
+  if ('propose' in d) return t('→ {name} · new mate', { name })
   return `→ ${name}`
 }
 
-/** Routes shown as a chip: the ones ttyld decided, and your reassigns. */
+/** Routes shown as a chip: the ones ttyld decided, and your reassigns. A proposal has its card instead. */
 export function chipped(r: RouteView): boolean {
-  return r.rule === 'router' || r.rule === 'lead' || r.rule === 'owner'
+  return (r.rule === 'router' || r.rule === 'lead' || r.rule === 'owner') && r.state !== 'proposed'
 }
 
 /**
@@ -363,4 +365,42 @@ export interface SentRoute {
 /** Whether ⌘Z and ⌘R act on `last` now: with the field empty, within 30 seconds of the send. */
 export function routeKeysLive(last: SentRoute | null, text: string, now: number): boolean {
   return !!last && !text && now - last.at < ROUTE_KEYS_MS && movable(last.route)
+}
+
+// ---- proposed mates (docs/PROJECTS-PHASE-4.md, 4.6) ---------------------
+
+/** A proposal's line: `new mate: billing (payments, Stripe webhooks)`. */
+export function proposalLine(r: RouteView): string {
+  const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
+  if (!p) return t('new mate')
+  return p.role ? t('new mate: {name} ({role})', { name: p.name, role: p.role }) : t('new mate: {name}', { name: p.name })
+}
+
+/** The open proposals, oldest first, after a route event: a proposal joins or changes, anything else leaves. */
+export function withProposal(list: RouteView[], r: RouteView): RouteView[] {
+  const known = list.some((x) => x.id === r.id)
+  if (!r.id || (!known && r.state !== 'proposed')) return list
+  if (r.state !== 'proposed') return list.filter((x) => x.id !== r.id)
+  return known ? list.map((x) => (x.id === r.id ? r : x)) : [...list, r]
+}
+
+/** The proposal the bar's card shows: the one ⌘K picked, else the oldest in project `n`. */
+export function shownProposal(list: RouteView[], n: number, picked: string | null): RouteView | null {
+  return list.find((r) => r.id === picked) ?? list.find((r) => (r.workspace ?? 1) === n) ?? null
+}
+
+/**
+ * What a key does to the card with the field empty: ⏎ starts the mate,
+ * Esc puts the message back, and 1–9 gives it to that mate. Any other key
+ * types, and with text in the field every key does.
+ */
+export function proposalKey(
+  e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'altKey' | 'ctrlKey' | 'shiftKey'>,
+  text: string,
+): 'accept' | 'back' | number | null {
+  if (text || e.metaKey || e.altKey || e.ctrlKey) return null
+  if (e.key === 'Enter' && !e.shiftKey) return 'accept'
+  if (e.key === 'Escape') return 'back'
+  if (/^[1-9]$/.test(e.key)) return Number(e.key)
+  return null
 }

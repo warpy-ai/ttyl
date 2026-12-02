@@ -24,6 +24,8 @@ import {
   type SentRoute,
   type Target,
 } from '../lib/routing.ts'
+import { proposalKey, proposalLine, shownProposal, withProposal } from '../lib/routing.ts'
+import { Proposal } from '../components/Proposal.tsx'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { inRoster, rosterCalls } from '../lib/roster.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
@@ -713,8 +715,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   async function reassignRoute(r: RouteView, id: string) {
     setError(null)
     try {
-      const next = await bridge.api<RouteView>('POST', `/v1/routes/${r.id}/reassign`, { mate_id: id })
-      setLastRoute({ route: next, at: Date.now(), open: true })
+      // A proposal goes to a mate there is through its accept (4.6).
+      const move = r.state === 'proposed' ? 'accept' : 'reassign'
+      const next = await bridge.api<RouteView>('POST', `/v1/routes/${r.id}/${move}`, { mate_id: id })
+      setLastRoute(chipped(next) ? { route: next, at: Date.now(), open: true } : null)
       void bridge.openBox(id, { focus: false })
     } catch (e) {
       setError(String((e as Error).message ?? e))
@@ -752,6 +756,69 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const nameOfMate = (id: string) => {
     const c = open.find((x) => x.id === id)
     return c ? label(c) : t('a closed mate')
+  }
+
+  // ---- proposed mates: the card, ⏎, 1–9 and Esc (docs/PROJECTS-PHASE-4.md, 4.6) ----
+  /** Open proposals of a new mate, oldest first. */
+  const [proposals, setProposals] = useState<RouteView[]>([])
+  /** The proposal ⌘K "Answer the proposal…" put on the card. */
+  const [pickedProposal, setPickedProposal] = useState<string | null>(null)
+  const [answering, setAnswering] = useState(false)
+  useEffect(() => {
+    // An older ttyld has none.
+    const load = () => void bridge.api<RouteView[]>('GET', '/v1/routes/proposed').then(setProposals, () => setProposals([]))
+    load()
+    const offConn = bridge.onConnection((up) => up && load())
+    const off = bridge.onEvent((ev) => ev.type === 'route' && setProposals((l) => withProposal(l, ev.route)))
+    return () => (off(), offConn())
+  }, [bridge])
+  const proposal = shownProposal(proposals, workspace, pickedProposal)
+  const otherProposals = proposals.filter((r) => r.id !== proposal?.id)
+
+  /** ⏎ on the card: the proposed mate starts and gets the message. */
+  async function acceptProposal(r: RouteView) {
+    setError(null)
+    try {
+      const done = await bridge.api<RouteView>('POST', `/v1/routes/${r.id}/accept`, {})
+      setProposals((l) => l.filter((x) => x.id !== r.id))
+      setLastRoute(chipped(done) ? { route: done, at: Date.now(), open: true } : null)
+      const to = routedTo(done)
+      if (to) void bridge.openBox(to, { focus: false })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+    input.current?.focus()
+  }
+
+  /** Esc on the card: your message goes back in the field; a mate's handoff is declined, and it hears so. */
+  async function putBack(r: RouteView) {
+    if (!r.from) return undoRoute(r)
+    setError(null)
+    try {
+      await bridge.api<UndoneRoute>('POST', `/v1/routes/${r.id}/undo`)
+      setProposals((l) => l.filter((x) => x.id !== r.id))
+      setCmdNote(t('Declined. {name} hears that nobody got it.', { name: nameOfMate(r.from) }))
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
+  /** 1–9 on the card: mate #n in the proposal's project gets the message instead. */
+  function giveTo(r: RouteView, n: number): boolean {
+    const c = open.find((x) => x.number === n && !x.parent && inRoster(x, r.workspace ?? workspace))
+    if (c) void reassignRoute(r, c.id)
+    return !!c
+  }
+
+  /** ⌘K "Answer the proposal…": the ones the card isn't showing. */
+  function proposalList(): PaletteAction[] {
+    return otherProposals.map((r) => ({
+      id: `proposal:${r.id}`,
+      group: 'Mates' as const,
+      label: proposalLine(r),
+      hint: r.from ? t('from {name}', { name: nameOfMate(r.from) }) : r.text,
+      run: () => setPickedProposal(r.id ?? null),
+    }))
   }
 
   async function answerAsk(how: 'yes' | 'no' | number) {
@@ -957,6 +1024,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         names,
         picks: new Map([...wsList.values()].map((w) => [w.n, w.lead])),
         lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
+        proposals: otherProposals.length,
       },
       {
         talkTo: (m) => targetNumber(m.number),
@@ -996,6 +1064,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         setRole: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askRole(m.id)),
         undoRoute: () => movableRoute && moveRef.current(movableRoute, 'undo'),
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
+        answerProposal: () => (setPalette(false), setAnswering(true)),
       },
     )
   }
@@ -1197,6 +1266,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         if (e.key === 'Backspace' && !text) return (e.preventDefault(), void answerAsk('no'))
       }
     }
+    // A proposed mate's card, with the field empty: ⏎ starts it, 1–9 gives
+    // the message to that mate, Esc puts it back.
+    if (proposal && !options.length && !attachedRef.current.length) {
+      const k = proposalKey(e, text)
+      if (k === 'accept') return (e.preventDefault(), void acceptProposal(proposal))
+      if (k === 'back') return (e.preventDefault(), void putBack(proposal))
+      if (typeof k === 'number' && giveTo(proposal, k)) return e.preventDefault()
+    }
     if (options.length) {
       if (e.key === 'ArrowDown') return (e.preventDefault(), setActive((a) => (a + 1) % options.length))
       if (e.key === 'ArrowUp') return (e.preventDefault(), setActive((a) => (a - 1 + options.length) % options.length))
@@ -1214,6 +1291,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       e.preventDefault()
       return moveRef.current(lastRoute.route, move)
     }
+    // Otherwise ⌘R gives the card's proposal to a mate you pick by name.
+    if (move === 'reassign' && proposal && !text) return (e.preventDefault(), moveRef.current(proposal, 'reassign'))
     // ⌘. stops the addressed mate, as in a terminal.
     if (e.metaKey && e.key === '.') return (e.preventDefault(), void stopAddressed())
     // ⌥↑ takes the newest queued message back to edit.
@@ -1353,7 +1432,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           // ⌘R: the project's roster, 1–9 or a name, then ⏎.
           <Palette
             actions={reassignList(reassigning)}
-            placeholder={t('Reassign to… 1–9 or a name, then ⏎')}
+            placeholder={reassigning.state === 'proposed' ? t('Give it to… 1–9 or a name, then ⏎') : t('Reassign to… 1–9 or a name, then ⏎')}
             digits
             onClose={(ran) => {
               setReassigning(null)
@@ -1361,7 +1440,18 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             }}
           />
         )}
-        {moving && !palette && !reassigning && (
+        {answering && !palette && (
+          // ⌘K "Answer the proposal…": the picked one goes on the card.
+          <Palette
+            actions={proposalList()}
+            placeholder={t('Which proposal? It goes on the card')}
+            onClose={() => {
+              setAnswering(false)
+              input.current?.focus()
+            }}
+          />
+        )}
+        {moving && !palette && !reassigning && !answering && (
           // A session's new mate: its project's roster, 1–9 or a name, then ⏎.
           <Palette
             actions={sessionReassignList(moving)}
@@ -1474,6 +1564,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       )}
       {(attached.length > 0 || saving > 0) && (
         <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
+      )}
+      {proposal && !options.length && (
+        <Proposal
+          r={proposal}
+          from={proposal.from ? open.find((c) => c.id === proposal.from) : undefined}
+          keys={!text && !attached.length}
+          onAccept={() => void acceptProposal(proposal)}
+          onGive={() => moveRef.current(proposal, 'reassign')}
+          onBack={() => void putBack(proposal)}
+        />
       )}
       {routeChip && (
         <RouteStrip

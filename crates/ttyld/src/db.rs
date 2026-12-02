@@ -515,6 +515,14 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN withdrawn_at INTEGER",
     "ALTER TABLE messages ADD COLUMN withdrawn_told_at INTEGER",
     "CREATE INDEX IF NOT EXISTS routes_replaced ON routes(replaced_by) WHERE replaced_by IS NOT NULL",
+    // Proposed mates (core/routes.rs, 4.6): each project's proposals, and a
+    // handoff to a name nobody has, which waits as one: its sender, its run
+    // and its context (`text` is its task).
+    "CREATE INDEX IF NOT EXISTS routes_proposed ON routes(workspace) WHERE state = 'proposed'",
+    "ALTER TABLE routes ADD COLUMN from_id TEXT",
+    "ALTER TABLE routes ADD COLUMN run TEXT",
+    "ALTER TABLE routes ADD COLUMN context TEXT",
+    "CREATE INDEX IF NOT EXISTS routes_handoffs ON routes(from_id) WHERE from_id IS NOT NULL",
     // Owner reassign of a session (core/sessions.rs, `reassign_session`):
     // the mate the owner gave it to, until it moves there once its mate has
     // left it; and the mate whose worker last held its conversation, while

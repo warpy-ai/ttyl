@@ -7,7 +7,8 @@
 //! role and sessions, the recall hits for the message across the project,
 //! and the message, and answers with one JSON object, parsed once into a
 //! [`RouteDecision`]: a mate, and whether it continues its current session,
-//! switches back to an earlier one or clears into a new one. An answer
+//! switches back to an earlier one or clears into a new one, or a new mate,
+//! which waits for the owner as a proposal (core/routes.rs). An answer
 //! that doesn't parse or names nothing in the roster, an error and a
 //! missed deadline send the message to the project's lead, with a [`Why`].
 //!
@@ -45,7 +46,7 @@ const EARLIER_SESSIONS: u32 = 4;
 /// Recall hits the prompt lists.
 const HINTS: usize = 5;
 /// A proposal's role and a clear's title, in characters.
-const ROLE_CHARS: usize = 120;
+pub(super) const ROLE_CHARS: usize = 120;
 const TITLE_CHARS: usize = 60;
 /// An agent's answer time is its median over this many latest quick calls.
 const TIMED_CALLS: usize = 10;
@@ -124,8 +125,6 @@ pub(super) enum Why {
     NewMateIncomplete,
     NoSuchMate,
     NoSuchSession,
-    /// The router proposed a new mate, which needs 4.6.
-    Proposal,
     Timeout,
     Failed(String),
     /// The mate it picked closed before the message reached it.
@@ -140,7 +139,6 @@ impl std::fmt::Display for Why {
             Why::NewMateIncomplete => f.write_str("a new mate needs a name and a role"),
             Why::NoSuchMate => f.write_str("no such mate"),
             Why::NoSuchSession => f.write_str("no such session for that mate"),
-            Why::Proposal => f.write_str("proposals come with 4.6"),
             Why::Timeout => f.write_str("timeout"),
             Why::Failed(e) => write!(f, "error: {e}"),
             Why::Gone(name) => write!(f, "{name} closed while the router decided"),
@@ -245,6 +243,7 @@ pub(super) fn parse(raw: &str, seats: &[Seat]) -> Result<RouteDecision, Why> {
         return Ok(RouteDecision::Propose {
             name,
             role: truncate(&role, ROLE_CHARS),
+            mate_id: None,
         });
     }
     let mate = seat(seats, &text(a.get("mate"))).ok_or(Why::NoSuchMate)?;
@@ -287,7 +286,7 @@ fn seat<'a>(seats: &'a [Seat], name: &str) -> Option<&'a Seat> {
 
 /// A new mate's name: a lowercase letter, then up to 15 more letters,
 /// digits or dashes.
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && name.len() <= 16
@@ -356,7 +355,7 @@ pub(super) enum Routed {
     /// The project has no open mate: a new one starts there.
     NoMate,
     /// It waits for the router: its route, `deciding`.
-    Deciding(RouteView),
+    Deciding(Box<RouteView>),
 }
 
 /// The fixed rules: none open, or one.
@@ -431,7 +430,7 @@ impl Core {
         let id = routes::open(&inner.db, n, text, attachments, now_ms())?;
         let route = routes::view(&inner.db, &id)?;
         self.drain_later(&mut inner, n);
-        Ok(Routed::Deciding(route))
+        Ok(Routed::Deciding(Box::new(route)))
     }
 
     /// Starts deciding project `n`'s routes unless that already runs.
@@ -575,9 +574,10 @@ impl Core {
         });
         Self::audit(&inner, "router", Some(&call.lead), &detail.to_string());
         // Placed by the router while the mate it named is still in the
-        // project; otherwise with the lead, as it stands now.
+        // project; otherwise with the lead, as it stands now. A new mate
+        // waits for the owner.
         let placed = decided.and_then(|d| match d.mate_id() {
-            None => Err(Why::Proposal),
+            None => Ok(d),
             Some(m) if seated(&inner, n).iter().any(|l| l.rec.id == m) => Ok(d),
             Some(m) => {
                 let name = call
@@ -589,6 +589,9 @@ impl Core {
             }
         });
         match placed {
+            Ok(decision @ RouteDecision::Propose { .. }) => {
+                self.propose(&inner, route, &decision, &called)
+            }
             Ok(decision) => self.land(
                 &mut inner,
                 n,
@@ -617,6 +620,36 @@ impl Core {
                 }
             },
         }
+    }
+
+    /// The router proposed a new mate: the route waits for the owner, and
+    /// nothing is delivered.
+    fn propose(
+        &self,
+        inner: &Inner,
+        route: &Deciding,
+        decision: &RouteDecision,
+        called: &Called,
+    ) -> Result<Option<String>> {
+        if !routes::still_deciding(&inner.db, &route.id)? {
+            return Ok(None);
+        }
+        routes::decide(
+            &inner.db,
+            &route.id,
+            &Decided {
+                rule: RouteRule::Router,
+                decision,
+                why: None,
+                call_ms: Some(called.ms),
+                agent: Some(&called.pick.agent),
+                model: called.pick.model.as_deref(),
+            },
+        )?;
+        let view = routes::propose(&inner.db, &route.id)?;
+        Self::audit(inner, "route_proposed", None, &route.id);
+        self.emit(StreamEvent::Route { route: view });
+        Ok(None)
     }
 
     /// A project with no open mate left: a new one there takes it.

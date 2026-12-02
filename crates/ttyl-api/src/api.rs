@@ -558,6 +558,9 @@ pub enum RouteRule {
     Owner,
     /// A client that didn't send `via`.
     Unknown,
+    /// A mate handed work to a name no mate or profile has: it waits as a
+    /// proposal from that mate (docs/PROJECTS-PHASE-4.md, 4.6).
+    Handoff,
 }
 
 impl RouteRule {
@@ -573,6 +576,7 @@ impl RouteRule {
             Self::Lead => "lead",
             Self::Owner => "owner",
             Self::Unknown => "unknown",
+            Self::Handoff => "handoff",
         }
     }
     pub fn parse(s: &str) -> Self {
@@ -586,6 +590,7 @@ impl RouteRule {
             "router" => Self::Router,
             "lead" => Self::Lead,
             "owner" => Self::Owner,
+            "handoff" => Self::Handoff,
             _ => Self::Unknown,
         }
     }
@@ -621,19 +626,25 @@ pub enum RouteDecision {
         #[serde(default)]
         title: Option<String>,
     },
-    /// A new mate, which the owner accepts (4.6). Until then it goes to the
-    /// lead.
-    Propose { name: String, role: String },
+    /// A new mate, which waits for the owner (4.6). `mate_id` is the mate
+    /// the owner's accept started.
+    Propose {
+        name: String,
+        role: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mate_id: Option<String>,
+    },
 }
 
 impl RouteDecision {
-    /// The mate it sends the message to; none for a proposal.
+    /// The mate it sends the message to; none for a proposal the owner
+    /// hasn't accepted.
     pub fn mate_id(&self) -> Option<&str> {
         match self {
             Self::Continue { mate_id }
             | Self::SwitchBack { mate_id, .. }
             | Self::Clear { mate_id, .. } => Some(mate_id),
-            Self::Propose { .. } => None,
+            Self::Propose { mate_id, .. } => mate_id.as_deref(),
         }
     }
 }
@@ -647,6 +658,9 @@ pub enum RouteState {
     /// Its message went to the mate.
     #[default]
     Delivered,
+    /// It proposed a new mate, and waits for the owner to accept it,
+    /// give the message to a mate there is, or put it back (4.6).
+    Proposed,
     /// The owner took it back: its text went back to the input bar.
     Undone,
     /// The owner sent it to another mate, on a new route with rule
@@ -659,6 +673,7 @@ impl RouteState {
         match self {
             Self::Deciding => "deciding",
             Self::Delivered => "delivered",
+            Self::Proposed => "proposed",
             Self::Undone => "undone",
             Self::Reassigned => "reassigned",
         }
@@ -693,6 +708,13 @@ pub struct RouteView {
     /// On a reassigned route: the mate the owner sent the message to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reassigned_to: Option<String>,
+    /// On a mate's handoff that waits as a proposal: that mate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// On a proposed route: what the new mate gets, the owner's message or
+    /// the handoff's task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 /// `POST /v1/routes/{id}/undo`: the route, now `undone`, and what the owner
@@ -710,6 +732,16 @@ pub struct UndoneRoute {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReassignRoute {
     pub mate_id: String,
+}
+
+/// `POST /v1/routes/{id}/accept`: the owner's answer to a proposed mate
+/// (docs/PROJECTS-PHASE-4.md, 4.6). `None` starts it; a mate there is gets
+/// the message instead, as a reassign. The answer is the route that
+/// delivered it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcceptRoute {
+    #[serde(default)]
+    pub mate_id: Option<String>,
 }
 
 /// `POST /v1/sessions/{id}/reassign`, and `POST /v1/runs/{id}/reassign` for

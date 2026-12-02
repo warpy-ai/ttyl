@@ -339,7 +339,7 @@ export const TOOLS = [
   {
     name: 'handoff',
     description:
-      "Hand the next step to another mate in this workspace, by name (pm, eng, review, or a global mate invited in) or by number. ttyl starts that mate if it isn't open. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
+      "Hand the next step to another mate in this workspace, by name (pm, eng, review, or a global mate invited in) or by number. ttyl starts that mate if it isn't open. A name no mate has becomes a new mate the person is asked to start; it gets the task once they accept. The person sees the handoff in both boxes and in the team stand-up. Handing off finishes your part, so reply with one line afterwards.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -590,13 +590,14 @@ args: unknown,
     }
     case 'handoff': {
       const a = ArgsSchemas.handoff.parse(args)
-      await hub.request({
+      // A name nobody has comes back as a proposal to the person, in ttyld's words.
+      const text = await hub.request({
         type: 'handoff',
         to: a.to,
         task: a.task,
         ...(a.context?.trim() ? { context: a.context } : {}),
       })
-      return `handed to ${a.to}; now reply to the person with one line`
+      return text || `handed to ${a.to}; now reply to the person with one line`
     }
     case 'request_merge': {
       const a = ArgsSchemas.request_merge.parse(args)

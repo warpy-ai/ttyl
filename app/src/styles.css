@@ -454,6 +454,8 @@ button { font: inherit; color: inherit; }
 .ask-strip .what { color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ask-strip .chip.answer.primary { background: var(--text); color: var(--glass); }
 .ask-strip .chip.answer.primary .key { background: transparent; color: inherit; opacity: 0.7; }
+/* A proposed mate's card (4.6): what you sent goes on a line of its own. */
+.ask-strip.proposal .said { flex-basis: 100%; padding: 0 2px; color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Menus (/ commands, @ names, ⌘K, the inbox, stashed drafts) sit above
    the bar without taking room: the cards under them stay where they are. */
 .bar-float {
