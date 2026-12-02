@@ -28,6 +28,8 @@ export interface AcpOptions {
   mcpServers?: Record<string, McpServer>
   /** Keeps the session id, so a restart resumes it where the agent can. */
   home: string
+  /** Hears each session id it starts or loads, for ttyld's ledger of ttyl's own. */
+  nativeId?(id: string): void
   version: string
   /** The memory folders it reads or writes without asking (memory-access.ts). */
   memory?: MemoryRoots
@@ -317,6 +319,7 @@ export function createAcp(o: AcpOptions): Backend {
         currentMode = r?.modes?.currentModeId ?? null
         startedMode = currentMode
         await setModel(o.rpc, o.agent, saved, o.model, r?.models, log)
+        o.nativeId?.(saved)
         return saved
       } catch (e) {
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
@@ -333,6 +336,7 @@ export function createAcp(o: AcpOptions): Backend {
     startedMode = currentMode
     introduce = !!o.instructions && !append
     writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
+    o.nativeId?.(r.sessionId)
     await setModel(o.rpc, o.agent, r.sessionId, o.model, r?.models, log)
     return r.sessionId
   }

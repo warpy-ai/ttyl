@@ -125,6 +125,14 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
   const ttyl = ttylCommand(process.env.TTYL_MCP_CONFIG)
   const ttylServer: Record<string, McpServer> = ttyl ? { ttyl: { type: 'stdio', ...ttyl, env: { TTYL_TOOLS: socket } } } : {}
   if (!ttyl) log('no ttyl server in the MCP config: the agent gets no mate tools')
+  // Each thread or session id the agent gives this worker goes to ttyld
+  // once, so an import never takes it for one of the owner's.
+  const reported = new Set<string>()
+  const nativeId = (id: string) => {
+    if (reported.has(id)) return
+    reported.add(id)
+    hub.request({ type: 'native_id', agent: agent.id, id }).catch((e) => log(`session id report failed: ${e}`))
+  }
   return createTurnWorker({
     hub,
     log,
@@ -143,7 +151,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
       const rpc = new Rpc(processTransport(command, agent.args, { cwd, env, log: stderr }), { jsonrpc: agent.protocol === 'acp', log })
       // Read at each start, like the Claude worker, so a new connector is there.
       const mcpServers = { ...loadMcpServers(process.env.TTYL_MCP_CONFIG, undefined, log), ...ttylServer }
-      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory }
+      const common = { rpc, ask, live, cwd, instructions, home, version: VERSION, log, mcpServers, memory, nativeId }
       return agent.protocol === 'codex'
         ? createCodex({
             ...common,
