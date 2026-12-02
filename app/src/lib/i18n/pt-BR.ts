@@ -127,6 +127,7 @@ const ptBR: Record<string, string> = {
   'Nothing yet.': 'Nada ainda.',
   'unnamed': 'sem nome',
   'archived': 'arquivado',
+  'backlog': 'backlog',
   'No messages': 'Sem mensagens',
   'Nothing needs you.': 'Nada precisa de você.',
   'None.': 'Nenhum.',

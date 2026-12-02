@@ -172,6 +172,19 @@ final class RouteWireTests: XCTestCase {
                                                             updatedAt: 9, lastMessage: "ok")))
     }
 
+    func testDecodesABacklogSessionAndWhereItCameFrom() {
+        let frame = StreamFrame.parse(#"{"seq":5,"type":"session","session":{"id":"se_9","title":"Login redirect loop","state":"backlog","agent":"codex","mate_id":null,"run_id":null,"updated_at":7,"last_message":"Fixed.","outcome":"Fixed.","workspace":2,"imported":{"agent":"codex","folder":"/src/shop","last_active":7,"gone":true}}}"#)
+        XCTAssertEqual(frame?.event, .session(SessionView(
+            id: "se_9", title: "Login redirect loop", state: .backlog, agent: "codex", mateId: nil,
+            updatedAt: 7, lastMessage: "Fixed.", outcome: "Fixed.", workspace: 2,
+            imported: ImportedFrom(agent: "codex", folder: "/src/shop", lastActive: 7, gone: true))))
+        // A backlog session joins no mate's list.
+        var board = Board()
+        board.sessions["pm"] = [SessionView(id: "se_1", title: "spec", mateId: "pm", updatedAt: 3)]
+        if case .session(let s)? = frame?.event { board.merge(session: s) }
+        XCTAssertEqual(board.sessions["pm"]?.map(\.id), ["se_1"])
+    }
+
     func testDecodesARunAndItsActiveStep() throws {
         let runs = try decode([RunView].self, #"""
         [{"id":"run_1","started_at":1,"updated_at":5,

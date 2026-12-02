@@ -870,7 +870,9 @@ public struct UndoneRoute: Codable, Equatable, Sendable {
 // ---- sessions and runs (docs/PROJECTS-PHASE-4.md, 4.7) ---------------------
 
 public enum SessionState: String, Codable, Sendable {
-    case active, waiting, done, archived
+    /// `backlog`: imported from another agent, with no mate until one picks
+    /// it up (docs/PROJECTS-PHASE-5.md, 5.0).
+    case active, waiting, done, archived, backlog
 
     public init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
@@ -894,17 +896,20 @@ public struct SessionView: Codable, Equatable, Sendable, Identifiable {
     /// What it did, in one line, once wrapped up.
     public var outcome: String?
     public var workspace: Int
+    /// Where an import brought it in from; nil for ttyl's own.
+    public var imported: ImportedFrom?
 
     enum CodingKeys: String, CodingKey {
-        case id, title, state, agent, mateId, runId, updatedAt, lastMessage, outcome, workspace
+        case id, title, state, agent, mateId, runId, updatedAt, lastMessage, outcome, workspace, imported
     }
 
     public init(id: String, title: String, state: SessionState = .done, agent: String = "claude",
                 mateId: String?, runId: String? = nil, updatedAt: Int64, lastMessage: String? = nil,
-                outcome: String? = nil, workspace: Int = 1) {
+                outcome: String? = nil, workspace: Int = 1, imported: ImportedFrom? = nil) {
         self.id = id; self.title = title; self.state = state; self.agent = agent
         self.mateId = mateId; self.runId = runId; self.updatedAt = updatedAt
         self.lastMessage = lastMessage; self.outcome = outcome; self.workspace = workspace
+        self.imported = imported
     }
 
     public init(from decoder: Decoder) throws {
@@ -919,6 +924,23 @@ public struct SessionView: Codable, Equatable, Sendable, Identifiable {
         lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
         outcome = try c.decodeIfPresent(String.self, forKey: .outcome)
         workspace = try c.decodeIfPresent(Int.self, forKey: .workspace) ?? 1
+        imported = try? c.decodeIfPresent(ImportedFrom.self, forKey: .imported)
+    }
+}
+
+/// An imported session's life outside ttyl.
+public struct ImportedFrom: Codable, Equatable, Sendable {
+    /// The agent it ran on.
+    public var agent: String
+    /// The folder it ran in, where it resumes.
+    public var folder: String
+    /// Its last turn there, Unix ms.
+    public var lastActive: Int64
+    /// The folder no longer exists.
+    public var gone: Bool
+
+    public init(agent: String, folder: String, lastActive: Int64, gone: Bool = false) {
+        self.agent = agent; self.folder = folder; self.lastActive = lastActive; self.gone = gone
     }
 }
 

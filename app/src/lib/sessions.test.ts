@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { mergeSettled } from './inbox.ts'
 import { mergeMessage, mergeSession, sessionDividers } from './sessions.ts'
 import type { MessageView, SessionView } from './types.ts'
 
@@ -77,4 +78,19 @@ test('a reassigned session leaves its first mate\'s box and list and lands after
   expect(mergeSession(pmList, gone, 'c_1').map((s) => s.id)).toEqual(['b'])
   expect(mergeSession([session('e', 'E', 1)], gone, 'c_2').map((s) => s.id)).toEqual(['a', 'e'])
   expect(mergeSession(pmList, { ...session('z', 'Z'), mate_id: 'c_2' }, 'c_1')).toBe(pmList)
+})
+
+test('a backlog session decodes with where it came from and joins no mate\'s list or the Settled group (docs/PROJECTS-PHASE-5.md, 5.0)', () => {
+  const wire =
+    '{"id":"se_9","title":"Login redirect loop","state":"backlog","agent":"codex","mate_id":null,"run_id":null,' +
+    '"updated_at":7,"last_message":"Fixed.","outcome":"Fixed.","workspace":2,' +
+    '"imported":{"agent":"codex","folder":"/src/shop","last_active":7,"gone":false}}'
+  const backlog: SessionView = JSON.parse(wire)
+  expect(backlog.state).toBe('backlog')
+  expect(backlog.imported).toEqual({ agent: 'codex', folder: '/src/shop', last_active: 7, gone: false })
+  const pmList = [session('a', 'A', 2)]
+  expect(mergeSession(pmList, backlog, 'c_1')).toBe(pmList)
+  // The project's list has it.
+  expect(mergeSession(pmList, backlog).map((s) => s.id)).toEqual(['se_9', 'a'])
+  expect(mergeSettled([], backlog)).toEqual([])
 })
