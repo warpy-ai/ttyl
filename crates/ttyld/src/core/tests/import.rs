@@ -537,6 +537,67 @@ async fn a_changed_transcript_refreshes_its_session_only_while_it_is_in_the_back
     assert_eq!(fx.history(&session).len(), 3);
 }
 
+/// The history keeps what the owner typed. Claude Desktop's reminder before
+/// it goes; a turn that opens with a tag (a command, a task notification,
+/// ttyl's own channel) isn't the owner's.
+#[tokio::test]
+async fn the_history_keeps_what_the_owner_typed() {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    let id = fx.uuid();
+    fx.claude_under(
+        &shop,
+        &id,
+        &[
+            owner(&id, &shop, "<command-name>/clear</command-name>", 1),
+            owner(
+                &id,
+                &shop,
+                "<system-reminder>\nNo linked sessions.\n</system-reminder>\nfix the login redirect",
+                2,
+            ),
+            reply(&id, &shop, "msg_1", "On it.", 3),
+            owner(
+                &id,
+                &shop,
+                "<task-notification>\n<status>completed</status>\n</task-notification>",
+                4,
+            ),
+            owner(&id, &shop, "<system-reminder>only this</system-reminder>", 5),
+            reply(&id, &shop, "msg_2", "Fixed.", 6),
+        ],
+    );
+    let ttyls = fx.uuid();
+    fx.claude_under(
+        &shop,
+        &ttyls,
+        &[
+            owner(
+                &ttyls,
+                &shop,
+                "<channel source=\"ttyl\">fix the cart</channel>",
+                1,
+            ),
+            reply(&ttyls, &shop, "msg_3", "Done.", 2),
+        ],
+    );
+
+    let n = fx.import_one(&shop).await.workspace.unwrap();
+
+    let sessions = fx.sessions(n);
+    assert_eq!(
+        sessions
+            .iter()
+            .map(|s| s.title.as_str())
+            .collect::<Vec<_>>(),
+        ["fix the login redirect"]
+    );
+    assert_eq!(
+        fx.history(&sessions[0].id),
+        ["fix the login redirect", "On it.", "Fixed."]
+    );
+}
+
 /// A resume or fork made after the import is a new file carrying the
 /// older id: the backlog session takes it on rather than a second one.
 #[tokio::test]
@@ -828,4 +889,48 @@ async fn an_import_names_each_project_once_and_only_projects_that_exist() {
         refused(vec![one("inode:1:2", Some(9))]),
         CoreError::NotFound(_)
     ));
+}
+
+/// The live check's recall (docs/PROJECTS-PHASE-5.md, 5.3): on a copy of a
+/// throwaway ttyld's database after an import, a new mate in project
+/// `TTYL_LIVE_PROJECT` asks recall at `project` scope. Prints the answer.
+///
+/// ```text
+/// TTYL_LIVE_DB=/tmp/t53/recall/ttyl.db TTYL_LIVE_PROJECT=1 TTYL_LIVE_QUERY=lighthouse \
+/// cargo test -p ttyld --lib core::tests::import::live_recall -- --ignored --nocapture
+/// ```
+#[tokio::test]
+#[ignore]
+async fn live_recall() {
+    let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
+    let db = PathBuf::from(var("TTYL_LIVE_DB"));
+    let dir = db.parent().unwrap();
+    let core = Core::new(
+        Config {
+            data_dir: dir.join("d"),
+            profiles_dir: dir.join("p"),
+            memory_dir: dir.join("m"),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        Arc::new(crate::engine::ManualEngine),
+        crate::db::open(&db).unwrap(),
+    )
+    .unwrap();
+    core.set_hub_url("ws://127.0.0.1:1/channel".into()).unwrap();
+    let mate = core
+        .create(CreateMate {
+            workspace: Some(var("TTYL_LIVE_PROJECT").parse().unwrap()),
+            ..Default::default()
+        })
+        .unwrap();
+    let (conn, _rx) = connect(&core, &mate.id);
+    let frame = ChannelFrame::Recall {
+        req: 1,
+        query: var("TTYL_LIVE_QUERY"),
+        scope: ttyl_api::channel::RecallScope::Project,
+    };
+    match core.channel_frame(&mate.id, conn, frame) {
+        Some(DaemonFrame::Answer { text, .. }) => println!("{text}"),
+        other => panic!("no answer: {other:?}"),
+    }
 }

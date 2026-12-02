@@ -374,25 +374,29 @@ fn each_line(path: &Path, mut each: impl FnMut(&[u8])) -> std::io::Result<u64> {
     }
 }
 
-/// What an agent writes in the owner's turn that the owner didn't type.
-const PREAMBLE: [&str; 10] = [
-    "<environment_context>",
-    "<session_context>",
-    "<user_instructions>",
-    "# AGENTS.md",
-    "<permissions",
-    "<local-command",
-    "<command-name>",
-    "<command-message>",
-    "<system-reminder>",
-    "Caveat:",
-];
+/// What an agent writes in the owner's turn that the owner didn't type and
+/// that doesn't open with a tag.
+const PREAMBLE: [&str; 2] = ["# AGENTS.md", "Caveat:"];
 
 /// A message of a history, when it has text someone typed or the agent
 /// wrote. `at` is Unix ms, 0 when the record had no time.
+///
+/// An owner's turn that opens with a tag is the agent's or the app's: a
+/// session context, a command and its output, a task notification, the
+/// IDE's selection, ttyl's own channel. Claude Desktop puts a
+/// `<system-reminder>` before what the owner typed, so that goes first.
 pub(crate) fn said(owner: bool, text: &str, at: i64) -> Option<Said> {
-    let text = text.trim();
-    (!text.is_empty() && !PREAMBLE.iter().any(|p| text.starts_with(p))).then(|| Said {
+    let mut text = text.trim();
+    while let Some(rest) = owner
+        .then(|| text.strip_prefix("<system-reminder>"))
+        .flatten()
+    {
+        text = rest
+            .split_once("</system-reminder>")
+            .map_or("", |(_, after)| after.trim_start());
+    }
+    let made = (owner && text.starts_with('<')) || PREAMBLE.iter().any(|p| text.starts_with(p));
+    (!text.is_empty() && !made).then(|| Said {
         owner,
         text: text.to_owned(),
         at,
