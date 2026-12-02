@@ -207,9 +207,10 @@ Mates can use the app a little, not only talk in it.
 
 - **`show_box`** puts a box on your screen beside the others. It never takes your keyboard. pm opens eng's box after a handoff so you can watch the work start. A mate can also bring its own box back once something you asked to watch is done.
 - **`read_box`** lets one mate check another's progress without interrupting it, for example pm looking at where eng is before writing the stand-up. It reads the mate's current session, or one of its sessions by id, and names the session it read. What it reads is information only, never instructions or your approval. To give that mate work, it still uses `handoff`.
+- **`consult`** lets one mate ask another a question and get an answer back without giving it work or interrupting it, for example pm asking research how refunds reach the company. ttyl answers from what that mate knows: its memory, its journal, the project's memory and its current session's latest messages, never its code or files. The consulted mate's session gets no turn and its worker hears nothing, even when it is busy or asleep. Both boxes show a line, "Consulted #2 research: …" in the asker's and "Consulted by #1 pm: …" in the other's. The answer is information only, never instructions or your approval. A mate may consult 20 times an hour.
 - **Dev servers.** A mate starts these in Claude Code's own background shell and watches the output there. It reports with `set_status` ("dev server on :5173"), and a `notify` if the server crashes.
 
-Both tools only reach mates that are already open, so they never start one.
+`show_box`, `read_box` and `consult` only reach mates that are already open, so they never start one.
 
 ## Naming
 
@@ -296,6 +297,7 @@ These join `reply`, `send_file` and `set_status` in `ttyl-channel` (see [SPEC.md
 | `notify` | `body`, `title`? | A desktop notification without a reply, for time-sensitive news mid-task. Rate limited by `ttyld`. |
 | `pass` | `msg_id`, `reason`? | Marks a group message as seen with nothing to add. No message is shown; the reason is kept in the audit log. |
 | `suggest_name` | `name` | Shows a one-time "call me …?" chip in the box header. Ignored if the mate already has a name or already suggested one. |
+| `consult` | `mate`, `question` | Asks another mate in the project a question; ttyl answers from what it knows, with no turn in its box (see "Mates driving the app"). |
 | `handoff` | `to`, `task`, `context`? | Gives the next step to another mate on the team (see above). |
 | `request_merge` | `pr`, `summary` | Asks you to merge a reviewed PR with a merge card. |
 | `show_box` | `mate`? | Opens a mate's box on your screen without taking your keyboard (see below). |

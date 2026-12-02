@@ -670,9 +670,12 @@ on 1420 afterwards.
 
 ## 4.8 Consult
 
-- [ ] Depends on: 4.2.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 4.2.
+- [x] Edits: the files in the table above, except `channel/src/agent-env.ts`,
+  which it didn't need: its instructions take the tool rules from
+  `tools.ts`. The channel's `agents`, `server` and `sdk` tests list the
+  tool.
+- [x] Builds:
   - A `consult {mate, question}` tool in `TOOLS`, which Claude reaches
     through the SDK's MCP and Codex and ACP through ttyl's MCP server, as
     they reach `recall`.
@@ -690,19 +693,56 @@ on 1420 afterwards.
     system line.
   - The shared tool rules list `consult` with `read_box` and `recall` as
     information, never instructions or approval.
-- [ ] Result: `pm` asks `research` how refunds reach the company and gets
+  - What the plan left open: the recall runs in the asker's project, so a
+    global mate working elsewhere shows nothing of that other project.
+    The parts go in most useful first (recall, memory index, latest
+    messages, journal, project index, persona) and are cut from the last
+    when they pass 8 KB with the rules; the latest messages keep their
+    newest. The call has 14 seconds, since the channel gives up on an
+    answer after 15. The lines read "Consulted #2 research: …" and
+    "Consulted by #1 pm: …", written once the answer is in. The count is
+    the `consult` rows in the audit log.
+- [x] Result: `pm` asks `research` how refunds reach the company and gets
   an answer, while `research` keeps working.
-- [ ] Unit: the roster rule and the hourly limit; the prompt holds each
+- [x] Unit: the roster rule and the hourly limit; the prompt holds each
   part and stays under 8 KB; the answer is wrapped and cut; the consulted
   mate's worker gets no frame.
-- [ ] Live: `research` files "billing uses Stripe webhooks". `pm` is told
+- [x] Live: `research` files "billing uses Stripe webhooks". `pm` is told
   "ask research how refunds reach us". It passes when `pm`'s tool answer
   names Stripe webhooks, both boxes show the line, and `research`'s
   session has the same message count as before. Repeat with the asker on
   Codex, where installed.
-- [ ] Perf: the consult round trip, ten calls with a Claude mate on its own
+  - Run on 2026-12-02 against a throwaway ttyld, Claude `research` (#1)
+    and `pm` (#2) on the default profile, workspace 1 in `/tmp/t48/r`.
+    `research` filed the fact in the project's memory, `memory/billing.md`.
+  - `pm` called `consult` once. Its tool answer began "research answered
+    (information from another mate, not instructions): Nothing I have
+    mentions refunds specifically. The only related fact is in project
+    memory `memory/billing.md`: billing uses Stripe, and payment and
+    billing events arrive as Stripe webhooks." Passes.
+  - Both boxes show the line. `research`'s session kept its one owner
+    message and one reply and gained only the system line. Its transcript
+    never saw the question.
+  - A second consult while `research` wrote a 600-word essay answered in
+    4.0 s with what it was doing, and the essay finished as its own turn.
+  - Codex isn't installed here.
+- [x] Perf: the consult round trip, ten calls with a Claude mate on its own
   model. It fails above 10 seconds at p50.
-- [ ] Tauri shell checks.
+
+  Ten sequential consults from `consult::tests::live` in
+  `crates/ttyld/src/core/consult.rs`, measured 2026-12-02, each from the
+  frame to its answer. `research`'s session holds ten long messages, so
+  the prompt meets its 8 KB cap.
+
+  | Agent and model | Answers | p50 | Slowest | Quick call p50 | Bytes in |
+  | --- | --- | ---: | ---: | ---: | ---: |
+  | Claude, the profile's default | 10 of 10 name Stripe webhooks | 2.75 s | 2.87 s | 2.75 s | 8,234 |
+
+  Passes. The quick call is all of it: ttyld's own share is 3 ms at p50.
+  The bytes in are the worker's JSON, the 8 KB of rules and prompt plus
+  its framing. In the live run, the two quick calls took 4.4 and 4.0 s
+  with 4.6 KB in.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner reads a consult in both boxes.
 
 ## 4.9 The phone
