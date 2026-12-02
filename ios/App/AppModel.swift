@@ -35,6 +35,22 @@ struct Briefing: Equatable {
     }
 }
 
+/// Your last ask of a project from home, while its chip shows
+/// (docs/PROJECTS-PHASE-4.md, 4.9).
+struct Asked: Equatable {
+    /// Its route, which the board follows.
+    var id: String
+    /// Open the mate once the router picks it.
+    var watch: Bool
+}
+
+/// What an undo gave back, for home's field to pick up.
+struct PutBack: Equatable {
+    var text: String
+    /// The project it was asked in, so it goes back as an ask there.
+    var project: Int
+}
+
 /// The phone's state: the paired Mac, the live board, and every action.
 @MainActor
 final class AppModel: ObservableObject {
@@ -53,8 +69,13 @@ final class AppModel: ObservableObject {
                 let next = e.next(.latest(latest))
                 if next != e { edits[id] = next }
             }
+            askMoved()
         }
     }
+    /// Your last ask, while home shows where it went.
+    @Published private(set) var asked: Asked?
+    /// An undone message on its way back to home's field.
+    @Published var putBack: PutBack?
     /// Your edit of each doc you're editing, by artifact id
     /// (docs/ARTIFACTS-PHASE-3.md, C10). It lives here rather than in the
     /// viewer, so closing the viewer keeps your text.
@@ -85,6 +106,8 @@ final class AppModel: ObservableObject {
     private var dropped = false
     private var backoff: Double = 1
     private var toastTask: Task<Void, Never>?
+    /// Hides the ask's chip 30 seconds after the router decided.
+    private var askTask: Task<Void, Never>?
     /// When the app went to the background (Unix ms).
     private var awaySince: Int64?
     /// Back from a long absence: rebuild the briefing from the snapshot that
@@ -313,6 +336,8 @@ final class AppModel: ObservableObject {
                 for w in ws { board.workspaces[w.n] = w }
             }
             if let u = try? await client.usage() { board.usage = u }
+            // An older ttyld has none.
+            if let p = try? await client.proposals() { board.proposals = p }
             await loadAgents()
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
@@ -570,6 +595,231 @@ final class AppModel: ObservableObject {
                 show(error)
             }
         }
+    }
+
+    // ---- asking a project (docs/PROJECTS-PHASE-4.md, 4.9) --------------------
+
+    /// Asks project `n`: ttyld picks the mate. With `watch`, opens it once
+    /// the router has.
+    func ask(_ text: String, project n: Int, watch: Bool) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        Task {
+            do { sent(try await posted(t, project: n), watch: watch) } catch { show(error) }
+        }
+    }
+
+    private func posted(_ text: String, project n: Int) async throws -> SendResult {
+        #if DEBUG
+        if Demo.isOn {
+            let (b, r) = Demo.ask(board, text, project: n)
+            board = b
+            if let id = r.route?.id {
+                Task { [weak self] in
+                    // The demo's router answers a moment later, as ttyld's quick call would.
+                    try? await Task.sleep(for: .seconds(1.4))
+                    guard let self else { return }
+                    self.board = Demo.decide(self.board, id)
+                }
+            }
+            return r
+        }
+        #endif
+        return try await live().send(SendMessage(ask: text, project: n))
+    }
+
+    /// What an ask came back with: the route the router is deciding, or the
+    /// mate a fixed rule gave it to (the only one, or a new one).
+    private func sent(_ r: SendResult, watch: Bool) {
+        if let route = r.route {
+            askTask?.cancel()
+            askTask = nil
+            asked = Asked(id: route.id, watch: watch)
+            board.follow(route)
+            return
+        }
+        guard let to = r.created.first ?? r.deliveries.first?.mateId else { return }
+        if watch { path.append(.mate(to)) } else { show(t("Sent to {name}", ["name": tag(to)])) }
+    }
+
+    /// The ask's route moved on: open its mate if you watch it, and let
+    /// its chip go 30 seconds after it landed. A proposal has its card
+    /// instead, and an undone or reassigned ask has nothing left to show.
+    private func askMoved() {
+        guard let a = asked, let r = board.routes[a.id] else { return }
+        switch r.state {
+        case .deciding:
+            break
+        case .delivered:
+            // Once: the timer runs from the first time it reads delivered.
+            guard askTask == nil else { break }
+            if a.watch, let to = r.mateId { path.append(.mate(to)) }
+            let id = a.id
+            askTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled, let self, self.asked?.id == id else { return }
+                self.asked = nil
+                self.askTask = nil
+            }
+        case .proposed, .undone, .reassigned:
+            asked = nil
+        }
+    }
+
+    /// `#2 eng`, or "a closed mate".
+    func tag(_ mateId: String) -> String { board.mates[mateId]?.tag ?? t("a closed mate") }
+
+    /// Takes a route's message back into home's field, asked of its project
+    /// again, so sending routes it anew. A mate's handoff proposal is
+    /// declined instead, and that mate hears nobody got it.
+    func undo(_ r: RouteView) {
+        Task {
+            do {
+                let back = try await undone(r)
+                board.merge(proposal: back.route)
+                if let from = r.from {
+                    show(t("Declined. {name} hears that nobody got it.", ["name": tag(from)]))
+                    return
+                }
+                putBack = PutBack(text: back.text, project: r.workspace)
+                path = []
+                show(t("Undone. Your message is back in the field."))
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    private func undone(_ r: RouteView) async throws -> UndoneRoute {
+        #if DEBUG
+        if Demo.isOn {
+            let (b, u) = try Demo.undo(board, r)
+            board = b
+            return u
+        }
+        #endif
+        return try await live().undo(route: r.id)
+    }
+
+    /// Sends a route's message to `mate` instead, on a new route; a
+    /// proposal goes to it through its accept.
+    func reassign(_ r: RouteView, to mate: Mate) {
+        // Read before the move: the stream can say "reassigned" first.
+        let strip = asked?.id == r.id
+        Task {
+            do {
+                let next = try await moved(r, to: mate.id)
+                board.proposals.removeAll { $0.id == r.id }
+                if strip {
+                    // The strip follows the message to its new mate.
+                    askTask?.cancel()
+                    askTask = nil
+                    asked = Asked(id: next.id, watch: false)
+                    board.follow(next)
+                }
+                show(t("Sent to {name}", ["name": mate.tag]))
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    private func moved(_ r: RouteView, to mateId: String) async throws -> RouteView {
+        #if DEBUG
+        if Demo.isOn {
+            let (b, next) = try Demo.reassign(board, r, to: mateId)
+            board = b
+            return next
+        }
+        #endif
+        let client = try live()
+        return try await r.state == .proposed
+            ? client.accept(route: r.id, giving: mateId)
+            : client.reassign(route: r.id, to: mateId)
+    }
+
+    /// Your yes to a proposed mate: it starts with the proposed name and
+    /// role, gets the message, and its conversation opens.
+    func accept(_ r: RouteView) {
+        Task {
+            do {
+                let done = try await accepted(r)
+                board.proposals.removeAll { $0.id == r.id }
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                if let to = done.mateId { path.append(.mate(to)) }
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    private func accepted(_ r: RouteView) async throws -> RouteView {
+        #if DEBUG
+        if Demo.isOn {
+            let (b, done) = try Demo.accept(board, r)
+            board = b
+            return done
+        }
+        #endif
+        return try await live().accept(route: r.id)
+    }
+
+    // ---- sessions and runs (docs/PROJECTS-PHASE-4.md, 4.7) -------------------
+
+    /// A mate's sessions, and the newest runs, for its session list.
+    func loadSessions(of mateId: String) async {
+        #if DEBUG
+        if Demo.isOn {
+            board = Demo.withSessions(board, of: mateId)
+            return
+        }
+        #endif
+        guard let client else { return }
+        do {
+            board.sessions[mateId] = try await client.sessions(of: mateId)
+            // An older ttyld has no runs to move.
+            if let runs = try? await client.runs() { board.runs = runs }
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Gives a session, with its history, to another mate in its project.
+    /// Its mate wraps it up first when it is the current one.
+    func reassign(session s: SessionView, to mate: Mate) {
+        moveWork(s.title, to: mate) { [self] in
+            #if DEBUG
+            if Demo.isOn { return Demo.reassigned(s, to: mate.id) }
+            #endif
+            return try await live().reassign(session: s.id, to: mate.id)
+        }
+    }
+
+    /// Gives a run's current step to another mate.
+    func reassign(run r: RunView, to mate: Mate) {
+        moveWork(r.active?.title ?? r.title, to: mate) { [self] in
+            #if DEBUG
+            if Demo.isOn, let s = r.active { return Demo.reassigned(s, to: mate.id) }
+            #endif
+            return try await live().reassign(run: r.id, to: mate.id)
+        }
+    }
+
+    private func moveWork(_ title: String, to mate: Mate, _ f: @escaping () async throws -> SessionView) {
+        Task {
+            do {
+                board.merge(session: try await f())
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                show(t("Reassigned “{title}” to {name}.", ["title": title, "name": mate.tag]))
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    private func live() throws -> Client {
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        return client
     }
 
     func stop(_ mateId: String) { act { try await $0.stop(mateId) } }

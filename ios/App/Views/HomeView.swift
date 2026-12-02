@@ -3,8 +3,8 @@ import TtylKit
 
 /// Home: the honeycomb as an overview, then the queue. What needs you comes
 /// first, with its decision a tap away; then what's working, put off, and
-/// done. The field in the bar starts a new mate; talking to one happens
-/// inside it.
+/// done. The field in the bar asks a project or starts a mate; talking to
+/// one happens inside it.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: HomeTab = .home
@@ -89,6 +89,11 @@ struct HomeView: View {
                     })
                     .transition(Motion.slide(.top, reduce: reduceMotion))
                 }
+                // A new mate proposed for your ask, or by a mate's handoff: it waits for you.
+                ForEach(board.proposals) { r in
+                    ProposalCard(route: r, showProject: manyWorkspaces)
+                        .transition(Motion.slide(.top, reduce: reduceMotion))
+                }
                 CountHeader(needs: needs, working: working.count)
                 if !needs.isEmpty {
                     group(needs, manyWorkspaces: manyWorkspaces)
@@ -115,6 +120,7 @@ struct HomeView: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 96)
             .animation(reduceMotion ? nil : Motion.settle, value: mates.map(\.id))
+            .animation(reduceMotion ? nil : Motion.settle, value: board.proposals.map(\.id))
         }
         .scrollIndicators(.hidden)
         .overlay(alignment: .top) {

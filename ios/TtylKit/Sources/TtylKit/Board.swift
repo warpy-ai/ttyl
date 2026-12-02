@@ -16,6 +16,15 @@ public struct Board: Equatable, Sendable {
     public var artifacts: [String: ArtifactView] = [:]
     /// Your comments on those docs, by artifact id, oldest first.
     public var comments: [String: [ArtifactComment]] = [:]
+    /// The open proposals of a new mate, oldest first (`GET /v1/routes/proposed`).
+    public var proposals: [RouteView] = []
+    /// The routes of your asks, by id, as the stream moves them on.
+    public var routes: [String: RouteView] = [:]
+    /// The sessions of the mates whose session list the phone opened,
+    /// newest first.
+    public var sessions: [String: [SessionView]] = [:]
+    /// The newest runs, as `GET /v1/runs` listed them.
+    public var runs: [RunView] = []
     /// Where to resume after a reconnect.
     public var resume: Resume?
 
@@ -41,16 +50,24 @@ public struct Board: Equatable, Sendable {
             turns = turns.filter { mates[$0.key] != nil }
             artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
             comments = comments.filter { artifacts[$0.key] != nil }
+            sessions = sessions.filter { mates[$0.key] != nil }
         case .mate(let m):
             mates[m.id] = m
         case .mateClosed(let id):
             mates[id] = nil
             messages[id] = nil
+            sessions[id] = nil
             turns[id] = nil
             artifacts = artifacts.filter { $0.value.mateId != id }
             comments = comments.filter { artifacts[$0.key] != nil }
             approvals = approvals.filter { $0.value.mateId != id }
         case .message(let m):
+            if let r = m.route { follow(moved: r) }
+            // A reassigned session's messages come again with their new
+            // mate: they leave the first one's conversation.
+            for (mate, list) in messages where mate != m.mateId && list.contains(where: { $0.id == m.id }) {
+                messages[mate] = list.filter { $0.id != m.id }
+            }
             // Only conversations the phone has loaded; the rest load on open.
             guard var list = messages[m.mateId] else { break }
             if let i = list.firstIndex(where: { $0.id == m.id }) {
@@ -82,6 +99,11 @@ public struct Board: Equatable, Sendable {
             merge(artifact: a)
         case .artifactComment(let c):
             merge(comment: c)
+        case .route(let r):
+            follow(moved: r)
+            merge(proposal: r)
+        case .session(let s):
+            merge(session: s)
         case .other:
             break
         }
@@ -94,6 +116,51 @@ public struct Board: Equatable, Sendable {
         var byId = Dictionary(loaded.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
         for m in messages[mateId] ?? [] where byId[m.id] == nil { byId[m.id] = m }
         messages[mateId] = byId.values.sorted { $0.createdAt < $1.createdAt }
+    }
+
+    // ---- routes, sessions and runs (docs/PROJECTS-PHASE-4.md) ----------------
+
+    /// Starts following route `r`, one of your asks, as the stream moves it on.
+    public mutating func follow(_ r: RouteView) {
+        guard !r.id.isEmpty else { return }
+        routes[r.id] = r
+        merge(proposal: r)
+    }
+
+    /// A newer view of a route the phone follows.
+    private mutating func follow(moved r: RouteView) {
+        if routes[r.id] != nil { routes[r.id] = r }
+    }
+
+    /// The open proposals after a route moved: a proposal joins or changes,
+    /// anything else leaves.
+    public mutating func merge(proposal r: RouteView) {
+        guard !r.id.isEmpty else { return }
+        if let i = proposals.firstIndex(where: { $0.id == r.id }) {
+            if r.state == .proposed { proposals[i] = r } else { proposals.remove(at: i) }
+        } else if r.state == .proposed {
+            proposals.append(r)
+        }
+    }
+
+    /// A session moved on: it leaves the list of a mate that no longer has
+    /// it, joins its mate's list if the phone has that one, and a run whose
+    /// current step it is shows it.
+    public mutating func merge(session s: SessionView) {
+        for (mate, list) in sessions where mate != s.mateId && list.contains(where: { $0.id == s.id }) {
+            sessions[mate] = list.filter { $0.id != s.id }
+        }
+        if let mate = s.mateId, var list = sessions[mate] {
+            list.removeAll { $0.id == s.id }
+            list.append(s)
+            sessions[mate] = list.sorted { $0.updatedAt > $1.updatedAt }
+        }
+        for i in runs.indices where runs[i].active?.id == s.id { runs[i].active = s }
+    }
+
+    /// Open top-level mates in project `n`'s roster, by number.
+    public func roster(of n: Int) -> [Mate] {
+        mates.values.filter { $0.inRoster(n) }.sorted { $0.number < $1.number }
     }
 
     // ---- views of the board ----------------------------------------------

@@ -13,6 +13,8 @@ struct MateScreen: View {
     @State private var draft = ""
     @State private var atReset = false
     @State private var denying: Approval?
+    @State private var showSessions = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var shownId: String { tab ?? mateId }
 
@@ -40,6 +42,7 @@ struct MateScreen: View {
                 model.artifactOpen = nil
             }
             .sheet(item: $denying) { a in AskSheet(approval: a).presentationDetents([.medium, .large]) }
+            .sheet(isPresented: $showSessions) { SessionsSheet(mateId: mateId).presentationDetents([.medium, .large]) }
             .background {
                 // The artifact viewer hangs here, not on its card, which can scroll out of the list.
                 Color.clear.sheet(item: $model.artifactOpen) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
@@ -89,6 +92,7 @@ struct MateScreen: View {
                 .accessibilityLabel(t("Stop {name}", ["name": mate.label]))
             }
             Menu {
+                Button("Sessions", systemImage: "clock.arrow.circlepath") { showSessions = true }
                 Button("Later", systemImage: "moon") { model.later(mate.id) }
                 Button("Settle", systemImage: "checkmark") { model.settle(mate.id) }
                 Button("Restart", systemImage: "arrow.clockwise") { model.restart(mate.id) }
@@ -185,6 +189,11 @@ struct MateScreen: View {
                        last.id == messages.last?.id {
                         FlowChips(options: last.options) { model.send($0, to: m.id) }
                     }
+                    // This mate handed work to a name nobody has: it waits for you.
+                    ForEach(model.board.proposals.filter { $0.from == m.id }) { r in
+                        ProposalCard(route: r)
+                            .transition(Motion.slide(.bottom, reduce: reduceMotion))
+                    }
                     if let a = approval {
                         ApprovalInline(approval: a, onDenyNote: { denying = a },
                                        onReview: { model.path.append(.review(m.parent ?? m.id)) })
@@ -193,6 +202,7 @@ struct MateScreen: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
+                .animation(reduceMotion ? nil : Motion.settle, value: model.board.proposals.map(\.id))
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: messages.count) { _, _ in
@@ -417,10 +427,17 @@ struct MessageRow: View {
                             .background(Theme.raised, in: UnevenRoundedRectangle(
                                 topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18))
                             .textSelection(.enabled)
+                            // You took it back: it stays, faded, so the mate's stop reads in place.
+                            .opacity(message.withdrawn ? 0.45 : 1)
                     }
                 }
                 if let artifact = message.artifact {
                     ArtifactCard(ref: artifact)
+                }
+                if let route = message.route, route.chipped {
+                    RouteChipView(route: route, withdrawn: message.withdrawn)
+                } else if message.withdrawn {
+                    Text("withdrawn").font(.system(size: 12)).foregroundStyle(Theme.faint)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)

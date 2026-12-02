@@ -40,6 +40,10 @@ public enum StreamEvent: Equatable, Sendable {
     case alert(Alert)
     /// A mate's turn moved on: new steps, the draft, or its end.
     case turn(TurnUpdate)
+    /// Where a message with no target went, or what you did with it since.
+    case route(RouteView)
+    /// A session started, or its title, state, mate or project changed.
+    case session(SessionView)
     case other(String)
 }
 
@@ -56,7 +60,7 @@ public struct StreamFrame: Equatable, Sendable {
 extension StreamFrame: Decodable {
     enum Key: String, CodingKey {
         case type, seq, mates, approvals, mate, id, mateId, message, approval
-        case usage, workspace, n, alert, artifact, comment
+        case usage, workspace, n, alert, artifact, comment, route, session
     }
 
     public init(from decoder: Decoder) throws {
@@ -100,6 +104,10 @@ extension StreamFrame: Decodable {
             event = .alert(try c.decode(Alert.self, forKey: .alert))
         case "turn":
             event = .turn(try TurnUpdate(from: decoder))
+        case "route":
+            event = .route(try c.decode(RouteView.self, forKey: .route))
+        case "session":
+            event = .session(try c.decode(SessionView.self, forKey: .session))
         default:
             event = .other(type)
         }

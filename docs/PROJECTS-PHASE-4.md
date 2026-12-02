@@ -1137,24 +1137,90 @@ on 1420 afterwards.
 
 ## 4.9 The phone
 
-- [ ] Depends on: 4.6, 4.7.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 4.6, 4.7.
+- [x] Edits: the files in the table above (the start sheet is
+  `Views/HomeBar.swift`), plus `TtylKit/Board.swift` and `Stream.swift`,
+  `Views/HomeView.swift`, `Views/RouteViews.swift` and `DemoRoutes.swift`
+  (new), the tests (`TtylKitTests/RoutesTests.swift`), the phone allowlist
+  in `crates/ttyld/src/remote.rs` and its tests, and `docs/SPEC.md`.
+- [x] Builds:
   - The start sheet offers "Ask <project>" when the project has mates, and
     keeps "New mate". The first sends `route`.
   - The mate screen draws route chips, with Undo and Reassign, and the
     proposal card. Session and run reassign are in the session list.
   - TtylKit has `RouteView`, `via` and `route`. It keeps the Motion set and
     the dithered honeycomb.
-- [ ] Result: the phone routes, shows the decision, and undoes it like the
+  - What the plan left open:
+    - The phone reaches ttyld through `remote.rs`'s allowlist, which now
+      lets a paired device reach the routes' undo, reassign and accept, the
+      open proposals, a mate's sessions, the runs, and a session's or a
+      run's reassign. The router's setting, resume and clear stay on the
+      Mac.
+    - The start sheet is home's bar. "Ask <project>" and "New mate" sit
+      above the workspace menu, Ask first; the agent menu shows for a new
+      mate only, and the field reads "Ask shop…".
+    - The sent line is a strip above home's field: "routing…", then the
+      chip with Undo and Reassign…, for 30 seconds after the router
+      decides, as on the Mac. It is one row when the line fits beside the
+      buttons, else two. Watch opens the mate once the router picks it,
+      where the Mac opens its box.
+    - Undo puts the text back in home's field as an ask of the same
+      project, and a conversation it came from slides away to home, since
+      the phone has no bar beside the box. A Mac message's attachments
+      can't come back on the phone.
+    - Home lists every open proposal as a card above the count, where the
+      Mac's bar shows one. A mate's handoff proposal shows in that mate's
+      conversation too. Start opens the new mate; Give to… lists the
+      project's roster; Put back (Decline, for a handoff) undoes it.
+    - The phone had no session list. Sessions in a mate's menu lists its
+      sessions and the runs it handed, took or holds that haven't shipped,
+      each with a Reassign menu of the project's roster. ttyld's refusals
+      show as the toast.
+    - A reassigned session's messages leave the first mate's conversation,
+      as the Mac's `mergeMessage` does. The phone's conversation stays in
+      time order, with no session dividers, so they sort by time in the new
+      mate's.
+- [x] Result: the phone routes, shows the decision, and undoes it like the
   Mac.
-- [ ] Unit: TtylKit decodes a message with and without `route`, and encodes
+- [x] Unit: TtylKit decodes a message with and without `route`, and encodes
   `route` and `via`.
-- [ ] Live: the simulator against a throwaway ttyld. Ask the project, undo,
+  - `RoutesTests.swift` also decodes every `RouteState`, rule and decision
+    (and a decision this phone doesn't know), a proposal list, a send's
+    route, an undo's answer, the `route` and `session` frames and a run;
+    each chip's words; and the board's open proposals, followed asks,
+    moved sessions and messages, and the roster. `remote/tests.rs` allows
+    each new path, refuses its neighbours, and lets a paired phone through
+    to them.
+- [x] Live: the simulator against a throwaway ttyld. Ask the project, undo,
   and accept a proposal.
-- [ ] Perf: n/a.
+  - Run on 2026-12-02: the iOS 17.0 simulator against a throwaway ttyld
+    (`/tmp/t49`), Claude `pm` and `eng` on Haiku with roles, workspace 1
+    "shop" in `/tmp/t49/r`, the router on Auto (Claude, `haiku`). The phone
+    paired through `remote.rs` itself, on this Mac's tailnet address and
+    port 37131, with a stand-in `tailscale` CLI that knows only this Mac.
+  - "Write the spec for CSV export of orders" from "Ask shop" went to
+    `pm` (router, 2.7 s); the strip read "→ #1 pm". Undo answered the
+    text back into the field, the route reads `undone`, and `pm`'s turn
+    stopped with the message withdrawn.
+  - "Fix the checkout page crash when the cart is empty", watched, went
+    to `eng` (2.8 s) and opened its conversation. The chip's Reassign…
+    gave it to `pm`: a new route of rule `owner`, the old one
+    `reassigned` with `replaced_by`, and `eng`'s copy reads "withdrawn ·
+    reassigned to #1 pm".
+  - `pm` handed a task to `billing2` with its tool; the card on home read
+    "#1 pm proposes a new mate". Start started `#3 billing2` with the
+    task as its role and its message, and opened its conversation.
+  - From `eng`'s Sessions, its current session went to `pm`: `eng`
+    wrapped up and cleared, the session moved, and the sheet showed it
+    leave. From `pm`'s Sessions, the run's current step went from
+    `billing2` to `eng` ("now with #2 eng").
+  - An undo after `pm` answered showed ttyld's refusal and left the route
+    `delivered`.
+  - In the demo: a Stripe ask proposes `billing`, Put back fills the
+    field, and Undo from a watched conversation's chip returns home with
+    the text.
+- [x] Perf: n/a.
 - [ ] Review gate: the owner tries it on the phone.
-
 ## Questions for the owner
 
 Product calls no run can settle. The owner answered all six on 2026-12-02
