@@ -5,7 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { symlinkSync } from 'node:fs'
-import { createAcp, permissionOutcome, pickMode } from '../src/acp.ts'
+import { createAcp, permissionOutcome, pickMode, pickModel } from '../src/acp.ts'
 import { agentEnv, agentInstructions, folderEnv } from '../src/agent-env.ts'
 import { agentById, parseModel } from '../src/agents.ts'
 import { codexPolicy, createCodex } from '../src/codex.ts'
@@ -373,6 +373,43 @@ describe('acp', () => {
     const prompt = a.seen.find((m) => m.method === 'session/prompt')
     expect(prompt.jsonrpc).toBe('2.0')
     expect(prompt.params.prompt[0].text).toBe('be witty\n\ncheck it')
+  })
+
+  test("the session switches to the mate's model, by id, name or base", async () => {
+    expect(pickModel('deep', [{ modelId: 'fast' }, { modelId: 'deep[effort=high]', name: 'deep' }])).toBe('deep[effort=high]')
+    expect(pickModel('gemini-2.5-pro', [{ modelId: 'auto' }, { modelId: 'gemini-2.5-pro' }])).toBe('gemini-2.5-pro')
+    expect(pickModel('claude-opus-5[effort=low]', [{ modelId: 'claude-opus-5[effort=high]' }])).toBe('claude-opus-5[effort=high]')
+    expect(pickModel('nope', [{ modelId: 'fast' }])).toBeNull()
+    const run = async (model?: string) => {
+      const hub = new FakeHub()
+      const set: unknown[] = []
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+        if (m.method === 'session/new')
+          return out.send({ id: m.id, result: { sessionId: 's1', models: { currentModelId: 'fast', availableModels: [{ modelId: 'fast', name: 'Fast' }, { modelId: 'deep[effort=high]', name: 'deep' }] } } })
+        if (m.method === 'session/set_model') {
+          set.push(m.params)
+          return out.send({ jsonrpc: '2.0', id: m.id, result: {} })
+        }
+        if (m.method === 'session/prompt') {
+          out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } } } })
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        }
+      })
+      const w = createTurnWorker({
+        hub,
+        backend: (ask, live) => createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('cursor')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0', ...(model ? { model } : {}) }),
+      })
+      w.deliver('hello', meta('1'))
+      await w.idle()
+      expect(hub.replies()).toEqual(['hi'])
+      return set
+    }
+    expect(await run('deep')).toEqual([{ sessionId: 's1', modelId: 'deep[effort=high]' }])
+    // Its own default, the model it's on, or one it doesn't offer: no switch.
+    expect(await run()).toEqual([])
+    expect(await run('fast')).toEqual([])
+    expect(await run('nope')).toEqual([])
   })
 
   test('a turn that ends with nothing at all says how to sign in', async () => {

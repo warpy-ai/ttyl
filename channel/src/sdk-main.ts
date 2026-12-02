@@ -148,7 +148,7 @@ function otherAgent(agent: AgentSpec, model: string | undefined): Worker {
             // A Codex config that inherits only core variables would hide these from the shell.
             shellEnv: { TTYL_TOOLS_SOCKET: shellSocket, ...folderEnv(process.env) },
           })
-        : createAcp({ ...common, agent })
+        : createAcp({ ...common, agent, ...(model ? { model } : {}) })
     },
   })
 }

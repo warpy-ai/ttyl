@@ -30,6 +30,8 @@ export interface AcpOptions {
   version: string
   /** The memory folders it reads or writes without asking (memory-access.ts). */
   memory?: MemoryRoots
+  /** The mate's model on this agent (`gemini/gemini-2.5-pro` gives `gemini-2.5-pro`); its own default when absent. */
+  model?: string
   log?(m: string): void
 }
 
@@ -124,6 +126,20 @@ export function acpFileCall(call: any): FileCall | null {
   return { op, paths: [...(locations as string[]), ...named] }
 }
 
+/**
+ * The model id to pass `session/set_model` for the one a mate asked for,
+ * among those its session offers: the same id, or one with that name or
+ * that base before Cursor's `[options]`.
+ */
+export function pickModel(want: string, available: { modelId: string; name?: string }[]): string | null {
+  const base = (id: string) => id.split('[')[0]
+  return (
+    available.find((m) => m.modelId === want)?.modelId ??
+    available.find((m) => m.name === want || base(m.modelId) === base(want))?.modelId ??
+    null
+  )
+}
+
 /** The option to pick for an allow or a deny: once, never "always". */
 export function permissionOutcome(b: Behavior, options: { optionId: string; kind: string }[]) {
   const want = b === 'allow' ? 'allow_once' : 'reject_once'
@@ -211,6 +227,7 @@ export function createAcp(o: AcpOptions): Backend {
         modes = r?.modes?.availableModes ?? []
         currentMode = r?.modes?.currentModeId ?? null
         startedMode = currentMode
+        await applyModel(saved, r?.models)
         return saved
       } catch (e) {
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
@@ -236,7 +253,25 @@ export function createAcp(o: AcpOptions): Backend {
     startedMode = currentMode
     introduce = !!o.instructions && !append
     writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
+    await applyModel(r.sessionId, r?.models)
     return r.sessionId
+  }
+
+  /**
+   * Switches the session to the mate's model. Some agents keep the pick as
+   * their own default too (Cursor does, measured 2026-12-01).
+   */
+  async function applyModel(sessionId: string, models: any) {
+    if (!o.model) return
+    const available = Array.isArray(models?.availableModels) ? models.availableModels : []
+    const want = available.length ? pickModel(o.model, available) : o.model
+    if (!want) return log(`${o.agent.label} offers no model ${o.model}; staying on its default`)
+    if (want === models?.currentModelId) return
+    try {
+      await o.rpc.request('session/set_model', { sessionId, modelId: want })
+    } catch (e) {
+      log(`couldn't switch to ${want}: ${(e as Error).message}`)
+    }
   }
 
   async function applyMode(sessionId: string) {
