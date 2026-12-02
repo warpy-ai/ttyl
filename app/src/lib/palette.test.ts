@@ -56,6 +56,19 @@ describe('command palette', () => {
     expect(calls).toEqual(['undoRoute', 'reassignRoute'])
   })
 
+  test('Answer the proposal… while a proposed mate waits off the card', () => {
+    const calls: string[] = []
+    const hooks = new Proxy({} as PaletteHooks, { get: (_t, key) => () => calls.push(String(key)) })
+    const with2 = (proposals?: number) => paletteActions({ mates: [], workspaces: [1], active: 1, commands: [], proposals }, hooks)
+    expect(with2().some((a) => a.id === 'proposal')).toBe(false)
+    expect(with2(0).some((a) => a.id === 'proposal')).toBe(false)
+    const answer = with2(2).find((a) => a.id === 'proposal')!
+    expect([answer.label, answer.hint]).toEqual(['Answer the proposal…', 'new mates waiting: 2'])
+    expect(matchPalette(with2(2), 'proposal').map((a) => a.id)).toEqual(['proposal'])
+    answer.run()
+    expect(calls).toEqual(['answerProposal'])
+  })
+
   test('shows the window toggles with their keys', () => {
     const calls: string[] = []
     const all = build(calls)

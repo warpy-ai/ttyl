@@ -1182,6 +1182,8 @@ export function createDemoBridge(): Shell {
     const route: RouteView = routed ?? { rule: req.via ?? 'unknown' }
     const deliveries = ids.map((cid, i) => {
       const c = mates.get(cid)!
+      // `@pm … billing2`: pm hands it to a name nobody has, a proposal (4.6).
+      if (c.name === 'pm' && !group && /\bbilling\d+\b/i.test(req.text)) return pmProposes(c, req.text, route)
       if (c.name === 'pm' && !group) {
         const m = msg(cid, 'user', req.text, 0, { route })
         messages.get(cid)!.push(m)
@@ -1259,6 +1261,7 @@ export function createDemoBridge(): Shell {
     setTimeout(() => {
       // You undid or reassigned it while it decided: the answer goes nowhere.
       if (kept.route.state !== 'deciding') return
+      if (proposeDemo(kept, req.text, roster)) return
       const name = ROUTER_WORDS.find(([re]) => re.test(req.text))?.[1]
       const lead = leadOf(n, leads.get(n), roster) ?? roster[0]!
       const picked = roster.find((c) => c.name === name)
@@ -1307,6 +1310,8 @@ export function createDemoBridge(): Shell {
     route: RouteView
     text: string
     msg?: MessageView
+    /** A mate's handoff that waits as a proposal (4.6). */
+    handoff?: { from: MateView; task: string; context: string; run: string }
   }
   const demoRoutes = new Map<string, DemoRoute>()
   /** Messages you took back: their pretend turns end without a reply. */
@@ -1318,6 +1323,7 @@ export function createDemoBridge(): Shell {
     if (!r) throw new Error(`no route \`${rid}\``)
     if (r.route.state === 'undone') throw new Error('it was already undone')
     if (r.route.state === 'reassigned') throw new Error('it was already reassigned')
+    if (r.route.state === 'proposed' || move === 'accept') return answerProposal(r, move, body)
     const from = r.msg ? mates.get(r.msg.mate_id) : undefined
     const answered = !!r.msg && (messages.get(r.msg.mate_id) ?? []).some((x) => x.role === 'mate' && x.reply_to === r.msg!.id)
     const to = move === 'reassign' ? mates.get((body as { mate_id: string }).mate_id) : undefined
@@ -1345,6 +1351,86 @@ export function createDemoBridge(): Shell {
     if (r.msg) events.emit({ type: 'message', message: { ...r.msg, route: { ...r.route } } })
     events.emit({ type: 'route', route: { ...r.route } })
     return next ?? { route: { ...r.route }, text: r.text }
+  }
+
+  // ---- proposed mates (docs/PROJECTS-PHASE-4.md, 4.6) ------------------
+  /** New work no mate covers: the demo router proposes a mate for it. */
+  const PROPOSALS: [RegExp, { name: string; role: string }][] = [
+    [/\b(stripe|billing|payments?|refunds?|invoices?)\b/i, { name: 'billing', role: 'payments, Stripe webhooks' }],
+    [/\b(design|figma|mockups?|logo)\b/i, { name: 'design', role: 'UI design and Figma mockups' }],
+  ]
+  /** The pretend router proposes a mate when a keyword says so and nobody has that name. */
+  function proposeDemo(kept: DemoRoute, text: string, roster: MateView[]): boolean {
+    const p = PROPOSALS.find(([re]) => re.test(text))?.[1]
+    if (!p || roster.some((c) => c.name === p.name)) return false
+    kept.route = { ...kept.route, state: 'proposed', decision: { propose: { ...p } }, text }
+    events.emit({ type: 'route', route: { ...kept.route } })
+    return true
+  }
+
+  /** pm takes your message, then hands it to `billing2`, which nobody has: a proposal from pm. */
+  function pmProposes(pm: MateView, text: string, route: RouteView) {
+    const m = msg(pm.id, 'user', text, 0, { route })
+    messages.get(pm.id)!.push(m)
+    events.emit({ type: 'message', message: m })
+    setTimeout(() => setStatus(pm, 'running', 'writing the spec'), 300)
+    setTimeout(() => {
+      const run = id('r')
+      const task = 'set up Stripe webhooks for refunds'
+      const context = 'Goal: a refund in Stripe marks the order refunded.\nAcceptance:\n- [ ] charge.refunded handled\n- [ ] signature checked'
+      const r: RouteView = { id: id('rt'), rule: 'handoff', state: 'proposed', workspace: pm.workspace, decision: { propose: { name: 'billing2', role: task } }, from: pm.id, text: task }
+      demoRoutes.set(r.id!, { route: r, text: task, handoff: { from: pm, task, context, run } })
+      note(pm, `Proposed a new mate \`billing2\` to the owner: ${task}`, run)
+      reply(pm, 'Proposed a new mate, billing2, for the refund webhooks. It gets the spec once you accept.')
+      events.emit({ type: 'route', route: { ...r } })
+    }, 1500)
+    return { mate_id: pm.id, msg_id: m.id }
+  }
+
+  /** Your answer to a proposal, as ttyld's: start the mate, give it to one there is, or put it back. */
+  function answerProposal(r: DemoRoute, move: string, body: unknown): UndoneRoute | RouteView {
+    const d = r.route.decision
+    if (r.route.state !== 'proposed' || !d || !('propose' in d)) throw new Error(d && 'propose' in d ? 'it was already accepted' : 'it proposes no new mate')
+    const n = r.route.workspace ?? 1
+    const done = (state: RouteView['state']) => {
+      r.route = { ...r.route, state }
+      delete r.route.text
+    }
+    if (move === 'undo') {
+      done('undone')
+      events.emit({ type: 'route', route: { ...r.route } })
+      const h = r.handoff
+      if (h) setTimeout(() => reply(h.from, `OK, nobody took "${h.task}". I'll keep it on my list.`), 900)
+      return { route: { ...r.route }, text: r.text }
+    }
+    const pick = (body as { mate_id?: string } | undefined)?.mate_id
+    const given = pick ? mates.get(pick) : undefined
+    if (pick && !given) throw new Error('no open mate')
+    const who = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
+    const clash = [...mates.values()].find((c) => c.name === d.propose.name && inRoster(c, n))
+    if (!given && clash) throw new Error(`${who(clash)} is in workspace ${n} now, so a new \`${d.propose.name}\` can't start there; give it the message instead`)
+    const to = given ?? create(d.propose.name, n)
+    if (!given) Object.assign(to, { role: d.propose.role || null })
+    let next: RouteView
+    if (given) {
+      done('reassigned')
+      r.route.reassigned_to = to.id
+      next = { id: id('rt'), rule: 'owner', state: 'delivered', workspace: n, decision: { continue: { mate_id: to.id } } }
+    } else {
+      done('delivered')
+      r.route.decision = { propose: { ...d.propose, mate_id: to.id } }
+      next = r.route
+      emitMate(to)
+    }
+    if (r.handoff) {
+      handoff(r.handoff.from, to, r.handoff.task, r.handoff.context, r.handoff.run)
+      setStatus(to, 'running', 'reading the spec')
+    } else {
+      const res = send({ targets: { all: false, ids: [to.id], names: [] }, text: r.text }, next)
+      demoRoutes.set(next.id!, { route: next, text: r.text, msg: messages.get(to.id)!.find((m) => m.id === res.deliveries[0]!.msg_id) })
+    }
+    events.emit({ type: 'route', route: { ...r.route } })
+    return { ...next }
   }
 
   if (team) {
@@ -1580,6 +1666,7 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'agents' && method === 'GET')
       return DEMO_AGENTS as T
+    if (res === 'routes' && method === 'GET' && rid === 'proposed') return [...demoRoutes.values()].filter((r) => r.route.state === 'proposed').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'POST') return moveRoute(rid!, sub!, body) as T
     if (res === 'router') {
       if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick

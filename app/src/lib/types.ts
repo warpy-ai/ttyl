@@ -303,17 +303,18 @@ export interface SendMessage {
 export type Via = 'mention' | 'leading' | 'sticky' | 'box' | 'new'
 
 /** How a message found its mate: a `Via`, or a rule ttyld ran. */
-export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'owner' | 'unknown'
+export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'owner' | 'unknown' | 'handoff'
 
 /** Where a route sent its message (docs/PROJECTS-PHASE-4.md, "The data shape"). */
 export type RouteDecision =
   | { continue: { mate_id: string } }
   | { switch_back: { mate_id: string; session_id: string } }
   | { clear: { mate_id: string; title: string | null } }
-  | { propose: { name: string; role: string } }
+  /** A new mate, waiting for you; `mate_id` once you started it (4.6). */
+  | { propose: { name: string; role: string; mate_id?: string } }
 
 /** Where a route stands (docs/PROJECTS-PHASE-4.md, "Undo and reassign"). */
-export type RouteState = 'deciding' | 'delivered' | 'undone' | 'reassigned'
+export type RouteState = 'deciding' | 'delivered' | 'proposed' | 'undone' | 'reassigned'
 
 export interface RouteView {
   rule: RouteRule
@@ -331,6 +332,10 @@ export interface RouteView {
   reassigned_from?: string
   /** On a reassigned route: the mate you sent it to. */
   reassigned_to?: string
+  /** On a mate's handoff that waits as a proposal: that mate. */
+  from?: string
+  /** On a proposed route: what the new mate gets, your message or the handoff's task. */
+  text?: string
 }
 
 /** `POST /v1/routes/{id}/undo`: the route, now `undone`, and what you sent, for the input bar. */

@@ -1441,6 +1441,24 @@ const ptBR: Record<string, string> = {
   'withdrawn': 'retirada',
   'withdrawn · {line}': 'retirada · {line}',
   'Undo or reassign it': 'Desfazer ou reatribuir',
+  // 4.6: proposed mates (components/Proposal.tsx, lib/routing.ts, lib/palette.ts, views/Bar.tsx)
+  'A new mate waits for you': 'Um parça novo espera por você',
+  'proposes a {line}': 'propõe um {line}',
+  'Nobody gets the task, and the mate hears so': 'Ninguém recebe a tarefa, e o parça fica sabendo',
+  'Your message goes back in the field': 'Sua mensagem volta para o campo',
+  'Decline': 'Recusar',
+  'Put back': 'Devolver',
+  'Give it to a mate there is instead': 'Entregar a um parça que já existe',
+  'Give to…': 'Entregar a…',
+  'Start {name}': 'Criar {name}',
+  'Answer the proposal…': 'Responder à proposta…',
+  'new mates waiting: {n}': 'parças novos esperando: {n}',
+  '→ {name} · new mate': '→ {name} · parça novo',
+  'new mate: {name} ({role})': 'parça novo: {name} ({role})',
+  'new mate: {name}': 'parça novo: {name}',
+  'Declined. {name} hears that nobody got it.': 'Recusado. {name} fica sabendo que ninguém recebeu.',
+  'Give it to… 1–9 or a name, then ⏎': 'Entregar a… 1–9 ou um nome, depois ⏎',
+  'Which proposal? It goes on the card': 'Qual proposta? Ela vai para o cartão',
 }
 
 export default ptBR
