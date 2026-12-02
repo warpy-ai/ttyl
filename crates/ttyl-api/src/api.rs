@@ -584,6 +584,9 @@ pub enum RouteRule {
     /// A mate handed work to a name no mate or profile has: it waits as a
     /// proposal from that mate (docs/PROJECTS-PHASE-4.md, 4.6).
     Handoff,
+    /// An import into a project with no mate proposed it, with no message
+    /// (docs/PROJECTS-PHASE-5.md, 5.7).
+    Import,
 }
 
 impl RouteRule {
@@ -600,6 +603,7 @@ impl RouteRule {
             Self::Owner => "owner",
             Self::Unknown => "unknown",
             Self::Handoff => "handoff",
+            Self::Import => "import",
         }
     }
     pub fn parse(s: &str) -> Self {
@@ -614,6 +618,7 @@ impl RouteRule {
             "lead" => Self::Lead,
             "owner" => Self::Owner,
             "handoff" => Self::Handoff,
+            "import" => Self::Import,
             _ => Self::Unknown,
         }
     }
@@ -3133,6 +3138,10 @@ pub struct ImportProgress {
     /// Why it failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The call for a team, after the import of a project with no mate
+    /// (5.7); `None` when it makes none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<TeamCall>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -3141,6 +3150,20 @@ pub enum ImportState {
     Running,
     Done,
     Failed,
+}
+
+/// The import's call for a team (docs/PROJECTS-PHASE-5.md, 5.7): one quick
+/// call proposes up to 3 mates for a project with none, each a proposal
+/// with rule [`RouteRule::Import`] on the stream.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum TeamCall {
+    /// The call runs.
+    Asking,
+    /// It proposed this many mates.
+    Proposed { mates: u32 },
+    /// It proposed nothing: no JSON in the answer, an error, the deadline.
+    Failed { why: String },
 }
 
 #[cfg(test)]

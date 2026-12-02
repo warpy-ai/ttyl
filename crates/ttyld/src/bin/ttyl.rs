@@ -10,7 +10,7 @@ use ttyl_api::api::{
     ConnectStarted, CreateMate, CreateProfile, CreateRoutine, FactoryView, IntegrationApp,
     IntegrationState, IntegrationView, MateView, MergeAction, MergeState, MergeView, MessageView,
     PatchMate, PatchProfile, PatchRoutine, PluginView, ProfileMode, ProfileView, Role, RoutineView,
-    RunView, SendMessage, SendResult, StreamEvent, Targets, WorkspaceView,
+    RunView, SendMessage, SendResult, StreamEvent, Targets, TeamCall, WorkspaceView,
 };
 use ttyl_api::channel::Behavior;
 use ttyl_client::Client;
@@ -1352,7 +1352,7 @@ async fn main() -> anyhow::Result<()> {
                         println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
                     }
                     StreamEvent::Import { progress: p } => println!(
-                        "import {} into {}: {:?} {}/{}, {} new, {} refreshed{}",
+                        "import {} into {}: {:?} {}/{}, {} new, {} refreshed{}{}",
                         p.key,
                         p.workspace
                             .map_or("a new workspace".into(), |n| format!("workspace {n}")),
@@ -1361,7 +1361,15 @@ async fn main() -> anyhow::Result<()> {
                         p.of,
                         p.added,
                         p.refreshed,
-                        p.error.map(|e| format!(" ({e})")).unwrap_or_default()
+                        p.error.map(|e| format!(" ({e})")).unwrap_or_default(),
+                        match p.team {
+                            None => String::new(),
+                            Some(TeamCall::Asking) => "; asking for a team".into(),
+                            Some(TeamCall::Proposed { mates }) => {
+                                format!("; proposed {mates} mate(s)")
+                            }
+                            Some(TeamCall::Failed { why }) => format!("; no team: {why}"),
+                        }
                     ),
                     StreamEvent::MateClosed { id } => println!("closed {id}"),
                     StreamEvent::Session { session: s } => println!(
