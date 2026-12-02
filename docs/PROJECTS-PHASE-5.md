@@ -695,9 +695,14 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.4 Pick up
 
-- [ ] Depends on: 5.3.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 5.3.
+- [x] Edits: the files in the table above but `views/Box.tsx`, which
+  shows the line and the history as they are; and `core/set.rs` (the
+  terminals' folder), `core/workspaces.rs`, `core/wrap_up.rs`,
+  `core/scan.rs`, `scan/acp.rs` (the list check), `scan/claude.rs` and
+  `scan/resolve.rs` (shared), `app/src/lib/backlog.ts` (new) and
+  `channel/src/acp.ts` (a load is logged).
+- [x] Builds:
   - `pick_up(S, M)` and `POST /v1/sessions/{id}/pickup {mate_id}`, as in
     "Picking up a backlog session". It reuses 4.7's `move_rows` and
     `switch_due`.
@@ -711,10 +716,19 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     project's roster as 4.5's reassign does (1–9 or a name). The box shows
     the history after the line "Picked up “title” from the backlog: it ran
     in Codex until 12 Nov". The demo and pt-BR have them.
-- [ ] Result: the owner hands an imported session to a mate, and the mate
+  - Choices the plan left open: the line comes first in the box, then the
+    history (Live step 1 said the other order). The project's backlog is
+    `GET /v1/workspaces/{n}/sessions?state=backlog`. A session that ran in
+    a subfolder of the project, or in a linked worktree of one of its
+    checkouts, counts as the project's. The import's rule holds while the
+    session's conversation is still the one the import found; once a mate
+    carries it on in one of its own, it resumes as ttyl's own sessions do.
+    An ACP agent's list is asked from a thread of its own, before the
+    switch takes the lock, with a 10-second deadline.
+- [x] Result: the owner hands an imported session to a mate, and the mate
   carries it on: natively on the same agent, else with its history and a
   brief.
-- [ ] Unit (`core/tests/pickup.rs`): each refusal (not in the backlog, a
+- [x] Unit (`core/tests/pickup.rs`): each refusal (not in the backlog, a
   mate outside the roster, a helper, an archived mate); the move and its
   lines; native chosen only when every condition holds, and each failed
   condition gives replay and the brief (another agent, a gone folder,
@@ -723,7 +737,7 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   and the layout's after a clear; with worktrees on, a main checkout
   isn't used and a linked worktree is. App: the ⌘K entry lists only the
   backlog, and the roster picker sends the pickup.
-- [ ] Live: a throwaway ttyld with a Claude `eng` (plan mode) whose project
+- [x] Live: a throwaway ttyld with a Claude `eng` (plan mode) whose project
   is `/tmp/t5/r3`, after 5.3's import.
   1. Pick up the Claude session. It passes when `eng` quotes the
      session's first question, the transcript under
@@ -735,8 +749,24 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
      when the worker loads it natively (its log says so) and the box shows
      no replayed text twice.
   Delete the agents' sessions afterwards.
-- [ ] Perf: n/a. One transaction, then 4.7's switch.
-- [ ] Tauri shell checks.
+  Measured 2026-12-02 in `/tmp/t54/r3`, with a real Claude Code, Gemini
+  CLI and Antigravity session made there and imported (project 1, one
+  backlog session each, 8 history rows), and picked up once each had been
+  still ten minutes. Antigravity recorded the folder as `/tmp/t54/r3`, the
+  other two as `/private/tmp/t54/r3`. 1: the resume file held the imported
+  id, `eng` quoted the first question word for word, and the transcript
+  grew from 408,599 to 658,142 bytes, still the only one in its folder;
+  leaving later kept the same id. 2: the same `eng` wrapped up, moved in,
+  and got the replay with the history, then the brief ("This session ran
+  in Gemini CLI, outside ttyl, in /private/tmp/t54/r3…" with the branch
+  and last commit), then the note. 3: the pickup asked Antigravity's list,
+  the worker logged `loaded <id>` and no failed load, and the box showed
+  the line and the 4 history messages once each; the mate's answer knew
+  them. Each pickup was audited `session_pickup`. The run's Claude, Gemini
+  CLI, Antigravity and Cursor entries that name `/tmp/t54` went to the
+  Trash; 4 Antigravity `implicit/*.pb` files that don't name it stay.
+- [x] Perf: n/a. One transaction, then 4.7's switch.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner picks up an imported session from ⌘K.
 
 ## 5.5 The import sheet
