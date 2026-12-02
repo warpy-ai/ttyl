@@ -347,6 +347,7 @@ impl Core {
                 None,
                 None,
                 Some(About::Routine(r.id.clone())),
+                IntoSession::Current,
                 None,
                 now,
             )

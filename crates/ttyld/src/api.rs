@@ -11,7 +11,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
-use ttyl_api::api::{AddComment, AnswerMemoryPass, EditArtifact};
+use ttyl_api::api::{AddComment, AnswerMemoryPass, EditArtifact, PatchRouter};
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, ClearMate,
     CloneRepo, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody,
@@ -71,6 +71,7 @@ pub fn router(core: Arc<Core>) -> Router {
                 .delete(remove_workspace),
         )
         .route("/v1/agents", get(agents))
+        .route("/v1/router", get(get_router).patch(patch_router))
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route("/v1/plugins/{name}", delete(remove_plugin))
         .route("/v1/skills", get(skills).post(add_skills))
@@ -433,6 +434,26 @@ async fn agents(State(core): State<Arc<Core>>) -> impl IntoResponse {
     // Finding the agents touches the disk: off the async threads.
     let list = tokio::task::spawn_blocking(move || catalog.list()).await;
     Json(list.unwrap_or_default())
+}
+
+/// The router's agent and model, and what Auto picks now
+/// (core/router.rs). Finding the agents touches the disk.
+async fn get_router(State(core): State<Arc<Core>>) -> impl IntoResponse {
+    let view = tokio::task::spawn_blocking(move || core.router()).await;
+    match view {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => CoreError::Internal(e.into()).into_response(),
+    }
+}
+
+async fn patch_router(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<PatchRouter>,
+) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.set_router(req))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
 }
 
 async fn plugins(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

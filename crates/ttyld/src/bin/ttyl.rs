@@ -596,6 +596,7 @@ async fn ask_mate(client: &Client, a: Ask) -> anyhow::Result<()> {
             "/v1/messages",
             &SendMessage {
                 via: Some(targets.via()),
+                route: None,
                 targets,
                 text,
                 new_name,
@@ -811,6 +812,7 @@ async fn main() -> anyhow::Result<()> {
                     "/v1/messages",
                     &SendMessage {
                         via: Some(targets.via()),
+                        route: None,
                         targets,
                         text,
                         new_name,
@@ -1360,6 +1362,14 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Message { message } => {
                         println!("[{}] {:?}: {}", message.mate_id, message.role, message.text)
                     }
+                    StreamEvent::Route { route: r } => println!(
+                        "route {} in workspace {}: {} {}{}",
+                        r.id,
+                        r.workspace,
+                        r.rule.as_str(),
+                        r.decision.as_ref().and_then(|d| d.mate_id()).unwrap_or("-"),
+                        r.why.map(|w| format!(" ({w})")).unwrap_or_default()
+                    ),
                     StreamEvent::Artifact { artifact: a } => println!(
                         "[{}] artifact {} v{}: {}",
                         a.mate_id, a.id, a.latest, a.title

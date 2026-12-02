@@ -505,6 +505,7 @@ impl Core {
             None,
             None,
             Some(About::MemoryPass(id.clone())),
+            IntoSession::Current,
             None,
             now,
         );

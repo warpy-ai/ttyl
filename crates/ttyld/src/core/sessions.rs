@@ -60,25 +60,33 @@ pub(super) fn resume_file(agent: &str) -> String {
     }
 }
 
-/// A new session of the mate's in `workspace`. Without `run`, the caller
-/// makes it the mate's current one. With `run`, a handoff's run and task,
-/// it is the mate's session in that run, titled from the task, and waits
-/// for the mate to switch to it.
+/// What a new session is for.
+pub(super) enum Start<'a> {
+    /// The caller makes it the mate's current one; the owner's first chat
+    /// message there names it.
+    Current,
+    /// A handoff's run and task: the mate's session in that run, titled
+    /// from the task. It waits for the mate to switch to it.
+    Run(&'a str, &'a str),
+    /// Work the router gave the mate (core/router.rs), titled from it. It
+    /// waits for the mate to clear into it.
+    Waiting(&'a str),
+}
+
+/// A new session of the mate's in `workspace`.
 pub(super) fn start(
     db: &Connection,
     mate: &Record,
     workspace: u32,
     at: i64,
-    run: Option<(&str, &str)>,
+    of: Start,
 ) -> rusqlite::Result<String> {
     let id = new_id("se");
-    let (run_id, title, state) = match run {
-        None => (None, NEW_TITLE.to_owned(), SessionState::Active),
-        Some((run, task)) => (
-            Some(run),
-            title_of(task).unwrap_or_else(|| UNTITLED.into()),
-            SessionState::Waiting,
-        ),
+    let titled = |text: &str| title_of(text).unwrap_or_else(|| UNTITLED.into());
+    let (run_id, title, state) = match of {
+        Start::Current => (None, NEW_TITLE.to_owned(), SessionState::Active),
+        Start::Run(run, task) => (Some(run), titled(task), SessionState::Waiting),
+        Start::Waiting(title) => (None, titled(title), SessionState::Waiting),
     };
     db.execute(
         "INSERT INTO sessions (id, workspace, mate_id, run_id, title, state, agent, created_at,
@@ -145,7 +153,7 @@ pub(super) fn of_run(
         .optional()?;
     match unused {
         Some(id) => Ok(id),
-        None => start(db, mate, workspace, at, Some((run, task))),
+        None => start(db, mate, workspace, at, Start::Run(run, task)),
     }
 }
 
@@ -351,7 +359,7 @@ impl Core {
             |r| r.get(0),
         )?;
         let next = match to {
-            To::New(n) => start(&tx, &rec, rec.starts_in(*n), now, None)?,
+            To::New(n) => start(&tx, &rec, rec.starts_in(*n), now, Start::Current)?,
             To::Session(to) => to.clone(),
         };
         let workspace: u32 = tx.query_row(

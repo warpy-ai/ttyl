@@ -51,6 +51,26 @@ struct Answer {
     text: String,
 }
 
+/// A call that missed its deadline: the error inside its
+/// [`CoreError::Internal`], so a caller can tell it from a failure.
+#[derive(Debug)]
+pub struct Timeout(pub Duration);
+
+impl std::fmt::Display for Timeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no answer in {:.1} s", self.0.as_secs_f64())
+    }
+}
+
+impl std::error::Error for Timeout {}
+
+impl CoreError {
+    /// Whether it is a quick call's missed deadline.
+    pub fn is_timeout(&self) -> bool {
+        matches!(self, CoreError::Internal(e) if e.is::<Timeout>())
+    }
+}
+
 impl Core {
     /// Asks mate `mate_id`'s agent one question and returns its answer. A
     /// sleeping mate stays asleep. Each call is audited as `quick_call`
@@ -83,7 +103,7 @@ impl Core {
         let began = Instant::now();
         let result = tokio::time::timeout(ask.deadline, self.run_quick(cmd, &input))
             .await
-            .unwrap_or_else(|_| Err(anyhow!("no answer in {:.1} s", ask.deadline.as_secs_f64())));
+            .unwrap_or_else(|_| Err(Timeout(ask.deadline).into()));
         let detail = serde_json::json!({
             "agent": crate::agents::agent_of(model.as_deref()).id,
             "model": model,
@@ -377,6 +397,7 @@ mod tests {
             .unwrap_err();
         assert!(began.elapsed() < Duration::from_secs(5));
         assert_eq!(err.to_string(), "no answer in 0.5 s");
+        assert!(err.is_timeout());
         // The shell's own child, a stand-in for the agent the worker starts.
         let pid = std::fs::read_to_string(tmp.path().join("data/quick/straggler")).unwrap();
         let alive = || {
@@ -439,6 +460,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.to_string(), "Gemini CLI is out of quota");
+        assert!(!err.is_timeout());
         // Silent, it says how it ended.
         let (core, id) = fixture(tmp.path(), "exit 3");
         let err = core

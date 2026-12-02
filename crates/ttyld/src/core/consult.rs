@@ -518,6 +518,7 @@ mod tests {
             steer: false,
             at_reset: false,
             via: None,
+            route: None,
         })
         .unwrap();
     }
