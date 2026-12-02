@@ -1411,7 +1411,8 @@ export function createDemoBridge(): Shell {
     if (pick && r.route.rule === 'import') throw new Error('the import proposed this mate with no message, so there is nothing to give; accept or decline it')
     const who = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
     const clash = [...mates.values()].find((c) => c.name === d.propose.name && inRoster(c, n))
-    if (!given && clash) throw new Error(`${who(clash)} is in workspace ${n} now, so a new \`${d.propose.name}\` can't start there; give it the message instead`)
+    const instead = r.route.rule === 'import' ? 'decline this one' : 'give it the message instead'
+    if (!given && clash) throw new Error(`${who(clash)} is in workspace ${n} now, so a new \`${d.propose.name}\` can't start there; ${instead}`)
     const to = given ?? create(d.propose.name, n)
     if (!given) Object.assign(to, { role: d.propose.role || null })
     let next: RouteView

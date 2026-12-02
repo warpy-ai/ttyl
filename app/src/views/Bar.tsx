@@ -776,8 +776,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const otherProposals = proposals.filter((r) => r.id !== proposal?.id)
   const wsNames = useMemo(() => new Map([...wsList.values()].map((w) => [w.n, w.name] as const)), [wsList])
 
+  /** An answer to the card on its way: another ⏎ or Esc before it lands does nothing. */
+  const cardBusy = useRef(false)
+
   /** ⏎ on the card: the proposed mate starts and gets the message. */
   async function acceptProposal(r: RouteView) {
+    if (cardBusy.current) return
+    cardBusy.current = true
     setError(null)
     try {
       const done = await bridge.api<RouteView>('POST', `/v1/routes/${r.id}/accept`, {})
@@ -787,6 +792,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (to) void bridge.openBox(to, { focus: false })
     } catch (e) {
       setError(String((e as Error).message ?? e))
+    } finally {
+      cardBusy.current = false
     }
     input.current?.focus()
   }
@@ -796,15 +803,19 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
    * is declined, and it hears so; an import's proposed mate is declined.
    */
   async function putBack(r: RouteView) {
-    if (!r.from && givable(r)) return undoRoute(r)
+    if (cardBusy.current) return
+    cardBusy.current = true
     setError(null)
     try {
+      if (!r.from && givable(r)) return await undoRoute(r)
       await bridge.api<UndoneRoute>('POST', `/v1/routes/${r.id}/undo`)
       setProposals((l) => l.filter((x) => x.id !== r.id))
       const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
       setCmdNote(r.from ? t('Declined. {name} hears that nobody got it.', { name: nameOfMate(r.from) }) : t('Declined. {name} won’t start.', { name: p?.name ?? '' }))
     } catch (e) {
       setError(String((e as Error).message ?? e))
+    } finally {
+      cardBusy.current = false
     }
   }
 
