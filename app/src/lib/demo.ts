@@ -1261,25 +1261,36 @@ export function createDemoBridge(): Shell {
       if (kept.route.state !== 'deciding') return
       const name = ROUTER_WORDS.find(([re]) => re.test(req.text))?.[1]
       const lead = leadOf(n, leads.get(n), roster) ?? roster[0]!
-      const to = roster.find((c) => c.name === name) ?? lead
+      const picked = roster.find((c) => c.name === name)
+      const to = picked ?? lead
       const words = req.text.toLowerCase().match(/[a-z]{4,}/g) ?? []
       const earlier = sessionsOf(to).find((s) => s.id !== to.session && words.some((w) => s.title.toLowerCase().includes(w)))
-      const decided: RouteView = {
-        ...deciding,
-        state: 'delivered',
-        rule: 'router',
-        decision: earlier ? { switch_back: { mate_id: to.id, session_id: earlier.id } } : { continue: { mate_id: to.id } },
-        ...(earlier ? { session_title: earlier.title } : {}),
-      }
-      if (earlier) {
-        // It goes back to that session, as ttyld moves an idle mate.
+      // New work ("add …", "start …") clears into a session of its own.
+      const fresh = picked && !earlier && /^(add|start|new)\b/i.test(req.text.trim()) ? newSession(to, req.text.trim().replace(/^(add|start|new)\s+(an?\s+|the\s+)?/i, '')) : null
+      // A message no keyword places goes to the lead, as a router that timed out would.
+      const decided: RouteView = !picked
+        ? { ...deciding, state: 'delivered', rule: 'lead', why: 'timeout', decision: { continue: { mate_id: to.id } } }
+        : {
+            ...deciding,
+            state: 'delivered',
+            rule: 'router',
+            decision: earlier
+              ? { switch_back: { mate_id: to.id, session_id: earlier.id } }
+              : fresh
+                ? { clear: { mate_id: to.id, title: fresh.title } }
+                : { continue: { mate_id: to.id } },
+            ...(earlier ?? fresh ? { session_title: (earlier ?? fresh)!.title } : {}),
+          }
+      const into = earlier ?? fresh
+      if (into) {
+        // It moves to that session, as ttyld moves an idle mate.
         const list = sessionsOf(to)
         for (const s of list) if (s.id === to.session) s.state = 'waiting'
-        earlier.state = 'active'
-        earlier.updated_at = now()
-        sessions.set(to.id, [earlier, ...list.filter((s) => s !== earlier)])
-        to.session = earlier.id
-        events.emit({ type: 'session', session: { ...earlier } })
+        into.state = 'active'
+        into.updated_at = now()
+        sessions.set(to.id, [into, ...list.filter((s) => s !== into)])
+        to.session = into.id
+        events.emit({ type: 'session', session: { ...into } })
         emitMate(to)
       }
       const res = send({ ...plain, targets: { all: false, ids: [to.id], names: [] } }, decided)

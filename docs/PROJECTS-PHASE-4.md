@@ -779,6 +779,9 @@ on 1420 afterwards.
       its buttons only while they act.
     - Undo addresses the text to nobody, so ⏎ routes it again.
     - ⌘K's two entries stay until the next send, past the 30 seconds.
+    - The demo router shows every chip: "add …", "start …" or "new …"
+      clears into a session of its own, and a message no keyword places
+      goes to the lead as a timeout would.
     - The Tauri shell's menu (Tauri's default, plus Quit) has no Reload,
       and WKWebView binds no ⌘R, so ⌘R can't reload the window. The bar
       takes ⌘R only while it acts; in the browser demo that stops
