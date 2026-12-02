@@ -1077,12 +1077,14 @@ impl Core {
                 Self::fill_set(&inner, m);
                 updated_at = updated_at.max(m.resolved_at.unwrap_or(m.created_at));
             }
+            let active = sessions::active_step_view(&inner.db, &id)?;
             out.push(RunView {
                 id,
                 started_at,
                 updated_at,
                 steps,
                 merges,
+                active,
             });
         }
         Ok(out)

@@ -499,3 +499,35 @@ async fn an_accepted_handoff_proposal_counts_once() {
         (1, 1)
     );
 }
+
+#[tokio::test]
+async fn a_run_s_active_step_is_where_an_accepted_handoff_proposal_landed() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let review = named(&f.core, "review", None);
+    let (pc, _prx) = connect(&f.core, &pm.id);
+    let (ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&pm.id], "take LIN-50")).unwrap();
+    handoff(&f.core, &pm.id, pc, "eng", "LIN-50: refunds").unwrap();
+    events(&mut erx);
+    // eng's step hands off twice in the run: a proposal, then a handoff
+    // that lands before the owner accepts it.
+    let answer = handoff_answer(&f.core, &eng.id, ec, "billing2", "Stripe webhooks", None);
+    assert!(
+        matches!(answer, Some(DaemonFrame::Answer { .. })),
+        "{answer:?}"
+    );
+    std::thread::sleep(Duration::from_millis(5));
+    handoff(&f.core, &eng.id, ec, "review", "review the refund email").unwrap();
+    let active = |f: &Fixture| {
+        let [run] = f.core.runs(5, false, None).unwrap().try_into().unwrap();
+        run.active.and_then(|s| s.mate_id)
+    };
+    assert_eq!(active(&f), Some(review.id.clone()));
+
+    let [route] = f.core.proposals().unwrap().try_into().unwrap();
+    f.core.accept_route(&route.id, None).unwrap();
+    let billing2 = mate_named(&f, "billing2");
+    assert_eq!(active(&f), Some(billing2.id));
+}

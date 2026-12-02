@@ -5,7 +5,7 @@
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
 import type { Bridge, ManageTab, RouteMove, Shell, Show } from './bridge.ts'
-import type { ArtifactRef, MateView, RouteView } from './types.ts'
+import type { ArtifactRef, MateView, RouteView, SessionView } from './types.ts'
 import { inRoster } from './roster.ts'
 
 type Listener<T> = (v: T) => void
@@ -110,6 +110,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const sessionAsks = new Bus<string>()
   const roleAsks = new Bus<string>()
   const routeAsks = new Bus<{ route: RouteView; move: RouteMove }>()
+  const reassignAsks = new Bus<SessionView>()
   // Artifacts to open in a box, by the box's mate; kept until that box listens.
   const artifactBoxes = new Map<string, Set<(a: ArtifactRef) => void>>()
   const artifactAsks = new Map<string, ArtifactRef>()
@@ -237,6 +238,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onAskRole: (cb) => roleAsks.on(cb),
     askRoute: (route, move) => (routeAsks.emit({ route, move }), void focusBar()),
     onAskRoute: (cb) => routeAsks.on(cb),
+    askReassign: (session) => (reassignAsks.emit(session), void focusBar()),
+    onAskReassign: (cb) => reassignAsks.on(cb),
     openArtifact: async (raw, a) => {
       const id = topOf(raw)
       const boxes = artifactBoxes.get(id)

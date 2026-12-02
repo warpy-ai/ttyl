@@ -62,3 +62,19 @@ test('a session event updates the list and keeps it newest first', () => {
   expect(mergeSession(list, session('b', 'B renamed', 3)).map((s) => s.title)).toEqual(['B renamed', 'A'])
   expect(mergeSession(list, session('c', 'C', 0)).map((s) => s.id)).toEqual(['a', 'b', 'c'])
 })
+
+test('a reassigned session leaves its first mate\'s box and list and lands after the new mate\'s own (docs/PROJECTS-PHASE-4.md, 4.7)', () => {
+  const pmBox = [msg('1', 'a'), msg('2', 'b')]
+  const engBox = [{ ...msg('9', 'e'), mate_id: 'c_2' }]
+  const moved = { ...msg('1', 'a'), mate_id: 'c_2' }
+  expect(mergeMessage(pmBox, moved, 'c_1').map((m) => m.id)).toEqual(['2'])
+  expect(mergeMessage(engBox, moved, 'c_2').map((m) => m.id)).toEqual(['9', '1'])
+  // Another mate's message never joins the box.
+  expect(mergeMessage(pmBox, { ...msg('7', 'e'), mate_id: 'c_2' }, 'c_1')).toBe(pmBox)
+
+  const pmList = [session('a', 'A', 2), session('b', 'B', 1)]
+  const gone = { ...session('a', 'A', 3), mate_id: 'c_2' }
+  expect(mergeSession(pmList, gone, 'c_1').map((s) => s.id)).toEqual(['b'])
+  expect(mergeSession([session('e', 'E', 1)], gone, 'c_2').map((s) => s.id)).toEqual(['a', 'e'])
+  expect(mergeSession(pmList, { ...session('z', 'Z'), mate_id: 'c_2' }, 'c_1')).toBe(pmList)
+})

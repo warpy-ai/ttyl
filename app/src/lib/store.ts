@@ -156,10 +156,11 @@ export function useMessages(bridge: Shell, mateId: string): MessageView[] {
       .then((ms) => live && setMessages(ms))
       .catch(() => {})
     const off = bridge.onEvent((ev) => {
-      if (ev.type === 'message' && ev.message.mate_id === mateId) {
-        // A search message comes again when its results land, and one you
-        // sent while the mate wrapped up comes again in its next session.
-        setMessages((ms) => mergeMessage(ms, ev.message))
+      if (ev.type === 'message') {
+        // A search message comes again when its results land, one you sent
+        // while the mate wrapped up comes again in its next session, and a
+        // reassigned session's come again with their new mate.
+        setMessages((ms) => mergeMessage(ms, ev.message, mateId))
       } else if (ev.type === 'message_deleted' && ev.mate_id === mateId) {
         // A queued message you took back before the mate started on it.
         setMessages((ms) => ms.filter((m) => m.id !== ev.id))

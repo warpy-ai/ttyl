@@ -50,7 +50,8 @@ pub(super) struct Journal {
 }
 
 /// Makes `rec`'s folders for a session in `workspace`, writes the mate's
-/// `JOURNAL.md` from `journal` once it has a session, and rebuilds both
+/// `JOURNAL.md` from `journal` while it has a session (and removes it when
+/// the owner gave its last one to another mate), and rebuilds both
 /// indexes. `see_also` adds a line under each of the mate's subjects it
 /// names, like "See also: research knows memory/stripe.md".
 pub(super) fn prepare(
@@ -73,6 +74,10 @@ pub(super) fn prepare(
             std::fs::create_dir_all(&dir)?;
             if !journal.entries.is_empty() {
                 write(&dir.join(JOURNAL), &journal_text(journal))?;
+            } else if let Err(e) = std::fs::remove_file(dir.join(JOURNAL)) {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    return Err(e);
+                }
             }
             Some(folder(
                 &dir,
@@ -419,7 +424,18 @@ mod tests {
         assert!(text.ends_with("## Index\n\n- (empty)\n"));
 
         // Once there is a journal, Claude Code imports it.
-        std::fs::write(own.join("JOURNAL.md"), "- 2026-12-01 · login fix\n").unwrap();
+        let one = Journal {
+            entries: vec![Entry {
+                at: 0,
+                title: "login fix".into(),
+                state: "done".into(),
+                outcome: None,
+            }],
+            total: 1,
+        };
+        prepare(root.path(), 2, &rec("c_1", None), &one, &BTreeMap::new()).unwrap();
+        assert!(read(&own.join("CLAUDE.md")).ends_with("- (empty)\n\n@JOURNAL.md\n"));
+        // And when its sessions went to another mate, it goes.
         prepare(
             root.path(),
             2,
@@ -428,7 +444,8 @@ mod tests {
             &BTreeMap::new(),
         )
         .unwrap();
-        assert!(read(&own.join("CLAUDE.md")).ends_with("- (empty)\n\n@JOURNAL.md\n"));
+        assert!(!own.join("JOURNAL.md").exists());
+        assert!(read(&own.join("CLAUDE.md")).ends_with("- (empty)\n"));
 
         let helper = prepare(
             root.path(),

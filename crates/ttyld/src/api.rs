@@ -159,6 +159,8 @@ pub fn router(core: Arc<Core>) -> Router {
             post(github_issue_state),
         )
         .route("/v1/runs", get(runs))
+        .route("/v1/runs/{id}/reassign", post(reassign_run))
+        .route("/v1/sessions/{id}/reassign", post(reassign_session))
         .route("/v1/factory/activity", get(activity))
         .route("/v1/merges", get(merges))
         .route("/v1/cleanup", get(cleanup).post(sweep))
@@ -874,6 +876,32 @@ async fn runs(
         q.team,
         q.workspace,
     )?))
+}
+
+/// Gives a session, with its messages, to another mate
+/// (docs/PROJECTS-PHASE-4.md, 4.7). A mate's wrap-up can stop its turn, so
+/// it runs off the async threads.
+async fn reassign_session(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::ReassignSession>,
+) -> ApiResult<impl IntoResponse> {
+    let session = tokio::task::spawn_blocking(move || core.reassign_session(&id, &req.mate_id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(session))
+}
+
+/// Gives a run's active step to another mate.
+async fn reassign_run(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::ReassignSession>,
+) -> ApiResult<impl IntoResponse> {
+    let session = tokio::task::spawn_blocking(move || core.reassign_run(&id, &req.mate_id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(session))
 }
 
 #[derive(Deserialize)]

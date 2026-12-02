@@ -493,7 +493,9 @@ impl Core {
 
     /// The session of the message that announced the artifact's latest
     /// version, where a message about the artifact belongs
-    /// (docs/PROJECTS-PHASE-3.md, "The data shape").
+    /// (docs/PROJECTS-PHASE-3.md, "The data shape"), while it is its
+    /// maker's: the artifact stays with its maker when the owner gives that
+    /// session to another mate (core/sessions.rs), so then it is `None`.
     pub fn artifact_session(&self, id: &str) -> Result<Option<String>> {
         session_of(&self.lock().db, id)
     }
@@ -650,9 +652,10 @@ impl Core {
 /// [`Core::artifact_session`], on a locked core.
 pub(super) fn session_of(db: &Connection, id: &str) -> Result<Option<String>> {
     db.query_row(
-        "SELECT m.session_id FROM artifacts a
+        "SELECT s.id FROM artifacts a
          JOIN artifact_versions v ON v.artifact_id = a.id AND v.n = a.latest
          LEFT JOIN messages m ON m.id = v.msg_id
+         LEFT JOIN sessions s ON s.id = m.session_id AND s.mate_id = a.mate_id
          WHERE a.id = ?1",
         [id],
         |r| r.get(0),

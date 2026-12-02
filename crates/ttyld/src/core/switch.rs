@@ -22,7 +22,7 @@ impl Core {
             )
         };
         // git can take a moment: not under the lock.
-        let brief = brief(from, to, &spec, &prs);
+        let brief = brief(from, to, None, &spec.sdk_home, &spec, &prs);
         Self::audit(
             &self.lock(),
             "mate_switch_agent",
@@ -33,21 +33,36 @@ impl Core {
     }
 }
 
+/// The brief for a conversation that ran on agent `from` and goes on with
+/// agent `to`, in `spec`'s folders. `by` is the mate the owner took the
+/// session from, when it isn't this one; `sdk_home` is the SDK folder of
+/// whichever mate ran it, whose tool journal it quotes, and `prs` the pull
+/// requests that mate linked.
 pub(super) fn brief(
     from: &str,
     to: &str,
+    by: Option<&str>,
+    sdk_home: &Path,
     spec: &crate::engine::LaunchSpec,
     prs: &[ttyl_api::api::PrLink],
 ) -> String {
-    let mut out = format!(
-        "The owner moved you from {from} to {to}. You are the same mate, carrying on the same \
-         work in the same folders, but {to} starts without {from}'s memory of this \
-         conversation. Here is what {from} did, so you can pick up where it left off. Don't \
-         reply to this."
-    );
-    let tools = tool_lines(&spec.sdk_home.join("tools.jsonl"), TOOL_LINES);
+    let mut out = match by {
+        None => format!(
+            "The owner moved you from {from} to {to}. You are the same mate, carrying on the \
+             same work in the same folders, but {to} starts without {from}'s memory of this \
+             conversation. Here is what {from} did, so you can pick up where it left off. \
+             Don't reply to this."
+        ),
+        Some(by) => format!(
+            "The owner gave you this session from {by}, who worked in it on {from}. You carry \
+             it on with {to}, which starts without {from}'s memory of this conversation. Here \
+             is what {by} did, so you can pick up where it left off. Don't reply to this."
+        ),
+    };
+    let who = by.unwrap_or(from);
+    let tools = tool_lines(&sdk_home.join("tools.jsonl"), TOOL_LINES);
     if !tools.is_empty() {
-        out.push_str(&format!("\n\nWhat {from} ran and changed, oldest first:\n"));
+        out.push_str(&format!("\n\nWhat {who} ran and changed, oldest first:\n"));
         for t in tools {
             out.push_str(&format!("- {t}\n"));
         }
@@ -65,7 +80,10 @@ pub(super) fn brief(
         }
     }
     if !prs.is_empty() {
-        out.push_str("\n\nPull requests you linked:\n");
+        match by {
+            None => out.push_str("\n\nPull requests you linked:\n"),
+            Some(by) => out.push_str(&format!("\n\nPull requests {by} linked:\n")),
+        }
         for p in prs {
             out.push_str(&format!(
                 "- {}#{} ({}){}\n",
@@ -193,7 +211,7 @@ mod tests {
             state: ttyl_api::api::PrState::Open,
             title: Some("Fix a".into()),
         }];
-        let b = brief("Claude Code", "Codex", &spec, &prs);
+        let b = brief("Claude Code", "Codex", None, &spec.sdk_home, &spec, &prs);
         assert!(b.starts_with("The owner moved you from Claude Code to Codex."));
         assert!(!b.contains("step 9`"), "only the last 40 tool lines");
         assert!(b.contains("- ran `step 10`\n") && b.contains("- ran `step 49`\n"));
@@ -201,5 +219,23 @@ mod tests {
         assert!(b.contains(" M a.rs"));
         assert!(b.contains("add a"));
         assert!(b.contains("- o/r#7 (open): Fix a"));
+
+        // A session the owner gave this mate: the other mate's tools and
+        // pull requests, in this mate's folders.
+        let theirs = tmp.path().join("their-sdk");
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(
+            theirs.join("tools.jsonl"),
+            "{\"at\":1,\"line\":\"ran `their step`\"}\n",
+        )
+        .unwrap();
+        let b = brief("Claude Code", "Codex", Some("#1 pm"), &theirs, &spec, &prs);
+        assert!(b.starts_with(
+            "The owner gave you this session from #1 pm, who worked in it on Claude Code."
+        ));
+        assert!(b.contains("What #1 pm ran and changed, oldest first:\n- ran `their step`"));
+        assert!(!b.contains("step 49"), "this mate's own tools");
+        assert!(b.contains(" M a.rs"));
+        assert!(b.contains("Pull requests #1 pm linked:\n- o/r#7"));
     }
 }

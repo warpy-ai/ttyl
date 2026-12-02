@@ -744,6 +744,15 @@ pub struct AcceptRoute {
     pub mate_id: Option<String>,
 }
 
+/// `POST /v1/sessions/{id}/reassign`, and `POST /v1/runs/{id}/reassign` for
+/// a run's active step: the mate that gets the session and its messages
+/// (docs/PROJECTS-PHASE-4.md, 4.7). The answer is the session: still with
+/// its mate while that mate wraps it up, then with the new one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReassignSession {
+    pub mate_id: String,
+}
+
 /// What the router runs on: an agent, and a model as a mate's `model`
 /// names it (`haiku`, `gemini/gemini-3.5-flash-lite`), `None` for the
 /// agent's default.
@@ -1757,6 +1766,10 @@ pub struct RunView {
     pub updated_at: i64,
     pub steps: Vec<HandoffView>,
     pub merges: Vec<MergeView>,
+    /// The session its latest handoff landed in: the step a reassign moves
+    /// (docs/PROJECTS-PHASE-4.md, 4.7). Older ttyld builds leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active: Option<SessionView>,
 }
 
 /// The coding team's activity: handoffs and merged pull requests per

@@ -759,7 +759,8 @@ export function createDemoBridge(): Shell {
         const steps = handoffs.filter((h) => h.run === r)
         const ms = [...merges.values()].filter((m) => m.run === r)
         const times = [...steps.map((h) => h.created_at), ...ms.map((m) => m.resolved_at ?? m.created_at)]
-        return { id: r, started_at: Math.min(...times), updated_at: Math.max(...times), steps, merges: ms }
+        const active = steps.length ? sessionOfMessage(steps[steps.length - 1]!.msg_id) : undefined
+        return { id: r, started_at: Math.min(...times), updated_at: Math.max(...times), steps, merges: ms, ...(active ? { active: { ...active } } : {}) }
       })
       .sort((a, b) => b.updated_at - a.updated_at)
   }
@@ -1433,10 +1434,78 @@ export function createDemoBridge(): Shell {
     return { ...next }
   }
 
+  // ---- reassign a session or a run's step (docs/PROJECTS-PHASE-4.md, 4.7) ----
+  /** The session holding message `id`, whichever mate has it now. */
+  const sessionOfMessage = (msgId: string): SessionView | undefined => {
+    for (const [mid, box] of messages) {
+      const m = box.find((x) => x.id === msgId)
+      const c = mates.get(mid)
+      if (m && c) return sessionsOf(c).find((s) => s.id === m.session)
+    }
+    return undefined
+  }
+
+  /**
+   * `POST /v1/sessions/:id/reassign`, as ttyld's rules: the demo's mates
+   * wrap up at once, so the session moves now, its messages after the new
+   * mate's own, and that mate goes there and picks it up.
+   */
+  function reassignSession(sid: string, body: unknown): SessionView {
+    const refuse = (why: string): never => {
+      throw new Error(why)
+    }
+    const to = mates.get((body as { mate_id?: string } | undefined)?.mate_id ?? '') ?? refuse('no open mate')
+    const from = [...mates.values()].find((c) => sessionsOf(c).some((s) => s.id === sid)) ?? refuse(`no session \`${sid}\``)
+    const s = sessionsOf(from).find((x) => x.id === sid)!
+    const n = s.workspace ?? from.workspace ?? 1
+    if (to.parent) refuse(`${labelOf(to)} is a helper: give the session to a mate`)
+    if (to.id === from.id) refuse(`it is already ${labelOf(to)}'s session`)
+    if (!inRoster(to, n)) refuse(`${labelOf(to)} isn't in workspace ${n}'s roster: invite it there first`)
+    // Its mate clears into a new session first when it is working in it.
+    if (from.session === sid) {
+      const fresh = newSession(from, 'New session', n)
+      sessions.set(from.id, [fresh, ...sessionsOf(from)])
+      from.session = fresh.id
+      events.emit({ type: 'session', session: { ...fresh } })
+    }
+    s.outcome ??= outcomeOf(from, sid)
+    sessions.set(from.id, sessionsOf(from).filter((x) => x !== s))
+    const said = (messages.get(from.id) ?? []).filter((m) => m.session === sid)
+    messages.set(from.id, (messages.get(from.id) ?? []).filter((m) => m.session !== sid))
+    // The new mate leaves its own session for it.
+    const theirs = sessionsOf(to)
+    const left = theirs.find((x) => x.id === to.session)
+    if (left) (left.state = 'waiting', (left.outcome ??= outcomeOf(to, left.id)))
+    Object.assign(s, { mate_id: to.id, state: 'active', updated_at: now() })
+    sessions.set(to.id, [s, ...theirs])
+    to.session = s.id
+    for (const x of [left, s]) if (x) events.emit({ type: 'session', session: { ...x } })
+    const box = messages.get(to.id) ?? []
+    messages.set(to.id, box)
+    for (const m of said) {
+      m.mate_id = to.id
+      box.push(m)
+      events.emit({ type: 'message', message: { ...m } })
+    }
+    const line = msg(to.id, 'system', `Reassigned from ${labelOf(from)} by the owner`, 0, { session: sid })
+    box.push(line)
+    events.emit({ type: 'message', message: line })
+    const gone = msg(from.id, 'system', `Reassigned “${s.title}” to ${labelOf(to)}`, 0, { session: from.session })
+    messages.get(from.id)!.push(gone)
+    events.emit({ type: 'message', message: gone })
+    emitMate(from)
+    emitMate(to)
+    setStatus(to, 'running', `reading “${s.title}”`)
+    setTimeout(() => reply(to, `Picked up “${s.title}” from ${labelOf(from)}. I've read where it stands and I'm carrying on from there.`), 1400)
+    return { ...s }
+  }
+
   if (team) {
     for (const c of [...mates.keys()]) {
       mates.delete(c)
       messages.delete(c)
+      // The team's mates reuse these ids: they start with no sessions.
+      sessions.delete(c)
     }
     approvals.clear()
     teamWs.add(1)
@@ -1494,6 +1563,8 @@ export function createDemoBridge(): Shell {
     handoff(home, research, "Lucas asks: how's the heater today?", 'context', 'r_home', 300_000)
     // eng fixed a login redirect loop last week: the router can send it back there.
     sessionsOf(eng).push({ ...newSession(eng, 'login redirect loop'), state: 'done', updated_at: now() - 5 * 86_400_000, last_message: 'Fixed the redirect, #57.' })
+    // pm set aside a spec it hadn't finished: one to reassign from its session menu.
+    sessionsOf(pm).push({ ...newSession(pm, 'Spec for CSV import'), state: 'waiting', outcome: 'Drafted the import spec; open question on duplicate rows.', updated_at: now() - 3 * 3_600_000, last_message: 'Open question: skip or merge duplicate rows?' })
     // `?team=setup`: the workspace before its team is set up.
     if (new URLSearchParams(location.search).get('team') === 'setup') teamWs.delete(1)
   }
@@ -1679,6 +1750,11 @@ export function createDemoBridge(): Shell {
         .filter((s) => s.state === 'done' && s.mate_id && mates.has(s.mate_id))
         .sort((a, b) => b.updated_at - a.updated_at)
         .map((s) => ({ ...s })) as T
+    if (res === 'sessions' && rid && sub === 'reassign' && method === 'POST') return reassignSession(rid, body) as T
+    if (res === 'runs' && rid && sub === 'reassign' && method === 'POST') {
+      const run = runsView().find((r) => r.id === rid) ?? fail(`no run \`${rid}\``)!
+      return reassignSession(run.active?.id ?? fail(`no run \`${rid}\``)!, body) as T
+    }
     if (res === 'archived' && method === 'GET') return archivedMates.filter((c) => !mates.has(c.id)) as T
     if (res === 'mates' && !rid && method === 'GET')
       return [...mates.values()].sort((a, b) => a.number - b.number) as T

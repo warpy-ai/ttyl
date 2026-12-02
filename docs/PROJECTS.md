@@ -295,7 +295,7 @@ ttyl like this:
 | OpenBot | ttyl |
 | --- | --- |
 | `channel_assign` (delegate and wait) | handoff, plus `read_box` when the sender wants to check progress |
-| `channel_transfer` (change the owner) | the owner's **reassign** (new) |
+| `channel_transfer` (change the owner) | the owner's **reassign** (new): a session moves with its messages, since a box reads messages by mate |
 | `channel_reply` (ask for one answer) | `consult` (phase 4): a question that comes back with an answer and moves no work |
 
 Replacing handoff would throw away #143's shell commands for every agent, the
