@@ -1,6 +1,7 @@
-//! The scan (docs/PROJECTS-PHASE-5.md, 5.1): the projects the owner works
-//! on with other agents, from Claude Code's, Codex's and Gemini CLI's
-//! session files. Each transcript is read in place from the top until its
+//! The scan (docs/PROJECTS-PHASE-5.md, 5.1 and 5.2): the projects the owner
+//! works on with other agents, from Claude Code's, Codex's and Gemini CLI's
+//! session files, and from the ACP agents that list their sessions
+//! (acp.rs). Each transcript is read in place from the top until its
 //! folder turns up, and the folder resolves to a project (resolve.rs).
 //! `<data>/scan-cache.json` keeps what each file said under the file's
 //! stamp, so an unchanged file costs a stat.
@@ -8,6 +9,7 @@
 //! It reads only what docs/PROJECTS.md, "Compliance", lists, writes only in
 //! ttyl's data folder, and never decodes a `session-owner` record.
 
+mod acp;
 mod claude;
 mod codex;
 mod gemini;
@@ -50,17 +52,18 @@ pub(crate) enum Agent {
     Claude,
     Codex,
     Gemini,
+    /// An agent that listed its sessions over ACP, by its catalog id.
+    Acp(&'static str),
 }
 
 impl Agent {
-    const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Gemini];
-
     /// Its id in ttyl's agent catalog (agents.rs).
     fn id(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
             Agent::Gemini => "gemini",
+            Agent::Acp(id) => id,
         }
     }
 }
@@ -78,6 +81,8 @@ pub(crate) struct ScanConfig {
     pub own: HashSet<String>,
     /// Each project's folders.
     pub workspaces: Vec<(u32, Vec<PathBuf>)>,
+    /// What the ACP agents listed (acp.rs).
+    pub acp: Vec<acp::Listing>,
     pub now: i64,
     pub probe_limit: Duration,
 }
@@ -261,21 +266,29 @@ fn decode<T: DeserializeOwned>(line: &[u8]) -> Option<T> {
     serde_json::from_slice(line).ok()
 }
 
-fn files_of(agent: Agent, cfg: &ScanConfig) -> Vec<PathBuf> {
-    match agent {
-        Agent::Claude => claude::files(&cfg.claude_home),
-        Agent::Codex => codex::files(&cfg.codex_home),
-        Agent::Gemini => gemini::files(&cfg.gemini_home),
-    }
-}
+/// Where an agent keeps its transcripts.
+type Files = fn(&ScanConfig) -> Vec<PathBuf>;
+/// What one transcript says.
+type Reader = fn(&Path, &mut Budget) -> Read;
 
-fn read(agent: Agent, path: &Path, budget: &mut Budget) -> Read {
-    match agent {
-        Agent::Claude => claude::read(path, budget),
-        Agent::Codex => codex::read(path, budget),
-        Agent::Gemini => gemini::read(path, budget),
-    }
-}
+/// The agents read from files, and how.
+const FILE_AGENTS: [(Agent, Files, Reader); 3] = [
+    (
+        Agent::Claude,
+        |cfg| claude::files(&cfg.claude_home),
+        claude::read,
+    ),
+    (
+        Agent::Codex,
+        |cfg| codex::files(&cfg.codex_home),
+        codex::read,
+    ),
+    (
+        Agent::Gemini,
+        |cfg| gemini::files(&cfg.gemini_home),
+        gemini::read,
+    ),
+];
 
 /// A folder's entries that aren't hidden.
 fn entries(dir: &Path) -> Vec<std::fs::DirEntry> {
@@ -340,15 +353,12 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
     let mut rows: BTreeMap<Agent, AgentScan> = BTreeMap::new();
     let mut found = Vec::new();
     let gemini_folders = gemini::folders(&cfg.gemini_home);
-    for agent in Agent::ALL {
+    for (agent, files_of, read) in FILE_AGENTS {
         let row = rows.entry(agent).or_insert_with(|| AgentScan {
             agent: agent.id().into(),
             ..Default::default()
         });
-        let mut files: Vec<Transcript> = files_of(agent, cfg)
-            .into_iter()
-            .filter_map(transcript)
-            .collect();
+        let mut files: Vec<Transcript> = files_of(cfg).into_iter().filter_map(transcript).collect();
         row.sessions = files.len() as u32;
         files.sort_by_key(|t| std::cmp::Reverse(t.last));
         if files.len() > MAX_FILES {
@@ -365,7 +375,7 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
                     row.skipped += 1;
                     continue;
                 }
-                _ => read(agent, &t.path, &mut budget),
+                _ => read(&t.path, &mut budget),
             };
             match &read {
                 Read::Session { id, cwd, .. } => found.push(Found {
@@ -393,6 +403,28 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
         }
     }
     new.codex_roots = codex::place_chats(&mut found, cfg, old.codex_roots.as_ref());
+    for listing in &cfg.acp {
+        let agent = Agent::Acp(listing.agent);
+        // One that couldn't list leaves the view incomplete.
+        let Some(sessions) = &listing.sessions else {
+            truncated = true;
+            continue;
+        };
+        rows.insert(
+            agent,
+            AgentScan {
+                agent: agent.id().into(),
+                sessions: sessions.len() as u32,
+                ..Default::default()
+            },
+        );
+        found.extend(sessions.iter().map(|s| Found {
+            agent,
+            native_id: s.id.clone(),
+            folder: s.cwd.as_deref().map(PathBuf::from),
+            last: s.updated_at.unwrap_or(0),
+        }));
+    }
 
     let folders = found
         .iter()
@@ -502,20 +534,39 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
 }
 
 impl Core {
-    /// `GET /v1/import/candidates`. Each scan is audited as `import_scan`
-    /// with its counts and time, never a folder.
-    pub fn import_candidates(&self) -> Result<ScanView> {
-        let view = run(&self.scan_config());
+    /// `GET /v1/import/candidates`: the ACP agents' lists, then the files.
+    /// `took_ms` counts both. Each scan is audited as `import_scan` with
+    /// its counts and time, never a folder.
+    pub async fn import_candidates(&self) -> Result<ScanView> {
+        let began = Instant::now();
+        let listings = self.list_acp(&self.agents, acp::LIST_DEADLINE).await;
+        let unlisted: Vec<&str> = listings
+            .iter()
+            .filter(|l| l.sessions.is_none())
+            .map(|l| l.agent)
+            .collect();
+        let mut cfg = self.scan_config();
+        cfg.acp = listings;
+        // Reads files and stats folders: off the async threads.
+        let mut view = tokio::task::spawn_blocking(move || run(&cfg))
+            .await
+            .map_err(anyhow::Error::from)?;
+        view.took_ms = began.elapsed().as_millis() as u64;
         let agents: Vec<String> = view
             .agents
             .iter()
             .map(|a| format!("{} {}/{}", a.agent, a.in_project, a.sessions))
             .collect();
         let detail = format!(
-            "{} candidates; in projects/sessions {}; {} ms{}",
+            "{} candidates; in projects/sessions {}; {} ms{}{}",
             view.candidates.len(),
             agents.join(", "),
             view.took_ms,
+            if unlisted.is_empty() {
+                String::new()
+            } else {
+                format!("; couldn't list {}", unlisted.join(", "))
+            },
             if view.truncated { "; truncated" } else { "" }
         );
         Self::audit(&self.lock(), "import_scan", None, &detail);
@@ -585,6 +636,7 @@ impl Core {
             data_dir: self.cfg.data_dir.clone(),
             own,
             workspaces: projects,
+            acp: Vec::new(),
             now: crate::util::now_ms(),
             probe_limit: PROBE_LIMIT,
             home,

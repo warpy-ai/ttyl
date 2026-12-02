@@ -15,7 +15,8 @@
 // and TTYL_TEAM_MEMORY its teammates', which it only reads;
 // TTYL_CLAUDE is the owner's installed `claude`. The working directory is
 // the workspace. With TTYL_ASK=1 it answers one question instead and exits
-// (src/ask.ts).
+// (src/ask.ts), and with TTYL_SESSIONS=1 it lists an ACP agent's sessions or
+// loads one (src/sessions.ts).
 
 import { mkdirSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -35,9 +36,11 @@ import { createTurnWorker } from './turns.ts'
 import { memoryRoots } from './memory-access.ts'
 import { removeStaleSockets, serveShellTools } from './shell-tools.ts'
 import { runAsk } from './ask.ts'
+import { runSessions } from './sessions.ts'
 
-// A quick call needs no hub, no mate and no session.
+// A quick call and the import's ACP helper need no hub, no mate and no session.
 if (process.env.TTYL_ASK === '1') process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
+if (process.env.TTYL_SESSIONS === '1') process.exit(await runSessions(await Bun.stdin.text(), process.env))
 
 const need = (name: string): string => {
   const v = process.env[name]

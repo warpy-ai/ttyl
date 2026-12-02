@@ -1,0 +1,376 @@
+//! The ACP helper from ttyld's side (docs/PROJECTS-PHASE-5.md, 5.2,
+//! "Unit"). A shell script stands in for the worker
+//! (channel/src/sessions.ts, tested on its own), and programs on a private
+//! PATH stand in for the installed agents: each leaves a mark if anything
+//! ever starts it.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use super::*;
+use crate::core::Config;
+use crate::engine::{Engine, LaunchSpec};
+
+/// Starts no mate, and runs `script` with `sh -c` for each helper run.
+struct Fake(String);
+
+impl Engine for Fake {
+    fn start(&self, _spec: &LaunchSpec) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn stop(&self, _mate_id: &str) {}
+    fn alive(&self, _mate_id: &str) -> Option<bool> {
+        None
+    }
+    fn quick_command(&self) -> Option<std::process::Command> {
+        let mut c = std::process::Command::new("/bin/sh");
+        c.args(["-c", &self.0]);
+        Some(c)
+    }
+}
+
+/// A Core whose helper runs `script` in `<data>/scan/`, which keeps each
+/// request it got in `requests`, and a catalog that finds `programs` on a
+/// private PATH and asks none of them for models.
+struct Fx {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    core: Arc<Core>,
+    catalog: Arc<Catalog>,
+}
+
+impl Fx {
+    fn new(script: &str, programs: &[&str]) -> Fx {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let bin = root.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in programs {
+            let marker = root.join(format!("ran.{name}"));
+            write_program(&bin.join(name), &format!("touch '{}'", marker.display()));
+        }
+        let core = Core::new(
+            Config {
+                data_dir: root.join("data"),
+                profiles_dir: root.join("profiles"),
+                memory_dir: root.join("memory"),
+                channel_command: vec!["bun".into(), "channel.ts".into()],
+            },
+            Arc::new(Fake(format!(
+                r#"req=$(cat); printf '%s\n' "$req" >> requests; {script}"#
+            ))),
+            crate::db::open_memory().unwrap(),
+        )
+        .unwrap();
+        let catalog = Catalog::new(
+            &root.join("data"),
+            vec![bin],
+            "/nonexistent/claude".into(),
+            false,
+        );
+        Fx {
+            _dir: dir,
+            root,
+            core,
+            catalog,
+        }
+    }
+
+    /// The agent of each request the helper got, in order.
+    fn asked(&self) -> Vec<String> {
+        self.requests()
+            .iter()
+            .map(|r| r["agent"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn requests(&self) -> Vec<serde_json::Value> {
+        std::fs::read_to_string(self.root.join("data/scan/requests"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    /// The programs something started.
+    fn started(&self) -> Vec<String> {
+        let mut ran: Vec<String> = std::fs::read_dir(&self.root)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.strip_prefix("ran.").map(str::to_owned)
+            })
+            .collect();
+        ran.sort();
+        ran
+    }
+}
+
+fn write_program(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Antigravity lists one session, Cursor's `initialize` offers no list,
+/// and OpenCode isn't signed in.
+const HELPER: &str = r#"case "$req" in
+  *'"agent":"antigravity"'*) echo '{"lists":true,"sessions":[{"id":"a1","cwd":"/Users/o/shop","title":"login","updated_at":1764496800000}]}' ;;
+  *'"agent":"cursor"'*) echo '{"lists":false,"sessions":[]}' ;;
+  *) echo 'ttyl-sdk sessions: OpenCode is not signed in' >&2; exit 1 ;;
+esac"#;
+
+fn ids(listings: &[Listing]) -> Vec<(&str, Option<usize>)> {
+    listings
+        .iter()
+        .map(|l| (l.agent, l.sessions.as_ref().map(Vec::len)))
+        .collect()
+}
+
+#[tokio::test]
+async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again() {
+    let fx = Fx::new(HELPER, &["agy", "cursor-agent", "opencode", "gemini"]);
+
+    let first = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+
+    assert_eq!(
+        ids(&first),
+        [("antigravity", Some(1)), ("opencode", None)],
+        "Cursor doesn't list, and OpenCode failed"
+    );
+    assert_eq!(
+        first[0].sessions.as_ref().unwrap()[0],
+        Listed {
+            id: "a1".into(),
+            cwd: Some("/Users/o/shop".into()),
+            updated_at: Some(1_764_496_800_000),
+        }
+    );
+    let mut asked = fx.asked();
+    asked.sort();
+    assert_eq!(asked, ["antigravity", "cursor", "opencode"]);
+    assert!(fx
+        .requests()
+        .iter()
+        .all(|r| r == &serde_json::json!({"agent": r["agent"], "op": "list"})));
+
+    // Cursor said it doesn't list: the next scan, and a restarted ttyld's,
+    // leave it alone. Gemini CLI is read from its files, never started.
+    let again = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    assert_eq!(ids(&again), [("antigravity", Some(1)), ("opencode", None)]);
+    let restarted = Catalog::new(
+        &fx.root.join("data"),
+        vec![fx.root.join("bin")],
+        "/nonexistent/claude".into(),
+        false,
+    );
+    fx.core.list_acp(&restarted, LIST_DEADLINE).await;
+    let asked = fx.asked();
+    assert_eq!(asked.iter().filter(|a| *a == "cursor").count(), 1);
+    assert!(!asked.iter().any(|a| a == "gemini"));
+    assert_eq!(fx.started(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_helper_past_its_deadline_is_killed_with_what_it_started() {
+    let fx = Fx::new("sleep 30 & echo $! > straggler; wait", &["agy"]);
+    let began = Instant::now();
+
+    let listings = fx
+        .core
+        .list_acp(&fx.catalog, Duration::from_millis(500))
+        .await;
+
+    assert!(began.elapsed() < Duration::from_secs(5));
+    assert_eq!(ids(&listings), [("antigravity", None)]);
+    // The shell's child, a stand-in for the agent the helper starts.
+    let pid = std::fs::read_to_string(fx.root.join("data/scan/straggler")).unwrap();
+    let alive = || {
+        std::process::Command::new("kill")
+            .args(["-0", pid.trim()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    };
+    let gone = Instant::now() + Duration::from_secs(2);
+    while alive() && Instant::now() < gone {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(!alive(), "what the helper started outlived its deadline");
+    // A timeout says nothing about listing: the next scan asks again.
+    assert_eq!(fx.catalog.listers().len(), 1);
+}
+
+#[tokio::test]
+async fn a_load_returns_the_replayed_messages_and_never_starts_an_agent_read_from_files() {
+    let fx = Fx::new(
+        r#"echo '{"messages":[{"role":"user","text":"Fix the login redirect"},{"role":"agent","text":"Fixed."}]}'"#,
+        &["agy", "gemini"],
+    );
+
+    let messages = fx
+        .core
+        .acp_history("antigravity", "a1", Path::new("/Users/o/shop"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        messages,
+        [
+            Replayed {
+                role: Role::User,
+                text: "Fix the login redirect".into()
+            },
+            Replayed {
+                role: Role::Agent,
+                text: "Fixed.".into()
+            },
+        ]
+    );
+    assert_eq!(
+        fx.requests(),
+        [
+            serde_json::json!({"agent": "antigravity", "op": "load", "session": "a1", "cwd": "/Users/o/shop"})
+        ]
+    );
+    for agent in ["gemini", "claude", "codex", "nope"] {
+        let err = fx
+            .core
+            .acp_history(agent, "s1", Path::new("/Users/o/shop"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::BadRequest(_)), "{agent}: {err}");
+    }
+    assert_eq!(fx.requests().len(), 1);
+    assert_eq!(fx.started(), Vec::<String>::new());
+}
+
+/// The live check and timings (docs/PROJECTS-PHASE-5.md, 5.2): the real
+/// worker and every installed agent that lists, from a throwaway data
+/// folder, never the owner's. `TTYL_ACP_RUNS` lists per agent (5 by
+/// default), one at a time. `TTYL_ACP_LOAD=<agent>:<session>:<folder>`
+/// then loads one session, which must be a throwaway one, and lists again.
+/// Prints counts, roles and times, never a title, a folder or a message:
+///
+/// ```text
+/// TTYL_DATA_DIR=/tmp/t52/d TTYL_PROFILES_DIR=/tmp/t52/p TTYL_MEMORY_DIR=/tmp/t52/m \
+/// TTYL_ACP_LOAD=antigravity:<id>:/tmp/t5/acp-load/antigravity \
+/// cargo test -p ttyld --lib scan::acp::tests::live -- --ignored --nocapture
+/// ```
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn live() {
+    let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
+    let dirs = ["TTYL_DATA_DIR", "TTYL_PROFILES_DIR", "TTYL_MEMORY_DIR"].map(var);
+    let worker = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../channel/src/sdk-main.ts");
+    let sdk = crate::engine::CommandEngine::new(
+        "bun".into(),
+        vec![worker.canonicalize().unwrap().display().to_string()],
+    );
+    std::fs::create_dir_all(&dirs[0]).unwrap();
+    let data = PathBuf::from(&dirs[0]);
+    let core = Core::new(
+        Config {
+            data_dir: data.clone(),
+            profiles_dir: dirs[1].clone().into(),
+            memory_dir: dirs[2].clone().into(),
+            channel_command: vec!["bun".into(), "channel.ts".into()],
+        },
+        Arc::new(sdk),
+        crate::db::open(&data.join("ttyl.db")).unwrap(),
+    )
+    .unwrap();
+    let home = crate::paths::home();
+    let catalog = Catalog::new(&data, agents::search_dirs(&home), "claude".into(), false);
+    let runs: usize = std::env::var("TTYL_ACP_RUNS").map_or(5, |r| r.parse().unwrap());
+    let listers = catalog.listers();
+    let list = |agent: &'static str| {
+        let core = &core;
+        async move {
+            let began = Instant::now();
+            let r = core.helper::<List>(agent, Op::List, LIST_DEADLINE).await;
+            (r, began.elapsed().as_millis() as u64)
+        }
+    };
+    println!("| Agent | Lists | Sessions | With a folder | Runs | p50 ms | min ms | max ms |");
+    println!("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+    for (agent, _) in &listers {
+        let mut ms = Vec::new();
+        let mut counts = std::collections::BTreeSet::new();
+        let mut last = None;
+        for _ in 0..runs {
+            let (r, took) = list(agent.id).await;
+            match r {
+                Ok(l) => {
+                    ms.push(took);
+                    counts.insert(l.sessions.len());
+                    last = Some(l);
+                }
+                Err(e) => eprintln!("{}: {e:#}", agent.id),
+            }
+        }
+        ms.sort_unstable();
+        let Some(l) = last else {
+            println!("| {} | failed | | | {runs} | | | |", agent.id);
+            continue;
+        };
+        println!(
+            "| {} | {} | {:?} | {} | {} | {} | {} | {} |",
+            agent.id,
+            l.lists,
+            counts,
+            l.sessions.iter().filter(|s| s.cwd.is_some()).count(),
+            ms.len(),
+            ms[ms.len() / 2],
+            ms[0],
+            ms[ms.len() - 1],
+        );
+    }
+    let Ok(spec) = std::env::var("TTYL_ACP_LOAD") else {
+        return;
+    };
+    let mut parts = spec.splitn(3, ':');
+    let (agent, session, folder) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    assert!(
+        folder.starts_with("/tmp/") || folder.starts_with("/private/tmp/"),
+        "load only a throwaway session"
+    );
+    let agent = agents::by_id(agent).unwrap().id;
+    let find = |l: &List| {
+        let i = l.sessions.iter().position(|s| s.id == session)?;
+        Some((i, l.sessions[i].updated_at))
+    };
+    let before = list(agent).await.0.unwrap();
+    let began = Instant::now();
+    let messages = core
+        .acp_history(agent, session, Path::new(folder))
+        .await
+        .unwrap();
+    let took = began.elapsed().as_millis();
+    let after = list(agent).await.0.unwrap();
+    let roles: Vec<&str> = messages
+        .iter()
+        .map(|m| match m.role {
+            Role::User => "user",
+            Role::Agent => "agent",
+        })
+        .collect();
+    println!(
+        "load {agent}: {took} ms, {} messages {roles:?}",
+        messages.len()
+    );
+    println!(
+        "listed before (place, updated_at): {:?}; after: {:?}; sessions {} then {}",
+        find(&before),
+        find(&after),
+        before.sessions.len(),
+        after.sessions.len()
+    );
+}

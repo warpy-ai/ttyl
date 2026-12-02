@@ -42,6 +42,7 @@ impl Fx {
             rules: Rules::new(&self.home, self.excluded(), None),
             own: HashSet::new(),
             workspaces: Vec::new(),
+            acp: Vec::new(),
             now: crate::util::now_ms(),
             probe_limit: Duration::from_secs(2),
         }
@@ -769,4 +770,83 @@ fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
     assert_eq!((claude.own, claude.in_project), (3, 1));
     let c = at(&view, &shop);
     assert_eq!((c.workspace, c.ticked), (Some(3), false));
+}
+
+fn listed(id: &str, cwd: Option<&Path>, days: i64) -> acp::Listed {
+    acp::Listed {
+        id: id.into(),
+        cwd: cwd.map(|p| p.to_string_lossy().into_owned()),
+        updated_at: Some(crate::util::now_ms() - days * DAY_MS),
+    }
+}
+
+#[test]
+fn an_acp_list_folds_into_the_candidates_through_the_same_rules() {
+    let fx = Fx::new();
+    let shop = fx.repo(&fx.home.join("shop"));
+    let src = fx.dir(&shop.join("src"));
+    fx.claude_in(&shop);
+    let site = fx.repo(&fx.home.join("site"));
+    // Where the probes ran, and where ttyld runs the helper: both left out.
+    let probe = fx.dir(&fx.root.join("tmp/t5/acp/antigravity"));
+    let scan = fx.dir(&fx.root.join("data/scan"));
+    let mut cfg = fx.cfg();
+    cfg.own.insert("ag-mine".into());
+    cfg.acp = vec![
+        acp::Listing {
+            agent: "antigravity",
+            sessions: Some(vec![
+                listed("ag-1", Some(&shop), 1),
+                listed("ag-2", Some(&src), 40),
+                listed("ag-3", Some(&probe), 1),
+                listed("ag-4", Some(&scan), 1),
+                listed("ag-mine", Some(&site), 1),
+                listed("ag-5", None, 1),
+            ]),
+        },
+        acp::Listing {
+            agent: "opencode",
+            sessions: Some(vec![listed("oc-1", Some(&site), 2)]),
+        },
+    ];
+
+    let view = run(&cfg);
+
+    assert_eq!(
+        counts(at(&view, &shop)),
+        [("antigravity", 2), ("claude", 1)]
+    );
+    assert_eq!(at(&view, &shop).recent, 2);
+    assert_eq!(counts(at(&view, &site)), [("opencode", 1)]);
+    let ag = row(&view, "antigravity");
+    assert_eq!(
+        (
+            ag.sessions,
+            ag.in_project,
+            ag.recent,
+            ag.excluded,
+            ag.own,
+            ag.skipped
+        ),
+        (6, 2, 1, 2, 1, 1)
+    );
+    assert!(!view.truncated);
+}
+
+#[test]
+fn an_agent_that_couldnt_list_leaves_the_view_incomplete_without_a_row() {
+    let fx = Fx::new();
+    let shop = fx.repo(&fx.home.join("shop"));
+    fx.claude_in(&shop);
+    let mut cfg = fx.cfg();
+    cfg.acp = vec![acp::Listing {
+        agent: "cursor",
+        sessions: None,
+    }];
+
+    let view = run(&cfg);
+
+    assert!(view.truncated);
+    assert_eq!(paths(&view), [shop.to_string_lossy()]);
+    assert!(view.agents.iter().all(|a| a.agent != "cursor"));
 }
