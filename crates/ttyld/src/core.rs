@@ -283,6 +283,7 @@ impl Core {
             &cfg.data_dir,
             crate::agents::search_dirs(&crate::paths::home()),
             std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
+            std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
         );
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {

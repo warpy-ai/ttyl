@@ -81,7 +81,14 @@ run('ttyld + ttyl-channel', () => {
         '--channel-command',
         `bun ${join(repo, 'channel/src/index.ts')}`,
       ],
-      { stdout: 'inherit', stderr: 'inherit' },
+      {
+        stdout: 'inherit',
+        stderr: 'inherit',
+        // A throwaway ttyld: secrets in files, not the Keychain, and no agent
+        // asked for its models (each would register this temp folder in its
+        // own home, ~/.gemini or ~/.cursor).
+        env: { ...process.env, TTYL_SECRETS: 'file', TTYL_AGENT_MODELS: 'off' },
+      },
     )
     await until(async () => {
       try {
