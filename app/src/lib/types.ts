@@ -194,6 +194,8 @@ export interface MessageView {
   wrap_up?: boolean
   /** On ttyld's prompt for a consolidation pass: the pass as it stands. The message comes again when it changes. */
   memory_pass?: MemoryPassView
+  /** On an owner chat message: how it found this mate. */
+  route?: RouteView
 }
 
 /** Where a consolidation pass of a project's memory stands (docs/PROJECTS-PHASE-3.md, 3.6). */
@@ -287,6 +289,18 @@ export interface SendMessage {
   steer?: boolean
   /** With a plan limit hit, hold it until the limit resets. */
   at_reset?: boolean
+  /** How the targets were picked; ttyld stores it on each route. */
+  via?: Via
+}
+
+/** The fixed rule that addressed a message (docs/PROJECTS-PHASE-4.md). */
+export type Via = 'mention' | 'leading' | 'sticky' | 'box' | 'new'
+
+/** How a message found its mate: a `Via`, or a rule ttyld ran. */
+export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'owner' | 'unknown'
+
+export interface RouteView {
+  rule: RouteRule
 }
 
 /** Claude plan usage, as Claude Code reported it to the mates' sessions. */

@@ -679,7 +679,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   // Suggested answers under the latest message; 1–9 pick them from the keyboard.
   const options = latestOptions(messages)
   const answerOption = (o: string) =>
-    bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: o }).catch((e) => alert(String(e.message ?? e)))
+    bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: o, via: 'box' }).catch((e) => alert(String(e.message ?? e)))
 
   // The box always follows the conversation: any update (a message, a
   // search filling in, a status, a card) scrolls to the newest line, and so

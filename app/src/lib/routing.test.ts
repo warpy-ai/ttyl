@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { route, switchTo, toRequest } from './routing.ts'
+import { route, switchTo, toRequest, type Target } from './routing.ts'
 import type { MateView } from './types.ts'
 
 function c(number: number, name: string | null): MateView {
@@ -152,6 +152,7 @@ describe('sticky and none', () => {
       text: 'sort my invoices',
       new_name: null,
       new_workspace: null,
+      via: 'new',
     })
     // From inside workspace 3, the new mate starts there.
     expect(toRequest(r, 3).new_workspace).toBe(3)
@@ -189,6 +190,31 @@ describe('inline mentions', () => {
   })
 })
 
+describe('toRequest says how the targets were picked', () => {
+  const via = (input: string, sticky: Target[] = [], o = open) => toRequest(route(input, o, sticky)).via
+
+  test('a mention, at the start or mid-sentence', () => {
+    expect(via('@code run the tests')).toBe('mention')
+    expect(via('@all status?')).toBe('mention')
+    expect(via('hi @research how is it going')).toBe('mention')
+  })
+
+  test('a leading name', () => {
+    expect(via('code, run the tests')).toBe('leading')
+  })
+
+  test('the sticky target', () => {
+    expect(via('and again', [{ kind: 'mate', id: 'c2' }])).toBe('sticky')
+    expect(via('status?', [{ kind: 'all' }])).toBe('sticky')
+  })
+
+  test('new whenever no open mate is reached', () => {
+    expect(via('sort my invoices')).toBe('new')
+    expect(via('@invoices sort these')).toBe('new')
+    expect(via('@all hello', [], [])).toBe('new')
+  })
+})
+
 describe('switchTo', () => {
   test('naming mates switches the sticky target to them', () => {
     expect(switchTo(route('hi @research', open))).toEqual([{ kind: 'mate', id: 'c1' }])
@@ -221,7 +247,7 @@ describe('@workspace:N', () => {
     expect(r.source).toBe('mention')
     expect(r.targets).toEqual([{ kind: 'workspace', n: 2, ids: ['c2', 'c3'] }])
     expect(r.text).toBe('run the tests')
-    expect(toRequest(r)).toEqual({ targets: { all: false, ids: ['c2', 'c3'], names: [] }, text: 'run the tests', new_name: null, new_workspace: null })
+    expect(toRequest(r)).toEqual({ targets: { all: false, ids: ['c2', 'c3'], names: [] }, text: 'run the tests', new_name: null, new_workspace: null, via: 'mention' })
   })
 
   test("by the workspace's name", () => {
@@ -238,7 +264,7 @@ describe('@workspace:N', () => {
   test('an empty workspace starts a mate there', () => {
     const r = route('@workspace:4 set up the repo', mates, [], { workspaces })
     expect(r.targets).toEqual([{ kind: 'new', name: '', workspace: 4 }])
-    expect(toRequest(r, 1)).toMatchObject({ targets: { all: false, ids: [] }, new_name: null, new_workspace: 4 })
+    expect(toRequest(r, 1)).toMatchObject({ targets: { all: false, ids: [] }, new_name: null, new_workspace: 4, via: 'new' })
   })
 
   test('combines with mates and dedupes', () => {

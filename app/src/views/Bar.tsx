@@ -651,7 +651,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       } else if (ask.kind === 'options' && typeof how === 'number') {
         const o = ask.options[how]
         if (!o) return
-        await bridge.api('POST', '/v1/messages', { targets: { all: false, ids: [askMate.id], names: [] }, text: o, new_name: null })
+        // The box's answer buttons, shown in the bar.
+        await bridge.api('POST', '/v1/messages', { targets: { all: false, ids: [askMate.id], names: [] }, text: o, new_name: null, via: 'box' })
         setSent(`→ ${label(askMate)}: ${o}`)
         setTimeout(() => setSent(null), 1500)
       }
@@ -788,7 +789,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       targets: addressed(),
       async send(line) {
         const ids = addressed()
-        await bridge.api<SendResult>('POST', '/v1/messages', { targets: { all: false, ids, names: [] }, text: line, new_name: null })
+        // A command goes to the sticky target (`addressed`).
+        await bridge.api<SendResult>('POST', '/v1/messages', { targets: { all: false, ids, names: [] }, text: line, new_name: null, via: 'sticky' })
         setSent(`→ ${ids.map((id) => label(open.find((c) => c.id === id)!)).join(', ')}`)
         setTimeout(() => setSent(null), 1500)
       },
