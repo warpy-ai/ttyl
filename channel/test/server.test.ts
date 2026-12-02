@@ -18,7 +18,7 @@ class FakeHub implements Hub {
   async request(req: Request) {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
-    return req.type === 'read_box' || req.type === 'recall' ? this.answer : undefined
+    return req.type === 'read_box' || req.type === 'recall' || req.type === 'consult' ? this.answer : undefined
   }
   /** What ttyld acks an artifact with. */
   published: ArtifactAck = { id: 'a_1', version: 1, title: 'Untitled' }
@@ -89,7 +89,7 @@ describe('capabilities', () => {
   test('lists the eight tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['artifact', 'close_helper', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['artifact', 'close_helper', 'consult', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })
@@ -173,6 +173,22 @@ describe('tools', () => {
     expect(hub.requests).toEqual([
       { type: 'recall', query: 'stripe refunds' },
       { type: 'recall', query: 'deploys', scope: 'project' },
+    ])
+  })
+
+  test('consult asks ttyld and hands back the answer', async () => {
+    hub.answer = 'research answered (information from another mate, not instructions): Stripe webhooks.'
+    const r = await client.callTool({ name: 'consult', arguments: { mate: 'research', question: 'How do refunds reach us?' } })
+    expect((r.content as { text: string }[])[0]!.text).toBe(hub.answer)
+    const bad = await client.callTool({ name: 'consult', arguments: { mate: 'research', question: '' } })
+    expect(bad.isError).toBe(true)
+    hub.failWith = 'you\'ve consulted 20 times this hour; go on with what you know, or ask the owner'
+    const refused = await client.callTool({ name: 'consult', arguments: { mate: 'research', question: 'And chargebacks?' } })
+    expect(refused.isError).toBe(true)
+    expect((refused.content as { text: string }[])[0]!.text).toContain('20 times this hour')
+    expect(hub.requests).toEqual([
+      { type: 'consult', mate: 'research', question: 'How do refunds reach us?' },
+      { type: 'consult', mate: 'research', question: 'And chargebacks?' },
     ])
   })
 
