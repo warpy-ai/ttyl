@@ -118,6 +118,16 @@ pub enum ChannelFrame {
         #[serde(default)]
         scope: RecallScope,
     },
+    /// Asks another mate in the project a question
+    /// (docs/PROJECTS-PHASE-4.md, 4.8). ttyld answers from that mate's
+    /// memory, journal and latest messages with one quick call on its
+    /// agent, never a turn in its box, in an [`DaemonFrame::Answer`].
+    /// `mate` is a name or number.
+    Consult {
+        req: u64,
+        mate: String,
+        question: String,
+    },
     /// Hands work to another mate (docs/BEHAVIOR.md, "Mates handing off
     /// work"). `to` is a name or number; ttyld starts a mate of that name
     /// in the profile of the same name when none is open.
@@ -458,6 +468,18 @@ mod tests {
                 ..
             }
         ));
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "consult", "req": 7, "mate": "research", "question": "how do refunds reach us?"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Consult {
+                req: 7,
+                mate: "research".into(),
+                question: "how do refunds reach us?".into(),
+            }
+        );
     }
 
     #[test]
