@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { chunkedDraft, type LiveSink } from './activity.ts'
+import type { QuickAsk } from './ask.ts'
 import { codexItemLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
 import { memoryAccess, NO_MEMORY, type MemoryRoots } from './memory-access.ts'
@@ -154,6 +155,68 @@ export function codexStepLine(item: any): string | null {
     default:
       return null
   }
+}
+
+/**
+ * A quick call (src/ask.ts): one turn on an ephemeral thread, in a
+ * read-only sandbox with no MCP servers, where Codex never asks for
+ * approval. A request that comes anyway is declined.
+ */
+export async function askCodex(rpc: Rpc, o: QuickAsk & { cwd: string; version: string; log?(m: string): void }): Promise<string> {
+  const log = (m: string) => o.log?.(m)
+  const decline = (what: string) => (p: any) => {
+    log(`declined: ${p?.command ?? p?.reason ?? what}`)
+    return { decision: 'decline' }
+  }
+  rpc.handle('item/commandExecution/requestApproval', decline('a command'))
+  rpc.handle('item/fileChange/requestApproval', decline('a file change'))
+  rpc.handle('mcpServer/elicitation/request', () => ({ action: 'decline', content: null, _meta: null }))
+  const texts: string[] = []
+  let turnId: string | null = null
+  /** turn/completed can come before turn/start answers. */
+  const early = new Map<string, any>()
+  let finish: (t: any) => void = () => {}
+  const finished = new Promise<any>((resolve) => (finish = resolve))
+  rpc.on('item/started', (p: any) => {
+    const line = codexStepLine(p?.item)
+    if (line) log(`tool call: ${line}`)
+  })
+  rpc.on('item/completed', (p: any) => {
+    if (p?.item?.type === 'agentMessage' && typeof p.item.text === 'string') texts.push(p.item.text)
+  })
+  rpc.on('turn/completed', (p: any) => {
+    const t = p?.turn
+    if (t?.id && t.id === turnId) finish(t)
+    else if (t?.id) early.set(t.id, t)
+  })
+  rpc.onClose = (why) => finish({ status: 'failed', error: { message: why } })
+  await rpc.request('initialize', { clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version } })
+  rpc.notify('initialized')
+  const model = o.model ? { model: o.model } : {}
+  const r = await rpc.request('thread/start', {
+    cwd: o.cwd,
+    approvalPolicy: 'never',
+    sandbox: 'read-only',
+    ephemeral: true,
+    config: { mcp_servers: {} },
+    ...(o.system ? { developerInstructions: o.system } : {}),
+    ...model,
+  })
+  const turn = await rpc.request('turn/start', {
+    threadId: r.thread.id,
+    input: inputs({ text: o.prompt, images: [] }),
+    approvalPolicy: 'never',
+    sandboxPolicy: { type: 'readOnly', networkAccess: false },
+    ...model,
+  })
+  turnId = turn.turn.id as string
+  const t = early.get(turnId)
+  if (t) finish(t)
+  const done = await finished
+  if (done.status === 'failed') throw new Error(done.error?.message ?? 'Codex failed')
+  const answer = texts.at(-1)?.trim()
+  if (!answer) throw new Error('Codex ended its turn without replying')
+  return answer
 }
 
 export function createCodex(o: CodexOptions): Backend {

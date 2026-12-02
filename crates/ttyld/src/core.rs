@@ -239,6 +239,8 @@ pub struct Core {
     artifact_files: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
     /// The coding agents and their models (agents.rs).
     agents: Arc<crate::agents::Catalog>,
+    /// Free places for quick calls (core/quick.rs).
+    quick_slots: tokio::sync::Semaphore,
 }
 
 impl Core {
@@ -296,6 +298,7 @@ impl Core {
             terms: crate::terms::Terms::default(),
             artifact_files: Mutex::new(HashMap::new()),
             agents,
+            quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -3726,6 +3729,7 @@ mod plugins;
 mod pr_sets;
 mod profiles;
 mod prs;
+pub mod quick;
 mod recall;
 mod roster;
 mod routes;

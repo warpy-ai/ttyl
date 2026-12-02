@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSpec } from './agents.ts'
+import type { QuickAsk } from './ask.ts'
 import { chunkedDraft, type LiveSink } from './activity.ts'
 import { acpToolLine, record } from './journal.ts'
 import type { McpServer } from './mcp-config.ts'
@@ -147,6 +148,98 @@ export function permissionOutcome(b: Behavior, options: { optionId: string; kind
   return o ? { outcome: { outcome: 'selected', optionId: o.optionId } } : { outcome: { outcome: 'cancelled' } }
 }
 
+const initParams = (version: string) => ({
+  protocolVersion: 1,
+  clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+  clientInfo: { name: 'ttyl', title: 'ttyl', version },
+})
+
+/**
+ * Whether the agent takes the persona as part of its system prompt rather
+ * than ahead of the first message: Antigravity, an extension it advertises
+ * in initialize.
+ */
+const takesSystemPrompt = (init: any) => init?.agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true
+
+/** session/new, with the sign-in hint when the agent refuses for want of one. */
+async function newSession(rpc: Rpc, agent: AgentSpec, params: Record<string, unknown>): Promise<any> {
+  try {
+    return await rpc.request('session/new', params)
+  } catch (e) {
+    const msg = (e as Error).message
+    if (/auth/i.test(msg)) throw new Error(`${agent.label} isn't signed in. Run \`${agent.login}\` in Terminal, then send this again.`)
+    throw e
+  }
+}
+
+/**
+ * Switches a session to `model`, among those it offers. Some agents keep
+ * the pick as their own default too (Cursor does, measured 2026-12-01).
+ */
+async function setModel(rpc: Rpc, agent: AgentSpec, sessionId: string, model: string | undefined, models: any, log: (m: string) => void) {
+  if (!model) return
+  const available = Array.isArray(models?.availableModels) ? models.availableModels : []
+  const want = available.length ? pickModel(model, available) : model
+  if (!want) return log(`${agent.label} offers no model ${model}; staying on its default`)
+  if (want === models?.currentModelId) return
+  try {
+    await rpc.request('session/set_model', { sessionId, modelId: want })
+  } catch (e) {
+    log(`couldn't switch to ${want}: ${(e as Error).message}`)
+  }
+}
+
+/**
+ * A quick call (src/ask.ts): one prompt in a session of its own, with no
+ * MCP servers and every permission request denied. The session is closed
+ * afterwards when the agent can close one, so it stays out of the agent's
+ * history.
+ */
+export async function askAcp(rpc: Rpc, o: QuickAsk & { agent: AgentSpec; cwd: string; version: string; log?(m: string): void }): Promise<string> {
+  const log = (m: string) => o.log?.(m)
+  let prompting = false
+  const texts: string[] = []
+  rpc.on('session/update', (p: any) => {
+    const u = p?.update
+    if (!prompting || !u) return
+    if (u.sessionUpdate === 'agent_message_chunk' && u.content?.type === 'text') {
+      if (!texts.length) texts.push('')
+      texts[texts.length - 1] += u.content.text
+    } else if (u.sessionUpdate === 'tool_call') {
+      log(`tool call: ${acpToolLine(u) ?? u.kind ?? 'tool'}`)
+      // What it says after its last tool call is the answer.
+      if (texts.at(-1)) texts.push('')
+    }
+  })
+  rpc.handle('session/request_permission', (p: any) => {
+    log(`denied: ${p?.toolCall?.title ?? p?.toolCall?.kind ?? 'a tool'}`)
+    return permissionOutcome('deny', Array.isArray(p?.options) ? p.options : [])
+  })
+  const init = await rpc.request('initialize', initParams(o.version))
+  const append = takesSystemPrompt(init) && !!o.system
+  const r = await newSession(rpc, o.agent, {
+    cwd: o.cwd,
+    mcpServers: [],
+    ...(append ? { _meta: { antigravity: { systemPrompt: { append: o.system } } } } : {}),
+  })
+  const sessionId: string = r.sessionId
+  try {
+    await setModel(rpc, o.agent, sessionId, o.model, r?.models, log)
+    const text = append || !o.system ? o.prompt : `${o.system}\n\n${o.prompt}`
+    prompting = true
+    const done = await rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text }] })
+    prompting = false
+    if (done?.stopReason === 'refusal') throw new Error(`${o.agent.label} refused this`)
+    const answer = texts.filter((x) => x.trim()).at(-1)?.trim()
+    if (!answer) throw new Error(`${o.agent.label} ended its turn without replying (stop reason: ${done?.stopReason ?? 'none'})`)
+    return answer
+  } finally {
+    if (init?.agentCapabilities?.sessionCapabilities?.close) {
+      await rpc.request('session/close', { sessionId }).catch((e) => log(`couldn't close ${sessionId}: ${(e as Error).message}`))
+    }
+  }
+}
+
 export function createAcp(o: AcpOptions): Backend {
   const log = (m: string) => o.log?.(m)
   const sessionFile = join(o.home, `acp-${o.agent.id}-session`)
@@ -213,11 +306,7 @@ export function createAcp(o: AcpOptions): Backend {
   })
 
   async function start(): Promise<string> {
-    const init = await o.rpc.request('initialize', {
-      protocolVersion: 1,
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: 'ttyl', title: 'ttyl', version: o.version },
-    })
+    const init = await o.rpc.request('initialize', initParams(o.version))
     images = !!init?.agentCapabilities?.promptCapabilities?.image
     const mcpServers = acpMcpServers(o.mcpServers ?? {}, init?.agentCapabilities?.mcpCapabilities, log)
     const saved = existsSync(sessionFile) ? readFileSync(sessionFile, 'utf8').trim() : ''
@@ -227,51 +316,25 @@ export function createAcp(o: AcpOptions): Backend {
         modes = r?.modes?.availableModes ?? []
         currentMode = r?.modes?.currentModeId ?? null
         startedMode = currentMode
-        await applyModel(saved, r?.models)
+        await setModel(o.rpc, o.agent, saved, o.model, r?.models, log)
         return saved
       } catch (e) {
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
       }
     }
-    // Antigravity takes the persona as part of its system prompt rather than
-    // ahead of the first message (an extension it advertises in initialize).
-    const append = init?.agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true && !!o.instructions
-    let r: any
-    try {
-      r = await o.rpc.request('session/new', {
-        cwd: o.cwd,
-        mcpServers,
-        ...(append ? { _meta: { antigravity: { systemPrompt: { append: o.instructions } } } } : {}),
-      })
-    } catch (e) {
-      const msg = (e as Error).message
-      if (/auth/i.test(msg)) throw new Error(`${o.agent.label} isn't signed in. Run \`${o.agent.login}\` in Terminal, then send this again.`)
-      throw e
-    }
+    const append = takesSystemPrompt(init) && !!o.instructions
+    const r = await newSession(o.rpc, o.agent, {
+      cwd: o.cwd,
+      mcpServers,
+      ...(append ? { _meta: { antigravity: { systemPrompt: { append: o.instructions } } } } : {}),
+    })
     modes = r?.modes?.availableModes ?? []
     currentMode = r?.modes?.currentModeId ?? null
     startedMode = currentMode
     introduce = !!o.instructions && !append
     writeFileSync(sessionFile, r.sessionId, { mode: 0o600 })
-    await applyModel(r.sessionId, r?.models)
+    await setModel(o.rpc, o.agent, r.sessionId, o.model, r?.models, log)
     return r.sessionId
-  }
-
-  /**
-   * Switches the session to the mate's model. Some agents keep the pick as
-   * their own default too (Cursor does, measured 2026-12-01).
-   */
-  async function applyModel(sessionId: string, models: any) {
-    if (!o.model) return
-    const available = Array.isArray(models?.availableModels) ? models.availableModels : []
-    const want = available.length ? pickModel(o.model, available) : o.model
-    if (!want) return log(`${o.agent.label} offers no model ${o.model}; staying on its default`)
-    if (want === models?.currentModelId) return
-    try {
-      await o.rpc.request('session/set_model', { sessionId, modelId: want })
-    } catch (e) {
-      log(`couldn't switch to ${want}: ${(e as Error).message}`)
-    }
   }
 
   async function applyMode(sessionId: string) {
