@@ -91,17 +91,27 @@ pub(super) fn brief(
 
 /// The brief for a session that ran on agent `from` outside ttyl, in
 /// `folder`, and goes on in `spec`'s folders (docs/PROJECTS-PHASE-5.md,
-/// 5.4): where that folder stands now, then where the mate works when that
-/// is somewhere else. There is no tool journal.
+/// 5.4): whether ttyl `kept` its messages, where that folder stands now or
+/// that it is gone, then where the mate works when that is somewhere else.
+/// There is no tool journal.
 pub(super) fn imported_brief(
     from: &str,
     folder: &Path,
+    kept: bool,
     spec: &crate::engine::LaunchSpec,
 ) -> String {
+    let there = folder.is_dir();
     let mut out = format!(
-        "This session ran in {from}, outside ttyl, in {}. ttyl kept its messages; here is \
-         where the folder stands now. Don't reply to this.",
-        folder.display()
+        "This session ran in {from}, outside ttyl, in {}{}. ttyl {} its messages{}. Don't reply \
+         to this.",
+        folder.display(),
+        if there { "" } else { ", which is gone now" },
+        if kept { "kept" } else { "couldn't read" },
+        if there {
+            "; here is where the folder stands now"
+        } else {
+            ""
+        },
     );
     let real = |p: &Path| super::scan::real_path(p).unwrap_or_else(|| p.to_path_buf());
     let mut dirs = vec![folder.to_path_buf()];

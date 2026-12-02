@@ -413,13 +413,15 @@ pub(super) struct Imported {
     /// Its conversation is still the one the import found: no mate has
     /// carried it on in one of its own.
     pub untouched: bool,
+    /// The import read its messages: its history isn't `pending`.
+    pub kept: bool,
 }
 
 /// Session `id`'s import, or `None` for ttyl's own.
 pub(super) fn imported(db: &Connection, id: &str) -> rusqlite::Result<Option<Imported>> {
     db.query_row(
         "SELECT i.agent, i.native_id, i.folder, i.source, i.gone, i.last_active,
-                s.agent = i.agent AND s.native_id IS i.native_id
+                s.agent = i.agent AND s.native_id IS i.native_id, i.history != 'pending'
          FROM imports i JOIN sessions s ON s.id = i.session_id
          WHERE i.session_id = ?1",
         [id],
@@ -432,6 +434,7 @@ pub(super) fn imported(db: &Connection, id: &str) -> rusqlite::Result<Option<Imp
                 gone: r.get(4)?,
                 last_active: r.get(5)?,
                 untouched: r.get(6)?,
+                kept: r.get(7)?,
             })
         },
     )
@@ -580,8 +583,9 @@ impl Core {
     /// would continue on mate `mate`'s agent can be continued now
     /// ([`Imported::resumes`]): it is still where the import found it, and
     /// nobody has written to it for ten minutes (Question 3). An ACP agent
-    /// is asked whether it still lists it, so this runs before the switch
-    /// takes the lock, and asks only when the mate runs on that agent.
+    /// is asked whether it still lists it, and when it last changed; with
+    /// no time it may be in use. So this runs before the switch takes the
+    /// lock, and asks only when the mate runs on that agent.
     pub(super) fn transcript_quiet(&self, mate: &str, s: &str) -> bool {
         let found = {
             let inner = self.lock();
@@ -601,7 +605,7 @@ impl Core {
             "acp" => block_on(self.acp_listed(&i.agent, &i.native_id, LIST_DEADLINE))
                 .and_then(|listed| listed.map_err(|e| tracing::info!("{e}")).ok())
                 .flatten()
-                .map(|l| l.updated_at.unwrap_or(0)),
+                .and_then(|l| l.updated_at),
             path => changed_at(Path::new(path)),
         };
         changed.is_some_and(|at| now_ms() - at >= QUIET_MS)

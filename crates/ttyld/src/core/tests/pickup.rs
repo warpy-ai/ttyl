@@ -67,6 +67,25 @@ fn backlog(f: &Fixture, agent: &str, folder: &Path, source: &str, gone: bool) ->
         text: text.into(),
         at,
     };
+    let history = History {
+        messages: vec![
+            said(true, TITLE, LAST - 3_600_000),
+            said(false, "The callback sets the cookie twice.", LAST),
+        ],
+        state: HistoryState::Full,
+    };
+    backlog_with(f, agent, folder, source, gone, history)
+}
+
+/// [`backlog`] with `history`.
+fn backlog_with(
+    f: &Fixture,
+    agent: &str,
+    folder: &Path,
+    source: &str,
+    gone: bool,
+    history: History,
+) -> String {
     let entry = Entry {
         workspace: 1,
         agent: agent.into(),
@@ -78,13 +97,6 @@ fn backlog(f: &Fixture, agent: &str, folder: &Path, source: &str, gone: bool) ->
         source: source.into(),
         stamp: "1:1:1:1".into(),
         last_active: LAST,
-    };
-    let history = History {
-        messages: vec![
-            said(true, TITLE, LAST - 3_600_000),
-            said(false, "The callback sets the cookie twice.", LAST),
-        ],
-        state: HistoryState::Full,
     };
     let db = &f.core.lock().db;
     put(db, &entry, &history).unwrap();
@@ -311,6 +323,7 @@ enum Unless {
     ApiKey,
     NoTranscript,
     ChangedLately,
+    OtherSlug,
 }
 
 #[tokio::test]
@@ -321,6 +334,7 @@ async fn each_failed_condition_gives_the_history_and_the_brief() {
         Unless::ApiKey,
         Unless::NoTranscript,
         Unless::ChangedLately,
+        Unless::OtherSlug,
     ] {
         let f = fixture();
         let (_, shop) = checkout(&f, false);
@@ -328,7 +342,12 @@ async fn each_failed_condition_gives_the_history_and_the_brief() {
             Unless::ChangedLately => Duration::from_secs(5 * 60),
             _ => STILL,
         };
-        let mut source = transcript(&f, &shop, NATIVE, ago);
+        // Filed under the slug of the folder below it.
+        let filed = match unless {
+            Unless::OtherSlug => shop.join("app"),
+            _ => shop.clone(),
+        };
+        let mut source = transcript(&f, &filed, NATIVE, ago);
         if let Unless::NoTranscript = unless {
             std::fs::remove_file(&source).unwrap();
             source.push_str(".gone");
@@ -399,6 +418,73 @@ async fn it_runs_in_its_own_folder_while_current_and_in_the_projects_after_a_cle
     // Back in it, it runs there again.
     f.core.switch_session(&eng.id, Some(&s)).unwrap();
     assert_eq!(launch(&f, &eng.id).cwd, app);
+}
+
+#[tokio::test]
+async fn the_projects_folder_named_through_a_link_is_not_added_beside_it() {
+    let f = fixture();
+    let (_, shop) = checkout(&f, false);
+    let link = f._dir.path().join("shop-link");
+    std::os::unix::fs::symlink(&shop, &link).unwrap();
+    let s = backlog(&f, "codex", &link, "/nowhere/rollout.jsonl", false);
+    let eng = named(&f.core, "eng", None);
+    let before = launch(&f, &eng.id).add_dirs;
+
+    f.core.pick_up(&s, &eng.id).unwrap();
+    assert_eq!(current(&f, &eng.id), s);
+    let spec = launch(&f, &eng.id);
+    assert_eq!(spec.cwd, link);
+    assert_eq!(spec.add_dirs, before);
+}
+
+#[tokio::test]
+async fn the_brief_says_when_the_folder_is_gone_or_no_messages_were_kept() {
+    let f = fixture();
+    let (_, shop) = checkout(&f, false);
+    let gone = shop.join("gone");
+    let s = backlog(&f, "codex", &gone, "/nowhere/rollout.jsonl", true);
+    let eng = named(&f.core, "eng", None);
+    f.core.pick_up(&s, &eng.id).unwrap();
+    let heard = heard_on_connect(&f, &eng.id);
+    assert_eq!(
+        heard[1].lines().next(),
+        Some(
+            format!(
+                "This session ran in Codex, outside ttyl, in {}, which is gone now. ttyl kept its \
+                 messages. Don't reply to this.",
+                gone.display()
+            )
+            .as_str()
+        ),
+        "{heard:?}"
+    );
+
+    // An ACP agent's load failed at the import: nothing was kept.
+    f.core.lock().db.execute("DELETE FROM imports", []).unwrap();
+    let none = History {
+        messages: Vec::new(),
+        state: HistoryState::Pending,
+    };
+    let s = backlog_with(&f, "antigravity", &shop, "acp", false, none);
+    let review = named(&f.core, "review", None);
+    f.core.pick_up(&s, &review.id).unwrap();
+    let heard = heard_on_connect(&f, &review.id);
+    let brief = heard
+        .iter()
+        .find(|h| h.starts_with("This session ran in"))
+        .unwrap_or_else(|| panic!("no brief: {heard:?}"));
+    assert_eq!(
+        brief.lines().next(),
+        Some(
+            format!(
+                "This session ran in Antigravity, outside ttyl, in {}. ttyl couldn't read its \
+                 messages; here is where the folder stands now. Don't reply to this.",
+                shop.display()
+            )
+            .as_str()
+        )
+    );
+    assert!(brief.contains(&format!("In {}:\nBranch: main", shop.display())));
 }
 
 #[tokio::test]
@@ -516,10 +602,18 @@ fn fixture_listing_after(before: &str, list: &str) -> Fixture {
 }
 
 #[tokio::test]
-async fn an_acp_session_resumes_only_while_its_agent_still_lists_it() {
-    for (listed, native) in [(NATIVE, true), ("someone-else", false)] {
+async fn an_acp_session_resumes_only_while_its_agent_lists_it_still_for_ten_minutes() {
+    let lately = (now_ms() - 5 * 60_000).to_string();
+    let last = LAST.to_string();
+    for (listed, updated_at, native) in [
+        (NATIVE, last.as_str(), true),
+        ("someone-else", &last, false),
+        (NATIVE, &lately, false),
+        // With no time, it may be in use.
+        (NATIVE, "null", false),
+    ] {
         let list = format!(
-            r#"{{"lists":true,"sessions":[{{"id":"{listed}","cwd":null,"title":"x","updated_at":{LAST}}}]}}"#
+            r#"{{"lists":true,"sessions":[{{"id":"{listed}","cwd":null,"title":"x","updated_at":{updated_at}}}]}}"#
         );
         let f = fixture_listing(&list);
         let (_, shop) = checkout(&f, false);
@@ -532,7 +626,7 @@ async fn an_acp_session_resumes_only_while_its_agent_still_lists_it() {
         assert_eq!(
             std::fs::read_to_string(&file).ok().as_deref(),
             native.then_some(NATIVE),
-            "listed as {listed}"
+            "listed as {listed}, updated at {updated_at}"
         );
         let heard = heard_on_connect(&f, &eng.id);
         assert_eq!(heard.len(), if native { 1 } else { 3 }, "{heard:?}");

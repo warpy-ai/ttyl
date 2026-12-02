@@ -434,6 +434,7 @@ impl Core {
                                 brief: Some(super::switch::imported_brief(
                                     &label(&i.agent),
                                     &i.folder,
+                                    i.kept,
                                     &launch,
                                 )),
                             }

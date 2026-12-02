@@ -733,10 +733,16 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   lines; native chosen only when every condition holds, and each failed
   condition gives replay and the brief (another agent, a gone folder,
   Claude in key mode, a missing transcript, a transcript changed 5
-  minutes ago); the launch folder is the session's while it is current
-  and the layout's after a clear; with worktrees on, a main checkout
-  isn't used and a linked worktree is. App: the ⌘K entry lists only the
-  backlog, and the roster picker sends the pickup.
+  minutes ago, a transcript under another folder's slug, an ACP session
+  changed 5 minutes ago or listed with no time); the brief says when the
+  folder is gone or no messages were kept; asking an ACP agent leaves
+  the runtime's other tasks running; the launch folder is the session's
+  while it is current and the layout's after a clear, and the project's
+  folder named through a link adds no folder; with worktrees on, a main
+  checkout isn't used and a linked worktree is. An import puts each
+  session it adds or refreshes on the stream. App: the ⌘K entry lists
+  only the backlog, the list keeps what the stream said while it loads,
+  and the roster picker sends the pickup.
 - [x] Live: a throwaway ttyld with a Claude `eng` (plan mode) whose project
   is `/tmp/t5/r3`, after 5.3's import.
   1. Pick up the Claude session. It passes when `eng` quotes the
