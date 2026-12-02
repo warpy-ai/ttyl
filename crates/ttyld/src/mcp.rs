@@ -282,6 +282,7 @@ impl<A: Api> Server<A> {
                     .filter(|s| !s.is_empty());
                 let req = SendMessage {
                     via: Some(targets.via()),
+                    route: None,
                     targets,
                     text,
                     new_name,

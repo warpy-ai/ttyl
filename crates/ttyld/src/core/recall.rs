@@ -451,6 +451,81 @@ pub(super) fn search(
     Ok(out)
 }
 
+/// What [`project_hits`] reads: every roster mate's memory (`?3`, a JSON
+/// list of ids), the project's memory and every session in the project of
+/// a mate in the roster, best match first.
+const PROJECT_SEARCH: &str = "
+SELECT d.kind, d.mate_id, d.source, d.title, snippet(recall_fts, 1, '', '', '…', 16)
+FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
+WHERE recall_fts MATCH ?1
+  AND (d.mate_id IS NULL AND d.workspace = ?2
+       OR d.mate_id IN (SELECT value FROM json_each(?3))
+          AND (d.kind = 'memory' OR d.workspace = ?2))
+ORDER BY bm25(recall_fts), d.updated_at DESC
+LIMIT 40";
+
+/// A recall hit across a project, for the router.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct ProjectHit {
+    /// Its mate, `None` for the project's memory.
+    pub mate_id: Option<String>,
+    /// The session it is, `None` for a memory subject.
+    pub session: Option<String>,
+    pub title: String,
+    pub excerpt: String,
+}
+
+/// The same search as [`search`] with no asking mate (docs/PROJECTS-PHASE-4.md,
+/// 4.4): what `query` finds in project `n` for mates `roster`, at most
+/// `limit` hits, best first, each with its mate. A hit counts as no use.
+pub(super) fn project_hits(
+    db: &Connection,
+    n: u32,
+    roster: &[String],
+    query: &str,
+    limit: usize,
+) -> rusqlite::Result<Vec<ProjectHit>> {
+    let words = words(query);
+    if words.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    let ids = serde_json::to_string(roster).unwrap_or_default();
+    let mut stmt = db.prepare(PROJECT_SEARCH)?;
+    let rows = stmt.query_map(params![any_of(&words), n, ids], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            ProjectHit {
+                mate_id: r.get(1)?,
+                session: None,
+                title: r.get(3)?,
+                excerpt: r.get(4)?,
+            },
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut copies = HashSet::new();
+    let mut out = Vec::new();
+    for row in rows {
+        let (kind, mut hit, source) = row?;
+        if kind == "journal" {
+            if !copies.insert((hit.mate_id.clone(), hit.title.clone())) {
+                continue;
+            }
+            hit.session = Some(source);
+        }
+        hit.title = truncate(&hit.title, TITLE_CHARS);
+        hit.excerpt = truncate(
+            &hit.excerpt.split_whitespace().collect::<Vec<_>>().join(" "),
+            EXCERPT_CHARS,
+        );
+        out.push(hit);
+        if out.len() == limit {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 impl Hit {
     /// Its lines in the answer: whose it is, its title and where to read
     /// more, then the matching excerpt.

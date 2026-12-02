@@ -571,18 +571,32 @@ on 1420 afterwards.
 
 ## 4.4 The router
 
-- [ ] Depends on: 4.0, 4.1, 4.2, 4.3.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 4.0, 4.1, 4.2, 4.3.
+- [x] Edits: the files in the table above, plus `core/routes.rs`,
+  `core/quick.rs` (a missed deadline is its own error type), `db.rs`
+  (`routes.agent` and `routes.model`, and an index on deciding routes),
+  `bin/ttyl.rs` (`ttyl watch` prints route events), `lib/agents.ts`,
+  `lib/demo-agents.ts`, `lib/types.ts`, `lib/bridge.ts`, `views/Manage.tsx`,
+  `styles.css`, `app/src-tauri/src/daemon.rs` (the new stream event), the
+  tests (`core/tests/router.rs`, `core/tests/recall.rs`,
+  `agents/tests.rs`, `lib/palette.test.ts`) and `docs/PROJECTS.md` (the
+  list at the end of this plan). `crates/ttyl-api/src/api.rs` has
+  `RouteDecision`, `RouteState`, `RouterPick`, `RouterView` and
+  `PatchRouter`. The four senders that sent no `via` send one now:
+  Onboarding's first message `new`, the pull request and issue tabs and the
+  helper side panel `box`.
+- [x] Builds:
   - `SendMessage.route` and `core/router.rs`: the steps in "The data shape".
     The prompt and parser are ported from `router_proto.py`, with its three
     examples as tests.
-  - `recall::project_hits(db, n, query)`: the same search with no asking
-    mate. It covers every roster mate's memory, the project's memory and
-    every session in the project, grouped by mate.
-  - `deliver` takes `Into`. `SwitchBack` and `Clear` store the message in
-    their session, and `switch_due` runs. `sessions::start` can make a
-    `waiting` session with a title.
+  - `recall::project_hits(db, n, roster, query, limit)`: the same search with
+    no asking mate. It covers every roster mate's memory, the project's
+    memory and every session in the project, each hit with its mate.
+  - `deliver` takes `IntoSession` (`Into` would hide the standard trait in
+    every module that imports `core`'s names). `SwitchBack` and `Clear`
+    store the message in their session, and `switch_due` runs.
+    `sessions::start` takes what the session is for (`Start::Current`,
+    `Run` or `Waiting(title)`).
   - The router setting: `meta.router`, `{agent, model}` or absent for
     Auto, read and written through `GET` and `PATCH /v1/router`, which
     also answer what Auto resolves to now. The catalog gains a
@@ -598,9 +612,35 @@ on 1420 afterwards.
   - App: a router settings view and ⌘K "Router model…" list Auto and every installed
     agent's models, mark the ones that keep history, and show what Auto
     picks now. The demo and pt-BR have them.
-- [ ] Result: with no target, "the login redirect is back" reaches `eng` in
+  - What the plan left open:
+    - The deciding routes are the queue: `routes` rows in state `deciding`,
+      decided oldest first by one task per project. A routed message waits
+      behind a deciding one even when a fixed rule would place it, and the
+      fixed rules run again when its turn comes. Each tick picks up
+      deciding routes that no task is deciding, after a restart.
+    - The call runs with the lead's profile and project, since a quick call
+      needs a mate, and asks for the router's model by name (`claude` is
+      Claude on the profile's model).
+    - A session that recall finds is listed under its mate beside the 4
+      newest, so the router can switch back to it.
+    - The lead is the owner's pick or the project's first own mate, else
+      the first mate in the roster, for a project of invited guests only.
+    - A routed message that waits for the router is neither steered nor held
+      for a limit reset. `steer` and `at_reset` apply when a fixed rule
+      places it.
+    - A clear with no title takes the message's first 60 characters.
+    - `decision` is JSON `null` while a route decides.
+    - `RouteView` carries `id`, `state`, `workspace`, `decision`, `why` and
+      `session_title`, and `SendResult.route` is the deciding route. The
+      stream sends `{type: "route"}` when a route is decided.
+    - The sent line shows the decision for 4 seconds, and the mate's box
+      opens as for any send.
+    - `TTYL_ROUTER_DEADLINE_MS` sets the deadline, for the live check.
+    - A fixed rule's route is written with its message in one insert, as in
+      4.0. Opening it first cost a targeted send 12% (see Perf).
+- [x] Result: with no target, "the login redirect is back" reaches `eng` in
   its old "login redirect loop" session.
-- [ ] Unit (a stub quick call): Auto picks Claude when installed, else
+- [x] Unit (a stub quick call): Auto picks Claude when installed, else
   Codex, else the lead's agent, and a saved pick wins over Auto; each decision applied; a reply with no
   JSON, an unknown mate, an unknown session, an error and the deadline each
   go to the lead with their `why`; a one-mate project makes no call; a
@@ -608,7 +648,7 @@ on 1420 afterwards.
   8 KB cap drops older sessions first; a sleeping lead stays asleep. App:
   `lib/routing.test.ts` maps no target to `route` and ⌘K New mate to a new
   mate.
-- [ ] Live: Claude `pm`, `eng` and `review` in workspace 1 (dirs
+- [x] Live: Claude `pm`, `eng` and `review` in workspace 1 (dirs
   `/tmp/t4/r`). `eng` has an earlier session titled "login redirect loop"
   with an outcome. Send with no target:
   1. "the login redirect is back after the deploy". It passes when the
@@ -619,11 +659,70 @@ on 1420 afterwards.
      it with `why` "timeout".
 
   Repeat step 1 with the lead on Codex and on OpenCode, where installed.
-- [ ] Perf: time from `POST /v1/messages` to the route's `delivered`, ten
+  - Run on 2026-12-02 against a throwaway ttyld (`/tmp/t44`), the three
+    mates on Haiku with roles, the router on Auto (Claude, `haiku`). `eng`
+    worked on "login redirect loop", then cleared; its wrap-up left the
+    outcome "login redirect loop: no code found, unfixed; repo path still
+    needed."
+  - Step 1 passes. The router answered `{"mate": "eng", "session":
+    "se_ds3hpcezc2"}` in 2.6 s. The message waited in that session, `eng`
+    moved back to it (the audit log's `session_switch`), and its box shows
+    the message after the wrap-up line. `eng` answered there, from the old
+    conversation.
+  - Step 2 passes: `pm`, continuing its current session, in 3.4 s.
+  - Step 3 passes: rule `lead`, `pm`, `why` "timeout", 31 ms from the post.
+  - The repeat can't run here. Codex isn't installed, and the OpenCode and
+    Cursor accounts are blocked.
+  - The router on Gemini CLI, `gemini/gemini-3.5-flash-lite`, sent "review
+    the pull request for the CSV export" to `review` in 6.4 s. Gemini CLI
+    kept the call: two chat files in `~/.gemini/tmp/quick-1/chats/` (5.3
+    KB with the prompt and answer, and a 0.9 KB one without), and the quick
+    folder registered in `~/.gemini/projects.json`.
+- [x] Perf: time from `POST /v1/messages` to the route's `delivered`, ten
   routed sends with a Claude lead on Haiku. It fails above 6 seconds at p50.
   Also time a send with a target on trunk and on the branch. It fails above
   trunk's median plus 10%.
-- [ ] Tauri shell checks.
+
+  Both pass. Release builds, measured 2026-12-02 on the owner's Mac with
+  other builds running (load average 12 on 10 cores).
+
+  Ten routed sends, one at a time, the router on Auto (Claude, `haiku`).
+  The client posts, then polls the route every 20 ms. Stored is the route's
+  `resolved_at` minus `created_at`, and call is the quick call:
+
+  | # | Message | Went to | Client | Stored | Call |
+  | ---: | --- | --- | ---: | ---: | ---: |
+  | 1 | write the spec for CSV export | `pm`, current | 3,235 ms | 3,220 ms | 3,217 ms |
+  | 2 | the login redirect is back after the deploy | `eng`, current | 3,034 ms | 3,022 ms | 3,018 ms |
+  | 3 | review the CSV export pull request | `review`, current | 3,717 ms | 3,702 ms | 3,696 ms |
+  | 4 | add a retry to the webhook handler | `eng`, new session | 3,201 ms | 3,199 ms | 3,196 ms |
+  | 5 | plan next week's issues | `pm`, current | 2,988 ms | 2,967 ms | 2,963 ms |
+  | 6 | the build is red on main | `eng`, new session | 3,463 ms | 3,449 ms | 3,447 ms |
+  | 7 | is the export PR approved? | `review`, current | 2,732 ms | 2,711 ms | 2,705 ms |
+  | 8 | spec the refund flow | `pm`, new session | 2,495 ms | 2,478 ms | 2,474 ms |
+  | 9 | fix the flaky login test | `eng`, new session | 4,438 ms | 4,416 ms | 4,411 ms |
+  | 10 | check the review comments on #57 | `review`, current | 3,855 ms | 3,822 ms | 3,818 ms |
+
+  p50 3.22 s (2.50 to 4.44 s). The quick call is all of it: ttyld's own
+  share (stored minus call) is 2 to 6 ms, for the recall sync, the project
+  search, the prompt and the delivery. The prompts were 1.5 to 2.3 KB.
+
+  A targeted send, `POST /v1/messages` to one mate, `--engine manual` so no
+  worker starts, a fresh database per round: 20 warm-up sends, then 300
+  timed round trips from a Python client over the Unix socket. Six rounds,
+  trunk (b880eb5) and branch alternating:
+
+  | Build | Round p50s | Median of rounds | Range |
+  | --- | --- | ---: | ---: |
+  | trunk | 0.40, 0.40, 0.38, 0.37, 0.36, 0.38 ms | 0.38 ms | 0.36 to 0.40 ms |
+  | branch | 0.40, 0.37, 0.38, 0.40, 0.38, 0.41 ms | 0.39 ms | 0.37 to 0.41 ms |
+
+  The limit is 0.42 ms. The difference is inside the round-to-round
+  spread. A first version opened every route before its message and linked
+  it after, an update and a select more per send: 0.43 ms against trunk's
+  0.385 over four rounds, which failed. The round trip wasn't profiled. It
+  includes the client.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner sends a few messages with no target and reads
   the decisions.
 
@@ -879,7 +978,8 @@ prefers Claude's fastest model (see "Routing a message" above).
 
 ## PROJECTS.md, revisited
 
-What this plan changes in the design, to fold in when 4.4 lands:
+What this plan changes in the design. 4.4 folded in all but the fifth,
+which 4.7 folds in with the reassign:
 - The "Handoff stays" table calls `consult` "a possible later verb, not in
   these phases", but Phases puts it in phase 4. It is in phase 4.
 - "A reply inside a session" is the sticky target set by a focused box.

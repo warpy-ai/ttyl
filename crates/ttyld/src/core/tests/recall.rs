@@ -834,3 +834,78 @@ async fn a_helpers_session_has_no_row() {
         rows(&f)
     );
 }
+
+#[tokio::test]
+async fn a_project_search_reads_every_roster_mate_its_memory_and_its_sessions() {
+    use crate::core::recall::{project_hits, ProjectHit};
+    let f = fixture();
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let eng = in_ws(&f.core, "eng", None, 2);
+    let away = in_ws(&f.core, "ops", None, 3);
+    subject(
+        &f,
+        &mate_folder(&pm),
+        "stripe.md",
+        "# Stripe refunds\nRefunds go through webhooks.",
+    );
+    subject(
+        &f,
+        "projects/2",
+        "billing.md",
+        "# Billing\nStripe holds the invoices.",
+    );
+    subject(
+        &f,
+        &mate_folder(&away),
+        "stripe.md",
+        "# Stripe keys\nops rotates them.",
+    );
+    let session = past_session(
+        &f,
+        &eng.id,
+        2,
+        "stripe webhook retries",
+        "retry stripe",
+        None,
+        5,
+    );
+    past_session(
+        &f,
+        &eng.id,
+        3,
+        "stripe elsewhere",
+        "stripe in another project",
+        None,
+        6,
+    );
+    sync(&f);
+
+    let roster = [pm.id.clone(), eng.id.clone()];
+    let hits = project_hits(&f.core.lock().db, 2, &roster, "stripe", 10).unwrap();
+    let mut seen: Vec<(Option<&str>, Option<&str>, &str)> = hits
+        .iter()
+        .map(|h: &ProjectHit| (h.mate_id.as_deref(), h.session.as_deref(), h.title.as_str()))
+        .collect();
+    let mut want = vec![
+        (None, None, "Billing"),
+        (
+            Some(eng.id.as_str()),
+            Some(session.as_str()),
+            "stripe webhook retries",
+        ),
+        (Some(pm.id.as_str()), None, "Stripe refunds"),
+    ];
+    // Ids are random: compare as sets.
+    seen.sort();
+    want.sort();
+    assert_eq!(seen, want);
+    assert_eq!(
+        project_hits(&f.core.lock().db, 2, &roster, "stripe", 1)
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(project_hits(&f.core.lock().db, 2, &roster, "the of", 5)
+        .unwrap()
+        .is_empty());
+}

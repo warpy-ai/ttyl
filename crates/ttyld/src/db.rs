@@ -504,6 +504,11 @@ const MIGRATIONS: &[&str] = &[
     // covers, NULL for its default.
     "ALTER TABLE workspaces ADD COLUMN lead TEXT",
     "ALTER TABLE mates ADD COLUMN role TEXT",
+    // The router (core/router.rs): the agent and model whose call decided a
+    // route, and each project's deciding routes, its queue, oldest first.
+    "ALTER TABLE routes ADD COLUMN agent TEXT",
+    "ALTER TABLE routes ADD COLUMN model TEXT",
+    "CREATE INDEX IF NOT EXISTS routes_deciding ON routes(workspace) WHERE state = 'deciding'",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

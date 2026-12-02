@@ -1,6 +1,8 @@
 //! The app API served by `ttyld` on its Unix socket (`/v1/...`), and the
 //! events on `/v1/stream`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::channel::Behavior;
@@ -511,6 +513,11 @@ pub struct SendMessage {
     /// missing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub via: Option<Via>,
+    /// With no targets: route it in project (workspace) `n`, where ttyld
+    /// finds its mate (docs/PROJECTS-PHASE-4.md, 4.4). Without it, no
+    /// targets start a new mate, as old clients expect.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<u32>,
 }
 
 /// The fixed rule a client ran to address a message
@@ -597,10 +604,103 @@ impl From<Option<Via>> for RouteRule {
     }
 }
 
+/// Where a route sent its message (docs/PROJECTS-PHASE-4.md, "The data
+/// shape").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteDecision {
+    /// The mate's current session.
+    Continue { mate_id: String },
+    /// One of the mate's earlier sessions: the message waits there and the
+    /// mate goes back to it once idle.
+    SwitchBack { mate_id: String, session_id: String },
+    /// A new session of the mate's, titled `title`: the message waits there
+    /// and the mate clears into it once idle.
+    Clear {
+        mate_id: String,
+        #[serde(default)]
+        title: Option<String>,
+    },
+    /// A new mate, which the owner accepts (4.6). Until then it goes to the
+    /// lead.
+    Propose { name: String, role: String },
+}
+
+impl RouteDecision {
+    /// The mate it sends the message to; none for a proposal.
+    pub fn mate_id(&self) -> Option<&str> {
+        match self {
+            Self::Continue { mate_id }
+            | Self::SwitchBack { mate_id, .. }
+            | Self::Clear { mate_id, .. } => Some(mate_id),
+            Self::Propose { .. } => None,
+        }
+    }
+}
+
+/// Where a route stands.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteState {
+    /// The router call runs, or the route waits behind one in its project.
+    Deciding,
+    /// Its message went to the mate.
+    #[default]
+    Delivered,
+}
+
 /// How an owner message found its mate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RouteView {
     pub rule: RouteRule,
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub state: RouteState,
+    /// The project it was routed in.
+    #[serde(default)]
+    pub workspace: u32,
+    /// `None` while deciding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decision: Option<RouteDecision>,
+    /// Why it went to the lead: `timeout`, `no such mate`, ….
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// The title of the session the message went into, after a switch back
+    /// or a clear.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_title: Option<String>,
+}
+
+/// What the router runs on: an agent, and a model as a mate's `model`
+/// names it (`haiku`, `gemini/gemini-3.5-flash-lite`), `None` for the
+/// agent's default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RouterPick {
+    pub agent: String,
+    #[serde(default)]
+    pub model: Option<String>,
+}
+
+/// `GET /v1/router`: the owner's pick and what Auto picks now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouterView {
+    /// `None` is Auto.
+    pub pick: Option<RouterPick>,
+    /// What Auto picks now: Claude's fastest model, else another installed
+    /// agent whose quick calls leave no history. `None` when neither is
+    /// installed: then each project's lead's agent.
+    pub auto: Option<RouterPick>,
+    /// Each agent's median quick-call time over its last calls, in ms.
+    #[serde(default)]
+    pub answer_ms: BTreeMap<String, u64>,
+}
+
+/// `PATCH /v1/router`: a pick, or `null` for Auto.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchRouter {
+    #[serde(default)]
+    pub pick: Option<RouterPick>,
 }
 
 /// The owner's Claude plan usage, as Claude Code reports it to the mates'
@@ -696,6 +796,10 @@ pub struct SendResult {
     pub deliveries: Vec<Delivery>,
     /// Mates started by this message.
     pub created: Vec<String>,
+    /// A routed message waiting for the router: its route, `deciding`. A
+    /// [`StreamEvent::Route`] says where it went.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<RouteView>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1730,6 +1834,11 @@ pub enum StreamEvent {
     Message {
         message: MessageView,
     },
+    /// The router decided where a routed message goes; its message follows
+    /// as `message`.
+    Route {
+        route: RouteView,
+    },
     /// An artifact got a new version or a new title.
     Artifact {
         artifact: ArtifactView,
@@ -2410,6 +2519,10 @@ pub struct AgentView {
     /// said when ttyld last asked it, else ttyl's defaults for it.
     #[serde(default)]
     pub models: Vec<ModelView>,
+    /// Whether a quick call (the router's, a consult) leaves a session in
+    /// the agent's own history.
+    #[serde(default)]
+    pub keeps_history: bool,
 }
 
 /// One model an agent offers.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { route, switchTo, toRequest, type Target } from './routing.ts'
+import { route, routeLine, switchTo, toRequest, type Target } from './routing.ts'
 import type { MateView } from './types.ts'
 
 function c(number: number, name: string | null): MateView {
@@ -144,7 +144,7 @@ describe('sticky and none', () => {
   test('a closed sticky target is dropped', () => {
     expect(route('hi', open, [{ kind: 'mate', id: 'gone' }]).targets).toEqual([])
   })
-  test('nothing means a new mate', () => {
+  test('no target routes it in the project you are in', () => {
     const r = route('sort my invoices', open)
     expect(r.targets).toEqual([])
     expect(toRequest(r)).toEqual({
@@ -152,10 +152,24 @@ describe('sticky and none', () => {
       text: 'sort my invoices',
       new_name: null,
       new_workspace: null,
+      route: 1,
+    })
+    expect(toRequest(r, 3).route).toBe(3)
+    // `@all` with nobody open names no one either.
+    expect(toRequest(route('@all hello', []), 2)).toMatchObject({ route: 2, text: 'hello' })
+  })
+  test('⌘K New mate starts one, in the project you are in', () => {
+    const r = route('sort my invoices', open, [{ kind: 'new', name: '' }])
+    expect(r.targets).toEqual([{ kind: 'new', name: '' }])
+    const req = toRequest(r, 3)
+    expect(req).toEqual({
+      targets: { all: false, ids: [], names: [] },
+      text: 'sort my invoices',
+      new_name: null,
+      new_workspace: 3,
       via: 'new',
     })
-    // From inside workspace 3, the new mate starts there.
-    expect(toRequest(r, 3).new_workspace).toBe(3)
+    expect(toRequest(r).new_workspace).toBeNull()
   })
 })
 
@@ -208,10 +222,38 @@ describe('toRequest says how the targets were picked', () => {
     expect(via('status?', [{ kind: 'all' }])).toBe('sticky')
   })
 
-  test('new whenever no open mate is reached', () => {
-    expect(via('sort my invoices')).toBe('new')
+  test('new whenever a new mate is named', () => {
     expect(via('@invoices sort these')).toBe('new')
-    expect(via('@all hello', [], [])).toBe('new')
+    expect(via('sort my invoices', [{ kind: 'new', name: '' }])).toBe('new')
+  })
+
+  test('none when ttyld routes it', () => {
+    expect(via('sort my invoices')).toBeUndefined()
+    expect(via('@all hello', [], [])).toBeUndefined()
+  })
+})
+
+describe('routeLine', () => {
+  const nameOf = (id: string) => ({ c1: '#1 pm', c2: '#2 eng' })[id] ?? id
+  const decided = { id: 'rt_1', state: 'delivered' as const, workspace: 1 }
+
+  test('routing… while ttyld decides', () => {
+    expect(routeLine({ rule: 'router', id: 'rt_1', state: 'deciding', workspace: 1 }, nameOf)).toBe('routing…')
+  })
+
+  test('where it went', () => {
+    expect(routeLine({ ...decided, rule: 'router', decision: { continue: { mate_id: 'c2' } } }, nameOf)).toBe('→ #2 eng')
+    expect(routeLine({ ...decided, rule: 'only_mate', decision: { continue: { mate_id: 'c1' } } }, nameOf)).toBe('→ #1 pm')
+    expect(
+      routeLine(
+        { ...decided, rule: 'router', decision: { switch_back: { mate_id: 'c2', session_id: 'se_1' } }, session_title: 'login redirect loop' },
+        nameOf,
+      ),
+    ).toBe('→ #2 eng · ↩ resumed “login redirect loop”')
+    expect(routeLine({ ...decided, rule: 'router', decision: { clear: { mate_id: 'c2', title: 'CSV export' } }, session_title: 'CSV export' }, nameOf)).toBe(
+      '→ #2 eng · new session “CSV export”',
+    )
+    expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'timeout' }, nameOf)).toBe('→ #1 pm · lead: timeout')
   })
 })
 

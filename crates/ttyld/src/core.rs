@@ -217,6 +217,8 @@ struct Inner {
     live: HashMap<String, Live>,
     next_conn: u64,
     seq: i64,
+    /// Projects whose deciding routes are being decided (core/router.rs).
+    routing: HashSet<u32>,
 }
 
 pub struct Core {
@@ -244,6 +246,8 @@ pub struct Core {
     agents: Arc<crate::agents::Catalog>,
     /// Free places for quick calls (core/quick.rs).
     quick_slots: tokio::sync::Semaphore,
+    /// How long the router waits for its answer (core/router.rs), in ms.
+    router_deadline_ms: std::sync::atomic::AtomicU64,
 }
 
 impl Core {
@@ -286,6 +290,7 @@ impl Core {
                 live,
                 next_conn: 1,
                 seq,
+                routing: HashSet::new(),
             }),
             started: std::sync::Condvar::new(),
             events,
@@ -302,6 +307,7 @@ impl Core {
             artifact_files: Mutex::new(HashMap::new()),
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
+            router_deadline_ms: router::deadline_from_env().into(),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -720,7 +726,13 @@ impl Core {
                 Some(_) => None,
                 None => self.make_room(&mut inner, None)?,
             };
-            let session = sessions::start(&inner.db, &rec, rec.workspace, rec.created_at, None)?;
+            let session = sessions::start(
+                &inner.db,
+                &rec,
+                rec.workspace,
+                rec.created_at,
+                sessions::Start::Current,
+            )?;
             inner.db.execute(
                 "INSERT INTO mates (id, number, name, profile, slot, secret, created_at,
                                     workspace, model, effort, permission_mode, parent_id,
@@ -1442,9 +1454,29 @@ impl Core {
         if text.is_empty() && attachments.is_empty() {
             return Err(CoreError::BadRequest("the message is empty".into()));
         }
-        let rule = RouteRule::from(req.via);
+        let named = req.targets.all || !req.targets.ids.is_empty() || !req.targets.names.is_empty();
+        // A routed message the fixed rules can't place waits for the router.
+        let routed = req.route.filter(|_| !named);
+        let (rule, mut targets, new_workspace) = match routed {
+            Some(n) => match self.route_now(n, &text, &attachments)? {
+                router::Routed::To(rule, id) => (rule, vec![id], None),
+                router::Routed::NoMate => (RouteRule::New, Vec::new(), Some(n)),
+                router::Routed::Deciding(route) => {
+                    return Ok(SendResult {
+                        group: None,
+                        deliveries: Vec::new(),
+                        created: Vec::new(),
+                        route: Some(route),
+                    })
+                }
+            },
+            None => (
+                RouteRule::from(req.via),
+                self.resolve_targets(&req)?,
+                req.new_workspace,
+            ),
+        };
         let mut created = Vec::new();
-        let mut targets = self.resolve_targets(&req)?;
         if targets.is_empty() {
             // `@pm …` with no pm open starts the pm mate in its own profile.
             let profile = req
@@ -1455,7 +1487,7 @@ impl Core {
             let view = self.create(CreateMate {
                 profile,
                 name: req.new_name.clone(),
-                workspace: req.new_workspace,
+                workspace: new_workspace,
                 model: req.new_model.clone(),
             })?;
             created.push(view.id.clone());
@@ -1471,6 +1503,7 @@ impl Core {
                 group: None,
                 deliveries: Vec::new(),
                 created,
+                route: None,
             });
         }
 
@@ -1498,7 +1531,7 @@ impl Core {
                     "UPDATE messages SET delivered_at = ?2, answered_at = ?2 WHERE id = ?1",
                     params![msg.id, now_ms()],
                 )?;
-                msg.route = Some(routes::record(&inner, rule, &msg)?);
+                msg.route = Some(routes::record(&inner, rule, routed, &msg)?);
                 self.emit(StreamEvent::Message {
                     message: msg.clone(),
                 });
@@ -1513,6 +1546,7 @@ impl Core {
                         msg_id: msg.id,
                     }],
                     created,
+                    route: None,
                 });
             }
         }
@@ -1558,7 +1592,8 @@ impl Core {
                 &attachments,
                 group.as_deref(),
                 recipients.as_deref(),
-                Some(About::Route(rule)),
+                Some(About::Fixed(rule, routed)),
+                IntoSession::Current,
                 hold_until,
                 now,
             )?;
@@ -1586,13 +1621,15 @@ impl Core {
             group,
             deliveries,
             created,
+            route: None,
         })
     }
 
-    /// Stores an owner message for one mate, publishes it and sends it to
-    /// the session if its channel is connected. A message about an artifact
-    /// is stored in the artifact's session and waits there while the mate
-    /// is in another one (`Core::switch_due`).
+    /// Stores an owner message for one mate in session `into`, publishes it
+    /// and sends it to the session if its channel is connected. Every way
+    /// of giving a mate work ends here. A message for a session that isn't
+    /// the mate's current one waits there; the caller runs
+    /// [`Core::switch_due`] once the lock is free.
     #[allow(clippy::too_many_arguments)]
     fn deliver(
         &self,
@@ -1604,10 +1641,33 @@ impl Core {
         group: Option<&str>,
         recipients: Option<&str>,
         about: Option<About>,
+        into: IntoSession,
         hold_until: Option<i64>,
         now: i64,
     ) -> Result<MessageView> {
         let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
+        let elsewhere = match &into {
+            IntoSession::Current => None,
+            IntoSession::Session(s) => Some(s.clone()),
+            IntoSession::New { workspace, title } => {
+                let rec = &inner.live[id].rec;
+                let n = rec.starts_in(*workspace);
+                let s = sessions::start(&inner.db, rec, n, now, sessions::Start::Waiting(title))?;
+                self.publish_session_id(inner, &s)?;
+                Some(s)
+            }
+        };
+        if let Some(s) = elsewhere {
+            inner.db.execute(
+                "UPDATE messages SET session_id = ?2 WHERE id = ?1",
+                params![msg.id, s],
+            )?;
+            inner.db.execute(
+                "UPDATE sessions SET updated_at = ?2 WHERE id = ?1",
+                params![s, msg.created_at],
+            )?;
+            msg.session = Some(s);
+        }
         if let Some(t) = hold_until {
             inner.db.execute(
                 "UPDATE messages SET hold_until = ?2 WHERE id = ?1",
@@ -1632,14 +1692,10 @@ impl Core {
                 )?;
                 msg.routine = Some(r);
             }
-            Some(About::Artifact(a, session)) => {
-                if session.is_some() {
-                    msg.session = session;
-                }
+            Some(About::Artifact(a)) => {
                 inner.db.execute(
-                    "UPDATE messages SET artifact_id = ?2, artifact_version = ?3, session_id = ?4
-                     WHERE id = ?1",
-                    params![msg.id, a.id, a.version, msg.session],
+                    "UPDATE messages SET artifact_id = ?2, artifact_version = ?3 WHERE id = ?1",
+                    params![msg.id, a.id, a.version],
                 )?;
                 msg.artifact = Some(a);
             }
@@ -1654,7 +1710,10 @@ impl Core {
                 )?;
                 msg.memory_pass = Some(consolidate::view(&inner.db, &p)?);
             }
-            Some(About::Route(rule)) => msg.route = Some(routes::record(inner, rule, &msg)?),
+            Some(About::Fixed(rule, routed)) => {
+                msg.route = Some(routes::record(inner, rule, routed, &msg)?)
+            }
+            Some(About::Route(route)) => msg.route = Some(routes::link(&inner.db, &route, &msg)?),
             None => {}
         }
         let l = inner.live.get_mut(id).unwrap();
@@ -1664,8 +1723,10 @@ impl Core {
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
-        // A message about an artifact doesn't name the session.
-        if matches!(kind, EventKind::Chat) && msg.artifact.is_none() {
+        // A message about an artifact, or for another session, doesn't name
+        // the current one.
+        if matches!(kind, EventKind::Chat) && msg.artifact.is_none() && into == IntoSession::Current
+        {
             self.name_session(inner, id, text)?;
         }
         self.unsettle(inner, id)?;
@@ -2921,6 +2982,7 @@ impl Core {
         self.tick_routines(now);
         self.release_due(now);
         self.send_due_comments(now);
+        self.route_orphans();
         // Before waking: a sleeping mate with a handoff for another session
         // starts there, not in the session it slept in.
         self.switch_due(None);
@@ -3092,15 +3154,32 @@ fn pick_number(inner: &Inner, now: i64) -> Result<u32> {
 enum About {
     /// The routine that sent it.
     Routine(String),
-    /// The artifact, at the version it is about, and the session it goes to:
-    /// the artifact's (docs/PROJECTS-PHASE-3.md, "The data shape"). `None`
-    /// keeps the mate's current one.
-    Artifact(ArtifactRef, Option<String>),
+    /// The artifact, at the version it is about.
+    Artifact(ArtifactRef),
     /// The consolidation pass whose prompt it is (core/consolidate.rs).
     MemoryPass(String),
-    /// An owner chat message, and the rule that found this mate
-    /// (core/routes.rs).
-    Route(RouteRule),
+    /// An owner chat message a fixed rule addressed, and the project it was
+    /// routed in, if it was (core/routes.rs).
+    Fixed(RouteRule, Option<u32>),
+    /// A routed message, and its deciding route (core/router.rs).
+    Route(String),
+}
+
+/// The session of the mate's an owner message goes into
+/// ([`Core::deliver`]). One that isn't current holds the message until the
+/// mate, once idle, moves to it ([`Core::switch_due`]), wrapping up the
+/// session it leaves.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum IntoSession {
+    Current,
+    /// One of its sessions: an artifact's (docs/PROJECTS-PHASE-3.md, "The
+    /// data shape"), or an earlier one the router sent it back to.
+    Session(String),
+    /// A new one in project `workspace`, titled `title` (the router's clear).
+    New {
+        workspace: u32,
+        title: String,
+    },
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3652,8 +3731,24 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
     })
 }
 
+/// A route as JSON in [`RouteView`]'s shape, from `routes r`
+/// (core/routes.rs): the title is the session its message went into after
+/// a switch back or a clear.
+macro_rules! route_json {
+    () => {
+        "json_object(
+            'id', r.id, 'rule', r.rule, 'state', r.state, 'workspace', r.workspace,
+            'decision', json(r.decision), 'why', r.why,
+            'session_title', CASE WHEN json_type(r.decision, '$.switch_back') IS NOT NULL
+                                    OR json_type(r.decision, '$.clear') IS NOT NULL
+                             THEN (SELECT s.title FROM messages x
+                                   JOIN sessions s ON s.id = x.session_id
+                                   WHERE x.id = r.msg_id) END)"
+    };
+}
+
 /// The columns [`row_to_message`] reads, in its order.
-const SELECT_MESSAGES: &str =
+const SELECT_MESSAGES: &str = concat!(
     "SELECT m.id, m.mate_id, m.role, m.text, m.grp, m.recipients, m.reply_to,
             m.file_id, f.name, f.size, m.created_at, m.options, m.routine_id, m.speak,
             m.from_label, m.run, m.search, m.attachments,
@@ -3662,12 +3757,15 @@ const SELECT_MESSAGES: &str =
                 'id', p.id, 'workspace', p.workspace, 'mate_id', p.mate_id, 'state', p.state,
                 'changes', json(COALESCE(p.changes, '[]')), 'created_at', p.created_at,
                 'resolved_at', p.resolved_at) END,
-            r.rule
+            CASE WHEN r.id IS NOT NULL THEN ",
+    route_json!(),
+    " END
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
      LEFT JOIN artifacts a ON a.id = m.artifact_id
      LEFT JOIN memory_passes p ON p.msg_id = m.id
-     LEFT JOIN routes r ON r.id = m.route_id";
+     LEFT JOIN routes r ON r.id = m.route_id"
+);
 
 fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
     let role: String = r.get(2)?;
@@ -3723,9 +3821,9 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         memory_pass: r
             .get::<_, Option<String>>(24)?
             .and_then(|o| serde_json::from_str(&o).ok()),
-        route: r.get::<_, Option<String>>(25)?.map(|rule| RouteView {
-            rule: RouteRule::parse(&rule),
-        }),
+        route: r
+            .get::<_, Option<String>>(25)?
+            .and_then(|o| routes::parse_view(&o).ok()),
     })
 }
 
@@ -3760,6 +3858,7 @@ mod prs;
 pub mod quick;
 mod recall;
 mod roster;
+mod router;
 mod routes;
 mod routines;
 pub(crate) mod sessions;

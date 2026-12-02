@@ -152,6 +152,12 @@ Errors show their cause in the box ("rate limited until 4:10 PM", "session ended
 
 A `stalled` mate gets one gentle nudge from `ttyld` after 10 minutes, as a channel event: "You've been quiet for 10 minutes. If you're stuck, say so; if you're working, update your status." If 10 more minutes pass with nothing, it stays `stalled` until you act.
 
+## A message with no mate named
+
+In a project with mates, a message you send without naming one goes to the mate whose work it is, picked by ttyl's router (docs/PROJECTS-PHASE-4.md, 4.4). The router reads each mate's role, its current and recent sessions there with what each one ended on, and what the project's memory and sessions say about the message. It also picks where the message lands: the mate's current session, an earlier session the message belongs to ("the login redirect is back" goes back to eng's "login redirect loop"), or a new session for new work. A mate sent to another session finishes what it is doing, wraps up its current session, then moves and reads your message there. When the router can't tell, or takes more than 10 seconds, the project's lead gets the message and the bar says why. The router never runs for a message that names its mate or comes from a mate's box. A project with one mate gives it everything, and an empty one starts a mate.
+
+The router is a single quick answer with no tools: it can't read code or run anything, and no mate's session hears it. Its agent and model are a setting (Router in Settings, or ⌘K "Router model…"), Auto by default: Claude's fastest model, else another agent whose quick answers leave nothing in its own history. An agent that keeps each answer as a session in its history says so there.
+
 ## Many mates, one message
 
 When one message goes to several mates (`@all`, `@2 @4`, or a group sticky target), the goal is one useful answer per mate that has something to say, and silence from the rest.

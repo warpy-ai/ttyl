@@ -65,6 +65,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         steer: false,
         at_reset: false,
         via: None,
+        route: None,
     }
 }
 
@@ -716,6 +717,7 @@ async fn group_messages_carry_group_and_recipients() {
             steer: false,
             at_reset: false,
             via: None,
+            route: None,
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -799,6 +801,7 @@ async fn names_by_target_and_unknown_names() {
             steer: false,
             at_reset: false,
             via: None,
+            route: None,
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -815,6 +818,7 @@ async fn names_by_target_and_unknown_names() {
         steer: false,
         at_reset: false,
         via: None,
+        route: None,
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -834,6 +838,7 @@ async fn no_target_starts_a_new_mate() {
             steer: false,
             at_reset: false,
             via: None,
+            route: None,
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -6548,15 +6553,13 @@ async fn what_the_owner_sends_during_a_wrap_up_goes_to_the_next_session() {
                 &[],
                 None,
                 None,
-                Some(About::Artifact(
-                    ArtifactRef {
-                        id: doc,
-                        title: "Plan".into(),
-                        kind: ArtifactKind::Doc,
-                        version: 1,
-                    },
-                    Some(first.clone()),
-                )),
+                Some(About::Artifact(ArtifactRef {
+                    id: doc,
+                    title: "Plan".into(),
+                    kind: ArtifactKind::Doc,
+                    version: 1,
+                })),
+                IntoSession::Session(first.clone()),
                 None,
                 now_ms(),
             )
@@ -6774,4 +6777,5 @@ mod launch;
 mod lead;
 mod recall;
 mod roster;
+mod router;
 mod routes;

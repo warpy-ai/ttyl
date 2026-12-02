@@ -1404,6 +1404,24 @@ const ptBR: Record<string, string> = {
   'what {name} covers': 'o que {name} cobre',
   "{name}'s role": 'Papel de {name}',
   'Double-click to change it': 'Clique duas vezes pra mudar',
+  // 4.4: the router (lib/routing.ts, lib/palette.ts, views/Bar.tsx, views/RouterSettings.tsx)
+  'auto': 'auto',
+  'No mate named: ttyld picks one in this project. ⌘K New mate starts one.': 'Nenhum parça citado: o ttyld escolhe um neste projeto. ⌘K Novo parça cria um.',
+  'Ask this project…  @ picks a mate, / for commands': 'Pergunte a este projeto…  @ escolhe um parça, / para comandos',
+  'routing…': 'encaminhando…',
+  '→ {name} · lead: {why}': '→ {name} · líder: {why}',
+  '→ {name} · ↩ resumed “{title}”': '→ {name} · ↩ retomou “{title}”',
+  '→ {name} · new session “{title}”': '→ {name} · nova sessão “{title}”',
+  'Router model…': 'Modelo do roteador…',
+  'which agent picks the mate for a message with no target': 'qual agente escolhe o parça para uma mensagem sem destino',
+  'Router': 'Roteador',
+  'Router model': 'Modelo do roteador',
+  "A message with no mate named goes to the router: one quick call with no tools that picks a mate in the project and whether it continues, goes back to an earlier session or starts a new one. If it can't decide within 10 seconds, the project's lead gets the message.":
+    'Uma mensagem sem parça citado vai para o roteador: uma chamada rápida, sem ferramentas, que escolhe um parça no projeto e se ele continua, volta a uma sessão anterior ou começa uma nova. Se ele não decidir em 10 segundos, o líder do projeto recebe a mensagem.',
+  'Now: {pick}': 'Agora: {pick}',
+  "each project's lead's agent, on its fastest model": 'o agente do líder de cada projeto, no modelo mais rápido',
+  "each call stays in {agent}'s own history": 'cada chamada fica no histórico do próprio {agent}',
+  'answers in about {s} s, close to the 10-second wait': 'responde em cerca de {s} s, perto da espera de 10 segundos',
 }
 
 export default ptBR

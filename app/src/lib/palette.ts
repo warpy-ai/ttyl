@@ -37,7 +37,8 @@ export interface PaletteHooks {
   arrange(): void
   minimizeAll(): void
   cycle(): void
-  settings(tab: SettingsTab): void
+  /** A settings tab; `router` is the router's model (docs/PROJECTS-PHASE-4.md, 4.4). */
+  settings(tab: SettingsTab | 'router'): void
   /** Setup, as on the first run. */
   setup(): void
   /** Puts `/name ` in the field, for the command's arguments. */
@@ -168,6 +169,7 @@ export function paletteActions(
   out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: '⌥⌘M', run: h.minimizeAll })
   out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: '⌘`', run: h.cycle })
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
+  out.push({ id: 'router', group: 'Settings', label: t('Router model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })
   for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })
   for (const c of o.commands)
     out.push({ id: `cmd:${c.name}`, group: 'Commands', label: `/${c.name}`, hint: c.description, run: () => h.command(c.name) })

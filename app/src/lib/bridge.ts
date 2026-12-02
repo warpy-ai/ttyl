@@ -18,6 +18,7 @@ export type ManageTab =
   | 'profiles'
   | 'apps'
   | 'voice'
+  | 'router'
   | 'phone'
   | 'about'
 

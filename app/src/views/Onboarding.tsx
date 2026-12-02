@@ -810,6 +810,7 @@ function FirstMate({ bridge, status, agent, setAgent }: PageProps) {
         new_name: name ? name.toLowerCase() : null,
         // Claude is the default; any other agent is named by its id.
         new_model: chosen && chosen.id !== 'claude' ? chosen.id : null,
+        via: 'new',
       })
       const id = res.created[0] ?? res.deliveries[0]?.mate_id
       if (id) {

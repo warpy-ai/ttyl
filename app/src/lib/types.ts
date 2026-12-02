@@ -293,6 +293,8 @@ export interface SendMessage {
   at_reset?: boolean
   /** How the targets were picked; ttyld stores it on each route. */
   via?: Via
+  /** With no targets: route it in this project, where ttyld finds its mate. */
+  route?: number
 }
 
 /** The fixed rule that addressed a message (docs/PROJECTS-PHASE-4.md). */
@@ -301,8 +303,43 @@ export type Via = 'mention' | 'leading' | 'sticky' | 'box' | 'new'
 /** How a message found its mate: a `Via`, or a rule ttyld ran. */
 export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'owner' | 'unknown'
 
+/** Where a route sent its message (docs/PROJECTS-PHASE-4.md, "The data shape"). */
+export type RouteDecision =
+  | { continue: { mate_id: string } }
+  | { switch_back: { mate_id: string; session_id: string } }
+  | { clear: { mate_id: string; title: string | null } }
+  | { propose: { name: string; role: string } }
+
+export type RouteState = 'deciding' | 'delivered'
+
 export interface RouteView {
   rule: RouteRule
+  id?: string
+  state?: RouteState
+  /** The project it was routed in. */
+  workspace?: number
+  /** Absent while deciding. */
+  decision?: RouteDecision
+  /** Why it went to the lead: `timeout`, `no such mate`, …. */
+  why?: string
+  /** The session the message went into, after a switch back or a clear. */
+  session_title?: string
+}
+
+/** What the router runs on; `model` as a mate's model names it, `null` for the agent's default. */
+export interface RouterPick {
+  agent: string
+  model: string | null
+}
+
+/** `GET /v1/router`. */
+export interface RouterView {
+  /** `null` is Auto. */
+  pick: RouterPick | null
+  /** What Auto picks now; `null` leaves it to each project's lead's agent. */
+  auto: RouterPick | null
+  /** Each agent's median quick-call time, in ms. */
+  answer_ms: Record<string, number>
 }
 
 /** Claude plan usage, as Claude Code reported it to the mates' sessions. */
@@ -335,6 +372,8 @@ export interface SendResult {
   group: string | null
   deliveries: { mate_id: string; msg_id: string }[]
   created: string[]
+  /** A routed message waiting for the router; a `route` event says where it went. */
+  route?: RouteView
 }
 
 export interface RoutineView {
@@ -507,6 +546,7 @@ export type StreamEvent =
   | { type: 'mate'; mate: MateView }
   | { type: 'mate_closed'; id: string }
   | { type: 'message'; message: MessageView }
+  | { type: 'route'; route: RouteView }
   | { type: 'session'; session: SessionView }
   /** An artifact got a new version or a new title. */
   | { type: 'artifact'; artifact: ArtifactView }

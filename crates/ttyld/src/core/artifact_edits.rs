@@ -343,15 +343,13 @@ impl Core {
                 return;
             }
             Self::engage(&mut inner, mate);
-            let about = About::Artifact(
-                ArtifactRef {
-                    id: a.id.clone(),
-                    title: a.title.clone(),
-                    kind: a.kind,
-                    version: a.latest,
-                },
-                session,
-            );
+            let about = About::Artifact(ArtifactRef {
+                id: a.id.clone(),
+                title: a.title.clone(),
+                kind: a.kind,
+                version: a.latest,
+            });
+            let into = session.map_or(IntoSession::Current, IntoSession::Session);
             let msg = self.deliver(
                 &mut inner,
                 mate,
@@ -361,6 +359,7 @@ impl Core {
                 None,
                 None,
                 Some(about),
+                into,
                 None,
                 now_ms(),
             );
@@ -844,6 +843,7 @@ mod tests {
                 steer: false,
                 at_reset: false,
                 via: None,
+                route: None,
             })
             .unwrap();
         f.told();

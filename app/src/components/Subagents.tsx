@@ -498,7 +498,7 @@ function HelperBody({
         placeholder={working ? t('Steer {name}…', { name }) : t('Message {name}…', { name })}
         via={t('direct')}
         viaTitle={t('{name} is a mate of its own: it gets your message as is. {parent} sees its replies.', { name, parent: mateName })}
-        send={async (text) => void (await bridge.api('POST', '/v1/messages', { targets: { ids: [helper.id] }, text, steer: working }))}
+        send={async (text) => void (await bridge.api('POST', '/v1/messages', { targets: { ids: [helper.id] }, text, steer: working, via: 'box' }))}
       />
     </>
   )
