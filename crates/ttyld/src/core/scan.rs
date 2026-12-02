@@ -375,8 +375,9 @@ fn each_line(path: &Path, mut each: impl FnMut(&[u8])) -> std::io::Result<u64> {
 }
 
 /// What an agent writes in the owner's turn that the owner didn't type.
-const PREAMBLE: [&str; 9] = [
+const PREAMBLE: [&str; 10] = [
     "<environment_context>",
+    "<session_context>",
     "<user_instructions>",
     "# AGENTS.md",
     "<permissions",

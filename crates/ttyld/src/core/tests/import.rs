@@ -309,7 +309,13 @@ fn gemini(fx: &Fx, folder: &Path, id: &str, said: &[(&str, &str)]) -> PathBuf {
     let path = fx
         .home
         .join(format!(".gemini/tmp/shop/chats/session-{id}.jsonl"));
-    let mut lines = vec![json!({"sessionId": id, "kind": "main"}).to_string()];
+    // Gemini CLI opens each chat with a context of its own in the owner's
+    // place.
+    let mut lines = vec![
+        json!({"sessionId": id, "kind": "main"}).to_string(),
+        json!({"type": "user", "content": [{"text": "<session_context>\nThis is the Gemini CLI."}]})
+            .to_string(),
+    ];
     for (i, (kind, text)) in said.iter().enumerate() {
         let content = if *kind == "user" {
             json!([{"text": text}])
