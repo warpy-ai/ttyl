@@ -6771,6 +6771,7 @@ async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
 mod consolidate;
 mod grants;
 mod launch;
+mod lead;
 mod recall;
 mod roster;
 mod routes;

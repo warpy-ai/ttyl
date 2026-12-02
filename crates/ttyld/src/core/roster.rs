@@ -4,8 +4,16 @@
 //! global mate keeps one memory and one journal, and works in whichever
 //! workspace its current session belongs to: its own or one it is invited
 //! into.
+//!
+//! Each roster has a lead (docs/PROJECTS-PHASE-4.md, 4.1): the mate the
+//! owner picked, else the project's first mate. It runs the memory pass,
+//! and phase 4's router falls back to it. Each mate has a role: a line on
+//! what it covers, which the router reads.
 
 use super::*;
+
+/// The longest role, in characters.
+const MAX_ROLE: usize = 200;
 
 impl Record {
     /// Whether it is in workspace `n`'s roster: its own, or invited in.
@@ -27,6 +35,17 @@ impl Record {
             self.workspace
         }
     }
+
+    /// What it covers: the owner's line, else its team role's blurb (pm,
+    /// eng, review), else none.
+    pub(super) fn role(&self) -> Option<String> {
+        self.role.clone().or_else(|| {
+            factory::ROLES
+                .iter()
+                .find(|r| r.name == self.profile)
+                .map(|r| r.blurb.to_owned())
+        })
+    }
 }
 
 /// Workspace `n`'s roster: its open mates, own and invited.
@@ -35,6 +54,37 @@ pub(super) fn roster(inner: &Inner, n: u32) -> impl Iterator<Item = &Live> {
         .live
         .values()
         .filter(move |l| !l.closing && l.rec.in_roster(n))
+}
+
+/// The mate the owner picked to lead workspace `n`, while it is open and
+/// in the roster.
+pub(super) fn picked(inner: &Inner, n: u32) -> Option<&Live> {
+    let id: String = inner
+        .db
+        .query_row("SELECT lead FROM workspaces WHERE n = ?1", [n], |r| {
+            r.get::<_, Option<String>>(0)
+        })
+        .optional()
+        .ok()
+        .flatten()
+        .flatten()?;
+    inner
+        .live
+        .get(&id)
+        .filter(|l| !l.closing && l.rec.in_roster(n))
+}
+
+/// Workspace `n`'s lead: the owner's pick, else its first mate, the open
+/// mate whose own workspace it is, created first, helpers and invited
+/// guests aside.
+pub(super) fn lead(inner: &Inner, n: u32) -> Option<&Live> {
+    picked(inner, n).or_else(|| {
+        inner
+            .live
+            .values()
+            .filter(|l| !l.closing && l.rec.parent.is_none() && l.rec.workspace == n)
+            .min_by_key(|l| (l.rec.created_at, l.rec.number))
+    })
 }
 
 /// Gives each open mate its invites.
@@ -151,6 +201,54 @@ impl Core {
             Some(id),
             if global { "on" } else { "off" },
         );
+        Ok(())
+    }
+
+    /// Picks workspace `n`'s lead (`PATCH /v1/workspaces/{n} {lead}`): a
+    /// mate in its roster, or `None` for its first mate. The pick stays
+    /// stored while the mate is archived, uninvited or moved away, and
+    /// counts again if it comes back.
+    pub(super) fn set_lead(inner: &Inner, n: u32, id: Option<&str>) -> Result<()> {
+        if let Some(id) = id {
+            let rec = &open_live(inner, id)?.rec;
+            if rec.parent.is_some() {
+                return Err(CoreError::BadRequest(
+                    "a helper can't lead a project".into(),
+                ));
+            }
+            if !rec.in_roster(n) {
+                return Err(CoreError::Conflict(format!(
+                    "{} isn't in {}'s roster",
+                    Self::who(inner, id),
+                    workspaces::title(&inner.db, n)
+                )));
+            }
+        }
+        workspaces::ensure(&inner.db, n)?;
+        inner.db.execute(
+            "UPDATE workspaces SET lead = ?2 WHERE n = ?1",
+            params![n, id],
+        )?;
+        Self::audit(inner, "workspace_lead", id, &n.to_string());
+        Ok(())
+    }
+
+    /// Sets what the mate covers (`PATCH /v1/mates/{id} {role}`). Blank goes
+    /// back to its default.
+    pub(super) fn set_role(inner: &mut Inner, id: &str, raw: &str) -> Result<()> {
+        let role = raw.trim();
+        if role.chars().count() > MAX_ROLE {
+            return Err(CoreError::BadRequest(format!(
+                "a role is up to {MAX_ROLE} characters"
+            )));
+        }
+        let role = (!role.is_empty()).then(|| role.to_owned());
+        inner.db.execute(
+            "UPDATE mates SET role = ?2 WHERE id = ?1",
+            params![id, role],
+        )?;
+        Self::audit(inner, "mate_role", Some(id), role.as_deref().unwrap_or(""));
+        inner.live.get_mut(id).unwrap().rec.role = role;
         Ok(())
     }
 

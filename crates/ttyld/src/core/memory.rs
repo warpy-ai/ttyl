@@ -339,6 +339,7 @@ mod tests {
             agent_type: None,
             global: false,
             invited: Default::default(),
+            role: None,
         }
     }
 

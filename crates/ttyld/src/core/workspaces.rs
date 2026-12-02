@@ -16,8 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::*;
 use ttyl_api::api::{
-    DetectedSource, FoundRepo, PatchMate, PutWorkspace, WorkspaceSource, WorkspaceUpdate,
-    WorkspaceView,
+    DetectedSource, FoundRepo, PatchMate, PatchWorkspace, PutWorkspace, WorkspaceSource,
+    WorkspaceUpdate, WorkspaceView,
 };
 
 /// The longest context note, in characters.
@@ -390,6 +390,7 @@ impl Core {
             env_keys: load_env(&self.cfg.data_dir, n).into_keys().collect(),
             mates: mates.iter().map(|l| l.rec.id.clone()).collect(),
             team: team_on(&inner.db, n),
+            lead: roster::picked(inner, n).map(|l| l.rec.id.clone()),
         }
     }
 
@@ -433,6 +434,20 @@ impl Core {
         check_n(n)?;
         let inner = self.lock();
         Ok(self.workspace_view(&inner, n))
+    }
+
+    /// `PATCH /v1/workspaces/{n}`: picks its lead.
+    pub fn patch_workspace(&self, n: u32, req: PatchWorkspace) -> Result<WorkspaceView> {
+        check_n(n)?;
+        let inner = self.lock();
+        if let Some(lead) = &req.lead {
+            Self::set_lead(&inner, n, lead.as_deref())?;
+        }
+        let view = self.workspace_view(&inner, n);
+        self.emit(StreamEvent::Workspace {
+            workspace: view.clone(),
+        });
+        Ok(view)
     }
 
     /// Changes a workspace's settings. A new context goes to its mates at
