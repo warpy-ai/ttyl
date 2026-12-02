@@ -866,9 +866,17 @@ on 1420 afterwards.
 
 ## 4.7 Owner reassign of a session or run
 
-- [ ] Depends on: 4.5.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 4.5.
+- [x] Edits: the files in the table above, plus `db.rs` (two columns),
+  `core.rs` (the tick, `deliver`, `restart_with`, the replay),
+  `core/switch.rs` (the brief), `core/factory.rs` (`RunView.active`),
+  `core/artifacts.rs` (`session_of`), `core/memory.rs` (an empty journal),
+  `views/Bar.tsx` (the roster picker), `lib/team.ts` (`useRuns`),
+  `lib/sessions.ts`, `lib/store.ts`, `lib/bridge.ts`, `lib/stage.ts`,
+  `lib/types.ts`, `styles.css`, the tests (`core/tests/reassign.rs`,
+  `lib/sessions.test.ts`, `lib/team.test.ts`, `lib/palette.test.ts`) and
+  `docs/SPEC.md`.
+- [x] Builds:
   - `POST /v1/sessions/{id}/reassign {mate_id}`. It is refused for a mate
     outside the session's project roster, a helper, or the session's own
     mate.
@@ -884,18 +892,101 @@ on 1420 afterwards.
   - A run: the huddle's run row and ⌘K "Reassign <run>'s current step…"
     reassign the run's active session. The box's session menu has
     "Reassign to…".
-- [ ] Result: the owner moves a piece of work to another mate, and that
+  - What the plan left open:
+    - The data shape: `sessions.reassign_to` (the owner's pick, until the
+      move) and `sessions.ran_by` (the mate whose worker last held the
+      conversation, while that isn't the session's own; `swap` clears it
+      when the new mate goes in). What moves: `sessions.mate_id` and every
+      message in the session. What stays: artifacts and `mate_prs`.
+    - The order converges after a crash anywhere. `reassign_due` (after a
+      reassign, after every switch and on every tick) reads what it finds:
+      a session still current for its mate has that mate wrap up and clear
+      into a new session in the same project; once the mate has left it,
+      one transaction moves the session, renumbers its messages after the
+      new mate's own (so its box reads the session in one piece, and
+      `wrapped_at` follows its message), and writes the two box lines and
+      a waiting note for the new mate's agent. The note is what
+      `switch_due` acts on. A restart in the middle of the wrap-up clears
+      again. An archived first mate drops the reassign, and so does a pick
+      that can't take it by then (archived, out of the roster, a session of
+      its own in that run), with a line in the first mate's box.
+    - Also refused: a mate with its own session in the session's run (a
+      mate has one session per run), and a session whose mate is archived.
+    - The note to the agent: "The owner reassigned this session, “title”,
+      to you from #1 pm. It is yours now: what was said and done in it so
+      far was #1 pm's. Carry the work on from where it stands; if nothing is
+      left to do, say so in one line." The first mate's box gets
+      "Reassigned “title” to #2 eng".
+    - Native resume also needs a history both mates reach: Claude on an
+      API key keeps each mate's conversations in its own SDK folder, so
+      there it replays. Across agents the brief opens "The owner gave you
+      this session from #1 pm, who worked in it on Claude Code" and quotes
+      that mate's tool journal and pull requests.
+    - A restarted worker now gets its replay and brief before the messages
+      waiting for it (the note, a switch-back's message); they used to come
+      first, so the agent acted before it had read the conversation.
+    - A replay labels ttyld's own box lines (a stop, a consult, a
+      reassign) "ttyl:" instead of "You:".
+    - Withdrawn messages (4.5) move with the session like any other. One
+      the agent wasn't told of is told to the new mate with its first
+      message there, since the resumed or replayed conversation holds it.
+    - Artifacts: a message about one, and a page's message, goes to its
+      maker's current session once the session it came from belongs to
+      another mate; a router switch-back raced by a reassign goes to the
+      mate's current session.
+    - A mate whose journal loses its last session has `JOURNAL.md`
+      removed.
+    - The run's active step is the session its latest handoff landed in;
+      `RunView.active` carries it. The huddle's run row says "now with #3
+      eng2" once the owner moved it off the last handoff's mate. ⌘K lists
+      each run still going (not shipped).
+    - The session menu's last row reassigns the current session; → on a
+      saved one reassigns that one. All three entry points ask the input
+      bar, which opens the project's roster as 4.5's reassign does.
+    - The live run found two switches racing for the same mate (the move's
+      and the tick's), which started two workers on one conversation.
+      `switch_due` now leaves a mate whose worker is starting alone; a
+      caller with one mate in mind waits for that start first.
+- [x] Result: the owner moves a piece of work to another mate, and that
   mate picks it up with its history.
-- [ ] Unit: the move and each refusal; a current session wraps up first;
+- [x] Unit: the move and each refusal; a current session wraps up first;
   native, replay and brief are each chosen where they should be; the
   journals of both mates are rewritten; artifacts don't move; a run's
   reassign picks its active session.
-- [ ] Live: a Claude `pm` session moved to a Claude `eng` working in the
+  - `core/tests/reassign.rs` also covers a reassign cut short by a
+    restart, a withdrawn message told to the new mate, Claude on an API
+    key replaying, a message for a session the mate no longer has, and a
+    starting mate left for the next tick. `core/switch.rs` tests the brief
+    for another mate's work. App: a moved session's messages and session
+    leave the first box and land after the new mate's own; the ⌘K entry
+    and the run's active step.
+- [x] Live: a Claude `pm` session moved to a Claude `eng` working in the
   same folder. It passes when `eng` quotes the session's first question and
   its transcript grew (a native resume). Repeat to an OpenCode mate where
   its key works, and look for the switch brief.
-- [ ] Perf: n/a.
-- [ ] Tauri shell checks.
+  - Run on 2026-12-02 against a throwaway ttyld (`/tmp/t47`), `pm` and
+    `eng` on Haiku, workspace 1 in `/tmp/t47/r`. `pm` answered "What is
+    the tallest mountain in Africa? …"; the reassign had `pm` wrap up and
+    clear, moved the session, and `eng` went in with `pm`'s Claude session
+    id as its resume id. Asked to quote the session's first question,
+    `eng` answered it word for word. The Claude transcript grew from
+    391,349 to 578,744 bytes and holds `pm`'s question, its wrap-up, the
+    note (with `eng`'s mate id) and `eng`'s question; no new transcript
+    was made. Passes.
+  - OpenCode's account is blocked here, so the repeat went to a Gemini CLI
+    mate on `gemini/gemini-3.5-flash-lite`. It got the last messages, then
+    the brief ("The owner gave you this session from #1 pm, who worked in
+    it on Claude Code. You carry it on with Gemini CLI, …", the folder's
+    branch, "No uncommitted changes." and its last commit; `pm` ran no
+    tools and linked no pull requests), then the note. The first try
+    quoted the wrong question from the replay's "You: Reassigned “…”"
+    line; with "ttyl:" labels it quoted "What is the largest desert in
+    Africa? …" word for word. Gemini asked to run `ttyl read-box` (allowed)
+    and `git status` (denied) on the way.
+  - Each reassign left one wrap-up, one restart and one switch per mate
+    in the audit log.
+- [x] Perf: n/a.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner reassigns a session from its menu and a run
   from the huddle.
 
@@ -1053,7 +1144,7 @@ prefers Claude's fastest model (see "Routing a message" above).
 ## PROJECTS.md, revisited
 
 What this plan changes in the design. 4.4 folded in all but the fifth,
-which 4.7 folds in with the reassign:
+which 4.7 folded in with the reassign:
 - The "Handoff stays" table calls `consult` "a possible later verb, not in
   these phases", but Phases puts it in phase 4. It is in phase 4.
 - "A reply inside a session" is the sticky target set by a focused box.
