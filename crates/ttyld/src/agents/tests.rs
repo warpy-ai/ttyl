@@ -1,0 +1,225 @@
+use super::*;
+
+#[test]
+fn models_name_their_agent() {
+    for ok in [
+        "opus",
+        "claude-sonnet-4-5",
+        "codex",
+        "codex/gpt-5.5",
+        "gemini/gemini-2.5-pro",
+        "opencode/anthropic:claude",
+        "opencode/opencode/claude-opus-5-5",
+        "cursor/claude-opus-5[thinking=true,context=300k,effort=high,fast=false]",
+    ] {
+        assert!(check_model(ok).is_ok(), "{ok}");
+    }
+    for bad in [
+        "",
+        "Opus",
+        "nope/gpt",
+        "claude/opus",
+        "codex/",
+        "codex/a b",
+        "codex/-x",
+        "/x",
+        "opus=1",
+    ] {
+        assert!(check_model(bad).is_err(), "{bad}");
+    }
+    assert!(other_agent(Some("codex/gpt-5.5")) && other_agent(Some("gemini")));
+    assert!(!other_agent(Some("opus")) && !other_agent(None));
+}
+
+#[test]
+fn an_agent_this_mac_lacks_offers_the_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = Catalog::new(
+        dir.path(),
+        vec![dir.path().join("bin")],
+        "/nonexistent/claude".into(),
+    );
+    let l = c.list();
+    assert_eq!(l.len(), AGENTS.len());
+    assert!(l.iter().all(|a| !a.installed));
+    let claude = &l[0];
+    assert!(claude.effort);
+    assert_eq!(claude.models[0].id, None);
+    assert_eq!(claude.models[1].id.as_deref(), Some("opus"));
+    for a in &l {
+        assert!(!a.models.is_empty(), "{}", a.id);
+        for m in a.models.iter().filter_map(|m| m.id.as_deref()) {
+            assert!(check_model(m).is_ok(), "{m}");
+            assert_eq!(agent_of(Some(m)).id, a.id, "{m}");
+        }
+    }
+}
+
+#[test]
+fn what_an_agent_says_becomes_mate_models() {
+    let said = |ids: &[&str]| -> Vec<Offer> {
+        ids.iter()
+            .map(|id| Offer {
+                id: (*id).into(),
+                label: id.to_uppercase(),
+                hint: String::new(),
+            })
+            .collect()
+    };
+    let ids = |a: &str, s: &[&str]| -> Vec<Option<String>> {
+        offered(by_id(a).unwrap(), &said(s))
+            .into_iter()
+            .map(|m| m.id)
+            .collect()
+    };
+    // Claude's own `default` is the profile's model; its ids are bare.
+    assert_eq!(
+        ids("claude", &["default", "opus", "claude-opus-4-8"]),
+        [None, Some("opus".into()), Some("claude-opus-4-8".into())]
+    );
+    // Other agents' models are under their name, after their default; one
+    // a mate couldn't be set to is left out.
+    assert_eq!(
+        ids("opencode", &["opencode/big-pickle", "bad id"]),
+        [
+            Some("opencode".into()),
+            Some("opencode/opencode/big-pickle".into())
+        ]
+    );
+    // Nothing said: the table.
+    assert_eq!(ids("codex", &[]), [Some("codex".into())]);
+}
+
+#[test]
+fn reads_each_agents_answer() {
+    let tabbed = "gemini-4-neon-high\tGemini 4 Neon (High)\nnot a model\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n";
+    let t = parse(Format::Tabbed, tabbed);
+    assert_eq!(t.len(), 2);
+    assert_eq!(
+        (t[0].id.as_str(), t[0].label.as_str()),
+        ("gemini-4-neon-high", "Gemini 4 Neon (High)")
+    );
+
+    let gemini = r#"[{"modelId":"auto","displayName":"Auto","description":"Let Gemini CLI decide"},
+        {"id":"gemini-2.5-pro","name":"gemini-2.5-pro","displayName":"gemini-2.5-pro","description":""}]"#;
+    let g = parse(Format::GeminiJson, gemini);
+    assert_eq!(
+        g.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
+        ["auto", "gemini-2.5-pro"]
+    );
+    assert_eq!(g[0].hint, "Let Gemini CLI decide");
+
+    let opencode = "opencode/big-pickle\n{\n  \"id\": \"big-pickle\",\n  \"name\": \"Big Pickle\",\n  \"limit\": {\n    \"context\": 1\n  }\n}\nopencode/gpt-5\n{\n  \"name\": \"GPT-5\"\n}\nanthropic/claude-x\n";
+    let o = parse(Format::OpenCode, opencode);
+    assert_eq!(
+        o.iter()
+            .map(|m| (m.id.as_str(), m.label.as_str(), m.hint.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("opencode/big-pickle", "Big Pickle", "opencode"),
+            ("opencode/gpt-5", "GPT-5", "opencode"),
+            ("anthropic/claude-x", "anthropic/claude-x", "anthropic"),
+        ]
+    );
+
+    let claude = json!({"models": [
+        {"value": "default", "displayName": "Default (recommended)", "description": "Opus 5.5"},
+        {"value": "opus", "displayName": "Opus 5.5", "description": "Best for everyday, complex tasks"},
+    ]});
+    assert_eq!(claude_models(&claude)[1].label, "Opus 5.5");
+
+    let codex = json!({"data": [
+        {"id": "gpt-5.5", "model": "gpt-5.5", "displayName": "GPT-5.5", "description": "Latest", "isDefault": true},
+        {"id": "x", "displayName": "X"},
+    ], "nextCursor": null});
+    assert_eq!(
+        codex_models(&codex)
+            .iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>(),
+        ["gpt-5.5", "x"]
+    );
+
+    let acp = json!({"sessionId": "s", "models": {"currentModelId": "a", "availableModels": [
+        {"modelId": "default[]", "name": "Auto"},
+        {"modelId": "claude-opus-5-5[context=300k,effort=medium,fast=false]", "name": "claude-opus-5-5"},
+    ]}});
+    assert_eq!(acp_models(&acp)[1].label, "claude-opus-5-5");
+    assert!(acp_models(&json!({"sessionId": "s"})).is_empty());
+}
+
+fn script(dir: &Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let p = dir.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+async fn settled(c: &Catalog) {
+    for _ in 0..200 {
+        if !c.lock().asking {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("still asking");
+}
+
+#[tokio::test]
+async fn asks_installed_agents_and_remembers() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    // A list command, an ACP server, and one that fails.
+    script(
+        &bin,
+        "agy",
+        r"printf 'neon-high\tNeon (High)\nneon-low\tNeon (Low)\n'",
+    );
+    script(
+        &bin,
+        "cursor-agent",
+        r#"while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{}}}' ;;
+    *'"session/new"'*) echo '{"jsonrpc":"2.0","method":"session/update","params":{}}'
+      echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1","models":{"currentModelId":"fast","availableModels":[{"modelId":"fast","name":"Fast"},{"modelId":"deep[effort=high]","name":"Deep"}]}}}' ;;
+  esac
+done"#,
+    );
+    script(&bin, "gemini", "exit 3");
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let c = Catalog::new(&data, vec![bin.clone()], "/nonexistent/claude".into());
+    c.refresh();
+    settled(&c).await;
+
+    let models = |l: &[AgentView], id: &str| -> Vec<String> {
+        let a = l.iter().find(|a| a.id == id).unwrap();
+        assert!(a.installed, "{id}");
+        a.models
+            .iter()
+            .map(|m| m.id.clone().unwrap_or_default())
+            .collect()
+    };
+    let l = c.list();
+    assert_eq!(
+        models(&l, "antigravity"),
+        [
+            "antigravity",
+            "antigravity/neon-high",
+            "antigravity/neon-low"
+        ]
+    );
+    assert_eq!(
+        models(&l, "cursor"),
+        ["cursor", "cursor/fast", "cursor/deep[effort=high]"]
+    );
+    assert_eq!(models(&l, "gemini"), ["gemini"]);
+
+    // The answers outlive ttyld, and fresh ones aren't asked again.
+    let again = Catalog::new(&data, vec![bin], "/nonexistent/claude".into());
+    assert_eq!(again.list(), l);
+    again.refresh();
+    assert!(!again.lock().asking);
+}

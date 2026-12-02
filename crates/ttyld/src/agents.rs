@@ -1,19 +1,87 @@
-//! The coding agents a mate can run on. A mate's model names its agent:
-//! `opus` runs on Claude Code, `codex` on Codex's default model,
-//! `codex/gpt-5.5` on that Codex model, `gemini` on Gemini CLI. The worker
-//! starts each through its own protocol (channel/src/agents.ts; keep the ids
-//! and commands in step).
+//! The coding agents a mate can run on, and the models each offers. This
+//! table is ttyl's one catalog: the app and the phone read it at
+//! `GET /v1/agents`. A mate's model names its agent: `opus` runs on Claude
+//! Code, `codex` on Codex's default model, `codex/gpt-5.5` on that Codex
+//! model, `gemini` on Gemini CLI. The worker starts each agent through its
+//! own protocol (channel/src/agents.ts; keep the ids and commands in step).
+//!
+//! An installed agent that can say which models it offers is asked (see
+//! [`Ask`]), in the background, when it has no answer on file, when its
+//! program changed, or once a day. The answers live in memory and in
+//! `agent-models.json` in ttyld's data folder. An agent that can't answer
+//! offers the table's models.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use ttyl_api::api::AgentView;
+use anyhow::{anyhow, bail, Context as _};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use ttyl_api::api::{AgentView, ModelView};
+
+use crate::util::now_ms;
 
 pub struct Agent {
     pub id: &'static str,
     pub label: &'static str,
     pub maker: &'static str,
     pub command: &'static str,
+    /// Whether a mate's effort setting reaches it.
+    pub effort: bool,
+    /// What the picker offers until the agent says, its own default first.
+    pub models: &'static [Model],
+    /// How to ask it which models it offers.
+    pub ask: Ask,
 }
+
+/// A model as the table has it: `id` is the mate's whole `model`.
+pub struct Model {
+    pub id: Option<&'static str>,
+    pub label: &'static str,
+    pub hint: &'static str,
+}
+
+/// How ttyld asks an agent for its models. None of these sends a prompt;
+/// only [`Ask::Acp`] opens a session (an empty one some agents keep in
+/// their history), so it is for agents with no way to list without one.
+pub enum Ask {
+    /// Claude Code's `initialize` control request, in safe mode: no hooks,
+    /// plugins or MCP servers run, and no session is saved.
+    Claude,
+    /// The Codex app server's `model/list`.
+    Codex,
+    /// A command that prints the models and exits.
+    Command(&'static [&'static str], Format),
+    /// The Agent Client Protocol server these arguments start:
+    /// `session/new` reports the models.
+    Acp(&'static [&'static str]),
+}
+
+/// What an [`Ask::Command`] prints.
+#[derive(Clone, Copy)]
+pub enum Format {
+    /// `opencode models --verbose`: each `provider/model` line, then its
+    /// details as JSON.
+    OpenCode,
+    /// `agy models`: `id<TAB>name` lines.
+    Tabbed,
+    /// `gemini models -o json`: `[{modelId, displayName, description}]`.
+    GeminiJson,
+}
+
+const fn model(id: &'static str, label: &'static str, hint: &'static str) -> Model {
+    Model {
+        id: Some(id),
+        label,
+        hint,
+    }
+}
+
+const DEFAULT: &str = "its default model";
+const CONFIGURED: &str = "its configured model";
 
 pub const AGENTS: &[Agent] = &[
     Agent {
@@ -21,60 +89,100 @@ pub const AGENTS: &[Agent] = &[
         label: "Claude Code",
         maker: "Anthropic",
         command: "claude",
+        effort: true,
+        models: &[
+            Model {
+                id: None,
+                label: "Default",
+                hint: "the profile's model",
+            },
+            model("opus", "Opus", "most capable"),
+            model("sonnet", "Sonnet", "fast and capable"),
+            model("haiku", "Haiku", "fastest"),
+        ],
+        ask: Ask::Claude,
     },
     Agent {
         id: "codex",
         label: "Codex",
         maker: "OpenAI",
         command: "codex",
+        effort: true,
+        models: &[model("codex", "Codex", DEFAULT)],
+        ask: Ask::Codex,
     },
     Agent {
         id: "antigravity",
         label: "Antigravity",
         maker: "Google",
         command: "agy",
+        effort: false,
+        models: &[model("antigravity", "Antigravity", DEFAULT)],
+        ask: Ask::Command(&["models"], Format::Tabbed),
     },
     Agent {
         id: "gemini",
         label: "Gemini CLI",
         maker: "Google",
         command: "gemini",
+        effort: false,
+        models: &[model("gemini", "Gemini", DEFAULT)],
+        ask: Ask::Command(&["models", "-o", "json"], Format::GeminiJson),
     },
     Agent {
         id: "opencode",
         label: "OpenCode",
         maker: "SST",
         command: "opencode",
+        effort: false,
+        models: &[model("opencode", "OpenCode", CONFIGURED)],
+        ask: Ask::Command(&["models", "--verbose"], Format::OpenCode),
     },
     Agent {
         id: "cursor",
         label: "Cursor",
         maker: "Anysphere",
         command: "cursor-agent",
+        effort: false,
+        models: &[model("cursor", "Cursor", DEFAULT)],
+        // `--list-models` names variants its ACP server refuses.
+        ask: Ask::Acp(&["acp"]),
     },
     Agent {
         id: "copilot",
         label: "GitHub Copilot",
         maker: "GitHub",
         command: "copilot",
+        effort: false,
+        models: &[model("copilot", "Copilot", DEFAULT)],
+        ask: Ask::Acp(&["--acp"]),
     },
     Agent {
         id: "goose",
         label: "Goose",
         maker: "Block",
         command: "goose",
+        effort: false,
+        models: &[model("goose", "Goose", CONFIGURED)],
+        ask: Ask::Acp(&["acp"]),
     },
     Agent {
         id: "qwen",
         label: "Qwen Code",
         maker: "Alibaba",
         command: "qwen",
+        effort: false,
+        models: &[model("qwen", "Qwen", DEFAULT)],
+        ask: Ask::Acp(&["--acp"]),
     },
     Agent {
         id: "kimi",
         label: "Kimi Code",
         maker: "Moonshot AI",
         command: "kimi",
+        effort: false,
+        models: &[model("kimi", "Kimi", DEFAULT)],
+        ask: Ask::Acp(&["acp"]),
     },
 ];
 
@@ -90,28 +198,31 @@ pub fn agent_of(model: Option<&str>) -> &'static Agent {
 
 /// Whether a mate's model runs on an agent other than Claude Code.
 pub fn other_agent(model: Option<&str>) -> bool {
-    let Some(m) = model else { return false };
-    let head = m.split_once('/').map_or(m, |(a, _)| a);
-    by_id(head).is_some_and(|a| a.id != "claude")
+    agent_of(model).id != "claude"
 }
 
 /// Checks a model as the owner typed it: a Claude alias or model id, an
-/// agent (`codex`), or an agent and its model (`codex/gpt-5.5`).
+/// agent (`codex`), or an agent and its model (`codex/gpt-5.5`,
+/// `opencode/anthropic/claude-sonnet-4`, `cursor/gpt-5[effort=high]`).
 pub fn check_model(m: &str) -> Result<String, String> {
-    let model_ok = |s: &str| {
-        !s.is_empty()
-            && s.len() <= 64
-            && s.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-._[]:".contains(c))
-    };
-    let lower_ok =
-        |s: &str| model_ok(s) && !s.chars().any(|c| c.is_ascii_uppercase()) && !s.contains(':');
     let ok = match m.split_once('/') {
         Some((agent, model)) => {
-            by_id(agent).is_some_and(|a| a.id != "claude") && model_ok(model) && m.len() <= 80
+            by_id(agent).is_some_and(|a| a.id != "claude")
+                && model.len() <= 100
+                && model
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric())
+                && model
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "-._[]:/=,@".contains(c))
         }
-        None => lower_ok(m) && m.chars().next().is_some_and(|c| c.is_ascii_lowercase()),
+        None => {
+            m.len() <= 64
+                && m.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+                && m.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-._[]".contains(c))
+        }
     };
     if ok {
         Ok(m.to_owned())
@@ -123,7 +234,7 @@ pub fn check_model(m: &str) -> Result<String, String> {
 }
 
 /// Folders installers put command-line tools in, beyond PATH.
-fn search_dirs(home: &Path) -> Vec<PathBuf> {
+pub fn search_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
@@ -148,63 +259,477 @@ fn find(command: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     })
 }
 
-/// Every agent, and whether it is installed on this Mac.
-pub fn list(home: &Path, claude: &str) -> Vec<AgentView> {
-    let dirs = search_dirs(home);
-    AGENTS
-        .iter()
-        .map(|a| {
-            let path = if a.id == "claude" && claude.contains('/') {
-                Path::new(claude).exists().then(|| PathBuf::from(claude))
-            } else {
-                find(a.command, &dirs)
-            };
-            AgentView {
-                id: a.id.into(),
-                label: a.label.into(),
-                maker: a.maker.into(),
-                installed: path.is_some(),
+// ---- the catalog ----------------------------------------------------------
+
+/// How long an answer stands before the agent is asked again.
+const FRESH_MS: i64 = 24 * 60 * 60 * 1000;
+/// How long one agent may take to answer.
+const ASK_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// A model as an agent named it, in its own terms (`gpt-5.5`, not
+/// `codex/gpt-5.5`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Offer {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub hint: String,
+}
+
+/// What an agent said when last asked.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Answer {
+    /// The program asked and when it last changed: another means ask again.
+    stamp: String,
+    /// When (Unix ms).
+    at: i64,
+    /// Empty when it couldn't answer.
+    #[serde(default)]
+    models: Vec<Offer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Default)]
+struct State {
+    answers: BTreeMap<String, Answer>,
+    asking: bool,
+}
+
+pub struct Catalog {
+    /// `agent-models.json`.
+    file: PathBuf,
+    /// An empty folder agents are asked in.
+    cwd: PathBuf,
+    /// Where agents are looked for ([`search_dirs`]), also their PATH.
+    dirs: Vec<PathBuf>,
+    /// The Claude Code binary ttyld runs (`TTYL_CLAUDE`).
+    claude: String,
+    state: Mutex<State>,
+}
+
+impl Catalog {
+    pub fn new(data_dir: &Path, dirs: Vec<PathBuf>, claude: String) -> Arc<Self> {
+        let file = data_dir.join("agent-models.json");
+        let answers = std::fs::read(&file)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        Arc::new(Catalog {
+            file,
+            cwd: data_dir.join("agents"),
+            dirs,
+            claude,
+            state: Mutex::new(State {
+                answers,
+                asking: false,
+            }),
+        })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Where each agent is installed, if it is.
+    fn installed(&self) -> Vec<(&'static Agent, Option<PathBuf>)> {
+        AGENTS
+            .iter()
+            .map(|a| {
+                let path = if a.id == "claude" && self.claude.contains('/') {
+                    Path::new(&self.claude)
+                        .exists()
+                        .then(|| PathBuf::from(&self.claude))
+                } else {
+                    find(a.command, &self.dirs)
+                };
+                (a, path)
+            })
+            .collect()
+    }
+
+    /// Every agent, whether this Mac has it, and the models it offers.
+    pub fn list(&self) -> Vec<AgentView> {
+        let installed = self.installed();
+        let state = self.lock();
+        installed
+            .into_iter()
+            .map(|(a, path)| {
+                let said = path
+                    .is_some()
+                    .then(|| state.answers.get(a.id))
+                    .flatten()
+                    .map_or(&[][..], |x| &x.models[..]);
+                AgentView {
+                    id: a.id.into(),
+                    label: a.label.into(),
+                    maker: a.maker.into(),
+                    installed: path.is_some(),
+                    effort: a.effort,
+                    models: offered(a, said),
+                }
+            })
+            .collect()
+    }
+
+    /// Asks, in the background, each installed agent whose answer is
+    /// missing, a day old, or from another version of it. One round at a
+    /// time; a call during one does nothing.
+    pub fn refresh(self: &Arc<Self>) {
+        let now = now_ms();
+        let stale: Vec<(&'static Agent, PathBuf, String)> = {
+            let mut state = self.lock();
+            if state.asking {
+                return;
             }
+            let stale: Vec<_> = self
+                .installed()
+                .into_iter()
+                .filter_map(|(a, path)| {
+                    let path = path?;
+                    let stamp = stamp(&path);
+                    let fresh = state
+                        .answers
+                        .get(a.id)
+                        .is_some_and(|x| x.stamp == stamp && now - x.at < FRESH_MS);
+                    (!fresh).then_some((a, path, stamp))
+                })
+                .collect();
+            if stale.is_empty() {
+                return;
+            }
+            state.asking = true;
+            stale
+        };
+        let me = Arc::clone(self);
+        tokio::spawn(async move {
+            let _ = std::fs::create_dir_all(&me.cwd);
+            let path_var = std::env::join_paths(&me.dirs).ok();
+            let asks = stale.iter().map(|(a, program, _)| {
+                let (cwd, path_var) = (&me.cwd, path_var.as_deref());
+                async move {
+                    match tokio::time::timeout(ASK_TIMEOUT, ask(a, program, cwd, path_var)).await {
+                        Ok(r) => r,
+                        Err(_) => Err(anyhow!("no answer in {}s", ASK_TIMEOUT.as_secs())),
+                    }
+                }
+            });
+            let results = futures_util::future::join_all(asks).await;
+            let mut state = me.lock();
+            for ((a, _, stamp), result) in stale.iter().zip(results) {
+                let at = now_ms();
+                let before = state.answers.remove(a.id).unwrap_or_default();
+                let answer = match result {
+                    Ok(models) if !models.is_empty() => {
+                        tracing::info!("{} offers {} models", a.id, models.len());
+                        Answer {
+                            stamp: stamp.clone(),
+                            at,
+                            models,
+                            error: None,
+                        }
+                    }
+                    other => {
+                        let e = other.err().map_or("no models".into(), |e| format!("{e:#}"));
+                        tracing::info!("couldn't ask {} for its models: {e}", a.id);
+                        // A failed ask keeps what the same version said before.
+                        let models = if before.stamp == *stamp {
+                            before.models
+                        } else {
+                            vec![]
+                        };
+                        Answer {
+                            stamp: stamp.clone(),
+                            at,
+                            models,
+                            error: Some(e),
+                        }
+                    }
+                };
+                state.answers.insert(a.id.into(), answer);
+            }
+            state.asking = false;
+            if let Ok(s) = serde_json::to_string_pretty(&state.answers) {
+                let _ = crate::util::write_private(&me.file, &s);
+            }
+        });
+    }
+}
+
+/// The program's real path and when it last changed.
+fn stamp(path: &Path) -> String {
+    let real = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let changed = std::fs::metadata(&real)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    format!("{}@{changed}", real.display())
+}
+
+/// What a picker offers for an agent: its own default from the table, then
+/// what it said, as mate models; the whole table if it said nothing.
+fn offered(a: &Agent, said: &[Offer]) -> Vec<ModelView> {
+    let view = |m: &Model| ModelView {
+        id: m.id.map(str::to_owned),
+        label: m.label.into(),
+        hint: m.hint.into(),
+    };
+    let own: Vec<ModelView> = said
+        .iter()
+        .filter(|o| !(a.id == "claude" && o.id == "default"))
+        .filter_map(|o| {
+            let id = if a.id == "claude" {
+                o.id.clone()
+            } else {
+                format!("{}/{}", a.id, o.id)
+            };
+            check_model(&id).ok().map(|id| ModelView {
+                id: Some(id),
+                label: o.label.clone(),
+                hint: o.hint.clone(),
+            })
+        })
+        .collect();
+    if own.is_empty() {
+        return a.models.iter().map(view).collect();
+    }
+    std::iter::once(view(&a.models[0])).chain(own).collect()
+}
+
+// ---- asking ----------------------------------------------------------------
+
+async fn ask(
+    a: &Agent,
+    program: &Path,
+    cwd: &Path,
+    path_var: Option<&std::ffi::OsStr>,
+) -> anyhow::Result<Vec<Offer>> {
+    let command = |args: &[&str]| {
+        let mut c = tokio::process::Command::new(program);
+        c.args(args)
+            .current_dir(cwd)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .kill_on_drop(true);
+        if let Some(p) = path_var {
+            c.env("PATH", p);
+        }
+        c
+    };
+    match a.ask {
+        Ask::Command(args, format) => {
+            let mut c = command(args);
+            c.stdin(std::process::Stdio::null());
+            let out = c.output().await.context("couldn't run it")?;
+            if !out.status.success() {
+                bail!("it exited with {}", out.status);
+            }
+            Ok(parse(format, &String::from_utf8_lossy(&out.stdout)))
+        }
+        Ask::Claude => {
+            let mut p = Lines::start(command(&[
+                "-p",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--safe-mode",
+            ]))?;
+            p.send(json!({"type": "control_request", "request_id": "ttyl", "request": {"subtype": "initialize"}}))
+                .await?;
+            let r = p.until(|v| v["type"] == "control_response").await?;
+            Ok(claude_models(&r["response"]["response"]))
+        }
+        Ask::Codex => {
+            let mut p = Lines::start(command(&["app-server"]))?;
+            let info =
+                json!({"name": "ttyl", "title": "ttyl", "version": env!("CARGO_PKG_VERSION")});
+            p.send(json!({"id": 1, "method": "initialize", "params": {"clientInfo": info}}))
+                .await?;
+            p.until(|v| v["id"] == 1).await?;
+            p.send(json!({"method": "initialized"})).await?;
+            p.send(json!({"id": 2, "method": "model/list", "params": {}}))
+                .await?;
+            let r = p.until(|v| v["id"] == 2).await?;
+            Ok(codex_models(&r["result"]))
+        }
+        Ask::Acp(args) => {
+            let mut p = Lines::start(command(args))?;
+            let init = p
+                .call(1, "initialize", json!({
+                    "protocolVersion": 1,
+                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                    "clientInfo": {"name": "ttyl", "title": "ttyl", "version": env!("CARGO_PKG_VERSION")},
+                }))
+                .await?;
+            let new = p
+                .call(2, "session/new", json!({"cwd": cwd, "mcpServers": []}))
+                .await?;
+            // Agents that can close a session drop the one just opened.
+            if !init["agentCapabilities"]["sessionCapabilities"]["close"].is_null() {
+                let id = new["sessionId"].clone();
+                let _ = p.call(3, "session/close", json!({"sessionId": id})).await;
+            }
+            Ok(acp_models(&new))
+        }
+    }
+}
+
+/// A child speaking JSON lines on stdio; killed when dropped.
+struct Lines {
+    _child: tokio::process::Child,
+    stdin: tokio::process::ChildStdin,
+    out: tokio::io::Lines<BufReader<tokio::process::ChildStdout>>,
+}
+
+impl Lines {
+    fn start(mut c: tokio::process::Command) -> anyhow::Result<Self> {
+        let mut child = c.spawn().context("couldn't start it")?;
+        let stdin = child.stdin.take().context("no stdin")?;
+        let out = BufReader::new(child.stdout.take().context("no stdout")?).lines();
+        Ok(Lines {
+            _child: child,
+            stdin,
+            out,
+        })
+    }
+
+    async fn send(&mut self, v: Value) -> anyhow::Result<()> {
+        let mut line = serde_json::to_vec(&v)?;
+        line.push(b'\n');
+        self.stdin.write_all(&line).await?;
+        Ok(self.stdin.flush().await?)
+    }
+
+    /// The next line that is JSON and passes `want`; others are skipped.
+    async fn until(&mut self, want: impl Fn(&Value) -> bool) -> anyhow::Result<Value> {
+        while let Some(line) = self.out.next_line().await? {
+            if let Ok(v) = serde_json::from_str::<Value>(&line) {
+                if want(&v) {
+                    return Ok(v);
+                }
+            }
+        }
+        bail!("it exited without answering")
+    }
+
+    /// A JSON-RPC 2.0 request and its result.
+    async fn call(&mut self, id: u64, method: &str, params: Value) -> anyhow::Result<Value> {
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
+            .await?;
+        let mut r = self.until(|v| v["id"] == id).await?;
+        if let Some(e) = r.get("error") {
+            bail!("{method}: {}", e["message"].as_str().unwrap_or("failed"));
+        }
+        Ok(r["result"].take())
+    }
+}
+
+// ---- reading the answers ----------------------------------------------------
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().trim().to_owned()
+}
+
+fn offer(id: String, label: String, hint: String) -> Option<Offer> {
+    (!id.is_empty()).then(|| Offer {
+        label: if label.is_empty() { id.clone() } else { label },
+        id,
+        hint,
+    })
+}
+
+fn parse(format: Format, out: &str) -> Vec<Offer> {
+    match format {
+        Format::Tabbed => out
+            .lines()
+            .filter_map(|l| l.split_once('\t'))
+            .filter_map(|(id, name)| offer(id.trim().into(), name.trim().into(), String::new()))
+            .collect(),
+        Format::GeminiJson => serde_json::from_str::<Vec<Value>>(out.trim())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|m| {
+                let id = text(&m["modelId"]);
+                let id = if id.is_empty() { text(&m["id"]) } else { id };
+                offer(id, text(&m["displayName"]), text(&m["description"]))
+            })
+            .collect(),
+        Format::OpenCode => {
+            // Each id on a line of its own, then its details as indented JSON.
+            let mut models: Vec<Offer> = vec![];
+            let mut json = String::new();
+            for line in out.lines() {
+                if !json.is_empty() || line.starts_with('{') {
+                    json.push_str(line);
+                    if line == "}" {
+                        let name = serde_json::from_str::<Value>(&json)
+                            .map(|v| text(&v["name"]))
+                            .unwrap_or_default();
+                        if let Some(m) = models.last_mut().filter(|_| !name.is_empty()) {
+                            m.label = name;
+                        }
+                        json.clear();
+                    }
+                } else if !line.trim().is_empty() && !line.starts_with(char::is_whitespace) {
+                    let id = line.trim();
+                    let provider = id.split_once('/').map_or("", |(p, _)| p);
+                    models.extend(offer(id.into(), String::new(), provider.into()));
+                }
+            }
+            models
+        }
+    }
+}
+
+/// `initialize`'s `models`: `[{value, displayName, description}]`.
+fn claude_models(r: &Value) -> Vec<Offer> {
+    r["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            offer(
+                text(&m["value"]),
+                text(&m["displayName"]),
+                text(&m["description"]),
+            )
+        })
+        .collect()
+}
+
+/// `model/list`: `{data: [{model, displayName, description}]}`.
+fn codex_models(r: &Value) -> Vec<Offer> {
+    r["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            let id = text(&m["model"]);
+            let id = if id.is_empty() { text(&m["id"]) } else { id };
+            offer(id, text(&m["displayName"]), text(&m["description"]))
+        })
+        .collect()
+}
+
+/// `session/new`'s `models.availableModels`: `[{modelId, name, description}]`.
+fn acp_models(r: &Value) -> Vec<Offer> {
+    r["models"]["availableModels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| {
+            offer(
+                text(&m["modelId"]),
+                text(&m["name"]),
+                text(&m["description"]),
+            )
         })
         .collect()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn models_name_their_agent() {
-        for ok in [
-            "opus",
-            "claude-sonnet-4-5",
-            "codex",
-            "codex/gpt-5.5",
-            "gemini/gemini-2.5-pro",
-            "opencode/anthropic:claude",
-        ] {
-            assert!(check_model(ok).is_ok(), "{ok}");
-        }
-        for bad in [
-            "",
-            "Opus",
-            "nope/gpt",
-            "claude/opus",
-            "codex/",
-            "codex/a b",
-            "/x",
-            "codex/gpt/5",
-        ] {
-            assert!(check_model(bad).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn lists_every_agent() {
-        let l = list(Path::new("/nonexistent"), "/nonexistent/claude");
-        assert_eq!(l.len(), AGENTS.len());
-        assert!(!l[0].installed);
-        assert!(other_agent(Some("codex/gpt-5.5")) && other_agent(Some("gemini")));
-        assert!(!other_agent(Some("opus")) && !other_agent(None));
-    }
-}
+mod tests;
