@@ -249,6 +249,10 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("POST", ["v1", "artifacts", _, "edit"])
             | ("GET", ["v1", "artifacts", _, "comments"])
             | ("POST", ["v1", "artifacts", _, "comments"])
+            // A page that talks back (docs/ARTIFACTS-PHASE-3.md, C9).
+            | ("PUT" | "DELETE", ["v1", "artifacts", _, "grants", "message" | "state"])
+            | ("GET" | "PUT", ["v1", "artifacts", _, "state"])
+            | ("POST", ["v1", "artifacts", _, "message"])
             | ("GET", ["v1", "messages", _, "attachments", _])
             | ("POST", ["v1", "messages"])
             | ("POST", ["v1", "approvals", _])

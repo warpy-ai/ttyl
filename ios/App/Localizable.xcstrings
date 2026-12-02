@@ -221,6 +221,16 @@
         }
       }
     },
+    "Can message the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pode mandar mensagem pro parça"
+          }
+        }
+      }
+    },
     "Can't reach the Mac. Is Tailscale on here and on the Mac?": {
       "localizations": {
         "pt-BR": {
@@ -407,6 +417,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "OK"
+          }
+        }
+      }
+    },
+    "Don’t allow": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não permitir"
           }
         }
       }
@@ -821,6 +841,16 @@
         }
       }
     },
+    "Remembers state": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda estado"
+          }
+        }
+      }
+    },
     "Remove queued message": {
       "localizations": {
         "pt-BR": {
@@ -857,6 +887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Restaurar"
+          }
+        }
+      }
+    },
+    "Revoke": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revogar"
           }
         }
       }
@@ -1091,6 +1131,26 @@
         }
       }
     },
+    "Stop the page messaging the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedir a página de mandar mensagem pro parça"
+          }
+        }
+      }
+    },
+    "Stop the page remembering, and forget what it kept": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedir a página de guardar estado e apagar o que ela guardou"
+          }
+        }
+      }
+    },
     "Stop {name}": {
       "localizations": {
         "pt-BR": {
@@ -1161,12 +1221,42 @@
         }
       }
     },
+    "The page asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A página pede"
+          }
+        }
+      }
+    },
     "This mate closed.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Este parça fechou."
+          }
+        }
+      }
+    },
+    "This page wants to message the mate.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta página quer mandar mensagem pro parça."
+          }
+        }
+      }
+    },
+    "This page wants to remember state, up to 64 KB.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta página quer guardar estado, até 64 KB."
           }
         }
       }
@@ -1557,6 +1647,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "pro {name}"
+          }
+        }
+      }
+    },
+    "from the page {title}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "da página {title}"
           }
         }
       }

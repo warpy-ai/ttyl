@@ -357,6 +357,13 @@ struct MessageRow: View {
         switch message.role {
         case .user:
             VStack(alignment: .trailing, spacing: 6) {
+                if let page = message.artifact, message.from != nil {
+                    // A page's message to its mate (docs/ARTIFACTS-PHASE-3.md, C8):
+                    // what you did on the page, sent by the page.
+                    Text(t("from the page {title}", ["title": page.title]))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.faint)
+                }
                 if !message.attachments.isEmpty {
                     AttachmentStrip(message: message)
                         .padding(.leading, 60)
