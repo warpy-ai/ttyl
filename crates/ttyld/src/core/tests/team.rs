@@ -259,6 +259,41 @@ async fn accepting_one_starts_it_with_its_role_and_delivers_nothing() {
 }
 
 #[tokio::test]
+async fn a_started_one_is_final() {
+    let fx = fx();
+    let shop = shop(&fx);
+    answering(&fx, THREE);
+    fx.import_one(&shop).await;
+    let all = offers(&fx);
+    let mate_of = |r: RouteView| match r.decision {
+        Some(RouteDecision::Propose {
+            mate_id: Some(id), ..
+        }) => id,
+        other => panic!("no mate: {other:?}"),
+    };
+    let ui = fx.core.accept_route(&all[0].id, None).unwrap();
+    let release = mate_of(fx.core.accept_route(&all[1].id, None).unwrap());
+
+    // It has no message to give another mate, and its mate stays started.
+    refused(fx.core.reassign_route(&ui.id, &release));
+    refused(fx.core.undo_route(&ui.id));
+    refused(fx.core.accept_route(&ui.id, None));
+
+    let said: Vec<_> = fx
+        .core
+        .messages(&release, None, 50)
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.role == Role::User)
+        .collect();
+    assert!(said.is_empty(), "{said:?}");
+    let mut names: Vec<_> = fx.core.list().into_iter().filter_map(|m| m.name).collect();
+    names.sort();
+    assert_eq!(names, ["release", "ui"]);
+    assert_eq!(offers(&fx).len(), 1);
+}
+
+#[tokio::test]
 async fn a_declined_one_starts_nothing() {
     let fx = fx();
     let shop = shop(&fx);
@@ -367,4 +402,7 @@ fn an_offer_starts_its_mate_or_is_declined_and_has_nothing_to_give() {
         transition(Stage::Offered, Move::Reassign),
         Err(Refused::NothingToGive)
     );
+    for by in [Move::Accept, Move::Undo, Move::Reassign] {
+        assert_eq!(transition(Stage::Started, by), Err(Refused::Started));
+    }
 }

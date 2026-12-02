@@ -21,18 +21,19 @@
 //!     ├──undo──▶ undone
 //!     └──reassign──▶ reassigned ─▶ a new route, rule `owner`
 //!
-//! offered ──accept──▶ delivered: the new mate starts with nothing to do
+//! offered ──accept──▶ started: the new mate starts with nothing to do
 //!     └──undo──▶ undone
 //! ```
 //!
 //! An import into a project with no mate offers mates (docs/PROJECTS-PHASE-5.md,
 //! 5.7): `proposed` routes with rule `import` and no message, so there is
-//! nothing to give a mate there is.
+//! nothing to give a mate there is. A started one is `delivered`, still
+//! with no message.
 //!
 //! What a move does to the message depends on where the message stands
 //! ([`Stage`]): an undo of one the mate answered is refused, only a
 //! proposal can be accepted, and nothing moves an undone or reassigned
-//! route again.
+//! route, or a started offer, again.
 
 use super::*;
 use ttyl_api::api::{RouteDecision, RouteRule, RouteState, RouteView, UndoneRoute};
@@ -304,6 +305,9 @@ pub(super) enum Stage {
     /// The import offered a new mate (5.7): a proposal with no message, so
     /// there is nothing to give anyone.
     Offered,
+    /// The owner accepted the import's offer, and its mate started: there
+    /// is nothing to take back or give.
+    Started,
     /// Its message waits for the mate: in its queue, behind a running turn,
     /// held for a limit reset, or in a session the mate hasn't moved to.
     Queued,
@@ -353,6 +357,8 @@ pub(super) enum Refused {
     NotProposed,
     /// A reassign of an offer: it has no message to give.
     NothingToGive,
+    /// Any move of an offer the owner accepted.
+    Started,
 }
 
 /// The moves a route allows: what each does to its message, and the state
@@ -361,6 +367,7 @@ pub(super) fn transition(from: Stage, by: Move) -> Result<(Effect, RouteState), 
     let effect = match (from, by) {
         (Stage::Undone, _) => return Err(Refused::Undone),
         (Stage::Reassigned, _) => return Err(Refused::Reassigned),
+        (Stage::Started, _) => return Err(Refused::Started),
         (Stage::Proposed, Move::Accept) => Effect::Create,
         (Stage::Offered, Move::Accept) => Effect::Start,
         (_, Move::Accept) => return Err(Refused::NotProposed),
@@ -416,6 +423,7 @@ fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
         RouteState::Proposed => return Ok(Stage::Proposed),
         RouteState::Undone => return Ok(Stage::Undone),
         RouteState::Reassigned => return Ok(Stage::Reassigned),
+        RouteState::Delivered if r.view.rule == RouteRule::Import => return Ok(Stage::Started),
         RouteState::Delivered => {}
     }
     let Some(msg) = &r.msg else {
@@ -660,6 +668,7 @@ impl Core {
                 Refused::NothingToGive => "the import proposed this mate with no message, so \
                                            there is nothing to give; accept or decline it"
                     .into(),
+                Refused::Started => "it was already accepted".into(),
             })
         })
     }
