@@ -16,7 +16,10 @@
 //! Whether an ACP agent lists its sessions, for the import's scan, is kept
 //! with its answer ([`Catalog::listers`]). An ask over ACP learns it from
 //! the agent's `initialize`, and so does the scan's helper, which runs
-//! with asks off too.
+//! with asks off too. `TTYL_SCAN_SKIP` names agents (comma-separated ids)
+//! the scan never starts, so a throwaway ttyld leaves the owner's OpenCode
+//! alone: OpenCode rotates its logs, deleting older ones, whenever it
+//! starts.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -281,6 +284,15 @@ pub fn check_model(m: &str) -> Result<String, String> {
     }
 }
 
+/// The agent ids `TTYL_SCAN_SKIP` names, comma-separated; empty skips none.
+pub fn skipped(var: &str) -> Vec<String> {
+    var.split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(String::from)
+        .collect()
+}
+
 /// Folders installers put command-line tools in, beyond PATH.
 pub fn search_dirs(home: &Path) -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
@@ -367,11 +379,19 @@ pub struct Catalog {
     claude: String,
     /// Whether agents are asked at all; off, each offers the table's models.
     ask: bool,
+    /// Agents the scan never starts (`TTYL_SCAN_SKIP`).
+    skip: Vec<String>,
     state: Mutex<State>,
 }
 
 impl Catalog {
-    pub fn new(data_dir: &Path, dirs: Vec<PathBuf>, claude: String, ask: bool) -> Arc<Self> {
+    pub fn new(
+        data_dir: &Path,
+        dirs: Vec<PathBuf>,
+        claude: String,
+        ask: bool,
+        skip: Vec<String>,
+    ) -> Arc<Self> {
         let file = data_dir.join("agent-models.json");
         let answers = std::fs::read(&file)
             .ok()
@@ -383,6 +403,7 @@ impl Catalog {
             dirs,
             claude,
             ask,
+            skip,
             state: Mutex::new(State {
                 answers,
                 asking: false,
@@ -520,14 +541,15 @@ impl Catalog {
 
     /// The installed agents the import's scan asks for their sessions, each
     /// with its program's stamp: every ACP one, unless that program's
-    /// `initialize` said it doesn't list. Never one the scan reads from
-    /// files.
+    /// `initialize` said it doesn't list or it is skipped. Never one the
+    /// scan reads from files.
     pub fn listers(&self) -> Vec<(&'static Agent, String)> {
         let installed = self.installed();
         let state = self.lock();
         installed
             .into_iter()
             .filter(|(a, _)| a.sessions == Sessions::Acp)
+            .filter(|(a, _)| !self.skip.iter().any(|s| s == a.id))
             .filter_map(|(a, path)| {
                 let stamp = stamp(&path?);
                 let said = state

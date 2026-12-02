@@ -68,6 +68,7 @@ impl Fx {
             vec![bin],
             "/nonexistent/claude".into(),
             false,
+            Vec::new(),
         );
         Fx {
             _dir: dir,
@@ -165,6 +166,7 @@ async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again
         vec![fx.root.join("bin")],
         "/nonexistent/claude".into(),
         false,
+        Vec::new(),
     );
     fx.core.list_acp(&restarted, LIST_DEADLINE).await;
     let asked = fx.asked();
@@ -248,6 +250,35 @@ async fn a_load_returns_the_replayed_messages_and_never_starts_an_agent_read_fro
     assert_eq!(fx.started(), Vec::<String>::new());
 }
 
+/// `TTYL_SCAN_SKIP=opencode`, which every throwaway ttyld runs with: the
+/// scan never starts OpenCode, which deletes older logs whenever it starts,
+/// and leaves it out like an agent that doesn't list. Without the setting
+/// it is started and listed.
+#[tokio::test]
+async fn a_skipped_agent_is_never_started() {
+    // The helper starts the agent, as the worker would.
+    let fx = Fx::new(
+        r#"../../bin/opencode; echo '{"lists":true,"sessions":[{"id":"o1","cwd":"/Users/o/shop","updated_at":1764496800000}]}'"#,
+        &["opencode"],
+    );
+    let skipping = Catalog::new(
+        &fx.root.join("data"),
+        vec![fx.root.join("bin")],
+        "/nonexistent/claude".into(),
+        false,
+        agents::skipped(" opencode, "),
+    );
+
+    assert!(fx.core.list_acp(&skipping, LIST_DEADLINE).await.is_empty());
+    assert_eq!(fx.asked(), Vec::<String>::new());
+    assert_eq!(fx.started(), Vec::<String>::new());
+
+    let listed = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    assert_eq!(ids(&listed), [("opencode", Some(1))]);
+    assert_eq!(fx.started(), ["opencode"]);
+    assert!(agents::skipped("").is_empty());
+}
+
 /// The live check and timings (docs/PROJECTS-PHASE-5.md, 5.2): the real
 /// worker and every installed agent that lists, from a throwaway data
 /// folder, never the owner's. `TTYL_ACP_RUNS` lists per agent (5 by
@@ -256,6 +287,7 @@ async fn a_load_returns_the_replayed_messages_and_never_starts_an_agent_read_fro
 /// Prints counts, roles and times, never a title, a folder or a message:
 ///
 /// ```text
+/// TTYL_SCAN_SKIP=opencode \
 /// TTYL_DATA_DIR=/tmp/t52/d TTYL_PROFILES_DIR=/tmp/t52/p TTYL_MEMORY_DIR=/tmp/t52/m \
 /// TTYL_ACP_LOAD=antigravity:<id>:/tmp/t5/acp-load/antigravity \
 /// cargo test -p ttyld --lib scan::acp::tests::live -- --ignored --nocapture
@@ -283,8 +315,8 @@ async fn live() {
         crate::db::open(&data.join("ttyl.db")).unwrap(),
     )
     .unwrap();
-    let home = crate::paths::home();
-    let catalog = Catalog::new(&data, agents::search_dirs(&home), "claude".into(), false);
+    // ttyld's own catalog: it honours `TTYL_SCAN_SKIP`.
+    let catalog = core.agents();
     let runs: usize = std::env::var("TTYL_ACP_RUNS").map_or(5, |r| r.parse().unwrap());
     let listers = catalog.listers();
     let list = |agent: &'static str| {

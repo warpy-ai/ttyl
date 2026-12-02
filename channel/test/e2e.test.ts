@@ -86,8 +86,14 @@ run('ttyld + ttyl-channel', () => {
         stderr: 'inherit',
         // A throwaway ttyld: secrets in files, not the Keychain, and no agent
         // asked for its models (each would register this temp folder in its
-        // own home, ~/.gemini or ~/.cursor).
-        env: { ...process.env, TTYL_SECRETS: 'file', TTYL_AGENT_MODELS: 'off' },
+        // own home, ~/.gemini or ~/.cursor). The import's scan never starts
+        // OpenCode, which deletes its older logs whenever it starts.
+        env: {
+          ...process.env,
+          TTYL_SECRETS: 'file',
+          TTYL_AGENT_MODELS: 'off',
+          TTYL_SCAN_SKIP: 'opencode',
+        },
       },
     )
     await until(async () => {

@@ -39,6 +39,7 @@ fn an_agent_this_mac_lacks_offers_the_table() {
         vec![dir.path().join("bin")],
         "/nonexistent/claude".into(),
         true,
+        Vec::new(),
     );
     let l = c.list();
     assert_eq!(l.len(), AGENTS.len());
@@ -222,7 +223,13 @@ done"#,
     );
     let data = dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
-    let c = Catalog::new(&data, vec![bin.clone()], "/nonexistent/claude".into(), true);
+    let c = Catalog::new(
+        &data,
+        vec![bin.clone()],
+        "/nonexistent/claude".into(),
+        true,
+        Vec::new(),
+    );
     c.refresh();
     settled(&c).await;
 
@@ -254,7 +261,13 @@ done"#,
     assert_eq!(listers(&c), ["antigravity", "copilot"]);
 
     // The answers outlive ttyld, and fresh ones aren't asked again.
-    let again = Catalog::new(&data, vec![bin], "/nonexistent/claude".into(), true);
+    let again = Catalog::new(
+        &data,
+        vec![bin],
+        "/nonexistent/claude".into(),
+        true,
+        Vec::new(),
+    );
     assert_eq!(again.list(), l);
     assert_eq!(listers(&again), ["antigravity", "copilot"]);
     again.refresh();
@@ -278,6 +291,7 @@ async fn with_asking_off_the_scans_helper_says_who_lists() {
         vec![bin.clone()],
         "/nonexistent/claude".into(),
         false,
+        Vec::new(),
     );
     c.refresh();
     settled(&c).await;
@@ -297,6 +311,7 @@ async fn with_asking_off_the_scans_helper_says_who_lists() {
         vec![bin.clone()],
         "/nonexistent/claude".into(),
         false,
+        Vec::new(),
     );
     assert_eq!(listers(&again), ["antigravity"]);
     let cursor = again.list().into_iter().find(|a| a.id == "cursor").unwrap();
@@ -319,7 +334,13 @@ async fn asking_off_starts_no_agent() {
     let ran = dir.path().join("ran");
     let body = format!("touch '{}'\nprintf 'neon\\tNeon\\n'", ran.display());
     script(&bin, "agy", &body);
-    let c = Catalog::new(dir.path(), vec![bin], "/nonexistent/claude".into(), false);
+    let c = Catalog::new(
+        dir.path(),
+        vec![bin],
+        "/nonexistent/claude".into(),
+        false,
+        Vec::new(),
+    );
     c.refresh();
     settled(&c).await;
     assert!(!ran.exists(), "the agent ran");
