@@ -2994,6 +2994,79 @@ pub struct WorkspaceUpdate {
     pub pending: Vec<String>,
 }
 
+/// `GET /v1/import/candidates`: the projects the owner works on with other
+/// agents, read from their session files (docs/PROJECTS-PHASE-5.md, 5.1).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ScanView {
+    /// Newest activity first.
+    pub candidates: Vec<Candidate>,
+    pub agents: Vec<AgentScan>,
+    pub took_ms: u64,
+    /// A budget ran out or a folder didn't answer: the list may be
+    /// incomplete.
+    #[serde(default)]
+    pub truncated: bool,
+}
+
+/// A git checkout, or a plain folder, that other agents' sessions ran in.
+/// Linked worktrees count toward their main checkout.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Candidate {
+    /// `inode:<dev>:<ino>` of the checkout, so symlinked paths are one.
+    pub key: String,
+    pub path: String,
+    pub name: String,
+    /// `owner/name` from the `origin` remote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// Most sessions first.
+    pub agents: Vec<AgentCount>,
+    /// Sessions from a folder since deleted under the checkout included.
+    pub sessions: u32,
+    /// Of those, active in the last 30 days.
+    pub recent: u32,
+    /// Unix ms.
+    pub last_active: i64,
+    /// Linked worktrees its sessions ran in.
+    #[serde(default)]
+    pub worktrees: u32,
+    /// The project that already covers it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<u32>,
+    /// New and active in the last 30 days.
+    #[serde(default)]
+    pub ticked: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentCount {
+    pub agent: String,
+    pub sessions: u32,
+    pub recent: u32,
+}
+
+/// What the scan made of one agent's session files. `sessions` is the sum
+/// of `own`, `skipped`, `excluded`, `gone` and `in_project`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentScan {
+    pub agent: String,
+    pub sessions: u32,
+    /// Sessions ttyl's own mates ran.
+    pub own: u32,
+    /// Subagents, sidechains, ids that can't be resumed, compressed or
+    /// empty files, no folder, and folders that didn't answer.
+    pub skipped: u32,
+    pub excluded: u32,
+    /// The folder no longer exists, whether or not a checkout above it
+    /// takes the session.
+    pub gone: u32,
+    pub in_project: u32,
+    /// Of `in_project`, active in the last 30 days.
+    pub recent: u32,
+    /// Of `in_project`, from a linked worktree.
+    pub via_worktree: u32,
+}
+
 #[cfg(test)]
 mod attention_tests {
     use super::*;

@@ -34,3 +34,22 @@ pub fn profiles_dir() -> PathBuf {
 pub fn memory_dir() -> PathBuf {
     home().join("ttyl/memory")
 }
+
+/// Claude Code's home: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
+pub fn claude_home() -> PathBuf {
+    std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".claude"))
+}
+
+/// Codex's home: `CODEX_HOME`, else `~/.codex`.
+pub fn codex_home() -> PathBuf {
+    std::env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(".codex"))
+}
+
+/// `~/.gemini`.
+pub fn gemini_home() -> PathBuf {
+    home().join(".gemini")
+}
