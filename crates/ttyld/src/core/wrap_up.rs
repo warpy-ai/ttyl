@@ -390,8 +390,11 @@ impl Core {
                         return Ok(());
                     }
                 }
-                self.restart_with(id, |inner, spec| self.swap(inner, id, &to, spec))
-                    .map(|_| ())
+                self.restart_with(id, |inner, spec| self.swap(inner, id, &to, spec))?;
+                // A session the owner reassigned moves once its mate has
+                // left it (core/sessions.rs).
+                self.reassign_due();
+                Ok(())
             }
             After::Sleep => {
                 self.sleep_now(id);

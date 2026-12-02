@@ -1308,11 +1308,13 @@ impl Core {
             let mut inner = self.lock();
             between(&mut inner, &mut spec).and_then(|c| {
                 if let Context::Replay { brief } = &c {
+                    let before = inner.seq;
                     let history = recent_transcript(&inner.db, id, 20)?;
                     queue_history(&mut inner, id, &history, "Your previous session ended.")?;
                     if let Some(b) = brief {
                         queue_note(&mut inner, id, b)?;
                     }
+                    behind_context(&mut inner, id, before)?;
                 }
                 Ok(c)
             })
@@ -1648,7 +1650,17 @@ impl Core {
         let mut msg = insert_message(inner, id, Role::User, kind, text, group, recipients, None)?;
         let elsewhere = match &into {
             IntoSession::Current => None,
-            IntoSession::Session(s) => Some(s.clone()),
+            // A session the owner has since given another mate
+            // (core/sessions.rs, `reassign_session`) holds nothing for this
+            // one: its current session does.
+            IntoSession::Session(s) => {
+                let mine: bool = inner.db.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND mate_id = ?2)",
+                    params![s, id],
+                    |r| r.get(0),
+                )?;
+                mine.then(|| s.clone())
+            }
             IntoSession::New { workspace, title } => {
                 let rec = &inner.live[id].rec;
                 let n = rec.starts_in(*workspace);
@@ -2997,7 +3009,9 @@ impl Core {
         self.send_due_comments(now);
         self.route_orphans();
         // Before waking: a sleeping mate with a handoff for another session
-        // starts there, not in the session it slept in.
+        // starts there, not in the session it slept in. A reassigned
+        // session moves first, so its new mate goes there in this tick.
+        self.reassign_due();
         self.switch_due(None);
         self.wake_due();
         self.hibernate_idle(now);
@@ -3093,6 +3107,32 @@ fn queue_history(inner: &mut Inner, id: &str, history: &str, intro: &str) -> rus
         "UPDATE messages SET answered_at = ?2 WHERE id = ?1",
         params![msg.id, now_ms()],
     )?;
+    Ok(())
+}
+
+/// What waited for the mate's session before its worker restarted, owner
+/// messages and ttyld's notes with a seq up to `before`, goes after the
+/// context just queued, so the new worker reads the conversation before it
+/// acts on them.
+fn behind_context(inner: &mut Inner, id: &str, before: i64) -> rusqlite::Result<()> {
+    let waiting: Vec<String> = inner
+        .db
+        .prepare(
+            "SELECT id FROM messages
+             WHERE mate_id = ?1 AND role = 'user' AND delivered_at IS NULL
+               AND answered_at IS NULL AND seq <= ?2
+               AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?1))
+             ORDER BY seq",
+        )?
+        .query_map(params![id, before], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for m in waiting {
+        inner.seq += 1;
+        inner.db.execute(
+            "UPDATE messages SET seq = ?2 WHERE id = ?1",
+            params![m, inner.seq],
+        )?;
+    }
     Ok(())
 }
 

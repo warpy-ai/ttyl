@@ -371,18 +371,34 @@ impl Core {
         let context = match to {
             To::New(_) => Context::Native,
             To::Session(to) => {
-                let (was_on, id, ran_in): (String, Option<String>, Option<String>) = tx.query_row(
-                    "SELECT agent, native_id, cwd FROM sessions WHERE id = ?1",
+                let (was_on, id, ran_in, ran_by): (
+                    String,
+                    Option<String>,
+                    Option<String>,
+                    Option<String>,
+                ) = tx.query_row(
+                    "SELECT agent, native_id, cwd, ran_by FROM sessions WHERE id = ?1",
                     [to],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )?;
                 tx.execute(
-                    "UPDATE sessions SET state = ?2, agent = ?3 WHERE id = ?1",
+                    "UPDATE sessions SET state = ?2, agent = ?3, ran_by = NULL WHERE id = ?1",
                     params![to, SessionState::Active.as_str(), agent],
                 )?;
+                // The mate the owner took the session from, whose worker
+                // last held its conversation.
+                let other = match ran_by.filter(|m| m != mate_id) {
+                    Some(m) => Some(holder(&tx, &m)?),
+                    None => None,
+                };
+                let reachable = other.as_ref().is_none_or(|o| {
+                    shares_history(agent, &self.cfg.profiles_dir, &o.profile, &rec.profile)
+                });
                 match id {
                     Some(id)
-                        if was_on == agent && ran_in == Some(launch.cwd.display().to_string()) =>
+                        if was_on == agent
+                            && ran_in == Some(launch.cwd.display().to_string())
+                            && reachable =>
                     {
                         std::fs::create_dir_all(&spec.sdk_home)?;
                         std::fs::write(&file, &id)?;
@@ -392,12 +408,16 @@ impl Core {
                         let label = |a: &str| {
                             crate::agents::by_id(a).map_or(a.to_owned(), |x| x.label.into())
                         };
+                        let by = other.as_ref().map(|o| o.label.as_str());
+                        let ran = other.as_ref().map_or(mate_id, |o| o.id.as_str());
                         Context::Replay {
                             brief: Some(super::switch::brief(
                                 &label(&was_on),
                                 &label(agent),
+                                by,
+                                &self.cfg.data_dir.join("mates").join(ran).join("sdk"),
                                 &launch,
-                                &Self::prs_of(inner, mate_id),
+                                &Self::prs_of(inner, ran),
                             )),
                         }
                     }
@@ -641,6 +661,419 @@ impl Core {
         }
         Ok(())
     }
+}
+
+// ---- owner reassign (docs/PROJECTS-PHASE-4.md, 4.7) ---------------------
+//
+// The owner gives a session to another mate in its project. The session and
+// its messages move (`sessions.mate_id`, `messages.mate_id`); artifacts stay
+// with the mate that made them. The steps converge after a crash anywhere:
+// `reassign_to` holds the owner's pick until the move, and
+// [`Core::reassign_due`] carries it on from what it finds. While the session
+// is its mate's current one, that mate wraps it up and clears; once it has
+// left, one transaction moves the session, its messages and a waiting note
+// for the new mate; [`Core::switch_due`] then moves that mate in when it is
+// idle, and `swap` picks native resume, replay or the brief.
+
+/// A session as a reassign reads it.
+struct Reassigned {
+    id: String,
+    mate: String,
+    workspace: u32,
+    run: Option<String>,
+    title: String,
+}
+
+fn reassigned(db: &Connection, id: &str) -> rusqlite::Result<Option<Reassigned>> {
+    db.query_row(
+        "SELECT mate_id, workspace, run_id, title FROM sessions WHERE id = ?1",
+        [id],
+        |r| {
+            Ok(Reassigned {
+                id: id.into(),
+                mate: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                workspace: r.get(1)?,
+                run: r.get(2)?,
+                title: r.get(3)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// A mate a session came from, open or archived.
+struct Holder {
+    id: String,
+    label: String,
+    profile: String,
+}
+
+fn holder(db: &Connection, id: &str) -> rusqlite::Result<Holder> {
+    db.query_row(
+        "SELECT number, name, profile FROM mates WHERE id = ?1",
+        [id],
+        |r| {
+            let number: u32 = r.get(0)?;
+            Ok(Holder {
+                id: id.into(),
+                label: match r.get::<_, Option<String>>(1)? {
+                    Some(name) => format!("#{number} {name}"),
+                    None => format!("#{number}"),
+                },
+                profile: r.get(2)?,
+            })
+        },
+    )
+}
+
+/// Whether a worker of profile `to` can resume a conversation `agent` kept
+/// for a worker of profile `from`. Codex and ACP agents keep theirs in the
+/// owner's own folders, and so does Claude, except with an API key: then
+/// each mate's SDK folder has its own (channel/src/sdk.ts, `sdkEnv`).
+fn shares_history(agent: &str, profiles: &Path, from: &str, to: &str) -> bool {
+    let own =
+        |p: &str| profiles::profile_mode(&profiles.join(p)) == ttyl_api::api::ProfileMode::ApiKey;
+    agent != "claude" || !(own(from) || own(to))
+}
+
+/// The session a run's latest handoff landed in: the run's active step.
+pub(super) fn active_step(db: &Connection, run: &str) -> rusqlite::Result<Option<String>> {
+    db.query_row(
+        "SELECT m.session_id FROM handoffs h JOIN messages m ON m.id = h.msg_id
+         WHERE h.run = ?1 AND m.session_id IS NOT NULL
+         ORDER BY h.created_at DESC, h.rowid DESC LIMIT 1",
+        [run],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// [`active_step`] as a view, for the run's row in the huddle.
+pub(super) fn active_step_view(
+    db: &Connection,
+    run: &str,
+) -> rusqlite::Result<Option<SessionView>> {
+    match active_step(db, run)? {
+        Some(id) => db
+            .query_row(
+                &format!("{SELECT_SESSIONS} WHERE s.id = ?1"),
+                [id],
+                row_to_session,
+            )
+            .optional(),
+        None => Ok(None),
+    }
+}
+
+impl Core {
+    /// `POST /v1/sessions/{id}/reassign`: gives session `id` and its
+    /// messages to mate `to`, an open mate in the session's project roster,
+    /// not a helper and not the session's own mate. When the session is its
+    /// mate's current one, that mate wraps it up and clears first, and the
+    /// move waits for it. Returns the session as it stands.
+    pub fn reassign_session(&self, id: &str, to: &str) -> Result<SessionView> {
+        {
+            let inner = self.lock();
+            let s = reassigned(&inner.db, id)?
+                .ok_or_else(|| CoreError::NotFound(format!("no session `{id}`")))?;
+            if open_live(&inner, &s.mate).is_err() {
+                return Err(CoreError::Conflict(format!(
+                    "{} is archived: reopen it to move its sessions",
+                    holder(&inner.db, &s.mate)?.label
+                )));
+            }
+            check_target(&inner, &s, to)?;
+            inner.db.execute(
+                "UPDATE sessions SET reassign_to = ?2 WHERE id = ?1",
+                params![id, to],
+            )?;
+            Self::audit(
+                &inner,
+                "session_reassign",
+                Some(&s.mate),
+                &format!("{id} to {to}"),
+            );
+        }
+        self.reassign_due();
+        let inner = self.lock();
+        Ok(inner.db.query_row(
+            &format!("{SELECT_SESSIONS} WHERE s.id = ?1"),
+            [id],
+            row_to_session,
+        )?)
+    }
+
+    /// `POST /v1/runs/{id}/reassign`: [`Core::reassign_session`] for the
+    /// run's active step.
+    pub fn reassign_run(&self, run: &str, to: &str) -> Result<SessionView> {
+        let s = active_step(&self.lock().db, run)?
+            .ok_or_else(|| CoreError::NotFound(format!("no run `{run}`")))?;
+        self.reassign_session(&s, to)
+    }
+
+    /// Carries each reassign on from where it stands: a session still its
+    /// mate's current one has that mate wrap up and clear, and one its mate
+    /// has left moves. Runs after a reassign, after a switch and on every
+    /// tick, so a reassign cut short by a crash goes on after a restart.
+    pub(super) fn reassign_due(&self) {
+        let due: Vec<(String, Option<String>, u32)> = {
+            let inner = self.lock();
+            let listed = inner
+                .db
+                .prepare(
+                    "SELECT s.id, (SELECT m.id FROM mates m WHERE m.session_id = s.id), s.workspace
+                     FROM sessions s WHERE s.reassign_to IS NOT NULL",
+                )
+                .and_then(|mut stmt| {
+                    stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                        .collect()
+                });
+            match listed {
+                Ok(due) => due,
+                Err(e) => {
+                    tracing::warn!("couldn't list reassigned sessions: {e}");
+                    return;
+                }
+            }
+        };
+        for (session, current_of, workspace) in due {
+            let done = match current_of {
+                Some(mate) => self.leave(&mate, &session, workspace),
+                None => self.move_session(&session),
+            };
+            if let Err(e) = done {
+                tracing::warn!("couldn't reassign session {session}: {e}");
+            }
+        }
+    }
+
+    /// Mate `mate` wraps up session `s`, its current one, and clears into a
+    /// new session in the same project, unless a wrap-up is in flight. An
+    /// archived mate can't leave it, so the reassign is dropped.
+    fn leave(&self, mate: &str, s: &str, workspace: u32) -> Result<()> {
+        {
+            let inner = self.lock();
+            match inner.live.get(mate) {
+                None => {
+                    inner
+                        .db
+                        .execute("UPDATE sessions SET reassign_to = NULL WHERE id = ?1", [s])?;
+                    Self::audit(&inner, "session_reassign_dropped", Some(mate), s);
+                    return Ok(());
+                }
+                Some(l) if l.closing || l.wrap_up.is_some() => return Ok(()),
+                Some(_) => {}
+            }
+        }
+        self.wrap_up(mate, wrap_up::After::Switch(To::New(workspace)))
+    }
+
+    /// Moves session `s`, which its mate has left, to the mate the owner
+    /// gave it: in one transaction, the session waits there, its messages
+    /// follow (after everything that mate's box already has, so it reads in
+    /// one piece), a line in each box says so, and a note waits there for
+    /// the new mate, which [`Core::switch_due`] moves in once it is idle.
+    /// When the owner's pick can't take it any more, the reassign is
+    /// dropped and the first mate's box says why.
+    fn move_session(&self, s: &str) -> Result<()> {
+        let to = {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let pick: Option<String> = inner
+                .db
+                .query_row(
+                    "SELECT reassign_to FROM sessions WHERE id = ?1
+                       AND NOT EXISTS (SELECT 1 FROM mates WHERE session_id = ?1)",
+                    [s],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .flatten();
+            let (Some(to), Some(session)) = (pick, reassigned(&inner.db, s)?) else {
+                return Ok(());
+            };
+            let from = holder(&inner.db, &session.mate)?;
+            if let Err(why) = check_target(inner, &session, &to) {
+                inner
+                    .db
+                    .execute("UPDATE sessions SET reassign_to = NULL WHERE id = ?1", [s])?;
+                if inner.live.contains_key(&session.mate) {
+                    let line = format!("Couldn't reassign “{}”: {why}", session.title);
+                    let msg = insert_message(
+                        inner,
+                        &session.mate,
+                        Role::System,
+                        EventKind::Chat,
+                        &line,
+                        None,
+                        None,
+                        None,
+                    )?;
+                    self.emit(StreamEvent::Message { message: msg });
+                }
+                return Ok(());
+            }
+            let to_label = inner.live[&to].label();
+            inner.db.execute_batch("BEGIN")?;
+            let moved = move_rows(inner, &session, &from, &to, &to_label);
+            let lines = match moved.and_then(|l| inner.db.execute_batch("COMMIT").map(|_| l)) {
+                Ok(lines) => lines,
+                Err(e) => {
+                    let _ = inner.db.execute_batch("ROLLBACK");
+                    return Err(e.into());
+                }
+            };
+            self.publish_session_id(inner, s)?;
+            let mut stmt = inner.db.prepare(&format!(
+                "{SELECT_MESSAGES} WHERE m.session_id = ?1 AND m.kind != 'system' ORDER BY m.seq"
+            ))?;
+            let said: Vec<MessageView> = stmt
+                .query_map([s], row_to_message)?
+                .collect::<rusqlite::Result<_>>()?;
+            drop(stmt);
+            for message in said {
+                self.emit(StreamEvent::Message { message });
+            }
+            self.emit(StreamEvent::Message { message: lines });
+            Self::audit(
+                inner,
+                "session_move",
+                Some(&to),
+                &format!("{s} from {}", from.id),
+            );
+            // Both journals say where each session stands now.
+            for id in [&from.id, &to] {
+                if let Some(l) = inner.live.get(id) {
+                    if let Err(e) = self.memory_of(inner, &l.rec, runs_in(&inner.db, &l.rec)) {
+                        tracing::warn!("couldn't write {id}'s journal: {e}");
+                    }
+                    self.emit(StreamEvent::Mate {
+                        mate: Self::view(inner, l),
+                    });
+                }
+            }
+            to
+        };
+        self.switch_due(Some(&to));
+        Ok(())
+    }
+}
+
+/// Why mate `to` can't take session `s`: it must be open, not a helper,
+/// not the session's own mate, in its project's roster, and without a
+/// session of its own in the session's run.
+fn check_target(inner: &Inner, s: &Reassigned, to: &str) -> Result<()> {
+    let b = open_live(inner, to)?;
+    let name = b.label();
+    if b.rec.parent.is_some() {
+        return Err(CoreError::Conflict(format!(
+            "{name} is a helper: give the session to a mate"
+        )));
+    }
+    if to == s.mate {
+        return Err(CoreError::Conflict(format!(
+            "it is already {name}'s session"
+        )));
+    }
+    if !b.rec.in_roster(s.workspace) {
+        return Err(CoreError::Conflict(format!(
+            "{name} isn't in {}'s roster: invite it there first",
+            workspaces::title(&inner.db, s.workspace)
+        )));
+    }
+    if let Some(run) = &s.run {
+        let has: bool = inner.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions WHERE mate_id = ?1 AND run_id = ?2 AND id != ?3)",
+            params![to, run, s.id],
+            |r| r.get(0),
+        )?;
+        if has {
+            return Err(CoreError::Conflict(format!(
+                "{name} already has its own session in that run"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// The rows a move changes, inside its transaction: the session, its
+/// messages (renumbered after everything else, with the wrap-up mark
+/// following its message), the line and the waiting note in it for the new
+/// mate, and the line in the first mate's box, which it returns.
+fn move_rows(
+    inner: &mut Inner,
+    s: &Reassigned,
+    from: &Holder,
+    to: &str,
+    to_label: &str,
+) -> rusqlite::Result<MessageView> {
+    let now = now_ms();
+    inner.db.execute(
+        "UPDATE sessions SET mate_id = ?2, reassign_to = NULL, ran_by = COALESCE(ran_by, ?3),
+                state = ?4, updated_at = ?5
+         WHERE id = ?1",
+        params![s.id, to, from.id, SessionState::Waiting.as_str(), now],
+    )?;
+    let wrapped: Option<i64> = inner.db.query_row(
+        "SELECT wrapped_at FROM sessions WHERE id = ?1",
+        [&s.id],
+        |r| r.get(0),
+    )?;
+    let said: Vec<(String, i64)> = inner
+        .db
+        .prepare("SELECT id, seq FROM messages WHERE session_id = ?1 ORDER BY seq")?
+        .query_map([&s.id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut wrapped_now = None;
+    for (id, seq) in said {
+        inner.seq += 1;
+        inner.db.execute(
+            "UPDATE messages SET mate_id = ?2, seq = ?3 WHERE id = ?1",
+            params![id, to, inner.seq],
+        )?;
+        if wrapped.is_some_and(|w| seq <= w) {
+            wrapped_now = Some(inner.seq);
+        }
+    }
+    inner.db.execute(
+        "UPDATE sessions SET wrapped_at = ?2 WHERE id = ?1",
+        params![s.id, wrapped_now],
+    )?;
+    let into = |inner: &mut Inner, role, kind, text: &str| -> rusqlite::Result<()> {
+        let msg = insert_message(inner, to, role, kind, text, None, None, None)?;
+        inner.db.execute(
+            "UPDATE messages SET session_id = ?2 WHERE id = ?1",
+            params![msg.id, s.id],
+        )?;
+        Ok(())
+    };
+    into(
+        inner,
+        Role::System,
+        EventKind::Chat,
+        &format!("Reassigned from {} by the owner", from.label),
+    )?;
+    into(
+        inner,
+        Role::User,
+        EventKind::System,
+        &format!(
+            "The owner reassigned this session, “{}”, to you from {}. It is yours now: what \
+             was said and done in it so far was {}'s. Carry the work on from where it stands; \
+             if nothing is left to do, say so in one line.",
+            s.title, from.label, from.label
+        ),
+    )?;
+    insert_message(
+        inner,
+        &from.id,
+        Role::System,
+        EventKind::Chat,
+        &format!("Reassigned “{}” to {to_label}", s.title),
+        None,
+        None,
+        None,
+    )
 }
 
 /// Whether the mate's worker is in a turn, or holds or was just given a

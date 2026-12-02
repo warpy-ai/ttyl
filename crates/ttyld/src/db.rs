@@ -515,6 +515,13 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN withdrawn_at INTEGER",
     "ALTER TABLE messages ADD COLUMN withdrawn_told_at INTEGER",
     "CREATE INDEX IF NOT EXISTS routes_replaced ON routes(replaced_by) WHERE replaced_by IS NOT NULL",
+    // Owner reassign of a session (core/sessions.rs, `reassign_session`):
+    // the mate the owner gave it to, until it moves there once its mate has
+    // left it; and the mate whose worker last held its conversation, while
+    // that isn't its own mate.
+    "ALTER TABLE sessions ADD COLUMN reassign_to TEXT",
+    "ALTER TABLE sessions ADD COLUMN ran_by TEXT",
+    "CREATE INDEX IF NOT EXISTS sessions_reassign ON sessions(reassign_to) WHERE reassign_to IS NOT NULL",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
