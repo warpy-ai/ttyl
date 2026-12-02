@@ -227,7 +227,7 @@ fn project_of(real: &Path, rules: &Rules) -> Place {
 
 /// The checkout `dir/.git` makes `dir` part of: its root, its `config`,
 /// and the linked worktree, when `dir` is one.
-fn git_root(dir: &Path) -> Option<(PathBuf, PathBuf, Option<PathBuf>)> {
+pub(crate) fn git_root(dir: &Path) -> Option<(PathBuf, PathBuf, Option<PathBuf>)> {
     let dot = dir.join(".git");
     let meta = std::fs::metadata(&dot).ok()?;
     if meta.is_dir() {
@@ -308,7 +308,7 @@ fn read_small(path: &Path) -> Option<String> {
 /// Python's `os.path.realpath` does it. `std::fs::canonicalize` asks the
 /// volume for its free space on macOS, which costs milliseconds a folder on
 /// an external drive. `None` when part of it doesn't exist.
-fn real_path(path: &Path) -> Option<PathBuf> {
+pub(crate) fn real_path(path: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::from("/");
     let mut todo: Vec<std::ffi::OsString> = path
         .components()

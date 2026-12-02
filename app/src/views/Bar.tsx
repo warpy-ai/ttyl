@@ -46,6 +46,7 @@ import { ago, backgroundNote, groupMates, laterChoices, mergeSettled, needsYouCo
 import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
 import { paletteActions, type PaletteAction } from '../lib/palette.ts'
 import { useRuns } from '../lib/team.ts'
+import { backlogActions, pickUp, pickupActions, useBacklog } from '../lib/backlog.ts'
 import {
   addNote,
   compose,
@@ -1037,6 +1038,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         active: workspace,
         commands: allCommands(),
         runs,
+        backlog: backlog.length,
         names,
         picks: new Map([...wsList.values()].map((w) => [w.n, w.lead])),
         lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
@@ -1053,6 +1055,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
         sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
         reassignRun: (r) => r.active && setMoving(r.active),
+        pickUp: () => setPickup('list'),
         // An explicit new mate: with no target, the router picks one.
         newMate: () => (setTarget([{ kind: 'new', name: '' }]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
@@ -1125,6 +1128,32 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         keys: c.number <= 9 ? String(c.number) : undefined,
         run: () => void reassignSession(s, c),
       }))
+  }
+
+  // ---- a backlog session to a mate (docs/PROJECTS-PHASE-5.md, 5.4) ----
+  /** The active project's backlog, for ⌘K's "Pick up from the backlog…". */
+  const backlog = useBacklog(bridge, workspace)
+  /** ⌘K's backlog list, or the session whose mate the roster picker asks for. */
+  const [pickup, setPickup] = useState<'list' | SessionView | null>(null)
+  /** Another palette or prompt is up: the pickup never shows beside it. */
+  const otherPrompt = palette || answering || reassigning !== null || moving !== null
+  // It closes for good then, and when the project changes, so it never comes back on its own.
+  useEffect(() => {
+    if (pickup && otherPrompt) setPickup(null)
+  }, [pickup, otherPrompt])
+  useEffect(() => setPickup(null), [workspace])
+
+  /** Mate `c` picks `s` up, and moves in once it is idle. */
+  async function pickUpSession(s: SessionView, c: MateView) {
+    setError(null)
+    try {
+      await pickUp(bridge, s, c)
+      setCmdNote(t('{name} picked up “{title}”.', { name: label(c), title: s.title }))
+      void bridge.openBox(c.id, { focus: false })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+    input.current?.focus()
   }
 
   function targetNumber(n: number) {
@@ -1476,6 +1505,29 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             digits
             onClose={(ran) => {
               setMoving(null)
+              if (!ran) input.current?.focus()
+            }}
+          />
+        )}
+        {pickup === 'list' && !otherPrompt && (
+          // ⌘K "Pick up from the backlog…": newest first, typed to filter.
+          <Palette
+            actions={backlogActions(backlog, Date.now(), setPickup)}
+            placeholder={t('Pick up which session? Type to filter, then ⏎')}
+            onClose={(ran) => {
+              setPickup(null)
+              if (!ran) input.current?.focus()
+            }}
+          />
+        )}
+        {pickup && pickup !== 'list' && !otherPrompt && (
+          // Its project's roster, 1–9 or a name, then ⏎.
+          <Palette
+            actions={pickupActions(pickup, open, (s, c) => void pickUpSession(s, c))}
+            placeholder={t('Who picks up “{title}”? 1–9 or a name, then ⏎', { title: pickup.title })}
+            digits
+            onClose={(ran) => {
+              setPickup(null)
               if (!ran) input.current?.focus()
             }}
           />

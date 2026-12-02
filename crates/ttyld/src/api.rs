@@ -163,6 +163,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/runs", get(runs))
         .route("/v1/runs/{id}/reassign", post(reassign_run))
         .route("/v1/sessions/{id}/reassign", post(reassign_session))
+        .route("/v1/sessions/{id}/pickup", post(pick_up))
         .route("/v1/factory/activity", get(activity))
         .route("/v1/merges", get(merges))
         .route("/v1/cleanup", get(cleanup).post(sweep))
@@ -685,20 +686,35 @@ async fn answer_memory_pass(
     Ok(Json(view))
 }
 
+/// The switch may ask an ACP agent whether it still lists an imported
+/// session (core/backlog.rs), so it runs off the async threads.
 async fn resume_session(
     State(core): State<Arc<Core>>,
     Path((id, sid)): Path<(String, String)>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.switch_session(&id, Some(&sid))?))
+    let session = tokio::task::spawn_blocking(move || core.switch_session(&id, Some(&sid)))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(session))
+}
+
+/// A page of a project's sessions, in one state with `?state=`: `backlog`
+/// lists what a mate can pick up (docs/PROJECTS-PHASE-5.md, 5.4).
+#[derive(Deserialize)]
+struct SessionsPage {
+    before: Option<i64>,
+    limit: Option<u32>,
+    state: Option<ttyl_api::api::SessionState>,
 }
 
 async fn workspace_sessions(
     State(core): State<Arc<Core>>,
     Path(n): Path<u32>,
-    Query(page): Query<Page>,
+    Query(page): Query<SessionsPage>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.workspace_sessions(
+    Ok(Json(core.workspace_sessions_in(
         n,
+        page.state,
         page.before,
         page.limit.unwrap_or(100),
     )?))
@@ -916,6 +932,19 @@ async fn reassign_session(
     Json(req): Json<ttyl_api::api::ReassignSession>,
 ) -> ApiResult<impl IntoResponse> {
     let session = tokio::task::spawn_blocking(move || core.reassign_session(&id, &req.mate_id))
+        .await
+        .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
+    Ok(Json(session))
+}
+
+/// A mate picks a backlog session up (docs/PROJECTS-PHASE-5.md, 5.4). The
+/// mate it leaves may wrap up first, so it runs off the async threads.
+async fn pick_up(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ttyl_api::api::PickUp>,
+) -> ApiResult<impl IntoResponse> {
+    let session = tokio::task::spawn_blocking(move || core.pick_up(&id, &req.mate_id))
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok(Json(session))

@@ -1523,6 +1523,72 @@ export function createDemoBridge(): Shell {
     return { ...s }
   }
 
+  // ---- the backlog (docs/PROJECTS-PHASE-5.md, 5.4) ----------------------
+  /** Sessions an import brought in from other agents, with no mate until one picks one up. */
+  const backlog: SessionView[] = []
+  /** Each backlog session's history: in nobody's box yet. */
+  const backlogSaid = new Map<string, MessageView[]>()
+  const imported = (agent: string, title: string, folder: string, ago: number, said: [MessageView['role'], string][]) => {
+    const sid = id('se')
+    backlog.push({ id: sid, title, state: 'backlog', agent, mate_id: null, run_id: null, updated_at: now() - ago, last_message: said.at(-1)![1], workspace: 1, imported: { agent, folder, last_active: now() - ago, gone: false } })
+    backlogSaid.set(sid, said.map(([role, text], i) => msg('', role, text, ago + (said.length - 1 - i) * 600_000, { session: sid })))
+  }
+  imported('codex', 'The hub reconnect test fails one run in ten', '~/code/ttyl', 2 * 86_400_000, [
+    ['user', 'The hub reconnect test fails one run in ten. Find out why.'],
+    ['mate', 'It races the heartbeat: the test closes the socket before the first ping lands. Waiting 50 ms hides it; the real fix is to await the welcome frame.'],
+    ['user', 'Do the real fix.'],
+    ['mate', 'The test now awaits the welcome frame. Locally 200 of 200 pass; I haven’t run it on CI yet.'],
+  ])
+  imported('gemini', 'Which SQLite tokenizer for recall?', '~/code/ttyl', 5 * 86_400_000, [
+    ['user', 'Which SQLite tokenizer for recall?'],
+    ['mate', 'trigram finds parts of words and costs about 3× the index; unicode61 with prefix indexes is smaller and enough for whole words.'],
+  ])
+  imported('claude', 'Dark mode for the settings window', '~/code/ttyl/app', 9 * 86_400_000, [
+    ['user', 'Dark mode for the settings window'],
+    ['mate', 'Done for the tabs and lists. The color pickers still draw on white.'],
+  ])
+
+  /**
+   * `POST /v1/sessions/:id/pickup`, as ttyld's rules: the demo's mates move
+   * in at once, the line first, then what was said outside ttyl.
+   */
+  function pickUpSession(sid: string, body: unknown): SessionView {
+    const refuse = (why: string): never => {
+      throw new Error(why)
+    }
+    const to = mates.get((body as { mate_id?: string } | undefined)?.mate_id ?? '') ?? refuse('no open mate')
+    const s = backlog.find((x) => x.id === sid) ?? refuse(`session \`${sid}\` isn't in the backlog`)
+    const n = s.workspace ?? 1
+    if (to.parent) refuse(`${labelOf(to)} is a helper: give the session to a mate`)
+    if (!inRoster(to, n)) refuse(`${labelOf(to)} isn't in workspace ${n}'s roster: invite it there first`)
+    backlog.splice(backlog.indexOf(s), 1)
+    const theirs = sessionsOf(to)
+    const left = theirs.find((x) => x.id === to.session)
+    if (left) (left.state = 'waiting', (left.outcome ??= outcomeOf(to, left.id)))
+    Object.assign(s, { mate_id: to.id, state: 'active', updated_at: now() })
+    sessions.set(to.id, [s, ...theirs])
+    to.session = s.id
+    for (const x of [left, s]) if (x) events.emit({ type: 'session', session: { ...x } })
+    const box = messages.get(to.id) ?? []
+    messages.set(to.id, box)
+    const from = s.imported!
+    const agent = DEMO_AGENTS.find((a) => a.id === from.agent)?.label ?? from.agent
+    const until = new Date(from.last_active).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+    for (const m of [msg(to.id, 'system', `Picked up “${s.title}” from the backlog: it ran in ${agent} until ${until}`, 0, { session: sid }), ...(backlogSaid.get(sid) ?? [])]) {
+      m.mate_id = to.id
+      box.push(m)
+      events.emit({ type: 'message', message: { ...m } })
+    }
+    backlogSaid.delete(sid)
+    emitMate(to)
+    setStatus(to, 'running', `reading “${s.title}”`)
+    // On the session's own agent it continues that conversation; otherwise it has the history and a brief.
+    const native = (DEMO_AGENTS.find((a) => a.id === to.model?.split('/')[0])?.id ?? 'claude') === from.agent
+    const said = native ? `I'm back in the ${agent} conversation itself, where you left it on ${until}.` : `I've read what was said in ${agent} and where ${from.folder} stands now.`
+    setTimeout(() => reply(to, `${said} Carrying on from there.`), 1400)
+    return { ...s }
+  }
+
   if (team) {
     for (const c of [...mates.keys()]) {
       mates.delete(c)
@@ -1684,6 +1750,14 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'team') return teamApi(method, Number(rid), body) as T
     if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
+    // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
+    if (res === 'workspaces' && sub === 'sessions' && method === 'GET') {
+      const state = new URLSearchParams(path.split('?')[1] ?? '').get('state')
+      return [...backlog, ...[...sessions.values()].flat()]
+        .filter((s) => (s.workspace ?? 1) === Number(rid) && (!state || s.state === state))
+        .sort((a, b) => b.updated_at - a.updated_at)
+        .map((s) => ({ ...s })) as T
+    }
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
     if (res === 'import') return demoImport.api(method, path, body) as T
     if (res === 'github' && rid === 'issues') {
@@ -1781,6 +1855,7 @@ export function createDemoBridge(): Shell {
         .sort((a, b) => b.updated_at - a.updated_at)
         .map((s) => ({ ...s })) as T
     if (res === 'sessions' && rid && sub === 'reassign' && method === 'POST') return reassignSession(rid, body) as T
+    if (res === 'sessions' && rid && sub === 'pickup' && method === 'POST') return pickUpSession(rid, body) as T
     if (res === 'runs' && rid && sub === 'reassign' && method === 'POST') {
       const run = runsView().find((r) => r.id === rid) ?? fail(`no run \`${rid}\``)!
       return reassignSession(run.active?.id ?? fail(`no run \`${rid}\``)!, body) as T

@@ -64,6 +64,21 @@ pub(crate) struct Layout {
     pub owner_dir: Option<PathBuf>,
 }
 
+impl Layout {
+    /// The session runs in `folder` instead, with where it would have run
+    /// beside it (an imported session, core/backlog.rs). Compared by real
+    /// path: `/tmp/shop` is `/private/tmp/shop`.
+    pub(crate) fn run_in(&mut self, folder: PathBuf) {
+        let was = std::mem::replace(&mut self.cwd, folder);
+        let real = |p: &Path| super::scan::real_path(p).unwrap_or_else(|| p.to_path_buf());
+        let was_real = real(&was);
+        let same = |p: &Path| real(p) == was_real;
+        if !same(&self.cwd) && !self.add_dirs.iter().any(|d| same(d)) {
+            self.add_dirs.push(was);
+        }
+    }
+}
+
 impl Settings {
     /// The directories that are main git checkouts.
     fn git_dirs(&self) -> Vec<PathBuf> {

@@ -6778,6 +6778,7 @@ mod grants;
 mod import;
 mod launch;
 mod lead;
+mod pickup;
 mod proposals;
 mod reassign;
 mod recall;
