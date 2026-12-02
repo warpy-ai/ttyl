@@ -814,9 +814,24 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   scan needs the background service, and waits for it there. ⌘A again
   unticks all. A row sent from the open sheet shows how its import
   ended; a reopened sheet shows the scan's "already a project" instead,
-  and an import still going. A sent row is unticked, so ⏎ never sends
-  it twice. A scan still waiting for its answer is shared, so React's
-  development double mount doesn't start every ACP agent twice.
+  and an import still going. A row is unticked once ttyld takes its
+  import, and one ttyld refused stays ticked to send again. A row whose
+  import is going can't be ticked, so ⏎ never sends it twice. ⏎ sends
+  64 projects to a request, as ttyld takes them. The cursor keeps its
+  row when an agent adds a newer project above it. A scan that starts
+  while another still waits on the ACP agents shares their answers, so
+  a reopened sheet, Setup's Back and Continue, or React's development
+  double mount don't start every agent again.
+  Review fixes, measured 2026-12-02: two streamed scans 0.3 s apart on a
+  throwaway ttyld each answered at once (0.17 s and 0.48 s) and got one
+  event per agent under its own id, while the worker ran once for
+  Antigravity and once for Cursor; a third scan after they ended ran
+  each again. In the demo, keyboard only: Antigravity's newer project
+  folded in above the cursor and the cursor stayed; space on a row
+  being imported did nothing, ⌘⇧A ticked only the others ("Import 2
+  projects"); Tab then space on the button sent them and the keyboard
+  came back to the list; each import showed its last step 700 ms before
+  "done".
 - [x] Perf: the sheet's first paint after ⌘K, against the file scan's own
   time (not the ACP agents'). It fails above the file scan's time plus
   200 ms.

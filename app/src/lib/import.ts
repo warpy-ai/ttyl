@@ -22,21 +22,10 @@ export function newer(a: ScanView, b: ScanView | null | undefined): ScanView {
 }
 
 /**
- * A scan still waiting for its answer, which a second ask shares: React's
- * development double mount would otherwise start every ACP agent twice.
+ * A streamed scan's view as it fills in; `null` until the files' answer.
+ * Each list asks for a scan of its own: ttyld shares the ACP agents' answers
+ * among the scans that overlap.
  */
-let pending: { bridge: Shell; answer: Promise<ScanView> } | null = null
-
-function askScan(bridge: Shell): Promise<ScanView> {
-  if (pending?.bridge === bridge) return pending.answer
-  const answer = bridge.api<ScanView>('GET', '/v1/import/candidates?stream=true')
-  const mine = (pending = { bridge, answer })
-  const done = () => void (pending === mine && (pending = null))
-  answer.then(done, done)
-  return answer
-}
-
-/** A streamed scan's view as it fills in; `null` until the files' answer. */
 export function useScan(bridge: Shell): { view: ScanView | null; error: string | null } {
   const [view, setView] = useState<ScanView | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +39,7 @@ export function useScan(bridge: Shell): { view: ScanView | null; error: string |
       if (id === null) early.set(ev.scan.id ?? '', newer(ev.scan, early.get(ev.scan.id ?? '')))
       else if (ev.scan.id === id) setView((v) => newer(ev.scan, v))
     })
-    askScan(bridge).then(
+    bridge.api<ScanView>('GET', '/v1/import/candidates?stream=true').then(
       (v) => {
         if (!live) return
         id = v.id ?? ''
@@ -66,17 +55,30 @@ export function useScan(bridge: Shell): { view: ScanView | null; error: string |
   return { view, error }
 }
 
-/** Whether `c` is ticked: the owner's own tick, else ttyld's (new and active in the last 30 days). */
-export const isTicked = (c: Candidate, own: ReadonlyMap<string, boolean>): boolean => own.get(c.key) ?? c.ticked
+type Imports = ReadonlyMap<string, ImportProgress | null>
 
-/** The ticked candidates' keys, in the list's order. */
-export const tickedKeys = (candidates: Candidate[], own: ReadonlyMap<string, boolean>): string[] =>
-  candidates.filter((c) => isTicked(c, own)).map((c) => c.key)
+/**
+ * Whether `c` is ticked: never while its import goes, else the owner's own
+ * tick, else ttyld's (new and active in the last 30 days).
+ */
+export const isTicked = (c: Candidate, own: ReadonlyMap<string, boolean>, imports: Imports): boolean =>
+  !importing(imports, c.key) && (own.get(c.key) ?? c.ticked)
 
-/** ⌘A: ticks every candidate, or unticks them all when every one is ticked. */
-export function tickAll(candidates: Candidate[], own: ReadonlyMap<string, boolean>): Map<string, boolean> {
-  const all = candidates.every((c) => isTicked(c, own))
-  return new Map(candidates.map((c) => [c.key, !all]))
+/** The ticked candidates' keys, in the list's order: what ⏎ sends. */
+export const tickedKeys = (candidates: Candidate[], own: ReadonlyMap<string, boolean>, imports: Imports): string[] =>
+  candidates.filter((c) => isTicked(c, own, imports)).map((c) => c.key)
+
+/** Space: flips `c`'s tick, unless its import goes. */
+export const flip = (c: Candidate, own: ReadonlyMap<string, boolean>, imports: Imports): ReadonlyMap<string, boolean> =>
+  importing(imports, c.key) ? own : new Map(own).set(c.key, !isTicked(c, own, imports))
+
+/** ⌘A: ticks every candidate whose import isn't going, or unticks them all when every one is ticked. */
+export function tickAll(candidates: Candidate[], own: ReadonlyMap<string, boolean>, imports: Imports): ReadonlyMap<string, boolean> {
+  const free = candidates.filter((c) => !importing(imports, c.key))
+  const all = free.every((c) => isTicked(c, own, imports))
+  const next = new Map(own)
+  for (const c of free) next.set(c.key, !all)
+  return next
 }
 
 /** The import button: "Import 5 projects". */
@@ -98,7 +100,9 @@ export const shortPath = (path: string): string => path.replace(/^\/Users\/[^/]+
 
 /** The row's second line: folder, the last 30 days and when it last moved. */
 export function rowMeta(c: Candidate, now: number): string {
-  const parts = [shortPath(c.path), t('{n} in 30 days', { n: c.recent }), ago(c.last_active, now)]
+  const parts = [shortPath(c.path), t('{n} in 30 days', { n: c.recent })]
+  // An ACP agent's session can come with no date.
+  if (c.last_active > 0) parts.push(ago(c.last_active, now))
   if (c.worktrees) parts.push(tn(c.worktrees, '{n} worktree', '{n} worktrees'))
   return parts.join(' · ')
 }
@@ -155,35 +159,48 @@ function follow(bridge: Shell) {
 }
 
 /** Every candidate's import so far. */
-export const currentImports = (): ReadonlyMap<string, ImportProgress | null> => progress
+export const currentImports = (): Imports => progress
+
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
 /** The same, re-rendering as an import moves. */
-export function useImports(bridge: Shell): ReadonlyMap<string, ImportProgress | null> {
-  follow(bridge)
-  return useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), currentImports)
+export function useImports(bridge: Shell): Imports {
+  useEffect(() => follow(bridge), [bridge])
+  return useSyncExternalStore(subscribe, currentImports)
 }
 
 /** Whether a sent import of `key` hasn't ended. */
-export const importing = (imports: ReadonlyMap<string, ImportProgress | null>, key: string): boolean => {
+export const importing = (imports: Imports, key: string): boolean => {
   if (!imports.has(key)) return false
   const p = imports.get(key)
   return !p || p.state === 'running'
 }
 
-/** Sends `keys` to `POST /v1/import`; their rows wait for ttyld's progress. */
-export async function startImport(bridge: Shell, keys: string[]): Promise<void> {
+/** The most projects one `POST /v1/import` names (core/import.rs). */
+const PER_REQUEST = 64
+
+/**
+ * Sends `keys` to `POST /v1/import`, 64 to a request, and their rows wait
+ * for ttyld's progress. `taken` hears the keys of each request ttyld took.
+ * A refused request takes back its rows and the rest, and throws.
+ */
+export async function startImport(bridge: Shell, keys: string[], taken: (keys: string[]) => void = () => {}): Promise<void> {
   if (!keys.length) return
   follow(bridge)
   const next = new Map(progress)
   for (const k of keys) next.set(k, null)
   changed(next)
-  try {
-    await bridge.api('POST', '/v1/import', { projects: keys.map((key) => ({ key })) })
-  } catch (e) {
-    const back = new Map(progress)
-    for (const k of keys) back.delete(k)
-    changed(back)
-    throw e
+  for (let at = 0; at < keys.length; at += PER_REQUEST) {
+    const batch = keys.slice(at, at + PER_REQUEST)
+    try {
+      await bridge.api('POST', '/v1/import', { projects: batch.map((key) => ({ key })) })
+    } catch (e) {
+      const back = new Map(progress)
+      for (const k of keys.slice(at)) back.delete(k)
+      changed(back)
+      throw e
+    }
+    taken(batch)
   }
 }
 

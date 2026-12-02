@@ -48,28 +48,29 @@ function cand(key: string, o: Partial<Candidate> = {}): Candidate {
 const view = (o: Partial<ScanView> = {}): ScanView => ({ id: 'scan_1', candidates: [], agents: [], took_ms: 30, truncated: false, ...o })
 
 describe('which candidates are ticked', () => {
+  const none = new Map<string, ImportProgress | null>()
   // ttyld ticks one that is new and active in the last 30 days.
   const list = [cand('shop'), cand('site', { workspace: 2, ticked: false }), cand('notes', { recent: 0, ticked: false })]
 
   test('ttyld’s tick until the owner changes it', () => {
-    expect(tickedKeys(list, new Map())).toEqual(['shop'])
+    expect(tickedKeys(list, new Map(), none)).toEqual(['shop'])
     const own = new Map([
       ['shop', false],
       ['notes', true],
     ])
-    expect(tickedKeys(list, own)).toEqual(['notes'])
-    expect(isTicked(list[1]!, own)).toBe(false)
+    expect(tickedKeys(list, own, none)).toEqual(['notes'])
+    expect(isTicked(list[1]!, own, none)).toBe(false)
   })
 
   test('⌘A ticks every one, and again unticks them all', () => {
-    const all = tickAll(list, new Map())
-    expect(tickedKeys(list, all)).toEqual(['shop', 'site', 'notes'])
-    expect(tickedKeys(list, tickAll(list, all))).toEqual([])
+    const all = tickAll(list, new Map(), none)
+    expect(tickedKeys(list, all, none)).toEqual(['shop', 'site', 'notes'])
+    expect(tickedKeys(list, tickAll(list, all, none), none)).toEqual([])
   })
 
   test('a candidate an ACP agent adds later starts with ttyld’s tick', () => {
     const own = new Map([['shop', false]])
-    expect(tickedKeys([...list, cand('design-system')], own)).toEqual(['design-system'])
+    expect(tickedKeys([...list, cand('design-system')], own, none)).toEqual(['design-system'])
   })
 })
 

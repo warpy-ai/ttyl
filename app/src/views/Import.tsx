@@ -12,6 +12,7 @@ import { useAgents } from '../lib/agents.ts'
 import {
   agentsLine,
   alreadyLabel,
+  flip,
   importing,
   importLabel,
   isTicked,
@@ -87,13 +88,14 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
   const names = new Map([...workspaces.values()].map((w) => [w.n, w.name]))
   /** The owner's own ticks; the rest keep ttyld's. */
   const [own, setOwn] = useState<ReadonlyMap<string, boolean>>(new Map())
+  /** The cursor's row: a newer project an agent adds above it doesn't move it. */
   const [at, setAt] = useState<string | null>(null)
   /** Sent from this list: their rows say how it ended, while a reopened sheet shows what ttyld found. */
   const [sentHere, setSentHere] = useState<ReadonlySet<string>>(new Set())
   const [sendError, setSendError] = useState<string | null>(null)
   // Ages read the clock as they render; this redraws them every 30 s.
   const [, redraw] = useState(0)
-  const list = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLUListElement>(null)
   useEffect(() => {
     const timer = setInterval(() => redraw((n) => n + 1), 30_000)
     // After the sheet takes the keyboard (Window.tsx), the list takes it.
@@ -102,32 +104,36 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
   }, [])
 
   const candidates = view?.candidates ?? []
+  const first = candidates[0]?.key
+  useEffect(() => {
+    if (first) setAt((a) => a ?? first)
+  }, [first])
   const cursor = Math.max(0, candidates.findIndex((c) => c.key === at))
   const current = candidates[cursor]
   useEffect(() => {
     if (current) document.getElementById(rowId(current.key))?.scrollIntoView({ block: 'nearest' })
   }, [current?.key])
 
-  // Ticked, and not already on its way.
-  const sendable = tickedKeys(candidates, own).filter((k) => !importing(imports, k))
-  const toggle = (c: Candidate) => setOwn((o) => new Map(o).set(c.key, !isTicked(c, o)))
+  const sendable = tickedKeys(candidates, own, imports)
+  const toggle = (c: Candidate) => setOwn((o) => flip(c, o, imports))
+  // A row is unticked once ttyld takes its import; a refused one stays ticked.
   const send = () => {
     if (!sendable.length) return
     setSendError(null)
-    setSentHere((s) => new Set([...s, ...sendable]))
-    setOwn((o) => {
-      const next = new Map(o)
-      for (const k of sendable) next.set(k, false)
-      return next
-    })
-    startImport(bridge, sendable).catch((e) => setSendError(String((e as Error).message ?? e)))
+    // Sent from the button, which then goes quiet: the keyboard goes back to the list.
+    list.current?.focus()
+    const taken = (keys: string[]) => {
+      setSentHere((s) => new Set([...s, ...keys]))
+      setOwn((o) => new Map([...o, ...keys.map((k) => [k, false] as const)]))
+    }
+    startImport(bridge, sendable, taken).catch((e) => setSendError(String((e as Error).message ?? e)))
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const next = candidates[Math.min(candidates.length - 1, Math.max(0, cursor + (e.key === 'ArrowDown' ? 1 : -1)))]
       if (next) setAt(next.key)
     } else if (e.key === ' ' && current) toggle(current)
-    else if (e.key === 'a' && (e.metaKey || e.ctrlKey)) setOwn((o) => tickAll(candidates, o))
+    else if (e.key.toLowerCase() === 'a' && (e.metaKey || e.ctrlKey)) setOwn((o) => tickAll(candidates, o, imports))
     else if (e.key === 'Enter') send()
     else return
     e.preventDefault()
@@ -136,7 +142,7 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
   const now = Date.now()
   const notes = view ? scanNotes(view) : []
   return (
-    <div className="import-list" ref={list} tabIndex={0} onKeyDown={onKeyDown} aria-label={t('Projects ttyl found')}>
+    <div className="import-list">
       {!view && !error && <p className="dim center">{t('Looking at your agents’ sessions…')}</p>}
       {error && <div className="manage-error">{error}</div>}
       {notes.length > 0 && (
@@ -149,48 +155,56 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
         </ul>
       )}
       {view && !candidates.length && !view.asking?.length && <p className="dim center">{t('No projects turned up in your agents’ sessions.')}</p>}
-      {candidates.length > 0 && (
-        <ul className="import-rows" role="listbox" aria-multiselectable="true" aria-activedescendant={current ? rowId(current.key) : undefined}>
-          {candidates.map((c, i) => {
-            const ticked = isTicked(c, own)
-            // An import still going, or one sent from here.
-            const sent = importing(imports, c.key) || (sentHere.has(c.key) && imports.has(c.key))
-            const already = alreadyLabel(c, names)
-            return (
-              <li
-                key={c.key}
-                id={rowId(c.key)}
-                role="option"
-                aria-selected={ticked}
-                className={`import-row${i === cursor ? ' cursor' : ''}${ticked ? ' on' : ''}`}
-                onClick={() => (setAt(c.key), toggle(c), list.current?.focus())}
-              >
-                <span className="check" aria-hidden="true" />
-                <span className="main">
-                  <span className="line1">
-                    <b>{c.name}</b>
-                    {c.repo && <span className="mono dim repo">{c.repo}</span>}
+      {/* There from the start, empty until candidates come, so it has the keyboard when they do. */}
+      <ul
+        className="import-rows"
+        ref={list}
+        tabIndex={0}
+        onKeyDown={onKeyDown}
+        role="listbox"
+        aria-label={t('Projects ttyl found')}
+        aria-multiselectable="true"
+        aria-activedescendant={current ? rowId(current.key) : undefined}
+      >
+        {candidates.map((c, i) => {
+          const ticked = isTicked(c, own, imports)
+          // An import still going, or one sent from here.
+          const sent = importing(imports, c.key) || (sentHere.has(c.key) && imports.has(c.key))
+          const already = alreadyLabel(c, names)
+          return (
+            <li
+              key={c.key}
+              id={rowId(c.key)}
+              role="option"
+              aria-selected={ticked}
+              className={`import-row${i === cursor ? ' cursor' : ''}${ticked ? ' on' : ''}`}
+              onClick={() => (setAt(c.key), toggle(c), list.current?.focus())}
+            >
+              <span className="check" aria-hidden="true" />
+              <span className="main">
+                <span className="line1">
+                  <b>{c.name}</b>
+                  {c.repo && <span className="mono dim repo">{c.repo}</span>}
+                </span>
+                <span className="dim sub-line">{rowMeta(c, now)}</span>
+                {(already || sent) && (
+                  <span className={`state ${sent ? (imports.get(c.key)?.state ?? 'waiting') : 'already'}`}>
+                    {sent ? progressLine(imports.get(c.key) ?? undefined, names) : already}
                   </span>
-                  <span className="dim sub-line">{rowMeta(c, now)}</span>
-                  {(already || sent) && (
-                    <span className={`state ${sent ? (imports.get(c.key)?.state ?? 'waiting') : 'already'}`}>
-                      {sent ? progressLine(imports.get(c.key) ?? undefined, names) : already}
-                    </span>
-                  )}
-                </span>
-                <span className="agents" title={agentsLine(c)}>
-                  {c.agents.map((a) => (
-                    <span key={a.agent} className="agent-count">
-                      <AgentIcon agent={a.agent} size={14} />
-                      <span className="mono">{a.sessions}</span>
-                    </span>
-                  ))}
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+                )}
+              </span>
+              <span className="agents" title={agentsLine(c)}>
+                {c.agents.map((a) => (
+                  <span key={a.agent} className="agent-count">
+                    <AgentIcon agent={a.agent} size={14} />
+                    <span className="mono">{a.sessions}</span>
+                  </span>
+                ))}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
       {sendError && <div className="manage-error">{sendError}</div>}
       <div className="import-foot">
         <span className="dim keys">{t('↑↓ move · space ticks · ⌘A all · ⏎ imports')}</span>

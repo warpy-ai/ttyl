@@ -1,8 +1,9 @@
 // The import sheet's demo (docs/PROJECTS-PHASE-5.md, 5.5): candidates from
 // Claude Code, Codex, Gemini CLI and Antigravity. The session files' answer
 // comes at once; Cursor answers signed out after 1.5 s and Antigravity
-// lists its sessions after 4 s. An import moves along in steps and makes
-// the project, so the next scan marks it "already a project".
+// lists its sessions after 4 s, the newest project among them, above the
+// cursor. An import moves along in steps and makes the project, so the
+// next scan marks it "already a project".
 
 import type { Candidate, ImportProgress, ScanView, StreamEvent } from './types.ts'
 
@@ -100,7 +101,7 @@ export function createDemoImport({ emit, createWorkspace }: Hooks) {
           agents: [{ agent: 'antigravity', sessions: 4, recent: 4 }],
           sessions: 4,
           recent: 4,
-          last_active: now - 5 * HOUR,
+          last_active: now - HOUR,
           worktrees: 0,
         }),
       )
@@ -145,6 +146,7 @@ export function createDemoImport({ emit, createWorkspace }: Hooks) {
         const done = Math.min(p.of, i * PER_STEP)
         setTimeout(() => emit({ type: 'import', progress: { ...p, done, added: done } }), at)
       }
+      at += STEP_MS
       setTimeout(() => emit({ type: 'import', progress: { ...p, state: 'done', done: p.of, added: p.of } }), at)
     }
   }
