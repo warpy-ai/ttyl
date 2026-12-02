@@ -46,6 +46,26 @@ fn an_agent_this_mac_lacks_offers_the_table() {
     assert!(claude.effort);
     assert_eq!(claude.models[0].id, None);
     assert_eq!(claude.models[1].id.as_deref(), Some("opus"));
+    // A quick call on Claude or Codex saves nothing; every ACP agent keeps
+    // a session per call (docs/PROJECTS-PHASE-4.md, 4.2).
+    let keep: Vec<&str> = l
+        .iter()
+        .filter(|a| a.keeps_history)
+        .map(|a| a.id.as_str())
+        .collect();
+    assert_eq!(
+        keep,
+        [
+            "antigravity",
+            "gemini",
+            "opencode",
+            "cursor",
+            "copilot",
+            "goose",
+            "qwen",
+            "kimi"
+        ]
+    );
     for a in &l {
         assert!(!a.models.is_empty(), "{}", a.id);
         for m in a.models.iter().filter_map(|m| m.id.as_deref()) {

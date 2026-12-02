@@ -35,6 +35,11 @@ pub struct Agent {
     pub models: &'static [Model],
     /// How to ask it which models it offers.
     pub ask: Ask,
+    /// Whether a quick call leaves a session in its own history: every ACP
+    /// agent keeps one per call, even one that closes it
+    /// (docs/PROJECTS-PHASE-4.md, 4.2). Claude saves none, and Codex's
+    /// thread is ephemeral.
+    pub keeps_history: bool,
 }
 
 /// A model as the table has it: `id` is the mate's whole `model`.
@@ -101,6 +106,7 @@ pub const AGENTS: &[Agent] = &[
             model("haiku", "Haiku", "fastest"),
         ],
         ask: Ask::Claude,
+        keeps_history: false,
     },
     Agent {
         id: "codex",
@@ -110,6 +116,7 @@ pub const AGENTS: &[Agent] = &[
         effort: true,
         models: &[model("codex", "Codex", DEFAULT)],
         ask: Ask::Codex,
+        keeps_history: false,
     },
     Agent {
         id: "antigravity",
@@ -119,6 +126,7 @@ pub const AGENTS: &[Agent] = &[
         effort: false,
         models: &[model("antigravity", "Antigravity", DEFAULT)],
         ask: Ask::Command(&["models"], Format::Tabbed),
+        keeps_history: true,
     },
     Agent {
         id: "gemini",
@@ -128,6 +136,7 @@ pub const AGENTS: &[Agent] = &[
         effort: false,
         models: &[model("gemini", "Gemini", DEFAULT)],
         ask: Ask::Command(&["models", "-o", "json"], Format::GeminiJson),
+        keeps_history: true,
     },
     Agent {
         id: "opencode",
@@ -137,6 +146,7 @@ pub const AGENTS: &[Agent] = &[
         effort: false,
         models: &[model("opencode", "OpenCode", CONFIGURED)],
         ask: Ask::Command(&["models", "--verbose"], Format::OpenCode),
+        keeps_history: true,
     },
     Agent {
         id: "cursor",
@@ -147,6 +157,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("cursor", "Cursor", DEFAULT)],
         // `--list-models` names variants its ACP server refuses.
         ask: Ask::Acp(&["acp"]),
+        keeps_history: true,
     },
     Agent {
         id: "copilot",
@@ -156,6 +167,7 @@ pub const AGENTS: &[Agent] = &[
         effort: false,
         models: &[model("copilot", "Copilot", DEFAULT)],
         ask: Ask::Acp(&["--acp"]),
+        keeps_history: true,
     },
     Agent {
         id: "goose",
@@ -165,6 +177,7 @@ pub const AGENTS: &[Agent] = &[
         effort: false,
         models: &[model("goose", "Goose", CONFIGURED)],
         ask: Ask::Acp(&["acp"]),
+        keeps_history: true,
     },
     Agent {
         id: "qwen",
@@ -174,6 +187,7 @@ pub const AGENTS: &[Agent] = &[
         effort: false,
         models: &[model("qwen", "Qwen", DEFAULT)],
         ask: Ask::Acp(&["--acp"]),
+        keeps_history: true,
     },
     Agent {
         id: "kimi",
@@ -183,6 +197,7 @@ pub const AGENTS: &[Agent] = &[
         effort: false,
         models: &[model("kimi", "Kimi", DEFAULT)],
         ask: Ask::Acp(&["acp"]),
+        keeps_history: true,
     },
 ];
 
@@ -367,6 +382,7 @@ impl Catalog {
                     installed: path.is_some(),
                     effort: a.effort,
                     models: offered(a, said),
+                    keeps_history: a.keeps_history,
                 }
             })
             .collect()

@@ -2410,6 +2410,10 @@ pub struct AgentView {
     /// said when ttyld last asked it, else ttyl's defaults for it.
     #[serde(default)]
     pub models: Vec<ModelView>,
+    /// Whether a quick call (the router's, a consult) leaves a session in
+    /// the agent's own history.
+    #[serde(default)]
+    pub keeps_history: bool,
 }
 
 /// One model an agent offers.
