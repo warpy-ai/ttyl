@@ -252,14 +252,25 @@ Routing a message with `route: n`:
 
 1. The project has no open mate: start one, as today (rule `new`).
 2. It has one: that mate continues (rule `only_mate`).
-3. Otherwise, one quick call on the lead's agent:
+3. Otherwise, one quick call on the router's agent (below):
    - Its prompt holds the roster (name, role, then the current session and
      the 4 newest others, each as id, title and outcome), the top 5 recall
      hits for the message across the project, and the message cut to 2,000
      characters. The prompt is cut to 8 KB by dropping older sessions first.
-   - The model is the lead agent's fastest model in the catalog (#216):
-     the one whose hint is "fastest", else the agent's own `auto` model
-     when it offers one, else the agent's default (Question 2).
+   - The owner picks the router's agent and model, or leaves it on
+     **Auto** (Question 2). Auto takes the first that applies:
+     1. Claude, when it is installed.
+     2. Another installed agent that leaves nothing in its own history
+        (today Codex).
+     3. The lead's agent.
+
+     On the chosen agent, Auto uses its fastest model in the catalog
+     (#216): the one whose hint is "fastest", else the agent's own `auto`
+     model when it offers one, else its default. Each agent in the catalog
+     says whether a quick call leaves a session in its history (4.2
+     measured Antigravity and Gemini CLI doing so). Settings shows that
+     next to the choice, with the agent's measured answer time when it is
+     close to the 10-second wait.
    - The answer is one JSON object, parsed as in the prototype. A mate or
      session that isn't in the roster, a reply with no JSON, an error, or no
      answer in 10 seconds sends it to the lead, with `why` saying which.
@@ -295,7 +306,7 @@ anything, so it can't take on work, wait on a busy mate, or call back
 | 4.1 | The lead and roles | 4.0 | `db.rs`, `core/roster.rs`, `core/consolidate.rs`, `core/workspaces.rs`, `core.rs` (`patch`), `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/lib/palette.ts`, `roster.ts`, `demo.ts`, `i18n/pt-BR.ts`, `views/Workspaces.tsx`, `views/Box.tsx`, `docs/SPEC.md` |
 | 4.2 | The quick call | trunk | `channel/src/ask.ts` (new), `sdk-main.ts`, `codex.ts`, `acp.ts`, `channel/test/ask.test.ts` (new), `crates/ttyld/src/core/quick.rs` (new), `core.rs`, `engine.rs`, `paths.rs` |
 | 4.3 | Recall rows carry each session's recent requests | trunk | `crates/ttyld/src/core/recall.rs`, `crates/ttyld/tests/recall_perf.rs`, `docs/SPEC.md` |
-| 4.4 | The router | 4.0, 4.1, 4.2, 4.3 | `crates/ttyld/src/core/router.rs` (new), `core.rs` (`send`, `deliver`), `core/sessions.rs` (`start`), `core/recall.rs` (project search), `crates/ttyl-api/src/api.rs`, `app/src/lib/routing.ts`, `views/Bar.tsx`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts`, `docs/SPEC.md`, `docs/DESIGN.md`, `docs/BEHAVIOR.md` |
+| 4.4 | The router | 4.0, 4.1, 4.2, 4.3 | `crates/ttyld/src/core/router.rs` (new), `agents.rs` (`keeps_history`), `api.rs` (`/v1/router`), `app/src/views/RouterSettings.tsx` (new, beside `VoiceSettings.tsx`), `lib/palette.ts`, `core.rs` (`send`, `deliver`), `core/sessions.rs` (`start`), `core/recall.rs` (project search), `crates/ttyl-api/src/api.rs`, `app/src/lib/routing.ts`, `views/Bar.tsx`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts`, `docs/SPEC.md`, `docs/DESIGN.md`, `docs/BEHAVIOR.md` |
 | 4.5 | Chips: undo and reassign | 4.4 | `core/routes.rs`, `core.rs` (`unqueue`, `stop`), `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/views/Bar.tsx`, `views/Box.tsx`, `lib/palette.ts`, `lib/history.ts`, `demo.ts`, `i18n/pt-BR.ts`, `styles.css`, `docs/DESIGN.md` |
 | 4.6 | Proposed mates | 4.5 | `core/routes.rs`, `core/factory.rs` (`handoff_target`), `api.rs`, `crates/ttyl-api/src/api.rs`, `channel/src/tools.ts`, `app/src/views/Bar.tsx`, `components/Proposal.tsx` (new), `lib/palette.ts`, `demo.ts`, `i18n/pt-BR.ts` |
 | 4.7 | Owner reassign of a session or run | 4.5 | `core/sessions.rs`, `core/wrap_up.rs`, `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/views/Box.tsx` (session menu), `views/Huddle.tsx`, `lib/palette.ts`, `demo.ts`, `i18n/pt-BR.ts` |
@@ -572,6 +583,11 @@ on 1420 afterwards.
   - `deliver` takes `Into`. `SwitchBack` and `Clear` store the message in
     their session, and `switch_due` runs. `sessions::start` can make a
     `waiting` session with a title.
+  - The router setting: `meta.router`, `{agent, model}` or absent for
+    Auto, read and written through `GET` and `PATCH /v1/router`, which
+    also answer what Auto resolves to now. The catalog gains a
+    `keeps_history` flag per agent. A route stores the agent and model that
+    decided it.
   - Until 4.6 lands, a `Propose` goes to the lead with `why` "proposals
     come with 4.6".
   - App: with no target in a project with mates, the chip reads "auto"
@@ -579,9 +595,13 @@ on 1420 afterwards.
     explicit new target (`{kind: 'new', name: ''}`), so starting a mate is
     still one step. The sent line reads "routing…", then the decision:
     "→ eng · ↩ resumed 'login fix'".
+  - App: a router settings view and ⌘K "Router model…" list Auto and every installed
+    agent's models, mark the ones that keep history, and show what Auto
+    picks now. The demo and pt-BR have them.
 - [ ] Result: with no target, "the login redirect is back" reaches `eng` in
   its old "login redirect loop" session.
-- [ ] Unit (a stub quick call): each decision applied; a reply with no
+- [ ] Unit (a stub quick call): Auto picks Claude when installed, else
+  Codex, else the lead's agent, and a saved pick wins over Auto; each decision applied; a reply with no
   JSON, an unknown mate, an unknown session, an error and the deadline each
   go to the lead with their `why`; a one-mate project makes no call; a
   project with no mate starts one; two routed messages keep their order; the
@@ -806,9 +826,10 @@ on 1420 afterwards.
 ## Questions for the owner
 
 Product calls no run can settle. The owner answered all six on 2026-12-02
-and took every default. On 2, the router uses the lead agent's fastest
-model, such as Haiku, and an agent with no fastest model but its own `auto`
-model uses `auto`.
+and took every default but 2. On 2, the owner prefers Claude but wants
+users to choose, and ttyl must work for users with no Claude at all. So
+the router's agent and model are a setting, Auto by default, and Auto
+prefers Claude's fastest model (see "Routing a message" above).
 
 1. **A message with no target.** Today it starts a new mate. In a project
    with mates it now goes to the router, and ⌘K New mate starts one.
