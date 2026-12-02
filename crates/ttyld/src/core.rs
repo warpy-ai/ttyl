@@ -1531,9 +1531,7 @@ impl Core {
                     "UPDATE messages SET delivered_at = ?2, answered_at = ?2 WHERE id = ?1",
                     params![msg.id, now_ms()],
                 )?;
-                let route =
-                    routes::open_fixed(&inner, rule, &id, routed, &text, &[], msg.created_at)?;
-                msg.route = Some(routes::link(&inner.db, &route, &msg)?);
+                msg.route = Some(routes::record(&inner, rule, routed, &msg)?);
                 self.emit(StreamEvent::Message {
                     message: msg.clone(),
                 });
@@ -1586,7 +1584,6 @@ impl Core {
             }
         }
         for id in &targets {
-            let route = routes::open_fixed(&inner, rule, id, routed, &text, &attachments, now)?;
             let msg = self.deliver(
                 &mut inner,
                 id,
@@ -1595,7 +1592,7 @@ impl Core {
                 &attachments,
                 group.as_deref(),
                 recipients.as_deref(),
-                Some(About::Route(route)),
+                Some(About::Fixed(rule, routed)),
                 IntoSession::Current,
                 hold_until,
                 now,
@@ -1712,6 +1709,9 @@ impl Core {
                     params![p, msg.id],
                 )?;
                 msg.memory_pass = Some(consolidate::view(&inner.db, &p)?);
+            }
+            Some(About::Fixed(rule, routed)) => {
+                msg.route = Some(routes::record(inner, rule, routed, &msg)?)
             }
             Some(About::Route(route)) => msg.route = Some(routes::link(&inner.db, &route, &msg)?),
             None => {}
@@ -3158,7 +3158,10 @@ enum About {
     Artifact(ArtifactRef),
     /// The consolidation pass whose prompt it is (core/consolidate.rs).
     MemoryPass(String),
-    /// An owner chat message, and its route (core/routes.rs).
+    /// An owner chat message a fixed rule addressed, and the project it was
+    /// routed in, if it was (core/routes.rs).
+    Fixed(RouteRule, Option<u32>),
+    /// A routed message, and its deciding route (core/router.rs).
     Route(String),
 }
 

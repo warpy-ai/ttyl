@@ -428,15 +428,7 @@ impl Core {
                 None => {}
             }
         }
-        let id = routes::open(
-            &inner.db,
-            n,
-            RouteRule::Router,
-            None,
-            text,
-            attachments,
-            now_ms(),
-        )?;
+        let id = routes::open(&inner.db, n, text, attachments, now_ms())?;
         let route = routes::view(&inner.db, &id)?;
         self.drain_later(&mut inner, n);
         Ok(Routed::Deciding(route))

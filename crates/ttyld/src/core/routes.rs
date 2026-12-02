@@ -1,10 +1,10 @@
 //! Routes (docs/PROJECTS-PHASE-4.md, "The data shape"): how each owner
 //! chat message found its mate. Every mate a message reaches gets a row,
 //! so a count of mentions, sticky sends and router calls is a query. A
-//! route is opened before its message exists: by a fixed rule a client ran
-//! (`via`), already decided, or by a routed send (core/router.rs),
-//! `deciding` until the router answers. [`Core::deliver`] links it to the
-//! message it delivers.
+//! fixed rule a client ran (`via`) stores its route with the message it
+//! delivers. A routed send (core/router.rs) opens its route first,
+//! `deciding` until the router answers, and [`Core::deliver`] links it to
+//! the message it delivers then.
 
 use super::*;
 use ttyl_api::api::{RouteDecision, RouteRule, RouteState, RouteView};
@@ -16,66 +16,79 @@ pub(super) struct Deciding {
     pub attachments: Vec<Attachment>,
 }
 
-/// Opens a route in project `workspace` for `text`: decided by `rule`
-/// when `decision` is given, otherwise `deciding`.
+/// Stores the route of `msg`, which fixed rule `rule` sent to its mate:
+/// `Continue`, in project `routed` for a routed message, else in the
+/// project of the mate's current session. One insert, as a send pays it.
+pub(super) fn record(
+    inner: &Inner,
+    rule: RouteRule,
+    routed: Option<u32>,
+    msg: &MessageView,
+) -> rusqlite::Result<RouteView> {
+    let db = &inner.db;
+    let workspace = routed.unwrap_or_else(|| sessions::runs_in(db, &inner.live[&msg.mate_id].rec));
+    let id = new_id("rt");
+    let decision = RouteDecision::Continue {
+        mate_id: msg.mate_id.clone(),
+    };
+    let attachments = (!msg.attachments.is_empty())
+        .then(|| serde_json::to_string(&msg.attachments).unwrap_or_default());
+    db.execute(
+        "INSERT INTO routes (id, workspace, rule, decision, state, text, attachments, msg_id,
+                             created_at, resolved_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
+        params![
+            id,
+            workspace,
+            rule.as_str(),
+            json(&Some(&decision)),
+            state_str(RouteState::Delivered),
+            msg.text,
+            attachments,
+            msg.id,
+            msg.created_at
+        ],
+    )?;
+    db.execute(
+        "UPDATE messages SET route_id = ?2 WHERE id = ?1",
+        params![msg.id, id],
+    )?;
+    Ok(RouteView {
+        rule,
+        id,
+        state: RouteState::Delivered,
+        workspace,
+        decision: Some(decision),
+        why: None,
+        session_title: None,
+    })
+}
+
+/// Opens a deciding route in project `workspace` for what the owner sent.
 pub(super) fn open(
     db: &Connection,
     workspace: u32,
-    rule: RouteRule,
-    decision: Option<&RouteDecision>,
     text: &str,
     attachments: &[Attachment],
     now: i64,
 ) -> rusqlite::Result<String> {
     let id = new_id("rt");
-    let state = match decision {
-        Some(_) => RouteState::Delivered,
-        None => RouteState::Deciding,
-    };
     let attachments =
         (!attachments.is_empty()).then(|| serde_json::to_string(attachments).unwrap_or_default());
     db.execute(
         "INSERT INTO routes (id, workspace, rule, decision, state, text, attachments, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+         VALUES (?1, ?2, ?3, 'null', ?4, ?5, ?6, ?7)",
         params![
             id,
             workspace,
-            rule.as_str(),
-            json(&decision),
-            state_str(state),
+            RouteRule::Router.as_str(),
+            state_str(RouteState::Deciding),
             text,
             attachments,
             now
         ],
     )?;
     Ok(id)
-}
-
-/// A fixed rule's route to mate `mate_id`, `Continue`: in project `routed`
-/// for a routed message, else in the project of the mate's current session.
-pub(super) fn open_fixed(
-    inner: &Inner,
-    rule: RouteRule,
-    mate_id: &str,
-    routed: Option<u32>,
-    text: &str,
-    attachments: &[Attachment],
-    now: i64,
-) -> rusqlite::Result<String> {
-    let workspace =
-        routed.unwrap_or_else(|| sessions::runs_in(&inner.db, &inner.live[mate_id].rec));
-    let decision = RouteDecision::Continue {
-        mate_id: mate_id.into(),
-    };
-    open(
-        &inner.db,
-        workspace,
-        rule,
-        Some(&decision),
-        text,
-        attachments,
-        now,
-    )
 }
 
 /// What the router decided for a deciding route: the rule, where it goes,
@@ -108,7 +121,7 @@ pub(super) fn decide(db: &Connection, id: &str, d: &Decided) -> rusqlite::Result
     Ok(())
 }
 
-/// Route `id` delivered `msg`: the two point at each other.
+/// Deciding route `id` delivered `msg`: the two point at each other.
 pub(super) fn link(db: &Connection, id: &str, msg: &MessageView) -> rusqlite::Result<RouteView> {
     db.execute(
         "UPDATE routes SET msg_id = ?2, state = ?3, resolved_at = ?4 WHERE id = ?1",

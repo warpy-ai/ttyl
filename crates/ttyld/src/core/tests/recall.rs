@@ -886,19 +886,19 @@ async fn a_project_search_reads_every_roster_mate_its_memory_and_its_sessions() 
         .iter()
         .map(|h: &ProjectHit| (h.mate_id.as_deref(), h.session.as_deref(), h.title.as_str()))
         .collect();
+    let mut want = vec![
+        (None, None, "Billing"),
+        (
+            Some(eng.id.as_str()),
+            Some(session.as_str()),
+            "stripe webhook retries",
+        ),
+        (Some(pm.id.as_str()), None, "Stripe refunds"),
+    ];
+    // Ids are random: compare as sets.
     seen.sort();
-    assert_eq!(
-        seen,
-        [
-            (None, None, "Billing"),
-            (
-                Some(eng.id.as_str()),
-                Some(session.as_str()),
-                "stripe webhook retries"
-            ),
-            (Some(pm.id.as_str()), None, "Stripe refunds"),
-        ]
-    );
+    want.sort();
+    assert_eq!(seen, want);
     assert_eq!(
         project_hits(&f.core.lock().db, 2, &roster, "stripe", 1)
             .unwrap()
