@@ -30,6 +30,8 @@ export interface PaletteHooks {
   sessions(mate: MateView): void
   /** Asks which mate gets the run's active step (docs/PROJECTS-PHASE-4.md, 4.7). */
   reassignRun(run: RunView): void
+  /** Lists the project's backlog, then asks which mate picks the session up (docs/PROJECTS-PHASE-5.md, 5.4). */
+  pickUp(): void
   newMate(): void
   everyMate(): void
   /** The inbox stack: what needs you, working, later, settled. */
@@ -141,6 +143,8 @@ export function paletteActions(
     commands: SlashCommand[]
     /** The newest runs: each one still going gets "Reassign the current step of …". */
     runs?: RunView[]
+    /** Sessions in the active project's backlog: with any, "Pick up from the backlog…". */
+    backlog?: number
     /** Workspace names, so typing one finds it: there's no cap on workspaces. */
     names?: ReadonlyMap<number, string>
     /** The lead each workspace's owner picked (`WorkspaceView.lead`). */
@@ -185,6 +189,8 @@ export function paletteActions(
     if (r.active && runPhase(r) !== 'shipped')
       out.push({ id: `reassign-run:${r.id}`, group: 'Mates', label: t('Reassign the current step of “{run}”…', { run: runTitle(r) }), hint: holder ? t('now with {name}', { name: label(holder) }) : undefined, run: () => h.reassignRun(r) })
   }
+  if (o.backlog)
+    out.push({ id: 'pickup', group: 'Mates', label: t('Pick up from the backlog…'), hint: t('sessions other agents ran here: {n}', { n: o.backlog }), run: h.pickUp })
   for (const n of o.workspaces)
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })
   out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })

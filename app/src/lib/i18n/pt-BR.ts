@@ -1470,6 +1470,13 @@ const ptBR: Record<string, string> = {
   'Reassign the current step of “{run}”…': 'Reatribuir a etapa atual de “{run}”…',
   'now with {name}': 'agora com {name}',
   "Give its current step, {name}'s session, to another mate": 'Passar a etapa atual, a sessão de {name}, para outro parça',
+  // 5.4: pick a session up from the backlog (lib/palette.ts, lib/backlog.ts, views/Bar.tsx)
+  'Pick up from the backlog…': 'Pegar do backlog…',
+  'sessions other agents ran here: {n}': 'sessões que outros agentes rodaram aqui: {n}',
+  '{agent} · {age}': '{agent} · {age}',
+  'Pick up which session? Type to filter, then ⏎': 'Pegar qual sessão? Digite para filtrar, depois ⏎',
+  'Who picks up “{title}”? 1–9 or a name, then ⏎': 'Quem pega “{title}”? 1–9 ou um nome, depois ⏎',
+  '{name} picked up “{title}”.': '{name} pegou “{title}”.',
 }
 
 export default ptBR
