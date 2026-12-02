@@ -113,7 +113,7 @@ export function IssueTab({
               onClick={async () => {
                 setError(null)
                 try {
-                  await bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: issueTask(issue) })
+                  await bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text: issueTask(issue), via: 'box' })
                   setGiven(true)
                 } catch (e) {
                   setError(String((e as Error).message ?? e))

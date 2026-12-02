@@ -100,7 +100,7 @@ export function PullTab({
   const tell = async (text: string, what: string) => {
     setActError(null)
     try {
-      await bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text })
+      await bridge.api('POST', '/v1/messages', { targets: { ids: [mateId] }, text, via: 'box' })
       setSent(what)
       setTimeout(() => setSent(null), 2500)
       return true
