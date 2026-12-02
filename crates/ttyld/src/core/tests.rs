@@ -1907,7 +1907,8 @@ async fn handoff_reaches_the_named_mate_with_its_sender() {
     // Errors go back to the sender as the tool result.
     let err = handoff(&f.core, &pm.id, pc, "pm", "x").unwrap_err();
     assert!(err.contains("that's you"), "{err}");
-    let err = handoff(&f.core, &pm.id, pc, "design", "x").unwrap_err();
+    // A name no new mate can have isn't a proposal.
+    let err = handoff(&f.core, &pm.id, pc, "design team", "x").unwrap_err();
     assert!(
         err.contains("is in workspace 1 and") && err.contains("Mates there: #2 eng"),
         "{err}"
@@ -6775,6 +6776,7 @@ mod consolidate;
 mod grants;
 mod launch;
 mod lead;
+mod proposals;
 mod recall;
 mod roster;
 mod router;

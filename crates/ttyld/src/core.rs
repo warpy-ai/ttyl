@@ -1466,7 +1466,7 @@ impl Core {
                         group: None,
                         deliveries: Vec::new(),
                         created: Vec::new(),
-                        route: Some(route),
+                        route: Some(*route),
                     })
                 }
             },
@@ -2127,11 +2127,21 @@ impl Core {
                 }
             }
             let result = self.on_handoff(mate_id, conn, &to, &task, context.as_deref())?;
-            return Some(DaemonFrame::Ack {
-                req,
-                ok: result.is_ok(),
-                error: result.err(),
-                artifact: None,
+            return Some(match result {
+                // A proposal's answer: the task waits for the owner.
+                Ok(Some(text)) => DaemonFrame::Answer { req, text },
+                Ok(None) => DaemonFrame::Ack {
+                    req,
+                    ok: true,
+                    error: None,
+                    artifact: None,
+                },
+                Err(e) => DaemonFrame::Ack {
+                    req,
+                    ok: false,
+                    error: Some(e),
+                    artifact: None,
+                },
             });
         }
         // Publishing takes the lock itself.
@@ -3817,11 +3827,14 @@ macro_rules! route_json {
             'reassigned_from', CASE WHEN r.rule = 'owner'
                                THEN (SELECT COALESCE(json_extract(o.decision, '$.continue.mate_id'),
                                                      json_extract(o.decision, '$.switch_back.mate_id'),
-                                                     json_extract(o.decision, '$.clear.mate_id'))
+                                                     json_extract(o.decision, '$.clear.mate_id'),
+                                                     json_extract(o.decision, '$.propose.mate_id'))
                                      FROM routes o WHERE o.replaced_by = r.id) END,
             'reassigned_to', CASE WHEN r.replaced_by IS NOT NULL
                              THEN (SELECT json_extract(n.decision, '$.continue.mate_id')
-                                   FROM routes n WHERE n.id = r.replaced_by) END)"
+                                   FROM routes n WHERE n.id = r.replaced_by) END,
+            'from', r.from_id,
+            'text', CASE WHEN r.state = 'proposed' THEN r.text END)"
     };
 }
 

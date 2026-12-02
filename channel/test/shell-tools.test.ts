@@ -78,6 +78,15 @@ describe.skipIf(!existsSync(TTYL))('ttyl handoff from a mate shell', () => {
     ])
   })
 
+  test("a handoff to a name nobody has prints ttyld's proposal answer", async () => {
+    const { hub } = fakeHub()
+    const proposal = "proposed a new mate `billing2` to the owner; it gets the task once they accept. Now reply to the person with one line"
+    hub.request = async () => proposal
+    const sock = await start(hub)
+    const r = await ttyl(['handoff', 'billing2', 'set up refunds'], { TTYL_TOOLS_SOCKET: sock })
+    expect(r).toEqual({ out: proposal, err: '', code: 0 })
+  })
+
   test("ttyld's refusal comes back on stderr with exit 1", async () => {
     const { hub } = fakeHub('this run has had 12 handoffs; tell the person instead')
     const sock = await start(hub)

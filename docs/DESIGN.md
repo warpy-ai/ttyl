@@ -433,6 +433,16 @@ A message ttyld routed (docs/PROJECTS-PHASE-4.md, 4.5) carries a chip that says 
 - **Reassign** opens the project's roster over the bar, every mate but the one that has it: 1–9 picks by number, or type a name and ⏎. The mate you pick gets the message; the first one gives it back as for an undo, or keeps it and its answer if it already answered. The bar's chip then reads "→ #3 review · reassigned from #2 eng", and ⌘Z undoes that in turn.
 - **In the box.** The owner's message carries the chip when the router or the lead rule decided, or you reassigned it: "→ #2 eng · ↩ resumed “login fix”", "→ #2 eng · new session “CSV export”", "→ #1 pm · lead: the router timed out", "→ #3 review · reassigned from #2 eng". The first mate's copy reads "reassigned to #3 review", or "withdrawn". A click on a chip that can still move opens **Undo** and **Reassign…**, which the bar runs.
 
+### Proposed mates
+
+Work that fits no mate gets a card instead of a guess (docs/PROJECTS-PHASE-4.md, 4.6). The router, or a mate handing work to a name nobody has, proposes a new mate, and nothing starts until you answer.
+
+- **The card** sits above the field, for the oldest open proposal in the project you are in: "new mate: billing (payments, Stripe webhooks)", with what you sent on a second line, or "pm proposes a new mate: billing2 (…)" for a handoff.
+- **Keys**, while the field is empty: ⏎ starts the mate in the project, on the model new mates get, with that name and role, and opens its box with the message; 1–9 gives the message to that mate instead; Esc puts your message back in the field, or declines the handoff (the sender hears nobody got it). ⌘R, or **Give to…**, opens the roster to pick by name. With text in the field every key types.
+- **A name taken meanwhile** is refused with the clash ("#4 billing is in shop now, …"), and the card stays.
+- ⌘K "Answer the proposal…" lists the ones the card isn't showing (other projects, newer ones) and puts the one you pick on the card.
+- A started mate's message carries the chip "→ #6 billing · new mate", which undoes and reassigns like any other.
+
 ### Settings sheet
 
 The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Workspaces…", "Skills…", "Routines…", "Profiles…", "Apps…" and "Phone…" open Settings as a [sheet](#sheets). Its sections (Workspaces, Apps, Skills, Routines, Profiles, Voice & alerts, Router, Phone, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. Esc or × closes it.
