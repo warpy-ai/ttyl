@@ -169,6 +169,47 @@ public final class Client: @unchecked Sendable {
         _ = try await raw("DELETE", "/v1/mates/\(mateId)/queue/\(msgId)")
     }
 
+    // ---- routes, sessions and runs (docs/PROJECTS-PHASE-4.md) ----------------
+
+    /// The open proposals of a new mate, oldest first.
+    public func proposals() async throws -> [RouteView] { try await get("/v1/routes/proposed") }
+
+    /// Takes a route's message back: what you sent, for the field.
+    public func undo(route id: String) async throws -> UndoneRoute {
+        try Wire.decoder().decode(UndoneRoute.self, from: try await raw("POST", "/v1/routes/\(id)/undo"))
+    }
+
+    /// Sends a route's message to mate `mateId` instead. Answers with the new route.
+    public func reassign(route id: String, to mateId: String) async throws -> RouteView {
+        try await post("/v1/routes/\(id)/reassign", ["mate_id": mateId])
+    }
+
+    /// Your yes to a proposed mate: it starts and gets the message, or with
+    /// `mateId` a mate there is gets it. Answers with the route that delivered it.
+    public func accept(route id: String, giving mateId: String? = nil) async throws -> RouteView {
+        try await post("/v1/routes/\(id)/accept", mateId.map { ["mate_id": $0] } ?? [:])
+    }
+
+    /// A mate's sessions, its current one included.
+    public func sessions(of mateId: String) async throws -> [SessionView] {
+        try await get("/v1/mates/\(mateId)/sessions")
+    }
+
+    /// Gives a session, with its messages, to another mate in its project.
+    public func reassign(session id: String, to mateId: String) async throws -> SessionView {
+        try await post("/v1/sessions/\(id)/reassign", ["mate_id": mateId])
+    }
+
+    /// The newest runs of handoffs.
+    public func runs(limit: Int = 10) async throws -> [RunView] {
+        try await get("/v1/runs", query: [URLQueryItem(name: "limit", value: String(limit))])
+    }
+
+    /// Gives a run's current step to another mate.
+    public func reassign(run id: String, to mateId: String) async throws -> SessionView {
+        try await post("/v1/runs/\(id)/reassign", ["mate_id": mateId])
+    }
+
     /// Publishes an older version's bytes again as the newest. Nothing
     /// changes when they equal the latest's. Answers with the artifact after.
     public func restore(_ id: String, version: Int) async throws -> ArtifactView {
@@ -190,6 +231,11 @@ public final class Client: @unchecked Sendable {
 
     func get<T: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> T {
         let data = try await raw("GET", path, query: query)
+        return try Wire.decoder().decode(T.self, from: data)
+    }
+
+    func post<T: Decodable>(_ path: String, _ body: [String: String]) async throws -> T {
+        let data = try await raw("POST", path, body: try JSONSerialization.data(withJSONObject: body))
         return try Wire.decoder().decode(T.self, from: data)
     }
 

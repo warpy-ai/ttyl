@@ -1,0 +1,289 @@
+import XCTest
+@testable import TtylKit
+
+// Routes, proposals, sessions and runs as ttyld serializes them
+// (crates/ttyl-api/src/api.rs; docs/PROJECTS-PHASE-4.md, 4.9).
+final class RouteWireTests: XCTestCase {
+    func decode<T: Decodable>(_ type: T.Type, _ json: String) throws -> T {
+        try Wire.decoder().decode(T.self, from: Data(json.utf8))
+    }
+
+    func testDecodesAMessageWithAndWithoutARoute() throws {
+        let routed = try decode(Message.self, #"""
+        {"id":"x1","mate_id":"m2","role":"user","text":"the login redirect is back","group":null,
+         "recipients":null,"reply_to":null,"options":[],"file":null,"created_at":5,"session":"se_1",
+         "route":{"rule":"router","id":"rt_1","state":"delivered","workspace":2,
+                  "decision":{"switch_back":{"mate_id":"m2","session_id":"se_1"}},
+                  "session_title":"login redirect loop"},
+         "withdrawn":true}
+        """#)
+        XCTAssertEqual(routed.route, RouteView(
+            id: "rt_1", rule: .router, state: .delivered, workspace: 2,
+            decision: .switchBack(mateId: "m2", sessionId: "se_1"), sessionTitle: "login redirect loop"))
+        XCTAssertTrue(routed.withdrawn)
+
+        let plain = try decode(Message.self, #"{"id":"x2","mate_id":"m2","role":"user","text":"hi","created_at":6}"#)
+        XCTAssertNil(plain.route)
+        XCTAssertFalse(plain.withdrawn)
+    }
+
+    func testEncodesAnAskWithItsProjectAndNoVia() throws {
+        let ask = String(decoding: try Wire.encoder().encode(SendMessage(ask: "write the CSV spec", project: 2)), as: UTF8.self)
+        XCTAssertTrue(ask.contains(#""route":2"#), ask)
+        XCTAssertTrue(ask.contains(#""ids":[]"#), ask)
+        XCTAssertFalse(ask.contains(#""via""#), ask)
+        XCTAssertFalse(ask.contains(#""new_workspace""#), ask)
+
+        let box = String(decoding: try Wire.encoder().encode(SendMessage(to: ["m1"], text: "yes")), as: UTF8.self)
+        XCTAssertTrue(box.contains(#""via":"box""#), box)
+        XCTAssertFalse(box.contains(#""route""#), box)
+        let new = String(decoding: try Wire.encoder().encode(SendMessage(newMate: "fix it", workspace: 2, model: nil)), as: UTF8.self)
+        XCTAssertTrue(new.contains(#""via":"new""#), new)
+        XCTAssertFalse(new.contains(#""route""#), new)
+    }
+
+    func testDecodesEveryRouteState() throws {
+        let states: [(String, RouteState)] = [
+            ("deciding", .deciding), ("delivered", .delivered), ("proposed", .proposed),
+            ("undone", .undone), ("reassigned", .reassigned),
+            // A newer ttyld's state reads as ttyld's default.
+            ("pondering", .delivered),
+        ]
+        for (raw, want) in states {
+            let r = try decode(RouteView.self, #"{"rule":"router","id":"rt","state":"\#(raw)","workspace":1}"#)
+            XCTAssertEqual(r.state, want, raw)
+        }
+        let rules: [(String, RouteRule)] = [
+            ("mention", .mention), ("leading", .leading), ("sticky", .sticky), ("box", .box), ("new", .new),
+            ("only_mate", .onlyMate), ("router", .router), ("lead", .lead), ("owner", .owner),
+            ("handoff", .handoff), ("unknown", .unknown), ("psychic", .unknown),
+        ]
+        for (raw, want) in rules {
+            XCTAssertEqual(try decode(RouteView.self, #"{"rule":"\#(raw)"}"#).rule, want, raw)
+        }
+    }
+
+    func testDecodesEveryDecision() throws {
+        let decisions: [(String, RouteDecision)] = [
+            (#"{"continue":{"mate_id":"m1"}}"#, .continue(mateId: "m1")),
+            (#"{"switch_back":{"mate_id":"m1","session_id":"se_2"}}"#, .switchBack(mateId: "m1", sessionId: "se_2")),
+            (#"{"clear":{"mate_id":"m1","title":"CSV export"}}"#, .clear(mateId: "m1", title: "CSV export")),
+            (#"{"clear":{"mate_id":"m1","title":null}}"#, .clear(mateId: "m1", title: nil)),
+            (#"{"propose":{"name":"billing","role":"payments"}}"#, .propose(name: "billing", role: "payments", mateId: nil)),
+            (#"{"propose":{"name":"billing","role":"payments","mate_id":"m6"}}"#, .propose(name: "billing", role: "payments", mateId: "m6")),
+        ]
+        for (json, want) in decisions {
+            let r = try decode(RouteView.self, #"{"rule":"router","id":"rt","state":"delivered","decision":\#(json)}"#)
+            XCTAssertEqual(r.decision, want, json)
+            // And back, as ttyld reads it.
+            let again = try decode(RouteDecision.self, String(decoding: try Wire.encoder().encode(want), as: UTF8.self))
+            XCTAssertEqual(again, want, json)
+        }
+        XCTAssertEqual(RouteDecision.propose(name: "b", role: "", mateId: nil).mateId, nil)
+        XCTAssertEqual(RouteDecision.clear(mateId: "m3", title: nil).mateId, "m3")
+        // Deciding has none; a decision this phone doesn't know leaves the rest.
+        XCTAssertNil(try decode(RouteView.self, #"{"rule":"router","id":"rt","state":"deciding","decision":null}"#).decision)
+        let future = try decode(RouteView.self, #"{"rule":"router","id":"rt","state":"delivered","decision":{"split":{"mate_id":"m1"}}}"#)
+        XCTAssertNil(future.decision)
+        XCTAssertEqual(future.id, "rt")
+    }
+
+    func testDecodesAProposal() throws {
+        let list = try decode([RouteView].self, #"""
+        [{"rule":"router","id":"rt_7","state":"proposed","workspace":1,
+          "decision":{"propose":{"name":"finance","role":"Drafts payroll and files sales tax."}},
+          "text":"draft the March payroll"},
+         {"rule":"handoff","id":"rt_8","state":"proposed","workspace":1,
+          "decision":{"propose":{"name":"billing2","role":"Spec the refund webhooks"}},
+          "from":"m1","text":"Spec the refund webhooks\nwith retries"}]
+        """#)
+        XCTAssertEqual(list.map(\.id), ["rt_7", "rt_8"])
+        XCTAssertEqual(list[0].proposed?.name, "finance")
+        XCTAssertEqual(list[0].proposed?.role, "Drafts payroll and files sales tax.")
+        XCTAssertEqual(list[0].text, "draft the March payroll")
+        XCTAssertNil(list[0].from)
+        XCTAssertNil(list[0].mateId)
+        XCTAssertEqual(list[1].rule, .handoff)
+        XCTAssertEqual(list[1].from, "m1")
+        XCTAssertEqual(list[1].chip, .proposal(name: "billing2", role: "Spec the refund webhooks"))
+        XCTAssertFalse(list[1].chipped)
+        XCTAssertFalse(list[1].movable)
+    }
+
+    func testDecodesWhatTheMovesAnswer() throws {
+        let sent = try decode(SendResult.self, #"""
+        {"group":null,"deliveries":[],"created":[],"route":{"rule":"router","id":"rt_1","state":"deciding","workspace":1}}
+        """#)
+        XCTAssertEqual(sent.route?.state, .deciding)
+        XCTAssertEqual(sent.route?.chip, .routing)
+        let only = try decode(SendResult.self, #"{"group":null,"deliveries":[{"mate_id":"m1","msg_id":"x1"}],"created":[]}"#)
+        XCTAssertNil(only.route)
+        XCTAssertEqual(only.deliveries, [Delivery(mateId: "m1", msgId: "x1")])
+
+        let undone = try decode(UndoneRoute.self, #"""
+        {"route":{"rule":"router","id":"rt_1","state":"undone","workspace":1,"decision":{"continue":{"mate_id":"m1"}}},
+         "text":"fix the flaky login test"}
+        """#)
+        XCTAssertEqual(undone.text, "fix the flaky login test")
+        XCTAssertEqual(undone.route.chip, .undone)
+        XCTAssertTrue(undone.attachments.isEmpty)
+    }
+
+    func testChipsSayWhereItWent() {
+        func r(_ rule: RouteRule, _ state: RouteState, _ d: RouteDecision?, why: String? = nil, title: String? = nil,
+               from: String? = nil, to: String? = nil) -> RouteView {
+            RouteView(id: "rt", rule: rule, state: state, decision: d, why: why, sessionTitle: title,
+                      reassignedFrom: from, reassignedTo: to)
+        }
+        XCTAssertEqual(r(.router, .deciding, nil).chip, .routing)
+        XCTAssertEqual(r(.router, .delivered, .continue(mateId: "m2")).chip, .sent(to: "m2"))
+        XCTAssertEqual(r(.router, .delivered, .switchBack(mateId: "m2", sessionId: "s"), title: "login fix").chip,
+                       .resumed(to: "m2", title: "login fix"))
+        XCTAssertEqual(r(.router, .delivered, .clear(mateId: "m2", title: "CSV export")).chip,
+                       .newSession(to: "m2", title: "CSV export"))
+        XCTAssertEqual(r(.router, .delivered, .clear(mateId: "m2", title: "raw"), title: "CSV export").chip,
+                       .newSession(to: "m2", title: "CSV export"))
+        XCTAssertEqual(r(.lead, .delivered, .continue(mateId: "m1"), why: "timeout").chip, .lead(to: "m1", why: "timeout"))
+        XCTAssertEqual(r(.owner, .delivered, .continue(mateId: "m3"), from: "m2").chip, .reassigned(to: "m3", from: "m2"))
+        XCTAssertEqual(r(.router, .delivered, .propose(name: "billing", role: "", mateId: "m6")).chip, .newMate(to: "m6"))
+        XCTAssertEqual(r(.router, .undone, .continue(mateId: "m2")).chip, .undone)
+        XCTAssertEqual(r(.router, .reassigned, .continue(mateId: "m2"), to: "m3").chip, .reassignedTo("m3"))
+
+        // Chipped: what ttyld decided and your reassigns, never a fixed rule.
+        XCTAssertTrue(r(.router, .delivered, .continue(mateId: "m2")).chipped)
+        XCTAssertTrue(r(.lead, .delivered, .continue(mateId: "m1")).chipped)
+        XCTAssertTrue(r(.owner, .delivered, .continue(mateId: "m3")).chipped)
+        XCTAssertFalse(r(.onlyMate, .delivered, .continue(mateId: "m1")).chipped)
+        XCTAssertFalse(r(.box, .delivered, .continue(mateId: "m1")).chipped)
+        // Movable while deciding or delivered.
+        XCTAssertTrue(r(.router, .deciding, nil).movable)
+        XCTAssertTrue(r(.router, .delivered, .continue(mateId: "m2")).movable)
+        XCTAssertFalse(r(.router, .undone, .continue(mateId: "m2")).movable)
+        XCTAssertFalse(r(.router, .reassigned, .continue(mateId: "m2")).movable)
+        XCTAssertFalse(RouteView(id: "", rule: .router, state: .delivered).movable)
+    }
+
+    func testDecodesRouteAndSessionFrames() {
+        let route = StreamFrame.parse(#"{"seq":3,"type":"route","route":{"rule":"lead","id":"rt_2","state":"delivered","workspace":1,"decision":{"continue":{"mate_id":"m1"}},"why":"timeout"}}"#)
+        XCTAssertEqual(route?.event, .route(RouteView(id: "rt_2", rule: .lead, state: .delivered,
+                                                      decision: .continue(mateId: "m1"), why: "timeout")))
+        let session = StreamFrame.parse(#"{"seq":4,"type":"session","session":{"id":"se_1","title":"login fix","state":"waiting","agent":"claude","mate_id":"m3","run_id":null,"updated_at":9,"last_message":"ok","workspace":1}}"#)
+        XCTAssertEqual(session?.event, .session(SessionView(id: "se_1", title: "login fix", state: .waiting, mateId: "m3",
+                                                            updatedAt: 9, lastMessage: "ok")))
+    }
+
+    func testDecodesARunAndItsActiveStep() throws {
+        let runs = try decode([RunView].self, #"""
+        [{"id":"run_1","started_at":1,"updated_at":5,
+          "steps":[{"id":"h1","run":"run_1","from_id":"m1","from_label":"#1 pm","to_id":"m2","to_label":"#2 eng",
+                    "task":"LIN-42: CSV export\nwith filters","msg_id":"x9","created_at":2}],
+          "merges":[{"id":"mg","state":"open"}],
+          "active":{"id":"se_9","title":"CSV export","state":"active","agent":"claude","mate_id":"m3","updated_at":5,"workspace":1}},
+         {"id":"run_2","started_at":1,"updated_at":2,"steps":[],"merges":[{"id":"a","state":"open"},{"id":"b","state":"merged"}]}]
+        """#)
+        XCTAssertEqual(runs[0].title, "LIN-42: CSV export")
+        XCTAssertEqual(runs[0].active?.mateId, "m3")
+        XCTAssertFalse(runs[0].shipped)
+        XCTAssertTrue(runs[0].involves("m1"))
+        XCTAssertTrue(runs[0].involves("m3"))
+        XCTAssertFalse(runs[0].involves("m4"))
+        XCTAssertTrue(runs[1].shipped)
+        XCTAssertNil(runs[1].active)
+    }
+}
+
+final class RouteBoardTests: XCTestCase {
+    func frame(_ e: StreamEvent) -> StreamFrame { StreamFrame(seq: nil, event: e) }
+
+    func proposal(_ id: String, _ state: RouteState = .proposed) -> RouteView {
+        RouteView(id: id, rule: .router, state: state, decision: .propose(name: "billing", role: "payments", mateId: nil),
+                  text: "set up Stripe")
+    }
+
+    func testRouteEventsKeepTheOpenProposalsInOrder() {
+        var b = Board()
+        b.apply(frame(.route(proposal("rt_1"))))
+        b.apply(frame(.route(proposal("rt_2"))))
+        XCTAssertEqual(b.proposals.map(\.id), ["rt_1", "rt_2"])
+        // Accepted: it delivered, so the card goes; the other stays.
+        var accepted = proposal("rt_1", .delivered)
+        accepted.decision = .propose(name: "billing", role: "payments", mateId: "m6")
+        b.apply(frame(.route(accepted)))
+        XCTAssertEqual(b.proposals.map(\.id), ["rt_2"])
+        // Put back.
+        b.apply(frame(.route(proposal("rt_2", .undone))))
+        XCTAssertTrue(b.proposals.isEmpty)
+        // A route that was never a proposal doesn't join.
+        b.apply(frame(.route(RouteView(id: "rt_3", rule: .router, state: .delivered, decision: .continue(mateId: "m1")))))
+        XCTAssertTrue(b.proposals.isEmpty)
+    }
+
+    func testAFollowedAskMovesOnWithTheStream() {
+        var b = Board()
+        let deciding = RouteView(id: "rt_1", rule: .router, state: .deciding)
+        b.follow(deciding)
+        // Someone else's route isn't followed.
+        b.apply(frame(.route(RouteView(id: "rt_9", rule: .router, state: .delivered, decision: .continue(mateId: "m1")))))
+        XCTAssertNil(b.routes["rt_9"])
+        let decided = RouteView(id: "rt_1", rule: .router, state: .delivered, decision: .continue(mateId: "m2"))
+        b.apply(frame(.route(decided)))
+        XCTAssertEqual(b.routes["rt_1"], decided)
+        // A message event carries the route as it reads now.
+        var undone = decided
+        undone.state = .undone
+        b.apply(frame(.message(Message(id: "x1", mateId: "m2", role: .user, text: "hi", createdAt: 1, route: undone, withdrawn: true))))
+        XCTAssertEqual(b.routes["rt_1"]?.state, .undone)
+        // An ask the router turns into a proposal shows as one.
+        b.follow(RouteView(id: "rt_2", rule: .router, state: .deciding))
+        b.apply(frame(.route(proposal("rt_2"))))
+        XCTAssertEqual(b.routes["rt_2"]?.state, .proposed)
+        XCTAssertEqual(b.proposals.map(\.id), ["rt_2"])
+    }
+
+    func testASessionMovesToItsNewMatesList() {
+        var b = Board()
+        let s1 = SessionView(id: "se_1", title: "login fix", state: .active, mateId: "pm", updatedAt: 5)
+        let s2 = SessionView(id: "se_2", title: "spec", state: .waiting, mateId: "pm", updatedAt: 3)
+        let e1 = SessionView(id: "se_3", title: "build", state: .active, mateId: "eng", updatedAt: 4)
+        b.sessions = ["pm": [s1, s2], "eng": [e1]]
+        b.runs = [RunView(id: "run_1", startedAt: 1, updatedAt: 2, steps: [], active: s1)]
+        // Reassigned to eng: it leaves pm's list and joins eng's, newest first.
+        var moved = s1
+        moved.mateId = "eng"
+        moved.state = .waiting
+        moved.updatedAt = 6
+        b.apply(frame(.session(moved)))
+        XCTAssertEqual(b.sessions["pm"]?.map(\.id), ["se_2"])
+        XCTAssertEqual(b.sessions["eng"]?.map(\.id), ["se_1", "se_3"])
+        XCTAssertEqual(b.runs[0].active?.mateId, "eng")
+        // A mate whose list the phone never opened gets none.
+        var other = e1
+        other.mateId = "review"
+        b.apply(frame(.session(other)))
+        XCTAssertEqual(b.sessions["eng"]?.map(\.id), ["se_1"])
+        XCTAssertNil(b.sessions["review"])
+    }
+
+    func testTheRosterHoldsOwnAndInvitedMatesButNoHelpers() {
+        var b = Board()
+        for m in [
+            Mate(id: "a", number: 2, workspace: 1),
+            Mate(id: "b", number: 1, workspace: 1),
+            Mate(id: "c", number: 3, workspace: 2, invited: [1]),
+            Mate(id: "d", number: 4, workspace: 2),
+            Mate(id: "h", number: 5, workspace: 1, parent: "a"),
+        ] { b.mates[m.id] = m }
+        XCTAssertEqual(b.roster(of: 1).map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(b.roster(of: 2).map(\.id), ["c", "d"])
+        XCTAssertTrue(b.roster(of: 3).isEmpty)
+    }
+
+    func testDecodesAMatesRoleAndInvites() throws {
+        let m = try Wire.decoder().decode(Mate.self, from: Data(#"{"id":"m","number":2,"name":"eng","workspace":1,"role":"fixes code","invited":[3],"session":"se_1"}"#.utf8))
+        XCTAssertEqual(m.role, "fixes code")
+        XCTAssertEqual(m.invited, [3])
+        XCTAssertEqual(m.session, "se_1")
+        XCTAssertEqual(m.tag, "#2 eng")
+        XCTAssertTrue(m.inRoster(3))
+    }
+}

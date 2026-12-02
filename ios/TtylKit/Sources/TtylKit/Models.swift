@@ -62,11 +62,17 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public var lastReply: String?
     public var settledSince: Int64?
     public var helperAsk: String?
+    /// What it does, in a line or two: the router reads it.
+    public var role: String?
+    /// The workspaces it is invited into, besides its own.
+    public var invited: [Int]
+    /// Its current session's id.
+    public var session: String?
 
     enum CodingKeys: String, CodingKey {
         case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
         case workspace, model, createdAt, statusSince, queued, parent, attention
-        case laterUntil, back, lastReply, settledSince, helperAsk
+        case laterUntil, back, lastReply, settledSince, helperAsk, role, invited, session
     }
 
     public init(
@@ -76,7 +82,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         createdAt: Int64 = 0, statusSince: Int64 = 0, queued: [QueuedMessage] = [],
         parent: String? = nil, attention: Attention = .settled, laterUntil: Int64? = nil,
         back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
-        helperAsk: String? = nil
+        helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil
     ) {
         self.id = id; self.number = number; self.name = name; self.profile = profile
         self.slot = slot; self.status = status; self.statusNote = statusNote
@@ -85,6 +91,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         self.queued = queued; self.parent = parent; self.attention = attention
         self.laterUntil = laterUntil; self.back = back; self.lastReply = lastReply
         self.settledSince = settledSince; self.helperAsk = helperAsk
+        self.role = role; self.invited = invited; self.session = session
     }
 
     public init(from decoder: Decoder) throws {
@@ -110,11 +117,18 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         lastReply = try c.decodeIfPresent(String.self, forKey: .lastReply)
         settledSince = try c.decodeIfPresent(Int64.self, forKey: .settledSince)
         helperAsk = try c.decodeIfPresent(String.self, forKey: .helperAsk)
+        role = try? c.decodeIfPresent(String.self, forKey: .role)
+        invited = (try? c.decodeIfPresent([Int].self, forKey: .invited)) ?? []
+        session = try? c.decodeIfPresent(String.self, forKey: .session)
     }
 
     /// `#3 inbox`, or `#3` for a mate without a name.
     public var label: String { name ?? "#\(number)" }
+    /// `#3 inbox`, as the Mac names a mate in a route's chip.
+    public var tag: String { name.map { "#\(number) \($0)" } ?? "#\(number)" }
     public var isHelper: Bool { parent != nil }
+    /// Whether it is in project `n`'s roster: its own, or invited in.
+    public func inRoster(_ n: Int) -> Bool { !isHelper && (workspace == n || invited.contains(n)) }
     /// Waiting on a message held until the usage limit resets.
     public var isHeld: Bool { queued.contains { $0.holdUntil != nil } }
 }
@@ -325,20 +339,26 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// On ttyld's prompt for a pass over a project's memory: the pass as it
     /// stands.
     public var memoryPass: MemoryPass?
+    /// On your message: how it found this mate, and what you did with it since.
+    public var route: RouteView?
+    /// You took it back after the mate's turn took it.
+    public var withdrawn: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, mateId, role, text, replyTo, options, createdAt, from, file, attachments, artifact
-        case wrapUp, memoryPass
+        case wrapUp, memoryPass, route, withdrawn
     }
 
     public init(id: String, mateId: String, role: Role, text: String, createdAt: Int64,
                 options: [String] = [], replyTo: String? = nil, from: String? = nil,
                 file: FileRef? = nil, attachments: [Attachment] = [],
-                artifact: ArtifactRef? = nil, wrapUp: Bool = false, memoryPass: MemoryPass? = nil) {
+                artifact: ArtifactRef? = nil, wrapUp: Bool = false, memoryPass: MemoryPass? = nil,
+                route: RouteView? = nil, withdrawn: Bool = false) {
         self.id = id; self.mateId = mateId; self.role = role; self.text = text
         self.createdAt = createdAt; self.options = options; self.replyTo = replyTo
         self.from = from; self.file = file; self.attachments = attachments
         self.artifact = artifact; self.wrapUp = wrapUp; self.memoryPass = memoryPass
+        self.route = route; self.withdrawn = withdrawn
     }
 
     public init(from decoder: Decoder) throws {
@@ -356,6 +376,8 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         artifact = try? c.decodeIfPresent(ArtifactRef.self, forKey: .artifact)
         wrapUp = (try? c.decodeIfPresent(Bool.self, forKey: .wrapUp)) ?? false
         memoryPass = try? c.decodeIfPresent(MemoryPass.self, forKey: .memoryPass)
+        route = try? c.decodeIfPresent(RouteView.self, forKey: .route)
+        withdrawn = (try? c.decodeIfPresent(Bool.self, forKey: .withdrawn)) ?? false
     }
 
     /// The prompt ttyld itself sent the mate in your place, if this is one.
@@ -544,7 +566,11 @@ public struct SendMessage: Codable, Equatable, Sendable {
     public var newModel: String?
     public var steer: Bool = false
     public var atReset: Bool = false
-    public var via: Via
+    /// Which rule addressed it; none when ttyld routes it.
+    public var via: Via?
+    /// With no targets: ttyld finds its mate in project `n`
+    /// (docs/PROJECTS-PHASE-4.md, 4.4). Without it, no targets start a mate.
+    public var route: Int?
 
     /// From a mate's screen: `box`.
     public init(to ids: [String], text: String, steer: Bool = false, atReset: Bool = false) {
@@ -559,17 +585,408 @@ public struct SendMessage: Codable, Equatable, Sendable {
         self.newWorkspace = workspace; self.newModel = model
         self.via = .new
     }
+
+    /// Asks project `n`: ttyld picks the mate.
+    public init(ask text: String, project n: Int) {
+        self.targets = Targets(); self.text = text
+        self.route = n
+    }
+}
+
+public struct Delivery: Codable, Equatable, Sendable {
+    public var mateId: String
+    public var msgId: String
+
+    public init(mateId: String, msgId: String) { self.mateId = mateId; self.msgId = msgId }
 }
 
 public struct SendResult: Codable, Equatable, Sendable {
     /// Mates started by this message.
     public var created: [String]
+    /// The mates it reached, and its message in each.
+    public var deliveries: [Delivery]
+    /// An ask waiting for the router: its route, `deciding`. A route event
+    /// says where it went.
+    public var route: RouteView?
 
-    enum CodingKeys: String, CodingKey { case created }
+    enum CodingKeys: String, CodingKey { case created, deliveries, route }
+
+    public init(created: [String] = [], deliveries: [Delivery] = [], route: RouteView? = nil) {
+        self.created = created; self.deliveries = deliveries; self.route = route
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         created = try c.decodeIfPresent([String].self, forKey: .created) ?? []
+        deliveries = (try? c.decodeIfPresent([Delivery].self, forKey: .deliveries)) ?? []
+        route = try? c.decodeIfPresent(RouteView.self, forKey: .route)
+    }
+}
+
+// ---- routes (docs/PROJECTS-PHASE-4.md, 4.4 to 4.7) -------------------------
+
+/// How a message found its mate: the client's `Via`, or a rule ttyld ran.
+public enum RouteRule: String, Codable, Sendable {
+    case mention, leading, sticky, box, new
+    /// The only open mate in the project.
+    case onlyMate = "only_mate"
+    /// The router call picked it.
+    case router
+    /// The router call failed, so it went to the project's lead.
+    case lead
+    /// You reassigned it.
+    case owner
+    /// A mate handed work to a name nobody has: a proposal from that mate.
+    case handoff
+    case unknown
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = RouteRule(rawValue: raw) ?? .unknown
+    }
+}
+
+/// Where a route stands.
+public enum RouteState: String, Codable, Sendable {
+    /// The router call runs, or it waits behind one in its project.
+    case deciding
+    /// Its message went to the mate.
+    case delivered
+    /// It proposed a new mate, and waits for you.
+    case proposed
+    /// You took it back.
+    case undone
+    /// You sent it to another mate, on a new route.
+    case reassigned
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = RouteState(rawValue: raw) ?? .delivered
+    }
+}
+
+/// Where a route sent its message.
+public enum RouteDecision: Equatable, Sendable {
+    /// The mate's current session.
+    case `continue`(mateId: String)
+    /// One of the mate's earlier sessions.
+    case switchBack(mateId: String, sessionId: String)
+    /// A new session of the mate's.
+    case clear(mateId: String, title: String?)
+    /// A new mate, which waits for you; `mateId` is the one your accept started.
+    case propose(name: String, role: String, mateId: String?)
+
+    /// The mate it sends the message to; none for a proposal not accepted yet.
+    public var mateId: String? {
+        switch self {
+        case .continue(let id), .switchBack(let id, _), .clear(let id, _): return id
+        case .propose(_, _, let id): return id
+        }
+    }
+}
+
+extension RouteDecision: Codable {
+    // ttyld tags each with its name: `{"switch_back": {"mate_id": …, "session_id": …}}`.
+    enum Kind: String, CodingKey { case `continue`, switchBack, clear, propose }
+    enum Field: String, CodingKey { case mateId, sessionId, title, name, role }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Kind.self)
+        guard let kind = c.allKeys.first else {
+            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "no decision"))
+        }
+        let f = try c.nestedContainer(keyedBy: Field.self, forKey: kind)
+        switch kind {
+        case .continue:
+            self = .continue(mateId: try f.decode(String.self, forKey: .mateId))
+        case .switchBack:
+            self = .switchBack(mateId: try f.decode(String.self, forKey: .mateId),
+                               sessionId: try f.decode(String.self, forKey: .sessionId))
+        case .clear:
+            self = .clear(mateId: try f.decode(String.self, forKey: .mateId),
+                          title: try f.decodeIfPresent(String.self, forKey: .title))
+        case .propose:
+            self = .propose(name: try f.decode(String.self, forKey: .name),
+                            role: try f.decodeIfPresent(String.self, forKey: .role) ?? "",
+                            mateId: try f.decodeIfPresent(String.self, forKey: .mateId))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Kind.self)
+        switch self {
+        case .continue(let id):
+            var f = c.nestedContainer(keyedBy: Field.self, forKey: .continue)
+            try f.encode(id, forKey: .mateId)
+        case .switchBack(let id, let session):
+            var f = c.nestedContainer(keyedBy: Field.self, forKey: .switchBack)
+            try f.encode(id, forKey: .mateId)
+            try f.encode(session, forKey: .sessionId)
+        case .clear(let id, let title):
+            var f = c.nestedContainer(keyedBy: Field.self, forKey: .clear)
+            try f.encode(id, forKey: .mateId)
+            try f.encodeIfPresent(title, forKey: .title)
+        case .propose(let name, let role, let id):
+            var f = c.nestedContainer(keyedBy: Field.self, forKey: .propose)
+            try f.encode(name, forKey: .name)
+            try f.encode(role, forKey: .role)
+            try f.encodeIfPresent(id, forKey: .mateId)
+        }
+    }
+}
+
+/// How one of your messages found its mate, and what you did with it since.
+public struct RouteView: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var rule: RouteRule
+    public var state: RouteState
+    /// The project it was routed in.
+    public var workspace: Int
+    /// `nil` while deciding (or a decision this phone doesn't know).
+    public var decision: RouteDecision?
+    /// Why it went to the lead: `timeout`, `no such mate`, ….
+    public var why: String?
+    /// The session it went into, after a switch back or a clear.
+    public var sessionTitle: String?
+    /// On a reassign's route: the mate you took it from.
+    public var reassignedFrom: String?
+    /// On a reassigned route: the mate you sent it to.
+    public var reassignedTo: String?
+    /// On a mate's handoff that waits as a proposal: that mate.
+    public var from: String?
+    /// On a proposal: what the new mate gets.
+    public var text: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, rule, state, workspace, decision, why, sessionTitle, reassignedFrom, reassignedTo, from, text
+    }
+
+    public init(id: String, rule: RouteRule, state: RouteState, workspace: Int = 1,
+                decision: RouteDecision? = nil, why: String? = nil, sessionTitle: String? = nil,
+                reassignedFrom: String? = nil, reassignedTo: String? = nil, from: String? = nil,
+                text: String? = nil) {
+        self.id = id; self.rule = rule; self.state = state; self.workspace = workspace
+        self.decision = decision; self.why = why; self.sessionTitle = sessionTitle
+        self.reassignedFrom = reassignedFrom; self.reassignedTo = reassignedTo
+        self.from = from; self.text = text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? ""
+        rule = try c.decodeIfPresent(RouteRule.self, forKey: .rule) ?? .unknown
+        state = try c.decodeIfPresent(RouteState.self, forKey: .state) ?? .delivered
+        workspace = try c.decodeIfPresent(Int.self, forKey: .workspace) ?? 1
+        decision = try? c.decodeIfPresent(RouteDecision.self, forKey: .decision)
+        why = try c.decodeIfPresent(String.self, forKey: .why)
+        sessionTitle = try c.decodeIfPresent(String.self, forKey: .sessionTitle)
+        reassignedFrom = try c.decodeIfPresent(String.self, forKey: .reassignedFrom)
+        reassignedTo = try c.decodeIfPresent(String.self, forKey: .reassignedTo)
+        from = try c.decodeIfPresent(String.self, forKey: .from)
+        text = try c.decodeIfPresent(String.self, forKey: .text)
+    }
+
+    /// The mate it sent its message to.
+    public var mateId: String? { decision?.mateId }
+
+    /// Shown as a chip: what ttyld decided, and your reassigns. A proposal
+    /// has its card instead, and a mention or a box needs no chip.
+    public var chipped: Bool {
+        (rule == .router || rule == .lead || rule == .owner) && state != .proposed
+    }
+
+    /// Whether an undo or a reassign may still apply. ttyld refuses the
+    /// rest with why: an undo of a message its mate answered.
+    public var movable: Bool { !id.isEmpty && (state == .deciding || state == .delivered) }
+
+    /// The proposed mate's name and role, on a proposal.
+    public var proposed: (name: String, role: String)? {
+        if case .propose(let name, let role, _) = decision { return (name, role) }
+        return nil
+    }
+
+    /// What its chip says, in the Mac's words (app/src/lib/routing.ts,
+    /// `routeLine`); the app fills in the names.
+    public var chip: RouteChip {
+        switch state {
+        case .proposed: return .proposal(name: proposed?.name, role: proposed?.role)
+        case .undone: return .undone
+        case .reassigned: return .reassignedTo(reassignedTo)
+        case .deciding, .delivered: break
+        }
+        guard state == .delivered, let to = mateId, let decision else { return .routing }
+        if rule == .owner { return .reassigned(to: to, from: reassignedFrom) }
+        if rule == .lead { return .lead(to: to, why: why) }
+        switch decision {
+        case .switchBack: return .resumed(to: to, title: sessionTitle ?? "")
+        case .clear(_, let title): return .newSession(to: to, title: sessionTitle ?? title ?? "")
+        case .propose: return .newMate(to: to)
+        case .continue: return .sent(to: to)
+        }
+    }
+}
+
+/// A route's chip, by kind. Mates are by id.
+public enum RouteChip: Equatable, Sendable {
+    /// The router is deciding.
+    case routing
+    /// The current session of mate `to`.
+    case sent(to: String)
+    case resumed(to: String, title: String)
+    case newSession(to: String, title: String)
+    /// The mate your accept of a proposal started.
+    case newMate(to: String)
+    /// The router failed, so the lead got it.
+    case lead(to: String, why: String?)
+    /// You gave it to `to`, from `from` when the router had picked one.
+    case reassigned(to: String, from: String?)
+    case undone
+    /// Moved on to another mate, `nil` when ttyld didn't say which.
+    case reassignedTo(String?)
+    /// A new mate waits for you.
+    case proposal(name: String?, role: String?)
+}
+
+/// `POST /v1/routes/{id}/undo`: the route, now `undone`, and what you sent.
+public struct UndoneRoute: Codable, Equatable, Sendable {
+    public var route: RouteView
+    public var text: String
+    public var attachments: [Attachment]
+
+    enum CodingKeys: String, CodingKey { case route, text, attachments }
+
+    public init(route: RouteView, text: String, attachments: [Attachment] = []) {
+        self.route = route; self.text = text; self.attachments = attachments
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        route = try c.decode(RouteView.self, forKey: .route)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        attachments = (try? c.decodeIfPresent([Attachment].self, forKey: .attachments)) ?? []
+    }
+}
+
+// ---- sessions and runs (docs/PROJECTS-PHASE-4.md, 4.7) ---------------------
+
+public enum SessionState: String, Codable, Sendable {
+    case active, waiting, done, archived
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = SessionState(rawValue: raw) ?? .done
+    }
+}
+
+/// One piece of a mate's work (`GET /v1/mates/{id}/sessions`).
+public struct SessionView: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    /// Your first message in it, cut; "New session" until then.
+    public var title: String
+    public var state: SessionState
+    /// The agent it runs on.
+    public var agent: String
+    public var mateId: String?
+    /// The run of handoffs it belongs to.
+    public var runId: String?
+    public var updatedAt: Int64
+    public var lastMessage: String?
+    /// What it did, in one line, once wrapped up.
+    public var outcome: String?
+    public var workspace: Int
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, state, agent, mateId, runId, updatedAt, lastMessage, outcome, workspace
+    }
+
+    public init(id: String, title: String, state: SessionState = .done, agent: String = "claude",
+                mateId: String?, runId: String? = nil, updatedAt: Int64, lastMessage: String? = nil,
+                outcome: String? = nil, workspace: Int = 1) {
+        self.id = id; self.title = title; self.state = state; self.agent = agent
+        self.mateId = mateId; self.runId = runId; self.updatedAt = updatedAt
+        self.lastMessage = lastMessage; self.outcome = outcome; self.workspace = workspace
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        state = try c.decodeIfPresent(SessionState.self, forKey: .state) ?? .done
+        agent = try c.decodeIfPresent(String.self, forKey: .agent) ?? ""
+        mateId = try c.decodeIfPresent(String.self, forKey: .mateId)
+        runId = try c.decodeIfPresent(String.self, forKey: .runId)
+        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt) ?? 0
+        lastMessage = try c.decodeIfPresent(String.self, forKey: .lastMessage)
+        outcome = try c.decodeIfPresent(String.self, forKey: .outcome)
+        workspace = try c.decodeIfPresent(Int.self, forKey: .workspace) ?? 1
+    }
+}
+
+/// One step of a run: a mate handing work to another.
+public struct HandoffView: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var run: String
+    public var fromId: String
+    public var fromLabel: String
+    public var toId: String
+    public var toLabel: String
+    public var task: String
+    public var createdAt: Int64
+
+    public init(id: String, run: String, fromId: String, fromLabel: String, toId: String,
+                toLabel: String, task: String, createdAt: Int64) {
+        self.id = id; self.run = run; self.fromId = fromId; self.fromLabel = fromLabel
+        self.toId = toId; self.toLabel = toLabel; self.task = task; self.createdAt = createdAt
+    }
+}
+
+/// One chain of handoffs (`GET /v1/runs`).
+public struct RunView: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var startedAt: Int64
+    public var updatedAt: Int64
+    public var steps: [HandoffView]
+    /// Its last merge card merged: nothing left to move.
+    public var shipped: Bool
+    /// The session its latest handoff landed in: the step a reassign moves.
+    public var active: SessionView?
+
+    enum CodingKeys: String, CodingKey { case id, startedAt, updatedAt, steps, merges, active }
+    private struct Merge: Codable { var state: String }
+
+    public init(id: String, startedAt: Int64, updatedAt: Int64, steps: [HandoffView],
+                shipped: Bool = false, active: SessionView? = nil) {
+        self.id = id; self.startedAt = startedAt; self.updatedAt = updatedAt; self.steps = steps
+        self.shipped = shipped; self.active = active
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt) ?? 0
+        updatedAt = try c.decodeIfPresent(Int64.self, forKey: .updatedAt) ?? 0
+        steps = (try? c.decodeIfPresent([HandoffView].self, forKey: .steps)) ?? []
+        let merges = (try? c.decodeIfPresent([Merge].self, forKey: .merges)) ?? []
+        shipped = merges.last?.state == "merged"
+        active = try? c.decodeIfPresent(SessionView.self, forKey: .active)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(startedAt, forKey: .startedAt)
+        try c.encode(updatedAt, forKey: .updatedAt)
+        try c.encode(steps, forKey: .steps)
+        try c.encode(shipped ? [Merge(state: "merged")] : [], forKey: .merges)
+        try c.encodeIfPresent(active, forKey: .active)
+    }
+
+    /// Its headline: the first task handed over, first line.
+    public var title: String { steps.first?.task.split(separator: "\n").first.map(String.init) ?? "" }
+
+    /// Whether mate `id` handed or took a step of it, or holds its current one.
+    public func involves(_ mateId: String) -> Bool {
+        active?.mateId == mateId || steps.contains { $0.fromId == mateId || $0.toId == mateId }
     }
 }
 
