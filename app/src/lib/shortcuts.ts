@@ -19,6 +19,18 @@ export function boxShortcut(e: Pick<KeyboardEvent, 'metaKey' | 'altKey' | 'shift
   return null
 }
 
+/**
+ * ⌘Z undoes the bar's last route and ⌘R reassigns it
+ * (docs/PROJECTS-PHASE-4.md, 4.5). The bar applies them only with its
+ * field empty, so ⌘Z still undoes typing.
+ */
+export function routeShortcut(e: Pick<KeyboardEvent, 'metaKey' | 'altKey' | 'shiftKey' | 'ctrlKey' | 'code'>): 'undo' | 'reassign' | null {
+  if (!e.metaKey || e.altKey || e.shiftKey || e.ctrlKey) return null
+  if (e.code === 'KeyZ') return 'undo'
+  if (e.code === 'KeyR') return 'reassign'
+  return null
+}
+
 /** The window's shortcuts (docs/DESIGN.md, "Shortcuts"). */
 export function useWindowShortcuts(bridge: Bridge) {
   useEffect(() => {

@@ -11,7 +11,7 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
-use ttyl_api::api::{AddComment, AnswerMemoryPass, EditArtifact, PatchRouter};
+use ttyl_api::api::{AddComment, AnswerMemoryPass, EditArtifact, PatchRouter, ReassignRoute};
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, ClearMate,
     CloneRepo, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody,
@@ -72,6 +72,8 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route("/v1/agents", get(agents))
         .route("/v1/router", get(get_router).patch(patch_router))
+        .route("/v1/routes/{id}/undo", post(undo_route))
+        .route("/v1/routes/{id}/reassign", post(reassign_route))
         .route("/v1/plugins", get(plugins).post(add_plugin))
         .route("/v1/plugins/{name}", delete(remove_plugin))
         .route("/v1/skills", get(skills).post(add_skills))
@@ -454,6 +456,23 @@ async fn patch_router(
         .await
         .map_err(|e| CoreError::Internal(e.into()))??;
     Ok(Json(view))
+}
+
+/// Takes a route's message back (docs/PROJECTS-PHASE-4.md, 4.5).
+async fn undo_route(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.undo_route(&id)?))
+}
+
+/// Sends a route's message to another mate instead.
+async fn reassign_route(
+    State(core): State<Arc<Core>>,
+    Path(id): Path<String>,
+    Json(req): Json<ReassignRoute>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.reassign_route(&id, &req.mate_id)?))
 }
 
 async fn plugins(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

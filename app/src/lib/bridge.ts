@@ -2,7 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
-import type { ArtifactRef, StreamEvent } from './types.ts'
+import type { ArtifactRef, RouteView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
@@ -21,6 +21,9 @@ export type ManageTab =
   | 'router'
   | 'phone'
   | 'about'
+
+/** What you can do with a route after it sent its message. */
+export type RouteMove = 'undo' | 'reassign'
 
 export interface FolderInfo {
   exists: boolean
@@ -192,6 +195,9 @@ export interface Bridge extends Shell {
   /** Asks a mate's box to open its role line to edit (⌘K "Set …'s role…", the mate menu). */
   askRole(id: string): void
   onAskRole(cb: (id: string) => void): () => void
+  /** A route chip in a box asks the input bar to undo or reassign that route (docs/PROJECTS-PHASE-4.md, 4.5). */
+  askRoute(route: RouteView, move: RouteMove): void
+  onAskRoute(cb: (ask: { route: RouteView; move: RouteMove }) => void): () => void
   /** Shows a mate's box with its journal open beside the chat (⌘K, the mate menu). */
   openJournal(id: string): Promise<void>
   /** The box asked to open its journal: an ask made before the box listens waits for it. */

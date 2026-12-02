@@ -2,8 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { groupLabel, matchPalette, type PaletteAction } from '../lib/palette.ts'
 import { t } from '../lib/i18n/index.ts'
 
-/** The command palette over the input bar (⌘K). */
-export function Palette({ actions, onClose }: { actions: PaletteAction[]; onClose(ran: boolean): void }) {
+/**
+ * The command palette over the input bar (⌘K). With `digits`, 1–9 on an
+ * empty field runs the action whose key is that digit (the reassign
+ * roster).
+ */
+export function Palette({
+  actions,
+  onClose,
+  placeholder = t('Type an action, a mate or a /command…'),
+  digits = false,
+}: {
+  actions: PaletteAction[]
+  onClose(ran: boolean): void
+  placeholder?: string
+  digits?: boolean
+}) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   const field = useRef<HTMLInputElement>(null)
@@ -26,12 +40,16 @@ export function Palette({ actions, onClose }: { actions: PaletteAction[]; onClos
       <input
         ref={field}
         className="palette-field"
-        placeholder={t('Type an action, a mate or a /command…')}
+        placeholder={placeholder}
         value={q}
         onChange={(e) => setQ(e.target.value)}
         onBlur={() => onClose(false)}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') {
+          const digit = digits && !q && !e.metaKey && !e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key) ? actions.find((a) => a.keys === e.key) : undefined
+          if (digit) {
+            e.preventDefault()
+            run(digit)
+          } else if (e.key === 'ArrowDown') {
             e.preventDefault()
             setActive((i) => Math.min(i + 1, shown.length - 1))
           } else if (e.key === 'ArrowUp') {

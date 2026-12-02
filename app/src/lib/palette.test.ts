@@ -5,7 +5,7 @@ import type { MateView } from './types.ts'
 const mate = (number: number, name: string | null, status: string) =>
   ({ id: `c_${number}`, number, name, status }) as unknown as MateView
 
-function build(calls: string[] = []) {
+function build(calls: string[] = [], lastRoute?: string) {
   const hooks = new Proxy({} as PaletteHooks, {
     get: (_t, key) => (arg?: unknown) => calls.push(`${String(key)}${arg === undefined ? '' : ` ${typeof arg === 'object' ? (arg as MateView).id : arg}`}`),
   })
@@ -15,6 +15,7 @@ function build(calls: string[] = []) {
       workspaces: [1, 2],
       active: 1,
       commands: [{ name: 'compact', description: 'Compact the conversation', source: 'claude', run: () => {} }],
+      lastRoute,
     },
     hooks,
   )
@@ -39,6 +40,20 @@ describe('command palette', () => {
     expect(matchPalette(all, 'router').map((a) => a.label)).toEqual(['Router model…'])
     all.find((a) => a.id === 'router')?.run()
     expect(calls).toEqual(['settings router'])
+  })
+
+  test('undo and reassign the last route while one may move', () => {
+    expect(build().some((a) => a.id.startsWith('route-'))).toBe(false)
+    const calls: string[] = []
+    const all = build(calls, '→ #2 code')
+    const undo = all.find((a) => a.id === 'route-undo')!
+    const reassign = all.find((a) => a.id === 'route-reassign')!
+    expect([undo.label, undo.hint, undo.keys]).toEqual(['Undo the last route', '→ #2 code', '⌘Z'])
+    expect([reassign.label, reassign.keys]).toEqual(['Reassign the last message…', '⌘R'])
+    expect(matchPalette(all, 'reassign').map((a) => a.id)).toEqual(['route-reassign'])
+    undo.run()
+    reassign.run()
+    expect(calls).toEqual(['undoRoute', 'reassignRoute'])
   })
 
   test('shows the window toggles with their keys', () => {

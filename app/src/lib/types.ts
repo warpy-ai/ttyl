@@ -198,6 +198,8 @@ export interface MessageView {
   memory_pass?: MemoryPassView
   /** On an owner chat message: how it found this mate. */
   route?: RouteView
+  /** You took it back after the mate's turn took it: the turn stopped, and the box shows it withdrawn. */
+  withdrawn?: boolean
 }
 
 /** Where a consolidation pass of a project's memory stands (docs/PROJECTS-PHASE-3.md, 3.6). */
@@ -310,7 +312,8 @@ export type RouteDecision =
   | { clear: { mate_id: string; title: string | null } }
   | { propose: { name: string; role: string } }
 
-export type RouteState = 'deciding' | 'delivered'
+/** Where a route stands (docs/PROJECTS-PHASE-4.md, "Undo and reassign"). */
+export type RouteState = 'deciding' | 'delivered' | 'undone' | 'reassigned'
 
 export interface RouteView {
   rule: RouteRule
@@ -324,6 +327,17 @@ export interface RouteView {
   why?: string
   /** The session the message went into, after a switch back or a clear. */
   session_title?: string
+  /** On a reassign's route: the mate you took it from (absent when the router hadn't picked one). */
+  reassigned_from?: string
+  /** On a reassigned route: the mate you sent it to. */
+  reassigned_to?: string
+}
+
+/** `POST /v1/routes/{id}/undo`: the route, now `undone`, and what you sent, for the input bar. */
+export interface UndoneRoute {
+  route: RouteView
+  text: string
+  attachments?: Attachment[]
 }
 
 /** What the router runs on; `model` as a mate's model names it, `null` for the agent's default. */

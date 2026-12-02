@@ -509,6 +509,12 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE routes ADD COLUMN agent TEXT",
     "ALTER TABLE routes ADD COLUMN model TEXT",
     "CREATE INDEX IF NOT EXISTS routes_deciding ON routes(workspace) WHERE state = 'deciding'",
+    // Undo and reassign (core/routes.rs): when the owner took back a message
+    // its mate's turn had taken, when the agent was told so (core.rs,
+    // `flush`), and a reassign's route found from the one it replaced.
+    "ALTER TABLE messages ADD COLUMN withdrawn_at INTEGER",
+    "ALTER TABLE messages ADD COLUMN withdrawn_told_at INTEGER",
+    "CREATE INDEX IF NOT EXISTS routes_replaced ON routes(replaced_by) WHERE replaced_by IS NOT NULL",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

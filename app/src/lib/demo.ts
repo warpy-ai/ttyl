@@ -48,6 +48,7 @@ import type {
   RouteView,
   RouterPick,
   RouterView,
+  UndoneRoute,
   SendMessage,
   SendResult,
   SessionView,
@@ -1210,7 +1211,7 @@ export function createDemoBridge(): Shell {
         }, 2200)
       } else setTimeout(() => !blocked() && setStatus(c, 'running', 'reading 4 files'), 400)
       setTimeout(() => {
-        if (blocked()) return
+        if (blocked() || withdrawn.has(m.id)) return
         if (group && i % 3 === 2) {
           events.emit({ type: 'passed', mate_id: cid, msg_id: m.id })
           setStatus(c, 'waiting', null)
@@ -1253,34 +1254,97 @@ export function createDemoBridge(): Shell {
       return send({ ...plain, targets: { all: false, ids: [only.id], names: [] } }, { rule: 'only_mate', state: 'delivered', workspace: n, decision: { continue: { mate_id: only.id } } })
     }
     const deciding: RouteView = { id: id('rt'), rule: 'router', state: 'deciding', workspace: n }
+    const kept: DemoRoute = { route: deciding, text: req.text }
+    demoRoutes.set(deciding.id!, kept)
     setTimeout(() => {
+      // You undid or reassigned it while it decided: the answer goes nowhere.
+      if (kept.route.state !== 'deciding') return
       const name = ROUTER_WORDS.find(([re]) => re.test(req.text))?.[1]
       const lead = leadOf(n, leads.get(n), roster) ?? roster[0]!
-      const to = roster.find((c) => c.name === name) ?? lead
+      const picked = roster.find((c) => c.name === name)
+      const to = picked ?? lead
       const words = req.text.toLowerCase().match(/[a-z]{4,}/g) ?? []
       const earlier = sessionsOf(to).find((s) => s.id !== to.session && words.some((w) => s.title.toLowerCase().includes(w)))
-      const decided: RouteView = {
-        ...deciding,
-        state: 'delivered',
-        rule: 'router',
-        decision: earlier ? { switch_back: { mate_id: to.id, session_id: earlier.id } } : { continue: { mate_id: to.id } },
-        ...(earlier ? { session_title: earlier.title } : {}),
-      }
-      if (earlier) {
-        // It goes back to that session, as ttyld moves an idle mate.
+      // New work ("add …", "start …") clears into a session of its own.
+      const fresh = picked && !earlier && /^(add|start|new)\b/i.test(req.text.trim()) ? newSession(to, req.text.trim().replace(/^(add|start|new)\s+(an?\s+|the\s+)?/i, '')) : null
+      // A message no keyword places goes to the lead, as a router that timed out would.
+      const decided: RouteView = !picked
+        ? { ...deciding, state: 'delivered', rule: 'lead', why: 'timeout', decision: { continue: { mate_id: to.id } } }
+        : {
+            ...deciding,
+            state: 'delivered',
+            rule: 'router',
+            decision: earlier
+              ? { switch_back: { mate_id: to.id, session_id: earlier.id } }
+              : fresh
+                ? { clear: { mate_id: to.id, title: fresh.title } }
+                : { continue: { mate_id: to.id } },
+            ...(earlier ?? fresh ? { session_title: (earlier ?? fresh)!.title } : {}),
+          }
+      const into = earlier ?? fresh
+      if (into) {
+        // It moves to that session, as ttyld moves an idle mate.
         const list = sessionsOf(to)
         for (const s of list) if (s.id === to.session) s.state = 'waiting'
-        earlier.state = 'active'
-        earlier.updated_at = now()
-        sessions.set(to.id, [earlier, ...list.filter((s) => s !== earlier)])
-        to.session = earlier.id
-        events.emit({ type: 'session', session: { ...earlier } })
+        into.state = 'active'
+        into.updated_at = now()
+        sessions.set(to.id, [into, ...list.filter((s) => s !== into)])
+        to.session = into.id
+        events.emit({ type: 'session', session: { ...into } })
         emitMate(to)
       }
-      send({ ...plain, targets: { all: false, ids: [to.id], names: [] } }, decided)
+      const res = send({ ...plain, targets: { all: false, ids: [to.id], names: [] } }, decided)
+      kept.route = decided
+      kept.msg = messages.get(to.id)!.find((m) => m.id === res.deliveries[0]!.msg_id)
       events.emit({ type: 'route', route: decided })
     }, 1400)
     return { group: null, deliveries: [], created: [], route: deciding }
+  }
+
+  // ---- undo and reassign (docs/PROJECTS-PHASE-4.md, 4.5) ---------------
+  /** A route the demo router made: what you sent, and the message it delivered. */
+  interface DemoRoute {
+    route: RouteView
+    text: string
+    msg?: MessageView
+  }
+  const demoRoutes = new Map<string, DemoRoute>()
+  /** Messages you took back: their pretend turns end without a reply. */
+  const withdrawn = new Set<string>()
+
+  /** `POST /v1/routes/:id/undo|reassign`, as ttyld's table: a demo turn takes its message at once. */
+  function moveRoute(rid: string, move: string, body: unknown): UndoneRoute | RouteView {
+    const r = demoRoutes.get(rid)
+    if (!r) throw new Error(`no route \`${rid}\``)
+    if (r.route.state === 'undone') throw new Error('it was already undone')
+    if (r.route.state === 'reassigned') throw new Error('it was already reassigned')
+    const from = r.msg ? mates.get(r.msg.mate_id) : undefined
+    const answered = !!r.msg && (messages.get(r.msg.mate_id) ?? []).some((x) => x.role === 'mate' && x.reply_to === r.msg!.id)
+    const to = move === 'reassign' ? mates.get((body as { mate_id: string }).mate_id) : undefined
+    if (move === 'reassign' && !to) throw new Error('no open mate')
+    const who = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
+    if (to && from?.id === to.id) throw new Error(`it's already with ${who(to)}`)
+    if (move === 'undo' && answered) throw new Error(`${from ? who(from) : 'its mate'} already answered it, so it can't be undone; reassign it to send it to another mate too`)
+    if (r.msg && from && !answered) {
+      // Its turn took it: the turn stops and it reads withdrawn.
+      withdrawn.add(r.msg.id)
+      r.msg.withdrawn = true
+      const stop = msg(from.id, 'system', 'Stopped: you took your message back')
+      messages.get(from.id)!.push(stop)
+      events.emit({ type: 'message', message: stop })
+      setStatus(from, 'waiting', null)
+    }
+    r.route.state = move === 'undo' ? 'undone' : 'reassigned'
+    let next: RouteView | undefined
+    if (to) {
+      r.route.reassigned_to = to.id
+      next = { id: id('rt'), rule: 'owner', state: 'delivered', workspace: r.route.workspace, decision: { continue: { mate_id: to.id } }, ...(from ? { reassigned_from: from.id } : {}) }
+      const res = send({ targets: { all: false, ids: [to.id], names: [] }, text: r.text }, next)
+      demoRoutes.set(next.id!, { route: next, text: r.text, msg: messages.get(to.id)!.find((m) => m.id === res.deliveries[0]!.msg_id) })
+    }
+    if (r.msg) events.emit({ type: 'message', message: { ...r.msg, route: { ...r.route } } })
+    events.emit({ type: 'route', route: { ...r.route } })
+    return next ?? { route: { ...r.route }, text: r.text }
   }
 
   if (team) {
@@ -1516,6 +1580,7 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'agents' && method === 'GET')
       return DEMO_AGENTS as T
+    if (res === 'routes' && method === 'POST') return moveRoute(rid!, sub!, body) as T
     if (res === 'router') {
       if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
       return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T

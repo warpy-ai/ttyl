@@ -54,6 +54,10 @@ export interface PaletteHooks {
   makeLead(mate: MateView, n: number): void
   /** The mate's box with its role line open to edit. */
   setRole(mate: MateView): void
+  /** Takes the bar's last routed message back into the field (docs/PROJECTS-PHASE-4.md, 4.5). */
+  undoRoute(): void
+  /** Sends it to a mate you pick instead. */
+  reassignRoute(): void
 }
 
 /** A ⌘K entry that applies to a mate, or to a mate and a project, `when` it says. */
@@ -134,12 +138,18 @@ export function paletteActions(
     names?: ReadonlyMap<number, string>
     /** The lead each workspace's owner picked (`WorkspaceView.lead`). */
     picks?: ReadonlyMap<number, string | null | undefined>
+    /** The chip of the bar's last route, while an undo or a reassign may apply to it. */
+    lastRoute?: string | null
   },
   h: PaletteHooks,
 ): PaletteAction[] {
   const out: PaletteAction[] = []
   const mates = [...o.mates].sort((a, b) => a.number - b.number)
   const leads = new Map(o.workspaces.map((n) => [n, leadOf(n, o.picks?.get(n), mates)?.id]))
+  if (o.lastRoute) {
+    out.push({ id: 'route-undo', group: 'Mates', label: t('Undo the last route'), hint: o.lastRoute, keys: '⌘Z', run: h.undoRoute })
+    out.push({ id: 'route-reassign', group: 'Mates', label: t('Reassign the last message…'), hint: o.lastRoute, keys: '⌘R', run: h.reassignRoute })
+  }
   for (const m of mates) {
     const name = label(m)
     out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })

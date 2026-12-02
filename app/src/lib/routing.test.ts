@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { route, routeLine, switchTo, toRequest, type Target } from './routing.ts'
+import { route, routeKeysLive, routeLine, ROUTE_KEYS_MS, switchTo, toRequest, type Target } from './routing.ts'
 import type { MateView } from './types.ts'
 
 function c(number: number, name: string | null): MateView {
@@ -253,7 +253,39 @@ describe('routeLine', () => {
     expect(routeLine({ ...decided, rule: 'router', decision: { clear: { mate_id: 'c2', title: 'CSV export' } }, session_title: 'CSV export' }, nameOf)).toBe(
       '→ #2 eng · new session “CSV export”',
     )
-    expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'timeout' }, nameOf)).toBe('→ #1 pm · lead: timeout')
+    expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'timeout' }, nameOf)).toBe('→ #1 pm · lead: the router timed out')
+    expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'no such mate' }, nameOf)).toBe('→ #1 pm · lead: no such mate')
+  })
+
+  test('what you did with it since', () => {
+    const owner = { ...decided, rule: 'owner' as const, decision: { continue: { mate_id: 'c1' } } }
+    expect(routeLine({ ...owner, reassigned_from: 'c2' }, nameOf)).toBe('→ #1 pm · reassigned from #2 eng')
+    // Taken from the router before it picked anyone.
+    expect(routeLine(owner, nameOf)).toBe('→ #1 pm · reassigned')
+    const eng = { continue: { mate_id: 'c2' } }
+    expect(routeLine({ ...decided, rule: 'router', state: 'reassigned', decision: eng, reassigned_to: 'c1' }, nameOf)).toBe('reassigned to #1 pm')
+    expect(routeLine({ ...decided, rule: 'router', state: 'undone', decision: eng }, nameOf)).toBe('undone')
+    expect(routeLine({ rule: 'router', id: 'rt_1', state: 'undone', workspace: 1 }, nameOf)).toBe('undone')
+  })
+})
+
+describe('routeKeysLive', () => {
+  const at = 1_000_000
+  const sent = { route: { rule: 'router' as const, id: 'rt_1', state: 'delivered' as const, workspace: 1 }, at }
+
+  test('⌘Z and ⌘R act only with the field empty, for 30 seconds after the send', () => {
+    expect(routeKeysLive(sent, '', at + 1)).toBe(true)
+    expect(routeKeysLive(sent, '', at + ROUTE_KEYS_MS - 1)).toBe(true)
+    expect(routeKeysLive(sent, 'and also', at + 1)).toBe(false)
+    expect(routeKeysLive(sent, ' ', at + 1)).toBe(false)
+    expect(routeKeysLive(sent, '', at + ROUTE_KEYS_MS)).toBe(false)
+    expect(routeKeysLive(null, '', at)).toBe(false)
+  })
+
+  test('while ttyld decides too, and never once it moved', () => {
+    expect(routeKeysLive({ ...sent, route: { ...sent.route, state: 'deciding' } }, '', at)).toBe(true)
+    expect(routeKeysLive({ ...sent, route: { ...sent.route, state: 'undone' } }, '', at)).toBe(false)
+    expect(routeKeysLive({ ...sent, route: { ...sent.route, state: 'reassigned' } }, '', at)).toBe(false)
   })
 })
 

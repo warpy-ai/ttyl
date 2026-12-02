@@ -2,15 +2,32 @@
 // to as chips before it is sent (docs/DESIGN.md, "Input bar").
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Bridge } from '../lib/bridge.ts'
-import { boxShortcut } from '../lib/shortcuts.ts'
+import type { Bridge, RouteMove } from '../lib/bridge.ts'
+import { boxShortcut, routeShortcut } from '../lib/shortcuts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
-import { matesIn, route, routedTo, routeLine, switchTo, targetIds, toRequest, workspaceSlug, WORKSPACE_WORD, type Route, type Target } from '../lib/routing.ts'
+import {
+  chipped,
+  matesIn,
+  movable,
+  route,
+  routedTo,
+  routeKeysLive,
+  routeLine,
+  ROUTE_KEYS_MS,
+  switchTo,
+  targetIds,
+  toRequest,
+  workspaceSlug,
+  WORKSPACE_WORD,
+  type Route,
+  type SentRoute,
+  type Target,
+} from '../lib/routing.ts'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { inRoster, rosterCalls } from '../lib/roster.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
@@ -25,7 +42,7 @@ import { NewWorkspace } from './NewWorkspace.tsx'
 import { Palette } from './Palette.tsx'
 import { ago, backgroundNote, groupMates, laterChoices, mergeSettled, needsYouCount, settledRows, type LaterChoice } from '../lib/inbox.ts'
 import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
-import { paletteActions } from '../lib/palette.ts'
+import { paletteActions, type PaletteAction } from '../lib/palette.ts'
 import {
   addNote,
   compose,
@@ -170,7 +187,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           const block = quoteBlock(q, m ? label(m) : undefined)
           // Another mate's draft swaps in first; the quote goes on top of it.
           if (mine) setText((t) => block + t)
-          else inject.current = block
+          else inject.current = { text: block, attached: [] }
         }
         if (!mine) setTarget([{ kind: 'mate', id: mateId }])
         requestAnimationFrame(() => {
@@ -198,8 +215,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // ---- drafts, the stash, notes and context ----
   const textRef = useRef(text)
   textRef.current = text
-  /** A quote waiting for the next mate's draft to load. */
-  const inject = useRef<string | null>(null)
+  /** A quote, or an undone message, waiting for the next target's draft to load. */
+  const inject = useRef<Draft | null>(null)
   const [notes, setNotes] = useState<Note[]>([])
   const [contextIds, setContextIds] = useState<string[]>([])
   const [stashList, setStashList] = useState<Stashed[]>(() => loadStash())
@@ -225,10 +242,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const s = switchDraft(drafts.current!, lastKey.current, key, { text: textRef.current, attached: attachedRef.current })
     drafts.current = s.drafts
     lastKey.current = key
-    const next = inject.current ? inject.current + s.next.text : s.next.text
+    const add = inject.current
     inject.current = null
-    setText(next)
-    setAttached(s.next.attached)
+    setText(add ? add.text + s.next.text : s.next.text)
+    setAttached(add ? addAll(s.next.attached, add.attached) : s.next.attached)
     setRecall(null)
   }, [key])
 
@@ -640,6 +657,102 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
   }
 
+  // ---- the last route: its chip, ⌘Z and ⌘R (docs/PROJECTS-PHASE-4.md, 4.5) ----
+  /** The bar's last routed send; `open` shows the mate's box once ttyld decides. */
+  const [lastRoute, setLastRoute] = useState<(SentRoute & { open: boolean }) | null>(null)
+  const lastRouteRef = useRef(lastRoute)
+  lastRouteRef.current = lastRoute
+  /** The route whose new mate the roster picker asks for. */
+  const [reassigning, setReassigning] = useState<RouteView | null>(null)
+  // The chip goes after 30 seconds; ⌘K keeps both moves until the next send.
+  const [, setChipGone] = useState(0)
+  useEffect(() => {
+    const left = lastRoute ? lastRoute.at + ROUTE_KEYS_MS - Date.now() : 0
+    if (left <= 0) return
+    const id = setTimeout(() => setChipGone((n) => n + 1), left)
+    return () => clearTimeout(id)
+  }, [lastRoute])
+  useEffect(
+    () =>
+      bridge.onEvent((ev) => {
+        const last = lastRouteRef.current
+        if (ev.type !== 'route' || !last || ev.route.id !== last.route.id) return
+        const to = routedTo(ev.route)
+        if (last.route.state === 'deciding' && ev.route.state === 'delivered' && last.open && to) void bridge.openBox(to, { focus: false })
+        setLastRoute({ ...last, route: ev.route })
+      }),
+    [bridge],
+  )
+
+  /** Takes a route's message back into the field, addressed to nobody so ⏎ routes it again. */
+  async function undoRoute(r: RouteView) {
+    setError(null)
+    try {
+      const back = await bridge.api<UndoneRoute>('POST', `/v1/routes/${r.id}/undo`)
+      if (lastRouteRef.current?.route.id === r.id) setLastRoute(null)
+      const files = back.attachments ?? []
+      if (target.length) {
+        inject.current = { text: back.text, attached: files }
+        setTarget([])
+      } else {
+        setText((cur) => (cur.trim() ? `${back.text}\n${cur}` : back.text))
+        setAttached((a) => addAll(a, files))
+      }
+      setCmdNote(t('Undone. Your message is back in the field.'))
+      requestAnimationFrame(() => {
+        const el = input.current
+        if (el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
+      })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+  }
+
+  /** Sends a route's message to mate `id` instead, on a new route. */
+  async function reassignRoute(r: RouteView, id: string) {
+    setError(null)
+    try {
+      const next = await bridge.api<RouteView>('POST', `/v1/routes/${r.id}/reassign`, { mate_id: id })
+      setLastRoute({ route: next, at: Date.now(), open: true })
+      void bridge.openBox(id, { focus: false })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+    input.current?.focus()
+  }
+
+  /** The roster a route's message can go to instead: its project's mates but the one it's with. */
+  function reassignList(r: RouteView): PaletteAction[] {
+    const from = routedTo(r)
+    return open
+      .filter((c) => !c.parent && c.id !== from && inRoster(c, r.workspace ?? workspace))
+      .sort((a, b) => a.number - b.number)
+      .map((c) => ({
+        id: `reassign:${c.id}`,
+        group: 'Mates' as const,
+        label: label(c),
+        hint: c.role ?? statusLabel(c.status),
+        keys: c.number <= 9 ? String(c.number) : undefined,
+        run: () => void reassignRoute(r, c.id),
+      }))
+  }
+
+  const moveRef = useRef<(r: RouteView, move: RouteMove) => void>(() => {})
+  moveRef.current = (r, move) => {
+    setPalette(false)
+    if (move === 'undo') void undoRoute(r)
+    else setReassigning(r)
+  }
+  // A route chip's menu in a box.
+  useEffect(() => bridge.onAskRoute(({ route: r, move }) => moveRef.current(r, move)), [bridge])
+  /** The last route while an undo or a reassign may apply to it. */
+  const movableRoute = lastRoute && movable(lastRoute.route) ? lastRoute.route : null
+  const routeChip = lastRoute && chipped(lastRoute.route) && Date.now() - lastRoute.at < ROUTE_KEYS_MS ? lastRoute.route : null
+  const nameOfMate = (id: string) => {
+    const c = open.find((x) => x.id === id)
+    return c ? label(c) : t('a closed mate')
+  }
+
   async function answerAsk(how: 'yes' | 'no' | number) {
     if (!ask || !askMate) return
     setError(null)
@@ -841,6 +954,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         commands: allCommands(),
         names,
         picks: new Map([...wsList.values()].map((w) => [w.n, w.lead])),
+        lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
       },
       {
         talkTo: (m) => targetNumber(m.number),
@@ -877,6 +991,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         journal: (m) => void bridge.openJournal(m.id),
         makeLead: (m, n) => say(roster.makeLead(m, n)),
         setRole: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askRole(m.id)),
+        undoRoute: () => movableRoute && moveRef.current(movableRoute, 'undo'),
+        reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
       },
     )
   }
@@ -943,8 +1059,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         const c = open.find((x) => x.id === d.mate_id)
         return c ? label(c) : req.new_name ? t('new: {name}', { name: req.new_name }) : t('new mate')
       })
+      // A routed message's chip shows above the field, and the field stays
+      // free; any other send ends the last route's chip.
+      setLastRoute(res.route ? { route: res.route, at: Date.now(), open: !background } : null)
       if (res.route) {
-        followRoute(res.route, background)
+        // ttyld decides; the chip follows its route event.
       } else if (background) {
         const created = res.created.length
           ? await bridge.api<MateView>('GET', `/v1/mates/${res.created[0]}`).catch(() => null)
@@ -986,31 +1105,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }
 
   sendRef.current = send
-
-  /** A routed message: "routing…" until ttyld decides, then where it went. */
-  function followRoute(r: RouteView, background: boolean) {
-    const nameOf = (id: string) => {
-      const c = openRef.current.find((x) => x.id === id)
-      return c ? label(c) : t('new mate')
-    }
-    setSent(routeLine(r, nameOf))
-    let done = false
-    const finish = (decided: RouteView | null) => {
-      if (done) return
-      done = true
-      off()
-      if (!decided) return setSent(null)
-      setSent(routeLine(decided, nameOf))
-      setTimeout(() => setSent(null), 4000)
-      const to = routedTo(decided)
-      if (to && !background) void bridge.openBox(to, { focus: false })
-    }
-    const off = bridge.onEvent((ev) => {
-      if (ev.type === 'route' && ev.route.id === r.id) finish(ev.route)
-    })
-    // The router answers within 10 seconds, or the lead gets it.
-    setTimeout(() => finish(null), 20_000)
-  }
 
   /** Something to send: text, or files waiting in the strip. */
   function hasDraft() {
@@ -1069,6 +1163,13 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     // ⌘S stashes the draft; on an empty field it brings the newest back.
     if (e.metaKey && !e.altKey && !e.shiftKey && e.code === 'KeyS') return (e.preventDefault(), stashKey())
+    // With the field empty, for 30 seconds after a routed send, ⌘Z undoes
+    // its route and ⌘R reassigns it. Otherwise ⌘Z undoes typing as usual.
+    const move = routeShortcut(e)
+    if (move && lastRoute && routeKeysLive(lastRoute, text, Date.now())) {
+      e.preventDefault()
+      return moveRef.current(lastRoute.route, move)
+    }
     // ⌘. stops the addressed mate, as in a terminal.
     if (e.metaKey && e.key === '.') return (e.preventDefault(), void stopAddressed())
     // ⌥↑ takes the newest queued message back to edit.
@@ -1204,6 +1305,18 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             }}
           />
         )}
+        {reassigning && !palette && (
+          // ⌘R: the project's roster, 1–9 or a name, then ⏎.
+          <Palette
+            actions={reassignList(reassigning)}
+            placeholder={t('Reassign to… 1–9 or a name, then ⏎')}
+            digits
+            onClose={(ran) => {
+              setReassigning(null)
+              if (!ran) input.current?.focus()
+            }}
+          />
+        )}
         {options.length > 0 && !palette && (
           <div className="popover glass" role="listbox">
             {options.map((o, i) => (
@@ -1305,6 +1418,14 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       )}
       {(attached.length > 0 || saving > 0) && (
         <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
+      )}
+      {routeChip && (
+        <RouteStrip
+          r={routeChip}
+          line={routeLine(routeChip, nameOfMate)}
+          keys={routeKeysLive(lastRoute, text, Date.now())}
+          onMove={(move) => moveRef.current(routeChip, move)}
+        />
       )}
       <div className="bar-line">
       <div
@@ -1674,6 +1795,32 @@ function UsageMeter({ usage, atReset, onToggle }: { usage: UsageView | null; atR
       </svg>
       <span className="mono">{used}%</span>
     </span>
+  )
+}
+
+/**
+ * The last routed message's chip, above the field for 30 seconds: where
+ * ttyld sent it, and its undo and reassign. The keys show while they act.
+ */
+function RouteStrip({ r, line, keys, onMove }: { r: RouteView; line: string; keys: boolean; onMove(move: RouteMove): void }) {
+  return (
+    <div className="route-strip glass" aria-live="polite">
+      <span className="text" title={line}>
+        {line}
+      </span>
+      {movable(r) && (
+        <>
+          <button className="chip answer" onMouseDown={(e) => e.preventDefault()} onClick={() => onMove('undo')} title={t('Take it back into the field')}>
+            {keys && <kbd className="key">⌘Z</kbd>}
+            {t('Undo')}
+          </button>
+          <button className="chip answer" onMouseDown={(e) => e.preventDefault()} onClick={() => onMove('reassign')} title={t('Send it to another mate instead')}>
+            {keys && <kbd className="key">⌘R</kbd>}
+            {t('Reassign…')}
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 

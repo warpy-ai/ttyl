@@ -116,10 +116,11 @@ impl Core {
             "UPDATE messages SET kind = 'wrap_up', delivered_at = ?2 WHERE id = ?1",
             params![msg.id, now],
         )?;
+        let withdrawn = untold_withdrawals(&inner.db, id)?;
         let l = inner.live.get_mut(id).unwrap();
         let sent = l.send(DaemonFrame::Event {
             attachments: Vec::new(),
-            content: text,
+            content: with_withdrawals(&withdrawn, text),
             meta: EventMeta {
                 mate_id: id.into(),
                 msg_id: msg.id.clone(),
@@ -138,6 +139,8 @@ impl Core {
                 .execute("DELETE FROM messages WHERE id = ?1", [&msg.id])?;
             return Err(CoreError::Conflict("its channel is closed".into()));
         }
+        mark_told(&inner.db, &withdrawn, now)?;
+        let l = inner.live.get_mut(id).unwrap();
         l.wrap_up = Some(WrapUp {
             after: after.clone(),
             session: session.to_owned(),
