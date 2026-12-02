@@ -229,7 +229,7 @@ impl Core {
             part("Your memory index", index),
             Part {
                 heading: "Your current session's latest messages",
-                // By number: the asker's view of it, as `read_box` gives it.
+                // By number, which names one mate in every workspace.
                 text: read_box(
                     inner,
                     from,
@@ -933,6 +933,22 @@ mod tests {
             "Billing uses Stripe webhooks\n\nStripe posts refunds to /api/stripe/webhook as \
              charge.refunded events.\n",
         );
+        // A session full enough that the prompt meets its 8 KB cap.
+        let (research_conn, _research_rx) = connect(&core, &research);
+        for i in 0..5 {
+            let filler = "The invoices export still needs a currency column. ".repeat(12);
+            send(
+                &core,
+                &research,
+                &format!("Step {i} of the invoices export. {filler}"),
+            );
+            reply(
+                &core,
+                &research,
+                research_conn,
+                &format!("Done with step {i}. {filler}"),
+            );
+        }
         let mut pm_ch = connect(&core, &pm);
         let runs: usize = std::env::var("TTYL_CONSULT_RUNS").map_or(10, |r| r.parse().unwrap());
         let mut ms = Vec::new();
