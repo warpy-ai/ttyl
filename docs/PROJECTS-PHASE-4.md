@@ -526,6 +526,38 @@ on 1420 afterwards.
   requests through `messages_session` instead. Getting under the limit
   takes a smaller row or a higher limit.
 
+  After 4.3, every recall still read every session, and phase 4 runs a
+  recall for each routed message. A follow-up makes the refresh
+  incremental. Triggers on `sessions`, `messages` and `mates` add a
+  session to `recall_stale` at each write that can change its row, and a
+  sync reads only those sessions. A partial index on the memory rows stops
+  `sync_memory` from scanning the session rows. `recall_perf` takes
+  `RECALL_PERF_SESSIONS`, and its cold limit is now 114 ms: trunk's median
+  after 4.3 at 1,000 sessions, 76.0 ms over 14 runs, plus 50%. Release
+  runs, 7 per side and size, trunk and branch alternating, on the owner's
+  Mac with other builds running (load average 6 to 21):
+
+  | Build | Sessions | Written | Cold, median (range) | p95, median (max) | Sync alone, p50 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | trunk | 1,000 | 76 ms | 75.3 ms (72 to 89) | 15.7 ms (16.1) | 9.95 ms |
+  | incremental | 1,000 | 90 ms | 83.4 ms (76 to 125) | 6.9 ms (7.1) | 1.65 ms |
+  | trunk | 10,000 | 636 ms | 703.7 ms (656 to 792) | 218.0 ms (236.8) | 146.04 ms |
+  | incremental | 10,000 | 819 ms | 668.0 ms (610 to 716) | 26.6 ms (27.4) | 1.67 ms |
+
+  A recall with nothing new now takes the same time at 10,000 sessions as
+  at 1,000. A `sample` profile puts about 86% of its 1.65 ms in
+  `memory::subjects`, which lists and stats the 500 subject files, so it
+  grows with memory files, not sessions. Before the memory index, the
+  incremental refresh took 4.98 ms at 10,000 sessions in one run, because
+  `sync_memory`'s query scanned every row. The triggers add 2 to 3 µs to
+  each session or owner-message write (the Written column, 6,020 and 60,020
+  rows in one transaction). The cold build at 1,000 sessions is 7 ms slower
+  at the median, with a rank-sum z of 2.2 over both rounds' 14 runs a
+  side. On a copy of the test's database, the session SQL alone is 0.9 ms
+  slower cold (17.7 to 18.5 ms in Python's SQLite), spent finding which
+  stale sessions keep a row. The rest of the gap is unexplained. At 10,000
+  sessions the cold build shows no measurable difference (z of -1.4).
+
 ## 4.4 The router
 
 - [ ] Depends on: 4.0, 4.1, 4.2, 4.3.

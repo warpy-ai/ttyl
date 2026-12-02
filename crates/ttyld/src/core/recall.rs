@@ -5,9 +5,10 @@
 //!
 //! The index is derived. [`sync`] brings `recall_docs` in step with the
 //! memory folders, reading a file again only when its mtime changes, and
-//! with `sessions`. From an empty table it gives the same rows. It runs
-//! before each recall and at each wrap-up, never at a launch, which only
-//! reads the "See also" lines the last wrap-up stored.
+//! with `sessions`, reading again only the sessions a write marked stale.
+//! From an empty table and no `recall_sessions` mark in `meta`, it gives
+//! the same rows. It runs before each recall and at each wrap-up, never at
+//! a launch, which only reads the "See also" lines the last wrap-up stored.
 //!
 //! Keyword search only, bm25 over the `unicode61` tokenizer: the 3.5
 //! prototype found nothing for embeddings to win, and the owner chose no
@@ -202,35 +203,47 @@ fn subject_text(text: &str) -> (String, String) {
     (title, rest.join("\n").trim().to_owned())
 }
 
+/// The sessions in `recall_stale` that have a row, with `f` their first
+/// request: a session of a mate that isn't a helper, once it has a first
+/// request or an outcome.
+const STALE_WITH_ROWS: &str = "recall_stale x JOIN sessions s ON s.id = x.session_id
+    JOIN mates t ON t.id = s.mate_id
+    LEFT JOIN messages f ON f.id =
+        (SELECT m.id FROM messages m
+         WHERE m.session_id = s.id AND m.role = 'user'
+           AND m.kind IN ('chat', 'handoff', 'routine')
+         ORDER BY m.seq LIMIT 1)
+    WHERE t.parent_id IS NULL AND (f.id IS NOT NULL OR s.outcome IS NOT NULL)";
+
 /// One row per session of a mate that isn't a helper, once it has a first
 /// request or an outcome: its title, then the outcome, the first request,
 /// and its later owner messages in the order they came, cut to their newest
 /// 2,000 characters. A row's time is its newest request's, so a mate's
 /// reply changes no row. Each session is one conversation, so a resume adds
 /// no row.
+///
+/// Only the sessions in `recall_stale` are read again. `meta` keeps the
+/// query the rows came from as `recall_sessions`: when it's missing or
+/// another query, every session is read again, so a change to the query
+/// reaches every row.
 fn sync_sessions(db: &Connection) -> rusqlite::Result<()> {
-    db.execute(
+    let upsert = format!(
         "INSERT INTO recall_docs (kind, mate_id, workspace, source, title, body, updated_at)
          SELECT 'journal', mate_id, workspace, id, title,
                 COALESCE(outcome || char(10), '') || COALESCE(first, '')
-                    || COALESCE(char(10) || substr(later, -?2), ''),
+                    || COALESCE(char(10) || substr(later, -{LATER_REQUESTS_CHARS}), ''),
                 COALESCE(later_at, first_at, wrapped_at, updated_at)
          FROM (SELECT s.id, s.mate_id, s.workspace, s.title, s.outcome, s.wrapped_at,
-                      s.updated_at, substr(f.text, 1, ?1) AS first, f.created_at AS first_at,
+                      s.updated_at, substr(f.text, 1, {FIRST_REQUEST_CHARS}) AS first,
+                      f.created_at AS first_at,
                       (SELECT group_concat(m.text, char(10) ORDER BY m.seq) FROM messages m
                        WHERE m.session_id = s.id AND m.seq > f.seq
                          AND m.role = 'user' AND m.kind = 'chat') AS later,
                       (SELECT max(m.created_at) FROM messages m
                        WHERE m.session_id = s.id AND m.seq > f.seq
                          AND m.role = 'user' AND m.kind = 'chat') AS later_at
-               FROM sessions s JOIN mates t ON t.id = s.mate_id
-               LEFT JOIN messages f ON f.id =
-                   (SELECT m.id FROM messages m
-                    WHERE m.session_id = s.id AND m.role = 'user'
-                      AND m.kind IN ('chat', 'handoff', 'routine')
-                    ORDER BY m.seq LIMIT 1)
-               WHERE t.parent_id IS NULL)
-         WHERE first IS NOT NULL OR outcome IS NOT NULL
+               FROM {STALE_WITH_ROWS})
+         WHERE true
          ON CONFLICT (source) DO UPDATE SET
              mate_id = excluded.mate_id, workspace = excluded.workspace,
              title = excluded.title, body = excluded.body, updated_at = excluded.updated_at
@@ -238,15 +251,41 @@ fn sync_sessions(db: &Connection) -> rusqlite::Result<()> {
             OR recall_docs.workspace IS NOT excluded.workspace
             OR recall_docs.title IS NOT excluded.title
             OR recall_docs.body IS NOT excluded.body
-            OR recall_docs.updated_at IS NOT excluded.updated_at",
-        [FIRST_REQUEST_CHARS, LATER_REQUESTS_CHARS],
-    )?;
-    db.execute(
-        "DELETE FROM recall_docs WHERE kind = 'journal' AND source NOT IN
-             (SELECT s.id FROM sessions s JOIN mates t ON t.id = s.mate_id
-              WHERE t.parent_id IS NULL)",
-        [],
-    )?;
+            OR recall_docs.updated_at IS NOT excluded.updated_at"
+    );
+    let from: Option<String> = db
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'recall_sessions'",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if from.as_deref() != Some(upsert.as_str()) {
+        db.execute(
+            "INSERT OR IGNORE INTO recall_stale
+             SELECT id FROM sessions UNION ALL SELECT source FROM recall_docs WHERE kind = 'journal'",
+            [],
+        )?;
+        db.execute(
+            "INSERT INTO meta (key, value) VALUES ('recall_sessions', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [&upsert],
+        )?;
+    }
+    let stale: bool = db.query_row("SELECT EXISTS (SELECT 1 FROM recall_stale)", [], |r| {
+        r.get(0)
+    })?;
+    if !stale {
+        return Ok(());
+    }
+    db.prepare_cached(&upsert)?.execute([])?;
+    db.prepare_cached(&format!(
+        "DELETE FROM recall_docs WHERE kind = 'journal'
+         AND source IN (SELECT session_id FROM recall_stale)
+         AND source NOT IN (SELECT s.id FROM {STALE_WITH_ROWS})"
+    ))?
+    .execute([])?;
+    db.execute("DELETE FROM recall_stale", [])?;
     Ok(())
 }
 

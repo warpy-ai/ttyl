@@ -8,11 +8,13 @@
 //! cargo test --release -p ttyld --test recall_perf -- --ignored --nocapture
 //! ```
 //!
-//! It times the first recall, which builds the index from nothing (cold),
-//! then 200 more, each of which brings the index up to date and searches
-//! it, and a recall with no words to search for, which only brings it up to
-//! date. It fails above [`COLD_LIMIT`] cold or 50 ms at p95. It prints the
-//! index's size on disk.
+//! `RECALL_PERF_SESSIONS=10000` runs it with that many sessions instead.
+//!
+//! It times writing the sessions, then the first recall, which builds the
+//! index from nothing (cold), then 200 more, each of which brings the index
+//! up to date and searches it, and a recall with no words to search for,
+//! which only brings it up to date. It fails above [`COLD_LIMIT`] cold at
+//! 1,000 sessions or 50 ms at p95. It prints the index's size on disk.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,14 +28,15 @@ use ttyld::engine::ManualEngine;
 const MATES: usize = 20;
 const SUBJECTS_PER_PROJECT: usize = 100;
 const SUBJECTS_PER_MATE: usize = 15;
-const SESSIONS: usize = 1_000;
 const REQUESTS_PER_SESSION: usize = 5;
 const VOCABULARY: usize = 3_000;
 const WARMUP: usize = 20;
 const ROUNDS: usize = 200;
-/// Trunk's cold build before 4.3 on the owner's Mac, 53.7 ms (median of
-/// five runs, 46.1 to 57.8), plus 50%.
-const COLD_LIMIT: Duration = Duration::from_millis(80);
+/// Trunk's cold build after 4.3 at 1,000 sessions on the owner's Mac, 76.0
+/// ms (median of 14 release runs, 72.2 to 88.8), plus 50%. The 80 ms limit
+/// before it was set on 0.6 MB of text (53.7 ms plus 50%), and 4.3 indexes
+/// 1.5 MB. Other session counts only print their cold build.
+const COLD_LIMIT: Duration = Duration::from_millis(114);
 
 /// A seeded xorshift, so every run indexes the same text.
 struct Words {
@@ -89,13 +92,22 @@ impl Words {
     }
 }
 
+/// How many sessions the run indexes: `RECALL_PERF_SESSIONS`, else 1,000.
+fn sessions() -> usize {
+    std::env::var("RECALL_PERF_SESSIONS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(1_000)
+}
+
 fn mate(i: usize) -> String {
     format!("c_perf{i:02}")
 }
 
-/// Mates 0 to 9 work in workspace 1, 10 to 19 in workspace 2; each has 50
-/// sessions of five owner messages of 40 words, most with an outcome.
-fn build(path: &std::path::Path, words: &mut Words) {
+/// Mates 0 to 9 work in workspace 1, 10 to 19 in workspace 2; each has a
+/// twentieth of the sessions, of five owner messages of 40 words, most with
+/// an outcome.
+fn build(path: &std::path::Path, words: &mut Words, sessions: usize) {
     let mut db = ttyld::db::open(path).unwrap();
     let tx = db.transaction().unwrap();
     let start = 1_700_000_000_000_i64;
@@ -124,7 +136,7 @@ fn build(path: &std::path::Path, words: &mut Words) {
         )
         .unwrap();
     }
-    for n in 0..SESSIONS {
+    for n in 0..sessions {
         let i = n % MATES;
         let workspace = 1 + (i / 10) as u32;
         let at = start + 1_000 * n as i64;
@@ -208,12 +220,15 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
 
 #[tokio::test]
 #[ignore = "a measurement: run it in release with --ignored"]
-async fn recall_over_500_subjects_and_1000_sessions() {
+async fn recall_over_500_subjects_and_the_sessions() {
+    let sessions = sessions();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ttyl.db");
     let memory = dir.path().join("memory");
     let mut words = Words::new();
-    build(&path, &mut words);
+    let t = Instant::now();
+    build(&path, &mut words, sessions);
+    let written = t.elapsed();
     let files = subjects(&memory, &mut words);
     let core: Arc<Core> = Core::new(
         Config {
@@ -237,7 +252,7 @@ async fn recall_over_500_subjects_and_1000_sessions() {
     let rows: i64 = other
         .query_row("SELECT COUNT(*) FROM recall_docs", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(rows as usize, files + SESSIONS, "every subject and session");
+    assert_eq!(rows as usize, files + sessions, "every subject and session");
 
     let mut samples = Vec::with_capacity(ROUNDS);
     let mut hits = 0;
@@ -271,10 +286,12 @@ async fn recall_over_500_subjects_and_1000_sessions() {
         )
         .unwrap();
     println!(
-        "{files} subjects + {SESSIONS} sessions: cold {:.1} ms (first answer {} bytes); \
+        "{files} subjects + {sessions} sessions, written in {:.0} ms: cold {:.1} ms \
+         (first answer {} bytes); \
          recall over {ROUNDS} queries of 6 to 14 words: p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms, \
          {:.1} hits each; bringing the index up to date alone: p50 {:.2} ms; \
          index {:.1} MB on disk, {:.1} MB of it the text",
+        ms(written),
         ms(cold),
         first.len(),
         percentile(&samples, 0.5),
@@ -285,7 +302,7 @@ async fn recall_over_500_subjects_and_1000_sessions() {
         bytes as f64 / 1e6,
         text as f64 / 1e6,
     );
-    assert!(cold < COLD_LIMIT, "cold {cold:?}");
+    assert!(sessions != 1_000 || cold < COLD_LIMIT, "cold {cold:?}");
     assert!(
         percentile(&samples, 0.95) < 50.0,
         "p95 {:.2} ms",

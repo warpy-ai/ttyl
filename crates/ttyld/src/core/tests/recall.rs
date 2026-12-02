@@ -68,6 +68,17 @@ fn sync(f: &Fixture) {
     crate::core::recall::sync(&f.core.lock().db, &f.core.cfg.memory_dir).unwrap();
 }
 
+/// Rebuilds the index from nothing: no rows, and no mark of the query the
+/// session rows came from.
+fn rebuild(f: &Fixture) {
+    f.core
+        .lock()
+        .db
+        .execute_batch("DELETE FROM recall_docs; DELETE FROM meta WHERE key = 'recall_sessions'")
+        .unwrap();
+    sync(f);
+}
+
 /// Every row's derived columns, by source.
 fn rows(f: &Fixture) -> Vec<String> {
     table(
@@ -173,12 +184,7 @@ async fn a_rebuild_from_nothing_gives_the_same_rows() {
         "{changed:?}"
     );
 
-    f.core
-        .lock()
-        .db
-        .execute("DELETE FROM recall_docs", [])
-        .unwrap();
-    sync(&f);
+    rebuild(&f);
     assert_eq!(rows(&f), changed);
     f.core
         .lock()
@@ -613,12 +619,7 @@ async fn a_session_row_keeps_every_owner_message_and_a_reply_changes_nothing() {
         "a word only the third message has finds the session: {text}"
     );
 
-    f.core
-        .lock()
-        .db
-        .execute("DELETE FROM recall_docs", [])
-        .unwrap();
-    sync(&f);
+    rebuild(&f);
     assert_eq!(
         rows(&f),
         before,
@@ -666,4 +667,170 @@ async fn a_row_keeps_the_newest_2000_characters_and_answers_stay_in_2_kb() {
         text.len()
     );
     assert!(sessions.iter().any(|s| text.contains(s.as_str())), "{text}");
+}
+
+#[tokio::test]
+async fn a_recall_finds_an_owner_message_sent_since_the_last_one() {
+    let f = fixture();
+    let eng = in_ws(&f.core, "eng", None, 2);
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let (_conn, _rx) = connect(&f.core, &eng.id);
+    let (pm_conn, _pm_rx) = connect(&f.core, &pm.id);
+    f.core
+        .send(to(&[&eng.id], "fix the login redirect"))
+        .unwrap();
+    let session = f.core.get(&eng.id).unwrap().session.unwrap();
+    let finds =
+        |query| ask(&f, &pm.id, pm_conn, query, RecallScope::Team).contains(&format!("{session})"));
+    assert!(finds("login"));
+    assert!(!finds("wombat"));
+
+    f.core
+        .send(to(&[&eng.id], "and the wombat banner"))
+        .unwrap();
+    assert!(finds("wombat"));
+}
+
+#[tokio::test]
+async fn a_recall_with_nothing_new_writes_nothing() {
+    let f = fixture();
+    let a = in_ws(&f.core, "research", None, 2);
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    subject(&f, "projects/2", "deploys.md", "Deploys run make ship\n");
+    past_session(
+        &f,
+        &pm.id,
+        2,
+        "login fix",
+        "fix the login redirect",
+        Some("fixed"),
+        10,
+    );
+    let written = || table(&f.core.lock().db, "SELECT total_changes()");
+    ask(&f, &a.id, conn, "giraffe", RecallScope::Team);
+    let before = written();
+    let text = ask(&f, &a.id, conn, "giraffe", RecallScope::Team);
+    assert!(text.starts_with("Nothing in"), "{text}");
+    assert_eq!(written(), before);
+}
+
+#[tokio::test]
+async fn every_write_to_a_session_reaches_its_row_as_a_rebuild_would() {
+    let f = fixture();
+    let eng = in_ws(&f.core, "eng", None, 2);
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let a = past_session(
+        &f,
+        &eng.id,
+        2,
+        "login fix",
+        "fix the login redirect",
+        None,
+        10,
+    );
+    let b = past_session(
+        &f,
+        &eng.id,
+        2,
+        "logout fix",
+        "fix the logout button",
+        None,
+        20,
+    );
+    let c = past_session(&f, &eng.id, 2, "deploy", "ship the deploy", None, 30);
+    let d = past_session(
+        &f,
+        &pm.id,
+        2,
+        "csv export",
+        "write the csv spec",
+        Some("wrote it"),
+        40,
+    );
+    let e = past_session(&f, &pm.id, 2, "csv import", "read the csv spec", None, 50);
+    sync(&f);
+    let (eng, pm) = (&eng.id, &pm.id);
+    let steps = [
+        // A database from before the stale table: a write it never marked,
+        // and no mark of the query its rows came from.
+        format!(
+            "UPDATE sessions SET title = 'login loop' WHERE id = '{a}';
+             DELETE FROM recall_stale;
+             DELETE FROM meta WHERE key = 'recall_sessions'"
+        ),
+        // Rows from another version of the query.
+        format!(
+            "UPDATE sessions SET title = 'logout fix, again' WHERE id = '{b}';
+             DELETE FROM recall_stale;
+             UPDATE meta SET value = 'an older query' WHERE key = 'recall_sessions'"
+        ),
+        format!(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES ('m_later', 1, '{eng}', 'user', 'chat', 'and the wombat banner', 60, '{a}')"
+        ),
+        format!("UPDATE messages SET session_id = '{b}', seq = 2 WHERE id = 'm_later'"),
+        format!("UPDATE sessions SET outcome = 'fixed the loop', wrapped_at = 1 WHERE id = '{a}'"),
+        format!("UPDATE sessions SET title = 'logout and banner' WHERE id = '{b}'"),
+        format!("DELETE FROM messages WHERE session_id = '{c}'"),
+        format!("DELETE FROM sessions WHERE id = '{d}'"),
+        format!("UPDATE mates SET parent_id = '{eng}' WHERE id = '{pm}'"),
+        format!(
+            "CREATE TEMP TABLE eng AS SELECT * FROM mates WHERE id = '{eng}';
+             DELETE FROM mates WHERE id = '{eng}'"
+        ),
+        "INSERT INTO mates SELECT * FROM temp.eng".to_owned(),
+    ];
+    for step in &steps {
+        f.core.lock().db.execute_batch(step).unwrap();
+        sync(&f);
+        let synced = rows(&f);
+        rebuild(&f);
+        assert_eq!(rows(&f), synced, "after {step}");
+    }
+    let mut expected = vec![
+        format!("journal|{eng}|2|{a}|login loop|fixed the loop\nfix the login redirect|10"),
+        format!(
+            "journal|{eng}|2|{b}|logout and banner|fix the logout button\n\
+             and the wombat banner|60"
+        ),
+    ];
+    expected.sort();
+    assert_eq!(rows(&f), expected, "no row for {c}, {d} or {e}");
+}
+
+#[tokio::test]
+async fn a_helpers_session_has_no_row() {
+    let f = fixture();
+    let research = in_ws(&f.core, "research", None, 2);
+    let h = f
+        .core
+        .start_helper(
+            &research.id,
+            ttyl_api::api::StartHelper {
+                task: "check the quokka docs".into(),
+                name: None,
+                model: None,
+                agent_type: None,
+            },
+        )
+        .unwrap();
+    sync(&f);
+    let session = f.core.get(&h.id).unwrap().session.unwrap();
+    let asked: i64 = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT count(*) FROM messages WHERE session_id = ?1 AND role = 'user'",
+            [&session],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(asked > 0, "the task is in the helper's session");
+    assert!(
+        rows(&f).iter().all(|r| !r.contains(&session)),
+        "{:?}",
+        rows(&f)
+    );
 }
