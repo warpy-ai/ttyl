@@ -258,7 +258,8 @@ Routing a message with `route: n`:
      hits for the message across the project, and the message cut to 2,000
      characters. The prompt is cut to 8 KB by dropping older sessions first.
    - The model is the lead agent's fastest model in the catalog (#216):
-     the one whose hint is "fastest", else the agent's default (Question 2).
+     the one whose hint is "fastest", else the agent's own `auto` model
+     when it offers one, else the agent's default (Question 2).
    - The answer is one JSON object, parsed as in the prototype. A mate or
      session that isn't in the roster, a reply with no JSON, an error, or no
      answer in 10 seconds sends it to the lead, with `why` saying which.
@@ -663,8 +664,10 @@ on 1420 afterwards.
 
 ## Questions for the owner
 
-Product calls no run can settle. Each has a default the plan uses until
-answered.
+Product calls no run can settle. The owner answered all six on 2026-12-02
+and took every default. On 2, the router uses the lead agent's fastest
+model, such as Haiku, and an agent with no fastest model but its own `auto`
+model uses `auto`.
 
 1. **A message with no target.** Today it starts a new mate. In a project
    with mates it now goes to the router, and ⌘K New mate starts one.
