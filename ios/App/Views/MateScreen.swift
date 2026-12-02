@@ -35,8 +35,15 @@ struct MateScreen: View {
                 model.close(old)
                 model.open(new)
             }
-            .onDisappear { model.close(shownId) }
+            .onDisappear {
+                model.close(shownId)
+                model.artifactOpen = nil
+            }
             .sheet(item: $denying) { a in AskSheet(approval: a).presentationDetents([.medium, .large]) }
+            .background {
+                // The artifact viewer hangs here, not on its card, which can scroll out of the list.
+                Color.clear.sheet(item: $model.artifactOpen) { o in ArtifactSheet(ref: o.ref, latest: o.latest) }
+            }
         } else {
             VStack(spacing: 12) {
                 Text("This mate closed.").font(.system(size: 17, weight: .semibold))
@@ -354,9 +361,47 @@ struct MessageRow: View {
     let message: Message
 
     var body: some View {
+        if let prompt = message.ttyldPrompt {
+            // ttyld asked the mate itself; its answer follows as a reply.
+            note(Self.text(prompt))
+        } else {
+            row
+        }
+    }
+
+    /// What ttyld's own prompt says on the phone, as the Mac's box says it.
+    static func text(_ prompt: TtyldPrompt) -> String {
+        switch prompt {
+        case .wrapUp: return t("Wrapping up the session…")
+        case .memoryPass(.running, _): return t("Tidying the project memory…")
+        case .memoryPass(.proposed, _): return t("Proposed changes to the project memory, to review on the Mac")
+        case .memoryPass(.accepted, let n):
+            return n == 1 ? t("Accepted 1 change to the project memory") : t("Accepted {n} changes to the project memory", ["n": n])
+        case .memoryPass(.rejected, _): return t("Rejected the memory changes: nothing changed")
+        case .memoryPass(.empty, _), .memoryPass(.skipped, _): return t("Nothing in the project memory to tidy")
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 12.5))
+            .foregroundStyle(Theme.faint)
+            .frame(maxWidth: .infinity)
+            .multilineTextAlignment(.center)
+    }
+
+    @ViewBuilder
+    private var row: some View {
         switch message.role {
         case .user:
             VStack(alignment: .trailing, spacing: 6) {
+                if let page = message.artifact, message.from != nil {
+                    // A page's message to its mate (docs/ARTIFACTS-PHASE-3.md, C8):
+                    // what you did on the page, sent by the page.
+                    Text(t("from the page {title}", ["title": page.title]))
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.faint)
+                }
                 if !message.attachments.isEmpty {
                     AttachmentStrip(message: message)
                         .padding(.leading, 60)
@@ -366,11 +411,16 @@ struct MessageRow: View {
                         Spacer(minLength: 60)
                         Text(message.text)
                             .font(.system(size: Theme.Size.body))
+                            // Your edit or comments on a doc, as ttyld told the mate: the diff can be long.
+                            .lineLimit(message.artifact == nil ? nil : 6)
                             .padding(.horizontal, 14).padding(.vertical, 9)
                             .background(Theme.raised, in: UnevenRoundedRectangle(
                                 topLeadingRadius: 18, bottomLeadingRadius: 18, bottomTrailingRadius: 6, topTrailingRadius: 18))
                             .textSelection(.enabled)
                     }
+                }
+                if let artifact = message.artifact {
+                    ArtifactCard(ref: artifact)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
@@ -391,11 +441,7 @@ struct MessageRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case .system:
-            Text(message.text)
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.faint)
-                .frame(maxWidth: .infinity)
-                .multilineTextAlignment(.center)
+            note(message.text)
         }
     }
 }

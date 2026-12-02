@@ -447,25 +447,128 @@ What landed, where it differs from the plan above:
 ## C9. iPhone: the same host
 
 - [ ] Depends on: the spike, C8. Review-gated.
-- [ ] Edits: `ArtifactWebView.swift`, `ios/TtylKit` (grants in Client).
-- [ ] Builds: the handler in a `WKContentWorld` of its own, with a
+- [x] Edits: `ArtifactWebView.swift`, `ios/TtylKit` (grants in Client).
+- [x] Builds: the handler in a `WKContentWorld` of its own, with a
   main-frame user script in that world that passes on only trusted
   messages from the page's own window (the spike, "iPhone", shape A). The
   same two grants through ttyld, and the same prompt and revoke. Native
   refuses every call after a second load of the frame.
-- [ ] Live: the simulator with the C8 checklist and form, plus the probe
+- [x] Live: the simulator with the C8 checklist and form, plus the probe
   page. Pass: the same as C8.
-- [ ] Perf: n/a.
+- [x] Perf: n/a.
+
+What landed, where it differs from the plan above:
+
+- The host is `FrameBridge` in TtylKit: C8's method table as an enum with
+  each method's grant, the same refusal codes, checks in the same order,
+  the same answers, and one record per load (initialized, the owner's say
+  on each grant, the load count). `FrameBridgeTests` reads
+  `app/src/lib/frameHost.ts` and fails when its methods, grants, codes,
+  protocol version, limits or any refusal's text differ, and runs
+  frameHost's own unit cases against the Swift host.
+- The page's own call comes back to it on the iPhone, since its `parent`
+  is its own window. The bridge's script stops it there
+  (`stopImmediatePropagation`, registered first, in the capture phase),
+  so the `call` helper from C11 waits for the answer as it does on the
+  Mac. Without that, every call resolved at once with `undefined`.
+- The script hands the page's call to native as JSON text, so "too
+  large" is measured on the same bytes as the Mac's. A call that isn't
+  JSON (a BigInt, a cycle) goes on as `[{jsonrpc, method, id}]` and
+  answers "too large", as on the Mac.
+- The app's own loads use `ttyl-artifact://frame/?load=<n>`, one URL per
+  load: a theme change or a new version is a new load, which starts at
+  `ui/initialize` and is asked again for what it needs. Any other load of
+  the frame (a reload, `location = location`) is the page's own: it's
+  allowed as before, and the bridge answers nothing more until the app
+  loads the frame again. A jump to a `#fragment` loads nothing and isn't
+  counted.
+- The prompt is a card over the page, above the home indicator, with
+  "Don’t allow" and "Allow" and the same haptics as answering an ask. The
+  viewer's bar lists the grants as chips; each one's menu says what
+  revoking does and has "Revoke". A page's message shows in the chat as
+  "from the page <title>", as on the Mac.
+- ttyld: `remote.rs` lets a paired phone reach `PUT`/`DELETE
+  /v1/artifacts/{id}/grants/{message|state}`, `GET`/`PUT
+  /v1/artifacts/{id}/state` and `POST /v1/artifacts/{id}/message`, and
+  nothing next to them.
+- The demo has a launch checklist (remember state) and a pricing form
+  (message the mate), kept in UserDefaults with ttyld's rules and limits.
+  `-demoProbe`'s page runs the bridge's own escapes first, with both
+  grants on, and "Load again" reloads it to check the refusal.
+- Live, 2026-12-01, the iOS 17.5 simulator. In demo mode: the checklist
+  asked once per load, "Don’t allow" answered `-32001` with no second
+  prompt that load, Allow kept two ticks that came back after a relaunch
+  with no prompt, Revoke turned the next tick down with no prompt, and the
+  form's answers showed in the chat as from the page. The probe page, with
+  both grants on, got answers to its own calls only, "no answer" to a
+  forged `MessageEvent` and to a child frame posting to top, no answer at
+  all after "Load again", and answers again after a theme change; its
+  escapes matched B5, and the local catch server got no request.
+- Against a throwaway ttyld (`--engine manual`, a stand-in `tailscale` CLI
+  on this Mac's own tailnet address, port 37131), paired from the
+  simulator: the grant, both ticks (`{"ticks":[0,2]}`), the revoke, and
+  the form all went through `remote.rs`. The mate's channel got the form
+  as `kind: handoff` from `page feedback.html v1`, and the ticks came
+  back after a ttyld restart. The mate was a client standing in for
+  Claude Code, not a model.
+- The phone's Xcode here (26.3) has no simulator runtime for its SDK, so
+  the live runs used a `swiftc` build for the iOS 17.5 simulator. Not run:
+  iOS 26 and a device, as in "Still unproven".
 
 ## C10. iPhone: edit a doc and comment
 
-- [ ] Depends on: C6, C7's decisions. Review-gated.
-- [ ] Edits: `ArtifactViews.swift`, `ios/TtylKit`.
-- [ ] Builds: the same edit, comment and stale-base flow as C7 in the
+- [x] Depends on: C6, C7's decisions. Review-gated.
+- [x] Edits: `ArtifactViews.swift`, `ios/TtylKit`.
+- [x] Builds: the same edit, comment and stale-base flow as C7 in the
   viewer.
-- [ ] Live: the simulator in demo mode, plus one edit through a test ttyld
+- [x] Live: the simulator in demo mode, plus one edit through a test ttyld
   that wakes a real mate.
-- [ ] Perf: n/a.
+- [x] Perf: n/a.
+
+What landed, where it differs from the plan above:
+
+- C7's rules are in TtylKit, in Swift: `DocEdit` with the same states
+  and reducer, `DocLines.mapLine`, `carryOver` and `place`, and
+  `Markdown.docBlocks` and `blockOf`. `DocEditTests` ports
+  `docEdit.test.ts` one for one, with the same inputs and the same
+  expected outputs, so the two platforms can't drift without a test
+  failing.
+- The doc reads a block at a time, as on the Mac, with a margin that
+  shows "+" or the block's open count. Tapping it opens a comment box
+  under the block, on its first line. The phone has no hover, so the "+"
+  is always there, faint.
+- The phone's Markdown parser reads lines, not marked's tokens.
+  `docBlocks` agrees with the Mac on the ported cases (headings,
+  paragraphs, list items with their nested items, ordered numbers), but
+  a line that continues a list item without indentation is a block of
+  its own on the phone. A comment keeps its source line either way; only
+  the block it shows under can differ.
+- The edit lives in the app's model, so closing the viewer keeps your
+  text and the card opens it again. Cancel asks before throwing away a
+  change. The editor's text view keeps its own copy of the text and
+  pushes it to the model: bound to the model directly, a redraw a
+  keystroke late put older text back.
+- The viewer now hangs off the conversation, not its card. Your edit and
+  the mate's answer add messages, and a card pushed out of the lazy list
+  took the viewer with it.
+- Your messages that carry a doc (the edit and the comments ttyld sends
+  in your voice) show its card, as the Mac's box does, with their text
+  cut to six lines.
+- The demo's release notes take edits and comments. #4 sends a comment
+  on after 1.5 s and answers with a version that changes its line, and
+  answers an edit with a version that keeps it. `-demoOpen m4` starts in
+  that conversation.
+- Live, 2026-12-01: the simulator app against a throwaway ttyld (main's
+  dev build, `TTYL_SECRETS=file`) with a Claude mate holding a meal plan.
+  The test Mac has no Tailscale, so a local proxy stood in for the phone
+  listener: 127.0.0.1 to ttyld's socket, answering `/v1/pair` itself.
+  From the phone, a comment on Thursday and an edit of Tuesday made v2,
+  marked "yours". The mate woke with both and published v3, which kept
+  the edit and changed Thursday, and the comment read "answered in v3".
+  Not run on a device, or through Tailscale's own listener.
+- Also in C10, a projects 3.1 leftover: the phone shows ttyld's wrap-up
+  and memory-pass prompts as a one-line note, as the Mac does, never as
+  your words.
 
 ## C11. Mates are told
 

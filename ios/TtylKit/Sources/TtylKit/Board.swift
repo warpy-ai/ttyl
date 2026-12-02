@@ -14,6 +14,8 @@ public struct Board: Equatable, Sendable {
     public var turns: [String: Turn] = [:]
     /// Artifacts of the conversations the phone opened, each at its newest.
     public var artifacts: [String: ArtifactView] = [:]
+    /// Your comments on those docs, by artifact id, oldest first.
+    public var comments: [String: [ArtifactComment]] = [:]
     /// Where to resume after a reconnect.
     public var resume: Resume?
 
@@ -38,6 +40,7 @@ public struct Board: Equatable, Sendable {
             messages = messages.filter { mates[$0.key] != nil }
             turns = turns.filter { mates[$0.key] != nil }
             artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
+            comments = comments.filter { artifacts[$0.key] != nil }
         case .mate(let m):
             mates[m.id] = m
         case .mateClosed(let id):
@@ -45,6 +48,7 @@ public struct Board: Equatable, Sendable {
             messages[id] = nil
             turns[id] = nil
             artifacts = artifacts.filter { $0.value.mateId != id }
+            comments = comments.filter { artifacts[$0.key] != nil }
             approvals = approvals.filter { $0.value.mateId != id }
         case .message(let m):
             // Only conversations the phone has loaded; the rest load on open.
@@ -76,6 +80,8 @@ public struct Board: Equatable, Sendable {
             turns[u.mateId] = t
         case .artifact(let a):
             merge(artifact: a)
+        case .artifactComment(let c):
+            merge(comment: c)
         case .other:
             break
         }

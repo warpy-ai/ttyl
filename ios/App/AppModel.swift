@@ -45,7 +45,24 @@ final class AppModel: ObservableObject {
     }
 
     @Published private(set) var pairing: Pairing?
-    @Published private(set) var board = Board()
+    @Published private(set) var board = Board() {
+        // A version the mate publishes meanwhile turns an edit stale before you save.
+        didSet {
+            for (id, e) in edits {
+                guard let latest = board.artifacts[id]?.latest else { continue }
+                let next = e.next(.latest(latest))
+                if next != e { edits[id] = next }
+            }
+        }
+    }
+    /// Your edit of each doc you're editing, by artifact id
+    /// (docs/ARTIFACTS-PHASE-3.md, C10). It lives here rather than in the
+    /// viewer, so closing the viewer keeps your text.
+    @Published private(set) var edits: [String: DocEdit] = [:]
+    /// The artifact viewer open over a conversation. It lives here, not on
+    /// its card, so the card scrolling out of the list as messages come in
+    /// (your edit, the mate's answer) doesn't close it.
+    @Published var artifactOpen: OpenArtifact?
     @Published private(set) var connection: Connection = .offline(nil)
     /// Screens opened from home.
     @Published var path: [Route] = []
@@ -95,6 +112,8 @@ final class AppModel: ObservableObject {
                     }
                 }
             }
+            // `-demoOpen <mate id>`: start in that mate's conversation.
+            if let id = UserDefaults.standard.string(forKey: "demoOpen") { path = [.mate(id)] }
             // `-demoPublishEvery <seconds>`: the demo artifact gets a new version that often.
             let every = UserDefaults.standard.double(forKey: "demoPublishEvery")
             if every > 0 {
@@ -345,11 +364,95 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// A mate's artifacts at their newest, for its cards' "v<n> is newer".
+    /// A mate's artifacts at their newest, for its cards' "v<n> is newer",
+    /// and its docs' comments, for their open counts.
     private func loadArtifacts(of mateId: String) async {
         guard let client, let list = try? await client.artifacts(of: mateId) else { return }
         for a in list { board.merge(artifact: a) }
+        for a in list where a.kind == .doc { await loadComments(a.id) }
     }
+
+    /// A doc's comments; the stream keeps them current after.
+    func loadComments(_ id: String) async {
+        guard let client, let list = try? await client.comments(id) else { return }
+        for c in list { board.merge(comment: c) }
+    }
+
+    // ---- your edits and comments on a doc (docs/ARTIFACTS-PHASE-3.md, C10) --
+
+    /// Moves your edit of doc `id` along (TtylKit's DocEdit, the Mac's rules).
+    func edit(_ id: String, _ e: DocEditEvent) {
+        let next = (edits[id] ?? .viewing).next(e)
+        edits[id] = next == .viewing ? nil : next
+    }
+
+    /// Saves your edit of doc `id` as its next version, which wakes the
+    /// mate. Answers with the artifact after; nil when the save failed, and
+    /// then the edit says why, or that the mate published meanwhile.
+    func saveEdit(_ id: String) async -> ArtifactView? {
+        guard case .editing(let base, _, let text, _) = edits[id] else { return nil }
+        edit(id, .save)
+        do {
+            let a: ArtifactView
+            #if DEBUG
+            if Demo.isOn {
+                board = try Demo.edited(board, id, base: base, text: text)
+                a = board.artifacts[id]!
+                if a.latest > base { demoMateAnswers(id) }
+            } else {
+                a = try await liveEdit(id, base: base, text: text)
+            }
+            #else
+            a = try await liveEdit(id, base: base, text: text)
+            #endif
+            board.merge(artifact: a)
+            edits[id] = nil
+            return a
+        } catch {
+            var latest = board.artifacts[id]?.latest ?? base
+            if let a = try? await client?.artifact(id) { latest = max(latest, a.latest) }
+            edit(id, .failed(error: Self.describe(error), latest: latest))
+            return nil
+        }
+    }
+
+    private func liveEdit(_ id: String, base: Int, text: String) async throws -> ArtifactView {
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        return try await client.edit(id, base: base, text: text)
+    }
+
+    /// Your comment on line `line` of version `version`; the mate hears of
+    /// it with any others made within 30 seconds.
+    func comment(_ id: String, version: Int, line: Int, body: String) async throws {
+        #if DEBUG
+        if Demo.isOn {
+            let c = Demo.comment(id, version: version, line: line, body: body)
+            board.merge(comment: c)
+            demoMateAnswers(id, comment: c)
+            return
+        }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        board.merge(comment: try await client.comment(id, version: version, line: line, body: body))
+    }
+
+    #if DEBUG
+    /// The demo's mate wakes: a comment goes out a moment later, and then
+    /// the mate publishes a version that answers it (or, after your edit,
+    /// one that keeps your change).
+    private func demoMateAnswers(_ id: String, comment c: ArtifactComment? = nil) {
+        Task { [weak self] in
+            if let c {
+                try? await Task.sleep(for: .seconds(1.5))
+                guard let self else { return }
+                self.board = Demo.sent(self.board, c)
+            }
+            try? await Task.sleep(for: .seconds(c == nil ? 6 : 4.5))
+            guard let self else { return }
+            self.board = c.map { Demo.answering(self.board, $0) } ?? Demo.published(self.board, id)
+        }
+    }
+    #endif
 
     /// One artifact, for a viewer opened before the list came.
     func loadArtifact(_ id: String) async throws {
@@ -379,6 +482,43 @@ final class AppModel: ObservableObject {
         #endif
         guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
         return try await client.changes(id, from: from, to: to)
+    }
+
+    // ---- a page that talks back (docs/ARTIFACTS-PHASE-3.md, C9) ------------
+
+    /// Lets an artifact's page do `grant`, or takes it back; taking "state"
+    /// back forgets what the page kept.
+    func setGrant(_ id: String, _ grant: ArtifactGrant, on: Bool) async throws {
+        #if DEBUG
+        if Demo.isOn { board = Demo.granted(board, id, grant, on: on); return }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        board.merge(artifact: try await client.setGrant(id, grant, on: on))
+    }
+
+    func pageState(_ id: String) async throws -> [String: JSONValue] {
+        #if DEBUG
+        if Demo.isOn { return try Demo.pageState(id) }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        return try await client.pageState(id)
+    }
+
+    func setPageState(_ id: String, key: String, value: JSONValue) async throws {
+        #if DEBUG
+        if Demo.isOn { return try Demo.setPageState(id, key: key, value: value) }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        try await client.setPageState(id, key: key, value: value)
+    }
+
+    /// The page's message to the mate that made it, shown as from the page.
+    func pageMessage(_ id: String, text: String) async throws {
+        #if DEBUG
+        if Demo.isOn { board = try Demo.pageMessage(board, id, text: text); return }
+        #endif
+        guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
+        board.apply(StreamFrame(seq: nil, event: .message(try await client.pageMessage(id, text: text))))
     }
 
     func close(_ mateId: String) {
@@ -456,14 +596,16 @@ final class AppModel: ObservableObject {
             .appendingPathComponent("files", isDirectory: true)
             .appendingPathComponent(source.cacheKey, isDirectory: true)
         let url = dir.appendingPathComponent(source.safeName)
-        if FileManager.default.fileExists(atPath: url.path) { return url }
         #if DEBUG
+        // Not from the cache: the demo makes its versions as it runs, so an
+        // earlier run's v4 isn't this one's.
         if Demo.isOn, case .artifact(let id, let n, _) = source {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try Demo.artifactBytes(id, version: n).write(to: url, options: .atomic)
             return url
         }
         #endif
+        if FileManager.default.fileExists(atPath: url.path) { return url }
         guard let client else { throw ClientError(status: 0, message: t("Not connected to your Mac.")) }
         let data: Data
         switch source {

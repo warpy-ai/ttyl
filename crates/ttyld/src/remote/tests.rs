@@ -264,6 +264,92 @@ fn a_phone_reads_the_agents_and_nothing_beside() {
 }
 
 #[test]
+fn a_phone_reaches_a_pages_grants_state_and_message() {
+    for (m, path) in [
+        (Method::PUT, "/v1/artifacts/a1/grants/message"),
+        (Method::PUT, "/v1/artifacts/a1/grants/state"),
+        (Method::DELETE, "/v1/artifacts/a1/grants/message"),
+        (Method::DELETE, "/v1/artifacts/a1/grants/state"),
+        (Method::GET, "/v1/artifacts/a1/state"),
+        (Method::PUT, "/v1/artifacts/a1/state"),
+        (Method::POST, "/v1/artifacts/a1/message"),
+    ] {
+        assert!(allowed(&m, path), "{m} {path}");
+    }
+    // Nothing next to them: no other grant, verb or path.
+    for (m, path) in [
+        (Method::POST, "/v1/artifacts/a1/grants/message"),
+        (Method::GET, "/v1/artifacts/a1/grants/state"),
+        (Method::PUT, "/v1/artifacts/a1/grants/tools"),
+        (Method::PUT, "/v1/artifacts/a1/grants"),
+        (Method::PUT, "/v1/artifacts/a1/grants/state/x"),
+        (Method::DELETE, "/v1/artifacts/a1/state"),
+        (Method::POST, "/v1/artifacts/a1/state"),
+        (Method::GET, "/v1/artifacts/a1/message"),
+        (Method::PUT, "/v1/artifacts/a1/message"),
+        (Method::POST, "/v1/artifacts/a1/messages"),
+        (Method::POST, "/v1/artifacts/a1/v/1/message"),
+    ] {
+        assert!(!allowed(&m, path), "{m} {path}");
+    }
+}
+
+#[tokio::test]
+async fn a_paired_phone_gets_through_to_a_pages_routes() {
+    let (r, _, _dir) = setup();
+    let app = Router::new()
+        .route(
+            "/v1/artifacts/{id}/grants/{grant}",
+            axum::routing::put(|| async { "granted" }).delete(|| async { "revoked" }),
+        )
+        .route(
+            "/v1/artifacts/{id}/state",
+            get(|| async { "state" }).put(|| async { "set" }),
+        )
+        .route(
+            "/v1/artifacts/{id}/message",
+            axum::routing::post(|| async { "sent" }),
+        )
+        .route("/v1/previews", axum::routing::post(|| async { "preview" }));
+    let svc = r.router(app);
+    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    let (_, body) = call(
+        &svc,
+        "100.64.0.2",
+        "POST",
+        "/v1/pair",
+        None,
+        Some(serde_json::json!({ "code": code, "name": "phone" })),
+    )
+    .await;
+    let token: PairResponse = serde_json::from_str(&body).unwrap();
+    let t = Some(token.token.as_str());
+    for (m, path, said) in [
+        ("PUT", "/v1/artifacts/a1/grants/state", "granted"),
+        ("DELETE", "/v1/artifacts/a1/grants/message", "revoked"),
+        ("GET", "/v1/artifacts/a1/state", "state"),
+        ("PUT", "/v1/artifacts/a1/state", "set"),
+        ("POST", "/v1/artifacts/a1/message", "sent"),
+    ] {
+        let (s, body) = call(&svc, "100.64.0.2", m, path, t, None).await;
+        assert_eq!((s, body.as_str()), (StatusCode::OK, said), "{m} {path}");
+    }
+    let (s, _) = call(&svc, "100.64.0.2", "POST", "/v1/previews", t, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // Without a token, none of them.
+    let (s, _) = call(
+        &svc,
+        "100.64.0.2",
+        "PUT",
+        "/v1/artifacts/a1/state",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
+#[test]
 fn tailnet_ranges() {
     assert!(is_tailnet_ip("100.64.0.1".parse().unwrap()));
     assert!(is_tailnet_ip("100.127.255.1".parse().unwrap()));

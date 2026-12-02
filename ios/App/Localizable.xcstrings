@@ -61,6 +61,16 @@
         }
       }
     },
+    "1 open comment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 comentário em aberto"
+          }
+        }
+      }
+    },
     "1 reply": {
       "localizations": {
         "pt-BR": {
@@ -127,6 +137,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Um parça responde"
+          }
+        }
+      }
+    },
+    "Accepted 1 change to the project memory": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceita 1 mudança na memória do projeto"
+          }
+        }
+      }
+    },
+    "Accepted {n} changes to the project memory": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceitas {n} mudanças na memória do projeto"
+          }
+        }
+      }
+    },
+    "Add v{n}’s changes to mine": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Juntar as mudanças da v{n} às minhas"
           }
         }
       }
@@ -221,6 +261,16 @@
         }
       }
     },
+    "Can message the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pode mandar mensagem pro parça"
+          }
+        }
+      }
+    },
     "Can't reach the Mac. Is Tailscale on here and on the Mac?": {
       "localizations": {
         "pt-BR": {
@@ -267,6 +317,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Fechar"
+          }
+        }
+      }
+    },
+    "Comment": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comentar"
+          }
+        }
+      }
+    },
+    "Comment on line {line}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comentar na linha {line}"
+          }
+        }
+      }
+    },
+    "Comment on line {line} for the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comentário na linha {line} pro parça"
+          }
+        }
+      }
+    },
+    "Comment on line {line}; {n} open": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comentar na linha {line}; {n} em aberto"
           }
         }
       }
@@ -421,12 +511,52 @@
         }
       }
     },
+    "Don’t allow": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não permitir"
+          }
+        }
+      }
+    },
     "Drop here for a new workspace {n}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Solte aqui pra um workspace novo {n}"
+          }
+        }
+      }
+    },
+    "Edit": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar"
+          }
+        }
+      }
+    },
+    "Edit the doc’s Markdown; saving wakes the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editar o Markdown do documento; salvar acorda o parça"
+          }
+        }
+      }
+    },
+    "Editing v{n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Editando a v{n}"
           }
         }
       }
@@ -531,6 +661,16 @@
         }
       }
     },
+    "Keep editing": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar editando"
+          }
+        }
+      }
+    },
     "Later": {
       "localizations": {
         "pt-BR": {
@@ -577,6 +717,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac"
+          }
+        }
+      }
+    },
+    "Markdown": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
           }
         }
       }
@@ -671,6 +821,16 @@
         }
       }
     },
+    "Nothing in the project memory to tidy": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada pra organizar na memória do projeto"
+          }
+        }
+      }
+    },
     "Nothing needs you": {
       "localizations": {
         "pt-BR": {
@@ -707,6 +867,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Offline"
+          }
+        }
+      }
+    },
+    "On lines that changed since": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em linhas que mudaram desde então"
           }
         }
       }
@@ -811,6 +981,16 @@
         }
       }
     },
+    "Proposed changes to the project memory, to review on the Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças propostas na memória do projeto, pra revisar no Mac"
+          }
+        }
+      }
+    },
     "Publish v{n} again as the newest version": {
       "localizations": {
         "pt-BR": {
@@ -827,6 +1007,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Horário de silêncio"
+          }
+        }
+      }
+    },
+    "Rejected the memory changes: nothing changed": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mudanças na memória recusadas: nada mudou"
+          }
+        }
+      }
+    },
+    "Remembers state": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda estado"
           }
         }
       }
@@ -867,6 +1067,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "Restaurar"
+          }
+        }
+      }
+    },
+    "Revoke": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revogar"
+          }
+        }
+      }
+    },
+    "Save": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar"
+          }
+        }
+      }
+    },
+    "Save mine over v{n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar o meu por cima da v{n}"
+          }
+        }
+      }
+    },
+    "Saving…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando…"
           }
         }
       }
@@ -1081,6 +1321,16 @@
         }
       }
     },
+    "Start over from v{n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recomeçar da v{n}"
+          }
+        }
+      }
+    },
     "Stop": {
       "localizations": {
         "pt-BR": {
@@ -1097,6 +1347,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Para por aqui"
+          }
+        }
+      }
+    },
+    "Stop the page messaging the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedir a página de mandar mensagem pro parça"
+          }
+        }
+      }
+    },
+    "Stop the page remembering, and forget what it kept": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impedir a página de guardar estado e apagar o que ela guardou"
           }
         }
       }
@@ -1171,6 +1441,36 @@
         }
       }
     },
+    "The doc’s Markdown": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Markdown do documento"
+          }
+        }
+      }
+    },
+    "The mate published v{n} while you edited v{base}. Your text is still here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O parça publicou a v{n} enquanto você editava a v{base}. Seu texto continua aqui."
+          }
+        }
+      }
+    },
+    "The page asks": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A página pede"
+          }
+        }
+      }
+    },
     "This mate closed.": {
       "localizations": {
         "pt-BR": {
@@ -1181,12 +1481,72 @@
         }
       }
     },
+    "This page wants to message the mate.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta página quer mandar mensagem pro parça."
+          }
+        }
+      }
+    },
+    "This page wants to remember state, up to 64 KB.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta página quer guardar estado, até 64 KB."
+          }
+        }
+      }
+    },
     "This phone was removed on the Mac. Pair it again.": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Este celular foi removido no Mac. Pareie de novo."
+          }
+        }
+      }
+    },
+    "Throw away": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar"
+          }
+        }
+      }
+    },
+    "Throw away your changes?": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar suas mudanças?"
+          }
+        }
+      }
+    },
+    "Throw away your text and edit v{n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar seu texto e editar a v{n}"
+          }
+        }
+      }
+    },
+    "Tidying the project memory…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organizando a memória do projeto…"
           }
         }
       }
@@ -1481,6 +1841,16 @@
         }
       }
     },
+    "Wrapping up the session…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fechando a sessão…"
+          }
+        }
+      }
+    },
     "You can also scan it with the Camera app.": {
       "localizations": {
         "pt-BR": {
@@ -1507,6 +1877,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seus parças seguem rodando no Mac. Este celular acompanha eles e responde por você, pela sua própria rede Tailscale."
+          }
+        }
+      }
+    },
+    "Your text becomes the next version, without v{n}’s changes": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu texto vira a próxima versão, sem as mudanças da v{n}"
+          }
+        }
+      }
+    },
+    "answered in v{n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "respondido na v{n}"
           }
         }
       }
@@ -1581,6 +1971,16 @@
         }
       }
     },
+    "from the page {title}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "da página {title}"
+          }
+        }
+      }
+    },
     "from {name}": {
       "localizations": {
         "pt-BR": {
@@ -1627,6 +2027,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "depois"
+          }
+        }
+      }
+    },
+    "line {line}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "linha {line}"
           }
         }
       }
@@ -1681,6 +2091,16 @@
         }
       }
     },
+    "not sent yet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ainda não enviado"
+          }
+        }
+      }
+    },
     "now": {
       "localizations": {
         "pt-BR": {
@@ -1727,6 +2147,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "rodando · {ago}"
+          }
+        }
+      }
+    },
+    "sent to the mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "enviado pro parça"
           }
         }
       }
@@ -1781,6 +2211,16 @@
         }
       }
     },
+    "v{n} (latest) · yours · {when}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v{n} (a mais nova) · sua · {when}"
+          }
+        }
+      }
+    },
     "v{n} (latest) · {when}": {
       "localizations": {
         "pt-BR": {
@@ -1801,6 +2241,16 @@
         }
       }
     },
+    "v{n} changed other lines than yours": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A v{n} mudou outras linhas, não as suas"
+          }
+        }
+      }
+    },
     "v{n} is newer": {
       "localizations": {
         "pt-BR": {
@@ -1811,12 +2261,42 @@
         }
       }
     },
+    "v{n} was saved elsewhere while you edited v{base}. Your text is still here.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A v{n} foi salva em outro lugar enquanto você editava a v{base}. Seu texto continua aqui."
+          }
+        }
+      }
+    },
+    "v{n} · yours · {when}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v{n} · sua · {when}"
+          }
+        }
+      }
+    },
     "v{n} · {when}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "v{n} · {when}"
+          }
+        }
+      }
+    },
+    "v{n}, line {line}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "v{n}, linha {line}"
           }
         }
       }
@@ -1957,6 +2437,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mais {n} precisam de você"
+          }
+        }
+      }
+    },
+    "{n} open comments": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{n} comentários em aberto"
           }
         }
       }

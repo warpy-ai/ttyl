@@ -18,16 +18,24 @@ extension ArtifactKind {
     }
 }
 
+/// An artifact viewer to open over a conversation: the version a card
+/// announced, and the newest when it was tapped.
+struct OpenArtifact: Identifiable, Equatable {
+    let ref: ArtifactRef
+    let latest: Int?
+    var id: String { ref.id }
+}
+
 /// One published version of an artifact, as a card that opens it.
 struct ArtifactCard: View {
     @EnvironmentObject var model: AppModel
     let ref: ArtifactRef
-    @State private var open = false
 
     var body: some View {
         let latest = model.board.artifacts[ref.id]?.latest
         let newer = latest.flatMap { $0 > ref.version ? $0 : nil }
-        Button { open = true } label: {
+        let comments = model.board.openComments(of: ref.id)
+        Button { model.artifactOpen = OpenArtifact(ref: ref, latest: latest) } label: {
             HStack(spacing: 12) {
                 Image(systemName: ref.kind.symbol)
                     .font(.system(size: 17, weight: .medium))
@@ -49,6 +57,15 @@ struct ArtifactCard: View {
                     .foregroundStyle(Theme.faint)
                 }
                 Spacer(minLength: 4)
+                if comments > 0 {
+                    // Your comments still waiting for the mate (C10).
+                    Label { Text(verbatim: "\(comments)") } icon: { Image(systemName: "text.bubble") }
+                        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.text)
+                        .padding(.horizontal, 8)
+                        .frame(height: 24)
+                        .background(Theme.raised, in: Capsule())
+                }
                 Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.faint)
             }
@@ -59,9 +76,12 @@ struct ArtifactCard: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: "\(ref.title), v\(ref.version)"))
+        .accessibilityLabel(Text(verbatim: "\(ref.title), v\(ref.version)" + (comments > 0 ? ", " + Self.openComments(comments) : "")))
         .accessibilityHint("Opens this version")
-        .sheet(isPresented: $open) { ArtifactSheet(ref: ref, latest: latest) }
+    }
+
+    static func openComments(_ n: Int) -> String {
+        n == 1 ? t("1 open comment") : t("{n} open comments", ["n": n])
     }
 }
 
@@ -69,17 +89,21 @@ struct ArtifactCard: View {
 /// moves it along when it shows the latest; on an older one it stays and
 /// offers the new one, and to restore the one on screen. Each version can
 /// show what changed since the one before (docs/ARTIFACTS-PHASE-2.md, B7).
+/// A doc reads a block at a time, with a margin to comment on a line, and
+/// its latest version can be edited (docs/ARTIFACTS-PHASE-3.md, C10).
 struct ArtifactSheet: View {
     @EnvironmentObject var model: AppModel
     let ref: ArtifactRef
     @State private var shown: ArtifactShown
-    /// The version on screen and its local copy; kept while the next loads.
-    @State private var file: (version: Int, url: URL)?
+    /// The version on screen, its local copy and, for a doc, its text; kept
+    /// while the next loads.
+    @State private var file: (version: Int, url: URL, text: String?)?
     @State private var error: String?
     /// The pane picked last; a version that doesn't offer it shows its first.
     @State private var picked: ArtifactPane = .preview
     @State private var restoring = false
     @State private var restoreError: String?
+    @State private var confirmingCancel = false
 
     init(ref: ArtifactRef, latest: Int?) {
         self.ref = ref
@@ -87,19 +111,29 @@ struct ArtifactSheet: View {
     }
 
     private var view: ArtifactView? { model.board.artifacts[ref.id] }
+    /// Your edit of the doc, which outlasts closing the viewer.
+    private var edit: DocEdit { model.edits[ref.id] ?? .viewing }
 
     var body: some View {
         Group {
             if let view, let file {
                 let offered = view.panes(at: shown.version)
                 let pane = offered.contains(picked) ? picked : offered[0]
-                FileViewer(name: view.name, url: file.url, title: view.title, pane: pane) {
-                    bar(view, offered: offered, pane: pane)
-                } changes: {
-                    if let from = view.changesFrom(shown.version) {
+                let editing = edit != .viewing
+                let doc = view.kind == .doc && pane == .preview ? file.text : nil
+                FileViewer(name: view.name, url: file.url, title: view.title, pane: pane,
+                           owned: editing || pane == .changes || doc != nil) {
+                    if editing { editBar(view) } else { bar(view, offered: offered, pane: pane) }
+                } own: {
+                    if editing {
+                        DocEditorView(view: view, edit: edit) { save() }
+                    } else if pane == .changes, let from = view.changesFrom(shown.version) {
                         ArtifactChangesView(id: ref.id, from: from, to: shown.version)
+                    } else if let doc {
+                        DocView(id: ref.id, version: file.version, text: doc)
                     }
                 }
+                .environment(\.artifactID, ref.id)
             } else {
                 NavigationStack {
                     VStack(spacing: 12) {
@@ -120,6 +154,7 @@ struct ArtifactSheet: View {
             }
         }
         .task {
+            if ref.kind == .doc { await model.loadComments(ref.id) }
             guard view == nil else { return }
             do { try await model.loadArtifact(ref.id) } catch { self.error = AppModel.describe(error) }
         }
@@ -128,7 +163,7 @@ struct ArtifactSheet: View {
             let n = shown.version
             do {
                 let url = try await model.fetch(.artifact(id: ref.id, version: n, name: name))
-                file = (n, url)
+                file = (n, url, ref.kind == .doc ? try? String(contentsOf: url, encoding: .utf8) : nil)
             } catch {
                 self.error = AppModel.describe(error)
                 file = nil
@@ -150,6 +185,7 @@ struct ArtifactSheet: View {
     private func bar(_ view: ArtifactView, offered: [ArtifactPane], pane: ArtifactPane) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) { versionRow(view) }
+            ArtifactGrantsRow(view: view)
             if offered.count > 1 {
                 HStack(spacing: 8) {
                     ForEach(offered, id: \.self) { p in
@@ -169,15 +205,60 @@ struct ArtifactSheet: View {
         .animation(.easeOut(duration: 0.2), value: shown)
     }
 
+    /// While you edit: the version you started from, Cancel and Save.
+    private func editBar(_ view: ArtifactView) -> some View {
+        let saving = { if case .saving = edit { return true } else { return false } }()
+        let canSave = { if case .editing = edit { return true } else { return false } }()
+        return HStack(spacing: 8) {
+            Text(saving ? t("Saving…") : t("Editing v{n}", ["n": edit.base ?? 0]))
+                .font(.system(size: 14, weight: .semibold))
+            Text("Markdown").font(.system(size: 13)).foregroundStyle(Theme.faint)
+            Spacer(minLength: 0)
+            Button("Cancel") {
+                if edit.dirty { confirmingCancel = true } else { model.edit(ref.id, .cancel) }
+            }
+            .buttonStyle(ChipStyle())
+            .disabled(saving)
+            Button { save() } label: {
+                if saving { ProgressView().controlSize(.small) } else { Text("Save") }
+            }
+            .buttonStyle(ChipStyle(selected: true))
+            .disabled(!canSave)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Theme.bg)
+        // Your text is the one to keep by default.
+        .confirmationDialog("Throw away your changes?", isPresented: $confirmingCancel, titleVisibility: .visible) {
+            Button("Throw away", role: .destructive) { model.edit(ref.id, .cancel) }
+            Button("Keep editing", role: .cancel) {}
+        }
+    }
+
+    /// The doc's latest version, as you start editing it.
+    private var editable: (base: Int, text: String)? {
+        guard let view, view.kind == .doc, shown.version == view.latest, let file, file.version == shown.version,
+              let text = file.text else { return nil }
+        return (file.version, text)
+    }
+
+    /// Your text as the next version; on the way the viewer moves to it.
+    private func save() {
+        guard let base = edit.base else { return }
+        Task {
+            if let a = await model.saveEdit(ref.id) {
+                shown = .afterRestore(a, before: base)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        }
+    }
+
     @ViewBuilder
     private func versionRow(_ view: ArtifactView) -> some View {
         Menu {
             Picker(selection: Binding(get: { shown.version }, set: { shown = .open(at: $0, latest: view.latest) })) {
                 ForEach(view.versions.reversed(), id: \.n) { v in
-                    Text(verbatim: v.n == view.latest
-                         ? t("v{n} (latest) · {when}", ["n": v.n, "when": Theme.ago(v.createdAt)])
-                         : t("v{n} · {when}", ["n": v.n, "when": Theme.ago(v.createdAt)]))
-                        .tag(v.n)
+                    Text(verbatim: Self.label(v, latest: view.latest)).tag(v.n)
                 }
             } label: { EmptyView() }
         } label: {
@@ -211,6 +292,20 @@ struct ArtifactSheet: View {
             .disabled(restoring)
             .accessibilityHint(t("Publish v{n} again as the newest version", ["n": shown.version]))
         }
+        if let editable {
+            Button("Edit") { model.edit(ref.id, .edit(base: editable.base, text: editable.text)) }
+                .buttonStyle(ChipStyle())
+                .accessibilityHint("Edit the doc’s Markdown; saving wakes the mate")
+        }
+    }
+
+    /// A version in the picker, "v4 (latest) · yours · 2m", saying which ones you wrote.
+    static func label(_ v: ArtifactVersion, latest: Int) -> String {
+        let vars: [String: Any] = ["n": v.n, "when": Theme.ago(v.createdAt)]
+        if v.author == .owner {
+            return v.n == latest ? t("v{n} (latest) · yours · {when}", vars) : t("v{n} · yours · {when}", vars)
+        }
+        return v.n == latest ? t("v{n} (latest) · {when}", vars) : t("v{n} · {when}", vars)
     }
 
     private func restore(_ view: ArtifactView) {
