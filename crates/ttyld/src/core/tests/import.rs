@@ -54,7 +54,7 @@ pub(super) struct Fx {
     pub(super) core: Arc<Core>,
     n: Cell<u32>,
     /// What the ACP agents list, by agent.
-    listed: RefCell<Vec<(&'static str, Vec<Listed>)>>,
+    pub(super) listed: RefCell<Vec<(&'static str, Vec<Listed>)>>,
 }
 
 impl Fx {

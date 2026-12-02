@@ -1,10 +1,10 @@
 //! Proposed teams (docs/PROJECTS-PHASE-5.md, 5.7): after an import into a
 //! project with no open mate and at least [`MIN_SESSIONS`] backlog
-//! sessions, one quick call on the router's agent reads the project's name
-//! and its newest session titles and answers with 1 to 3 mates. Each one
-//! waits as an offer (core/routes.rs: rule `import`, no message) that the
-//! owner accepts or declines on its own, so nothing starts without the
-//! owner.
+//! sessions with a title, one quick call on the router's agent reads the
+//! project's name and its newest session titles and answers with 1 to 3
+//! mates. Each one waits as an offer (core/routes.rs: rule `import`, no
+//! message) that the owner accepts or declines on its own, so nothing
+//! starts without the owner.
 //!
 //! The call runs with no mate, on the default profile, through the
 //! quick-call runner (core/quick.rs). An answer with no JSON or no usable
@@ -20,9 +20,9 @@ use super::router::{self, Why, MAX_PROMPT_BYTES, ROLE_CHARS};
 use super::routes::{self, Decided};
 use super::*;
 
-/// Backlog sessions a project with no mate needs before an import asks for
-/// its team (Question 5).
-pub(super) const MIN_SESSIONS: u32 = 5;
+/// Backlog sessions with a title a project with no mate needs before an
+/// import asks for its team (Question 5).
+const MIN_SESSIONS: usize = 5;
 /// Mates one call proposes, at most.
 const MAX_MATES: usize = 3;
 /// Titles the prompt lists, newest first, and their length in characters.
@@ -91,33 +91,40 @@ pub(super) fn parse(raw: &str) -> Result<Vec<(String, String)>, Why> {
     Ok(mates)
 }
 
-/// Project `n`'s backlog titles, newest first.
+/// Project `n`'s backlog titles, newest first. A session with no title of
+/// its own, in as [`sessions::UNTITLED`], tells the call nothing.
 fn titles(db: &Connection, n: u32) -> rusqlite::Result<Vec<String>> {
     db.prepare(
-        "SELECT title FROM sessions WHERE workspace = ?1 AND state = 'backlog' AND trim(title) != ''
+        "SELECT title FROM sessions
+         WHERE workspace = ?1 AND state = 'backlog' AND trim(title) NOT IN ('', ?3)
          ORDER BY updated_at DESC, id LIMIT ?2",
     )?
-    .query_map(params![n, TITLES], |r| r.get(0))?
+    .query_map(params![n, TITLES, sessions::UNTITLED], |r| r.get(0))?
     .collect()
+}
+
+/// Whether project `n` has no open mate and no offer still waiting from an
+/// earlier call.
+fn unteamed(inner: &Inner, n: u32) -> rusqlite::Result<bool> {
+    if !router::seated(inner, n).is_empty() {
+        return Ok(false);
+    }
+    let waiting: bool = inner.db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM routes
+                        WHERE workspace = ?1 AND rule = ?2 AND state = 'proposed')",
+        params![n, RouteRule::Import.as_str()],
+        |r| r.get(0),
+    )?;
+    Ok(!waiting)
 }
 
 impl Core {
     /// Whether project `n` gets a call for its team now: it has no open
-    /// mate, at least [`MIN_SESSIONS`] backlog sessions, and no offer
-    /// still waiting from an earlier one.
+    /// mate, no offer still waiting from an earlier call, and at least
+    /// [`MIN_SESSIONS`] titles to send.
     pub(super) fn wants_team(&self, n: u32) -> rusqlite::Result<bool> {
         let inner = self.lock();
-        if !router::seated(&inner, n).is_empty() {
-            return Ok(false);
-        }
-        let (backlog, waiting): (u32, bool) = inner.db.query_row(
-            "SELECT (SELECT count(*) FROM sessions WHERE workspace = ?1 AND state = 'backlog'),
-                    EXISTS (SELECT 1 FROM routes
-                            WHERE workspace = ?1 AND rule = ?2 AND state = 'proposed')",
-            params![n, RouteRule::Import.as_str()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        Ok(backlog >= MIN_SESSIONS && !waiting)
+        Ok(unteamed(&inner, n)? && titles(&inner.db, n)?.len() >= MIN_SESSIONS)
     }
 
     /// One call for project `n`'s team. Each mate it proposes waits as an

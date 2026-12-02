@@ -5,6 +5,7 @@
 use super::import::Fx;
 use super::*;
 use crate::core::routes::{transition, Effect, Move, Refused, Stage};
+use crate::core::scan::Listed;
 use crate::core::team;
 use ttyl_api::api::{
     ImportProgress, ImportState, PatchRouter, RouteDecision, RouteState, RouteView, RouterPick,
@@ -202,6 +203,51 @@ async fn a_project_with_a_mate_or_few_sessions_gets_no_call() {
     let progress = fx.import(&[(&tiny, None)]).await;
     assert_eq!(progress.last().unwrap().added, 1);
     assert_eq!((asks(&fx), offers(&fx).len()), (1, 3));
+}
+
+#[tokio::test]
+async fn untitled_sessions_neither_count_nor_reach_the_prompt() {
+    let fx = fx();
+    answering(&fx, THREE);
+    let shop = fx.repo("shop");
+    for ask in &ASKED[..4] {
+        fx.claude(&shop, ask);
+    }
+    // Two sessions an ACP agent lists with no title and can't load: they
+    // come in untitled, with their history to come.
+    let untitled = |i| Listed {
+        id: format!("ag-{i}"),
+        cwd: Some(shop.display().to_string()),
+        title: None,
+        updated_at: Some(crate::util::now_ms() - 60_000),
+    };
+    fx.listed
+        .borrow_mut()
+        .push(("antigravity", vec![untitled(1), untitled(2)]));
+
+    let progress = fx.import(&[(&shop, None)]).await;
+
+    let n = progress[0].workspace.unwrap();
+    assert_eq!(progress.last().unwrap().added, 6);
+    let titles: Vec<String> = fx.sessions(n).into_iter().map(|s| s.title).collect();
+    assert_eq!(titles.iter().filter(|t| *t == "Untitled").count(), 2);
+    assert!(teams(&progress).iter().all(Option::is_none));
+    assert_eq!(asks(&fx), 0);
+
+    // A fifth with a title is enough, and only the titled ones are sent.
+    fx.claude(&shop, ASKED[4]);
+    let end = fx.import(&[(&shop, None)]).await.pop().unwrap();
+    assert_eq!(end.team, Some(TeamCall::Proposed { mates: 3 }));
+    let q = asked(&fx);
+    let prompt = q["prompt"].as_str().unwrap();
+    let mut sent: Vec<&str> = prompt
+        .lines()
+        .filter_map(|l| l.strip_prefix("- "))
+        .collect();
+    sent.sort_unstable();
+    let mut want = ASKED[..5].to_vec();
+    want.sort_unstable();
+    assert_eq!(sent, want, "{prompt}");
 }
 
 #[tokio::test]
