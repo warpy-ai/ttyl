@@ -895,7 +895,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
         }}
       >
         <Glyph slot={mate.slot} size={18} />
-        <span className="who">
+        <span className={`who${editingRole ? ' editing-role' : ''}`}>
           {editing ? (
             <input
               autoFocus
@@ -936,7 +936,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               placeholder={t('what {name} covers', { name: label(mate) })}
               aria-label={t("{name}'s role", { name: label(mate) })}
               aria-invalid={!!nameError}
-              onFocus={(e) => e.target.select()}
+              // The caret goes to the start, so the role reads from its beginning.
+              onFocus={(e) => (e.target.setSelectionRange(0, 0), (e.target.scrollLeft = 0))}
               onChange={() => setNameError(null)}
               onKeyDown={async (e) => {
                 if (e.key === 'Escape') return stopEditing()
