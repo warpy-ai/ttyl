@@ -1363,9 +1363,10 @@ async fn main() -> anyhow::Result<()> {
                         println!("[{}] {:?}: {}", message.mate_id, message.role, message.text)
                     }
                     StreamEvent::Route { route: r } => println!(
-                        "route {} in workspace {}: {} {}{}",
+                        "route {} in workspace {}: {} {} {}{}",
                         r.id,
                         r.workspace,
+                        r.state.as_str(),
                         r.rule.as_str(),
                         r.decision.as_ref().and_then(|d| d.mate_id()).unwrap_or("-"),
                         r.why.map(|w| format!(" ({w})")).unwrap_or_default()

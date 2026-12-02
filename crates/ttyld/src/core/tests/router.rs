@@ -28,7 +28,7 @@ impl Engine for Scripted {
     }
 }
 
-fn routed_fixture() -> Fixture {
+pub(super) fn routed_fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::new(
         Config {
@@ -55,13 +55,13 @@ fn quick(core: &Core) -> PathBuf {
     core.config().data_dir.join("quick")
 }
 
-fn script(f: &Fixture, body: &str) {
+pub(super) fn script(f: &Fixture, body: &str) {
     std::fs::write(f._dir.path().join("quick.sh"), body).unwrap();
 }
 
 /// Each quick call answers `text`, keeping what it was asked in
 /// `question.json`, and counts itself in `calls`.
-fn answering(f: &Fixture, text: &str) {
+pub(super) fn answering(f: &Fixture, text: &str) {
     let line = serde_json::json!({ "text": text }).to_string();
     std::fs::write(quick(&f.core).join("answer.json"), format!("{line}\n")).unwrap();
     script(
@@ -70,7 +70,7 @@ fn answering(f: &Fixture, text: &str) {
     );
 }
 
-fn calls(f: &Fixture) -> usize {
+pub(super) fn calls(f: &Fixture) -> usize {
     std::fs::read_to_string(quick(&f.core).join("calls"))
         .map(|s| s.lines().count())
         .unwrap_or(0)
@@ -85,7 +85,7 @@ fn asked(f: &Fixture) -> (String, String, String) {
     (s("system"), s("prompt"), s("model"))
 }
 
-fn routed(f: &Fixture, n: u32, text: &str) -> SendResult {
+pub(super) fn routed(f: &Fixture, n: u32, text: &str) -> SendResult {
     f.core
         .send(SendMessage {
             route: Some(n),
@@ -108,7 +108,7 @@ async fn settled(f: &Fixture, id: &str) -> RouteView {
 }
 
 /// The deciding route a routed send returned, once decided.
-async fn decided(f: &Fixture, r: &SendResult) -> RouteView {
+pub(super) async fn decided(f: &Fixture, r: &SendResult) -> RouteView {
     assert!(r.deliveries.is_empty(), "a fixed rule placed it: {r:?}");
     let route = r.route.as_ref().expect("no route");
     assert_eq!(route.state, RouteState::Deciding);
@@ -116,7 +116,7 @@ async fn decided(f: &Fixture, r: &SendResult) -> RouteView {
 }
 
 /// Route `id`'s message: its mate, text and session.
-fn message_of(f: &Fixture, id: &str) -> (String, String, Option<String>) {
+pub(super) fn message_of(f: &Fixture, id: &str) -> (String, String, Option<String>) {
     f.core
         .lock()
         .db
@@ -156,7 +156,7 @@ fn with_role(f: &Fixture, name: &str, role: &str) -> MateView {
 }
 
 /// `pm`, `eng` and `review` in workspace 1; `pm` leads.
-fn team(f: &Fixture) -> (MateView, MateView, MateView) {
+pub(super) fn team(f: &Fixture) -> (MateView, MateView, MateView) {
     (
         with_role(f, "pm", "plans work from Linear issues and writes specs"),
         with_role(f, "eng", "implements and fixes code in its worktree"),
@@ -164,7 +164,7 @@ fn team(f: &Fixture) -> (MateView, MateView, MateView) {
     )
 }
 
-fn current_session(f: &Fixture, id: &str) -> String {
+pub(super) fn current_session(f: &Fixture, id: &str) -> String {
     f.core.get(id).unwrap().session.unwrap()
 }
 
@@ -575,7 +575,7 @@ async fn the_routers_pick_continues_its_current_session() {
     assert_eq!(session, Some(current_session(&f, &pm.id)));
     // The box shows the route on the message.
     let shown = f.core.messages(&pm.id, None, 5).unwrap().pop().unwrap();
-    assert_eq!(shown.route, Some(route));
+    assert_eq!(shown.route.as_deref(), Some(&route));
 
     let (system, prompt, _) = asked(&f);
     assert!(system.contains("JSON"));

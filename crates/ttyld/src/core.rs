@@ -1531,7 +1531,7 @@ impl Core {
                     "UPDATE messages SET delivered_at = ?2, answered_at = ?2 WHERE id = ?1",
                     params![msg.id, now_ms()],
                 )?;
-                msg.route = Some(routes::record(&inner, rule, routed, &msg)?);
+                msg.route = Some(Box::new(routes::record(&inner, rule, routed, &msg)?));
                 self.emit(StreamEvent::Message {
                     message: msg.clone(),
                 });
@@ -1711,9 +1711,14 @@ impl Core {
                 msg.memory_pass = Some(consolidate::view(&inner.db, &p)?);
             }
             Some(About::Fixed(rule, routed)) => {
-                msg.route = Some(routes::record(inner, rule, routed, &msg)?)
+                msg.route = Some(Box::new(routes::record(inner, rule, routed, &msg)?))
             }
-            Some(About::Route(route)) => msg.route = Some(routes::link(&inner.db, &route, &msg)?),
+            Some(About::Route(route)) => {
+                msg.route = Some(Box::new(routes::link(&inner.db, &route, &msg)?))
+            }
+            Some(About::Reassign(old, n)) => {
+                msg.route = Some(Box::new(routes::replace(inner, &old, n, &msg)?))
+            }
             None => {}
         }
         let l = inner.live.get_mut(id).unwrap();
@@ -2512,16 +2517,24 @@ impl Core {
             .into_iter()
             .find(|m| m.id == msg_id)
             .ok_or_else(|| CoreError::Conflict("the mate already started on it".into()))?;
+        self.take_back(&mut inner, id, msg_id)?;
+        Ok(queued)
+    }
+
+    /// Takes queued message `msg_id` back from open mate `id`: its worker
+    /// drops it when it holds it, else it goes now.
+    fn take_back(&self, inner: &mut Inner, id: &str, msg_id: &str) -> rusqlite::Result<()> {
+        let l = inner.live.get_mut(id).unwrap();
         if l.waiting.iter().any(|m| m == msg_id) {
             // The worker drops it and confirms with a `queue` frame, which
             // deletes it here.
             l.send(DaemonFrame::Unqueue {
                 msg_id: msg_id.into(),
             });
-            let l = inner.live.get_mut(id).unwrap();
             l.waiting.retain(|m| m != msg_id);
         } else {
-            // Never delivered: the session hasn't connected yet.
+            // Never delivered: the session hasn't connected yet, or the
+            // message waits in another session.
             inner
                 .db
                 .execute("DELETE FROM messages WHERE id = ?1", [msg_id])?;
@@ -2530,8 +2543,8 @@ impl Core {
                 mate_id: id.into(),
             });
         }
-        self.refresh(&mut inner, id, true);
-        Ok(queued)
+        self.refresh(inner, id, true);
+        Ok(())
     }
 
     /// Stops the running turn so this queued message goes next.
@@ -3163,6 +3176,9 @@ enum About {
     Fixed(RouteRule, Option<u32>),
     /// A routed message, and its deciding route (core/router.rs).
     Route(String),
+    /// An owner's reassign: the route it replaces, and that route's
+    /// project (core/routes.rs).
+    Reassign(String, u32),
 }
 
 /// The session of the mate's an owner message goes into
@@ -3225,6 +3241,7 @@ fn insert_message(
         wrap_up: false,
         memory_pass: None,
         route: None,
+        withdrawn: false,
     };
     let role_s = match role {
         Role::User => "user",
@@ -3733,7 +3750,8 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
 
 /// A route as JSON in [`RouteView`]'s shape, from `routes r`
 /// (core/routes.rs): the title is the session its message went into after
-/// a switch back or a clear.
+/// a switch back or a clear, and a reassign's two routes name each other's
+/// mate.
 macro_rules! route_json {
     () => {
         "json_object(
@@ -3743,7 +3761,15 @@ macro_rules! route_json {
                                     OR json_type(r.decision, '$.clear') IS NOT NULL
                              THEN (SELECT s.title FROM messages x
                                    JOIN sessions s ON s.id = x.session_id
-                                   WHERE x.id = r.msg_id) END)"
+                                   WHERE x.id = r.msg_id) END,
+            'reassigned_from', CASE WHEN r.rule = 'owner'
+                               THEN (SELECT COALESCE(json_extract(o.decision, '$.continue.mate_id'),
+                                                     json_extract(o.decision, '$.switch_back.mate_id'),
+                                                     json_extract(o.decision, '$.clear.mate_id'))
+                                     FROM routes o WHERE o.replaced_by = r.id) END,
+            'reassigned_to', CASE WHEN r.replaced_by IS NOT NULL
+                             THEN (SELECT json_extract(n.decision, '$.continue.mate_id')
+                                   FROM routes n WHERE n.id = r.replaced_by) END)"
     };
 }
 
@@ -3759,7 +3785,7 @@ const SELECT_MESSAGES: &str = concat!(
                 'resolved_at', p.resolved_at) END,
             CASE WHEN r.id IS NOT NULL THEN ",
     route_json!(),
-    " END
+    " END, m.withdrawn_at IS NOT NULL
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
      LEFT JOIN artifacts a ON a.id = m.artifact_id
@@ -3823,7 +3849,9 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
             .and_then(|o| serde_json::from_str(&o).ok()),
         route: r
             .get::<_, Option<String>>(25)?
-            .and_then(|o| routes::parse_view(&o).ok()),
+            .and_then(|o| routes::parse_view(&o).ok())
+            .map(Box::new),
+        withdrawn: r.get(26)?,
     })
 }
 

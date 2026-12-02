@@ -638,7 +638,7 @@ impl RouteDecision {
     }
 }
 
-/// Where a route stands.
+/// Where a route stands (docs/PROJECTS-PHASE-4.md, "Undo and reassign").
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RouteState {
@@ -647,6 +647,22 @@ pub enum RouteState {
     /// Its message went to the mate.
     #[default]
     Delivered,
+    /// The owner took it back: its text went back to the input bar.
+    Undone,
+    /// The owner sent it to another mate, on a new route with rule
+    /// [`RouteRule::Owner`].
+    Reassigned,
+}
+
+impl RouteState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Deciding => "deciding",
+            Self::Delivered => "delivered",
+            Self::Undone => "undone",
+            Self::Reassigned => "reassigned",
+        }
+    }
 }
 
 /// How an owner message found its mate.
@@ -670,6 +686,30 @@ pub struct RouteView {
     /// or a clear.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_title: Option<String>,
+    /// On a reassign's route: the mate the owner took the message from,
+    /// `None` when the router hadn't picked one yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reassigned_from: Option<String>,
+    /// On a reassigned route: the mate the owner sent the message to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reassigned_to: Option<String>,
+}
+
+/// `POST /v1/routes/{id}/undo`: the route, now `undone`, and what the owner
+/// sent, to put back in the input bar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UndoneRoute {
+    pub route: RouteView,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Attachment>,
+}
+
+/// `POST /v1/routes/{id}/reassign`: the mate that gets the message instead.
+/// The answer is the new route.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReassignRoute {
+    pub mate_id: String,
 }
 
 /// What the router runs on: an agent, and a model as a mate's `model`
@@ -871,9 +911,14 @@ pub struct MessageView {
     /// message is sent again, with the same id, when the pass changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_pass: Option<MemoryPassView>,
-    /// On an owner chat message: how it found this mate.
+    /// On an owner chat message: how it found this mate. Boxed, so a
+    /// [`StreamEvent::Message`] stays near the size of the other events.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub route: Option<RouteView>,
+    pub route: Option<Box<RouteView>>,
+    /// The owner took it back after the mate's turn took it: the turn
+    /// stopped, and the box shows it withdrawn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub withdrawn: bool,
 }
 
 /// Where a consolidation pass of a project's memory stands

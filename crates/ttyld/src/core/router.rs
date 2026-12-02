@@ -627,6 +627,9 @@ impl Core {
         why: Option<Why>,
         called: Option<&Called>,
     ) -> Result<Option<String>> {
+        if !routes::still_deciding(&self.lock().db, &route.id)? {
+            return Ok(None);
+        }
         let mate = self.create(CreateMate {
             workspace: Some(n),
             ..Default::default()
@@ -656,6 +659,11 @@ impl Core {
         why: Option<Why>,
         called: Option<&Called>,
     ) -> Result<Option<String>> {
+        // The owner undid or reassigned it while the router decided: its
+        // answer goes nowhere.
+        if !routes::still_deciding(&inner.db, &route.id)? {
+            return Ok(None);
+        }
         let mate = decision
             .mate_id()
             .expect("a decision that delivers names its mate")
@@ -698,7 +706,7 @@ impl Core {
             now_ms(),
         )?;
         if let Some(route) = msg.route {
-            self.emit(StreamEvent::Route { route });
+            self.emit(StreamEvent::Route { route: *route });
         }
         Self::audit(
             inner,
