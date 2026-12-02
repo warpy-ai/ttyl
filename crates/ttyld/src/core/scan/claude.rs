@@ -75,8 +75,6 @@ struct Turn {
     ai_title: Option<String>,
     #[serde(rename = "relocatedCwd")]
     relocated: Option<String>,
-    /// A `derived-from` record's older sessions.
-    sessions: Option<Vec<Value>>,
 }
 
 #[derive(Deserialize)]
@@ -86,14 +84,15 @@ struct Message {
 }
 
 /// The records [`conversation`] decodes. The rest it only searches for the
-/// session ids they carry.
-const KINDS: [&[u8]; 6] = [
+/// session ids they carry. A `derived-from` record names sessions this one
+/// was started from, which hold their own conversations, so it is left
+/// out: only a record copied from an older session carries that one's id.
+const KINDS: [&[u8]; 5] = [
     b"\"type\":\"user\"",
     b"\"type\":\"assistant\"",
     b"\"type\":\"custom-title\"",
     b"\"type\":\"ai-title\"",
     b"\"type\":\"relocated\"",
-    b"\"type\":\"derived-from\"",
 ];
 
 /// The whole transcript at `path` of a session that started in `first`:
@@ -124,14 +123,6 @@ pub(super) fn conversation(path: &Path, first: &Path) -> std::io::Result<Convers
             Some("custom-title") => custom = r.custom_title.or(custom.take()),
             Some("ai-title") => ai = r.ai_title.or(ai.take()),
             Some("relocated") => relocated = r.relocated.or(relocated.take()),
-            Some("derived-from") => carries.extend(
-                r.sessions
-                    .unwrap_or_default()
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter(|s| is_uuid(s))
-                    .map(str::to_owned),
-            ),
             Some(kind @ ("user" | "assistant"))
                 if !(r.sidechain || r.meta || r.compact || r.api_error) =>
             {

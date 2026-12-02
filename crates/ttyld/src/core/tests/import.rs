@@ -598,6 +598,32 @@ async fn the_history_keeps_what_the_owner_typed() {
     );
 }
 
+/// A `derived-from` record names the session this one was started from,
+/// whose conversation stays its own.
+#[tokio::test]
+async fn a_session_started_from_another_keeps_both_conversations() {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    let (parent, parent_path) = fx.claude(&shop, "plan the release");
+    set_mtime(&parent_path, 1);
+    let child = fx.uuid();
+    fx.claude_under(
+        &shop,
+        &child,
+        &[
+            json!({"type": "derived-from", "sessionId": child, "v": 1,
+                   "sessions": [{"id": parent, "type": "session", "via": "side"}]}),
+            owner(&child, &shop, "write the changelog", 1),
+        ],
+    );
+
+    let n = fx.import_one(&shop).await.workspace.unwrap();
+
+    let mut titles: Vec<String> = fx.sessions(n).into_iter().map(|s| s.title).collect();
+    titles.sort();
+    assert_eq!(titles, ["plan the release", "write the changelog"]);
+}
+
 /// A resume or fork made after the import is a new file carrying the
 /// older id: the backlog session takes it on rather than a second one.
 #[tokio::test]
