@@ -107,6 +107,9 @@ struct Record {
     global: bool,
     /// The workspaces it is invited into, besides its own.
     invited: BTreeSet<u32>,
+    /// What it covers, as the owner put it; `None` for its default
+    /// (core/roster.rs).
+    role: Option<String>,
 }
 
 struct Live {
@@ -439,6 +442,7 @@ impl Core {
             workspace: l.rec.workspace,
             global: l.rec.global,
             invited: l.rec.invited.iter().copied().collect(),
+            role: l.rec.role(),
             model: l.rec.model.clone(),
             effort: l.rec.effort.clone(),
             permission_mode: l.rec.permission_mode,
@@ -704,6 +708,7 @@ impl Core {
                 agent_type: helper.as_ref().and_then(|h| h.agent_type.clone()),
                 global: false,
                 invited: BTreeSet::new(),
+                role: None,
             };
             // A number nobody has used yet (`new_workspace`, `@pam:12`)
             // makes that workspace. Workspace 1 needs no row: it always
@@ -994,6 +999,9 @@ impl Core {
         }
         if let Some(global) = req.global {
             self.set_global(&mut inner, id, global)?;
+        }
+        if let Some(role) = req.role.as_deref() {
+            Self::set_role(&mut inner, id, role)?;
         }
         if let Some(profile) = req.profile.as_deref() {
             let current = &inner.live.get(id).unwrap().rec.profile;
@@ -1348,7 +1356,7 @@ impl Core {
                          WHERE id = ?1 AND closed_at IS NOT NULL"
                     ),
                     [id],
-                    |r| Ok((row_to_record(r)?, r.get(17)?)),
+                    |r| Ok((row_to_record(r)?, r.get("closed_at")?)),
                 )
                 .optional()?;
             let now = now_ms();
@@ -3614,7 +3622,7 @@ fn settings_frame(rec: &Record) -> DaemonFrame {
 /// The columns [`row_to_record`] reads, in its order.
 const MATE_COLUMNS: &str = "id, number, name, profile, slot, secret, window, suggested_name,
      suggested_once, created_at, workspace, model, effort, permission_mode, parent_id,
-     agent_type, global";
+     agent_type, global, role";
 
 /// A mate's row. Its invites are another table's: none until loaded.
 fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
@@ -3640,6 +3648,7 @@ fn row_to_record(r: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
         agent_type: r.get(15)?,
         global: r.get::<_, i64>(16)? != 0,
         invited: BTreeSet::new(),
+        role: r.get(17)?,
     })
 }
 

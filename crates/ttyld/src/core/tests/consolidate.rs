@@ -434,6 +434,23 @@ async fn the_lead_is_the_projects_first_mate() {
 }
 
 #[tokio::test]
+async fn the_pass_goes_to_the_lead_the_owner_picked() {
+    let f = fixture();
+    in_ws(&f.core, "pm", None, 2);
+    let eng = in_ws(&f.core, "eng", None, 2);
+    f.core
+        .patch_workspace(
+            2,
+            ttyl_api::api::PatchWorkspace {
+                lead: Some(Some(eng.id.clone())),
+            },
+        )
+        .unwrap();
+    subject(&f, 2, "deploys.md", "Deploys run `make ship`.\n", DAY);
+    assert_eq!(f.core.consolidate_now(2).unwrap().mate_id, eng.id);
+}
+
+#[tokio::test]
 async fn a_pass_with_no_change_ends_empty_and_one_stuck_ends_after_a_day() {
     let f = fixture();
     let (lead, conn, mut rx) = project(&f);

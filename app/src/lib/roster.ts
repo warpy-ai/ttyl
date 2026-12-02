@@ -1,7 +1,8 @@
 // A project's roster in the app (docs/PROJECTS-PHASE-3.md, 3.3 and 3.4):
 // its own mates plus the global mates the owner invited in. ttyld decides
-// membership with `Record::in_roster`; this is the same rule, so the
-// workspace row, ⌘K and the mate menu agree on who is where.
+// membership with `Record::in_roster` and the lead with `roster::lead`
+// (docs/PROJECTS-PHASE-4.md, 4.1); these are the same rules, so the
+// workspace row, ⌘K and the mate menu agree on who is where and who leads.
 
 import type { Shell } from './bridge.ts'
 import type { MateView } from './types.ts'
@@ -23,6 +24,18 @@ export function guestIn(m: Member, n: number): boolean {
 /** Whether it can be invited into `n`: a global mate not in that roster yet. */
 export function canInvite(m: Member & Pick<MateView, 'global'>, n: number): boolean {
   return !!m.global && !inRoster(m, n)
+}
+
+/**
+ * Workspace `n`'s lead: `pick`, the mate the owner picked
+ * (`WorkspaceView.lead`), while it is open and in the roster; else the
+ * project's first mate, its own open mate created first, helpers and
+ * guests aside.
+ */
+export function leadOf<M extends Member & Pick<MateView, 'id' | 'number' | 'created_at' | 'parent'>>(n: number, pick: string | null | undefined, mates: readonly M[]): M | undefined {
+  const picked = pick ? mates.find((m) => m.id === pick && !m.parent && inRoster(m, n)) : undefined
+  if (picked) return picked
+  return mates.filter((m) => !m.parent && (m.workspace ?? 1) === n).sort((a, b) => a.created_at - b.created_at || a.number - b.number)[0]
 }
 
 /**
@@ -68,6 +81,10 @@ export function rosterCalls(bridge: Shell, names?: ReadonlyMap<number, string | 
     async uninvite(m: MateView, n: number): Promise<string> {
       await bridge.api('DELETE', `/v1/workspaces/${n}/roster/${m.id}`)
       return t('{name} left {project}. Its sessions there are kept.', { name: label(m), project: project(n) })
+    },
+    async makeLead(m: MateView, n: number): Promise<string> {
+      await bridge.api('PATCH', `/v1/workspaces/${n}`, { lead: m.id })
+      return t('{name} leads {project} now.', { name: label(m), project: project(n) })
     },
     /** A new session in project `n`: `clear` with a workspace. */
     async startIn(m: MateView, n: number): Promise<string> {

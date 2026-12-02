@@ -42,6 +42,11 @@ pub struct MateView {
     /// The workspaces it is invited into, besides its own, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub invited: Vec<u32>,
+    /// What it covers, in a line or two, for the router to read. The
+    /// owner's (`PATCH /v1/mates/{id} {role}`), else a team mate's role
+    /// blurb (pm, eng, review), else none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<String>,
     /// The Claude model the mate runs on (`opus`, `sonnet`, `haiku` or a
     /// full model id); `None` uses its profile's default.
     #[serde(default)]
@@ -377,6 +382,10 @@ pub struct PatchMate {
     /// Turning it off is refused while it is invited anywhere.
     #[serde(default)]
     pub global: Option<bool>,
+    /// Sets what it covers, up to 200 characters. `Some("")` goes back to
+    /// the default: a team role's blurb, else none.
+    #[serde(default)]
+    pub role: Option<String>,
 }
 
 /// `POST /v1/mates/{id}/clear`. The body is optional.
@@ -2597,6 +2606,47 @@ pub struct WorkspaceView {
     /// Whether the coding team (pm, eng, review) is set up here.
     #[serde(default)]
     pub team: bool,
+    /// The mate the owner picked to lead it, while that mate is open and
+    /// in its roster. `None` leaves it to the default: its first own mate.
+    #[serde(default)]
+    pub lead: Option<String>,
+}
+
+/// `PATCH /v1/workspaces/{n}`. Fields left out stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PatchWorkspace {
+    /// Picks its lead: a mate in its roster, or `null` for the default.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub lead: Option<Option<String>>,
+}
+
+/// A field that is there, `null` included, as `Some`, so `null` differs
+/// from left out.
+fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
+#[cfg(test)]
+mod workspace_tests {
+    use super::*;
+
+    #[test]
+    fn a_null_lead_differs_from_none_sent() {
+        let p = |s| serde_json::from_str::<PatchWorkspace>(s).unwrap().lead;
+        assert_eq!(p("{}"), None);
+        assert_eq!(p(r#"{"lead":null}"#), Some(None));
+        assert_eq!(p(r#"{"lead":"c_1"}"#), Some(Some("c_1".into())));
+        let back = PatchWorkspace { lead: Some(None) };
+        assert_eq!(serde_json::to_string(&back).unwrap(), r#"{"lead":null}"#);
+    }
 }
 
 /// Changes a workspace's settings. Fields left out stay as they are.

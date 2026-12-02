@@ -188,6 +188,9 @@ export interface Bridge extends Shell {
   /** Asks a mate's box to open its session menu (⌘K "Resume a session of …"). */
   askSessions(id: string): void
   onAskSessions(cb: (id: string) => void): () => void
+  /** Asks a mate's box to open its role line to edit (⌘K "Set …'s role…", the mate menu). */
+  askRole(id: string): void
+  onAskRole(cb: (id: string) => void): () => void
   /** Shows a mate's box with its journal open beside the chat (⌘K, the mate menu). */
   openJournal(id: string): Promise<void>
   /** The box asked to open its journal: an ask made before the box listens waits for it. */

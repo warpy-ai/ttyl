@@ -838,6 +838,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         active: workspace,
         commands: allCommands(),
         names,
+        picks: new Map([...wsList.values()].map((w) => [w.n, w.lead])),
       },
       {
         talkTo: (m) => targetNumber(m.number),
@@ -871,6 +872,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         startIn: (m, n) => say(roster.startIn(m, n).then((note) => (targetNumber(m.number), note))),
         openMemory: (of) => void bridge.openMemory(of).catch((e) => setError(String((e as Error).message ?? e))),
         journal: (m) => void bridge.openJournal(m.id),
+        makeLead: (m, n) => say(roster.makeLead(m, n)),
+        setRole: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askRole(m.id)),
       },
     )
   }

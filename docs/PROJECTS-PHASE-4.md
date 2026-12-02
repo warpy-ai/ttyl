@@ -374,9 +374,13 @@ on 1420 afterwards.
 
 ## 4.1 The lead and roles
 
-- [ ] Depends on: 4.0.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 4.0.
+- [x] Edits: the files in the table above, plus `app/src/lib/types.ts`,
+  `views/Bar.tsx` (the palette's hooks), `lib/bridge.ts` and
+  `lib/stage.ts` (`askRole`: ⌘K and the mate menu open the box's role
+  line), `styles.css`, `docs/BEHAVIOR.md`, and the tests
+  (`core/tests/lead.rs`, `roster.test.ts`).
+- [x] Builds:
   - `workspaces.lead` and `mates.role`, with `WorkspaceView.lead` and
     `MateView.role`.
   - `roster::lead(inner, n)`: the owner's pick while it is open and in the
@@ -390,18 +394,20 @@ on 1420 afterwards.
     same two in the mate menu, the lead marked in the workspace row, and the
     role under the mate's name in its box header. The demo and pt-BR have
     them.
-- [ ] Result: the owner sees who leads each project and can change it. Each
+- [x] Result: the owner sees who leads each project and can change it. Each
   mate says what it covers, and the router reads that.
-- [ ] Unit: the default lead is the first own open mate; a pick wins; an
+- [x] Unit: the default lead is the first own open mate; a pick wins; an
   archived pick falls back to the default; a guest can lead; the
   consolidation pass goes to the picked lead; a team mate has its blurb as
   its role. App: `lib/palette.test.ts` shows the entries only where they
   apply.
-- [ ] Live: keyboard only, in the demo and then against a throwaway ttyld.
+- [x] Live: keyboard only, in the demo and then against a throwaway ttyld.
   Make `review` the lead, archive it, and reopen the workspace row. It
   passes when the mark moves to `pm`, and `GET /v1/workspaces/1` answers
-  `lead: null` with the row marking `pm`.
-- [ ] Perf: n/a.
+  `lead: null` with the row marking `pm`. As in 4.0, the browser demo has
+  no ttyld behind it, so against ttyld the check sent the bodies the app
+  sends over the socket and ran the app's `leadOf` on what ttyld answered.
+- [x] Perf: n/a.
 - [ ] Review gate: the owner picks a lead and sets a role in the app.
 
 ## 4.2 The quick call

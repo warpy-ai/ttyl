@@ -15,7 +15,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { ago, label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
-import { canInvite, guestIn, inRoster, projectName, rosterCalls } from '../lib/roster.ts'
+import { canInvite, guestIn, inRoster, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
 import type { MateView, WorkspaceUpdate } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
@@ -173,10 +173,11 @@ export function workspacesOf(rosters: ReadonlyMap<number, MateView[]>, created: 
 }
 
 export function Workspaces({ bridge, state, target, setTarget, active, setActive, rowStyle = 'expand', reserve = 16 }: Props) {
-  const [hover, setHover] = useState<{ c: MateView; x: number; y: number } | null>(null)
-  // A mate's menu: Archive asks in place, Invite lists the projects it can
-  // join, and a refusal from ttyld shows at its foot.
-  const [menu, setMenu] = useState<{ c: MateView; x: number; y: number; confirm?: boolean; invite?: boolean; error?: string } | null>(null)
+  const [hover, setHover] = useState<{ c: MateView; n: number; x: number; y: number } | null>(null)
+  // A mate's menu, from its icon in workspace `n`: Archive asks in place,
+  // Invite lists the projects it can join, and a refusal from ttyld shows
+  // at its foot.
+  const [menu, setMenu] = useState<{ c: MateView; n: number; x: number; y: number; confirm?: boolean; invite?: boolean; error?: string } | null>(null)
   const [more, setMore] = useState<{ n: number; x: number; y: number } | null>(null)
   // The workspaces folded into "…", listed under it.
   const [overflow, setOverflow] = useState<{ x: number; y: number } | null>(null)
@@ -185,6 +186,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const groups = workspacesOf(state.rosters, list.keys())
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
   const calls = rosterCalls(bridge, names)
+  /** Workspace `n`'s lead's id (lib/roster.ts). */
+  const leadIn = (n: number) => leadOf(n, list.get(n)?.lead, state.mates)?.id
   // The current workspace's highlight slides to it (docs/DESIGN.md).
   const row = useRef<HTMLDivElement>(null)
   const [glow, setGlow] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
@@ -260,6 +263,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       global: () => calls.makeGlobal(c),
       invite: () => calls.invite(c, Number(arg)),
       remove: () => calls.uninvite(c, Number(arg)),
+      lead: () => calls.makeLead(c, Number(arg)),
     }
     if (verb in roster) {
       // A refusal (a name the project has, a mate working there) stays in the menu.
@@ -272,6 +276,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     if (what === 'memory') void bridge.openMemory({ mate: c.id }).catch(() => {})
     if (what === 'journal') void bridge.openJournal(c.id)
     if (what === 'rename') setRenaming(c.id)
+    if (what === 'role') void bridge.openBox(c.id, { focus: true }).then(() => bridge.askRole(c.id))
     if (what === 'minimize') bridge.hideBox(c.id)
     if (what.startsWith('move:')) {
       // "New workspace": ttyld picks its number.
@@ -306,11 +311,12 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const icon = (c: MateView, n: number) => {
     // Settled (idle, last reply seen) fades; Later wears the crescent.
     const group = attentionOf(c, Date.now())
+    const leads = leadIn(n) === c.id
     return (
       <button
         key={c.id}
         className={`dock-icon glass${targeted(c.id) ? ' targeted' : ''}${group === 'settled' ? ' settled' : ''}`}
-        aria-label={`ttyl ${c.number}, ${c.name ?? t('unnamed')}, ${statusLabel(c.status)}${c.global ? `, ${t('global')}` : ''}${c.asleep ? `, ${t('asleep')}` : ''}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
+        aria-label={`ttyl ${c.number}, ${c.name ?? t('unnamed')}, ${statusLabel(c.status)}${c.global ? `, ${t('global')}` : ''}${leads ? `, ${t('lead')}` : ''}${c.asleep ? `, ${t('asleep')}` : ''}${c.status_note ? `, ${c.status_note}` : ''}${c.status_emoji && c.status !== 'error' ? `, ${c.status_emoji}` : ''}`}
         onClick={(e) => {
           // The click that ends a drag isn't a click.
           if (dragged.current) return void (dragged.current = false)
@@ -352,12 +358,12 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           setMore(null)
           // Under the icon (the row is in the title bar), kept on screen at the right edge.
           const r = e.currentTarget.getBoundingClientRect()
-          setMenu({ c, x: Math.min(e.clientX, innerWidth - 240), y: r.bottom + 6 })
+          setMenu({ c, n, x: Math.min(e.clientX, innerWidth - 240), y: r.bottom + 6 })
         }}
         onMouseEnter={(e) => {
           // The label drops under the icon: the row is in the title bar.
           const r = e.currentTarget.getBoundingClientRect()
-          setHover({ c, x: r.left, y: r.bottom + 10 })
+          setHover({ c, n, x: r.left, y: r.bottom + 10 })
         }}
       >
         <Glyph slot={c.slot} />
@@ -373,6 +379,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         {c.status === 'waiting' && c.unread > 0 && <span className="unread" style={{ background: tintVar(c.slot) }} />}
         {state.passed.has(c.id) && <span className="passed">✓</span>}
         {c.global && <GlobalMark guest={guestIn(c, n)} />}
+        {leads && <LeadMark />}
       </button>
     )
   }
@@ -488,7 +495,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             return (
               <>
                 <div>
-                  <span className="mono">#{c.number}</span> {c.name ?? t('unnamed')} · {statusLabel(c.status)}{c.global ? ` · ${t('global')}` : ''}{c.asleep ? ` · ${t('asleep')}` : ''} · {ago(c.status_since)}
+                  <span className="mono">#{c.number}</span> {c.name ?? t('unnamed')} · {statusLabel(c.status)}{c.global ? ` · ${t('global')}` : ''}{leadIn(hover.n) === c.id ? ` · ${t('lead')}` : ''}{c.asleep ? ` · ${t('asleep')}` : ''} · {ago(c.status_since)}
                 </div>
                 {c.status === 'running' || c.status === 'stalled' ? (
                   <MateStatus mate={c} className="mate-status" />
@@ -528,6 +535,9 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           ) : (
             <>
               <button onClick={() => act('rename', menu.c)}>{t('Rename…')}</button>
+              <button onClick={() => act('role', menu.c)} title={t('A line on what it covers, under its name')}>
+                {t('Set role…')}
+              </button>
               <button onClick={() => act('minimize', menu.c)}>{t('Minimize')}</button>
               <hr />
               {!menu.c.global ? (
@@ -544,6 +554,11 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                     {t('Remove from {project}', { project: projectName(w.n, names) })}
                   </button>
                 ))}
+              {leadIn(menu.n) !== menu.c.id && (
+                <button onClick={() => act(`lead:${menu.n}`, menu.c)} title={t('It runs the weekly memory pass')}>
+                  {t("Make {project}'s lead", { project: projectName(menu.n, names) })}
+                </button>
+              )}
               <button onClick={() => act('memory', menu.c)} title={t('Its own memory folder, in Finder')}>
                 {t('Open memory')}
               </button>
@@ -631,6 +646,17 @@ function GlobalMark({ guest }: { guest: boolean }) {
         <circle cx="6" cy="6" r="4.6" />
         <ellipse cx="6" cy="6" rx="2" ry="4.6" />
         <path d="M1.6 6h8.8" />
+      </svg>
+    </span>
+  )
+}
+
+/** The project's lead's mark: a crown on top of its icon (docs/PROJECTS-PHASE-4.md, 4.1). */
+function LeadMark() {
+  return (
+    <span className="lead-badge" title={t('Lead')} aria-hidden>
+      <svg viewBox="0 0 12 12" fill="currentColor">
+        <path d="M1.5 4 3.8 6.2 6 2.5l2.2 3.7L10.5 4l-.9 5H2.4z" />
       </svg>
     </span>
   )

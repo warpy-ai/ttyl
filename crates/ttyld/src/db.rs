@@ -447,6 +447,11 @@ const MIGRATIONS: &[&str] = &[
         resolved_at  INTEGER
     )",
     "ALTER TABLE messages ADD COLUMN route_id TEXT",
+    // A project's lead and each mate's role (core/roster.rs): the mate the
+    // owner picked, NULL for the project's first mate; and what a mate
+    // covers, NULL for its default.
+    "ALTER TABLE workspaces ADD COLUMN lead TEXT",
+    "ALTER TABLE mates ADD COLUMN role TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

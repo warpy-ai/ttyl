@@ -5,7 +5,7 @@
 import type { SlashCommand } from './commands.ts'
 import { statusLabel } from './status.ts'
 import { label } from './store.ts'
-import { canInvite, guestIn, inRoster, projectName, type MemoryOf } from './roster.ts'
+import { canInvite, guestIn, inRoster, leadOf, projectName, type MemoryOf } from './roster.ts'
 import type { MateView } from './types.ts'
 import { t } from './i18n/index.ts'
 
@@ -50,6 +50,9 @@ export interface PaletteHooks {
   openMemory(of: MemoryOf): void
   /** The mate's box with its journal beside the chat. */
   journal(mate: MateView): void
+  makeLead(mate: MateView, n: number): void
+  /** The mate's box with its role line open to edit. */
+  setRole(mate: MateView): void
 }
 
 /** A ⌘K entry that applies to a mate, or to a mate and a project, `when` it says. */
@@ -62,19 +65,23 @@ interface Entry<A extends unknown[]> {
 }
 
 /**
- * The entries about a mate's memory, journal and projects
- * (docs/PROJECTS-PHASE-3.md, 3.4): no Invite for a project mate, no Remove
- * where it isn't invited, Start only where it may work.
+ * The entries about a mate's memory, journal, role and projects
+ * (docs/PROJECTS-PHASE-3.md, 3.4, and PROJECTS-PHASE-4.md, 4.1): no Invite
+ * for a project mate, no Remove where it isn't invited, Start only where it
+ * may work, and Make lead only in its rosters and where it doesn't lead.
+ * A project entry also gets that project's lead's id.
  */
 export const MATE_ENTRIES: Entry<[MateView]>[] = [
   { id: 'global', when: (m) => !m.global, label: (name) => t('Make {name} global', { name }), hint: () => t('then invite it into any project'), run: (h, m) => h.makeGlobal(m) },
   { id: 'memory', when: () => true, label: (name) => t("Open {name}'s memory", { name }), hint: () => t('its own memory folder, in Finder'), run: (h, m) => h.openMemory({ mate: m.id }) },
   { id: 'journal', when: () => true, label: (name) => t("Open {name}'s journal", { name }), hint: () => t('one line per session it wrapped up'), run: (h, m) => h.journal(m) },
+  { id: 'role', when: () => true, label: (name) => t("Set {name}'s role…", { name }), hint: () => t('a line on what it covers, under its name'), run: (h, m) => h.setRole(m) },
 ]
-export const PROJECT_ENTRIES: Entry<[MateView, number]>[] = [
+export const PROJECT_ENTRIES: Entry<[MateView, number, string | undefined]>[] = [
   { id: 'invite', when: canInvite, label: (name, project) => t('Invite {name} to {project}', { name, project }), hint: () => t("it works there with that project's folders and memory"), run: (h, m, n) => h.invite(m, n) },
   { id: 'start', when: (m, n) => !!m.global && inRoster(m, n), label: (name, project) => t('Start {name} in {project}', { name, project }), hint: () => t('saves its session and starts a new one there'), run: (h, m, n) => h.startIn(m, n) },
   { id: 'remove', when: guestIn, label: (name, project) => t('Remove {name} from {project}', { name, project }), hint: () => t('it leaves that roster; its sessions there are kept'), run: (h, m, n) => h.uninvite(m, n) },
+  { id: 'lead', when: (m, n, lead) => inRoster(m, n) && m.id !== lead, label: (name, project) => t("Make {name} {project}'s lead", { name, project }), hint: () => t('it runs the weekly memory pass'), run: (h, m, n) => h.makeLead(m, n) },
 ]
 
 export const SETTINGS_TABS = ['workspaces', 'skills', 'routines', 'profiles', 'apps', 'voice', 'phone'] as const
@@ -124,11 +131,14 @@ export function paletteActions(
     commands: SlashCommand[]
     /** Workspace names, so typing one finds it: there's no cap on workspaces. */
     names?: ReadonlyMap<number, string>
+    /** The lead each workspace's owner picked (`WorkspaceView.lead`). */
+    picks?: ReadonlyMap<number, string | null | undefined>
   },
   h: PaletteHooks,
 ): PaletteAction[] {
   const out: PaletteAction[] = []
   const mates = [...o.mates].sort((a, b) => a.number - b.number)
+  const leads = new Map(o.workspaces.map((n) => [n, leadOf(n, o.picks?.get(n), mates)?.id]))
   for (const m of mates) {
     const name = label(m)
     out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })
@@ -146,7 +156,7 @@ export function paletteActions(
     for (const e of MATE_ENTRIES) if (e.when(m)) out.push({ id: `${e.id}:${m.id}`, group: 'Mates', label: e.label(name, ''), hint: e.hint(), run: () => e.run(h, m) })
     for (const e of PROJECT_ENTRIES)
       for (const n of o.workspaces)
-        if (e.when(m, n)) out.push({ id: `${e.id}:${m.id}:${n}`, group: 'Mates', label: e.label(name, projectName(n, o.names)), hint: e.hint(), run: () => e.run(h, m, n) })
+        if (e.when(m, n, leads.get(n))) out.push({ id: `${e.id}:${m.id}:${n}`, group: 'Mates', label: e.label(name, projectName(n, o.names)), hint: e.hint(), run: () => e.run(h, m, n, leads.get(n)) })
   }
   for (const n of o.workspaces)
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })

@@ -94,7 +94,7 @@ function newMate(
     unread: 0,
     window: null,
     workspace: 1,
-    created_at: now() - number * 600_000,
+    created_at: now() - (100 - number) * 600_000,
     status_since: now() - 120_000,
     commands: ['compact', 'clear', 'context', 'goal', 'btw', 'review', 'init', 'security-review'],
   }
@@ -287,6 +287,19 @@ export function createDemoBridge(): Shell {
     if (/\/(ttyl|app|clippy|api|web|infra)$/.test(path)) return { kind: 'repo', path, repos: [{ path, label: path.split('/').pop()!, submodules: [] }], folders: [] }
     throw new Error(`no git checkouts in ${path}`)
   }
+  // Each team role's blurb: the Team section shows it, and a team mate has it as its role.
+  const TEAM_BLURBS: Record<string, string> = {
+    pm: 'Picks up an issue, writes a short spec and hands it to eng',
+    eng: 'Builds it in its own worktree, runs the tests and opens the PR',
+    review: 'Reviews the PR, sends it back or asks you to merge',
+  }
+  // The lead the owner picked per workspace (`PATCH /v1/workspaces/{n}`); it
+  // counts while the mate is open and in the roster, as in ttyld.
+  const leads = new Map<number, string>()
+  const pickedLead = (n: number) => {
+    const c = mates.get(leads.get(n) ?? '')
+    return c && ((c.workspace ?? 1) === n || !!c.invited?.includes(n)) ? c.id : null
+  }
   // Workspaces with a coding team set up (`?team` starts with one in 1).
   const teamWs = new Set<number>()
   const teamIssues = new Map<number, string>()
@@ -321,6 +334,7 @@ export function createDemoBridge(): Shell {
       mates: [...mates.values()].filter((c) => (c.workspace ?? 1) === n).sort((a, b) => a.number - b.number).map((c) => c.id),
       github: (st?.dirs ?? []).flatMap((r) => (r === '~/code/ttyl' ? ['warpy-ai/ttyl'] : [])),
       team: teamWs.has(n),
+      lead: pickedLead(n),
     }
   }
   // The highest workspace number ever used: as in ttyld, a removed one never comes back.
@@ -338,6 +352,19 @@ export function createDemoBridge(): Shell {
     const n = Number(rid)
     if (!(Number.isInteger(n) && n >= 1)) throw new Error('workspaces are numbered from 1')
     if (method === 'GET') return wsView(n)
+    if (method === 'PATCH') {
+      const lead = (body as { lead?: string | null }).lead
+      if (lead) {
+        const c = mates.get(lead)
+        if (!c) throw new Error(`no open mate \`${lead}\``)
+        if (c.parent) throw new Error("a helper can't lead a project")
+        if ((c.workspace ?? 1) !== n && !c.invited?.includes(n)) throw new Error(`#${c.number} isn't in workspace ${n}'s roster`)
+        leads.set(n, lead)
+      } else if (lead === null) leads.delete(n)
+      const workspace = wsView(n)
+      events.emit({ type: 'workspace', workspace })
+      return workspace
+    }
     if (method === 'DELETE') {
       if (n === 1) throw new Error("workspace 1 always stays: it's where new mates start")
       const moved = [...mates.values()].filter((c) => (c.workspace ?? 1) === n)
@@ -813,11 +840,7 @@ export function createDemoBridge(): Shell {
       repos: (ws.resolved ?? []).map((r) => r.path),
       roles: Object.entries(needs).map(([role, need]) => ({
         role,
-        blurb: {
-          pm: 'Picks up an issue, writes a short spec and hands it to eng',
-          eng: 'Builds it in its own worktree, runs the tests and opens the PR',
-          review: 'Reviews the PR, sends it back or asks you to merge',
-        }[role]!,
+        blurb: TEAM_BLURBS[role]!,
         installed: profiles.includes(role),
         ...(inWs(role) ? { mate: inWs(role)!.id } : {}),
         missing: need.filter((n) => conns.get(`${role}/${n}`) !== 'connected'),
@@ -864,7 +887,7 @@ export function createDemoBridge(): Shell {
       const used = new Set([...mates.values()].map((c) => c.number))
       const num = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((x) => !used.has(x))
       if (!num) break
-      const c = { ...newMate(num, role, 'waiting'), id: id('c'), profile: role, workspace: n }
+      const c = { ...newMate(num, role, 'waiting'), id: id('c'), profile: role, workspace: n, created_at: now(), role: TEAM_BLURBS[role] }
       mates.set(c.id, c)
       messages.set(c.id, [])
       emitMate(c)
@@ -1227,9 +1250,7 @@ export function createDemoBridge(): Shell {
     const eng = newMate(2, 'eng', 'waiting')
     const review = newMate(3, 'review', 'ask', 'waiting for your merge')
     const research = newMate(4, 'research', 'waiting')
-    pm.profile = 'pm'
-    eng.profile = 'eng'
-    review.profile = 'review'
+    for (const c of [pm, eng, review]) Object.assign(c, { profile: c.name, role: TEAM_BLURBS[c.name!] })
     for (const c of [pm, eng, review, research]) {
       mates.set(c.id, c)
       messages.set(c.id, [])
@@ -1576,6 +1597,7 @@ export function createDemoBridge(): Shell {
           permission_mode?: MateView['permission_mode']
           later?: LaterReq
           global?: boolean
+          role?: string
         }
         if (p.global !== undefined && p.global !== !!c.global) {
           if (c.parent) fail("a helper can't be global")
@@ -1586,6 +1608,10 @@ export function createDemoBridge(): Shell {
           if (!(Number.isInteger(p.workspace) && p.workspace >= 1)) throw new Error('workspaces are numbered from 1')
           c.workspace = p.workspace
           wsSeq = Math.max(wsSeq, p.workspace)
+        }
+        if (p.role !== undefined) {
+          if (p.role.trim().length > 200) fail('a role is up to 200 characters')
+          c.role = p.role.trim() || TEAM_BLURBS[c.profile] || null
         }
         if (p.model !== undefined) c.model = p.model.trim() || null
         if (p.effort !== undefined) c.effort = p.effort.trim() || null

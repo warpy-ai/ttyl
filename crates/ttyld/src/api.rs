@@ -65,7 +65,10 @@ pub fn router(core: Arc<Core>) -> Router {
         )
         .route(
             "/v1/workspaces/{n}",
-            get(workspace).put(put_workspace).delete(remove_workspace),
+            get(workspace)
+                .put(put_workspace)
+                .patch(patch_workspace)
+                .delete(remove_workspace),
         )
         .route("/v1/agents", get(agents))
         .route("/v1/plugins", get(plugins).post(add_plugin))
@@ -400,6 +403,14 @@ async fn create_workspace(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn patch_workspace(
+    State(core): State<Arc<Core>>,
+    Path(n): Path<u32>,
+    Json(req): Json<ttyl_api::api::PatchWorkspace>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.patch_workspace(n, req)?))
 }
 
 async fn put_workspace(

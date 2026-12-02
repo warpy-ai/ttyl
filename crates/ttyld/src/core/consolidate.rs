@@ -13,10 +13,8 @@
 //! running → proposed → accepted or rejected, or ends as empty (the turn
 //! proposed nothing) or skipped (nothing new since the last pass).
 //!
-//! The lead: phase 4 lets the owner pick one. Until then it is the
-//! project's first mate (docs/PROJECTS.md, "The pieces"): the open mate
-//! whose own workspace it is, helpers and invited guests aside, created
-//! first.
+//! The lead is the mate the owner picked, else the project's first mate
+//! (core/roster.rs, [`roster::lead`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -124,15 +122,6 @@ fn last(
         },
     )
     .optional()
-}
-
-/// Workspace `n`'s lead: its first open mate.
-fn lead(inner: &Inner, n: u32) -> Option<&Live> {
-    inner
-        .live
-        .values()
-        .filter(|l| !l.closing && l.rec.parent.is_none() && l.rec.workspace == n)
-        .min_by_key(|l| (l.rec.created_at, l.rec.number))
 }
 
 /// The subject files of a `memory/` folder (or the lead's copy) by name,
@@ -302,7 +291,7 @@ fn prompt(
         })
         .collect();
     format!(
-        "Tidy the memory of {project}: ttyl's weekly pass, which you lead as this project's first mate.\n\n\
+        "Tidy the memory of {project}: ttyl's weekly pass, which you run as this project's lead.\n\n\
          Work only in the copy at {copy}/: it holds every subject file of {memory}/, side by \
          side. When this turn ends, ttyl shows the person what you changed in the copy as a diff \
          to accept or reject. Nothing in {memory}/ changes before that, so don't edit it.\n\n\
@@ -445,7 +434,7 @@ impl Core {
         if last.is_none() && !forced && oldest.is_none_or(|t| now - t < PASS_EVERY_MS) {
             return Ok(None);
         }
-        let Some(l) = lead(&inner, n) else {
+        let Some(l) = roster::lead(&inner, n) else {
             return refuse(format!("{project} has no mate to lead the pass"));
         };
         let lead_id = l.rec.id.clone();

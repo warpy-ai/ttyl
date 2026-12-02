@@ -64,7 +64,7 @@ describe('command palette', () => {
     const code = { ...mate(2, 'code', 'running'), workspace: 1 } as MateView
     const all = paletteActions({ mates: [research, code], workspaces: [1, 2, 3], active: 1, commands: [], names: new Map([[1, 'ttyl'], [2, 'bee']]) }, hooks)
     const labels = all.map((a) => a.label)
-    const about = (who: string) => labels.filter((l) => l.includes(who) && /^(Invite|Start|Remove|Make)/.test(l))
+    const about = (who: string) => labels.filter((l) => l.includes(who) && /^(Invite|Start|Remove|Make)/.test(l) && !l.endsWith("'s lead"))
 
     // Invite only where the global mate isn't yet; Start where it may work; Remove only where it's a guest.
     expect(about('#1 research')).toEqual(['Invite #1 research to workspace 3', 'Start #1 research in ttyl', 'Start #1 research in bee', 'Remove #1 research from bee'])
@@ -82,6 +82,36 @@ describe('command palette', () => {
     matchPalette(all, 'open bee memory')[0]!.run()
     matchPalette(all, 'make code global')[0]!.run()
     expect(calls).toEqual(['invite c_1 3', 'startIn c_1 2', 'uninvite c_1 2', 'journal c_1', 'openMemory {"workspace":2}', 'makeGlobal c_2'])
+  })
+
+  test("Make lead shows only in its rosters where it doesn't lead, and Set role for every mate (docs/PROJECTS-PHASE-4.md, 4.1)", () => {
+    const calls: string[] = []
+    const hooks = new Proxy({} as PaletteHooks, {
+      get: (_t, key) => (...args: unknown[]) =>
+        calls.push([String(key), ...args.map((a) => (typeof a === 'object' && a && 'id' in a ? (a as MateView).id : JSON.stringify(a)))].join(' ')),
+    })
+    // pm and review are ttyl's own, pm first; research is bee's, invited into ttyl.
+    const pm = { ...mate(1, 'pm', 'waiting'), workspace: 1, created_at: 1 } as MateView
+    const review = { ...mate(2, 'review', 'waiting'), workspace: 1, created_at: 2 } as MateView
+    const research = { ...mate(3, 'research', 'waiting'), workspace: 2, global: true, invited: [1], created_at: 0 } as MateView
+    const names = new Map([[1, 'ttyl'], [2, 'bee']])
+    const leadEntries = (picks?: Map<number, string | null>) =>
+      paletteActions({ mates: [pm, review, research], workspaces: [1, 2], active: 1, commands: [], names, picks }, hooks)
+        .map((a) => a.label)
+        .filter((l) => l.endsWith("'s lead"))
+
+    // No pick: pm leads ttyl as its first mate, and research leads bee.
+    expect(leadEntries()).toEqual(["Make #2 review ttyl's lead", "Make #3 research ttyl's lead"])
+    // A pick moves the entry; a guest can be picked; a pick that is gone counts as none.
+    expect(leadEntries(new Map([[1, 'c_2']]))).toEqual(["Make #1 pm ttyl's lead", "Make #3 research ttyl's lead"])
+    expect(leadEntries(new Map([[1, 'c_3']]))).toEqual(["Make #1 pm ttyl's lead", "Make #2 review ttyl's lead"])
+    expect(leadEntries(new Map([[1, 'c_gone']]))).toEqual(["Make #2 review ttyl's lead", "Make #3 research ttyl's lead"])
+
+    const all = paletteActions({ mates: [pm, review, research], workspaces: [1, 2], active: 1, commands: [], names }, hooks)
+    expect(all.filter((a) => a.label.endsWith("'s role…")).map((a) => a.label)).toEqual(["Set #1 pm's role…", "Set #2 review's role…", "Set #3 research's role…"])
+    matchPalette(all, 'make review lead')[0]!.run()
+    matchPalette(all, 'role pm')[0]!.run()
+    expect(calls).toEqual(['makeLead c_2 1', 'setRole c_1'])
   })
 
   test('running an action calls its hook', () => {
