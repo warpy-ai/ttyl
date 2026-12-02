@@ -16,6 +16,7 @@ fn entry(native_id: &str, stamp: &str) -> Entry {
         workspace: 2,
         agent: "codex".into(),
         native_id: native_id.into(),
+        carries: Vec::new(),
         folder: "/src/shop".into(),
         gone: false,
         title: "Login redirect loop".into(),

@@ -5,14 +5,19 @@
 //! `state_5.sqlite`.
 
 use std::collections::HashMap;
+use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    decode, entries, find, read_top, stamp_of, Agent, Budget, Found, Read, ScanConfig, Skip,
+    decode, each_line, entries, find, ms_of, read_top, said, stamp_of, text_of, Agent, Budget,
+    Conversation, Found, Keep, Read, ScanConfig, Skip,
 };
+
+/// How much of the end of `session_index.jsonl` is read for titles.
+const INDEX_TAIL: u64 = 1 << 20;
 
 pub(super) fn files(home: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -39,6 +44,88 @@ struct Record {
     #[serde(rename = "type")]
     kind: Option<String>,
     payload: Option<Value>,
+    timestamp: Option<String>,
+}
+
+/// The whole rollout at `path` of a thread that started in `first`: the
+/// owner's messages and the agent's text replies, its title from
+/// `titles`, and the thread it forked from.
+pub(super) fn conversation(
+    path: &Path,
+    first: &Path,
+    titles: &HashMap<String, String>,
+) -> std::io::Result<Conversation> {
+    let mut id = None;
+    let mut carries = Vec::new();
+    let mut keep = Keep::default();
+    let mut at = 0;
+    let read = each_line(path, |line| {
+        let meta = find(line, b"session_meta").is_some();
+        if !meta && find(line, b"response_item").is_none() {
+            return;
+        }
+        let Some(r) = decode::<Record>(line) else {
+            return;
+        };
+        let p = r.payload.unwrap_or_default();
+        let text = |k: &str| p.get(k).and_then(Value::as_str).map(str::to_owned);
+        match r.kind.as_deref() {
+            Some("session_meta") if id.is_none() => {
+                id = text("id");
+                carries.extend(text("forked_from_id"));
+            }
+            Some("response_item") if text("type").as_deref() == Some("message") => {
+                at = ms_of(r.timestamp.as_deref()).unwrap_or(at);
+                let owner = match text("role").as_deref() {
+                    Some("user") => true,
+                    Some("assistant") => false,
+                    _ => return,
+                };
+                keep.extend(said(owner, &text_of(p.get("content")), at));
+            }
+            _ => {}
+        }
+    })?;
+    Ok(Conversation {
+        folder: first.to_path_buf(),
+        carries,
+        title: id.and_then(|id| titles.get(&id).cloned()),
+        history: keep.done(),
+        read,
+    })
+}
+
+/// Each thread's newest `thread_name` in the last megabyte of
+/// `session_index.jsonl`.
+pub(super) fn titles(home: &Path) -> HashMap<String, String> {
+    #[derive(Deserialize)]
+    struct Named {
+        id: Option<String>,
+        thread_name: Option<String>,
+    }
+    let mut out = HashMap::new();
+    let Ok(mut file) = std::fs::File::open(home.join("session_index.jsonl")) else {
+        return out;
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut text = Vec::new();
+    if file
+        .seek(std::io::SeekFrom::Start(len.saturating_sub(INDEX_TAIL)))
+        .and_then(|_| file.take(INDEX_TAIL).read_to_end(&mut text))
+        .is_err()
+    {
+        return out;
+    }
+    for line in text.split(|b| *b == b'\n') {
+        if let Some(Named {
+            id: Some(id),
+            thread_name: Some(name),
+        }) = decode::<Named>(line)
+        {
+            out.insert(id, name);
+        }
+    }
+    out
 }
 
 pub(super) fn read(path: &Path, budget: &mut Budget) -> Read {

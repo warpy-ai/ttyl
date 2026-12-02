@@ -59,6 +59,7 @@ pub(crate) struct Listed {
     pub id: String,
     /// The folder it ran in.
     pub cwd: Option<String>,
+    pub title: Option<String>,
     /// Unix ms.
     pub updated_at: Option<i64>,
 }

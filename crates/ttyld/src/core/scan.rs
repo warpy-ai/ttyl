@@ -17,6 +17,10 @@ mod resolve;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use acp::Role;
+#[cfg(test)]
+pub(crate) use acp::{Listed, Listing};
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::BufRead as _;
 use std::io::Read as _;
@@ -30,6 +34,7 @@ use ttyl_api::api::{AgentCount, AgentScan, Candidate, ScanView};
 
 use resolve::{Checkout, Place, Rules};
 
+use super::backlog::{History, Keep, Said};
 use super::{workspaces, Core, Result};
 
 /// Transcripts read per agent, newest first.
@@ -58,7 +63,7 @@ pub(crate) enum Agent {
 
 impl Agent {
     /// Its id in ttyl's agent catalog (agents.rs).
-    fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Agent::Claude => "claude",
             Agent::Codex => "codex",
@@ -86,6 +91,22 @@ pub(crate) struct ScanConfig {
     pub acp: Vec<acp::Listing>,
     pub now: i64,
     pub probe_limit: Duration,
+}
+
+#[cfg(test)]
+impl ScanConfig {
+    /// Reads the agents' homes in `home` and leaves out only `excluded`:
+    /// a fixture in a temporary folder, which a real scan would leave out.
+    pub(crate) fn at_home(self, home: &Path, excluded: Vec<PathBuf>) -> ScanConfig {
+        ScanConfig {
+            home: home.to_path_buf(),
+            claude_home: home.join(".claude"),
+            codex_home: home.join(".codex"),
+            gemini_home: home.join(".gemini"),
+            rules: Rules::new(home, excluded, None),
+            ..self
+        }
+    }
 }
 
 /// What one transcript says, as the cache keeps it.
@@ -122,28 +143,49 @@ enum Skip {
     Unreadable,
 }
 
-/// A session the files say ran in a folder.
-struct Found {
-    agent: Agent,
-    native_id: String,
-    folder: Option<PathBuf>,
-    /// Unix ms the transcript last changed.
-    last: i64,
+/// A session the files or an agent's list say ran in a folder.
+#[derive(Debug, Clone)]
+pub(crate) struct Found {
+    pub agent: Agent,
+    pub native_id: String,
+    /// The folder it started in.
+    pub folder: Option<PathBuf>,
+    /// Unix ms the transcript last changed, or the list's `updatedAt`.
+    pub last: i64,
+    pub source: Source,
+}
+
+/// Where a session's messages are.
+#[derive(Debug, Clone)]
+pub(crate) enum Source {
+    /// Its transcript.
+    File(PathBuf),
+    /// The ACP agent that listed it, with the title the list gave.
+    Acp { title: Option<String> },
+}
+
+/// What a scan found: the candidates, and each one's sessions by its key,
+/// which an import brings in.
+pub(crate) struct Survey {
+    pub view: ScanView,
+    pub sessions: HashMap<String, Vec<Found>>,
 }
 
 /// A transcript on disk, before it is read.
-struct Transcript {
-    path: PathBuf,
+pub(crate) struct Transcript {
+    pub path: PathBuf,
     /// `size:mtime_ns:dev:ino`.
-    stamp: String,
-    last: i64,
+    pub stamp: String,
+    pub last: i64,
+    pub size: u64,
 }
 
-fn transcript(path: PathBuf) -> Option<Transcript> {
+pub(crate) fn transcript(path: PathBuf) -> Option<Transcript> {
     let m = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
     Some(Transcript {
         stamp: stamp_of(&m),
         last: m.mtime() * 1000 + m.mtime_nsec() / 1_000_000,
+        size: m.len(),
         path,
     })
 }
@@ -267,6 +309,122 @@ fn decode<T: DeserializeOwned>(line: &[u8]) -> Option<T> {
     serde_json::from_slice(line).ok()
 }
 
+/// What an import reads of a transcript, to its end
+/// (docs/PROJECTS-PHASE-5.md, 5.3).
+pub(crate) struct Conversation {
+    /// Where it resumes: the folder it started in, or the one a Claude
+    /// `relocated` record moved its transcript to.
+    pub folder: PathBuf,
+    /// Older sessions' ids its records carry: the ones it resumed or forked.
+    pub carries: Vec<String>,
+    /// The name the owner or the agent gave it last.
+    pub title: Option<String>,
+    pub history: History,
+    /// Bytes read.
+    pub read: u64,
+}
+
+/// Reads the transcript at `path` of a session that started in `first` to
+/// its end. Codex's titles live apart from its transcripts
+/// ([`codex_titles`]).
+pub(crate) fn conversation(
+    agent: Agent,
+    path: &Path,
+    first: &Path,
+    codex_titles: &HashMap<String, String>,
+) -> std::io::Result<Conversation> {
+    match agent {
+        Agent::Claude => claude::conversation(path, first),
+        Agent::Codex => codex::conversation(path, first, codex_titles),
+        Agent::Gemini => gemini::conversation(path, first),
+        Agent::Acp(id) => Err(std::io::Error::other(format!(
+            "{id} keeps no transcript ttyl reads"
+        ))),
+    }
+}
+
+/// The name Codex gave each thread.
+pub(crate) fn codex_titles(cfg: &ScanConfig) -> HashMap<String, String> {
+    codex::titles(&cfg.codex_home)
+}
+
+/// Calls `each` with every line of `path` but `session-owner` records and
+/// records past [`MAX_RECORD`], and returns the bytes it read.
+fn each_line(path: &Path, mut each: impl FnMut(&[u8])) -> std::io::Result<u64> {
+    let mut lines = std::io::BufReader::new(std::fs::File::open(path)?);
+    let mut line = Vec::new();
+    let mut read = 0;
+    // In a record past MAX_RECORD, until its end.
+    let mut long = false;
+    loop {
+        line.clear();
+        let n = (&mut lines).take(MAX_RECORD).read_until(b'\n', &mut line)?;
+        if n == 0 {
+            return Ok(read);
+        }
+        read += n as u64;
+        let ends = line.ends_with(b"\n");
+        if long || (!ends && n as u64 == MAX_RECORD) {
+            long = !ends;
+            continue;
+        }
+        if !session_owner(&line) {
+            each(&line);
+        }
+    }
+}
+
+/// What an agent writes in the owner's turn that the owner didn't type.
+const PREAMBLE: [&str; 9] = [
+    "<environment_context>",
+    "<user_instructions>",
+    "# AGENTS.md",
+    "<permissions",
+    "<local-command",
+    "<command-name>",
+    "<command-message>",
+    "<system-reminder>",
+    "Caveat:",
+];
+
+/// A message of a history, when it has text someone typed or the agent
+/// wrote. `at` is Unix ms, 0 when the record had no time.
+pub(crate) fn said(owner: bool, text: &str, at: i64) -> Option<Said> {
+    let text = text.trim();
+    (!text.is_empty() && !PREAMBLE.iter().any(|p| text.starts_with(p))).then(|| Said {
+        owner,
+        text: text.to_owned(),
+        at,
+    })
+}
+
+/// The text of a message's content: a string, or its text parts joined.
+fn text_of(content: Option<&serde_json::Value>) -> String {
+    use serde_json::Value;
+    match content {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => parts
+            .iter()
+            .filter(|p| {
+                matches!(
+                    p.get("type").and_then(Value::as_str),
+                    None | Some("text" | "input_text" | "output_text")
+                )
+            })
+            .filter_map(|p| p.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        _ => String::new(),
+    }
+}
+
+/// Unix ms of an RFC 3339 time.
+fn ms_of(at: Option<&str>) -> Option<i64> {
+    chrono::DateTime::parse_from_rfc3339(at?)
+        .ok()
+        .map(|t| t.timestamp_millis())
+}
+
 /// Where an agent keeps its transcripts.
 type Files = fn(&ScanConfig) -> Vec<PathBuf>;
 /// What one transcript says.
@@ -310,6 +468,7 @@ struct Tally {
     recent: u32,
     last: i64,
     worktrees: HashSet<PathBuf>,
+    found: Vec<Found>,
 }
 
 fn entry<'a>(tallies: &'a mut HashMap<String, Tally>, c: &Checkout) -> &'a mut Tally {
@@ -320,11 +479,12 @@ fn entry<'a>(tallies: &'a mut HashMap<String, Tally>, c: &Checkout) -> &'a mut T
         recent: 0,
         last: 0,
         worktrees: HashSet::new(),
+        found: Vec::new(),
     })
 }
 
 impl Tally {
-    fn add(&mut self, f: &Found, recent: bool, via: Option<&PathBuf>) {
+    fn add(&mut self, f: Found, recent: bool, via: Option<&PathBuf>) {
         let a = self.agents.entry(f.agent).or_insert_with(|| AgentCount {
             agent: f.agent.id().into(),
             ..Default::default()
@@ -337,11 +497,12 @@ impl Tally {
         }
         self.last = self.last.max(f.last);
         self.worktrees.extend(via.cloned());
+        self.found.push(f);
     }
 }
 
 /// Scans every agent's session files and lists the projects they ran in.
-pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
+pub(crate) fn run(cfg: &ScanConfig) -> Survey {
     let started = Instant::now();
     let cache_path = cfg.data_dir.join("scan-cache.json");
     let old = Cache::load(&cache_path);
@@ -387,6 +548,7 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
                         _ => cwd.as_deref().map(PathBuf::from),
                     },
                     last: t.last,
+                    source: Source::File(t.path.clone()),
                 }),
                 Read::Own => row.own += 1,
                 Read::Skip(why) => {
@@ -424,6 +586,9 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
             native_id: s.id.clone(),
             folder: s.cwd.as_deref().map(PathBuf::from),
             last: s.updated_at.unwrap_or(0),
+            source: Source::Acp {
+                title: s.title.clone(),
+            },
         }));
     }
 
@@ -441,7 +606,7 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
     let since = cfg.now - RECENT_MS;
     let mut tallies: HashMap<String, Tally> = HashMap::new();
     let mut gone = Vec::new();
-    for f in &found {
+    for f in found {
         let row = rows.get_mut(&f.agent).expect("every agent has a row");
         if cfg.own.contains(&f.native_id) {
             row.own += 1;
@@ -491,9 +656,11 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
         }
     }
 
+    let mut sessions = HashMap::new();
     let mut candidates: Vec<Candidate> = tallies
         .into_values()
         .map(|t| {
+            sessions.insert(t.checkout.key.clone(), t.found);
             let workspace = covered.get(t.checkout.key.as_str()).copied();
             let mut agents: Vec<AgentCount> = t.agents.into_values().collect();
             agents.sort_by_key(|a| std::cmp::Reverse(a.sessions));
@@ -526,11 +693,14 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
     if new != old {
         new.save(&cache_path);
     }
-    ScanView {
-        candidates,
-        agents: rows.into_values().collect(),
-        took_ms: started.elapsed().as_millis() as u64,
-        truncated,
+    Survey {
+        view: ScanView {
+            candidates,
+            agents: rows.into_values().collect(),
+            took_ms: started.elapsed().as_millis() as u64,
+            truncated,
+        },
+        sessions,
     }
 }
 
@@ -540,16 +710,15 @@ impl Core {
     /// its counts and time, never a folder.
     pub async fn import_candidates(&self) -> Result<ScanView> {
         let began = Instant::now();
-        let listings = self.list_acp(&self.agents, acp::LIST_DEADLINE).await;
-        let unlisted: Vec<&str> = listings
+        let cfg = self.listed_config().await;
+        let unlisted: Vec<&str> = cfg
+            .acp
             .iter()
             .filter(|l| l.sessions.is_none())
             .map(|l| l.agent)
             .collect();
-        let mut cfg = self.scan_config();
-        cfg.acp = listings;
         // Reads files and stats folders: off the async threads.
-        let mut view = tokio::task::spawn_blocking(move || run(&cfg))
+        let mut view = tokio::task::spawn_blocking(move || run(&cfg).view)
             .await
             .map_err(anyhow::Error::from)?;
         view.took_ms = began.elapsed().as_millis() as u64;
@@ -574,7 +743,16 @@ impl Core {
         Ok(view)
     }
 
-    fn scan_config(&self) -> ScanConfig {
+    /// What a scan reads, with what every installed ACP agent lists.
+    pub(super) async fn listed_config(&self) -> ScanConfig {
+        let listings = self.list_acp(&self.agents, acp::LIST_DEADLINE).await;
+        ScanConfig {
+            acp: listings,
+            ..self.scan_config()
+        }
+    }
+
+    pub(super) fn scan_config(&self) -> ScanConfig {
         let home = crate::paths::home();
         let mut own = HashSet::new();
         let mut projects = Vec::new();

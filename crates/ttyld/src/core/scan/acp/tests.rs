@@ -145,6 +145,7 @@ async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again
         Listed {
             id: "a1".into(),
             cwd: Some("/Users/o/shop".into()),
+            title: Some("login".into()),
             updated_at: Some(1_764_496_800_000),
         }
     );

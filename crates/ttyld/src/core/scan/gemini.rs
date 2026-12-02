@@ -10,7 +10,10 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::{decode, entries, read_top, Budget, Read, Skip};
+use super::{
+    decode, each_line, entries, ms_of, read_top, said, text_of, Budget, Conversation, Keep, Read,
+    Skip,
+};
 
 pub(super) fn files(home: &Path) -> Vec<PathBuf> {
     entries(&home.join("tmp"))
@@ -57,6 +60,33 @@ struct Record {
     #[serde(rename = "type")]
     kind: Option<String>,
     content: Option<Value>,
+    timestamp: Option<String>,
+}
+
+/// The whole chat at `path` of a session in `folder`: the owner's messages
+/// and Gemini's text replies.
+pub(super) fn conversation(path: &Path, folder: &Path) -> std::io::Result<Conversation> {
+    let mut keep = Keep::default();
+    let mut at = 0;
+    let read = each_line(path, |line| {
+        let Some(r) = decode::<Record>(line) else {
+            return;
+        };
+        let owner = match r.kind.as_deref() {
+            Some("user") => true,
+            Some("gemini") => false,
+            _ => return,
+        };
+        at = ms_of(r.timestamp.as_deref()).unwrap_or(at);
+        keep.extend(said(owner, &text_of(r.content.as_ref()), at));
+    })?;
+    Ok(Conversation {
+        folder: folder.to_path_buf(),
+        carries: Vec::new(),
+        title: None,
+        history: keep.done(),
+        read,
+    })
 }
 
 /// The session id from the chat's first record, once an owner message

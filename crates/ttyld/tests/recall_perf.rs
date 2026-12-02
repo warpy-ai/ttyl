@@ -197,6 +197,7 @@ fn put_backlog(path: &std::path::Path, words: &mut Words, count: usize) {
             workspace: 1 + (n % 2) as u32,
             agent: "codex".into(),
             native_id: format!("th_perf{n:04}"),
+            carries: Vec::new(),
             folder: format!("/src/p{}", n % 2),
             gone: false,
             title: words.text(8),
