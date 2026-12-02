@@ -173,7 +173,8 @@ impl Fx {
                 .collect(),
         };
         let mut rx = self.core.event_sender().subscribe();
-        self.core.run_import(&req, self.cfg()).await;
+        let grew = self.core.run_import(&req, self.cfg()).await;
+        self.core.propose_teams(grew).await;
         let mut out = Vec::new();
         while let Ok(ev) = rx.try_recv() {
             if let StreamEvent::Import { progress } = ev {
