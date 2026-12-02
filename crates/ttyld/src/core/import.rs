@@ -262,7 +262,7 @@ impl Core {
                 for m in history.messages.iter_mut().filter(|m| m.at == 0) {
                     m.at = entry.last_active;
                 }
-                tally.count(backlog::put(&self.lock().db, &entry, &history)?);
+                tally.count(self.put_backlog(&entry, &history)?);
             }
             at.done += 1;
             at.added = tally.added;

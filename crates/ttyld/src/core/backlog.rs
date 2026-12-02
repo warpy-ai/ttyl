@@ -182,6 +182,24 @@ pub fn put(db: &Connection, entry: &Entry, history: &History) -> rusqlite::Resul
     }
 }
 
+impl Core {
+    /// [`put`], with the session it adds or refreshes on the stream, so the
+    /// project's backlog list shows it at once (app/src/lib/backlog.ts).
+    pub(super) fn put_backlog(&self, entry: &Entry, history: &History) -> Result<Put> {
+        let inner = self.lock();
+        let done = put(&inner.db, entry, history)?;
+        if matches!(done, Put::New | Put::Refreshed) {
+            let id: String = inner.db.query_row(
+                "SELECT session_id FROM imports WHERE agent = ?1 AND native_id = ?2",
+                params![entry.agent, entry.native_id],
+                |r| r.get(0),
+            )?;
+            self.publish_session_id(&inner, &id)?;
+        }
+        Ok(done)
+    }
+}
+
 /// Whether [`put`] would bring anything in for `native_id` of `agent` at
 /// `stamp`, before its history is read: not once a mate has it, nor when
 /// it is in at that stamp with its history.

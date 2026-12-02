@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, test } from 'bun:test'
-import { backlogActions, mergeBacklog, pickUp, pickupActions } from './backlog.ts'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { backlogActions, mergeBacklog, pickUp, pickupActions, useBacklog } from './backlog.ts'
 import { setAgents } from './agents.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 import { matchPalette, paletteActions, type PaletteHooks } from './palette.ts'
-import type { MateView, SessionView } from './types.ts'
+import type { MateView, SessionView, StreamEvent } from './types.ts'
 
 const NOW = 1_764_000_000_000
 const DAY = 86_400_000
@@ -85,5 +86,38 @@ describe('pick up from the backlog (docs/PROJECTS-PHASE-5.md, 5.4)', () => {
     actions.find((a) => a.keys === '3')!.run()
     await Promise.resolve()
     expect(sent).toEqual([['POST', '/v1/sessions/se_1/pickup', { mate_id: 'c_3' }]])
+  })
+})
+
+describe('the backlog list ⌘K reads', () => {
+  beforeAll(() => GlobalRegistrator.register())
+  afterAll(() => GlobalRegistrator.unregister())
+
+  test('a session the stream moved while the list was on its way stays as the stream said', async () => {
+    const { act, createElement } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    let tell: (ev: StreamEvent) => void = () => {}
+    let answer: (list: SessionView[]) => void = () => {}
+    const bridge = {
+      api: <T,>() => new Promise<T>((done) => (answer = done as (list: SessionView[]) => void)),
+      onEvent: (f: (ev: StreamEvent) => void) => ((tell = f), () => {}),
+    }
+    let shown: SessionView[] = []
+    function Probe() {
+      shown = useBacklog(bridge, 1)
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(createElement(Probe)))
+
+    const taken = session('taken', 'backlog', 'codex', DAY)
+    const added = session('added', 'backlog', 'claude', 0)
+    // eng picks one up and an import adds another before the list comes back without the new one.
+    await act(async () => tell({ type: 'session', session: { ...taken, state: 'waiting', mate_id: 'c_1' } }))
+    await act(async () => tell({ type: 'session', session: added }))
+    await act(async () => answer([taken, session('old', 'backlog', 'gemini', 2 * DAY)]))
+    expect(shown.map((s) => s.id)).toEqual(['added', 'old'])
+    await act(async () => root.unmount())
   })
 })

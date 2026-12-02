@@ -537,6 +537,40 @@ async fn a_changed_transcript_refreshes_its_session_only_while_it_is_in_the_back
     assert_eq!(fx.history(&session).len(), 3);
 }
 
+/// The project's backlog list follows the stream (app/src/lib/backlog.ts):
+/// a session an import adds or refreshes is on it, one it leaves alone is
+/// not.
+#[tokio::test]
+async fn each_session_an_import_adds_or_refreshes_is_on_the_stream() {
+    let fx = Fx::new();
+    let shop = fx.repo("shop");
+    let (id, path) = fx.claude(&shop, "fix the login redirect");
+    let mut rx = fx.core.event_sender().subscribe();
+    let mut told = || {
+        let mut out = Vec::new();
+        while let Ok(ev) = rx.try_recv() {
+            if let StreamEvent::Session { session } = ev {
+                out.push((session.id, session.state, session.workspace, session.title));
+            }
+        }
+        out
+    };
+    let backlog = |n: u32, title: &str| {
+        let s = fx.by_title(n, title);
+        (s.id, SessionState::Backlog, n, title.to_owned())
+    };
+
+    let n = fx.import_one(&shop).await.workspace.unwrap();
+    assert_eq!(told(), [backlog(n, "fix the login redirect")]);
+
+    fx.import_one(&shop).await;
+    assert_eq!(told(), []);
+
+    append(&path, &[owner(&id, &shop, "now the logout path", 3)]);
+    fx.import_one(&shop).await;
+    assert_eq!(told(), [backlog(n, "fix the login redirect")]);
+}
+
 /// The history keeps what the owner typed. Claude Desktop's reminder before
 /// it goes; a turn that opens with a tag (a command, a task notification,
 /// ttyl's own channel) isn't the owner's.

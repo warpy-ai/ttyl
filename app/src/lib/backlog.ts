@@ -20,12 +20,16 @@ export function useBacklog(bridge: Pick<Shell, 'api' | 'onEvent'>, n: number): S
   useEffect(() => {
     setList([])
     let live = true
+    /** Sessions the stream told of while the list was on its way: what it said is newer. */
+    const told = new Set<string>()
     const off = bridge.onEvent((ev) => {
-      if (ev.type === 'session') setList((l) => mergeBacklog(l, ev.session, n))
+      if (ev.type !== 'session') return
+      told.add(ev.session.id)
+      setList((l) => mergeBacklog(l, ev.session, n))
     })
     bridge
       .api<SessionView[]>('GET', `/v1/workspaces/${n}/sessions?state=backlog&limit=500`)
-      .then((got) => live && setList((l) => got.reduce((acc, s) => mergeBacklog(acc, s, n), l)))
+      .then((got) => live && setList((l) => got.filter((s) => !told.has(s.id)).reduce((acc, s) => mergeBacklog(acc, s, n), l)))
       .catch(() => {})
     return () => {
       live = false
