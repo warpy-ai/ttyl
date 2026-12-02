@@ -534,13 +534,15 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.2 The ACP helper
 
-- [ ] Depends on: 5.1.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 5.1.
+- [x] Edits: the files in the table above, and `core/scan.rs` (the fold),
+  `api.rs` (the handler awaits the scan) and `agents/tests.rs`.
+- [x] Builds:
   - `ttyl-sdk` with `TTYL_SESSIONS=1` reads `{agent, op, session?, cwd?}`
     on stdin. `list`: `initialize`, then `session/list` with no folder and
-    every `nextCursor`, printing `{sessions: [{id, cwd, title,
-    updated_at}]}`. `load`: `initialize`, then `session/load {sessionId,
+    every `nextCursor`, printing `{lists, sessions: [{id, cwd, title,
+    updated_at}]}`, `lists` false and nothing asked when `initialize`
+    offers no list. `load`: `initialize`, then `session/load {sessionId,
     cwd: <the session's folder>, mcpServers: []}`, collecting the replayed
     `user_message_chunk` and `agent_message_chunk` text into messages,
     printing `{messages: [{role, text}]}`. Every request from the agent is
@@ -552,19 +554,26 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   - The catalog learns `lists_sessions` from `initialize` and keeps it with
     the agent's models answer. The scan asks every installed agent that
     lists, never Gemini CLI, and filters each session by folder itself,
-    since Antigravity ignores `cwd`.
+    since Antigravity ignores `cwd`. Each agent in the table says where
+    the scan finds its sessions (`Sessions::Files` for Claude Code, Codex
+    and Gemini CLI, never started; `Sessions::Acp` for the rest). An ACP
+    models ask learns `lists_sessions` from its `initialize`; the helper's
+    own `initialize` answers it too, so with `TTYL_AGENT_MODELS=off` the
+    first scan starts an unknown agent once and remembers, per program
+    version.
   - The ACP sessions join 5.1's candidates through the same exclusions and
-    resolution.
-- [ ] Result: the candidates include what Antigravity, OpenCode, Cursor and
+    resolution. An agent that couldn't list marks the view `truncated`
+    and gets no row; 5.5 says why.
+- [x] Result: the candidates include what Antigravity, OpenCode, Cursor and
   any other listing ACP agent remember.
-- [ ] Unit: the channel's fake ACP agent lists two pages and the helper
+- [x] Unit: the channel's fake ACP agent lists two pages and the helper
   returns both; a `load` collects user and agent text and ignores tool
   calls; a permission request from the agent is refused; `session/new`
   and `session/prompt` are never sent. ttyld: a list folds into the
   candidates; a session in an excluded folder is dropped; an agent that
   doesn't list isn't started; a helper past its deadline is killed with
   what it started.
-- [ ] Live: a throwaway ttyld. The candidates count Antigravity's 4
+- [x] Live: a throwaway ttyld. The candidates count Antigravity's 4
   sessions in a project, or what `import_proto.py acp` counts that day,
   and OpenCode's and Cursor's sessions, where they list. Then on
   Antigravity only, with the prototype's `acp-load` making a throwaway
@@ -573,9 +582,20 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   when no list adds a session, `~/.cursor/projects` gains at most one
   folder for `<data>/scan/`, and Gemini CLI never starts (no new
   `~/.gemini/tmp/*` folder). Delete the throwaway session's entries.
-- [ ] Perf: `list` per agent, 5 runs, against the prototype (Antigravity
+  Measured 2026-12-02: 22 candidates; Antigravity 4 of 17 in a project and
+  13 excluded, OpenCode 12 and Cursor 3, all excluded, the same as the
+  prototype's classification of the same lists. Counts held over 3 scans
+  and 5 lists each. The throwaway (in `/tmp/t5/acp-load`, the prototype's
+  folder) loaded as 4 messages, user, agent, user, agent, in 1,484 ms,
+  with the same `updatedAt` and place in the list. `~/.cursor/projects`
+  gained one folder, for `<data>/scan/`; nothing new under `~/.gemini/tmp`,
+  `history` or `projects.json`.
+- [x] Perf: `list` per agent, 5 runs, against the prototype (Antigravity
   474 + 1,520 ms, OpenCode 1,014 + 47 ms, Cursor 503 + 16 ms). It fails
-  above the prototype's total plus 1 second for any agent.
+  above the prototype's total plus 1 second for any agent. Measured, a
+  fresh helper per run: Antigravity p50 1,584 ms (max 2,700, the first),
+  OpenCode 946 (max 1,821), Cursor 571 (max 821). About 200 ms of each is
+  the worker starting with no agent.
 
 ## 5.3 Import
 
