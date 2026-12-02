@@ -289,7 +289,7 @@ The input bar is 720 px wide and 52 px tall, centred along the bottom of the [wi
 
 From left to right it holds:
 
-1. **Target chips.** One chip per target: glyph in tint, then `#3 research`. `all` shows as a single chip, and `new` shows when there is no target. ⌫ on an empty field removes the last chip.
+1. **Target chips.** One chip per target: glyph in tint, then `#3 research`. `all` shows as a single chip. With no target, the chip reads `auto` in a project with mates (the router picks one; the placeholder reads "Ask this project…") and `new` in an empty one. ⌘K New mate sets an explicit `new`. ⌫ on an empty field removes the last chip.
 2. **The text field.** Multi-line up to 6 lines, after which it scrolls. ⏎ sends and ⇧⏎ adds a new line. ⌘⏎ sends to the background (see [Inbox](#inbox)).
 3. **Stop (■).** Shown while an addressed mate is working. Click it or press ⌘. to stop the turn; anything queued behind it still runs. The box header has the same button.
 4. **The model picker.** A small mono button with the addressed mate's model (Default, Opus, Sonnet or Haiku). Clicking opens a menu; picking switches the mate, which restarts on the new model at once if idle, or after its turn. With no mate addressed it sets the model of the next new mate. With one mate addressed, the same menu also sets its **effort** (Default, Low, Med, High, XHigh, Max) and its **permissions**: Ask first (the default), Accept edits, Plan only or Auto. Both apply from the mate's next step, with no restart, and the button shows them when they aren't the defaults (`Opus · high · plan only`). Full access is never offered, because the ask strip is ttyl's safety net.
@@ -404,7 +404,7 @@ Whatever a mate is waiting on can be answered without the mouse, and plain keys 
 
 ### Addressing rules and conflicts
 
-The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, then a leading name, then the sticky target, then a new mate. These rules settle the edge cases:
+The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, then a leading name, then the sticky target, then the router (a new mate in an empty project). These rules settle the edge cases:
 
 | Case | Rule |
 | --- | --- |
@@ -417,7 +417,8 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | Two mates whose names differ only in case | Not allowed. Names are unique, ignoring case. |
 | A number whose mate was just archived | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
 | `@all` with some mates in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
-| `@all` with no mates open | Treated as no target: starts a new mate. |
+| `@all` with no mates open | Treated as no target: routed, so in an empty project it starts a new mate. |
+| No target in a project with mates | The chip reads `auto` and ttyld's router picks the mate. The sent line reads "routing…", then where it went: "→ #2 eng", "→ #2 eng · ↩ resumed “login redirect loop”", "→ #2 eng · new session “CSV export”" or "→ #1 pm · lead: timeout". The mate's box opens as for any send. ⌘K New mate starts a new mate instead. |
 | `@all` versus `@workspace:N` | `@all` reaches every open mate in every workspace. `@workspace:2` (or `@workspace:my-app`, the name matched ignoring case with spaces as dashes) reaches only the mates in workspace 2, never their helpers, and opens the huddle like `@all` when more than one hears it. The @ picker offers workspaces when you type `@w`, `@workspace:`, or a workspace's name. |
 | `@workspace:N` with nobody in it | Starts a new mate in workspace N. A name that matches no workspace stays plain text. |
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
@@ -425,10 +426,11 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 
 ### Settings sheet
 
-The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Workspaces…", "Skills…", "Routines…", "Profiles…", "Apps…" and "Phone…" open Settings as a [sheet](#sheets). Its sections (Workspaces, Apps, Skills, Routines, Profiles, Voice & alerts, Phone, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. Esc or × closes it.
+The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Workspaces…", "Skills…", "Routines…", "Profiles…", "Apps…" and "Phone…" open Settings as a [sheet](#sheets). Its sections (Workspaces, Apps, Skills, Routines, Profiles, Voice & alerts, Router, Phone, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. Esc or × closes it.
 
 - **Team** (in a workspace's settings). Under the roles, an activity graph (Rare UI's GitHub activity) counts the team's handoffs and merged pull requests per day over six months, from ttyl's own records; nothing is fetched from GitHub. Its footer lists the repositories the team merged into.
 
+- **Router** (also ⌘K "Router model…"). One line on what the router does, then a list of choices, ↑↓ to move and ⏎ or a click to pick: Auto, with what it picks now ("Now: Claude Code · Haiku 5.5"), then each installed agent's models under its mark and name. An agent whose quick calls stay in its own history says so in amber beside its name, and one whose median answer is past 5 seconds shows it ("answers in about 7.6 s, close to the 10-second wait"). The pick has a ring.
 - **Routines.** One row per routine: `@mate`, the schedule in words ("Weekdays at 08:00"), a `profile` chip when it isn't `default`, the prompt on one line, then "next tomorrow 08:00 · sent". A skipped run shows its reason in amber. Each row has a pause switch and **Run now**; clicking a row edits it.
 - **New routine.** Mate name, then When: Weekdays, Every day, Once a week (with a day), Every hour (at :00/:15/:30/:45) or Custom cron, then the prompt and the profile. The line under When reads the schedule back in words.
 - **Profiles.** One row per profile with its open mates, routines and folder path. **Remove…** moves an unused profile to the trash folder; it is disabled while mates or routines use it. A new profile copies another's persona, skills, connectors and settings, never its memory or tokens.
@@ -648,5 +650,6 @@ The **Coding team** section of each workspace's settings sets that workspace's t
 | Max open mates | 9 |
 | Notifications | On, except when the box is visible |
 | Speak replies | When I talk |
+| Router model | Auto (Claude's fastest model when Claude is installed) |
 | Voices | Mac voices, a different one per mate |
 | Touch ID for Allow | Per profile, off by default |

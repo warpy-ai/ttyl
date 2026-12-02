@@ -258,13 +258,16 @@ enormous transcript around. Its continuity comes from its memory and journal.
 
 1. **Fixed rules first.** These cover most messages, and nothing is guessed:
    - a mention (`@eng`, `@eng:12`, `@all`)
-   - a reply inside a session
-   - the sticky target
+   - the sticky target, which a focused box sets: a "reply inside a session"
+     is this, since a box has no input of its own
    - a project with one mate
-2. **Otherwise one quick, tool-less call** on the lead's agent: the official
+2. **Otherwise one quick, tool-less call** on the router's agent: the official
    Agent SDK for Claude, `codex app-server` for Codex, or the ACP agent's own
-   session. It sees the roster (names, roles), each mate's current session and
-   its last few session titles, and the message. It returns one of:
+   session. The owner picks the agent and model, or leaves it on Auto:
+   Claude's fastest model, else an agent whose quick calls keep no history,
+   else the lead's agent. It sees the roster (names, roles), each mate's
+   current session and its recent sessions with their outcomes, recall hits
+   for the message across the project, and the message. It returns one of:
    - mate M, continuing its current session
    - mate M, **switching back to** session S
    - mate M, clearing into a new session titled T
@@ -280,6 +283,9 @@ reassigns it to another mate.
 example: "new mate: billing (payments, Stripe webhooks)". ⏎ creates the mate
 and gives it the session; picking an existing mate instead is one key.
 
+A message with no target goes to the router in a project with mates, where it
+used to start a new mate; ⌘K New mate still starts one in a single step.
+
 ### Handoff stays, built on sessions
 
 The new model still needs what handoff does: a mate, not the owner, moving work
@@ -290,7 +296,7 @@ ttyl like this:
 | --- | --- |
 | `channel_assign` (delegate and wait) | handoff, plus `read_box` when the sender wants to check progress |
 | `channel_transfer` (change the owner) | the owner's **reassign** (new) |
-| `channel_reply` (ask for one answer) | a possible later `consult` verb, not in these phases |
+| `channel_reply` (ask for one answer) | `consult` (phase 4): a question that comes back with an answer and moves no work |
 
 Replacing handoff would throw away #143's shell commands for every agent, the
 run limits and the huddle stand-up, and gain nothing. What changes underneath:
@@ -470,8 +476,11 @@ Made by Lucas on 2026-11-30.
 - **What ⌘1–⌘9 address** once mates persist: the mates of the current project
   in roster order, or the running sessions. Until phase 6 they reach mate
   numbers 1 to 9, and numbers past nine go by name, ⌘K or `@name` (2.4).
-- **The router's model and cost per message**, and when to skip the call. For
-  example, a project where one mate has been talking for the last few minutes.
+- **The router's model and cost per message:** the model is the owner's pick,
+  Auto by default (docs/PROJECTS-PHASE-4.md, Questions, 2). The cost is
+  unmeasured. There is no skip by recency: the proxy found that a prompt
+  within a minute of the last one went to the same conversation only 47% of
+  the time, and the sticky rule already covers a conversation in progress.
 - **Claude sessions in worktree projects.** A native resume needs the session's
   original folder, but in a project with worktrees on, mates run in their own
   worktree. The likely answer: a session runs in the folder it started in,
