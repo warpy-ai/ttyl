@@ -49,16 +49,25 @@ folder names for the owner's own eyes. No message text is printed.
   python3 -I scripts/import-proto/import_proto.py scan --acp /tmp/t5/acp.json
   python3 -I scripts/import-proto/import_proto.py history
   python3 -I scripts/import-proto/import_proto.py acp-load antigravity
+
+`scan --ttyl SOCKET` prints ttyld's `GET /v1/import/candidates` next to the prototype's counts
+(5.1's live check). With a throwaway ttyld, `--ttyl-data` points both at its data folder for
+ttyl's own sessions, and `--ttyl-runs N` times N cold scans (its cache deleted) and N warm ones.
+
+  python3 -I scripts/import-proto/import_proto.py scan --scratch /tmp/t51/proto \\
+      --ttyl /tmp/t51/s.sock --ttyl-data /tmp/t51/d --ttyl-runs 10
 """
 
 import argparse
 import collections
 import glob
 import hashlib
+import http.client
 import json
 import os
 import re
 import shutil
+import socket
 import sqlite3
 import statistics
 import subprocess
@@ -73,6 +82,7 @@ DAY_MS = 24 * 3600 * 1000
 NOW_MS = int(time.time() * 1000)
 
 TTYL_DATA = os.path.join(HOME, "Library/Application Support/ttyl")
+TTYL_DATAS = [TTYL_DATA]
 TTYL_DB = os.path.join(TTYL_DATA, "ttyl.db")
 TTYL_HOME = os.path.join(HOME, "ttyl")
 
@@ -132,11 +142,11 @@ def excluded(path):
             return "downloads"
         if p.startswith(HOME + "/Documents/Codex"):
             return "codex-chats"
-        if p == TTYL_DATA or p.startswith(TTYL_DATA + "/"):
+        if any(p == d or p.startswith(d + "/") for d in TTYL_DATAS):
             return "ttyl-data"
         if p == TTYL_HOME + "/memory" or p.startswith(TTYL_HOME + "/memory/"):
             return "ttyl-memory"
-        if p.startswith(TTYL_HOME + "/profiles/"):
+        if p == TTYL_HOME + "/profiles" or p.startswith(TTYL_HOME + "/profiles/"):
             return "ttyl-mates"
     return None
 
@@ -184,7 +194,9 @@ class Resolver:
             while up not in ("/", HOME) and not os.path.isdir(up):
                 up = os.path.dirname(up)
             above = self.resolve(up) if up not in ("/", HOME) else {"state": "none"}
-            return {"state": "gone", "above": above.get("key") if above.get("state") == "project" else None}
+            project = above.get("state") == "project"
+            return {"state": "gone", "above": above.get("key") if project else None,
+                    "above_git": project and above.get("kind") != "folder"}
         rule = excluded(cwd)
         if rule:
             return {"state": "excluded", "rule": rule}
@@ -251,7 +263,7 @@ def ttyl_known():
         except sqlite3.Error:
             pass
         con.close()
-    for f in glob.glob(os.path.join(TTYL_DATA, "mates/*/sdk/*")):
+    for f in glob.glob(os.path.join(TTYL_DATAS[-1], "mates/*/sdk/*")):
         base = os.path.basename(f)
         if base in ("session", "codex-thread") or (base.startswith("acp-") and base.endswith("-session")):
             v = (read_small(f) or "").strip()
@@ -425,11 +437,25 @@ def gemini_sessions(deep=False):
         try:
             with open(path, "rb") as f:
                 r = json.loads(f.readline())
-            m["id"] = r.get("sessionId")
+                m["id"] = r.get("sessionId")
+                if not any(gemini_owner(line) for line in f):
+                    m["skip"] = "empty"
         except (OSError, ValueError):
             m["skip"] = "unreadable"
         out.append(m)
     return out
+
+
+def gemini_owner(line):
+    """Whether a chat record is an owner message with text."""
+    try:
+        r = json.loads(line)
+    except ValueError:
+        return False
+    c = r.get("content") if isinstance(r, dict) and r.get("type") == "user" else None
+    if isinstance(c, list):
+        c = "".join(x.get("text") or "" for x in c if isinstance(x, dict))
+    return isinstance(c, str) and bool(c.strip())
 
 
 def acp_sessions(path):
@@ -468,7 +494,7 @@ def report(sessions, workspaces, resolver, names, days):
             ("  skipped: ttyl's own", lambda s: s.get("skip") == "ttyl"),
             ("  skipped: subagent/sidechain", lambda s: s.get("skip") in ("subagent", "sidechain")),
             ("  skipped: id not resumable", lambda s: s.get("skip") == "not-resumable"),
-            ("  skipped: other", lambda s: s.get("skip") in ("compressed", "unreadable")),
+            ("  skipped: other", lambda s: s.get("skip") in ("compressed", "unreadable", "empty")),
             ("considered", lambda s: "where" in s),
             ("  no folder recorded", lambda s: s.get("where", {}).get("state") == "no-cwd"),
             ("  folder gone", lambda s: s.get("where", {}).get("state") == "gone"),
@@ -550,6 +576,11 @@ def report(sessions, workspaces, resolver, names, days):
 
 
 def scan(args):
+    global SCRATCH, TTYL_DB
+    SCRATCH = args.scratch
+    if args.ttyl_data:
+        TTYL_DATAS.append(os.path.abspath(args.ttyl_data))
+        TTYL_DB = os.path.join(TTYL_DATAS[-1], "ttyl.db")
     known, workspaces = ttyl_known()
     print("ttyl already holds %d native ids; %d workspace folders" % (len(known), len(workspaces)))
     times = {"cold": [], "warm": [], "deep": []}
@@ -566,6 +597,8 @@ def scan(args):
             if "path" in s:
                 st = os.stat(s["path"])
                 cache[s["path"]] = (st.st_size, st.st_mtime_ns, s)
+    if args.ttyl:
+        compare(sessions, workspaces, args)
     for _ in range(args.runs):
         t0 = time.perf_counter()
         hits = 0
@@ -640,6 +673,129 @@ def scan(args):
     print("cold: every file read from the top until its folder; warm: unchanged files reuse it;\n"
           "deep: every Claude file read to the end for `relocated` and titles. The OS page cache is warm\n"
           "after the first run: only the first cold run reads the disk.")
+
+
+# ---- ttyld next to the prototype --------------------------------------------------------------
+
+class UnixHTTP(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=120)
+        self.unix_path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(self.unix_path)
+
+
+def candidates_from(sock):
+    conn = UnixHTTP(sock)
+    t0 = time.perf_counter()
+    conn.request("GET", "/v1/import/candidates")
+    res = conn.getresponse()
+    body = res.read()
+    wall = (time.perf_counter() - t0) * 1000
+    if res.status != 200:
+        raise RuntimeError("ttyld answered %d" % res.status)
+    return json.loads(body), wall
+
+
+def proto_view(sessions, workspaces, days):
+    """The prototype's sessions in ttyld's shape (docs/PROJECTS-PHASE-5.md, 5.1): per-agent rows,
+    and candidates that take a gone folder's session when a checkout is above it, or a plain
+    folder that is a project of its own."""
+    since = NOW_MS - days * DAY_MS
+    rows = collections.OrderedDict((a, collections.Counter()) for a in ("claude", "codex", "gemini"))
+    projects, gone = {}, []
+
+    def add(key, s, via):
+        p = projects.setdefault(key, {"sessions": 0, "recent": 0, "agents": collections.Counter(),
+                                      "worktrees": set()})
+        p["sessions"] += 1
+        p["agents"][s["agent"]] += 1
+        p["recent"] += s.get("last", 0) >= since
+        if via:
+            p["worktrees"].add(via)
+
+    for s in sessions:
+        if s["agent"] not in rows:
+            continue
+        r = rows[s["agent"]]
+        r["sessions"] += 1
+        w = s.get("where") or {}
+        if s.get("skip") == "ttyl":
+            r["own"] += 1
+        elif s.get("skip") or w.get("state") == "no-cwd":
+            r["skipped"] += 1
+        elif w.get("state") == "excluded":
+            r["excluded"] += 1
+        elif w.get("state") == "gone":
+            r["gone"] += 1
+            if w.get("above"):
+                gone.append((s, w))
+        elif w.get("state") == "project":
+            r["in_project"] += 1
+            r["recent"] += s.get("last", 0) >= since
+            r["via_worktree"] += w.get("kind") == "worktree"
+            add(w["key"], s, w.get("via"))
+    for s, w in gone:
+        if w.get("above_git") or w["above"] in projects:
+            add(w["above"], s, None)
+    resolver = Resolver()
+    covered = set()
+    for d in workspaces:
+        if os.path.isdir(d):
+            w = resolver.resolve(d)
+            if w.get("state") == "project":
+                covered.add(w["key"])
+    return rows, projects, covered
+
+
+def compare(sessions, workspaces, args):
+    rows, projects, covered = proto_view(sessions, workspaces, args.days)
+    view, wall = candidates_from(args.ttyl)
+    theirs = {a["agent"]: a for a in view["agents"]}
+    cols = ("sessions", "own", "skipped", "excluded", "gone", "in_project", "recent", "via_worktree")
+    print("\n== ttyld's GET /v1/import/candidates next to the prototype (prototype | ttyld) ==")
+    print("%-14s" % "" + "".join("%18s" % a for a in rows))
+    differ = 0
+    for c in cols:
+        cells = []
+        for a in rows:
+            mine, its = rows[a][c], (theirs.get(a) or {}).get(c, 0)
+            differ += mine != its
+            cells.append("%18s" % ("%d | %d%s" % (mine, its, "" if mine == its else " *")))
+        print("%-14s" % c + "".join(cells))
+    ttyld = {c["key"]: c for c in view["candidates"]}
+    same_keys = set(projects) & set(ttyld)
+
+    def same(k):
+        p, c = projects[k], ttyld[k]
+        agents = {a["agent"]: a["sessions"] for a in c["agents"]}
+        return (p["sessions"], p["recent"], dict(p["agents"]), len(p["worktrees"]), k in covered) == (
+            c["sessions"], c["recent"], agents, c.get("worktrees", 0), c.get("workspace") is not None)
+    agree = sum(1 for k in same_keys if same(k))
+    ticked = sum(1 for k, p in projects.items() if p["recent"] and k not in covered)
+    print("candidates: prototype %d, ttyld %d; same keys %d; same counts %d" % (
+        len(projects), len(ttyld), len(same_keys), agree))
+    print("ticked: prototype %d, ttyld %d; already a project: prototype %d, ttyld %d" % (
+        ticked, sum(1 for c in view["candidates"] if c.get("ticked")),
+        sum(1 for k in projects if k in covered),
+        sum(1 for c in view["candidates"] if c.get("workspace") is not None)))
+    print("ttyld: took %d ms (%.0f ms over the socket), truncated %s; cells that differ: %d" % (
+        view["took_ms"], wall, view.get("truncated"), differ))
+    if args.ttyl_runs:
+        if not args.ttyl_data:
+            raise SystemExit("--ttyl-runs needs --ttyl-data, to clear the throwaway's cache")
+        cache = os.path.join(args.ttyl_data, "scan-cache.json")
+        times = {"cold": [], "warm": []}
+        for _ in range(args.ttyl_runs):
+            if os.path.exists(cache):
+                os.remove(cache)
+            times["cold"].append(candidates_from(args.ttyl)[0]["took_ms"])
+        for _ in range(args.ttyl_runs):
+            times["warm"].append(candidates_from(args.ttyl)[0]["took_ms"])
+        for k, xs in times.items():
+            print("ttyld %-4s %s ms (median %s)" % (k, xs, statistics.median(xs)))
 
 
 # ---- history ----------------------------------------------------------------------------------
@@ -981,6 +1137,10 @@ def main():
     s.add_argument("--runs", type=int, default=3)
     s.add_argument("--days", type=int, default=30)
     s.add_argument("--names", action="store_true", help="print candidate folders (not for the plan)")
+    s.add_argument("--scratch", default=SCRATCH, help="where copies of databases go")
+    s.add_argument("--ttyl", help="a ttyld socket: print its candidates next to these")
+    s.add_argument("--ttyl-data", help="that ttyld's data folder, for ttyl's own sessions")
+    s.add_argument("--ttyl-runs", type=int, default=0, help="time this many cold and warm scans")
     h = sub.add_parser("history")
     h.add_argument("--days", type=int, default=30)
     sub.add_parser("acp")
