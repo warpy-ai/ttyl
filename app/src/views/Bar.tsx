@@ -43,6 +43,7 @@ import { Palette } from './Palette.tsx'
 import { ago, backgroundNote, groupMates, laterChoices, mergeSettled, needsYouCount, settledRows, type LaterChoice } from '../lib/inbox.ts'
 import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
 import { paletteActions, type PaletteAction } from '../lib/palette.ts'
+import { useRuns } from '../lib/team.ts'
 import {
   addNote,
   compose,
@@ -952,6 +953,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         workspaces: workspaceNumbers,
         active: workspace,
         commands: allCommands(),
+        runs,
         names,
         picks: new Map([...wsList.values()].map((w) => [w.n, w.lead])),
         lastRoute: movableRoute && routeLine(movableRoute, nameOfMate),
@@ -966,6 +968,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           ),
         archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
         sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
+        reassignRun: (r) => r.active && setMoving(r.active),
         // An explicit new mate: with no target, the router picks one.
         newMate: () => (setTarget([{ kind: 'new', name: '' }]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
@@ -995,6 +998,47 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
       },
     )
+  }
+
+  // ---- a session or a run's step to another mate (docs/PROJECTS-PHASE-4.md, 4.7) ----
+  /** The newest runs, for ⌘K's "Reassign the current step of …". */
+  const runs = useRuns(bridge)
+  /** The session whose new mate the roster picker asks for. */
+  const [moving, setMoving] = useState<SessionView | null>(null)
+  // A box's session menu or the huddle's run row.
+  useEffect(() => bridge.onAskReassign((s) => (setPalette(false), setMoving(s))), [bridge])
+
+  /** Gives session `s`, with its messages, to mate `c`. Its mate wraps it up first when it is working in it. */
+  async function reassignSession(s: SessionView, c: MateView) {
+    setError(null)
+    try {
+      const now = await bridge.api<SessionView>('POST', `/v1/sessions/${s.id}/reassign`, { mate_id: c.id })
+      const from = open.find((x) => x.id === now.mate_id)
+      setCmdNote(
+        now.mate_id === c.id || !from
+          ? t('Reassigned “{title}” to {name}.', { title: s.title, name: label(c) })
+          : t('{from} wraps up “{title}” first, then it goes to {name}.', { from: label(from), title: s.title, name: label(c) }),
+      )
+      void bridge.openBox(c.id, { focus: false })
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+    input.current?.focus()
+  }
+
+  /** The mates a session can go to: its project's roster but the mate that has it. */
+  function sessionReassignList(s: SessionView): PaletteAction[] {
+    return open
+      .filter((c) => !c.parent && c.id !== s.mate_id && inRoster(c, s.workspace ?? workspace))
+      .sort((a, b) => a.number - b.number)
+      .map((c) => ({
+        id: `move:${c.id}`,
+        group: 'Mates' as const,
+        label: label(c),
+        hint: c.role ?? statusLabel(c.status),
+        keys: c.number <= 9 ? String(c.number) : undefined,
+        run: () => void reassignSession(s, c),
+      }))
   }
 
   function targetNumber(n: number) {
@@ -1313,6 +1357,18 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             digits
             onClose={(ran) => {
               setReassigning(null)
+              if (!ran) input.current?.focus()
+            }}
+          />
+        )}
+        {moving && !palette && !reassigning && (
+          // A session's new mate: its project's roster, 1–9 or a name, then ⏎.
+          <Palette
+            actions={sessionReassignList(moving)}
+            placeholder={t('Reassign “{title}” to… 1–9 or a name, then ⏎', { title: moving.title })}
+            digits
+            onClose={(ran) => {
+              setMoving(null)
               if (!ran) input.current?.focus()
             }}
           />

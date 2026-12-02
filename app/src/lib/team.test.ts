@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { applyHandoff, applyMerge, phaseText, roleOf, runPhase, runTitle } from './team.ts'
-import type { HandoffView, MergeView } from './types.ts'
+import { applyHandoff, applyMerge, applySession, phaseText, roleOf, runPhase, runTitle } from './team.ts'
+import type { HandoffView, MergeView, SessionView } from './types.ts'
 
 const h = (id: string, run: string, from: string, to: string, task: string, at: number): HandoffView => ({
   id,
@@ -54,5 +54,14 @@ describe('runs', () => {
   test('role names come from labels', () => {
     expect(roleOf('#2 eng')).toBe('eng')
     expect(roleOf('#4')).toBe('#4')
+  })
+})
+
+describe('a run\'s active step (docs/PROJECTS-PHASE-4.md, 4.7)', () => {
+  const step = (mate_id: string): SessionView => ({ id: 'se_1', title: 'LIN-42', state: 'active', agent: 'claude', mate_id, run_id: 'r1', updated_at: 1, last_message: null, workspace: 1 })
+  test('a reassign gives it another mate; other sessions change nothing', () => {
+    const runs = [{ ...applyHandoff([], h('h1', 'r1', '#1 pm', '#2 eng', 'LIN-42', 10))[0]!, active: step('c_eng') }]
+    expect(applySession(runs, step('c_eng2'))[0]!.active?.mate_id).toBe('c_eng2')
+    expect(applySession(runs, { ...step('c_eng2'), id: 'se_other' })).toBe(runs)
   })
 })

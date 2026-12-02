@@ -1441,6 +1441,16 @@ const ptBR: Record<string, string> = {
   'withdrawn': 'retirada',
   'withdrawn · {line}': 'retirada · {line}',
   'Undo or reassign it': 'Desfazer ou reatribuir',
+  // 4.7: reassign a session or a run's step (views/Box.tsx, views/Huddle.tsx, views/Bar.tsx, lib/palette.ts)
+  'Reassign “{title}” to…': 'Reatribuir “{title}” a…',
+  'Give this session, with its history, to another mate in the project': 'Passar esta sessão, com o histórico, para outro parça do projeto',
+  '⏎ resumes · → reassigns': '⏎ retoma · → reatribui',
+  'Reassign “{title}” to… 1–9 or a name, then ⏎': 'Reatribuir “{title}” a… 1–9 ou um nome, depois ⏎',
+  'Reassigned “{title}” to {name}.': '“{title}” reatribuída a {name}.',
+  '{from} wraps up “{title}” first, then it goes to {name}.': '{from} fecha “{title}” primeiro, depois ela vai para {name}.',
+  'Reassign the current step of “{run}”…': 'Reatribuir a etapa atual de “{run}”…',
+  'now with {name}': 'agora com {name}',
+  "Give its current step, {name}'s session, to another mate": 'Passar a etapa atual, a sessão de {name}, para outro parça',
 }
 
 export default ptBR

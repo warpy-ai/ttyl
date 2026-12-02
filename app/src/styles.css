@@ -1390,6 +1390,10 @@ button { font: inherit; color: inherit; }
 .huddle.standup .row.step { align-items: center; }
 .huddle.standup .pair { display: flex; align-items: center; gap: 4px; flex: none; }
 .huddle.standup .who .when { font-weight: 400; }
+/* The run's row: its title, and the reassign of its current step (docs/PROJECTS-PHASE-4.md, 4.7). */
+.huddle.standup .run-row { display: flex; align-items: center; gap: 8px; }
+.huddle.standup .run-row .run-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.huddle.standup .run-row .chip { flex: none; }
 .huddle .gone-dot { width: 10px; height: 10px; margin: 4px; border-radius: 5px; background: var(--fill); }
 .huddle .footer { font-size: 12px; padding: 0 4px; }
 .huddle .footer.phase-needs-you { color: color-mix(in srgb, var(--ask) 55%, var(--text)); }
@@ -2427,6 +2431,7 @@ body { background: var(--window-bg); }
 .menu.sessions-menu .sess-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
 .menu.sessions-menu .sess-outcome { font-size: 11px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu.sessions-menu .sess-ws { flex: none; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu.sessions-menu .sess-reassign { border-top: 1px solid var(--edge); }
 /* A global mate working in another project's session (views/Box.tsx). */
 .away-chip {
   display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px; border: 1px dashed var(--text-dim);

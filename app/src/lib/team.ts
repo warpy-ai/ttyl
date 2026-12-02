@@ -1,8 +1,42 @@
 // The coding team's runs as the huddle shows them: one chain of handoffs
 // (pm to eng to review) and its merge card, kept current from stream events.
 
-import type { HandoffView, MergeView, RunView } from './types.ts'
+import { useEffect, useState } from 'react'
+import type { Shell } from './bridge.ts'
+import type { HandoffView, MergeView, RunView, SessionView } from './types.ts'
 import { t, tn } from './i18n/index.ts'
+
+/**
+ * The newest runs, kept current. A handoff changes a run's active step, so
+ * the list is read again after one; a session event says who has a step now.
+ */
+export function useRuns(bridge: Shell): RunView[] {
+  const [runs, setRuns] = useState<RunView[]>([])
+  useEffect(() => {
+    let live = true
+    const load = () =>
+      bridge
+        .api<RunView[]>('GET', '/v1/runs?limit=5')
+        .then((rs) => live && setRuns(rs))
+        .catch(() => {})
+    void load()
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'handoff') (setRuns((rs) => applyHandoff(rs, ev.handoff)), void load())
+      else if (ev.type === 'merge') setRuns((rs) => applyMerge(rs, ev.merge))
+      else if (ev.type === 'session') setRuns((rs) => applySession(rs, ev.session))
+    })
+    return () => {
+      live = false
+      off()
+    }
+  }, [bridge])
+  return runs
+}
+
+/** Folds a session into the runs whose active step it is: a reassign gives it another mate. */
+export function applySession(runs: RunView[], s: SessionView): RunView[] {
+  return runs.some((r) => r.active?.id === s.id) ? runs.map((r) => (r.active?.id === s.id ? { ...r, active: s } : r)) : runs
+}
 
 /** Folds a handoff into the runs, newest run first. */
 export function applyHandoff(runs: RunView[], h: HandoffView): RunView[] {

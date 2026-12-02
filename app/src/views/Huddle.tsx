@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import { ago, label, type DaemonState } from '../lib/store.ts'
-import { applyHandoff, applyMerge, phaseText, roleOf, runPhase, runTitle } from '../lib/team.ts'
+import { phaseText, roleOf, runPhase, runTitle, useRuns } from '../lib/team.ts'
 import type { RunView } from '../lib/types.ts'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { t } from '../lib/i18n/index.ts'
@@ -30,26 +30,14 @@ export type HuddleView = { kind: 'group'; group: Group } | { kind: 'run'; run: R
 /** What the huddle shows: whichever changed last, a group message or a run. */
 export function useHuddle(bridge: Bridge): HuddleView {
   const [group, setGroup] = useState<Group | null>(null)
-  const [runs, setRuns] = useState<RunView[]>([])
+  const runs = useRuns(bridge)
   const [latest, setLatest] = useState<'group' | 'run'>('run')
-  useEffect(() => {
-    let live = true
-    bridge
-      .api<RunView[]>('GET', '/v1/runs?limit=5')
-      .then((rs) => live && setRuns(rs))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [bridge])
   useEffect(
     () =>
       bridge.onEvent((ev) => {
         if (ev.type === 'handoff') {
-          setRuns((rs) => applyHandoff(rs, ev.handoff))
           setLatest('run')
         } else if (ev.type === 'merge') {
-          setRuns((rs) => applyMerge(rs, ev.merge))
           if (ev.merge.run) setLatest('run')
         } else if (ev.type === 'message') {
           const m = ev.message
@@ -157,10 +145,26 @@ function Standup({
   // The live merge state comes from the store, which also has cards the
   // huddle's own fetch missed.
   const merges = run.merges.map((m) => state.merges.find((x) => x.id === m.id) ?? m)
+  // Its active step, and the mate that has it when the owner moved it off the last handoff's.
+  const active = run.active
+  const holder = active?.mate_id ? state.mates.find((c) => c.id === active.mate_id) : undefined
+  const moved = holder && holder.id !== run.steps.at(-1)?.to_id
   return (
     <div className="huddle glass standup" role="dialog" aria-label={t('Team stand-up')} ref={root}>
-      <div className="original">
-        <span className="dim">{t('Team ·')}</span> {runTitle(run)}
+      <div className="original run-row">
+        <span className="run-title">
+          <span className="dim">{t('Team ·')}</span> {runTitle(run)}
+          {moved && <span className="dim"> · {t('now with {name}', { name: label(holder) })}</span>}
+        </span>
+        {active && phase !== 'shipped' && (
+          <button
+            className="chip answer"
+            title={t("Give its current step, {name}'s session, to another mate", { name: holder ? label(holder) : t('a closed mate') })}
+            onClick={() => (bridge.hideHuddle(), bridge.askReassign(active))}
+          >
+            {t('Reassign…')}
+          </button>
+        )}
       </div>
       {run.steps.map((s) => (
         <button key={s.id} className="row step" onClick={() => open(s.to_id)} title={`Open ${s.to_label}`}>

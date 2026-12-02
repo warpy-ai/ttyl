@@ -372,7 +372,8 @@ function Divider({ d }: { d: SessionDivider }) {
 /**
  * The box header's session menu (⌘⇧S): a new session first, then the
  * mate's saved ones, newest first, each with what it did and, when it
- * isn't the mate's own, its project. ↑↓ move, ⏎ resumes, Esc closes.
+ * isn't the mate's own, its project, then "Reassign to…" for the current
+ * one. ↑↓ move, ⏎ resumes, → reassigns a saved one, Esc closes.
  */
 function SessionMenu({
   bridge,
@@ -390,13 +391,19 @@ function SessionMenu({
   projectOf(s: SessionView): string | null
   onClose(): void
 }) {
-  const rows: (SessionView | null)[] = [null, ...sessions.filter((s) => s.id !== current)]
-  const [at, setAt] = useState(rows.length > 1 ? 1 : 0)
+  const here = sessions.find((s) => s.id === current)
+  // `reassign` gives the current session to another mate (docs/PROJECTS-PHASE-4.md, 4.7).
+  const rows: (SessionView | null | 'reassign')[] = [null, ...sessions.filter((s) => s.id !== current), ...(here ? (['reassign'] as const) : [])]
+  const saved = rows.filter((r) => r && r !== 'reassign').length
+  const [at, setAt] = useState(saved ? 1 : 0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => list.current?.focus({ preventScroll: true }), [])
-  const pick = async (s: SessionView | null) => {
+  /** The input bar asks which mate gets it. */
+  const reassign = (s: SessionView) => (onClose(), bridge.askReassign(s))
+  const pick = async (s: SessionView | null | 'reassign') => {
+    if (s === 'reassign') return here && reassign(here)
     if (busy) return
     setBusy(true)
     try {
@@ -412,6 +419,7 @@ function SessionMenu({
     if (e.key === 'ArrowDown') (e.preventDefault(), setAt((i) => (i + 1) % rows.length))
     else if (e.key === 'ArrowUp') (e.preventDefault(), setAt((i) => (i - 1 + rows.length) % rows.length))
     else if (e.key === 'Enter') (e.preventDefault(), void pick(rows[at] ?? null))
+    else if (e.key === 'ArrowRight' && rows[at] && rows[at] !== 'reassign') (e.preventDefault(), reassign(rows[at]))
     else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), onClose())
   }
   return (
@@ -427,18 +435,20 @@ function SessionMenu({
     >
       {rows.map((s, i) => (
         <button
-          key={s?.id ?? 'new'}
+          key={s === 'reassign' ? 'reassign' : (s?.id ?? 'new')}
           id={`sess-${i}`}
           role="option"
           aria-selected={i === at}
-          className={i === at ? 'active' : undefined}
+          className={[i === at && 'active', s === 'reassign' && 'sess-reassign'].filter(Boolean).join(' ') || undefined}
           disabled={busy}
-          title={s?.last_message ?? undefined}
+          title={s === 'reassign' ? t('Give this session, with its history, to another mate in the project') : (s?.last_message ?? undefined)}
           onMouseEnter={() => setAt(i)}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => void pick(s)}
         >
-          {s ? (
+          {s === 'reassign' ? (
+            <span className="sess-title">{t('Reassign “{title}” to…', { title: here?.title ?? '' })}</span>
+          ) : s ? (
             <>
               <AgentIcon agent={s.agent} size={11} />
               <span className="sess-text">
@@ -456,7 +466,8 @@ function SessionMenu({
           )}
         </button>
       ))}
-      {rows.length === 1 && <div className="menu-note">{t('Nothing saved yet. /clear saves this session and starts a new one.')}</div>}
+      {!saved && <div className="menu-note">{t('Nothing saved yet. /clear saves this session and starts a new one.')}</div>}
+      {saved > 0 && <div className="menu-note">{t('⏎ resumes · → reassigns')}</div>}
       {error && <div className="menu-note error">{error}</div>}
     </div>
   )

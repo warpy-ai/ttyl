@@ -2,7 +2,7 @@
 // Tauri shell (which talks to ttyld); in a plain browser it is the demo
 // daemon, so the design can be previewed and screenshotted without a Mac.
 
-import type { ArtifactRef, RouteView, StreamEvent } from './types.ts'
+import type { ArtifactRef, RouteView, SessionView, StreamEvent } from './types.ts'
 import type { MemoryOf } from './roster.ts'
 import type { Target } from './routing.ts'
 import type { VoiceEvent, VoiceMode } from './voice.ts'
@@ -198,6 +198,9 @@ export interface Bridge extends Shell {
   /** A route chip in a box asks the input bar to undo or reassign that route (docs/PROJECTS-PHASE-4.md, 4.5). */
   askRoute(route: RouteView, move: RouteMove): void
   onAskRoute(cb: (ask: { route: RouteView; move: RouteMove }) => void): () => void
+  /** A box's session menu or the huddle's run row asks the input bar to pick the mate that gets a session (docs/PROJECTS-PHASE-4.md, 4.7). */
+  askReassign(session: SessionView): void
+  onAskReassign(cb: (session: SessionView) => void): () => void
   /** Shows a mate's box with its journal open beside the chat (⌘K, the mate menu). */
   openJournal(id: string): Promise<void>
   /** The box asked to open its journal: an ask made before the box listens waits for it. */

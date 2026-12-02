@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { matchPalette, paletteActions, type PaletteHooks } from './palette.ts'
-import type { MateView } from './types.ts'
+import type { MateView, RunView } from './types.ts'
 
 const mate = (number: number, name: string | null, status: string) =>
   ({ id: `c_${number}`, number, name, status }) as unknown as MateView
@@ -144,5 +144,30 @@ describe('command palette', () => {
     all.find((a) => a.label === 'Switch to workspace 2')!.run()
     matchPalette(all, 'resume research')[0]!.run()
     expect(calls).toEqual(['archive c_1', 'switchWorkspace 2', 'sessions c_1'])
+  })
+})
+
+describe("a run's current step (docs/PROJECTS-PHASE-4.md, 4.7)", () => {
+  const run = (id: string, title: string, mate: string | null, merged = false) =>
+    ({
+      id,
+      started_at: 0,
+      updated_at: 0,
+      steps: [{ id: `h_${id}`, run: id, from_id: 'c_1', from_label: '#1 pm', to_id: 'c_2', to_label: '#2 code', task: title, msg_id: 'm', created_at: 0 }],
+      merges: merged ? [{ id: 'pr', mate_id: 'c_2', run: id, repo: 'o/r', number: 1, url: '', summary: '', state: 'merged', created_at: 0 }] : [],
+      ...(mate ? { active: { id: `se_${id}`, title, state: 'active', agent: 'claude', mate_id: mate, run_id: id, updated_at: 0, last_message: null } } : {}),
+    }) as unknown as RunView
+
+  test('each run still going offers its step, with the mate that has it', () => {
+    const calls: string[] = []
+    const hooks = new Proxy({} as PaletteHooks, {
+      get: (_t, key) => (arg?: { id: string }) => calls.push(`${String(key)} ${arg?.id}`),
+    })
+    const runs = [run('r1', 'LIN-42: CSV export', 'c_2'), run('r2', 'LIN-40: shipped', 'c_2', true), run('r3', 'LIN-41: no step', null)]
+    const all = paletteActions({ mates: [mate(2, 'code', 'running')], workspaces: [1], active: 1, commands: [], runs }, hooks)
+    const entries = all.filter((a) => a.id.startsWith('reassign-run:'))
+    expect(entries.map((a) => [a.label, a.hint])).toEqual([['Reassign the current step of “LIN-42: CSV export”…', 'now with #2 code']])
+    matchPalette(all, 'reassign csv')[0]!.run()
+    expect(calls).toEqual(['reassignRun r1'])
   })
 })

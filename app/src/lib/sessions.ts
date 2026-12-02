@@ -14,11 +14,11 @@ export function useSessions(bridge: Shell, mateId: string): SessionView[] {
     if (!mateId) return
     let live = true
     const off = bridge.onEvent((ev) => {
-      if (ev.type === 'session' && ev.session.mate_id === mateId) setSessions((l) => mergeSession(l, ev.session))
+      if (ev.type === 'session') setSessions((l) => mergeSession(l, ev.session, mateId))
     })
     bridge
       .api<SessionView[]>('GET', `/v1/mates/${mateId}/sessions`)
-      .then((list) => live && setSessions((l) => l.reduce(mergeSession, list)))
+      .then((list) => live && setSessions((l) => l.reduce((acc, s) => mergeSession(acc, s, mateId), list)))
       .catch(() => {})
     return () => {
       live = false
@@ -28,8 +28,13 @@ export function useSessions(bridge: Shell, mateId: string): SessionView[] {
   return sessions
 }
 
-/** The list with this session in it, newest first. */
-export function mergeSession(list: SessionView[], s: SessionView): SessionView[] {
+/**
+ * The list with this session in it, newest first. With `mate`, the list is
+ * that mate's: a session the owner gave another mate leaves it, and other
+ * mates' sessions stay out (docs/PROJECTS-PHASE-4.md, 4.7).
+ */
+export function mergeSession(list: SessionView[], s: SessionView, mate?: string): SessionView[] {
+  if (mate !== undefined && s.mate_id !== mate) return list.some((x) => x.id === s.id) ? list.filter((x) => x.id !== s.id) : list
   return [s, ...list.filter((x) => x.id !== s.id)].sort((a, b) => b.updated_at - a.updated_at)
 }
 
@@ -37,9 +42,11 @@ export function mergeSession(list: SessionView[], s: SessionView): SessionView[]
  * The box's messages with `m` in them. A new one goes last, and one sent
  * again replaces itself in place, except one that moved to another session
  * (what you sent while the mate wrapped up): it goes last, where that
- * session starts.
+ * session starts. With `mate`, the box is that mate's: a message whose
+ * session the owner gave another mate leaves it, and other mates' stay out.
  */
-export function mergeMessage(ms: MessageView[], m: MessageView): MessageView[] {
+export function mergeMessage(ms: MessageView[], m: MessageView, mate?: string): MessageView[] {
+  if (mate !== undefined && m.mate_id !== mate) return ms.some((x) => x.id === m.id) ? ms.filter((x) => x.id !== m.id) : ms
   const i = ms.findIndex((x) => x.id === m.id)
   if (i < 0) return [...ms, m]
   if (ms[i]!.session !== m.session) return [...ms.slice(0, i), ...ms.slice(i + 1), m]

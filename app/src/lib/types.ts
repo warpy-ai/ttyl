@@ -521,6 +521,8 @@ export interface RunView {
   updated_at: number
   steps: HandoffView[]
   merges: MergeView[]
+  /** The session its latest handoff landed in: the step a reassign moves (docs/PROJECTS-PHASE-4.md, 4.7). */
+  active?: SessionView
 }
 
 export interface RoleView {

@@ -6,7 +6,8 @@ import type { SlashCommand } from './commands.ts'
 import { statusLabel } from './status.ts'
 import { label } from './store.ts'
 import { canInvite, guestIn, inRoster, leadOf, projectName, type MemoryOf } from './roster.ts'
-import type { MateView } from './types.ts'
+import { runPhase, runTitle } from './team.ts'
+import type { MateView, RunView } from './types.ts'
 import { t } from './i18n/index.ts'
 
 export interface PaletteAction {
@@ -27,6 +28,8 @@ export interface PaletteHooks {
   archive(mate: MateView): void
   /** Opens the mate's box with its session menu. */
   sessions(mate: MateView): void
+  /** Asks which mate gets the run's active step (docs/PROJECTS-PHASE-4.md, 4.7). */
+  reassignRun(run: RunView): void
   newMate(): void
   everyMate(): void
   /** The inbox stack: what needs you, working, later, settled. */
@@ -134,6 +137,8 @@ export function paletteActions(
     workspaces: number[]
     active: number
     commands: SlashCommand[]
+    /** The newest runs: each one still going gets "Reassign the current step of …". */
+    runs?: RunView[]
     /** Workspace names, so typing one finds it: there's no cap on workspaces. */
     names?: ReadonlyMap<number, string>
     /** The lead each workspace's owner picked (`WorkspaceView.lead`). */
@@ -168,6 +173,11 @@ export function paletteActions(
     for (const e of PROJECT_ENTRIES)
       for (const n of o.workspaces)
         if (e.when(m, n, leads.get(n))) out.push({ id: `${e.id}:${m.id}:${n}`, group: 'Mates', label: e.label(name, projectName(n, o.names)), hint: e.hint(), run: () => e.run(h, m, n, leads.get(n)) })
+  }
+  for (const r of o.runs ?? []) {
+    const holder = mates.find((m) => m.id === r.active?.mate_id)
+    if (r.active && runPhase(r) !== 'shipped')
+      out.push({ id: `reassign-run:${r.id}`, group: 'Mates', label: t('Reassign the current step of “{run}”…', { run: runTitle(r) }), hint: holder ? t('now with {name}', { name: label(holder) }) : undefined, run: () => h.reassignRun(r) })
   }
   for (const n of o.workspaces)
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })
