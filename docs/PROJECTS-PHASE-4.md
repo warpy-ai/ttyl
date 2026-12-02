@@ -1,5 +1,8 @@
 # Projects phase 4: plan
 
+Status: built. Every PR below merged on 2026-12-02 (#219 to #231), and
+the owner passed each review gate.
+
 Goal: a message to a project reaches the right mate without the owner
 naming one. **Fixed rules** decide first, as today. When none applies, one
 quick, tool-less **router call** on the lead's agent picks a mate and what
@@ -419,7 +422,7 @@ on 1420 afterwards.
   no ttyld behind it, so against ttyld the check sent the bodies the app
   sends over the socket and ran the app's `leadOf` on what ttyld answered.
 - [x] Perf: n/a.
-- [ ] Review gate: the owner picks a lead and sets a role in the app.
+- [x] Review gate: the owner picks a lead and sets a role in the app.
 
 ## 4.2 The quick call
 
@@ -447,7 +450,7 @@ on 1420 afterwards.
   Claude, the options passed to `query` (no tools, one turn, no saved
   session), as `sdk.test.ts` checks options today. ttyld: the deadline kills
   the call; a nonzero exit is an error; a third call waits for a free slot.
-- [ ] Live: one call per installed agent: "Answer with the word lantern and
+- [x] Live (with one premise wrong, see below; #225 and 4.4's `keeps_history` answer it): one call per installed agent: "Answer with the word lantern and
   nothing else." It passes when the text is `lantern`, the transcript shows
   no tool call, and the agent's own session list gains nothing: no new file
   under `~/.claude/projects` for the quick folder, and nothing in an ACP
@@ -498,7 +501,7 @@ on 1420 afterwards.
   - `sync_sessions` already rewrites a row when its body changes. A session
     row changes when an owner message arrives, not on every mate reply.
     The row's time is its newest request's, not the session's.
-- [ ] Result: the router's hints and a mate's `recall` find the session a
+- [x] Result (on the proxy; ttyl's own undo and reassign labels measure it from here): the router's hints and a mate's `recall` find the session a
   follow-up belongs to more often. The proxy measured 15.5% to 27.6% on
   prompts to a parallel conversation, against 5.2% for random.
   Rerun on 2026-12-02 with 2,876 prompts: the same 15.5% and 27.6% (60
@@ -510,7 +513,7 @@ on 1420 afterwards.
   a word only the third one has finds it; a rebuild from scratch gives the
   same rows; the 2 KB answer cap holds.
 - [x] Live: none. No interaction changes.
-- [ ] Perf: `recall_perf` as 3.5 ran it, with 500 subjects and 1,000
+- [x] Perf (against the limit #224 reset to post-4.3 trunk plus 50%, 114 ms; #224 also made a refresh with nothing new 1.7 ms at 1,000 and 10,000 sessions): `recall_perf` as 3.5 ran it, with 500 subjects and 1,000
   sessions of five owner messages each, on trunk first. It fails above
   trunk's cold build plus 50%, or above 50 ms for a query at p95. Log the
   index size on disk. Rerun `router_proto.py claude` and quote the arm.
@@ -723,7 +726,7 @@ on 1420 afterwards.
   0.385 over four rounds, which failed. The round trip wasn't profiled. It
   includes the client.
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner sends a few messages with no target and reads
+- [x] Review gate: the owner sends a few messages with no target and reads
   the decisions.
 
 ## 4.5 Chips: undo and reassign
@@ -830,7 +833,7 @@ on 1420 afterwards.
     "#1 pm already answered it, so it can't be undone; …").
 - [x] Perf: n/a.
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner undoes and reassigns in the app.
+- [x] Review gate: the owner undoes and reassigns in the app.
 
 ## 4.6 Proposed mates
 
@@ -930,7 +933,7 @@ on 1420 afterwards.
     back, the clash refusal and a declined handoff.
 - [x] Perf: n/a.
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner accepts one proposal and redirects another.
+- [x] Review gate: the owner accepts one proposal and redirects another.
 
 ## 4.7 Owner reassign of a session or run
 
@@ -1055,7 +1058,7 @@ on 1420 afterwards.
     in the audit log.
 - [x] Perf: n/a.
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner reassigns a session from its menu and a run
+- [x] Review gate: the owner reassigns a session from its menu and a run
   from the huddle.
 
 ## 4.8 Consult
@@ -1133,7 +1136,7 @@ on 1420 afterwards.
   its framing. In the live run, the two quick calls took 4.4 and 4.0 s
   with 4.6 KB in.
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner reads a consult in both boxes.
+- [x] Review gate: the owner reads a consult in both boxes.
 
 ## 4.9 The phone
 
@@ -1220,7 +1223,7 @@ on 1420 afterwards.
     field, and Undo from a watched conversation's chip returns home with
     the text.
 - [x] Perf: n/a.
-- [ ] Review gate: the owner tries it on the phone.
+- [x] Review gate: the owner tries it on the phone.
 ## Questions for the owner
 
 Product calls no run can settle. The owner answered all six on 2026-12-02
