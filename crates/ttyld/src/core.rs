@@ -3906,7 +3906,7 @@ macro_rules! route_json {
                              THEN (SELECT json_extract(n.decision, '$.continue.mate_id')
                                    FROM routes n WHERE n.id = r.replaced_by) END,
             'from', r.from_id,
-            'text', CASE WHEN r.state = 'proposed' THEN r.text END)"
+            'text', CASE WHEN r.state = 'proposed' THEN NULLIF(r.text, '') END)"
     };
 }
 
@@ -4036,6 +4036,7 @@ mod sleep;
 mod sources;
 mod subagents;
 mod switch;
+mod team;
 #[cfg(test)]
 mod tests;
 mod usage;

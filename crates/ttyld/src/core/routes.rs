@@ -20,12 +20,20 @@
 //! proposed ──accept──▶ delivered, to the new mate
 //!     ├──undo──▶ undone
 //!     └──reassign──▶ reassigned ─▶ a new route, rule `owner`
+//!
+//! offered ──accept──▶ started: the new mate starts with nothing to do
+//!     └──undo──▶ undone
 //! ```
+//!
+//! An import into a project with no mate offers mates (docs/PROJECTS-PHASE-5.md,
+//! 5.7): `proposed` routes with rule `import` and no message, so there is
+//! nothing to give a mate there is. A started one is `delivered`, still
+//! with no message.
 //!
 //! What a move does to the message depends on where the message stands
 //! ([`Stage`]): an undo of one the mate answered is refused, only a
 //! proposal can be accepted, and nothing moves an undone or reassigned
-//! route again.
+//! route, or a started offer, again.
 
 use super::*;
 use ttyl_api::api::{RouteDecision, RouteRule, RouteState, RouteView, UndoneRoute};
@@ -163,6 +171,30 @@ pub(super) fn decide(db: &Connection, id: &str, d: &Decided) -> rusqlite::Result
     Ok(())
 }
 
+/// The import's offer of a new mate for project `n` (5.7): a route that
+/// waits for the owner from the start, with the call that decided it and no
+/// message.
+pub(super) fn offer(db: &Connection, n: u32, d: &Decided, now: i64) -> rusqlite::Result<RouteView> {
+    let id = new_id("rt");
+    db.execute(
+        "INSERT INTO routes (id, workspace, rule, decision, state, text, call_ms, agent, model,
+                             created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, '', ?6, ?7, ?8, ?9)",
+        params![
+            id,
+            n,
+            d.rule.as_str(),
+            json(&Some(d.decision)),
+            RouteState::Proposed.as_str(),
+            d.call_ms,
+            d.agent,
+            d.model,
+            now
+        ],
+    )?;
+    view(db, &id)
+}
+
 /// Route `id` proposed a new mate: it waits for the owner, with no message.
 pub(super) fn propose(db: &Connection, id: &str) -> rusqlite::Result<RouteView> {
     db.execute(
@@ -270,6 +302,12 @@ pub(super) enum Stage {
     Deciding,
     /// It proposed a new mate, which waits for the owner: no message yet.
     Proposed,
+    /// The import offered a new mate (5.7): a proposal with no message, so
+    /// there is nothing to give anyone.
+    Offered,
+    /// The owner accepted the import's offer, and its mate started: there
+    /// is nothing to take back or give.
+    Started,
     /// Its message waits for the mate: in its queue, behind a running turn,
     /// held for a limit reset, or in a session the mate hasn't moved to.
     Queued,
@@ -304,6 +342,8 @@ pub(super) enum Effect {
     Keep,
     /// The proposed mate starts, and the message goes to it.
     Create,
+    /// The offered mate starts, with nothing to do.
+    Start,
 }
 
 /// Why a move is refused.
@@ -315,6 +355,10 @@ pub(super) enum Refused {
     Reassigned,
     /// An accept of a route that proposed no mate, or no longer does.
     NotProposed,
+    /// A reassign of an offer: it has no message to give.
+    NothingToGive,
+    /// Any move of an offer the owner accepted.
+    Started,
 }
 
 /// The moves a route allows: what each does to its message, and the state
@@ -323,11 +367,14 @@ pub(super) fn transition(from: Stage, by: Move) -> Result<(Effect, RouteState), 
     let effect = match (from, by) {
         (Stage::Undone, _) => return Err(Refused::Undone),
         (Stage::Reassigned, _) => return Err(Refused::Reassigned),
+        (Stage::Started, _) => return Err(Refused::Started),
         (Stage::Proposed, Move::Accept) => Effect::Create,
+        (Stage::Offered, Move::Accept) => Effect::Start,
         (_, Move::Accept) => return Err(Refused::NotProposed),
+        (Stage::Offered, Move::Reassign) => return Err(Refused::NothingToGive),
         (Stage::Answered, Move::Undo) => return Err(Refused::Answered),
         (Stage::Answered, Move::Reassign) => Effect::Keep,
-        (Stage::Deciding | Stage::Proposed, _) => Effect::Drop,
+        (Stage::Deciding | Stage::Proposed | Stage::Offered, _) => Effect::Drop,
         (Stage::Queued, _) => Effect::Unqueue,
         (Stage::Taken, _) => Effect::Withdraw,
     };
@@ -372,9 +419,11 @@ fn moving(db: &Connection, id: &str) -> Result<Moving> {
 fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
     match r.view.state {
         RouteState::Deciding => return Ok(Stage::Deciding),
+        RouteState::Proposed if r.view.rule == RouteRule::Import => return Ok(Stage::Offered),
         RouteState::Proposed => return Ok(Stage::Proposed),
         RouteState::Undone => return Ok(Stage::Undone),
         RouteState::Reassigned => return Ok(Stage::Reassigned),
+        RouteState::Delivered if r.view.rule == RouteRule::Import => return Ok(Stage::Started),
         RouteState::Delivered => {}
     }
     let Some(msg) = &r.msg else {
@@ -495,10 +544,10 @@ impl Core {
 
     /// `POST /v1/routes/{id}/accept`: the owner's yes to a proposed mate.
     /// It starts in the route's project, on the model new mates get, with
-    /// the proposed name and role, and gets the message. With `mate` a mate
-    /// there is gets it instead, as a reassign. A name a mate in the project
-    /// has by then is refused with the clash. Returns the route that
-    /// delivered it.
+    /// the proposed name and role, and gets the message; an offered mate
+    /// gets nothing. With `mate` a mate there is gets it instead, as a
+    /// reassign. A name a mate in the project has by then is refused with
+    /// the clash. Returns the route that delivered it.
     pub fn accept_route(&self, id: &str, mate: Option<&str>) -> Result<RouteView> {
         let (name, role, n) = {
             let inner = self.lock();
@@ -513,9 +562,12 @@ impl Core {
             };
             let n = r.view.workspace;
             if let Some(l) = by_name(&inner, &name, Some(n)) {
+                let instead = match r.view.rule {
+                    RouteRule::Import => "decline this one",
+                    _ => "give it the message instead",
+                };
                 return Err(CoreError::Conflict(format!(
-                    "{} is in {} now, so a new `{name}` can't start there; give it the \
-                     message instead",
+                    "{} is in {} now, so a new `{name}` can't start there; {instead}",
                     l.label(),
                     workspaces::title(&inner.db, n)
                 )));
@@ -532,10 +584,21 @@ impl Core {
         // Answered meanwhile, by another accept or an undo: the mate stays,
         // and the message doesn't move.
         let r = moving(&inner.db, id)?;
-        self.allowed(&inner, &r, Move::Accept)?;
+        let (effect, to) = self.allowed(&inner, &r, Move::Accept)?;
         accepted(&inner.db, id, &started.id)?;
-        let about = About::Route(id.to_owned());
-        let (route, handed) = self.hand_on(&mut inner, id, &r, &started.id, about)?;
+        let (route, handed) = match effect {
+            Effect::Start => {
+                inner.db.execute(
+                    "UPDATE routes SET state = ?2, resolved_at = ?3 WHERE id = ?1",
+                    params![id, to.as_str(), now_ms()],
+                )?;
+                (view(&inner.db, id)?, false)
+            }
+            _ => {
+                let about = About::Route(id.to_owned());
+                self.hand_on(&mut inner, id, &r, &started.id, about)?
+            }
+        };
         self.emit(StreamEvent::Route {
             route: route.clone(),
         });
@@ -602,6 +665,10 @@ impl Core {
                     Some(RouteDecision::Propose { .. }) => "it was already accepted".into(),
                     _ => "it proposes no new mate".into(),
                 },
+                Refused::NothingToGive => "the import proposed this mate with no message, so \
+                                           there is nothing to give; accept or decline it"
+                    .into(),
+                Refused::Started => "it was already accepted".into(),
             })
         })
     }
@@ -626,7 +693,7 @@ impl Core {
         let open = inner.live.get(&mate).is_some_and(|l| !l.closing);
         match effect {
             // An accept starts its mate itself.
-            Effect::Drop | Effect::Create => Ok(None),
+            Effect::Drop | Effect::Create | Effect::Start => Ok(None),
             Effect::Keep => Ok(Some(msg.clone())),
             Effect::Unqueue => {
                 if open {

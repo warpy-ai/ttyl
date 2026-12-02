@@ -3,14 +3,18 @@
 //! the project's backlog with their history. One import runs at a time, in
 //! the background, and says how it goes on the stream. Each session is put
 //! in a transaction of its own (`backlog::put`), so an import that stops
-//! anywhere converges on the next run.
+//! anywhere converges on the next run. A project with no mate that the
+//! import added sessions to then gets a call for its team (core/team.rs),
+//! while the next import may run.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ttyl_api::api::{ImportProgress, ImportProject, ImportRequest, ImportState, StreamEvent};
+use ttyl_api::api::{
+    ImportProgress, ImportProject, ImportRequest, ImportState, StreamEvent, TeamCall,
+};
 
 use super::backlog::{self, Entry, History, HistoryState, Keep, Put};
 use super::scan::{self, Found, ScanConfig, Source, Survey};
@@ -76,16 +80,23 @@ impl Core {
         }
         let core = Arc::clone(self);
         tokio::spawn(async move {
-            let _one = core.importing.lock().await;
-            let cfg = core.listed_config().await;
-            core.run_import(&req, cfg).await;
+            let grew = {
+                let _one = core.importing.lock().await;
+                let cfg = core.listed_config().await;
+                core.run_import(&req, cfg).await
+            };
+            core.propose_teams(grew).await;
         });
         Ok(())
     }
 
     /// Imports `req`'s projects in order, from what a scan with `cfg`
-    /// finds.
-    pub(super) async fn run_import(self: &Arc<Self>, req: &ImportRequest, cfg: ScanConfig) {
+    /// finds. Returns the progress of each project it added sessions to.
+    pub(super) async fn run_import(
+        self: &Arc<Self>,
+        req: &ImportRequest,
+        cfg: ScanConfig,
+    ) -> Vec<ImportProgress> {
         let since = cfg.now - RECENT_MS;
         let found = tokio::task::spawn_blocking(move || {
             let titles = scan::codex_titles(&cfg);
@@ -101,10 +112,12 @@ impl Core {
                     failed.error = Some("the scan failed".into());
                     self.emit(StreamEvent::Import { progress: failed });
                 }
-                return;
+                return Vec::new();
             }
         };
         let mut read = 0;
+        // Projects this import added sessions to, as their progress ended.
+        let mut grew = Vec::new();
         for p in &req.projects {
             let began = Instant::now();
             let read_before = read;
@@ -140,6 +153,34 @@ impl Core {
                     ImportState::Failed
                 }
             };
+            if at.state == ImportState::Done && tally.added > 0 {
+                grew.push(at.clone());
+            }
+            self.emit(StreamEvent::Import { progress: at });
+        }
+        grew
+    }
+
+    /// Each project in `grew` with no mate gets a team to accept (5.7): one
+    /// call at a time, after the import is in and the next may start, so
+    /// the calls hold up no import and leave the router a slot. A call
+    /// checks the project again before it offers anything.
+    pub(super) async fn propose_teams(&self, grew: Vec<ImportProgress>) {
+        for mut at in grew {
+            let Some(n) = at.workspace else { continue };
+            match self.wants_team(n) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => {
+                    tracing::warn!("couldn't tell whether project {n} wants a team: {e}");
+                    continue;
+                }
+            }
+            at.team = Some(TeamCall::Asking);
+            self.emit(StreamEvent::Import {
+                progress: at.clone(),
+            });
+            at.team = Some(self.propose_team(n).await);
             self.emit(StreamEvent::Import { progress: at });
         }
     }
@@ -342,6 +383,7 @@ fn progress(key: &str, state: ImportState) -> ImportProgress {
         added: 0,
         refreshed: 0,
         error: None,
+        team: None,
     }
 }
 

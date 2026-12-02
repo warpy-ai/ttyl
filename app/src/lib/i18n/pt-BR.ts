@@ -1477,6 +1477,13 @@ const ptBR: Record<string, string> = {
   'Pick up which session? Type to filter, then ⏎': 'Pegar qual sessão? Digite para filtrar, depois ⏎',
   'Who picks up “{title}”? 1–9 or a name, then ⏎': 'Quem pega “{title}”? 1–9 ou um nome, depois ⏎',
   '{name} picked up “{title}”.': '{name} pegou “{title}”.',
+  // 5.7: proposed teams (components/Proposal.tsx, lib/routing.ts, views/Bar.tsx)
+  'The import proposes a new mate for {project}': 'A importação propõe um parça novo para {project}',
+  'The import proposes a new mate for {project}: {name} ({role})': 'A importação propõe um parça novo para {project}: {name} ({role})',
+  'The import proposes a new mate for {project}: {name}': 'A importação propõe um parça novo para {project}: {name}',
+  'No mate starts': 'Nenhum parça é criado',
+  'Declined. {name} won’t start.': 'Recusado. {name} não vai ser criado.',
+  'from the import into {project}': 'da importação em {project}',
 }
 
 export default ptBR
