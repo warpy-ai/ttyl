@@ -320,6 +320,7 @@ export function createAcp(o: AcpOptions): Backend {
         startedMode = currentMode
         await setModel(o.rpc, o.agent, saved, o.model, r?.models, log)
         o.nativeId?.(saved)
+        log(`loaded ${saved}`)
         return saved
       } catch (e) {
         log(`couldn't load ${saved}, starting fresh: ${(e as Error).message}`)
