@@ -123,6 +123,8 @@ Leading mentions and leading names are stripped from the text the mate receives;
 
 The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick, auto, answer_ms}`, and `PATCH /v1/router {pick: {agent, model} | null}` sets it (`null` is Auto; the model must run on that agent). Auto takes Claude's fastest model when Claude is installed (the model whose hint says "fastest", else the agent's own `auto` model, else its default), else the fastest of another installed agent whose quick calls leave no history (today Codex), else the lead's agent on its fastest. `auto` is what Auto picks now, `null` when that is each project's lead's agent. `answer_ms` is each agent's median quick-call time over its last 10 answered calls. `GET /v1/agents` says which agents keep a session in their own history per quick call (`keeps_history`: every ACP agent).
 
+**Undo and reassign** (core/routes.rs, [PROJECTS-PHASE-4.md](PROJECTS-PHASE-4.md), 4.5). `POST /v1/routes/{id}/undo` takes a route's message back and answers `{route, text, attachments}` for the input bar; `POST /v1/routes/{id}/reassign {mate_id}` gives it to another open mate on a new route with rule `owner`, and answers that route. One table (`routes::transition`) says what each does, by where the message stands: while the route decides, the router's answer is dropped when it comes; a message the mate hasn't taken (queued, held, or waiting in another session) is taken back, with the empty session a `clear` made for it; one its turn took stops the turn (a "Stopped: you took your message back" line) and reads `withdrawn`; one the mate answered refuses an undo (409, "… already answered it, so it can't be undone; reassign it to send it to another mate too") and keeps its answer on a reassign. An undone route reads `undone`; a reassigned one reads `reassigned` with `replaced_by`, and neither moves again (409). A reassign to the mate that has it is refused too. `RouteView` gains `reassigned_from` (on the new route) and `reassigned_to` (on the old one), `MessageView` gains `withdrawn`, and both moves send the old route as a `route` event and its message again when the mate keeps it.
+
 **Keyboard shortcuts**
 
 | Shortcut | Action |
@@ -136,6 +138,7 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `⌘⏎` | With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again. On an empty field it allows an approval or a merge, as before |
 | `⌘N` | New conversation (clear the target) |
 | `⌘.` | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |
+| `⌘Z` / `⌘R` | With the field empty, for 30 seconds after a routed send: undo its route (the text comes back to the field) or reassign it to a mate you pick (1–9 or a name, then ⏎). Otherwise ⌘Z undoes typing |
 | `↑` / `↓` | In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent) |
 | `⌥↑` | Take the newest queued message back into the input bar to edit |
 | `⌥⏎` | Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue)) |
@@ -270,6 +273,8 @@ const mcp = new Server(
 | POST | `/v1/messages` | Send a message to targets (`ids`, `names`, or `all`); with no targets and `route: n`, the router finds its mate in project `n`; with neither, starts a new mate |
 | GET | `/v1/router` | The router's agent and model: the owner's pick (`null` is Auto), what Auto picks now, and each agent's median answer time |
 | PATCH | `/v1/router` | `{pick: {agent, model} \| null}`: pick the router's agent and model, or Auto |
+| POST | `/v1/routes/{id}/undo` | Take a route's message back; answers `{route, text, attachments}` (409 once the mate answered, or the route already moved) |
+| POST | `/v1/routes/{id}/reassign` | `{mate_id}`: give a route's message to that mate on a new route with rule `owner`; answers the new route |
 | GET | `/v1/mates/{id}/messages` | Page through a mate's history |
 | GET | `/v1/mates/{id}/sessions` | A mate's sessions, newest first (see "Sessions" under Workspaces) |
 | POST | `/v1/mates/{id}/clear` | Wrap up the mate's session, save it as `waiting` and start it on a new one, in the mate's workspace or the one an optional `{"workspace": n}` names (its own or one it is invited into; 409 otherwise). Returns the mate's current `SessionView`: the new one, or the one it is still wrapping up |

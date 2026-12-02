@@ -728,9 +728,17 @@ on 1420 afterwards.
 
 ## 4.5 Chips: undo and reassign
 
-- [ ] Depends on: 4.4.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 4.4.
+- [x] Edits: the files in the table above but `lib/history.ts` (the undone
+  text goes back through the bar's draft, not the history), plus
+  `db.rs` (`messages.withdrawn_at`, an index on `routes.replaced_by`),
+  `core/router.rs` (a route that stopped deciding drops the answer),
+  `bin/ttyl.rs` (`ttyl watch` prints the route's state), `lib/routing.ts`,
+  `lib/shortcuts.ts`, `lib/types.ts`, `lib/bridge.ts` and `lib/stage.ts`
+  (a box's chip asks the bar), `views/Palette.tsx` (1–9 picks), the tests
+  (`core/tests/undo.rs`, `lib/routing.test.ts`, `lib/shortcuts.test.ts`,
+  `lib/palette.test.ts`) and `docs/SPEC.md`.
+- [x] Builds:
   - `POST /v1/routes/{id}/undo` and `POST /v1/routes/{id}/reassign
     {mate_id}`, as in the undo table above.
   - The chip, on the owner's message in the box when the router or the lead
@@ -742,20 +750,75 @@ on 1420 afterwards.
     3). Reassign opens the roster: 1–9, or type a name, then ⏎.
   - ⌘K "Undo the last route" and "Reassign the last message…". The demo
     and pt-BR have them.
-- [ ] Result: a wrong guess costs one key.
-- [ ] Unit: undo while deciding drops the answer; undo before the worker
+  - What the plan left open:
+    - The moves are one typed table, `routes::transition(Stage, Move) ->
+      Result<(Effect, RouteState), Refused>`. `Stage` is where the route
+      and its message stand (deciding, queued, taken, answered, undone,
+      reassigned), read under the lock; `Effect` is what happens to the
+      first mate's copy (drop the router's answer, unqueue, withdraw,
+      keep). Every refusal is there: an undo after an answer, and any move
+      of an undone or reassigned route.
+    - Answered means the mate replied after the message. A stop alone
+      (⌘.) doesn't answer it, so an undo after one still withdraws.
+    - A message waiting in another session (a switch back or a clear the
+      mate hasn't moved to) counts as queued: undo deletes it, and the
+      clear's session goes when nothing else is in it and the mate isn't
+      there.
+    - Withdrawn is `messages.withdrawn_at`, shown as `MessageView.withdrawn`.
+      The turn stops with "Stopped: you took your message back". The agent
+      still has the message in its session; nothing tells it more.
+    - `RouteView` gains `reassigned_from` (on the new route) and
+      `reassigned_to` (on the old one), both read from `replaced_by`, so the
+      chips name the other mate. `MessageView.route` is boxed: the two
+      fields pushed `StreamEvent::Message` past clippy's size limit.
+    - A reassign to the mate that has it is refused. Reassign takes any
+      open mate; the app lists the route's project roster.
+    - The sent line moved off the field: a strip above it holds the chip,
+      so the field stays free for the next message. "routing…" lives there
+      too (4.4 hid the field until the router answered). The keys show on
+      its buttons only while they act.
+    - Undo addresses the text to nobody, so ⏎ routes it again.
+    - ⌘K's two entries stay until the next send, past the 30 seconds.
+    - The Tauri shell's menu (Tauri's default, plus Quit) has no Reload,
+      and WKWebView binds no ⌘R, so ⌘R can't reload the window. The bar
+      takes ⌘R only while it acts; in the browser demo that stops
+      Chromium's reload.
+- [x] Result: a wrong guess costs one key.
+- [x] Unit: undo while deciding drops the answer; undo before the worker
   takes the message removes it and the empty session a `Clear` made; undo
   after it took it stops the turn and marks the message withdrawn; undo
   after an answer is refused; a reassign makes a route with rule `owner` and
   the old one reads `reassigned`. App: ⌘Z and ⌘R act only with the field
   empty; the chip's text for each decision.
-- [ ] Live: keyboard only, in the demo, then against a throwaway ttyld with
+  - `core/tests/undo.rs` covers every cell of the undo table through
+    `undo_route` and `reassign_route`, and each refusal: undo or reassign of
+    an undone route, of a reassigned one, an undo after an answer, a
+    reassign to the mate that has it, and an unknown route.
+- [x] Live: keyboard only, in the demo, then against a throwaway ttyld with
   Claude mates. Route a message, then ⌘Z. It passes when the text is back
   in the bar and the mate's box shows it withdrawn or not at all. Route
   another, then ⌘R and pick `review`. It passes when `review` gets it with
   the "reassigned" chip.
-- [ ] Perf: n/a.
-- [ ] Tauri shell checks.
+  - Run on 2026-12-02. In the demo (`?team`), keyboard only: ⌘Z put "fix
+    the login redirect bug" back in the field and `eng`'s box shows it
+    withdrawn; ⌘R opened the roster without reloading the page, `3` sent
+    "the build is red on main" to `review`, whose chip reads "→ #3 review ·
+    reassigned from #2 eng"; ⌘Z while "routing…" left every box alone; ⌘Z
+    after `review` answered showed the refusal.
+  - Against a throwaway ttyld (`/tmp/t45`, `pm`, `eng` and `review` on
+    Haiku with roles, the router on Auto), posting what the bar posts (the
+    browser app has no ttyld behind it): the router sent "fix the flaky
+    login test in the auth suite" to `eng`, whose turn had taken it; undo
+    answered the text in 1 ms, and `eng`'s box shows it withdrawn after
+    "Stopped: you took your message back". "the login redirect is back
+    after the deploy" went to `eng`; reassign gave it to `review` with
+    rule `owner` and `reassigned_from` `eng`, and the old route reads
+    `reassigned`. Undone while deciding, "write the spec for CSV export"
+    reached nobody: the router's call ran (2.8 s, it picked `pm`) and its
+    answer was dropped. After `pm` answered "Yes.", undo was refused (409,
+    "#1 pm already answered it, so it can't be undone; …").
+- [x] Perf: n/a.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner undoes and reassigns in the app.
 
 ## 4.6 Proposed mates

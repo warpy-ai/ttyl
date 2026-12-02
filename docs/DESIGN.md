@@ -418,11 +418,20 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | A number whose mate was just archived | Numbers are reused, but a freed number stays reserved for 10 minutes so ⌘3 does not land on a stranger. The chip always shows glyph and name, so the target is visible. |
 | `@all` with some mates in `ask` | The message is delivered and queued behind the pending approval. Their chips show a small amber dot. |
 | `@all` with no mates open | Treated as no target: routed, so in an empty project it starts a new mate. |
-| No target in a project with mates | The chip reads `auto` and ttyld's router picks the mate. The sent line reads "routing…", then where it went: "→ #2 eng", "→ #2 eng · ↩ resumed “login redirect loop”", "→ #2 eng · new session “CSV export”" or "→ #1 pm · lead: timeout". The mate's box opens as for any send. ⌘K New mate starts a new mate instead. |
+| No target in a project with mates | The chip reads `auto` and ttyld's router picks the mate. A strip above the field reads "routing…", then where it went: "→ #2 eng", "→ #2 eng · ↩ resumed “login redirect loop”", "→ #2 eng · new session “CSV export”" or "→ #1 pm · lead: the router timed out". The field stays free, and the mate's box opens as for any send. ⌘K New mate starts a new mate instead. A wrong guess costs one key: see "Routing chips" below. |
 | `@all` versus `@workspace:N` | `@all` reaches every open mate in every workspace. `@workspace:2` (or `@workspace:my-app`, the name matched ignoring case with spaces as dashes) reaches only the mates in workspace 2, never their helpers, and opens the huddle like `@all` when more than one hears it. The @ picker offers workspaces when you type `@w`, `@workspace:`, or a workspace's name. |
 | `@workspace:N` with nobody in it | Starts a new mate in workspace N. A name that matches no workspace stays plain text. |
 | A target that closes while you type | Its chip turns red and strikes through. Sending is blocked until you remove it. |
 | More than one leading name, like `research, code: ...` | Allowed. Both are targets. |
+
+### Routing chips
+
+A message ttyld routed (docs/PROJECTS-PHASE-4.md, 4.5) carries a chip that says where it went, and one key takes a wrong guess back.
+
+- **In the bar.** After a routed send, a strip above the field shows the chip for 30 seconds or until the next send, with **Undo** and **Reassign…**. The field stays free for the next message. While the field is empty, the buttons show their keys and ⌘Z undoes, ⌘R reassigns; with text in the field ⌘Z undoes typing as usual. ⌘K has "Undo the last route" and "Reassign the last message…" until the next send.
+- **Undo** puts the text and attachments back in the field, addressed to nobody so ⏎ routes it again, and says so in a note. The mate never sees a message it hadn't started; one it had started stops its turn and shows struck through, marked "withdrawn". After the mate answered, undo is refused with why ("#1 pm already answered it, so it can't be undone; reassign it to send it to another mate too").
+- **Reassign** opens the project's roster over the bar, every mate but the one that has it: 1–9 picks by number, or type a name and ⏎. The mate you pick gets the message; the first one gives it back as for an undo, or keeps it and its answer if it already answered. The bar's chip then reads "→ #3 review · reassigned from #2 eng", and ⌘Z undoes that in turn.
+- **In the box.** The owner's message carries the chip when the router or the lead rule decided, or you reassigned it: "→ #2 eng · ↩ resumed “login fix”", "→ #2 eng · new session “CSV export”", "→ #1 pm · lead: the router timed out", "→ #3 review · reassigned from #2 eng". The first mate's copy reads "reassigned to #3 review", or "withdrawn". A click on a chip that can still move opens **Undo** and **Reassign…**, which the bar runs.
 
 ### Settings sheet
 
