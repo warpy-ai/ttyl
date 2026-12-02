@@ -317,6 +317,9 @@ CREATE TABLE IF NOT EXISTS recall_docs (
     uses        INTEGER NOT NULL DEFAULT 0,
     last_used   INTEGER
 );
+-- What a sync reads of the memory rows, without reading the sessions'.
+CREATE INDEX IF NOT EXISTS recall_docs_memory ON recall_docs (source, updated_at)
+    WHERE kind = 'memory';
 CREATE VIRTUAL TABLE IF NOT EXISTS recall_fts USING fts5(
     title, body, content = 'recall_docs', content_rowid = 'id',
     tokenize = 'unicode61 remove_diacritics 2'
