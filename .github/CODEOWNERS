@@ -1,0 +1,13 @@
+# Changes to these paths need a review from an owner once the main branch
+# ruleset requires code owner review. They decide what CI runs, what gets
+# signed and shipped, and which dependencies are pulled in.
+
+/.github/                         @jucasoliveira
+/scripts/release-build.sh         @jucasoliveira
+/app/src-tauri/tauri*.json        @jucasoliveira
+/app/src-tauri/Entitlements.plist @jucasoliveira
+/app/src-tauri/capabilities/      @jucasoliveira
+/ios/project.yml                  @jucasoliveira
+/ios/ExportOptions.plist          @jucasoliveira
+/crates/ttyld/src/secrets.rs      @jucasoliveira
+/site/public/oauth/               @jucasoliveira
