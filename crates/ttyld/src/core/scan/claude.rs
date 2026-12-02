@@ -64,6 +64,9 @@ struct Turn {
     meta: bool,
     #[serde(rename = "isCompactSummary", default)]
     compact: bool,
+    /// An error from the API in the agent's place, not a reply.
+    #[serde(rename = "isApiErrorMessage", default)]
+    api_error: bool,
     timestamp: Option<String>,
     message: Option<Message>,
     #[serde(rename = "customTitle")]
@@ -129,7 +132,9 @@ pub(super) fn conversation(path: &Path, first: &Path) -> std::io::Result<Convers
                     .filter(|s| is_uuid(s))
                     .map(str::to_owned),
             ),
-            Some(kind @ ("user" | "assistant")) if !(r.sidechain || r.meta || r.compact) => {
+            Some(kind @ ("user" | "assistant"))
+                if !(r.sidechain || r.meta || r.compact || r.api_error) =>
+            {
                 let Some(m) = r.message else { return };
                 at = ms_of(r.timestamp.as_deref()).unwrap_or(at);
                 let owner = kind == "user";

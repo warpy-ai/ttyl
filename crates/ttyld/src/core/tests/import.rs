@@ -341,6 +341,8 @@ async fn an_import_makes_the_project_and_one_backlog_session_per_conversation() 
             owner(&older, &shop, "fix the login redirect", 1),
             reply(&older, &shop, "msg_a", "On it.", 2),
             owner(&resumed, &shop, "and the logout path", 3),
+            json!({"type": "assistant", "isApiErrorMessage": true, "sessionId": resumed,
+                   "message": {"content": [{"type": "text", "text": "API Error: overloaded"}]}}),
             reply(&resumed, &shop, "msg_b", "Both fixed.", 4),
             json!({"type": "custom-title", "customTitle": "Login fix", "sessionId": resumed}),
         ],
