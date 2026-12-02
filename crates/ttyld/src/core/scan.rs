@@ -77,7 +77,8 @@ pub(crate) struct ScanConfig {
     /// ttyld's data folder: the cache, and the copy of Codex's database.
     pub data_dir: PathBuf,
     pub rules: Rules,
-    /// Native ids of sessions ttyl's own mates ran or it already imported.
+    /// Native ids of sessions ttyl's own workers made or ran. An imported
+    /// session's id is the owner's, so it isn't one.
     pub own: HashSet<String>,
     /// Each project's folders.
     pub workspaces: Vec<(u32, Vec<PathBuf>)>,
@@ -579,11 +580,12 @@ impl Core {
         let mut projects = Vec::new();
         {
             let inner = self.lock();
-            // `native_ids` and `imports` come with the backlog (5.0).
+            // A session an import brought in keeps the owner's id, which
+            // isn't ttyl's own: the next import refreshes it (5.3).
             for sql in [
-                "SELECT native_id FROM sessions WHERE native_id IS NOT NULL",
+                "SELECT s.native_id FROM sessions s LEFT JOIN imports i ON i.session_id = s.id
+                 WHERE s.native_id IS NOT NULL AND i.session_id IS NULL",
                 "SELECT native_id FROM native_ids",
-                "SELECT native_id FROM imports",
             ] {
                 if let Ok(mut stmt) = inner.db.prepare(sql) {
                     if let Ok(ids) = stmt.query_map([], |r| r.get::<_, String>(0)) {

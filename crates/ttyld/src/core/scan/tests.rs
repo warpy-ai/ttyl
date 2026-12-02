@@ -709,7 +709,7 @@ fn the_scan_writes_nothing_in_an_agents_home() {
 }
 
 #[test]
-fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
+fn ttyls_own_sessions_are_left_out_an_imported_one_counts_and_a_project_is_marked() {
     let fx = Fx::new();
     let core = Core::new(
         crate::core::Config {
@@ -723,7 +723,8 @@ fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
     )
     .unwrap();
     let shop = fx.repo(&fx.home.join("shop"));
-    let [by_session, by_ledger, by_resume, _theirs] = [(); 4].map(|_| fx.claude_in(&shop));
+    let [by_session, by_ledger, by_resume, imported, _theirs] =
+        [(); 5].map(|_| fx.claude_in(&shop));
     {
         let inner = core.lock();
         inner
@@ -732,6 +733,24 @@ fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
                 "INSERT INTO sessions (id, workspace, title, state, agent, native_id, created_at, updated_at)
                  VALUES ('s_1', 1, 'login', 'done', 'claude', ?1, 0, 0)",
                 [&by_session],
+            )
+            .unwrap();
+        // An import brought this one in: it is still the owner's.
+        inner
+            .db
+            .execute(
+                "INSERT INTO sessions (id, workspace, title, state, agent, native_id, created_at, updated_at)
+                 VALUES ('s_2', 3, 'cart', 'backlog', 'claude', ?1, 0, 0)",
+                [&imported],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "INSERT INTO imports (session_id, agent, native_id, source, stamp, history, folder,
+                                      gone, last_active, imported_at)
+                 VALUES ('s_2', 'claude', ?1, 'f', '1:1:1:1', 'full', ?2, 0, 0, 0)",
+                rusqlite::params![imported, shop.to_string_lossy()],
             )
             .unwrap();
         inner
@@ -767,7 +786,7 @@ fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
     let view = run(&cfg);
 
     let claude = row(&view, "claude");
-    assert_eq!((claude.own, claude.in_project), (3, 1));
+    assert_eq!((claude.own, claude.in_project), (3, 2));
     let c = at(&view, &shop);
     assert_eq!((c.workspace, c.ticked), (Some(3), false));
 }
