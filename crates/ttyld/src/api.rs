@@ -56,6 +56,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/workspaces/{n}/memory-pass", post(consolidate_now))
         .route("/v1/memory-passes/{id}", post(answer_memory_pass))
         .route("/v1/sessions/settled", get(settled_sessions))
+        .route("/v1/import/candidates", get(import_candidates))
         .route(
             "/v1/workspaces/{n}/team",
             get(team)
@@ -704,6 +705,15 @@ async fn workspace_sessions(
 
 async fn settled_sessions(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.settled_sessions()?))
+}
+
+/// The projects other agents' sessions ran in (docs/PROJECTS-PHASE-5.md,
+/// 5.1). Reads their files and stats folders: off the async threads.
+async fn import_candidates(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
+    let view = tokio::task::spawn_blocking(move || core.import_candidates())
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(view))
 }
 
 async fn send(

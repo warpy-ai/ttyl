@@ -479,9 +479,9 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.1 The scan
 
-- [ ] Depends on: trunk.
+- [x] Depends on: trunk.
 - [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Builds:
   - `scan::run(cfg) -> ScanView`: the file readers and the folder
     resolution in "The data shape", ported from `import_proto.py`, with the
     cache in `<data>/scan-cache.json` (written to a temporary file and
@@ -504,9 +504,9 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     with its counts and time, never a folder name.
   - `import_proto.py scan --ttyl SOCKET` prints the prototype's counts next
     to ttyld's.
-- [ ] Result: ttyld lists the owner's projects from every file-based agent,
+- [x] Result: ttyld lists the owner's projects from every file-based agent,
   without writing anywhere but its own data folder.
-- [ ] Unit (fixture homes under a temporary folder): each agent's reader on
+- [x] Unit (fixture homes under a temporary folder): each agent's reader on
   a small transcript, including a `session-owner` line that must never be
   decoded (the test checks the decoder is never called on it), a
   `relocated` record, a fork carrying an older id, a Codex chat whose
@@ -525,12 +525,12 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   wrote. Then `claude -p "say lantern"` in `/tmp/t5/r1` (a `git init`
   folder) and a rescan: the candidate list gains `/tmp/t5/r1` with one
   Claude session. Delete its transcript afterwards.
-- [ ] Perf: the scan on the owner's Mac, 10 runs each, against the
+- [x] Perf: the scan on the owner's Mac, 10 runs each, against the
   prototype on the same day (66 to 75 ms cold, 10 to 14 ms warm). It fails
   above twice the prototype's median cold or warm, or above 1 second for
   the first run of the process. Profile the cold run before quoting it:
   the prototype's limiter was opening 1,008 files.
-- [ ] Tauri shell checks.
+- [x] Tauri shell checks.
 
 ## 5.2 The ACP helper
 
