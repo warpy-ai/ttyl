@@ -275,6 +275,7 @@ struct SessionRow: View {
         case .waiting: return t("waiting")
         case .done: return t("saved")
         case .archived: return t("archived")
+        case .backlog: return t("backlog")
         }
     }
 }
