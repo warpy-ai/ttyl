@@ -823,9 +823,11 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.7 Proposed teams
 
-- [ ] Depends on: 5.3.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 5.3.
+- [x] Edits: the files in the table above, `core/team.rs` (new: the
+  prompt, the parse and the call), `views/Bar.tsx` (the card's keys) and
+  `bin/ttyl.rs` (`ttyl watch` prints the call).
+- [x] Builds:
   - After an import into a project with no open mate and at least 5
     imported sessions (Question 5), one quick call on the router's pick
     (Auto: Claude's fastest model when installed), with the project's
@@ -841,20 +843,51 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     proposal…" lists them, as for any proposal.
   - A reply with no JSON, an error or the deadline proposes nothing, and
     the import's progress says so.
-- [ ] Result: a project the import created gets a few mates the owner
+  - Choices the plan left open: the call runs only when the import added
+    a session to the project and no offer of an earlier call still waits,
+    so an import that brings nothing new asks nothing. The calls run one
+    at a time after every project of the request is in, so they hold up
+    no import and leave the router a slot. Its deadline is 30 seconds,
+    since nothing waits on it. The progress carries `team`: `asking`,
+    then `proposed {mates}` or `failed {why}`. In the routes table an
+    offer is its own stage: accept starts the mate with nothing to do,
+    undo declines it, and a reassign is refused. The call is audited as
+    `team` with its time, prompt size and counts, never a title or a
+    role. The demo's `?imported` (with `?team` for room under 9 mates)
+    adds project 3, shop, with three offers.
+- [x] Result: a project the import created gets a few mates the owner
   accepts one key at a time, and nothing is created without the owner.
-- [ ] Unit: a project with a mate gets no call; a call's three mates become
-  three proposals; accepting one creates it with that role and delivers
-  nothing; a declined one creates nothing; a bad answer proposes nothing;
-  the prompt stays under 8 KB with 100 long titles.
-- [ ] Live: a throwaway ttyld importing `/tmp/t5/r4`, a folder with 6
+- [x] Unit (`core/tests/team.rs`, `lib/routing.test.ts`): a project with a
+  mate gets no call; a call's three mates become three proposals; accepting
+  one creates it with that role and delivers nothing; a declined one
+  creates nothing; a bad answer proposes nothing; the prompt stays under 8
+  KB with 100 long titles. Also: four sessions get no call and a fifth
+  does; an import that adds nothing, or one while offers wait, asks
+  nothing; the owner's router pick is the call's model; an offer can't be
+  given to a mate there is; the card's line and keys.
+- [x] Live: a throwaway ttyld importing `/tmp/t5/r4`, a folder with 6
   Claude sessions on two subjects (three about its CSS, three about its
   release script). It passes when the bar shows 2 or 3 proposals with
   roles that name those subjects, ⏎ on one creates it, and Esc on another
   leaves no mate. Delete the agents' sessions afterwards.
-- [ ] Perf: the quick call's time, 5 imports, against 4.4's router call
+  Measured 2026-12-02 in `/tmp/t57/r4`, six `claude -p` turns on Haiku.
+  Every import proposed 2 mates, one for the release script and one for
+  the CSS, such as `release` ("release scripts, tagging, signing,
+  changelog generation") and `css-layout` ("CSS layout, responsive grids,
+  dark mode styling"). Accepting one started it in project 1 with that
+  role, waiting, with an empty box; undoing the other left no mate, and
+  no proposal stayed. The card, the accept and the decline were checked
+  in the demo (`?team&imported`) with the keys. The run's 6 transcripts,
+  their `session-env` entries and 12 Cursor scan folders that name
+  `/tmp/t57` were deleted; the Antigravity logs and caches the scans left
+  don't name it and stay.
+- [x] Perf: the quick call's time, 5 imports, against 4.4's router call
   (p50 3.22 s). Log the prompt's size. It fails above 10 seconds at p50.
-- [ ] Tauri shell checks.
+  Measured, 5 imports of `/tmp/t57/r4` into a fresh throwaway ttyld each,
+  Auto on Claude's Haiku: 2,592 to 3,305 ms, p50 2,712 ms; the prompt is
+  997 bytes with 6 titles. One import of the owner's largest project (100
+  titles) made a 3,979-byte prompt and answered in 2,745 ms with 3 mates.
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner accepts one proposed mate and declines
   another.
 
@@ -922,7 +955,10 @@ unless the owner says otherwise.
   store queued follow-ups another way, so the count may be low. It doesn't
   change a decision: the history cap and recall row don't depend on it.
 - **Whether a model groups sessions into useful roles** (5.7). The owner
-  accepts or declines each proposal, so a bad one costs a key.
+  accepts or declines each proposal, so a bad one costs a key. Haiku split
+  the throwaway CSS and release sessions the same way in 10 of 10 calls, and
+  gave the owner's largest project 3 mates for 3 distinct areas; whether
+  those are the mates the owner wants is the review gate's call.
 - **Claude's slug for 11 files** differs from the simple rule (non-letters
   to dashes). Those sessions were never moved, so they resume from their
   first folder either way.
