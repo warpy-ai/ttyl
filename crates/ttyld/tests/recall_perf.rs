@@ -1,5 +1,6 @@
-//! The recall index's cost (docs/PROJECTS-PHASE-3.md, 3.5): 500 memory
-//! subject files and 1,000 sessions, across two workspaces of ten mates
+//! The recall index's cost (docs/PROJECTS-PHASE-3.md, 3.5, and
+//! docs/PROJECTS-PHASE-4.md, 4.3): 500 memory subject files and 1,000
+//! sessions of five owner messages each, across two workspaces of ten mates
 //! each. The words follow a Zipf curve over 3,000 made-up words, so a few
 //! are in most rows and most are rare, as in prose. Run it in release:
 //!
@@ -10,7 +11,7 @@
 //! It times the first recall, which builds the index from nothing (cold),
 //! then 200 more, each of which brings the index up to date and searches
 //! it, and a recall with no words to search for, which only brings it up to
-//! date. It fails above 2 seconds cold or 50 ms at p95. It prints the
+//! date. It fails above [`COLD_LIMIT`] cold or 50 ms at p95. It prints the
 //! index's size on disk.
 
 use std::sync::Arc;
@@ -26,9 +27,13 @@ const MATES: usize = 20;
 const SUBJECTS_PER_PROJECT: usize = 100;
 const SUBJECTS_PER_MATE: usize = 15;
 const SESSIONS: usize = 1_000;
+const REQUESTS_PER_SESSION: usize = 5;
 const VOCABULARY: usize = 3_000;
 const WARMUP: usize = 20;
 const ROUNDS: usize = 200;
+/// Trunk's cold build before 4.3 on the owner's Mac, 53.7 ms (median of
+/// five runs, 46.1 to 57.8), plus 50%.
+const COLD_LIMIT: Duration = Duration::from_millis(80);
 
 /// A seeded xorshift, so every run indexes the same text.
 struct Words {
@@ -89,7 +94,7 @@ fn mate(i: usize) -> String {
 }
 
 /// Mates 0 to 9 work in workspace 1, 10 to 19 in workspace 2; each has 50
-/// sessions with a first request and most with an outcome.
+/// sessions of five owner messages of 40 words, most with an outcome.
 fn build(path: &std::path::Path, words: &mut Words) {
     let mut db = ttyld::db::open(path).unwrap();
     let tx = db.transaction().unwrap();
@@ -132,19 +137,22 @@ fn build(path: &std::path::Path, words: &mut Words) {
             params![id, workspace, mate(i), words.text(8), at, outcome],
         )
         .unwrap();
-        tx.execute(
-            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
-             VALUES (?1, ?2, ?3, 'user', 'chat', ?4, ?5, ?6)",
-            params![
-                format!("m_perf{n:04}"),
-                n + 1,
-                mate(i),
-                words.text(40),
-                at,
-                id
-            ],
-        )
-        .unwrap();
+        for k in 0..REQUESTS_PER_SESSION {
+            let seq = n * REQUESTS_PER_SESSION + k;
+            tx.execute(
+                "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+                 VALUES (?1, ?2, ?3, 'user', 'chat', ?4, ?5, ?6)",
+                params![
+                    format!("m_perf{seq:05}"),
+                    seq + 1,
+                    mate(i),
+                    words.text(40),
+                    at + k as i64,
+                    id
+                ],
+            )
+            .unwrap();
+        }
     }
     tx.commit().unwrap();
 }
@@ -277,7 +285,7 @@ async fn recall_over_500_subjects_and_1000_sessions() {
         bytes as f64 / 1e6,
         text as f64 / 1e6,
     );
-    assert!(cold < Duration::from_secs(2), "cold {cold:?}");
+    assert!(cold < COLD_LIMIT, "cold {cold:?}");
     assert!(
         percentile(&samples, 0.95) < 50.0,
         "p95 {:.2} ms",

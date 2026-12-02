@@ -535,3 +535,135 @@ async fn see_also_shows_for_the_newest_subjects_up_to_its_line_cap() {
     assert!(!index.contains("q6.md"), "{index}");
     assert!(index.contains("research knows memory/q1.md"), "{index}");
 }
+
+/// An owner message in `session` at `at`, after its first request.
+fn later_request(f: &Fixture, mate: &str, session: &str, text: &str, at: i64) {
+    f.core
+        .lock()
+        .db
+        .execute(
+            "INSERT INTO messages (id, seq, mate_id, role, kind, text, created_at, session_id)
+             VALUES (?1, ?2, ?3, 'user', 'chat', ?4, ?2, ?5)",
+            params![new_id("m"), at, mate, text, session],
+        )
+        .unwrap();
+}
+
+/// The body of `session`'s row.
+fn body(f: &Fixture, session: &str) -> String {
+    f.core
+        .lock()
+        .db
+        .query_row(
+            "SELECT body FROM recall_docs WHERE source = ?1",
+            [session],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+fn reply(f: &Fixture, mate: &str, conn: u64, req: u64, text: &str) {
+    f.core.channel_frame(
+        mate,
+        conn,
+        ChannelFrame::Reply {
+            req,
+            text: text.into(),
+            msg_id: None,
+            options: vec![],
+            speak: None,
+        },
+    );
+}
+
+#[tokio::test]
+async fn a_session_row_keeps_every_owner_message_and_a_reply_changes_nothing() {
+    let f = fixture();
+    let eng = in_ws(&f.core, "eng", None, 2);
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let (conn, _rx) = connect(&f.core, &eng.id);
+    let (pm_conn, _pm_rx) = connect(&f.core, &pm.id);
+    let asks = [
+        "fix the login redirect",
+        "also the logout button",
+        "and the wombat banner",
+    ];
+    for (req, text) in (1..).zip(asks) {
+        f.core.send(to(&[&eng.id], text)).unwrap();
+        reply(&f, &eng.id, conn, req, "Done.");
+    }
+    let session = f.core.get(&eng.id).unwrap().session.unwrap();
+    sync(&f);
+    assert_eq!(body(&f, &session), asks.join("\n"), "newest last");
+    let before = rows(&f);
+
+    reply(
+        &f,
+        &eng.id,
+        conn,
+        9,
+        "Anything else? The wombat banner shipped.",
+    );
+    sync(&f);
+    assert_eq!(rows(&f), before, "a mate's reply changes no row");
+
+    let text = ask(&f, &pm.id, pm_conn, "wombat", RecallScope::Team);
+    assert!(
+        text.contains(&format!("{session})")),
+        "a word only the third message has finds the session: {text}"
+    );
+
+    f.core
+        .lock()
+        .db
+        .execute("DELETE FROM recall_docs", [])
+        .unwrap();
+    sync(&f);
+    assert_eq!(
+        rows(&f),
+        before,
+        "a rebuild from nothing gives the same rows"
+    );
+}
+
+#[tokio::test]
+async fn a_row_keeps_the_newest_2000_characters_and_answers_stay_in_2_kb() {
+    let f = fixture();
+    let a = in_ws(&f.core, "research", None, 2);
+    let pm = in_ws(&f.core, "pm", None, 2);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let mut sessions = Vec::new();
+    for i in 0..12 {
+        let at = 100 * (i + 1);
+        let s = past_session(
+            &f,
+            &pm.id,
+            2,
+            &format!("zebra herd {i}"),
+            "map the zebra herd",
+            Some("mapped it"),
+            at,
+        );
+        later_request(&f, &pm.id, &s, &"okapi ".repeat(300), at + 1);
+        later_request(&f, &pm.id, &s, &"zebra stripes ".repeat(50), at + 2);
+        sessions.push(s);
+    }
+    sync(&f);
+    let body = body(&f, &sessions[0]);
+    let head = "mapped it\nmap the zebra herd\n";
+    let later = body.strip_prefix(head).unwrap();
+    assert_eq!(later.chars().count(), 2000);
+    assert!(later.ends_with(&"zebra stripes ".repeat(50)), "{later}");
+    assert!(
+        (1..300).contains(&later.matches("okapi").count()),
+        "the oldest one is cut: {later}"
+    );
+
+    let text = ask(&f, &a.id, conn, "zebra stripes okapi", RecallScope::Team);
+    assert!(
+        text.len() <= crate::core::recall::MAX_BYTES,
+        "{} bytes",
+        text.len()
+    );
+    assert!(sessions.iter().any(|s| text.contains(s.as_str())), "{text}");
+}
