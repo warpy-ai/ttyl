@@ -218,17 +218,7 @@ fn fill(project: &str, seats: &[Seat], hints: &[Hint], message: &str) -> String 
 /// The router's answer as a decision, or why it can't be one. A proposal
 /// for a name the roster has is that mate continuing.
 pub(super) fn parse(raw: &str, seats: &[Seat]) -> Result<RouteDecision, Why> {
-    let (Some(start), Some(end)) = (raw.find('{'), raw.rfind('}')) else {
-        return Err(Why::NoJson);
-    };
-    if end < start {
-        return Err(Why::NoJson);
-    }
-    // From `{` to `}`, it is an object or not JSON.
-    let Ok(Value::Object(a)) = serde_json::from_str(&raw[start..=end]) else {
-        return Err(Why::NotJson);
-    };
-    let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or("").trim().to_owned();
+    let a = object(raw)?;
     if let Some(new_mate) = a.get("new_mate") {
         let name = text(new_mate.get("name")).to_lowercase();
         let role = text(new_mate.get("role"));
@@ -273,6 +263,26 @@ pub(super) fn parse(raw: &str, seats: &[Seat]) -> Result<RouteDecision, Why> {
         });
     }
     Err(Why::NoSuchSession)
+}
+
+/// The JSON object in an agent's answer: from its first `{` to its last
+/// `}`, which is an object or not JSON.
+pub(super) fn object(raw: &str) -> Result<serde_json::Map<String, Value>, Why> {
+    let (Some(start), Some(end)) = (raw.find('{'), raw.rfind('}')) else {
+        return Err(Why::NoJson);
+    };
+    if end < start {
+        return Err(Why::NoJson);
+    }
+    match serde_json::from_str(&raw[start..=end]) {
+        Ok(Value::Object(a)) => Ok(a),
+        _ => Err(Why::NotJson),
+    }
+}
+
+/// A string field of an answer, trimmed; empty when it is missing.
+pub(super) fn text(v: Option<&Value>) -> String {
+    v.and_then(Value::as_str).unwrap_or("").trim().to_owned()
 }
 
 /// The seat called `name`: `eng`, `@eng`, or `#3` for a mate with no name.
@@ -342,7 +352,7 @@ fn fastest(a: &AgentView) -> RouterPick {
 }
 
 /// The model a quick call asks for: the pick's, or its agent's default.
-fn model_of(pick: &RouterPick) -> String {
+pub(super) fn model_of(pick: &RouterPick) -> String {
     pick.model.clone().unwrap_or_else(|| pick.agent.clone())
 }
 
@@ -383,7 +393,7 @@ struct Called {
 
 /// Project `n`'s mates the router picks from: its roster without helpers,
 /// by number.
-fn seated(inner: &Inner, n: u32) -> Vec<&Live> {
+pub(super) fn seated(inner: &Inner, n: u32) -> Vec<&Live> {
     let mut mates: Vec<&Live> = roster::roster(inner, n)
         .filter(|l| l.rec.parent.is_none())
         .collect();
@@ -529,15 +539,7 @@ impl Core {
         let Some(call) = call else {
             return self.land_new(n, route, None, None);
         };
-        let agents = Arc::clone(&self.agents);
-        let agents = tokio::task::spawn_blocking(move || agents.list())
-            .await
-            .unwrap_or_default();
-        let pick = resolve(
-            self.router_pick().as_ref(),
-            &agents,
-            call.lead_model.as_deref(),
-        );
+        let pick = self.router_agent(call.lead_model.as_deref()).await;
         let deadline = Duration::from_millis(
             self.router_deadline_ms
                 .load(std::sync::atomic::Ordering::Relaxed),
@@ -849,6 +851,16 @@ impl Core {
     }
 
     // ---- the setting ---------------------------------------------------
+
+    /// What the router's calls run on now, beside a lead on `lead_model`
+    /// ([`resolve`]). Finding the agents touches the disk.
+    pub(super) async fn router_agent(&self, lead_model: Option<&str>) -> RouterPick {
+        let agents = Arc::clone(&self.agents);
+        let agents = tokio::task::spawn_blocking(move || agents.list())
+            .await
+            .unwrap_or_default();
+        resolve(self.router_pick().as_ref(), &agents, lead_model)
+    }
 
     /// The owner's pick of the router's agent and model; `None` is Auto.
     fn router_pick(&self) -> Option<RouterPick> {

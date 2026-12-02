@@ -16,7 +16,10 @@ use ttyl_api::api::{ImportProgress, ImportProject, ImportRequest, ImportState, S
 const DAY: i64 = 86_400_000;
 
 /// Starts no mate; the ACP helper prints `answer.json` from the fixture,
-/// or fails when there is none, and keeps each request in `loads`.
+/// or fails when there is none, and keeps each request in `loads`. A
+/// quick call (5.7's team) prints `team.json`, or fails when there is
+/// none, keeping its question in `asked.json` and counting itself in
+/// `asks`.
 struct Helper(PathBuf);
 
 impl Engine for Helper {
@@ -32,24 +35,30 @@ impl Engine for Helper {
         let mut c = std::process::Command::new("/bin/sh");
         c.args([
             "-c",
-            &format!(r#"cat >> '{root}/loads'; echo >> '{root}/loads'; cat '{root}/answer.json'"#),
+            &format!(
+                r#"if [ "$TTYL_ASK" = 1 ]; then
+                     cat > '{root}/asked.json'; echo >> '{root}/asks'; cat '{root}/team.json'
+                   else
+                     cat >> '{root}/loads'; echo >> '{root}/loads'; cat '{root}/answer.json'
+                   fi"#
+            ),
         ]);
         Some(c)
     }
 }
 
-struct Fx {
+pub(super) struct Fx {
     _dir: tempfile::TempDir,
-    root: PathBuf,
+    pub(super) root: PathBuf,
     home: PathBuf,
-    core: Arc<Core>,
+    pub(super) core: Arc<Core>,
     n: Cell<u32>,
     /// What the ACP agents list, by agent.
     listed: RefCell<Vec<(&'static str, Vec<Listed>)>>,
 }
 
 impl Fx {
-    fn new() -> Fx {
+    pub(super) fn new() -> Fx {
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
         let home = root.join("home");
@@ -95,7 +104,7 @@ impl Fx {
     }
 
     /// A git checkout.
-    fn repo(&self, name: &str) -> PathBuf {
+    pub(super) fn repo(&self, name: &str) -> PathBuf {
         let path = self.home.join(name);
         write(&path.join(".git/config"), "[core]\n\tbare = false\n");
         path
@@ -125,7 +134,7 @@ impl Fx {
     }
 
     /// A Claude session in `cwd`: the owner asks `ask`, the agent answers.
-    fn claude(&self, cwd: &Path, ask: &str) -> (String, PathBuf) {
+    pub(super) fn claude(&self, cwd: &Path, ask: &str) -> (String, PathBuf) {
         let id = self.uuid();
         let path = self.claude_under(
             cwd,
@@ -151,7 +160,7 @@ impl Fx {
     }
 
     /// Imports the checkouts at `paths` and returns the progress it sent.
-    async fn import(&self, projects: &[(&Path, Option<u32>)]) -> Vec<ImportProgress> {
+    pub(super) async fn import(&self, projects: &[(&Path, Option<u32>)]) -> Vec<ImportProgress> {
         let req = ImportRequest {
             projects: projects
                 .iter()
@@ -173,13 +182,13 @@ impl Fx {
     }
 
     /// Imports one checkout and returns how it ended.
-    async fn import_one(&self, path: &Path) -> ImportProgress {
+    pub(super) async fn import_one(&self, path: &Path) -> ImportProgress {
         let end = self.import(&[(path, None)]).await.pop().unwrap();
         assert_eq!(end.state, ImportState::Done, "{end:?}");
         end
     }
 
-    fn sessions(&self, n: u32) -> Vec<SessionView> {
+    pub(super) fn sessions(&self, n: u32) -> Vec<SessionView> {
         self.core.workspace_sessions(n, None, 500).unwrap()
     }
 

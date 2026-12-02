@@ -3,14 +3,17 @@
 //! the project's backlog with their history. One import runs at a time, in
 //! the background, and says how it goes on the stream. Each session is put
 //! in a transaction of its own (`backlog::put`), so an import that stops
-//! anywhere converges on the next run.
+//! anywhere converges on the next run. A project with no mate that the
+//! import added sessions to then gets a call for its team (core/team.rs).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ttyl_api::api::{ImportProgress, ImportProject, ImportRequest, ImportState, StreamEvent};
+use ttyl_api::api::{
+    ImportProgress, ImportProject, ImportRequest, ImportState, StreamEvent, TeamCall,
+};
 
 use super::backlog::{self, Entry, History, HistoryState, Keep, Put};
 use super::scan::{self, Found, ScanConfig, Source, Survey};
@@ -105,6 +108,8 @@ impl Core {
             }
         };
         let mut read = 0;
+        // Projects this import added sessions to, as their progress ended.
+        let mut grew = Vec::new();
         for p in &req.projects {
             let began = Instant::now();
             let read_before = read;
@@ -140,6 +145,29 @@ impl Core {
                     ImportState::Failed
                 }
             };
+            if at.state == ImportState::Done && tally.added > 0 {
+                grew.push(at.clone());
+            }
+            self.emit(StreamEvent::Import { progress: at });
+        }
+        // A project with no mate gets a team to accept (5.7): one call at a
+        // time, once every project is in, so the calls hold up no import
+        // and leave the router a slot.
+        for mut at in grew {
+            let Some(n) = at.workspace else { continue };
+            match self.wants_team(n) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(e) => {
+                    tracing::warn!("couldn't tell whether project {n} wants a team: {e}");
+                    continue;
+                }
+            }
+            at.team = Some(TeamCall::Asking);
+            self.emit(StreamEvent::Import {
+                progress: at.clone(),
+            });
+            at.team = Some(self.propose_team(n).await);
             self.emit(StreamEvent::Import { progress: at });
         }
     }
@@ -342,6 +370,7 @@ fn progress(key: &str, state: ImportState) -> ImportProgress {
         added: 0,
         refreshed: 0,
         error: None,
+        team: None,
     }
 }
 
