@@ -137,6 +137,8 @@ async fn a_waiting_session_moves_with_its_messages_and_its_new_mate_goes_there()
     assert!(
         heard[0].contains("Owner: What does the login redirect do?\n\nYou: It sends you to /home.")
     );
+    // The box's line was ttyld's, not pm's or eng's words.
+    assert!(heard[0].ends_with("ttyl: Reassigned from #1 pm by the owner"));
     assert!(heard[1].starts_with(NOTE), "{heard:?}");
 }
 

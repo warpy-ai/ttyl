@@ -3745,11 +3745,14 @@ fn recent_transcript(db: &Connection, mate_id: &str, n: u32) -> rusqlite::Result
         .query_map(params![mate_id, n], |r| {
             let role: String = r.get(0)?;
             let text: String = r.get(1)?;
-            Ok(format!(
-                "{}: {}",
-                if role == "user" { "Owner" } else { "You" },
-                text
-            ))
+            // ttyld's own lines in the box (a stop, a consult, a reassign)
+            // were never the mate's words.
+            let who = match role.as_str() {
+                "user" => "Owner",
+                "system" => "ttyl",
+                _ => "You",
+            };
+            Ok(format!("{who}: {text}"))
         })?
         .collect::<rusqlite::Result<_>>()?;
     lines.reverse();
