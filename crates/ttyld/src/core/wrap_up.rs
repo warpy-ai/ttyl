@@ -390,7 +390,13 @@ impl Core {
                         return Ok(());
                     }
                 }
-                self.restart_with(id, |inner, spec| self.swap(inner, id, &to, spec))?;
+                // An imported session's own transcript is looked at first,
+                // outside the lock: an ACP agent is asked (core/backlog.rs).
+                let quiet = match &to {
+                    sessions::To::Session(s) => self.transcript_quiet(id, s),
+                    sessions::To::New(_) => false,
+                };
+                self.restart_with(id, |inner, spec| self.swap(inner, id, &to, quiet, spec))?;
                 // A session the owner reassigned moves once its mate has
                 // left it (core/sessions.rs).
                 self.reassign_due();

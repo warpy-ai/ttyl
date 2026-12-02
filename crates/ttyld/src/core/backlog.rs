@@ -10,7 +10,7 @@
 use std::collections::VecDeque;
 
 use super::*;
-use ttyl_api::api::SessionState;
+use ttyl_api::api::{SessionState, SessionView};
 
 /// The most messages a history keeps.
 pub const MAX_MESSAGES: usize = 200;
@@ -357,4 +357,227 @@ pub(super) fn note_native_id(db: &Connection, agent: &str, id: &str) -> Result<(
     )
     .map_err(|e| format!("couldn't keep that id: {e}"))?;
     Ok(())
+}
+
+// ---- pick up (docs/PROJECTS-PHASE-5.md, 5.4) ----------------------------
+//
+// A mate picks a backlog session up: 4.7's move from nobody
+// (core/sessions.rs, `move_to`). One transaction gives the mate the session
+// and its history, with a line in its box and a waiting note;
+// [`Core::switch_due`] moves the mate in once it is idle, and `swap`
+// continues the agent's own conversation when [`Imported::resumes`] says it
+// can, else replays the history with the brief. While the session is the
+// mate's current one, it runs in its own folder ([`Imported::launch_folder`]).
+
+/// How long the owner's own transcript has to be still before a mate
+/// continues it, so two writers never share one (Question 3).
+const QUIET_MS: i64 = 10 * 60_000;
+/// How long an ACP agent has to say whether it still lists a session.
+const LIST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// An imported session's life outside ttyl, as a pickup, a launch and a
+/// switch read it.
+#[derive(Debug, Clone)]
+pub(super) struct Imported {
+    /// The agent it ran on.
+    pub agent: String,
+    /// That agent's id for it.
+    pub native_id: String,
+    /// The folder it ran in, as the agent recorded it: `/tmp/…` from one,
+    /// `/private/tmp/…` from another, so compared by real path.
+    pub folder: PathBuf,
+    /// Its transcript's path, or `acp`.
+    pub source: String,
+    /// Its folder was gone at the import: never a native resume.
+    pub gone: bool,
+    /// Its last turn outside ttyl (Unix ms).
+    pub last_active: i64,
+    /// Its conversation is still the one the import found: no mate has
+    /// carried it on in one of its own.
+    pub untouched: bool,
+}
+
+/// Session `id`'s import, or `None` for ttyl's own.
+pub(super) fn imported(db: &Connection, id: &str) -> rusqlite::Result<Option<Imported>> {
+    db.query_row(
+        "SELECT i.agent, i.native_id, i.folder, i.source, i.gone, i.last_active,
+                s.agent = i.agent AND s.native_id IS i.native_id
+         FROM imports i JOIN sessions s ON s.id = i.session_id
+         WHERE i.session_id = ?1",
+        [id],
+        |r| {
+            Ok(Imported {
+                agent: r.get(0)?,
+                native_id: r.get(1)?,
+                folder: PathBuf::from(r.get::<_, String>(2)?),
+                source: r.get(3)?,
+                gone: r.get(4)?,
+                last_active: r.get(5)?,
+                untouched: r.get(6)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// An agent's name as the box and the brief give it: `Codex`, `Gemini CLI`.
+pub(super) fn agent_label(id: &str) -> String {
+    crate::agents::by_id(id).map_or_else(|| id.to_owned(), |a| a.label.into())
+}
+
+impl Imported {
+    /// Where its mate runs while it is the mate's current session: the
+    /// folder it ran in, when that still exists and belongs to the project
+    /// whose `layout` the mate has: inside one of its folders or checkouts,
+    /// or a linked worktree of one. With `worktrees` on only a linked
+    /// worktree does, so a mate never works in the owner's main checkout
+    /// (Question 4).
+    pub(super) fn launch_folder(
+        &self,
+        layout: &workspaces::Layout,
+        worktrees: bool,
+    ) -> Option<PathBuf> {
+        let real = scan::real_path(&self.folder).filter(|p| p.is_dir())?;
+        // The main checkout, when the folder is in a linked worktree.
+        let main = real
+            .ancestors()
+            .find_map(scan::git_root)
+            .and_then(|(root, _, linked)| linked.and(scan::real_path(&root)));
+        let reals = |dirs: &[&PathBuf]| -> Vec<PathBuf> {
+            dirs.iter().filter_map(|d| scan::real_path(d)).collect()
+        };
+        let belongs = if worktrees {
+            let repos = reals(&layout.repos.iter().collect::<Vec<_>>());
+            main.is_some_and(|m| repos.contains(&m))
+        } else {
+            let dirs = reals(
+                &std::iter::once(&layout.cwd)
+                    .chain(&layout.add_dirs)
+                    .collect::<Vec<_>>(),
+            );
+            let inside = |p: &Path| dirs.iter().any(|d| p.starts_with(d));
+            inside(&real) || main.is_some_and(|m| inside(&m))
+        };
+        belongs.then(|| self.folder.clone())
+    }
+
+    /// Whether a mate on `agent` that launches in `cwd` continues the
+    /// agent's own conversation instead of getting its history and a
+    /// brief: it runs on that agent, the session's folder is still there
+    /// and it launches there, the conversation is reachable (`shares`: for
+    /// Claude, the mate's profile is on the owner's plan, and the
+    /// transcript sits under that folder's slug), and its transcript is
+    /// `quiet` ([`Core::transcript_quiet`]).
+    pub(super) fn resumes(&self, agent: &str, cwd: &Path, shares: bool, quiet: bool) -> bool {
+        let real = |p: &Path| scan::real_path(p);
+        let here = real(&self.folder).is_some_and(|f| Some(f) == real(cwd));
+        let under_slug = || {
+            let under = Path::new(&self.source).parent().and_then(Path::file_name);
+            [Some(cwd.to_path_buf()), real(cwd)]
+                .into_iter()
+                .flatten()
+                .any(|c| under == Some(scan::claude_slug(&c).as_ref()))
+        };
+        self.agent == agent
+            && !self.gone
+            && here
+            && shares
+            && (agent != "claude" || under_slug())
+            && quiet
+    }
+}
+
+/// When a file last changed (Unix ms).
+fn changed_at(path: &Path) -> Option<i64> {
+    let at = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    let ms = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis();
+    i64::try_from(ms).ok()
+}
+
+/// Runs `work` to its end from code that may be on a runtime's thread or
+/// not: on a thread of its own, with a runtime of its own.
+fn block_on<T: Send>(work: impl std::future::Future<Output = T> + Send) -> Option<T> {
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .ok()?;
+            Some(rt.block_on(work))
+        })
+        .join()
+        .ok()
+        .flatten()
+    })
+}
+
+impl Core {
+    /// `POST /v1/sessions/{id}/pickup`: mate `mate` picks backlog session
+    /// `id` up. Refused unless the session is in the backlog and the mate
+    /// is an open mate in its project's roster, not a helper. One
+    /// transaction gives it the session and its history, a line in its box
+    /// and a waiting note; [`Core::switch_due`] moves it in once it is
+    /// idle, wrapping up the session it leaves. Returns the session as it
+    /// stands.
+    pub fn pick_up(&self, id: &str, mate: &str) -> Result<SessionView> {
+        {
+            let mut guard = self.lock();
+            let inner = &mut *guard;
+            let s = sessions::reassigned(&inner.db, id)?
+                .ok_or_else(|| CoreError::NotFound(format!("no session `{id}`")))?;
+            if s.state != SessionState::Backlog || !s.mate.is_empty() {
+                let has = match s.mate.as_str() {
+                    "" => String::new(),
+                    m => format!(": {} has it", sessions::holder(&inner.db, m)?.label),
+                };
+                return Err(CoreError::Conflict(format!(
+                    "“{}” isn't in the backlog{has}",
+                    s.title
+                )));
+            }
+            sessions::check_target(inner, &s, mate)?;
+            let found = imported(&inner.db, id)?.ok_or_else(|| {
+                CoreError::Internal(anyhow::anyhow!("backlog session {id} has no import"))
+            })?;
+            self.move_to(inner, &s, sessions::Source::Backlog(&found), mate)?;
+        }
+        self.switch_due(Some(mate));
+        let inner = self.lock();
+        Ok(inner.db.query_row(
+            &format!("{} WHERE s.id = ?1", sessions::SELECT_SESSIONS),
+            [id],
+            sessions::row_to_session,
+        )?)
+    }
+
+    /// Whether the transcript of the imported conversation that session `s`
+    /// would continue on mate `mate`'s agent can be continued now
+    /// ([`Imported::resumes`]): it is still where the import found it, and
+    /// nobody has written to it for ten minutes (Question 3). An ACP agent
+    /// is asked whether it still lists it, so this runs before the switch
+    /// takes the lock, and asks only when the mate runs on that agent.
+    pub(super) fn transcript_quiet(&self, mate: &str, s: &str) -> bool {
+        let found = {
+            let inner = self.lock();
+            let agent = inner
+                .live
+                .get(mate)
+                .map(|l| crate::agents::agent_of(l.rec.model.as_deref()).id);
+            imported(&inner.db, s)
+                .ok()
+                .flatten()
+                .filter(|i| i.untouched && !i.gone && Some(i.agent.as_str()) == agent)
+        };
+        let Some(i) = found else {
+            return false;
+        };
+        let changed = match i.source.as_str() {
+            "acp" => block_on(self.acp_listed(&i.agent, &i.native_id, LIST_DEADLINE))
+                .and_then(|listed| listed.map_err(|e| tracing::info!("{e}")).ok())
+                .flatten()
+                .map(|l| l.updated_at.unwrap_or(0)),
+            path => changed_at(Path::new(path)),
+        };
+        changed.is_some_and(|at| now_ms() - at >= QUIET_MS)
+    }
 }

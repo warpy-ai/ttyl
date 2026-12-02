@@ -809,12 +809,24 @@ impl Core {
     /// Writes the env file and MCP config for a mate's session, in the
     /// workspace of its current session (`sessions::runs_in`).
     fn prepare_launch(&self, inner: &Inner, rec: &Record) -> Result<LaunchSpec> {
-        self.launch_in(inner, rec, sessions::runs_in(&inner.db, rec))
+        let session = wrap_up::current_session(&inner.db, &rec.id)?;
+        self.launch_in(
+            inner,
+            rec,
+            sessions::runs_in(&inner.db, rec),
+            session.as_deref(),
+        )
     }
 
-    /// [`Core::prepare_launch`] for a session in workspace `n`, which a
+    /// [`Core::prepare_launch`] for `session` in workspace `n`, which a
     /// switch reads before the session is the mate's current one.
-    fn launch_in(&self, inner: &Inner, rec: &Record, n: u32) -> Result<LaunchSpec> {
+    fn launch_in(
+        &self,
+        inner: &Inner,
+        rec: &Record,
+        n: u32,
+        session: Option<&str>,
+    ) -> Result<LaunchSpec> {
         let ws = workspaces::load(&inner.db, n);
         let ws_env = workspaces::load_env(&self.cfg.data_dir, n);
         let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
@@ -870,8 +882,16 @@ impl Core {
         let mcp_config = dir.join("mcp.json");
         write_private(&mcp_config, &serde_json::to_string_pretty(&mcp).unwrap())?;
         // In the owner's directories, or in a worktree each
-        // (core/workspaces.rs `layout`).
-        let layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
+        // (core/workspaces.rs `layout`); an imported session in its own
+        // folder (core/backlog.rs, 5.4).
+        let mut layout = ws.layout(factory::profile_repos(&profile_dir), &workspace);
+        let imported = match session {
+            Some(s) => backlog::imported(&inner.db, s)?,
+            None => None,
+        };
+        if let Some(folder) = imported.and_then(|i| i.launch_folder(&layout, ws.worktrees)) {
+            layout.run_in(folder);
+        }
         let artifacts = self.artifact_folder(&rec.id, n)?;
         let memory = self.memory_of(inner, rec, n)?;
         // Read only, so not in `add_dirs` (docs/PROJECTS-PHASE-3.md,

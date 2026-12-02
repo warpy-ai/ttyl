@@ -152,6 +152,18 @@ impl Core {
         Ok(load.messages)
     }
 
+    /// Session `id` as ACP agent `agent` lists it now; `None` when it no
+    /// longer does. A pickup continues it natively only then (5.4).
+    pub(crate) async fn acp_listed(
+        &self,
+        agent: &str,
+        id: &str,
+        deadline: Duration,
+    ) -> Result<Option<Listed>> {
+        let list: List = self.helper(agent, Op::List, deadline).await?;
+        Ok(list.sessions.into_iter().find(|s| s.id == id))
+    }
+
     /// Runs the helper once for `agent` and reads what it printed.
     async fn helper<T: DeserializeOwned>(
         &self,

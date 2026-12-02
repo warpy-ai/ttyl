@@ -67,18 +67,7 @@ pub(super) fn brief(
             out.push_str(&format!("- {t}\n"));
         }
     }
-    let mut dirs = vec![spec.cwd.clone()];
-    for repo in &spec.repos {
-        let w = factory::worktree_path(&spec.workspace, &spec.repos, repo);
-        if !dirs.contains(&w) {
-            dirs.push(w);
-        }
-    }
-    for dir in dirs {
-        if let Some(state) = git_state(&dir) {
-            out.push_str(&format!("\n\nIn {}:\n{state}", dir.display()));
-        }
-    }
+    push_checkouts(&mut out, launch_dirs(spec));
     if !prs.is_empty() {
         match by {
             None => out.push_str("\n\nPull requests you linked:\n"),
@@ -98,6 +87,52 @@ pub(super) fn brief(
         }
     }
     out.trim_end().to_owned()
+}
+
+/// The brief for a session that ran on agent `from` outside ttyl, in
+/// `folder`, and goes on in `spec`'s folders (docs/PROJECTS-PHASE-5.md,
+/// 5.4): where that folder stands now, then where the mate works when that
+/// is somewhere else. There is no tool journal.
+pub(super) fn imported_brief(
+    from: &str,
+    folder: &Path,
+    spec: &crate::engine::LaunchSpec,
+) -> String {
+    let mut out = format!(
+        "This session ran in {from}, outside ttyl, in {}. ttyl kept its messages; here is \
+         where the folder stands now. Don't reply to this.",
+        folder.display()
+    );
+    let real = |p: &Path| super::scan::real_path(p).unwrap_or_else(|| p.to_path_buf());
+    let mut dirs = vec![folder.to_path_buf()];
+    for d in launch_dirs(spec) {
+        if !dirs.iter().any(|x| real(x) == real(&d)) {
+            dirs.push(d);
+        }
+    }
+    push_checkouts(&mut out, dirs);
+    out.trim_end().to_owned()
+}
+
+/// Where a mate launched with `spec` works: its folder, then its worktrees.
+fn launch_dirs(spec: &crate::engine::LaunchSpec) -> Vec<PathBuf> {
+    let mut dirs = vec![spec.cwd.clone()];
+    for repo in &spec.repos {
+        let w = factory::worktree_path(&spec.workspace, &spec.repos, repo);
+        if !dirs.contains(&w) {
+            dirs.push(w);
+        }
+    }
+    dirs
+}
+
+/// Each checkout's state among `dirs`, under its folder's name.
+fn push_checkouts(out: &mut String, dirs: Vec<PathBuf>) {
+    for dir in dirs {
+        if let Some(state) = git_state(&dir) {
+            out.push_str(&format!("\n\nIn {}:\n{state}", dir.display()));
+        }
+    }
 }
 
 /// The last `n` lines of the worker's tool journal.

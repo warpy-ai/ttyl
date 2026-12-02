@@ -776,6 +776,14 @@ pub struct ReassignSession {
     pub mate_id: String,
 }
 
+/// `POST /v1/sessions/{id}/pickup`: the mate that picks a backlog session
+/// up (docs/PROJECTS-PHASE-5.md, 5.4). The answer is the session, now that
+/// mate's, waiting until the mate moves in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PickUp {
+    pub mate_id: String,
+}
+
 /// What the router runs on: an agent, and a model as a mate's `model`
 /// names it (`haiku`, `gemini/gemini-3.5-flash-lite`), `None` for the
 /// agent's default.

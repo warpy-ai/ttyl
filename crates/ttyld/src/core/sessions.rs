@@ -27,7 +27,7 @@ pub(super) fn title_of(text: &str) -> Option<String> {
 
 /// The columns [`row_to_session`] reads, in its order. An imported
 /// session's `imports` row says where it came from.
-const SELECT_SESSIONS: &str =
+pub(super) const SELECT_SESSIONS: &str =
     "SELECT s.id, s.title, s.state, s.agent, s.mate_id, s.run_id, s.updated_at,
             (SELECT m.text FROM messages m
              WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up', 'memory_pass')
@@ -35,7 +35,7 @@ const SELECT_SESSIONS: &str =
             s.outcome, s.workspace, i.agent, i.folder, i.last_active, i.gone
      FROM sessions s LEFT JOIN imports i ON i.session_id = s.id";
 
-fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
+pub(super) fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
     let imported = match r.get::<_, Option<String>>(10)? {
         Some(agent) => Some(ImportedFrom {
             agent,
@@ -347,12 +347,15 @@ impl Core {
     /// [`Core::switch_session`] while the worker is stopped: steps 1 to 3
     /// of docs/PROJECTS-PHASE-2.md, "The data shape". `spec` is where the
     /// stopped worker ran; it becomes where the next one runs, the
-    /// workspace of the session it moves to.
+    /// workspace of the session it moves to. `quiet` says whether an
+    /// imported session's own transcript can be continued
+    /// ([`Core::transcript_quiet`], looked at before the lock).
     pub(super) fn swap(
         &self,
         inner: &mut Inner,
         mate_id: &str,
         to: &To,
+        quiet: bool,
         spec: &mut crate::engine::LaunchSpec,
     ) -> Result<Context> {
         let rec = open_live(inner, mate_id)?.rec.clone();
@@ -381,7 +384,7 @@ impl Core {
             [&next],
             |r| r.get(0),
         )?;
-        let launch = self.launch_in(inner, &rec, workspace)?;
+        let launch = self.launch_in(inner, &rec, workspace, Some(&next))?;
         let context = match to {
             To::New(_) => Context::Native,
             To::Session(to) => {
@@ -395,6 +398,9 @@ impl Core {
                     [to],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )?;
+                // The conversation an import found, until a mate carries
+                // it on in one of its own (docs/PROJECTS-PHASE-5.md, 5.4).
+                let outside = super::backlog::imported(&tx, to)?.filter(|i| i.untouched);
                 tx.execute(
                     "UPDATE sessions SET state = ?2, agent = ?3, ran_by = NULL WHERE id = ?1",
                     params![to, SessionState::Active.as_str(), agent],
@@ -408,8 +414,32 @@ impl Core {
                 let reachable = other.as_ref().is_none_or(|o| {
                     shares_history(agent, &self.cfg.profiles_dir, &o.profile, &rec.profile)
                 });
-                match id {
-                    Some(id)
+                let label = super::backlog::agent_label;
+                match (outside, id) {
+                    // It resumes where the owner left it, or gets its
+                    // history and where its folder stands.
+                    (Some(i), _) => {
+                        let shares = shares_history(
+                            agent,
+                            &self.cfg.profiles_dir,
+                            &rec.profile,
+                            &rec.profile,
+                        );
+                        if i.resumes(agent, &launch.cwd, shares, quiet) {
+                            std::fs::create_dir_all(&spec.sdk_home)?;
+                            std::fs::write(&file, &i.native_id)?;
+                            Context::Native
+                        } else {
+                            Context::Replay {
+                                brief: Some(super::switch::imported_brief(
+                                    &label(&i.agent),
+                                    &i.folder,
+                                    &launch,
+                                )),
+                            }
+                        }
+                    }
+                    (None, Some(id))
                         if was_on == agent
                             && ran_in == Some(launch.cwd.display().to_string())
                             && reachable =>
@@ -419,9 +449,6 @@ impl Core {
                         Context::Native
                     }
                     _ if was_on != agent => {
-                        let label = |a: &str| {
-                            crate::agents::by_id(a).map_or(a.to_owned(), |x| x.label.into())
-                        };
                         let by = other.as_ref().map(|o| o.label.as_str());
                         let ran = other.as_ref().map_or(mate_id, |o| o.id.as_str());
                         Context::Replay {
@@ -577,15 +604,33 @@ impl Core {
         before: Option<i64>,
         limit: u32,
     ) -> Result<Vec<SessionView>> {
+        self.workspace_sessions_in(n, None, before, limit)
+    }
+
+    /// [`Core::workspace_sessions`] in one state only, with `?state=`: the
+    /// project's backlog for ⌘K's pickup (docs/PROJECTS-PHASE-5.md, 5.4).
+    pub fn workspace_sessions_in(
+        &self,
+        n: u32,
+        state: Option<SessionState>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<SessionView>> {
         workspaces::check_n(n)?;
         let inner = self.lock();
         let mut stmt = inner.db.prepare(&format!(
             "{SELECT_SESSIONS} WHERE s.workspace = ?1 AND s.updated_at < ?2
+               AND (?4 IS NULL OR s.state = ?4)
              ORDER BY s.updated_at DESC, s.id LIMIT ?3"
         ))?;
         let out = stmt
             .query_map(
-                params![n, before.unwrap_or(i64::MAX), limit.min(500)],
+                params![
+                    n,
+                    before.unwrap_or(i64::MAX),
+                    limit.min(500),
+                    state.map(SessionState::as_str)
+                ],
                 row_to_session,
             )?
             .collect::<rusqlite::Result<_>>()?;
@@ -699,28 +744,32 @@ impl Core {
 // is its mate's current one, that mate wraps it up and clears; once it has
 // left, one transaction moves the session, its messages and a waiting note
 // for the new mate; [`Core::switch_due`] then moves that mate in when it is
-// idle, and `swap` picks native resume, replay or the brief.
+// idle, and `swap` picks native resume, replay or the brief. A pickup from
+// the backlog (core/backlog.rs, 5.4) is the same move from nobody.
 
-/// A session as a reassign reads it.
-struct Reassigned {
-    id: String,
-    mate: String,
-    workspace: u32,
-    run: Option<String>,
-    title: String,
+/// A session as a reassign or a pickup reads it.
+pub(super) struct Reassigned {
+    pub id: String,
+    /// `""` while it is in the backlog.
+    pub mate: String,
+    pub state: SessionState,
+    pub workspace: u32,
+    pub run: Option<String>,
+    pub title: String,
 }
 
-fn reassigned(db: &Connection, id: &str) -> rusqlite::Result<Option<Reassigned>> {
+pub(super) fn reassigned(db: &Connection, id: &str) -> rusqlite::Result<Option<Reassigned>> {
     db.query_row(
-        "SELECT mate_id, workspace, run_id, title FROM sessions WHERE id = ?1",
+        "SELECT mate_id, state, workspace, run_id, title FROM sessions WHERE id = ?1",
         [id],
         |r| {
             Ok(Reassigned {
                 id: id.into(),
                 mate: r.get::<_, Option<String>>(0)?.unwrap_or_default(),
-                workspace: r.get(1)?,
-                run: r.get(2)?,
-                title: r.get(3)?,
+                state: SessionState::parse(&r.get::<_, String>(1)?),
+                workspace: r.get(2)?,
+                run: r.get(3)?,
+                title: r.get(4)?,
             })
         },
     )
@@ -728,13 +777,21 @@ fn reassigned(db: &Connection, id: &str) -> rusqlite::Result<Option<Reassigned>>
 }
 
 /// A mate a session came from, open or archived.
-struct Holder {
+pub(super) struct Holder {
     id: String,
-    label: String,
+    pub label: String,
     profile: String,
 }
 
-fn holder(db: &Connection, id: &str) -> rusqlite::Result<Holder> {
+/// Where a moved session comes from.
+pub(super) enum Source<'a> {
+    /// Another mate's sessions (4.7).
+    Mate(&'a Holder),
+    /// The project's backlog: it ran outside ttyl (5.4).
+    Backlog(&'a super::backlog::Imported),
+}
+
+pub(super) fn holder(db: &Connection, id: &str) -> rusqlite::Result<Holder> {
     db.query_row(
         "SELECT number, name, profile FROM mates WHERE id = ?1",
         [id],
@@ -952,48 +1009,60 @@ impl Core {
                 }
                 return Ok(());
             }
-            let to_label = inner.live[&to].label();
-            inner.db.execute_batch("BEGIN")?;
-            let moved = move_rows(inner, &session, &from, &to, &to_label);
-            let lines = match moved.and_then(|l| inner.db.execute_batch("COMMIT").map(|_| l)) {
-                Ok(lines) => lines,
-                Err(e) => {
-                    let _ = inner.db.execute_batch("ROLLBACK");
-                    return Err(e.into());
-                }
-            };
-            self.publish_session_id(inner, s)?;
-            let mut stmt = inner.db.prepare(&format!(
-                "{SELECT_MESSAGES} WHERE m.session_id = ?1 AND m.kind != 'system' ORDER BY m.seq"
-            ))?;
-            let said: Vec<MessageView> = stmt
-                .query_map([s], row_to_message)?
-                .collect::<rusqlite::Result<_>>()?;
-            drop(stmt);
-            for message in said {
-                self.emit(StreamEvent::Message { message });
-            }
-            self.emit(StreamEvent::Message { message: lines });
-            Self::audit(
-                inner,
-                "session_move",
-                Some(&to),
-                &format!("{s} from {}", from.id),
-            );
-            // Both journals say where each session stands now.
-            for id in [&from.id, &to] {
-                if let Some(l) = inner.live.get(id) {
-                    if let Err(e) = self.memory_of(inner, &l.rec, runs_in(&inner.db, &l.rec)) {
-                        tracing::warn!("couldn't write {id}'s journal: {e}");
-                    }
-                    self.emit(StreamEvent::Mate {
-                        mate: Self::view(inner, l),
-                    });
-                }
-            }
+            self.move_to(inner, &session, Source::Mate(&from), &to)?;
             to
         };
         self.switch_due(Some(&to));
+        Ok(())
+    }
+
+    /// Gives session `s` to mate `to` in one transaction (`move_rows`),
+    /// then tells the app: the session, its messages in their new box and
+    /// the lines about it, and each journal where the session now stands.
+    pub(super) fn move_to(
+        &self,
+        inner: &mut Inner,
+        s: &Reassigned,
+        from: Source,
+        to: &str,
+    ) -> Result<()> {
+        let to_label = inner.live[to].label();
+        inner.db.execute_batch("BEGIN")?;
+        let moved = move_rows(inner, s, &from, to, &to_label);
+        let left = match moved.and_then(|l| inner.db.execute_batch("COMMIT").map(|_| l)) {
+            Ok(left) => left,
+            Err(e) => {
+                let _ = inner.db.execute_batch("ROLLBACK");
+                return Err(e.into());
+            }
+        };
+        self.publish_session_id(inner, &s.id)?;
+        let mut stmt = inner.db.prepare(&format!(
+            "{SELECT_MESSAGES} WHERE m.session_id = ?1 AND m.kind != 'system' ORDER BY m.seq"
+        ))?;
+        let said: Vec<MessageView> = stmt
+            .query_map([&s.id], row_to_message)?
+            .collect::<rusqlite::Result<_>>()?;
+        drop(stmt);
+        for message in said.into_iter().chain(left) {
+            self.emit(StreamEvent::Message { message });
+        }
+        let (action, detail, gave) = match from {
+            Source::Mate(h) => ("session_move", h.id.clone(), Some(h.id.as_str())),
+            Source::Backlog(i) => ("session_pickup", i.agent.clone(), None),
+        };
+        Self::audit(inner, action, Some(to), &format!("{} from {detail}", s.id));
+        // Both journals say where each session stands now.
+        for id in gave.into_iter().chain([to]) {
+            if let Some(l) = inner.live.get(id) {
+                if let Err(e) = self.memory_of(inner, &l.rec, runs_in(&inner.db, &l.rec)) {
+                    tracing::warn!("couldn't write {id}'s journal: {e}");
+                }
+                self.emit(StreamEvent::Mate {
+                    mate: Self::view(inner, l),
+                });
+            }
+        }
         Ok(())
     }
 }
@@ -1001,7 +1070,7 @@ impl Core {
 /// Why mate `to` can't take session `s`: it must be open, not a helper,
 /// not the session's own mate, in its project's roster, and without a
 /// session of its own in the session's run.
-fn check_target(inner: &Inner, s: &Reassigned, to: &str) -> Result<()> {
+pub(super) fn check_target(inner: &Inner, s: &Reassigned, to: &str) -> Result<()> {
     let b = open_live(inner, to)?;
     let name = b.label();
     if b.rec.parent.is_some() {
@@ -1038,20 +1107,32 @@ fn check_target(inner: &Inner, s: &Reassigned, to: &str) -> Result<()> {
 /// The rows a move changes, inside its transaction: the session, its
 /// messages (renumbered after everything else, with the wrap-up mark
 /// following its message), the line and the waiting note in it for the new
-/// mate, and the line in the first mate's box, which it returns.
+/// mate, and from a mate, the line in that mate's box, which it returns.
+/// From the backlog the line comes first: what follows it in the box ran
+/// outside ttyl.
 fn move_rows(
     inner: &mut Inner,
     s: &Reassigned,
-    from: &Holder,
+    from: &Source,
     to: &str,
     to_label: &str,
-) -> rusqlite::Result<MessageView> {
+) -> rusqlite::Result<Option<MessageView>> {
     let now = now_ms();
+    let gave = match from {
+        Source::Mate(h) => Some(h),
+        Source::Backlog(_) => None,
+    };
     inner.db.execute(
         "UPDATE sessions SET mate_id = ?2, reassign_to = NULL, ran_by = COALESCE(ran_by, ?3),
                 state = ?4, updated_at = ?5
          WHERE id = ?1",
-        params![s.id, to, from.id, SessionState::Waiting.as_str(), now],
+        params![
+            s.id,
+            to,
+            gave.map(|h| &h.id),
+            SessionState::Waiting.as_str(),
+            now
+        ],
     )?;
     let wrapped: Option<i64> = inner.db.query_row(
         "SELECT wrapped_at FROM sessions WHERE id = ?1",
@@ -1063,6 +1144,44 @@ fn move_rows(
         .prepare("SELECT id, seq FROM messages WHERE session_id = ?1 ORDER BY seq")?
         .query_map([&s.id], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<_>>()?;
+    let into = |inner: &mut Inner, role, kind, text: &str| -> rusqlite::Result<()> {
+        let msg = insert_message(inner, to, role, kind, text, None, None, None)?;
+        inner.db.execute(
+            "UPDATE messages SET session_id = ?2 WHERE id = ?1",
+            params![msg.id, s.id],
+        )?;
+        Ok(())
+    };
+    let (line, note) = match from {
+        Source::Mate(h) => (
+            format!("Reassigned from {} by the owner", h.label),
+            format!(
+                "The owner reassigned this session, “{}”, to you from {}. It is yours now: what \
+                 was said and done in it so far was {}'s. Carry the work on from where it \
+                 stands; if nothing is left to do, say so in one line.",
+                s.title, h.label, h.label
+            ),
+        ),
+        Source::Backlog(i) => {
+            let agent = super::backlog::agent_label(&i.agent);
+            let until = day(i.last_active);
+            (
+                format!(
+                    "Picked up “{}” from the backlog: it ran in {agent} until {until}",
+                    s.title
+                ),
+                format!(
+                    "The owner gave you this session from the project's backlog. It ran in \
+                     {agent}, outside ttyl, in {} until {until}. Carry the work on from where \
+                     it stands; if nothing is left to do, say so in one line.",
+                    i.folder.display()
+                ),
+            )
+        }
+    };
+    if gave.is_none() {
+        into(inner, Role::System, EventKind::Chat, &line)?;
+    }
     let mut wrapped_now = None;
     for (id, seq) in said {
         inner.seq += 1;
@@ -1078,31 +1197,12 @@ fn move_rows(
         "UPDATE sessions SET wrapped_at = ?2 WHERE id = ?1",
         params![s.id, wrapped_now],
     )?;
-    let into = |inner: &mut Inner, role, kind, text: &str| -> rusqlite::Result<()> {
-        let msg = insert_message(inner, to, role, kind, text, None, None, None)?;
-        inner.db.execute(
-            "UPDATE messages SET session_id = ?2 WHERE id = ?1",
-            params![msg.id, s.id],
-        )?;
-        Ok(())
+    let Some(from) = gave else {
+        into(inner, Role::User, EventKind::System, &note)?;
+        return Ok(None);
     };
-    into(
-        inner,
-        Role::System,
-        EventKind::Chat,
-        &format!("Reassigned from {} by the owner", from.label),
-    )?;
-    into(
-        inner,
-        Role::User,
-        EventKind::System,
-        &format!(
-            "The owner reassigned this session, “{}”, to you from {}. It is yours now: what \
-             was said and done in it so far was {}'s. Carry the work on from where it stands; \
-             if nothing is left to do, say so in one line.",
-            s.title, from.label, from.label
-        ),
-    )?;
+    into(inner, Role::System, EventKind::Chat, &line)?;
+    into(inner, Role::User, EventKind::System, &note)?;
     insert_message(
         inner,
         &from.id,
@@ -1113,6 +1213,14 @@ fn move_rows(
         None,
         None,
     )
+    .map(Some)
+}
+
+/// `12 Nov`: a day as a box's line names it.
+fn day(ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.with_timezone(&chrono::Local).format("%-d %b").to_string())
+        .unwrap_or_default()
 }
 
 /// Whether the mate's worker is in a turn, or holds or was just given a

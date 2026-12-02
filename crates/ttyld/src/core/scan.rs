@@ -20,6 +20,8 @@ mod tests;
 pub(crate) use acp::Role;
 #[cfg(test)]
 pub(crate) use acp::{Listed, Listing};
+pub(crate) use claude::slug as claude_slug;
+pub(crate) use resolve::{git_root, real_path};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::BufRead as _;

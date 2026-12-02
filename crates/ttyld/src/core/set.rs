@@ -64,7 +64,7 @@ impl super::Core {
     /// A mate's folder and where it works, resolved now. Reads folders,
     /// so it takes the lock only to look the mate up.
     fn layout_of(&self, id: &str) -> super::Result<(PathBuf, super::workspaces::Layout)> {
-        let (workspace, profile_dir, ws) = {
+        let (workspace, profile_dir, ws, imported) = {
             let inner = self.lock();
             let rec = inner
                 .live
@@ -74,13 +74,22 @@ impl super::Core {
                 .ok_or_else(|| super::CoreError::NotFound(format!("no open mate {id}")))?;
             let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
             let ws = super::workspaces::load(&inner.db, super::sessions::runs_in(&inner.db, &rec));
+            let imported = match super::wrap_up::current_session(&inner.db, id)? {
+                Some(s) => super::backlog::imported(&inner.db, &s)?,
+                None => None,
+            };
             (
                 profile_dir.join("workspaces").join(&rec.id),
                 profile_dir,
                 ws,
+                imported,
             )
         };
-        let layout = ws.layout(super::factory::profile_repos(&profile_dir), &workspace);
+        let mut layout = ws.layout(super::factory::profile_repos(&profile_dir), &workspace);
+        // An imported session runs in its own folder (core/backlog.rs).
+        if let Some(folder) = imported.and_then(|i| i.launch_folder(&layout, ws.worktrees)) {
+            layout.run_in(folder);
+        }
         Ok((workspace, layout))
     }
 

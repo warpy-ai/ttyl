@@ -195,7 +195,7 @@ fn resume_folder(path: &Path, first: &Path, relocated: Option<PathBuf>) -> PathB
 
 /// A folder's name under `projects/`: every character but a letter, a
 /// digit or `-` turned to `-`.
-fn slug(folder: &Path) -> String {
+pub(crate) fn slug(folder: &Path) -> String {
     folder
         .to_string_lossy()
         .chars()
