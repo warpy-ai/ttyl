@@ -12,6 +12,11 @@
 //! offers the table's models. `TTYL_AGENT_MODELS=off` asks none: each
 //! ask starts the real agent, which registers the folder it ran in
 //! within its own home, so tests and throwaway ttylds turn it off.
+//!
+//! Whether an ACP agent lists its sessions, for the import's scan, is kept
+//! with its answer ([`Catalog::listers`]). An ask over ACP learns it from
+//! the agent's `initialize`, and so does the scan's helper, which runs
+//! with asks off too.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,6 +47,22 @@ pub struct Agent {
     /// (docs/PROJECTS-PHASE-4.md, 4.2). Claude saves none, and Codex's
     /// thread is ephemeral.
     pub keeps_history: bool,
+    /// Where the import's scan finds the sessions it ran outside ttyl.
+    pub sessions: Sessions,
+}
+
+/// How the import's scan finds an agent's sessions
+/// (docs/PROJECTS-PHASE-5.md, 5.1 and 5.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sessions {
+    /// In its own session files (core/scan.rs). It is never started to
+    /// list them: Gemini CLI registers the folder it starts in in its home,
+    /// and offers no list.
+    Files,
+    /// `session/list` over the Agent Client Protocol, from the scan's
+    /// helper (core/scan/acp.rs), unless its `initialize` said it doesn't
+    /// list.
+    Acp,
 }
 
 /// A model as the table has it: `id` is the mate's whole `model`.
@@ -109,6 +130,7 @@ pub const AGENTS: &[Agent] = &[
         ],
         ask: Ask::Claude,
         keeps_history: false,
+        sessions: Sessions::Files,
     },
     Agent {
         id: "codex",
@@ -119,6 +141,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("codex", "Codex", DEFAULT)],
         ask: Ask::Codex,
         keeps_history: false,
+        sessions: Sessions::Files,
     },
     Agent {
         id: "antigravity",
@@ -129,6 +152,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("antigravity", "Antigravity", DEFAULT)],
         ask: Ask::Command(&["models"], Format::Tabbed),
         keeps_history: true,
+        sessions: Sessions::Acp,
     },
     Agent {
         id: "gemini",
@@ -139,6 +163,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("gemini", "Gemini", DEFAULT)],
         ask: Ask::Command(&["models", "-o", "json"], Format::GeminiJson),
         keeps_history: true,
+        sessions: Sessions::Files,
     },
     Agent {
         id: "opencode",
@@ -149,6 +174,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("opencode", "OpenCode", CONFIGURED)],
         ask: Ask::Command(&["models", "--verbose"], Format::OpenCode),
         keeps_history: true,
+        sessions: Sessions::Acp,
     },
     Agent {
         id: "cursor",
@@ -160,6 +186,7 @@ pub const AGENTS: &[Agent] = &[
         // `--list-models` names variants its ACP server refuses.
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
+        sessions: Sessions::Acp,
     },
     Agent {
         id: "copilot",
@@ -170,6 +197,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("copilot", "Copilot", DEFAULT)],
         ask: Ask::Acp(&["--acp"]),
         keeps_history: true,
+        sessions: Sessions::Acp,
     },
     Agent {
         id: "goose",
@@ -180,6 +208,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("goose", "Goose", CONFIGURED)],
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
+        sessions: Sessions::Acp,
     },
     Agent {
         id: "qwen",
@@ -190,6 +219,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("qwen", "Qwen", DEFAULT)],
         ask: Ask::Acp(&["--acp"]),
         keeps_history: true,
+        sessions: Sessions::Acp,
     },
     Agent {
         id: "kimi",
@@ -200,6 +230,7 @@ pub const AGENTS: &[Agent] = &[
         models: &[model("kimi", "Kimi", DEFAULT)],
         ask: Ask::Acp(&["acp"]),
         keeps_history: true,
+        sessions: Sessions::Acp,
     },
 ];
 
@@ -305,6 +336,18 @@ struct Answer {
     models: Vec<Offer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    /// Whether this program's ACP `initialize` offers `session/list`: from
+    /// an ask over ACP, or from the scan's helper, which also answers when
+    /// asks are off. `None` until one of them starts it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    lists_sessions: Option<bool>,
+}
+
+/// What an ask got: the models, and whether the agent lists its sessions
+/// when the ask ran its ACP `initialize`.
+struct Asked {
+    models: Vec<Offer>,
+    lists_sessions: Option<bool>,
 }
 
 #[derive(Default)]
@@ -443,40 +486,83 @@ impl Catalog {
             for ((a, _, stamp), result) in stale.iter().zip(results) {
                 let at = now_ms();
                 let before = state.answers.remove(a.id).unwrap_or_default();
-                let answer = match result {
-                    Ok(models) if !models.is_empty() => {
-                        tracing::info!("{} offers {} models", a.id, models.len());
-                        Answer {
-                            stamp: stamp.clone(),
-                            at,
-                            models,
-                            error: None,
-                        }
+                // What the same version said before stands where this ask
+                // says nothing.
+                let same = before.stamp == *stamp;
+                let (models, lists_sessions, error) = match result {
+                    Ok(asked) if !asked.models.is_empty() => {
+                        tracing::info!("{} offers {} models", a.id, asked.models.len());
+                        (asked.models, asked.lists_sessions, None)
                     }
                     other => {
-                        let e = other.err().map_or("no models".into(), |e| format!("{e:#}"));
-                        tracing::info!("couldn't ask {} for its models: {e}", a.id);
-                        // A failed ask keeps what the same version said before.
-                        let models = if before.stamp == *stamp {
-                            before.models
-                        } else {
-                            vec![]
+                        let (lists, e) = match other {
+                            Ok(asked) => (asked.lists_sessions, "no models".into()),
+                            Err(e) => (None, format!("{e:#}")),
                         };
-                        Answer {
-                            stamp: stamp.clone(),
-                            at,
-                            models,
-                            error: Some(e),
-                        }
+                        tracing::info!("couldn't ask {} for its models: {e}", a.id);
+                        let models = if same { before.models } else { vec![] };
+                        (models, lists, Some(e))
                     }
+                };
+                let answer = Answer {
+                    stamp: stamp.clone(),
+                    at,
+                    models,
+                    error,
+                    lists_sessions: lists_sessions.or(before.lists_sessions.filter(|_| same)),
                 };
                 state.answers.insert(a.id.into(), answer);
             }
             state.asking = false;
-            if let Ok(s) = serde_json::to_string_pretty(&state.answers) {
-                let _ = crate::util::write_private(&me.file, &s);
-            }
+            save(&me.file, &state.answers);
         });
+    }
+
+    /// The installed agents the import's scan asks for their sessions, each
+    /// with its program's stamp: every ACP one, unless that program's
+    /// `initialize` said it doesn't list. Never one the scan reads from
+    /// files.
+    pub fn listers(&self) -> Vec<(&'static Agent, String)> {
+        let installed = self.installed();
+        let state = self.lock();
+        installed
+            .into_iter()
+            .filter(|(a, _)| a.sessions == Sessions::Acp)
+            .filter_map(|(a, path)| {
+                let stamp = stamp(&path?);
+                let said = state
+                    .answers
+                    .get(a.id)
+                    .filter(|x| x.stamp == stamp)
+                    .and_then(|x| x.lists_sessions);
+                (said != Some(false)).then_some((a, stamp))
+            })
+            .collect()
+    }
+
+    /// Keeps whether program `stamp` of agent `id` lists its sessions, as
+    /// the scan's helper found from its `initialize`. An answer from
+    /// another version of it starts over, so its models are asked again.
+    pub fn learn_lists(&self, id: &str, stamp: &str, lists: bool) {
+        let mut state = self.lock();
+        let answer = state.answers.entry(id.into()).or_default();
+        if answer.stamp != stamp {
+            *answer = Answer {
+                stamp: stamp.into(),
+                ..Default::default()
+            };
+        }
+        if answer.lists_sessions != Some(lists) {
+            answer.lists_sessions = Some(lists);
+            save(&self.file, &state.answers);
+        }
+    }
+}
+
+/// Writes the answers to `agent-models.json`.
+fn save(file: &Path, answers: &BTreeMap<String, Answer>) {
+    if let Ok(s) = serde_json::to_string_pretty(answers) {
+        let _ = crate::util::write_private(file, &s);
     }
 }
 
@@ -528,7 +614,7 @@ async fn ask(
     program: &Path,
     cwd: &Path,
     path_var: Option<&std::ffi::OsStr>,
-) -> anyhow::Result<Vec<Offer>> {
+) -> anyhow::Result<Asked> {
     let command = |args: &[&str]| {
         let mut c = tokio::process::Command::new(program);
         c.args(args)
@@ -542,7 +628,7 @@ async fn ask(
         }
         c
     };
-    match a.ask {
+    let (models, lists_sessions) = match a.ask {
         Ask::Command(args, format) => {
             let mut c = command(args);
             c.stdin(std::process::Stdio::null());
@@ -550,7 +636,7 @@ async fn ask(
             if !out.status.success() {
                 bail!("it exited with {}", out.status);
             }
-            Ok(parse(format, &String::from_utf8_lossy(&out.stdout)))
+            (parse(format, &String::from_utf8_lossy(&out.stdout)), None)
         }
         Ask::Claude => {
             let mut p = Lines::start(command(&[
@@ -565,7 +651,7 @@ async fn ask(
             p.send(json!({"type": "control_request", "request_id": "ttyl", "request": {"subtype": "initialize"}}))
                 .await?;
             let r = p.until(|v| v["type"] == "control_response").await?;
-            Ok(claude_models(&r["response"]["response"]))
+            (claude_models(&r["response"]["response"]), None)
         }
         Ask::Codex => {
             let mut p = Lines::start(command(&["app-server"]))?;
@@ -578,7 +664,7 @@ async fn ask(
             p.send(json!({"id": 2, "method": "model/list", "params": {}}))
                 .await?;
             let r = p.until(|v| v["id"] == 2).await?;
-            Ok(codex_models(&r["result"]))
+            (codex_models(&r["result"]), None)
         }
         Ask::Acp(args) => {
             let mut p = Lines::start(command(args))?;
@@ -592,14 +678,19 @@ async fn ask(
             let new = p
                 .call(2, "session/new", json!({"cwd": cwd, "mcpServers": []}))
                 .await?;
+            let caps = &init["agentCapabilities"]["sessionCapabilities"];
             // Agents that can close a session drop the one just opened.
-            if !init["agentCapabilities"]["sessionCapabilities"]["close"].is_null() {
+            if !caps["close"].is_null() {
                 let id = new["sessionId"].clone();
                 let _ = p.call(3, "session/close", json!({"sessionId": id})).await;
             }
-            Ok(acp_models(&new))
+            (acp_models(&new), Some(!caps["list"].is_null()))
         }
-    }
+    };
+    Ok(Asked {
+        models,
+        lists_sessions,
+    })
 }
 
 /// A child speaking JSON lines on stdio; killed when dropped.

@@ -209,6 +209,17 @@ async fn asks_installed_agents_and_remembers() {
 done"#,
     );
     script(&bin, "gemini", "exit 3");
+    // An ACP server whose `initialize` offers a session list.
+    script(
+        &bin,
+        "copilot",
+        r#"while IFS= read -r line; do
+  case "$line" in
+    *'"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"list":{}}}}}' ;;
+    *'"session/new"'*) echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}' ;;
+  esac
+done"#,
+    );
     let data = dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
     let c = Catalog::new(&data, vec![bin.clone()], "/nonexistent/claude".into(), true);
@@ -237,12 +248,67 @@ done"#,
         ["cursor", "cursor/fast", "cursor/deep[effort=high]"]
     );
     assert_eq!(models(&l, "gemini"), ["gemini"]);
+    // The ACP asks' `initialize` says who lists sessions: Cursor's didn't
+    // offer it. Antigravity, asked by command, hasn't said. Gemini CLI is
+    // read from its files.
+    assert_eq!(listers(&c), ["antigravity", "copilot"]);
 
     // The answers outlive ttyld, and fresh ones aren't asked again.
     let again = Catalog::new(&data, vec![bin], "/nonexistent/claude".into(), true);
     assert_eq!(again.list(), l);
+    assert_eq!(listers(&again), ["antigravity", "copilot"]);
     again.refresh();
     assert!(!again.lock().asking);
+}
+
+fn listers(c: &Catalog) -> Vec<&'static str> {
+    c.listers().into_iter().map(|(a, _)| a.id).collect()
+}
+
+#[tokio::test]
+async fn with_asking_off_the_scans_helper_says_who_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    for name in ["agy", "cursor-agent", "gemini"] {
+        script(&bin, name, "exit 3");
+    }
+    let c = Catalog::new(
+        dir.path(),
+        vec![bin.clone()],
+        "/nonexistent/claude".into(),
+        false,
+    );
+    c.refresh();
+    settled(&c).await;
+    // Unknown until a helper starts them, and Gemini CLI never.
+    assert_eq!(listers(&c), ["antigravity", "cursor"]);
+
+    let (_, stamp) = c
+        .listers()
+        .into_iter()
+        .find(|(a, _)| a.id == "cursor")
+        .unwrap();
+    c.learn_lists("cursor", &stamp, false);
+    assert_eq!(listers(&c), ["antigravity"]);
+    // Kept across a restart, with the table's models still offered.
+    let again = Catalog::new(
+        dir.path(),
+        vec![bin.clone()],
+        "/nonexistent/claude".into(),
+        false,
+    );
+    assert_eq!(listers(&again), ["antigravity"]);
+    let cursor = again.list().into_iter().find(|a| a.id == "cursor").unwrap();
+    assert_eq!(cursor.models.len(), 1);
+    // A new version of the program is asked again.
+    std::fs::File::options()
+        .write(true)
+        .open(bin.join("cursor-agent"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(60))
+        .unwrap();
+    assert_eq!(listers(&again), ["antigravity", "cursor"]);
 }
 
 #[tokio::test]
