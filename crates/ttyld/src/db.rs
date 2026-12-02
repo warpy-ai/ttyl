@@ -348,6 +348,55 @@ CREATE TABLE IF NOT EXISTS recall_see_also (
 );
 "#;
 
+/// The sessions whose recall row may be out of date (core/recall.rs): every
+/// write that can change a session's row adds the session, and the next
+/// sync refreshes those rows and empties the table. A row reads the
+/// session, its owner messages and whether its mate is a helper. Created
+/// after the migrations, which add some of those columns.
+const RECALL_STALE: &str = r#"
+CREATE TABLE IF NOT EXISTS recall_stale (
+    session_id  TEXT NOT NULL PRIMARY KEY
+) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS recall_stale_session_insert AFTER INSERT ON sessions BEGIN
+    INSERT OR IGNORE INTO recall_stale VALUES (new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_session_update
+    AFTER UPDATE OF id, mate_id, workspace, title, outcome, wrapped_at, updated_at ON sessions
+BEGIN
+    INSERT OR IGNORE INTO recall_stale VALUES (old.id), (new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_session_delete AFTER DELETE ON sessions BEGIN
+    INSERT OR IGNORE INTO recall_stale VALUES (old.id);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_message_insert AFTER INSERT ON messages
+    WHEN new.role = 'user' AND new.session_id IS NOT NULL
+BEGIN
+    INSERT OR IGNORE INTO recall_stale VALUES (new.session_id);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_message_update
+    AFTER UPDATE OF session_id, seq, role, kind, text, created_at ON messages
+    WHEN old.role = 'user' OR new.role = 'user'
+BEGIN
+    INSERT OR IGNORE INTO recall_stale
+        SELECT old.session_id WHERE old.session_id IS NOT NULL
+        UNION SELECT new.session_id WHERE new.session_id IS NOT NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_message_delete AFTER DELETE ON messages
+    WHEN old.role = 'user' AND old.session_id IS NOT NULL
+BEGIN
+    INSERT OR IGNORE INTO recall_stale VALUES (old.session_id);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_mate_insert AFTER INSERT ON mates BEGIN
+    INSERT OR IGNORE INTO recall_stale SELECT id FROM sessions WHERE mate_id = new.id;
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_mate_update AFTER UPDATE OF id, parent_id ON mates BEGIN
+    INSERT OR IGNORE INTO recall_stale SELECT id FROM sessions WHERE mate_id IN (old.id, new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS recall_stale_mate_delete AFTER DELETE ON mates BEGIN
+    INSERT OR IGNORE INTO recall_stale SELECT id FROM sessions WHERE mate_id = old.id;
+END;
+"#;
+
 /// Consolidation passes of a project's memory (core/consolidate.rs): its
 /// lead merges subjects in a copy, and nothing changes until the owner
 /// accepts. `state` is a `MemoryPassState`. `base` is the project's
@@ -467,5 +516,6 @@ fn init(conn: &Connection) -> rusqlite::Result<()> {
             }
         }
     }
+    conn.execute_batch(RECALL_STALE)?;
     crate::core::sessions::backfill(conn)
 }
