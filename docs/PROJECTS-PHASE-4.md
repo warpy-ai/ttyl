@@ -1,0 +1,728 @@
+# Projects phase 4: plan
+
+Goal: a message to a project reaches the right mate without the owner
+naming one. **Fixed rules** decide first, as today. When none applies, one
+quick, tool-less **router call** on the lead's agent picks a mate and what
+it does with the message: continue its current session, switch back to an
+earlier one, clear into a new one, or a **new mate** the owner accepts with
+one key. A failure goes to the **lead**. The box shows the decision as a
+**chip** that one key undoes and one key reassigns. The owner can also
+**reassign** a session or a run, and a mate can **consult** another mate: a
+question that comes back with an answer and moves no work. All of it works
+the same for Claude, Codex and ACP mates. Design and decisions:
+[PROJECTS.md](PROJECTS.md).
+
+Not in phase 4:
+- importing sessions from other agents (phase 5)
+- the project view, the backlog and the session switcher (phase 6)
+- measuring the router call on past messages with a paid model (see
+  Questions, 6)
+
+## What the code says today
+
+- **The app decides who hears a message, not ttyld.** `route()` in
+  `app/src/lib/routing.ts` tries a leading `@mention`, then a leading name
+  (`eng, …`), then an inline mention, then the sticky target, then nothing.
+  `toRequest` sends ids only (`names: []`). With no target, the request
+  carries no targets, and `Core::send` starts a new mate (`core.rs`, the
+  `targets.is_empty()` branch). The bar's chip for that case reads "new".
+- **How a message was addressed is thrown away.** `Route.source`
+  (`mention`, `leading`, `sticky`) stays in the app. The stored text has the
+  mentions and leading names removed. So no stored message says whether the
+  owner named its mate.
+- **"A reply inside a session" is the sticky target.** There is no input in
+  a box. Clicking a box or pressing ⌘1–9 sets the bar's target to its mate
+  (`Window.tsx`, `shortcuts.ts`), and the box's answer buttons post straight
+  to its mate id (`Box.tsx`).
+- **`@all` is every open mate in every workspace** (DESIGN.md, "Addressing
+  rules and conflicts"), not a project's roster. `@name:N` picks workspace
+  N's `name` when two workspaces have one. A name sent by the CLI or the
+  owner's MCP (`targets.names`) reaches an open mate of that name in any
+  workspace (`resolve_targets`), while 3.3's roster rule covers mates'
+  lookups.
+- **The phone never routes.** `AppModel.swift` sends to one mate id
+  (`send(_:to:)`) or starts a mate (`startMate`, `SendMessage(newMate:)`).
+- **Switching back already exists, as a waiting message.** A message stored
+  with another session's `session_id` waits there, and `switch_due`
+  (`core/sessions.rs`) moves the mate to that session once it is idle,
+  wrapping up the one it leaves (3.1). Handoffs and artifact comments use
+  it. `swap` carries undelivered owner messages with no session into the
+  next session. `Core::unqueue` takes back a message the worker hasn't
+  taken.
+- **A session can't change mates.** `switch` refuses a session whose
+  `mate_id` isn't the mate's, and every message is keyed by `mate_id`, so a
+  mate's box and its replayed history only read its own messages.
+- **Handoff** (`core/factory.rs`) finds the receiver by number, or by name
+  in the sender's roster, or starts a role profile of that name. Any other
+  name is an error for the sender. Limits: 12 per run, 30 per mate per hour.
+- **The lead is a private function of the consolidation pass**
+  (`consolidate::lead`): the open mate whose own workspace it is, created
+  first, helpers and invited guests aside. Nothing lets the owner pick one.
+- **Mates have no role.** Only the team's role profiles have a one-line
+  `blurb` (`factory::ROLES`). The router has nothing else to read.
+- **Recall** (`core/recall.rs`) keeps one row per session: its title, then
+  its outcome and its first request. `search` always runs for one asking
+  mate. There is no project-wide search, which the router needs.
+- **ttyld never sends a prompt outside a mate's worker.** `agents.rs` speaks
+  each agent's protocol, but only to list models (#216). The channel
+  (`ttyl-sdk`) has no one-shot mode. Codex and ACP mates reach ttyl's tools
+  through ttyl's MCP server (`recall` among them), and `handoff`,
+  `read-box` and `show-box` also as shell commands (MATE-CLI.md).
+- **`MessageView` has no route.** The bar's chips are the targets before a
+  send. After it, the bar shows `→ eng` for 1.5 seconds.
+- **Every phase 3 PR is merged** (3.4 #213, 3.6 #210, C11 #209, C7 #206 and
+  memory with no approval #211), so phase 4 starts from a clean trunk.
+
+## Measured on the owner's Mac
+
+Run on 2026-12-02 with
+[`scripts/router-proto/router_proto.py`](../scripts/router-proto/router_proto.py),
+which reads a copy of the database and reads transcripts in place. It calls
+no model and prints counts only. Rerun with
+`python3 -I scripts/router-proto/router_proto.py` (about 6 seconds).
+
+**The installed app's database has almost nothing to measure.** The
+database was copied at 00:40. It has 4 mates in 2 workspaces and 5 owner
+chat messages:
+
+| Where it went | Messages |
+| --- | ---: |
+| The only open mate in its workspace (a fixed rule) | 3 |
+| A new mate it started | 1 |
+| One of three open mates (contested) | 1 |
+| Addressed by an explicit `@mention` | unknown |
+
+Mentions can't be counted, because the app strips them before sending (see
+above). On the one contested message, the most recent mate scores 0 of 1,
+because there wasn't one. Recall scores 0 of 1, because nothing was
+indexed. The lead scores 1 of 1. The memory folder has 46 mate folders and
+no subject files. One message measures nothing, so phase 4 collects its
+own labels from 4.0 on.
+
+**A proxy with more data: the owner's Claude Code conversations.** There
+are 908 top-level session files. After dropping 939 machine-written prompts
+(agent kickoffs, notifications, compactions) and 104 in scratch or home
+folders, 2,870 owner prompts remain, in 395 conversations across 28
+projects. Forks and resumes count as one conversation. In one project, each prompt went to one
+conversation, which plays the part of a mate's session:
+
+| Where each prompt went | Share |
+| --- | ---: |
+| The same conversation as the project's previous prompt | 70.4% (2,020) |
+| A new conversation | 13.8% (395) |
+| A parallel conversation, active in the last 6 hours | 13.5% (387) |
+| An older conversation, resumed | 2.4% (68) |
+
+Picking among earlier conversations, for the 2,475 prompts that went to one
+(recall@1):
+
+| Arm | All | Parallel | Resumed |
+| --- | ---: | ---: | ---: |
+| Random among earlier conversations (expected) | 12.2% | 5.2% | 4.2% |
+| Sticky: the previous prompt's conversation | 81.6% | 0% | 0% |
+| Recall over first requests, as 3.5 indexes a session | 11.8% | 15.5% | 16.2% |
+| Recall top 1, else sticky | 33.8% | 15.5% | 16.2% |
+| Sticky if recall matches it at all, else recall | 45.9% | 11.1% | 13.2% |
+| Sticky within 15 minutes, else recall | 67.1% | 1.3% | 11.8% |
+| Recall over each conversation's prompts so far (2,000 characters) | 30.6% | 27.6% | 25.0% |
+
+Skipping the call when the project's previous prompt came within N minutes:
+
+| N | Prompts it covers | Went to the same conversation |
+| ---: | ---: | ---: |
+| 1 | 13.5% | 47.0% |
+| 5 | 42.6% | 64.7% |
+| 15 | 68.7% | 71.2% |
+| 60 | 83.6% | 72.5% |
+
+What limits the numbers:
+- **Short prompts.** Of the 455 prompts that left the previous
+  conversation, 133 search 3 words or fewer. Recall over each
+  conversation's prompts finds 14% of those, 27% at 4 to 9 words, and 39% at
+  10 or more.
+- **Rows hold only the owner's words.** The proxy has no outcome lines. A
+  ttyl session row has its wrap-up outcome, which the proxy can't test.
+- **One project is 44% of the prompts** (1,268), so it weighs on every
+  number.
+- **Every proxy prompt was addressed.** The owner typed it into a chosen
+  window, which in ttyl is a mention or the focused box. The proxy says what
+  each rule would have picked. It can't say how many messages arrive with
+  no target.
+- **The 6-hour line** splits parallel from resumed. The two together (455)
+  don't depend on it.
+
+What it decides:
+1. **The sticky target stays a fixed rule, and recall never overrides it.**
+   Every arm that lets keyword recall leave the sticky target loses 14 to 48
+   points against sticky alone.
+2. **Recall is a hint in the router's prompt, not the decision.** Its rows
+   should carry each session's recent requests, which raised recall on
+   prompts to a parallel conversation from 15.5% to 27.6% (random: 5.2%).
+   That is 4.3.
+3. **No skip by recency.** PROJECTS.md suggested skipping the call while one
+   mate has been talking for the last few minutes. A prompt within a minute
+   of the last one went to the same conversation only 47% of the time. The
+   sticky rule already covers a conversation in progress.
+4. **New work is common.** 13.8% of prompts started a conversation. Clear
+   and propose are not edge cases.
+5. **Whether a model call beats these rules is unmeasured.** Phase 4 logs
+   every route, undo and reassign (4.0), and its precision is read from
+   those labels.
+
+**The router call, with a stub.** The prompt and the parser are in the
+script, run on three synthetic examples. The parser turns a valid
+switch-back and a valid proposal into decisions, and sends a reply with no
+JSON to the lead. The prompt is 1.2 to 1.3 KB (about 310 to 325 tokens) for
+3 mates. With 9 mates, 5 sessions each, 5 recall hits and a 500-character
+message, it is 12.4 KB (about 3,100 tokens). Latency and cost weren't
+measured, since no model was called.
+
+## The data shape
+
+Everything else follows from this.
+
+```rust
+// db.rs
+routes(
+    id          TEXT PRIMARY KEY,   -- rt_…
+    workspace   INTEGER NOT NULL,
+    rule        TEXT NOT NULL,      -- RouteRule
+    decision    TEXT NOT NULL,      -- RouteDecision, JSON
+    state       TEXT NOT NULL,      -- RouteState
+    text        TEXT NOT NULL,      -- what the owner sent
+    attachments TEXT,
+    msg_id      TEXT,               -- the message it delivered
+    why         TEXT,               -- why it went to the lead
+    call_ms     INTEGER,            -- the router call's time, NULL without one
+    replaced_by TEXT,               -- the route a reassign made
+    created_at  INTEGER NOT NULL,
+    resolved_at INTEGER
+)
+messages.route_id  TEXT NULL
+workspaces.lead    TEXT NULL      -- the owner's pick; NULL is 3.6's rule
+mates.role         TEXT NULL      -- one or two lines the router reads
+
+// crates/ttyl-api
+enum Via { Mention, Leading, Sticky, Box, New }        // SendMessage.via
+enum RouteRule { Mention, Leading, Sticky, Box, New, OnlyMate, Router, Lead, Owner, Unknown }
+enum RouteDecision {
+    Continue   { mate_id },                     // its current session
+    SwitchBack { mate_id, session_id },         // one of its earlier sessions
+    Clear      { mate_id, title: Option<String> },
+    Propose    { name, role },                  // waits for the owner
+}
+enum RouteState { Deciding, Delivered, Proposed, Undone, Reassigned }
+SendMessage += via: Option<Via>, route: Option<u32>   // route it in project n
+MessageView += route: Option<RouteView>               // the chip
+StreamEvent += Route { route: RouteView }
+
+// core
+enum Into { Current, Session(String), New { title: Option<String> } }
+fn deliver(…, into: Into)            // the one step every decision ends in
+fn quick_call(mate_id, Ask) -> Result<String>
+```
+
+Why this shape:
+- **A route is its own row.** A proposal has no mate and no message yet.
+  Undo and reassign need the text after the message is gone. And every row
+  is a label: which rule, which decision, and whether the owner undid or
+  reassigned it. That is the number phase 4 can't measure today.
+- **Every owner message gets a route**, fixed rules included, so a count of
+  mentions, sticky sends and router calls is a query.
+- **The app keeps the fixed rules it already runs** (mention, leading name,
+  sticky, the focused box) and says which one it used in `via`. ttyld runs
+  the rest: one mate in the project, the router call, and the lead. The
+  Mac, the phone and the CLI share one router.
+- **`route` is explicit.** A request with no targets and no `route` starts
+  a new mate, as the phone and the CLI send today. Nothing changes for an
+  old client.
+- **The decisions reuse the waiting-message mechanism.** `SwitchBack`
+  stores the message in session S. `Clear` makes a new `waiting` session
+  titled T in the project and stores the message there. In both cases
+  `switch_due` moves the mate when it's idle, with 3.1's wrap-up first.
+  `Continue` is today's delivery. PROJECTS.md asked for one step that every
+  way of assigning work ends in. `deliver` with `Into` is that step.
+- **The router call never touches a worker.** `quick_call` starts the
+  agent once, in `<data>/quick/`, with no tools, no ttyl MCP server, no
+  memory folders and no saved session where the agent allows it, and stops
+  it after one answer. A sleeping lead stays asleep. Phase 5's scan already
+  leaves out ttyl's data folder.
+
+Routing a message with `route: n`:
+
+1. The project has no open mate: start one, as today (rule `new`).
+2. It has one: that mate continues (rule `only_mate`).
+3. Otherwise, one quick call on the lead's agent:
+   - Its prompt holds the roster (name, role, then the current session and
+     the 4 newest others, each as id, title and outcome), the top 5 recall
+     hits for the message across the project, and the message cut to 2,000
+     characters. The prompt is cut to 8 KB by dropping older sessions first.
+   - The model is the lead agent's fastest model in the catalog (#216):
+     the one whose hint is "fastest", else the agent's default (Question 2).
+   - The answer is one JSON object, parsed as in the prototype. A mate or
+     session that isn't in the roster, a reply with no JSON, an error, or no
+     answer in 10 seconds sends it to the lead, with `why` saying which.
+4. The route is `deciding` while the call runs. Messages sent to the same
+   project meanwhile queue behind it, in order.
+
+Undo and reassign:
+
+| The route's message | Undo | Reassign to mate B |
+| --- | --- | --- |
+| Deciding | Drops the call's answer. | Undo, then B. |
+| Not taken by the worker | `unqueue` it, and drop the empty session a `Clear` made. | Undo, then B. |
+| Taken, not answered | Stops the turn, marks the message withdrawn. A switch already made stays. | Undo, then B. |
+| Answered | Refused. | B gets the text. The first mate keeps its answer. |
+| Proposed | Nothing to undo but the card. | B gets it. |
+
+Undo puts the text and attachments back in the bar. A reassign is a new
+route with rule `owner`, and the old one reads `reassigned` with
+`replaced_by`.
+
+Consult is one quick call on the consulted mate's agent and model, never a
+turn in its box. The call sees that mate's persona, memory index, journal,
+recall hits for the question and the last 10 messages of its current
+session, so it can answer from what it knows. It can't read files or run
+anything, so it can't take on work, wait on a busy mate, or call back
+(Question 4).
+
+## PRs in landing order
+
+| PR | Change | Depends on | Touches |
+| --- | --- | --- | --- |
+| 4.0 | Every message records how it found its mate | trunk | `crates/ttyld/src/db.rs`, `core.rs` (`send`, `deliver`), `core/routes.rs` (new), `crates/ttyl-api/src/api.rs`, `crates/ttyld/src/bin/ttyl.rs`, `mcp.rs`, `app/src/lib/routing.ts`, `types.ts`, `demo.ts`, `views/Bar.tsx`, `views/Box.tsx`, `ios/TtylKit/Sources/TtylKit/Models.swift`, `ios/App/AppModel.swift`, `scripts/router-proto/router_proto.py`, `docs/SPEC.md` |
+| 4.1 | The lead and roles | 4.0 | `db.rs`, `core/roster.rs`, `core/consolidate.rs`, `core/workspaces.rs`, `core.rs` (`patch`), `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/lib/palette.ts`, `roster.ts`, `demo.ts`, `i18n/pt-BR.ts`, `views/Workspaces.tsx`, `views/Box.tsx`, `docs/SPEC.md` |
+| 4.2 | The quick call | trunk | `channel/src/ask.ts` (new), `sdk-main.ts`, `codex.ts`, `acp.ts`, `channel/test/ask.test.ts` (new), `crates/ttyld/src/core/quick.rs` (new), `core.rs`, `engine.rs`, `paths.rs` |
+| 4.3 | Recall rows carry each session's recent requests | trunk | `crates/ttyld/src/core/recall.rs`, `crates/ttyld/tests/recall_perf.rs`, `docs/SPEC.md` |
+| 4.4 | The router | 4.0, 4.1, 4.2, 4.3 | `crates/ttyld/src/core/router.rs` (new), `core.rs` (`send`, `deliver`), `core/sessions.rs` (`start`), `core/recall.rs` (project search), `crates/ttyl-api/src/api.rs`, `app/src/lib/routing.ts`, `views/Bar.tsx`, `commands-builtin.ts`, `demo.ts`, `i18n/pt-BR.ts`, `docs/SPEC.md`, `docs/DESIGN.md`, `docs/BEHAVIOR.md` |
+| 4.5 | Chips: undo and reassign | 4.4 | `core/routes.rs`, `core.rs` (`unqueue`, `stop`), `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/views/Bar.tsx`, `views/Box.tsx`, `lib/palette.ts`, `lib/history.ts`, `demo.ts`, `i18n/pt-BR.ts`, `styles.css`, `docs/DESIGN.md` |
+| 4.6 | Proposed mates | 4.5 | `core/routes.rs`, `core/factory.rs` (`handoff_target`), `api.rs`, `crates/ttyl-api/src/api.rs`, `channel/src/tools.ts`, `app/src/views/Bar.tsx`, `components/Proposal.tsx` (new), `lib/palette.ts`, `demo.ts`, `i18n/pt-BR.ts` |
+| 4.7 | Owner reassign of a session or run | 4.5 | `core/sessions.rs`, `core/wrap_up.rs`, `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/views/Box.tsx` (session menu), `views/Huddle.tsx`, `lib/palette.ts`, `demo.ts`, `i18n/pt-BR.ts` |
+| 4.8 | Consult | 4.2 | `crates/ttyld/src/core/consult.rs` (new), `core.rs` (frame), `crates/ttyl-api/src/channel.rs`, `channel/src/tools.ts`, `protocol.ts`, `channel/src/agent-env.ts`, `docs/SPEC.md`, `docs/BEHAVIOR.md` |
+| 4.9 | The phone | 4.6, 4.7 | `ios/TtylKit/Sources/TtylKit/Models.swift`, `Client.swift`, `ios/App/AppModel.swift`, `ios/App/Views/MateScreen.swift`, the start sheet, `Demo.swift`, `Localizable.xcstrings` |
+
+The queue:
+
+| # | PR | Waits for | Why there |
+| --- | --- | --- | --- |
+| 1 | 4.0 | trunk | every later PR writes or reads a route |
+| 1 | 4.2 | trunk | the channel and a new module only |
+| 1 | 4.3 | trunk | `recall.rs` only |
+| 2 | 4.1 | 4.0 | both append migrations and edit `api.rs` |
+| 2 | 4.8 | 4.2 | a new module and `tools.ts`, in parallel with 4.1 |
+| 3 | 4.4 | 4.0, 4.1, 4.2, 4.3 | |
+| 4 | 4.5 | 4.4 | `Bar.tsx` and `Box.tsx` |
+| 5 | 4.6 | 4.5 | `Bar.tsx` |
+| 5 | 4.7 | 4.5 | `Box.tsx`, in parallel with 4.6 |
+| 6 | 4.9 | 4.6, 4.7 | iOS only |
+
+Rows with the same number run at once. Each one waits for the rows named
+in "Waits for", not for every row above it. Migrations are appended to
+`MIGRATIONS` in landing order.
+
+Review-gated (the owner tries them before merge): **4.1** (lead and role
+menus), **4.4** (a message with no target now routes), **4.5** (chips and
+their keys), **4.6** (the proposal card), **4.7** (reassign menus), **4.8**
+(consult lines in both boxes) and **4.9** (the phone). 4.0, 4.2 and 4.3
+change no interaction.
+
+Tauri shell checks: **4.0, 4.1, 4.4, 4.5, 4.6, 4.7 and 4.8** touch
+`crates/ttyl-api`. Each runs, with `scripts/tauri.sh`'s `CARGO_TARGET_DIR`:
+`cargo fmt --manifest-path app/src-tauri/Cargo.toml --check`,
+`cargo clippy --manifest-path app/src-tauri/Cargo.toml -- -D warnings`, and
+`cargo test --manifest-path app/src-tauri/Cargo.toml`.
+
+Every live box runs a throwaway ttyld, never the owner's:
+`TTYL_DATA_DIR=/tmp/t4/d`, `TTYL_PROFILES_DIR=/tmp/t4/p`,
+`TTYL_MEMORY_DIR=/tmp/t4/m`, `TTYL_SOCKET=/tmp/t4/s.sock`, and
+`TTYL_SECRETS=file`. Workspace 1 has dirs `/tmp/t4/r`. Stop any Vite server
+on 1420 afterwards.
+
+## 4.0 Every message records how it found its mate
+
+- [ ] Depends on: trunk.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `routes` and `messages.route_id`. Each owner chat message gets one
+    route per mate it reaches: `Continue` to that mate, state `delivered`,
+    and the rule from `via`.
+  - `SendMessage.via`. The app maps `Route.source` to `mention`, `leading`
+    or `sticky`. The box's answer buttons and the phone's mate screen send
+    `box`, and a new mate `new`. A request with no `via` is stored as `unknown`, so old
+    clients keep working.
+  - `MessageView.route`, with the rule only. No chip shows yet.
+  - `router_proto.py ttyl` reads `routes` when the table exists and counts
+    each rule, instead of reporting mentions as unknown.
+- [ ] Result: nothing visible. From here on, every owner message says how
+  it was addressed.
+- [ ] Unit: a mention, a leading name, a sticky send, a box answer, a phone
+  send and a new mate each store one route with that rule. `@all` stores one
+  per mate. A body with no `via` stores `unknown`. All of `core/tests.rs`
+  passes unchanged. App: `toRequest` carries `via` for each source.
+- [ ] Live: the app in the browser demo against a throwaway ttyld. Send
+  `@eng hi`, then `and again` (sticky), then click a box's answer button.
+  It passes when `sqlite3 /tmp/t4/d/ttyl.db "SELECT rule FROM routes ORDER
+  BY created_at"` prints `mention`, `sticky`, `box`, and
+  `router_proto.py ttyl --db /tmp/t4/d/ttyl.db` counts them.
+- [ ] Perf: n/a. One insert per message.
+
+## 4.1 The lead and roles
+
+- [ ] Depends on: 4.0.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `workspaces.lead` and `mates.role`, with `WorkspaceView.lead` and
+    `MateView.role`.
+  - `roster::lead(inner, n)`: the owner's pick while it is open and in the
+    roster, else 3.6's rule, moved here from `consolidate.rs`. A guest can be
+    picked. The consolidation pass calls it.
+  - A role defaults to the team role's `blurb` for `pm`, `eng` and
+    `review`, and to none otherwise. `PATCH /v1/mates/{id} {role}` takes at
+    most 200 characters. `PATCH /v1/workspaces/{n} {lead}` takes a mate in
+    the roster, or null for the default.
+  - App: ⌘K "Make <mate> <project>'s lead" and "Set <mate>'s role…", the
+    same two in the mate menu, the lead marked in the workspace row, and the
+    role under the mate's name in its box header. The demo and pt-BR have
+    them.
+- [ ] Result: the owner sees who leads each project and can change it. Each
+  mate says what it covers, and the router reads that.
+- [ ] Unit: the default lead is the first own open mate; a pick wins; an
+  archived pick falls back to the default; a guest can lead; the
+  consolidation pass goes to the picked lead; a team mate has its blurb as
+  its role. App: `lib/palette.test.ts` shows the entries only where they
+  apply.
+- [ ] Live: keyboard only, in the demo and then against a throwaway ttyld.
+  Make `review` the lead, archive it, and reopen the workspace row. It
+  passes when the mark moves to `pm`, and `GET /v1/workspaces/1` answers
+  `lead: null` with the row marking `pm`.
+- [ ] Perf: n/a.
+- [ ] Review gate: the owner picks a lead and sets a role in the app.
+
+## 4.2 The quick call
+
+- [ ] Depends on: trunk.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `ttyl-sdk` with `TTYL_ASK=1` reads `{prompt, system, model}` on stdin,
+    prints `{text}` on stdout, and exits.
+    - Claude: the Agent SDK's `query` with no tools, one turn, no setting
+      sources and no saved session, in the profile's auth mode (rule 3).
+    - Codex: the app server, a read-only sandbox, approvals never, one turn.
+    - ACP: `session/new` in `<data>/quick/` with no MCP servers, one
+      `session/prompt`, every permission request denied, and
+      `session/close` when the agent offers it.
+  - `core/quick.rs`: `quick_call(mate_id, Ask)` builds the launch from the
+    mate's profile and model as `prepare_launch` does, but runs in
+    `<data>/quick/` with no add-dirs, no memory and no ttyl tools, and kills
+    it at the deadline. At most two run at once. Each call is audited as
+    `quick_call` with its agent, model, time and bytes in and out.
+- [ ] Result: ttyld can ask any mate's agent one question and get text
+  back, without touching that mate's worker or conversation.
+- [ ] Unit: the channel's fake Codex and ACP agents answer one prompt; a
+  permission request is denied; `session/close` is called when offered. For
+  Claude, the options passed to `query` (no tools, one turn, no saved
+  session), as `sdk.test.ts` checks options today. ttyld: the deadline kills
+  the call; a nonzero exit is an error; a third call waits for a free slot.
+- [ ] Live: one call per installed agent: "Answer with the word lantern and
+  nothing else." It passes when the text is `lantern`, the transcript shows
+  no tool call, and the agent's own session list gains nothing: no new file
+  under `~/.claude/projects` for the quick folder, and nothing in an ACP
+  agent's `session/list` when it can close sessions.
+- [ ] Perf: the number PROJECTS.md asks for. Time from spawn to answer, ten
+  cold calls per agent, p50 and p95, with bytes in and out. There is no
+  trunk baseline. The comparison is 3.1's measured Claude turn, 2.3 to 3.6
+  seconds. It fails above 6 seconds at p50 for Claude on Haiku, since the
+  router waits at most 10.
+
+## 4.3 Recall rows carry each session's recent requests
+
+- [ ] Depends on: trunk.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - A session's row in `recall_docs` keeps its title, outcome and first
+    request, and adds its later owner messages, newest last, cut to their
+    newest 2,000 characters.
+  - `sync_sessions` already rewrites a row when its body changes. A session
+    row changes when an owner message arrives, not on every mate reply.
+- [ ] Result: the router's hints and a mate's `recall` find the session a
+  follow-up belongs to more often. The proxy measured 15.5% to 27.6% on
+  prompts to a parallel conversation, against 5.2% for random.
+- [ ] Unit: a session with three owner messages has all three in its row;
+  a word only the third one has finds it; a rebuild from scratch gives the
+  same rows; the 2 KB answer cap holds.
+- [ ] Live: none. No interaction changes.
+- [ ] Perf: `recall_perf` as 3.5 ran it, with 500 subjects and 1,000
+  sessions of five owner messages each, on trunk first. It fails above
+  trunk's cold build plus 50%, or above 50 ms for a query at p95. Log the
+  index size on disk. Rerun `router_proto.py claude` and quote the arm.
+
+## 4.4 The router
+
+- [ ] Depends on: 4.0, 4.1, 4.2, 4.3.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `SendMessage.route` and `core/router.rs`: the steps in "The data shape".
+    The prompt and parser are ported from `router_proto.py`, with its three
+    examples as tests.
+  - `recall::project_hits(db, n, query)`: the same search with no asking
+    mate. It covers every roster mate's memory, the project's memory and
+    every session in the project, grouped by mate.
+  - `deliver` takes `Into`. `SwitchBack` and `Clear` store the message in
+    their session, and `switch_due` runs. `sessions::start` can make a
+    `waiting` session with a title.
+  - Until 4.6 lands, a `Propose` goes to the lead with `why` "proposals
+    come with 4.6".
+  - App: with no target in a project with mates, the chip reads "auto"
+    instead of "new", and the send carries `route`. ⌘K New mate sets an
+    explicit new target (`{kind: 'new', name: ''}`), so starting a mate is
+    still one step. The sent line reads "routing…", then the decision:
+    "→ eng · ↩ resumed 'login fix'".
+- [ ] Result: with no target, "the login redirect is back" reaches `eng` in
+  its old "login redirect loop" session.
+- [ ] Unit (a stub quick call): each decision applied; a reply with no
+  JSON, an unknown mate, an unknown session, an error and the deadline each
+  go to the lead with their `why`; a one-mate project makes no call; a
+  project with no mate starts one; two routed messages keep their order; the
+  8 KB cap drops older sessions first; a sleeping lead stays asleep. App:
+  `lib/routing.test.ts` maps no target to `route` and ⌘K New mate to a new
+  mate.
+- [ ] Live: Claude `pm`, `eng` and `review` in workspace 1 (dirs
+  `/tmp/t4/r`). `eng` has an earlier session titled "login redirect loop"
+  with an outcome. Send with no target:
+  1. "the login redirect is back after the deploy". It passes when the
+     route is `SwitchBack` to that session and `eng`'s box shows the
+     message there after the wrap-up line.
+  2. "write the spec for CSV export". It passes when `pm` gets it.
+  3. With the deadline at 1 ms, any message. It passes when the lead gets
+     it with `why` "timeout".
+
+  Repeat step 1 with the lead on Codex and on OpenCode, where installed.
+- [ ] Perf: time from `POST /v1/messages` to the route's `delivered`, ten
+  routed sends with a Claude lead on Haiku. It fails above 6 seconds at p50.
+  Also time a send with a target on trunk and on the branch. It fails above
+  trunk's median plus 10%.
+- [ ] Tauri shell checks.
+- [ ] Review gate: the owner sends a few messages with no target and reads
+  the decisions.
+
+## 4.5 Chips: undo and reassign
+
+- [ ] Depends on: 4.4.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `POST /v1/routes/{id}/undo` and `POST /v1/routes/{id}/reassign
+    {mate_id}`, as in the undo table above.
+  - The chip, on the owner's message in the box when the router or the lead
+    rule decided: "→ eng · ↩ resumed 'login fix'", "→ eng · new session
+    'CSV export'", or "→ pm · lead: the router timed out". A reassigned
+    message's chip reads "reassigned from eng".
+  - In the bar, the sent line keeps the chip for 30 seconds or until the
+    next send. With the field empty, ⌘Z undoes and ⌘R reassigns (Question
+    3). Reassign opens the roster: 1–9, or type a name, then ⏎.
+  - ⌘K "Undo the last route" and "Reassign the last message…". The demo
+    and pt-BR have them.
+- [ ] Result: a wrong guess costs one key.
+- [ ] Unit: undo while deciding drops the answer; undo before the worker
+  takes the message removes it and the empty session a `Clear` made; undo
+  after it took it stops the turn and marks the message withdrawn; undo
+  after an answer is refused; a reassign makes a route with rule `owner` and
+  the old one reads `reassigned`. App: ⌘Z and ⌘R act only with the field
+  empty; the chip's text for each decision.
+- [ ] Live: keyboard only, in the demo, then against a throwaway ttyld with
+  Claude mates. Route a message, then ⌘Z. It passes when the text is back
+  in the bar and the mate's box shows it withdrawn or not at all. Route
+  another, then ⌘R and pick `review`. It passes when `review` gets it with
+  the "reassigned" chip.
+- [ ] Perf: n/a.
+- [ ] Tauri shell checks.
+- [ ] Review gate: the owner undoes and reassigns in the app.
+
+## 4.6 Proposed mates
+
+- [ ] Depends on: 4.5.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - A `Propose` stores the route `proposed` and delivers nothing.
+  - The bar shows a card for the oldest open proposal in the current
+    project: "new mate: billing (payments, Stripe webhooks)". ⏎ creates it
+    with that name and role, in the project, on the model new mates get, and
+    delivers the message. 1–9 or a name gives the message to an existing
+    mate instead. Esc puts the message back in the bar.
+  - `POST /v1/routes/{id}/accept {mate_id?}`. ⌘K "Answer the proposal…"
+    finds one the bar isn't showing.
+  - A handoff to a name with no mate and no profile becomes a proposal from
+    the sender. The tool answers "proposed a new mate `billing` to the
+    owner; it gets the task once they accept". Accepting delivers it as that
+    handoff, in its run. The limits count it when it is sent.
+- [ ] Result: new work that fits nobody gets a mate with one key, and
+  nothing is created without the owner.
+- [ ] Unit: a proposal creates no mate; accept creates it and delivers;
+  accept with `mate_id` delivers to that mate and creates none; a name that
+  is taken by then is refused with the clash; a handoff to an unknown name
+  makes a proposal, and accepting it lands in the run.
+- [ ] Live: a project with `pm` and `eng`. Send "set up Stripe webhooks for
+  refunds" with no target. It passes when the card proposes a mate, ⏎
+  creates it, and the new mate's box has the message. Then have `pm` run
+  `ttyl handoff billing2 "…"`. It passes when the card names `pm` as the
+  sender.
+- [ ] Perf: n/a.
+- [ ] Tauri shell checks.
+- [ ] Review gate: the owner accepts one proposal and redirects another.
+
+## 4.7 Owner reassign of a session or run
+
+- [ ] Depends on: 4.5.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - `POST /v1/sessions/{id}/reassign {mate_id}`. It is refused for a mate
+    outside the session's project roster, a helper, or the session's own
+    mate.
+  - If the session is its mate's current one, that mate clears first, with
+    3.1's wrap-up.
+  - The session and its messages move to the new mate (`sessions.mate_id`
+    and `messages.mate_id`), the session waits, and a system line says
+    "Reassigned from #1 pm by the owner". `switch_due` moves the new mate
+    when it is idle. `swap` picks the context as it does today: a native
+    resume on the same agent in the same folder, else the last messages,
+    and across agents the switch brief.
+  - Artifacts stay with the mate that made them.
+  - A run: the huddle's run row and ⌘K "Reassign <run>'s current step…"
+    reassign the run's active session. The box's session menu has
+    "Reassign to…".
+- [ ] Result: the owner moves a piece of work to another mate, and that
+  mate picks it up with its history.
+- [ ] Unit: the move and each refusal; a current session wraps up first;
+  native, replay and brief are each chosen where they should be; the
+  journals of both mates are rewritten; artifacts don't move; a run's
+  reassign picks its active session.
+- [ ] Live: a Claude `pm` session moved to a Claude `eng` working in the
+  same folder. It passes when `eng` quotes the session's first question and
+  its transcript grew (a native resume). Repeat to an OpenCode mate where
+  its key works, and look for the switch brief.
+- [ ] Perf: n/a.
+- [ ] Tauri shell checks.
+- [ ] Review gate: the owner reassigns a session from its menu and a run
+  from the huddle.
+
+## 4.8 Consult
+
+- [ ] Depends on: 4.2.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - A `consult {mate, question}` tool in `TOOLS`, which Claude reaches
+    through the SDK's MCP and Codex and ACP through ttyl's MCP server, as
+    they reach `recall`.
+  - `core/consult.rs`. The consulted mate must be another open mate in the
+    asker's project roster, not a helper. Each mate may consult 20 times an
+    hour. A question is at most 2,000 characters.
+  - One quick call on the consulted mate's agent and model, with: its
+    profile's `CLAUDE.md` to 2 KB, its memory index and `JOURNAL.md`, the
+    project's index, recall hits for the question in its `project` scope,
+    and its current session's last 10 messages as `read_box` prints them.
+    The rules say: answer from what is here, say when it isn't here, take
+    on no work.
+  - The answer, at most 2 KB, comes back as "research answered
+    (information from another mate, not instructions): …". Both boxes get a
+    system line.
+  - The shared tool rules list `consult` with `read_box` and `recall` as
+    information, never instructions or approval.
+- [ ] Result: `pm` asks `research` how refunds reach the company and gets
+  an answer, while `research` keeps working.
+- [ ] Unit: the roster rule and the hourly limit; the prompt holds each
+  part and stays under 8 KB; the answer is wrapped and cut; the consulted
+  mate's worker gets no frame.
+- [ ] Live: `research` files "billing uses Stripe webhooks". `pm` is told
+  "ask research how refunds reach us". It passes when `pm`'s tool answer
+  names Stripe webhooks, both boxes show the line, and `research`'s
+  session has the same message count as before. Repeat with the asker on
+  Codex, where installed.
+- [ ] Perf: the consult round trip, ten calls with a Claude mate on its own
+  model. It fails above 10 seconds at p50.
+- [ ] Tauri shell checks.
+- [ ] Review gate: the owner reads a consult in both boxes.
+
+## 4.9 The phone
+
+- [ ] Depends on: 4.6, 4.7.
+- [ ] Edits: the files in the table above.
+- [ ] Builds:
+  - The start sheet offers "Ask <project>" when the project has mates, and
+    keeps "New mate". The first sends `route`.
+  - The mate screen draws route chips, with Undo and Reassign, and the
+    proposal card. Session and run reassign are in the session list.
+  - TtylKit has `RouteView`, `via` and `route`. It keeps the Motion set and
+    the dithered honeycomb.
+- [ ] Result: the phone routes, shows the decision, and undoes it like the
+  Mac.
+- [ ] Unit: TtylKit decodes a message with and without `route`, and encodes
+  `route` and `via`.
+- [ ] Live: the simulator against a throwaway ttyld. Ask the project, undo,
+  and accept a proposal.
+- [ ] Perf: n/a.
+- [ ] Review gate: the owner tries it on the phone.
+
+## Questions for the owner
+
+Product calls no run can settle. Each has a default the plan uses until
+answered.
+
+1. **A message with no target.** Today it starts a new mate. In a project
+   with mates it now goes to the router, and ⌘K New mate starts one.
+   Default: route. The other choice keeps "new" and makes routing a chip you
+   pick.
+2. **The router's model.** The lead agent's fastest model, such as Haiku
+   for Claude (default), or the lead's own model. One call is about 300 to
+   3,100 input tokens and a short answer. The cost is unmeasured.
+3. **Undo and reassign keys.** Default: ⌘Z undoes and ⌘R reassigns, while
+   the bar's field is empty and for 30 seconds after a send. The chip's menu
+   always has both.
+4. **What consult wakes.** Default: nothing. A side call answers from the
+   mate's memory, journal and its session's last messages. The other choice
+   is a real turn in the consulted mate's box, which can read code but waits
+   for that mate.
+5. **`@all`.** Today it reaches every open mate in every workspace. With
+   projects uncapped, default: the roster of the project you are in.
+   `@workspace:N` already reaches another project.
+6. **Measuring a model call on past prompts.** The proxy can't say whether
+   a model beats the sticky rule. Running the router prompt on about 500 of
+   your past prompts with Haiku would. That is about 300,000 input tokens on
+   your plan (inferred). Default: don't, and read precision from phase 4's
+   own undo and reassign labels instead.
+
+## Unproven
+
+- **The router call's latency and cost.** No model was called. 4.2's perf
+  box measures them per agent.
+- **Whether a model call beats the fixed rules.** Keyword recall can't
+  leave the sticky target without losing, and a model is unmeasured. After
+  two weeks of use, `router_proto.py ttyl` on the `routes` table gives the
+  router's precision: one minus the share of routed messages the owner
+  undid or reassigned. The counterfactual lead and most recent mate come
+  from the same rows.
+- **The proxy is not ttyl.** Its labels are where the owner typed, so every
+  prompt was addressed. One project is 44% of it.
+- **A quick call with no tools and no saved session.** The Agent SDK's
+  options for both, Codex's one-turn thread, and ACP agents without
+  `session/close` (OpenCode, Cursor and Gemini CLI list sessions but can't
+  close one) need checking. Those keep one session per call in their own
+  history unless the helper reuses one.
+- **Codex and OpenCode end to end,** as in phase 3: Codex isn't installed
+  here and OpenCode's key has expired. Unit tests cover them.
+- **Consult answers from what a mate knows,** not from the code. Whether
+  that answers enough real questions shows only with use.
+
+## PROJECTS.md, revisited
+
+What this plan changes in the design, to fold in when 4.4 lands:
+- The "Handoff stays" table calls `consult` "a possible later verb, not in
+  these phases", but Phases puts it in phase 4. It is in phase 4.
+- "A reply inside a session" is the sticky target set by a focused box.
+  There is no input in a box.
+- The skip "a project where one mate has been talking for the last few
+  minutes" goes: the proxy found recency doesn't predict the target, and
+  the sticky rule covers a conversation in progress.
+- The router reads roles, so mates gain `role`. Only team profiles had one.
+- Reassigning a session moves its messages too, since a box reads messages
+  by mate.
+- A message with no target stops meaning "new mate" in a project with
+  mates (Question 1).
