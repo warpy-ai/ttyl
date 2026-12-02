@@ -651,7 +651,7 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
                 );
             }
         }
-        StreamEvent::Hello { .. } | StreamEvent::Remote { .. } => {}
+        StreamEvent::Hello { .. } | StreamEvent::Remote { .. } | StreamEvent::Import { .. } => {}
         StreamEvent::Routine { .. }
         | StreamEvent::RoutineDeleted { .. }
         | StreamEvent::Notify { .. }

@@ -57,6 +57,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/memory-passes/{id}", post(answer_memory_pass))
         .route("/v1/sessions/settled", get(settled_sessions))
         .route("/v1/import/candidates", get(import_candidates))
+        .route("/v1/import", post(import))
         .route(
             "/v1/workspaces/{n}/team",
             get(team)
@@ -711,6 +712,17 @@ async fn settled_sessions(State(core): State<Arc<Core>>) -> ApiResult<impl IntoR
 /// 5.1 and 5.2).
 async fn import_candidates(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
     Ok(Json(core.import_candidates().await?))
+}
+
+/// Brings candidates in as projects with their recent sessions in the
+/// backlog (docs/PROJECTS-PHASE-5.md, 5.3). It runs in the background;
+/// progress comes as `import` events on the stream.
+async fn import(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::ImportRequest>,
+) -> ApiResult<impl IntoResponse> {
+    core.import(req)?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 async fn send(

@@ -599,9 +599,11 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.3 Import
 
-- [ ] Depends on: 5.0, 5.2.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 5.0, 5.2.
+- [x] Edits: the files in the table above, and `core.rs` (the import's
+  lock), `core/scan/claude.rs`, `codex.rs`, `gemini.rs` (each transcript
+  read to its end) and `acp.rs` (the list's title).
+- [x] Builds:
   - `POST /v1/import {projects: [{key, workspace?}]}`. For each project,
     in order, in the background:
     1. The project: the existing workspace that covers the key, else
@@ -625,17 +627,29 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   - Limits, as T3 keeps them: 100 sessions per project per import (the
     newest), 32 MB of history held at once, 4 GB read in all.
   - Each import is audited as `import` with its counts, never a title.
-- [ ] Result: a project's recent work from every agent sits in its backlog,
+  - Choices the plan left open: a project named in `workspace` gains the
+    checkout as a folder, so it covers the candidate from then on. A resume
+    or fork made after an import takes over the backlog session of the
+    older id it carries. The scan's "ttyl's own" is the `native_ids`
+    ledger, the resume files and the `native_id` of sessions no import
+    made: an imported id is the owner's, so the next import refreshes it.
+    An owner's turn that opens with a tag is left out, after Claude
+    Desktop's leading `<system-reminder>` is dropped. API error records
+    are left out too.
+- [x] Result: a project's recent work from every agent sits in its backlog,
   with history and native ids, and recall finds it.
-- [ ] Unit (`core/tests/import.rs`, fixture homes): an import makes the
+- [x] Unit (`core/tests/import.rs`, fixture homes): an import makes the
   project and one backlog session per conversation, with the title, the
   resume folder and at most 200 messages (the first owner message, then
   the latest 199); a second import adds nothing; a changed transcript
   refreshes its session while it is in the backlog; an import into an
   existing project adds to it; ttyl's own sessions and empty chats are
   skipped; a load that fails leaves `pending` and the next import fills
-  it; a crash after any session resumes without duplicates.
-- [ ] Live: a throwaway ttyld. In `/tmp/t5/r3` (a `git init` folder): a
+  it; a crash after any session resumes without duplicates. Also: an
+  imported id isn't ttyl's own, so the scan counts it and a changed
+  transcript refreshes it, while the ledger's, a ttyl session's and a
+  resume file's ids stay out.
+- [x] Live: a throwaway ttyld. In `/tmp/t5/r3` (a `git init` folder): a
   Claude session (`claude -p`), a Gemini CLI session
   (`gemini -m gemini-3.5-flash-lite -p`), a Codex one where installed, and
   an Antigravity session made there the way the prototype's `acp-load`
@@ -646,13 +660,35 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   it, a second import changes nothing, and one more `claude -p --resume`
   turn refreshes the Claude session's history. Delete the agents'
   sessions afterwards.
-- [ ] Perf: importing the owner's largest project (247 sessions in the
+  Measured 2026-12-02 in `/tmp/t53/r3`. The Claude CLI's login had
+  expired, so `claude -p` and each `--resume` wrote a real transcript with
+  the owner's message and an authentication error, which the history
+  leaves out. Gemini CLI answered one turn, and Antigravity two (made the
+  way `acp-load` makes one). Codex isn't installed. The import made
+  project 1, `r3`, with worktrees off, and one backlog session per agent
+  with its title. The 8 history rows match the transcripts counted apart:
+  Claude 2 owner messages, Gemini 1 and 1, Antigravity 4. A mate's recall
+  at `project` scope for "lighthouse" found the Gemini session. A second
+  import changed no row and loaded nothing (1 ms). After one more
+  `--resume` turn, the next import refreshed the Claude session to 3
+  messages. The run's sessions, Gemini's registration, Cursor's 5 scan
+  folders and the logs that name `/tmp/t53` were deleted. 22 Antigravity
+  logs that don't name it stay, and OpenCode's rotation dropped 4 of its
+  older logs.
+- [x] Perf: importing the owner's largest project (247 sessions in the
   slice, capped at 100 per import) into a throwaway ttyld, reading the
   owner's files read-only. Log the time, the history bytes and the
   database's growth. It fails above 15 seconds for the 100 sessions, or
   when the database grows by more than three times the kept text. The
   prototype read the whole slice's 546 Claude sessions in 4.3 s.
-- [ ] Tauri shell checks.
+  Measured, 3 runs into a fresh throwaway ttyld each, on the largest
+  candidate (269 sessions in 30 days): the 100 newest conversations in
+  238 to 459 ms (the first run slowest), 232.6 MB read with the page
+  cache warm. A second import reads every file again in 214 to 226 ms and
+  adds nothing. 1,459 history rows hold 857 KB of text, and the database
+  grew 1.32 MB, 1.54 times the kept text. From the `POST` to the audit
+  row, with the ACP agents' lists and the scan, took 1.8 to 3.1 s.
+- [x] Tauri shell checks.
 
 ## 5.4 Pick up
 

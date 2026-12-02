@@ -171,7 +171,7 @@ fn claude_takes_the_first_folder_and_never_decodes_a_session_owner_record() {
     );
     DECODED.with(|d| d.borrow_mut().clear());
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     assert_eq!(paths(&view), [shop.to_string_lossy()]);
     assert_eq!(counts(at(&view, &shop)), [("claude", 1)]);
@@ -195,7 +195,7 @@ fn a_moved_claude_session_counts_toward_its_first_folder() {
         ],
     );
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     assert_eq!(paths(&view), [first.to_string_lossy()]);
 }
@@ -210,7 +210,7 @@ fn a_fork_is_known_by_its_own_file_not_the_older_id_it_carries() {
     let mut cfg = fx.cfg();
     cfg.own.insert(older);
 
-    let view = run(&cfg);
+    let view = run(&cfg).view;
 
     let claude = row(&view, "claude");
     assert_eq!((claude.sessions, claude.own, claude.in_project), (2, 1, 1));
@@ -227,7 +227,7 @@ fn claude_skips_sidechains_and_ids_a_resume_cant_take() {
     fx.claude_file(&side, &[rec]);
     fx.claude_file("agent-1234", &[user("agent-1234", &shop)]);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     let claude = row(&view, "claude");
     assert_eq!((claude.sessions, claude.skipped), (2, 2));
@@ -303,7 +303,7 @@ fn a_codex_chat_takes_its_project_from_the_database() {
     );
     codex_state(&fx, &[("t-filed", &shop)]);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     let codex = row(&view, "codex");
     assert_eq!(
@@ -356,7 +356,7 @@ fn gemini_chats_map_to_folders_and_one_with_no_owner_message_is_skipped() {
     gemini_chat(&fx, &hashed, "session-3.jsonl", true);
     gemini_chat(&fx, "unknown", "session-4.jsonl", true);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     let gemini = row(&view, "gemini");
     assert_eq!(
@@ -391,7 +391,7 @@ fn a_linked_worktree_counts_toward_its_main_checkout() {
     fx.claude_in(&wt);
     fx.claude_in(&fx.dir(&shop.join("src")));
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     assert_eq!(paths(&view), [shop.to_string_lossy()]);
     let c = at(&view, &shop);
@@ -413,7 +413,7 @@ fn a_bare_repositorys_worktree_stands_alone() {
     );
     fx.claude_in(&wt);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     assert_eq!(paths(&view), [wt.to_string_lossy()]);
     assert_eq!(at(&view, &wt).worktrees, 0);
@@ -431,7 +431,7 @@ fn a_submodule_and_a_plain_folder_are_projects_of_their_own() {
     fx.claude_in(&lib);
     fx.claude_in(&notes);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     let mut found = paths(&view);
     found.sort();
@@ -454,7 +454,7 @@ fn a_symlinked_path_to_a_checkout_is_the_same_project() {
     fx.claude_in(&shop);
     fx.claude_in(&link);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     assert_eq!(view.candidates.len(), 1);
     assert_eq!(at(&view, &shop).sessions, 2);
@@ -472,7 +472,7 @@ fn a_gone_folder_joins_the_project_above_it_when_there_is_one() {
     fx.claude_in(&scratch.join("old"));
     fx.claude_in(&fx.home.join("vanished/project"));
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     let mut found = paths(&view);
     found.sort();
@@ -520,7 +520,7 @@ fn every_exclusion_leaves_its_folder_out_as_given_and_through_a_link() {
         Some(&fx.root.join("tmp/r").to_string_lossy()),
     );
 
-    let view = run(&cfg);
+    let view = run(&cfg).view;
 
     assert_eq!(paths(&view), [allowed.to_string_lossy()]);
     assert_eq!(row(&view, "claude").excluded, 9);
@@ -543,10 +543,10 @@ fn a_folder_that_never_answers_is_skipped_within_its_timeout() {
     cfg.probe_limit = Duration::from_millis(500);
 
     let started = Instant::now();
-    let view = run(&cfg);
+    let view = run(&cfg).view;
     let first = started.elapsed();
     let started = Instant::now();
-    let again = run(&cfg);
+    let again = run(&cfg).view;
     let second = started.elapsed();
     // Lets the probe still waiting on the FIFO finish.
     std::thread::spawn(move || {
@@ -576,7 +576,7 @@ fn an_unchanged_file_is_not_read_again() {
     let id = fx.uuid();
     let file = fx.claude_file(&id, &[user(&id, &a)]);
     let mtime = std::fs::metadata(&file).unwrap().modified().unwrap();
-    assert_eq!(paths(&run(&fx.cfg())), [a.to_string_lossy()]);
+    assert_eq!(paths(&run(&fx.cfg()).view), [a.to_string_lossy()]);
 
     // Same size, same mtime: the cache answers without opening it.
     let text = std::fs::read_to_string(&file)
@@ -584,10 +584,10 @@ fn an_unchanged_file_is_not_read_again() {
         .replace("proj-a", "proj-b");
     std::fs::write(&file, text).unwrap();
     set_mtime(&file, mtime);
-    assert_eq!(paths(&run(&fx.cfg())), [a.to_string_lossy()]);
+    assert_eq!(paths(&run(&fx.cfg()).view), [a.to_string_lossy()]);
 
     set_mtime(&file, mtime + Duration::from_secs(1));
-    assert_eq!(paths(&run(&fx.cfg())), [b.to_string_lossy()]);
+    assert_eq!(paths(&run(&fx.cfg()).view), [b.to_string_lossy()]);
     assert!(fx.root.join("data/scan-cache.json").exists());
 }
 
@@ -599,7 +599,7 @@ fn a_file_with_no_folder_in_its_first_megabyte_truncates_the_view() {
     let big = json!({"type": "file-history-snapshot", "blob": "x".repeat(MAX_TOP as usize)});
     fx.claude_file(&id, &[big, user(&id, &shop)]);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     assert!(view.truncated);
     assert!(view.candidates.is_empty());
@@ -619,7 +619,7 @@ fn a_folder_record_past_a_megabyte_is_read_whole_when_it_starts_early() {
     );
     fx.claude_raw(&id, &[json!({"type": "ai-title"}).to_string(), first]);
 
-    let view = run(&fx.cfg());
+    let view = run(&fx.cfg()).view;
 
     assert!(!view.truncated);
     assert_eq!(counts(at(&view, &shop)), [("claude", 1)]);
@@ -647,7 +647,7 @@ fn candidates_come_newest_first_and_only_new_recent_ones_are_ticked() {
     let mut cfg = fx.cfg();
     cfg.workspaces = vec![(7, vec![fx.home.join("elsewhere")]), (4, vec![wt])];
 
-    let view = run(&cfg);
+    let view = run(&cfg).view;
 
     let order: Vec<(String, u32, bool, Option<u32>)> = view
         .candidates
@@ -696,8 +696,8 @@ fn the_scan_writes_nothing_in_an_agents_home() {
     let homes = [".claude", ".codex", ".gemini"].map(|h| fx.home.join(h));
     let before: Vec<_> = homes.iter().map(|h| snapshot(h)).collect();
 
-    let first = run(&fx.cfg());
-    let again = run(&fx.cfg());
+    let first = run(&fx.cfg()).view;
+    let again = run(&fx.cfg()).view;
 
     let after: Vec<_> = homes.iter().map(|h| snapshot(h)).collect();
     assert_eq!(before, after);
@@ -709,7 +709,7 @@ fn the_scan_writes_nothing_in_an_agents_home() {
 }
 
 #[test]
-fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
+fn ttyls_own_sessions_are_left_out_an_imported_one_counts_and_a_project_is_marked() {
     let fx = Fx::new();
     let core = Core::new(
         crate::core::Config {
@@ -723,7 +723,8 @@ fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
     )
     .unwrap();
     let shop = fx.repo(&fx.home.join("shop"));
-    let [by_session, by_ledger, by_resume, _theirs] = [(); 4].map(|_| fx.claude_in(&shop));
+    let [by_session, by_ledger, by_resume, imported, _theirs] =
+        [(); 5].map(|_| fx.claude_in(&shop));
     {
         let inner = core.lock();
         inner
@@ -732,6 +733,24 @@ fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
                 "INSERT INTO sessions (id, workspace, title, state, agent, native_id, created_at, updated_at)
                  VALUES ('s_1', 1, 'login', 'done', 'claude', ?1, 0, 0)",
                 [&by_session],
+            )
+            .unwrap();
+        // An import brought this one in: it is still the owner's.
+        inner
+            .db
+            .execute(
+                "INSERT INTO sessions (id, workspace, title, state, agent, native_id, created_at, updated_at)
+                 VALUES ('s_2', 3, 'cart', 'backlog', 'claude', ?1, 0, 0)",
+                [&imported],
+            )
+            .unwrap();
+        inner
+            .db
+            .execute(
+                "INSERT INTO imports (session_id, agent, native_id, source, stamp, history, folder,
+                                      gone, last_active, imported_at)
+                 VALUES ('s_2', 'claude', ?1, 'f', '1:1:1:1', 'full', ?2, 0, 0, 0)",
+                rusqlite::params![imported, shop.to_string_lossy()],
             )
             .unwrap();
         inner
@@ -757,17 +776,12 @@ fn ttyls_own_sessions_are_left_out_and_a_project_it_has_is_marked() {
         &fx.root.join("data/mates/m_1/sdk/session"),
         &format!("{by_resume}\n"),
     );
-    let mut cfg = core.scan_config();
-    cfg.home = fx.home.clone();
-    cfg.claude_home = fx.home.join(".claude");
-    cfg.codex_home = fx.home.join(".codex");
-    cfg.gemini_home = fx.home.join(".gemini");
-    cfg.rules = Rules::new(&fx.home, fx.excluded(), None);
+    let cfg = core.scan_config().at_home(&fx.home, fx.excluded());
 
-    let view = run(&cfg);
+    let view = run(&cfg).view;
 
     let claude = row(&view, "claude");
-    assert_eq!((claude.own, claude.in_project), (3, 1));
+    assert_eq!((claude.own, claude.in_project), (3, 2));
     let c = at(&view, &shop);
     assert_eq!((c.workspace, c.ticked), (Some(3), false));
 }
@@ -776,6 +790,7 @@ fn listed(id: &str, cwd: Option<&Path>, days: i64) -> acp::Listed {
     acp::Listed {
         id: id.into(),
         cwd: cwd.map(|p| p.to_string_lossy().into_owned()),
+        title: None,
         updated_at: Some(crate::util::now_ms() - days * DAY_MS),
     }
 }
@@ -810,7 +825,7 @@ fn an_acp_list_folds_into_the_candidates_through_the_same_rules() {
         },
     ];
 
-    let view = run(&cfg);
+    let view = run(&cfg).view;
 
     assert_eq!(
         counts(at(&view, &shop)),
@@ -844,7 +859,7 @@ fn an_agent_that_couldnt_list_leaves_the_view_incomplete_without_a_row() {
         sessions: None,
     }];
 
-    let view = run(&cfg);
+    let view = run(&cfg).view;
 
     assert!(view.truncated);
     assert_eq!(paths(&view), [shop.to_string_lossy()]);

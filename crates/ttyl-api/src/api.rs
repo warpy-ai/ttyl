@@ -2092,6 +2092,10 @@ pub enum StreamEvent {
     Remote {
         remote: RemoteView,
     },
+    /// An import (`POST /v1/import`) moved on in one project.
+    Import {
+        progress: ImportProgress,
+    },
 }
 
 /// Reaching this Mac's ttyld from a phone over Tailscale
@@ -3088,6 +3092,55 @@ pub struct AgentScan {
     pub recent: u32,
     /// Of `in_project`, from a linked worktree.
     pub via_worktree: u32,
+}
+
+/// `POST /v1/import`: candidates to bring in, in order
+/// (docs/PROJECTS-PHASE-5.md, 5.3). Each one's sessions from the last 30
+/// days go to its project's backlog. Progress comes on the stream.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportRequest {
+    pub projects: Vec<ImportProject>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportProject {
+    /// The candidate's `key`.
+    pub key: String,
+    /// The project to bring it into when none covers it yet; it gains the
+    /// checkout as a folder. `None` makes a new project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<u32>,
+}
+
+/// One project's import as it goes: sent when it starts, every 20
+/// sessions, and when it ends.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportProgress {
+    /// The candidate's `key`.
+    pub key: String,
+    /// The project it goes into, once it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<u32>,
+    pub state: ImportState,
+    /// Conversations gone through, of at most `of`: forks of one
+    /// conversation count once, and chats with no owner message not at all.
+    pub done: u32,
+    pub of: u32,
+    /// New backlog sessions.
+    pub added: u32,
+    /// Backlog sessions whose transcript changed since the last import.
+    pub refreshed: u32,
+    /// Why it failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportState {
+    Running,
+    Done,
+    Failed,
 }
 
 #[cfg(test)]

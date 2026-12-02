@@ -248,6 +248,8 @@ pub struct Core {
     quick_slots: tokio::sync::Semaphore,
     /// How long the router waits for its answer (core/router.rs), in ms.
     router_deadline_ms: std::sync::atomic::AtomicU64,
+    /// Held by the import that is running (core/import.rs): one at a time.
+    importing: tokio::sync::Mutex<()>,
 }
 
 impl Core {
@@ -309,6 +311,7 @@ impl Core {
             agents,
             quick_slots: tokio::sync::Semaphore::new(quick::SLOTS),
             router_deadline_ms: router::deadline_from_env().into(),
+            importing: tokio::sync::Mutex::new(()),
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -3991,6 +3994,7 @@ mod factory;
 mod gh_routines;
 mod grants;
 mod helpers;
+mod import;
 mod locale;
 mod memory;
 mod plugins;

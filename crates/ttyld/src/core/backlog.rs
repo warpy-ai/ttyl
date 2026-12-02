@@ -7,8 +7,17 @@
 //! so a second import skips it or refreshes it. `native_ids` keeps every id
 //! ttyl's own workers made, so an import never takes those for the owner's.
 
+use std::collections::VecDeque;
+
 use super::*;
 use ttyl_api::api::SessionState;
+
+/// The most messages a history keeps.
+pub const MAX_MESSAGES: usize = 200;
+/// The most text one kept message holds, so a history an import holds at
+/// once (the latest messages and the first owner message) stays within
+/// 32 MB.
+const MAX_SAID: usize = (32 << 20) / (MAX_MESSAGES + 1);
 
 /// A conversation an import puts in a project's backlog: what the scan
 /// found and what the import read of it.
@@ -20,6 +29,9 @@ pub struct Entry {
     pub agent: String,
     /// The agent's own id for it.
     pub native_id: String,
+    /// The older ids it carries: the sessions it resumed or forked. A
+    /// backlog session made from one of them becomes this one.
+    pub carries: Vec<String>,
     /// The folder it resumes in.
     pub folder: String,
     /// That folder no longer exists.
@@ -71,6 +83,69 @@ impl HistoryState {
     }
 }
 
+/// Builds a [`History`] a message at a time, oldest first: every message
+/// up to [`MAX_MESSAGES`], else the first owner message and the latest
+/// ones. A message longer than [`MAX_SAID`] bytes is cut.
+#[derive(Debug, Default)]
+pub struct Keep {
+    /// The first owner message, and how many came before it.
+    first: Option<(usize, Said)>,
+    latest: VecDeque<Said>,
+    seen: usize,
+}
+
+impl Keep {
+    pub fn push(&mut self, mut said: Said) {
+        if said.text.len() > MAX_SAID {
+            let mut end = MAX_SAID - '…'.len_utf8();
+            while !said.text.is_char_boundary(end) {
+                end -= 1;
+            }
+            said.text.truncate(end);
+            said.text.push('…');
+        }
+        if said.owner && self.first.is_none() {
+            self.first = Some((self.seen, said.clone()));
+        }
+        self.latest.push_back(said);
+        if self.latest.len() > MAX_MESSAGES {
+            self.latest.pop_front();
+        }
+        self.seen += 1;
+    }
+
+    pub fn done(self) -> History {
+        let Keep {
+            first,
+            mut latest,
+            seen,
+        } = self;
+        if seen <= MAX_MESSAGES {
+            return History {
+                messages: latest.into(),
+                state: HistoryState::Full,
+            };
+        }
+        // The first owner message, unless the latest ones hold it.
+        if let Some((_, said)) = first.filter(|(at, _)| *at + MAX_MESSAGES <= seen) {
+            latest.pop_front();
+            latest.push_front(said);
+        }
+        History {
+            messages: latest.into(),
+            state: HistoryState::Cut,
+        }
+    }
+}
+
+impl Extend<Said> for Keep {
+    fn extend<I: IntoIterator<Item = Said>>(&mut self, said: I) {
+        for s in said {
+            self.push(s);
+        }
+    }
+}
+
 /// What [`put`] did with a conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Put {
@@ -107,16 +182,62 @@ pub fn put(db: &Connection, entry: &Entry, history: &History) -> rusqlite::Resul
     }
 }
 
+/// Whether [`put`] would bring anything in for `native_id` of `agent` at
+/// `stamp`, before its history is read: not once a mate has it, nor when
+/// it is in at that stamp with its history.
+pub fn wanted(
+    db: &Connection,
+    agent: &str,
+    native_id: &str,
+    stamp: &str,
+) -> rusqlite::Result<bool> {
+    Ok(match known(db, agent, &[native_id])? {
+        None => true,
+        Some(k) => !k.taken && (k.stamp != stamp || k.pending),
+    })
+}
+
+/// A backlog session an import made, as the next import finds it.
+struct Known {
+    session: String,
+    /// The stamp its transcript had.
+    stamp: String,
+    /// Its history is still to come.
+    pending: bool,
+    /// A mate has it.
+    taken: bool,
+}
+
+/// The backlog session an import made of the first of `ids` it knows.
+fn known(db: &Connection, agent: &str, ids: &[&str]) -> rusqlite::Result<Option<Known>> {
+    let mut stmt = db.prepare_cached(
+        "SELECT i.session_id, i.stamp, i.history, s.mate_id IS NOT NULL
+         FROM imports i JOIN sessions s ON s.id = i.session_id
+         WHERE i.agent = ?1 AND i.native_id = ?2",
+    )?;
+    for id in ids {
+        let row = stmt
+            .query_row(params![agent, id], |r| {
+                Ok(Known {
+                    session: r.get(0)?,
+                    stamp: r.get(1)?,
+                    pending: r.get::<_, String>(2)? == HistoryState::Pending.as_str(),
+                    taken: r.get(3)?,
+                })
+            })
+            .optional()?;
+        if row.is_some() {
+            return Ok(row);
+        }
+    }
+    Ok(None)
+}
+
 fn put_rows(db: &Connection, entry: &Entry, history: &History, now: i64) -> rusqlite::Result<Put> {
-    let known: Option<(String, String, String, Option<String>)> = db
-        .query_row(
-            "SELECT i.session_id, i.stamp, i.history, s.mate_id
-             FROM imports i JOIN sessions s ON s.id = i.session_id
-             WHERE i.agent = ?1 AND i.native_id = ?2",
-            params![entry.agent, entry.native_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )
-        .optional()?;
+    let ids: Vec<&str> = std::iter::once(entry.native_id.as_str())
+        .chain(entry.carries.iter().map(String::as_str))
+        .collect();
+    let known = known(db, &entry.agent, &ids)?;
     let title = sessions::title_of(&entry.title).unwrap_or_else(|| sessions::UNTITLED.into());
     let outcome = history
         .messages
@@ -125,23 +246,31 @@ fn put_rows(db: &Connection, entry: &Entry, history: &History, now: i64) -> rusq
         .find(|m| !m.owner)
         .and_then(|m| wrap_up::first_line(&m.text));
     let (id, put) = match known {
-        Some((_, _, _, Some(_))) => return Ok(Put::Taken),
-        Some((_, stamp, was, None))
-            if history.state == HistoryState::Pending
-                || stamp == entry.stamp && was != HistoryState::Pending.as_str() =>
+        Some(k) if k.taken => return Ok(Put::Taken),
+        Some(k)
+            if history.state == HistoryState::Pending || k.stamp == entry.stamp && !k.pending =>
         {
             return Ok(Put::Unchanged)
         }
-        Some((id, ..)) => {
+        // Known by an id this conversation carries, it takes this one's.
+        Some(Known { session: id, .. }) => {
             db.execute("DELETE FROM messages WHERE session_id = ?1", [&id])?;
             db.execute(
-                "UPDATE sessions SET title = ?2, outcome = ?3, cwd = ?4, updated_at = ?5
+                "UPDATE sessions SET title = ?2, outcome = ?3, cwd = ?4, updated_at = ?5,
+                                     native_id = ?6
                  WHERE id = ?1",
-                params![id, title, outcome, entry.folder, entry.last_active],
+                params![
+                    id,
+                    title,
+                    outcome,
+                    entry.folder,
+                    entry.last_active,
+                    entry.native_id
+                ],
             )?;
             db.execute(
                 "UPDATE imports SET source = ?2, stamp = ?3, history = ?4, folder = ?5, gone = ?6,
-                                    last_active = ?7
+                                    last_active = ?7, native_id = ?8
                  WHERE session_id = ?1",
                 params![
                     id,
@@ -150,7 +279,8 @@ fn put_rows(db: &Connection, entry: &Entry, history: &History, now: i64) -> rusq
                     history.state.as_str(),
                     entry.folder,
                     entry.gone,
-                    entry.last_active
+                    entry.last_active,
+                    entry.native_id
                 ],
             )?;
             (id, Put::Refreshed)

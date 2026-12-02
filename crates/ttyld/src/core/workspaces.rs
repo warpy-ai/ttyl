@@ -430,6 +430,43 @@ impl Core {
         out
     }
 
+    /// The project an import brings the checkout at `path` into
+    /// (docs/PROJECTS-PHASE-5.md, 5.3): `chosen`, which gains it as a
+    /// folder when it isn't one yet, or a new project on just the checkout,
+    /// named `name`, with worktrees off.
+    pub(crate) fn import_into(
+        self: &Arc<Self>,
+        path: &str,
+        name: &str,
+        chosen: Option<u32>,
+    ) -> Result<u32> {
+        let Some(n) = chosen else {
+            let made = self.create_workspace(PutWorkspace {
+                name: Some(truncate(name, MAX_NAME)),
+                dirs: Some(vec![path.to_owned()]),
+                worktrees: Some(false),
+                ..Default::default()
+            })?;
+            return Ok(made.workspace.n);
+        };
+        let mut dirs: Vec<String> = load(&self.lock().db, n)
+            .dirs
+            .iter()
+            .map(|d| d.display().to_string())
+            .collect();
+        if !dirs.iter().any(|d| d == path) {
+            dirs.push(path.to_owned());
+            self.put_workspace(
+                n,
+                PutWorkspace {
+                    dirs: Some(dirs),
+                    ..Default::default()
+                },
+            )?;
+        }
+        Ok(n)
+    }
+
     pub fn workspace(&self, n: u32) -> Result<WorkspaceView> {
         check_n(n)?;
         let inner = self.lock();

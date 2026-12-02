@@ -1351,6 +1351,18 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Alert { alert } => {
                         println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
                     }
+                    StreamEvent::Import { progress: p } => println!(
+                        "import {} into {}: {:?} {}/{}, {} new, {} refreshed{}",
+                        p.key,
+                        p.workspace
+                            .map_or("a new workspace".into(), |n| format!("workspace {n}")),
+                        p.state,
+                        p.done,
+                        p.of,
+                        p.added,
+                        p.refreshed,
+                        p.error.map(|e| format!(" ({e})")).unwrap_or_default()
+                    ),
                     StreamEvent::MateClosed { id } => println!("closed {id}"),
                     StreamEvent::Session { session: s } => println!(
                         "[{}] session {} {}: {}",
