@@ -10,8 +10,9 @@
 //! 3. It carries the bearer token a device got when it scanned the
 //!    pairing QR code (only `POST /v1/pair` goes without one).
 //! 4. The route is on the phone allowlist: reading mates and messages,
-//!    answering asks, sending and stopping, and which agents and models a
-//!    new mate can start on. Setup stays on the Mac.
+//!    answering asks, sending and stopping, undoing or moving where a
+//!    message went, and which agents and models a new mate can start on.
+//!    Setup stays on the Mac.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
@@ -264,6 +265,14 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("POST", ["v1", "mates", _, "queue", _, "now"])
             | ("DELETE", ["v1", "mates", _, "queue", _])
             | ("DELETE", ["v1", "pair"])
+            // Where a message with no target went, and the owner's answer
+            // to it; who has a session or a run (docs/PROJECTS-PHASE-4.md, 4.9).
+            | ("GET", ["v1", "routes", "proposed"])
+            | ("POST", ["v1", "routes", _, "undo" | "reassign" | "accept"])
+            | ("GET", ["v1", "mates", _, "sessions"])
+            | ("POST", ["v1", "sessions", _, "reassign"])
+            | ("GET", ["v1", "runs"])
+            | ("POST", ["v1", "runs", _, "reassign"])
     )
 }
 

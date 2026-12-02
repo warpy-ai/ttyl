@@ -294,6 +294,112 @@ fn a_phone_reaches_a_pages_grants_state_and_message() {
     }
 }
 
+/// The phone asks a project, then undoes, reassigns or accepts where the
+/// message went, and moves a session or a run (docs/PROJECTS-PHASE-4.md, 4.9).
+#[test]
+fn a_phone_reaches_routes_sessions_and_runs() {
+    for (m, path) in [
+        (Method::GET, "/v1/routes/proposed"),
+        (Method::POST, "/v1/routes/rt_1/undo"),
+        (Method::POST, "/v1/routes/rt_1/reassign"),
+        (Method::POST, "/v1/routes/rt_1/accept"),
+        (Method::GET, "/v1/mates/m1/sessions"),
+        (Method::POST, "/v1/sessions/se_1/reassign"),
+        (Method::GET, "/v1/runs?limit=10"),
+        (Method::POST, "/v1/runs/run_1/reassign"),
+    ] {
+        assert!(allowed(&m, path), "{m} {path}");
+    }
+    // Nothing next to them: the router's setting, resuming or clearing a
+    // session, and other verbs stay on the Mac.
+    for (m, path) in [
+        (Method::GET, "/v1/router"),
+        (Method::PATCH, "/v1/router"),
+        (Method::GET, "/v1/routes/rt_1/undo"),
+        (Method::POST, "/v1/routes/proposed"),
+        (Method::POST, "/v1/routes/rt_1/delete"),
+        (Method::DELETE, "/v1/routes/rt_1"),
+        (Method::POST, "/v1/mates/m1/sessions"),
+        (Method::POST, "/v1/mates/m1/sessions/se_1/resume"),
+        (Method::POST, "/v1/mates/m1/clear"),
+        (Method::GET, "/v1/sessions/settled"),
+        (Method::GET, "/v1/sessions/se_1/reassign"),
+        (Method::POST, "/v1/runs"),
+        (Method::GET, "/v1/runs/run_1/reassign"),
+        (Method::GET, "/v1/workspaces/1/sessions"),
+    ] {
+        assert!(!allowed(&m, path), "{m} {path}");
+    }
+}
+
+#[tokio::test]
+async fn a_paired_phone_gets_through_to_routes_sessions_and_runs() {
+    let (r, _, _dir) = setup();
+    let app = Router::new()
+        .route("/v1/routes/proposed", get(|| async { "proposals" }))
+        .route(
+            "/v1/routes/{id}/undo",
+            axum::routing::post(|| async { "undone" }),
+        )
+        .route(
+            "/v1/routes/{id}/reassign",
+            axum::routing::post(|| async { "reassigned" }),
+        )
+        .route(
+            "/v1/routes/{id}/accept",
+            axum::routing::post(|| async { "accepted" }),
+        )
+        .route("/v1/mates/{id}/sessions", get(|| async { "sessions" }))
+        .route(
+            "/v1/sessions/{id}/reassign",
+            axum::routing::post(|| async { "moved" }),
+        )
+        .route("/v1/runs", get(|| async { "runs" }))
+        .route(
+            "/v1/runs/{id}/reassign",
+            axum::routing::post(|| async { "run moved" }),
+        )
+        .route("/v1/router", get(|| async { "router" }));
+    let svc = r.router(app);
+    let code = r.start_pairing().unwrap().pairing.unwrap().code;
+    let (_, body) = call(
+        &svc,
+        "100.64.0.2",
+        "POST",
+        "/v1/pair",
+        None,
+        Some(serde_json::json!({ "code": code, "name": "phone" })),
+    )
+    .await;
+    let token: PairResponse = serde_json::from_str(&body).unwrap();
+    let t = Some(token.token.as_str());
+    for (m, path, said) in [
+        ("GET", "/v1/routes/proposed", "proposals"),
+        ("POST", "/v1/routes/rt_1/undo", "undone"),
+        ("POST", "/v1/routes/rt_1/reassign", "reassigned"),
+        ("POST", "/v1/routes/rt_1/accept", "accepted"),
+        ("GET", "/v1/mates/m1/sessions", "sessions"),
+        ("POST", "/v1/sessions/se_1/reassign", "moved"),
+        ("GET", "/v1/runs?limit=10", "runs"),
+        ("POST", "/v1/runs/run_1/reassign", "run moved"),
+    ] {
+        let (s, body) = call(&svc, "100.64.0.2", m, path, t, None).await;
+        assert_eq!((s, body.as_str()), (StatusCode::OK, said), "{m} {path}");
+    }
+    let (s, _) = call(&svc, "100.64.0.2", "GET", "/v1/router", t, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = call(
+        &svc,
+        "100.64.0.2",
+        "POST",
+        "/v1/routes/rt_1/undo",
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED);
+}
+
 #[tokio::test]
 async fn a_paired_phone_gets_through_to_a_pages_routes() {
     let (r, _, _dir) = setup();
