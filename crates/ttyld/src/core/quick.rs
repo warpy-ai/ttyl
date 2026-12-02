@@ -136,10 +136,10 @@ impl Core {
         let result = self
             .run_worker(Mode::Ask, cmd, &input, ask.deadline)
             .await
-            .and_then(|(line, n)| {
+            .and_then(|(line, bytes)| {
                 let answer = serde_json::from_str::<Answer>(&line)
                     .context("the worker's answer isn't JSON")?;
-                Ok((answer.text, n))
+                Ok((answer.text, bytes))
             });
         let detail = serde_json::json!({
             "agent": crate::agents::agent_of(model.as_deref()).id,
