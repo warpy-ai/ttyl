@@ -400,9 +400,10 @@ on 1420 afterwards.
 
 ## 4.2 The quick call
 
-- [ ] Depends on: trunk.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: trunk.
+- [x] Edits: the files in the table above, except `paths.rs`, which it
+  didn't need.
+- [x] Builds:
   - `ttyl-sdk` with `TTYL_ASK=1` reads `{prompt, system, model}` on stdin,
     prints `{text}` on stdout, and exits.
     - Claude: the Agent SDK's `query` with no tools, one turn, no setting
@@ -416,9 +417,9 @@ on 1420 afterwards.
     `<data>/quick/` with no add-dirs, no memory and no ttyl tools, and kills
     it at the deadline. At most two run at once. Each call is audited as
     `quick_call` with its agent, model, time and bytes in and out.
-- [ ] Result: ttyld can ask any mate's agent one question and get text
+- [x] Result: ttyld can ask any mate's agent one question and get text
   back, without touching that mate's worker or conversation.
-- [ ] Unit: the channel's fake Codex and ACP agents answer one prompt; a
+- [x] Unit: the channel's fake Codex and ACP agents answer one prompt; a
   permission request is denied; `session/close` is called when offered. For
   Claude, the options passed to `query` (no tools, one turn, no saved
   session), as `sdk.test.ts` checks options today. ttyld: the deadline kills
@@ -428,11 +429,39 @@ on 1420 afterwards.
   no tool call, and the agent's own session list gains nothing: no new file
   under `~/.claude/projects` for the quick folder, and nothing in an ACP
   agent's `session/list` when it can close sessions.
-- [ ] Perf: the number PROJECTS.md asks for. Time from spawn to answer, ten
+  - Run on 2026-12-02 with `quick::tests::live` in
+    `crates/ttyld/src/core/quick.rs`, in throwaway folders. Every call that
+    answered said `lantern`. No worker log showed a tool call, a denied
+    permission or a declined command.
+  - Claude on Haiku passes. Nothing appeared under `~/.claude/projects`.
+  - Antigravity answers, but fails the history check. It offers
+    `session/close`, and a closed session stays in its `session/list`. ACP
+    has no way to delete a session.
+  - Gemini CLI's default model got 503s from Google until the 60-second
+    deadline. `gemini/gemini-3.5-flash-lite` answers. Gemini CLI can't list
+    or close sessions and keeps one chat file per call.
+  - OpenCode ended its turn with no text, because its key has expired.
+    Cursor answered "Upgrade your plan to continue". Both keep the session.
+  - Codex isn't installed here. Unit tests cover it.
+- [x] Perf: the number PROJECTS.md asks for. Time from spawn to answer, ten
   cold calls per agent, p50 and p95, with bytes in and out. There is no
   trunk baseline. The comparison is 3.1's measured Claude turn, 2.3 to 3.6
   seconds. It fails above 6 seconds at p50 for Claude on Haiku, since the
   router waits at most 10.
+
+  Ten sequential calls each, measured 2026-12-02 from the `quick_call`
+  audit rows. p95 of ten is the slowest call.
+
+  | Agent and model | Answers | p50 | p95 | Bytes in | Bytes out |
+  | --- | --- | ---: | ---: | ---: | ---: |
+  | Claude, `haiku` | 10 of 10 `lantern` | 2.51 s | 4.02 s | 103 | 19 |
+  | Antigravity, its default | 10 of 10 `lantern` | 7.56 s | 8.71 s | 109 | 19 |
+  | Gemini CLI, `gemini-3.5-flash-lite` | 10 of 10 `lantern` | 2.40 s | 4.32 s | 126 | 19 |
+
+  Claude on Haiku passes. The worker's own share is 0.13 to 0.17 s in every
+  call: spawning it, starting Bun and loading the channel. The rest is the
+  agent starting and its model answering. Antigravity's p50 leaves the
+  router under 2.5 s of its 10-second wait.
 
 ## 4.3 Recall rows carry each session's recent requests
 
@@ -691,8 +720,9 @@ answered.
 
 ## Unproven
 
-- **The router call's latency and cost.** No model was called. 4.2's perf
-  box measures them per agent.
+- **The router call's cost.** 4.2's perf box measured a quick call's
+  latency on three agents with a one-line prompt. The router's own prompt
+  and its cost are unmeasured.
 - **Whether a model call beats the fixed rules.** Keyword recall can't
   leave the sticky target without losing, and a model is unmeasured. After
   two weeks of use, `router_proto.py ttyl` on the `routes` table gives the
@@ -701,11 +731,11 @@ answered.
   from the same rows.
 - **The proxy is not ttyl.** Its labels are where the owner typed, so every
   prompt was addressed. One project is 44% of it.
-- **A quick call with no tools and no saved session.** The Agent SDK's
-  options for both, Codex's one-turn thread, and ACP agents without
-  `session/close` (OpenCode, Cursor and Gemini CLI list sessions but can't
-  close one) need checking. Those keep one session per call in their own
-  history unless the helper reuses one.
+- **A quick call with no tools and no saved session.** 4.2 checked the
+  Agent SDK's options live: Claude saves nothing. Codex's ephemeral thread
+  is checked by unit tests only. Every ACP agent keeps one session per call
+  in its own history, even Antigravity, which closes it. Only reusing one
+  session would avoid that.
 - **Codex and OpenCode end to end,** as in phase 3: Codex isn't installed
   here and OpenCode's key has expired. Unit tests cover them.
 - **Consult answers from what a mate knows,** not from the code. Whether
