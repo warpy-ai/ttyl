@@ -606,6 +606,25 @@ fn a_file_with_no_folder_in_its_first_megabyte_truncates_the_view() {
 }
 
 #[test]
+fn a_folder_record_past_a_megabyte_is_read_whole_when_it_starts_early() {
+    let fx = Fx::new();
+    let shop = fx.repo(&fx.home.join("shop"));
+    let id = fx.uuid();
+    // The folder comes after the message, past the first megabyte.
+    let image = "i".repeat(MAX_TOP as usize + 4096);
+    let first = format!(
+        r#"{{"type":"user","message":{{"content":[{{"type":"image","data":"{image}"}}]}},"cwd":{},"sessionId":"{id}"}}"#,
+        json!(shop)
+    );
+    fx.claude_raw(&id, &[json!({"type": "ai-title"}).to_string(), first]);
+
+    let view = run(&fx.cfg());
+
+    assert!(!view.truncated);
+    assert_eq!(counts(at(&view, &shop)), [("claude", 1)]);
+}
+
+#[test]
 fn candidates_come_newest_first_and_only_new_recent_ones_are_ticked() {
     let fx = Fx::new();
     let fresh = fx.repo(&fx.home.join("fresh"));

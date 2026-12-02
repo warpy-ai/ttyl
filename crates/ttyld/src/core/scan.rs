@@ -34,8 +34,11 @@ use super::{workspaces, Core, Result};
 const MAX_FILES: usize = 5_000;
 /// Bytes read in one scan.
 const MAX_BYTES: u64 = 64 << 20;
-/// Bytes read from one file before its folder turns up.
+/// Bytes read from one file before the record with its folder starts.
 const MAX_TOP: u64 = 1 << 20;
+/// The longest record read: Claude keeps a pasted image in the record that
+/// carries the folder, after the message.
+const MAX_RECORD: u64 = 16 << 20;
 /// What counts as recent.
 const RECENT_MS: i64 = 30 * 24 * 3_600_000;
 /// How long a folder has to answer.
@@ -107,7 +110,8 @@ enum Skip {
     /// A chat with no owner message.
     Empty,
     NoFolder,
-    /// No folder in the first [`MAX_TOP`] bytes.
+    /// No folder in a record that starts within the first [`MAX_TOP`]
+    /// bytes, or a record past [`MAX_RECORD`].
     TooLong,
     Unreadable,
 }
@@ -185,7 +189,7 @@ struct Budget {
 }
 
 /// Reads `path` a line at a time from the top until `each` makes something
-/// of a line, at most [`MAX_TOP`] bytes. `None` when the file ends first.
+/// of a line. `None` when the file ends first.
 fn read_top(
     path: &Path,
     budget: &mut Budget,
@@ -194,13 +198,20 @@ fn read_top(
     let Ok(file) = std::fs::File::open(path) else {
         return Some(Read::Skip(Skip::Unreadable));
     };
-    let mut lines = std::io::BufReader::new(file.take(MAX_TOP));
+    let mut lines = std::io::BufReader::new(file);
     let mut line = Vec::new();
     let mut read = 0;
     loop {
+        if read >= MAX_TOP {
+            return Some(Read::Skip(Skip::TooLong));
+        }
         line.clear();
-        match lines.read_until(b'\n', &mut line) {
-            Ok(0) => break,
+        match (&mut lines).take(MAX_RECORD).read_until(b'\n', &mut line) {
+            Ok(0) => return None,
+            Ok(n) if n as u64 == MAX_RECORD && !line.ends_with(b"\n") => {
+                budget.spent += n as u64;
+                return Some(Read::Skip(Skip::TooLong));
+            }
             Ok(n) => {
                 read += n as u64;
                 budget.spent += n as u64;
@@ -214,7 +225,6 @@ fn read_top(
             return Some(out);
         }
     }
-    (read >= MAX_TOP).then_some(Read::Skip(Skip::TooLong))
 }
 
 /// Whether a line is a `session-owner` record, which holds account ids. It
