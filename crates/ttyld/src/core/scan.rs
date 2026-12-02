@@ -29,8 +29,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use futures_util::StreamExt as _;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch;
 use ttyl_api::api::{AgentCount, AgentScan, Candidate, ScanView, StreamEvent, Unlisted};
 
 use crate::agents::Catalog;
@@ -780,6 +782,21 @@ fn folders(found: &[Found]) -> impl Iterator<Item = PathBuf> + '_ {
         .filter(|p| p.is_absolute())
 }
 
+/// One agent's answer in a round: `None` from one whose `initialize`
+/// offers no list.
+type Answer = (&'static str, Option<Arc<acp::Listing>>);
+
+/// One round of asking every listing ACP agent for its sessions (5.5). A
+/// scan that starts while a round is still asking joins it, so a reopened
+/// sheet doesn't start every agent again.
+#[derive(Clone)]
+pub(super) struct Round {
+    asked: Arc<[&'static str]>,
+    /// The answers so far, in the order they came. Closed once every
+    /// agent has answered.
+    answers: watch::Receiver<Vec<Answer>>,
+}
+
 impl Core {
     /// `GET /v1/import/candidates`: the projects other agents' sessions ran
     /// in. With `stream`, it answers with the files' candidates at once and
@@ -791,9 +808,10 @@ impl Core {
     }
 
     /// Scans with `cfg`: the files on a blocking thread, then every ACP
-    /// agent `catalog` lists, asked at once and folded in as each answers.
-    /// Each scan is audited once, as `import_scan` with its counts and
-    /// time, never a folder.
+    /// agent `catalog` lists, folded in as each answers. The agents are
+    /// asked at once, or not again when another scan's round still asks
+    /// them. Each scan is audited once, as `import_scan` with its counts
+    /// and time, never a folder.
     pub(super) async fn scan(
         self: &Arc<Self>,
         cfg: ScanConfig,
@@ -807,73 +825,94 @@ impl Core {
                 .await
                 .map_err(anyhow::Error::from)?
         };
-        let listers: Vec<(&'static str, String)> = catalog
-            .listers()
-            .into_iter()
-            .map(|(a, stamp)| (a.id, stamp))
-            .collect();
+        let round = self.round(catalog);
         if !stream {
             return self
-                .finish_scan(files, cfg, catalog, listers, String::new(), |_| {})
+                .finish_scan(files, cfg, round, String::new(), |_| {})
                 .await;
         }
         let id = crate::util::new_id("scan");
-        let asking: Vec<&str> = listers.iter().map(|(a, _)| *a).collect();
-        let first = view_of(&files, &cfg, &id, &asking);
+        let first = view_of(&files, &cfg, &id, &round.asked);
         let core = Arc::clone(self);
         tokio::spawn(async move {
-            let emit = |scan| core.emit(StreamEvent::Scan { scan });
-            if let Err(e) = core
-                .finish_scan(files, cfg, catalog, listers, id, emit)
-                .await
-            {
+            let emit = |scan: &ScanView| core.emit(StreamEvent::Scan { scan: scan.clone() });
+            if let Err(e) = core.finish_scan(files, cfg, round, id, emit).await {
                 tracing::warn!("a scan failed after its files: {e:#}");
             }
         });
         Ok(first)
     }
 
-    /// Asks each of `listers` for its sessions, folds each list into `scan`
-    /// as it returns and hands `each` the view after it. Returns the last
-    /// view.
+    /// The round still asking, or a new one that asks each of `catalog`'s
+    /// listers at once.
+    fn round(self: &Arc<Self>, catalog: Arc<Catalog>) -> Round {
+        let mut slot = self.scan_round.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(round) = slot.as_ref().filter(|r| !r.answers.is_closed()) {
+            return round.clone();
+        }
+        let listers = catalog.listers();
+        let asked = listers.iter().map(|(a, _)| a.id).collect();
+        let (tx, answers) = watch::channel(Vec::new());
+        let core = Arc::clone(self);
+        tokio::spawn(async move {
+            let mut lists: futures_util::stream::FuturesUnordered<_> = listers
+                .into_iter()
+                .map(|(agent, stamp)| {
+                    let (core, catalog) = (&core, &catalog);
+                    async move {
+                        let listing = core
+                            .list_one(catalog, agent.id, stamp, acp::LIST_DEADLINE)
+                            .await;
+                        (agent.id, listing.map(Arc::new))
+                    }
+                })
+                .collect();
+            while let Some(answer) = lists.next().await {
+                tx.send_modify(|answers| answers.push(answer));
+            }
+        });
+        let round = Round { asked, answers };
+        *slot = Some(round.clone());
+        round
+    }
+
+    /// Folds each of `round`'s answers into `scan` as it comes and hands
+    /// `each` the view after it. Returns the last view.
     async fn finish_scan(
         &self,
         mut scan: Scan,
         cfg: Arc<ScanConfig>,
-        catalog: Arc<Catalog>,
-        listers: Vec<(&'static str, String)>,
+        round: Round,
         id: String,
-        mut each: impl FnMut(ScanView),
+        mut each: impl FnMut(&ScanView),
     ) -> Result<ScanView> {
-        use futures_util::StreamExt as _;
-        let mut asking: Vec<&str> = listers.iter().map(|(a, _)| *a).collect();
-        let mut lists: futures_util::stream::FuturesUnordered<_> = listers
-            .into_iter()
-            .map(|(agent, stamp)| {
-                let catalog = &catalog;
-                async move {
-                    let listing = self
-                        .list_one(catalog, agent, stamp, acp::LIST_DEADLINE)
-                        .await;
-                    (agent, listing)
+        let Round { asked, mut answers } = round;
+        let mut asking = asked.to_vec();
+        let mut last = None;
+        loop {
+            let folded = asked.len() - asking.len();
+            let fresh = answers.borrow_and_update()[folded..].to_vec();
+            for (agent, listing) in fresh {
+                asking.retain(|a| *a != agent);
+                if let Some(listing) = listing {
+                    // Resolves folders: off the async threads.
+                    let cfg = Arc::clone(&cfg);
+                    scan = tokio::task::spawn_blocking(move || {
+                        scan.fold(&cfg, &listing);
+                        scan
+                    })
+                    .await
+                    .map_err(anyhow::Error::from)?;
                 }
-            })
-            .collect();
-        while let Some((agent, listing)) = lists.next().await {
-            asking.retain(|a| *a != agent);
-            if let Some(listing) = listing {
-                // Resolves folders: off the async threads.
-                let cfg = Arc::clone(&cfg);
-                scan = tokio::task::spawn_blocking(move || {
-                    scan.fold(&cfg, &listing);
-                    scan
-                })
-                .await
-                .map_err(anyhow::Error::from)?;
+                let view = view_of(&scan, &cfg, &id, &asking);
+                each(&view);
+                last = Some(view);
             }
-            each(view_of(&scan, &cfg, &id, &asking));
+            if asking.is_empty() || answers.changed().await.is_err() {
+                break;
+            }
         }
-        let view = view_of(&scan, &cfg, &id, &asking);
+        let view = last.unwrap_or_else(|| view_of(&scan, &cfg, &id, &asking));
         let agents: Vec<String> = view
             .agents
             .iter()
