@@ -843,6 +843,7 @@ mod tests {
                 attachments: Vec::new(),
                 steer: false,
                 at_reset: false,
+                via: None,
             })
             .unwrap();
         f.told();

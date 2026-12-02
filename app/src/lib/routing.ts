@@ -3,7 +3,7 @@
 // inline mentions, then leading names, then the sticky target, then a new
 // mate. Pure, so the rules are easy to test.
 
-import type { MateView } from './types.ts'
+import type { MateView, Via } from './types.ts'
 
 export type Target =
   | { kind: 'all' }
@@ -265,11 +265,13 @@ export function switchTo(r: Route): Target[] | null {
 /**
  * Turns a route into the body of `POST /v1/messages`. A new mate starts in
  * the workspace its mention named, else `workspace` (the one you are in).
+ * `via` says which rule picked the targets, `new` when they reach no open
+ * mate.
  */
 export function toRequest(
   r: Route,
   workspace = 1,
-): { targets: { all: boolean; ids: string[]; names: string[] }; text: string; new_name: string | null; new_workspace: number | null } {
+): { targets: { all: boolean; ids: string[]; names: string[] }; text: string; new_name: string | null; new_workspace: number | null; via: Via } {
   const ids: string[] = []
   let all = false
   let newName: string | null = null
@@ -290,5 +292,6 @@ export function toRequest(
     text: r.text.trim(),
     new_name: newName,
     new_workspace: lone ? (newWs ?? (workspace > 1 ? workspace : null)) : null,
+    via: lone || r.source === 'none' ? 'new' : r.source,
   }
 }

@@ -10,7 +10,7 @@
 
 use super::*;
 use ttyl_api::api::{
-    SubagentDetail, SubagentEntry, SubagentStatus, SubagentUpdate, SubagentView, Targets,
+    SubagentDetail, SubagentEntry, SubagentStatus, SubagentUpdate, SubagentView, Targets, Via,
 };
 use ttyl_api::{MAX_SUBAGENTS, MAX_SUBAGENT_ENTRIES};
 
@@ -228,6 +228,8 @@ impl Core {
             attachments: vec![],
             steer: true,
             at_reset: false,
+            // The note comes from the subagent panel in the mate's box.
+            via: Some(Via::Box),
         })
     }
 }

@@ -64,6 +64,7 @@ fn to(ids: &[&str], text: &str) -> SendMessage {
         attachments: Vec::new(),
         steer: false,
         at_reset: false,
+        via: None,
     }
 }
 
@@ -714,6 +715,7 @@ async fn group_messages_carry_group_and_recipients() {
             attachments: Vec::new(),
             steer: false,
             at_reset: false,
+            via: None,
         })
         .unwrap();
     assert_eq!(r.deliveries.len(), 2);
@@ -796,6 +798,7 @@ async fn names_by_target_and_unknown_names() {
             attachments: Vec::new(),
             steer: false,
             at_reset: false,
+            via: None,
         })
         .unwrap();
     assert_eq!(r.deliveries[0].mate_id, a.id);
@@ -811,6 +814,7 @@ async fn names_by_target_and_unknown_names() {
         attachments: Vec::new(),
         steer: false,
         at_reset: false,
+        via: None,
     });
     assert!(matches!(err, Err(CoreError::NotFound(_))));
 }
@@ -829,6 +833,7 @@ async fn no_target_starts_a_new_mate() {
             attachments: Vec::new(),
             steer: false,
             at_reset: false,
+            via: None,
         })
         .unwrap();
     assert_eq!(r.created.len(), 1);
@@ -6768,3 +6773,4 @@ mod grants;
 mod launch;
 mod recall;
 mod roster;
+mod routes;

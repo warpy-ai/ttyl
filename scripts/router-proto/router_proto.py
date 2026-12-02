@@ -9,7 +9,7 @@ Nothing here calls a model, writes the owner's files, or talks to ttyld.
           mates in its workspace at that moment, and where it went. Arms:
           fixed rules, the most recent mate, recall scoring of mates (FTS5
           over each mate's memory and session rows, as core/recall.rs builds
-          them).
+          them). With 4.0's `routes` table, it also counts each route rule.
   claude  a proxy with more data: the owner's own Claude Code
           conversations, read in place. In one project, each prompt went to
           one conversation (the one before, a parallel one, an older one
@@ -132,8 +132,8 @@ def ttyl_part(args):
     scratch = args.scratch or tempfile.mkdtemp(prefix="router-proto-")
     path = copy_db(args.db, scratch)
     con = sqlite3.connect(path)
-    mcols, scols = columns(con, "messages"), columns(con, "sessions") if "sessions" in {
-        r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")} else set()
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    mcols = columns(con, "messages")
     mates = {}
     for mid, num, name, prof, ws, parent, created, closed in con.execute(
             "SELECT id, number, name, profile, workspace, parent_id, created_at, closed_at FROM mates"):
@@ -182,8 +182,14 @@ def ttyl_part(args):
         sum(len(v) for v in mate_docs.values()), sum(len(v) for v in project_docs.values())))
     for k, v in counts.most_common():
         print("  %-62s %d" % (k, v))
-    print("  explicit @mentions: not knowable. The stored text has mentions and leading names "
-          "removed, and the request carries ids only (app/src/lib/routing.ts).")
+    if "routes" in tables:
+        # From 4.0 on, every owner message records how it found its mate: one route per mate.
+        print("routes, by rule (one per mate a message reached):")
+        for rule, n in con.execute("SELECT rule, count(*) FROM routes GROUP BY rule ORDER BY count(*) DESC, rule"):
+            print("  %-62s %d" % (rule, n))
+    else:
+        print("  explicit @mentions: not knowable. The stored text has mentions and leading names "
+              "removed, and the request carries ids only (app/src/lib/routing.ts).")
 
     if not contested:
         print("no contested message: nothing for the router to decide.")

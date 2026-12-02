@@ -371,7 +371,8 @@ CREATE INDEX IF NOT EXISTS memory_passes_workspace ON memory_passes (workspace, 
 CREATE INDEX IF NOT EXISTS memory_passes_msg ON memory_passes (msg_id);
 "#;
 
-/// Columns added after the first release, applied to older databases.
+/// Columns and tables added after the first release, applied to older
+/// databases.
 const MIGRATIONS: &[&str] = &[
     "ALTER TABLE messages ADD COLUMN options TEXT",
     "ALTER TABLE messages ADD COLUMN routine_id TEXT",
@@ -427,6 +428,25 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE sessions ADD COLUMN wrapped_at INTEGER",
     // A global mate can be invited into any workspace (core/roster.rs).
     "ALTER TABLE mates ADD COLUMN global INTEGER NOT NULL DEFAULT 0",
+    // How each owner message found its mate (core/routes.rs): one row per
+    // mate it reached. `rule` is a `RouteRule`, `decision` JSON, `state`
+    // where the route stands, `text` and `attachments` what the owner sent.
+    "CREATE TABLE IF NOT EXISTS routes (
+        id           TEXT PRIMARY KEY,
+        workspace    INTEGER NOT NULL,
+        rule         TEXT NOT NULL,
+        decision     TEXT NOT NULL,
+        state        TEXT NOT NULL,
+        text         TEXT NOT NULL,
+        attachments  TEXT,
+        msg_id       TEXT,
+        why          TEXT,
+        call_ms      INTEGER,
+        replaced_by  TEXT,
+        created_at   INTEGER NOT NULL,
+        resolved_at  INTEGER
+    )",
+    "ALTER TABLE messages ADD COLUMN route_id TEXT",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

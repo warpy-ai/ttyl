@@ -73,6 +73,9 @@ final class WireTests: XCTestCase {
         XCTAssertTrue(s.contains(#""new_workspace":2"#), s)
         XCTAssertTrue(s.contains(#""new_model":"codex""#), s)
         XCTAssertTrue(s.contains(#""at_reset":false"#), s)
+        XCTAssertTrue(s.contains(#""via":"new""#), s)
+        let reply = String(decoding: try Wire.encoder().encode(SendMessage(to: ["m1"], text: "yes")), as: UTF8.self)
+        XCTAssertTrue(reply.contains(#""via":"box""#), reply)
 
         let later = String(decoding: try Wire.encoder().encode(PatchMate(later: .changes)), as: UTF8.self)
         XCTAssertEqual(later, #"{"later":"changes"}"#)

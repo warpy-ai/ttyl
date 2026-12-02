@@ -341,9 +341,11 @@ on 1420 afterwards.
 
 ## 4.0 Every message records how it found its mate
 
-- [ ] Depends on: trunk.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: trunk.
+- [x] Edits: the files in the table above, plus `core/subagents.rs` and
+  `core/artifact_edits.rs`, whose `SendMessage` literals gain `via`.
+  `AppModel.swift` needed no change: `SendMessage(to:)` sends `box`.
+- [x] Builds:
   - `routes` and `messages.route_id`. Each owner chat message gets one
     route per mate it reaches: `Continue` to that mate, state `delivered`,
     and the rule from `via`.
@@ -354,18 +356,21 @@ on 1420 afterwards.
   - `MessageView.route`, with the rule only. No chip shows yet.
   - `router_proto.py ttyl` reads `routes` when the table exists and counts
     each rule, instead of reporting mentions as unknown.
-- [ ] Result: nothing visible. From here on, every owner message says how
+- [x] Result: nothing visible. From here on, every owner message says how
   it was addressed.
-- [ ] Unit: a mention, a leading name, a sticky send, a box answer, a phone
+- [x] Unit: a mention, a leading name, a sticky send, a box answer, a phone
   send and a new mate each store one route with that rule. `@all` stores one
   per mate. A body with no `via` stores `unknown`. All of `core/tests.rs`
-  passes unchanged. App: `toRequest` carries `via` for each source.
-- [ ] Live: the app in the browser demo against a throwaway ttyld. Send
+  passes unchanged (its `SendMessage` literals gain `via: None`). App:
+  `toRequest` carries `via` for each source.
+- [x] Live: the app in the browser demo against a throwaway ttyld. Send
   `@eng hi`, then `and again` (sticky), then click a box's answer button.
   It passes when `sqlite3 /tmp/t4/d/ttyl.db "SELECT rule FROM routes ORDER
   BY created_at"` prints `mention`, `sticky`, `box`, and
-  `router_proto.py ttyl --db /tmp/t4/d/ttyl.db` counts them.
-- [ ] Perf: n/a. One insert per message.
+  `router_proto.py ttyl --db /tmp/t4/d/ttyl.db` counts them. The browser
+  demo has no ttyld behind it, so 4.0 posted the bodies the app builds
+  (`toRequest`, and `Box.tsx`'s answer) over the socket instead.
+- [x] Perf: n/a. One insert per message.
 
 ## 4.1 The lead and roles
 

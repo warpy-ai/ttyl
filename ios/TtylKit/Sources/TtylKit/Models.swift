@@ -532,6 +532,11 @@ public struct Targets: Codable, Equatable, Sendable {
     public init(ids: [String] = []) { self.ids = ids }
 }
 
+/// How a message was addressed; ttyld stores it on the message's route.
+public enum Via: String, Codable, Equatable, Sendable {
+    case mention, leading, sticky, box, new
+}
+
 public struct SendMessage: Codable, Equatable, Sendable {
     public var targets: Targets
     public var text: String
@@ -539,16 +544,20 @@ public struct SendMessage: Codable, Equatable, Sendable {
     public var newModel: String?
     public var steer: Bool = false
     public var atReset: Bool = false
+    public var via: Via
 
+    /// From a mate's screen: `box`.
     public init(to ids: [String], text: String, steer: Bool = false, atReset: Bool = false) {
         self.targets = Targets(ids: ids); self.text = text
         self.steer = steer; self.atReset = atReset
+        self.via = .box
     }
 
     /// Starts a new mate with this as its first message.
     public init(newMate text: String, workspace: Int?, model: String?) {
         self.targets = Targets(); self.text = text
         self.newWorkspace = workspace; self.newModel = model
+        self.via = .new
     }
 }
 

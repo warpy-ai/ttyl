@@ -281,6 +281,7 @@ impl<A: Api> Server<A> {
                     .map(|s| s.trim().to_ascii_lowercase())
                     .filter(|s| !s.is_empty());
                 let req = SendMessage {
+                    via: Some(targets.via()),
                     targets,
                     text,
                     new_name,
@@ -573,6 +574,7 @@ mod tests {
             .clone()
             .unwrap();
         assert_eq!(body["targets"]["ids"], json!(["m2"]));
+        assert_eq!(body["via"], "mention");
         let r = call(
             &s,
             "send_message",

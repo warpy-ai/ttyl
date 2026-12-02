@@ -45,6 +45,7 @@ import type {
   Attachment,
   MateView,
   MessageView,
+  RouteView,
   SendMessage,
   SessionView,
   Status,
@@ -1149,16 +1150,17 @@ export function createDemoBridge(): Shell {
     const recipients = group
       ? ids.map((i) => mates.get(i)!).map((c) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)).join(', ')
       : null
+    const route: RouteView = { rule: req.via ?? 'unknown' }
     const deliveries = ids.map((cid, i) => {
       const c = mates.get(cid)!
       if (c.name === 'pm' && !group) {
-        const m = msg(cid, 'user', req.text)
+        const m = msg(cid, 'user', req.text, 0, { route })
         messages.get(cid)!.push(m)
         events.emit({ type: 'message', message: m })
         pipeline(c, req.text)
         return { mate_id: cid, msg_id: m.id }
       }
-      const m = msg(cid, 'user', req.text, 0, { group, recipients, attachments: attachmentsOf(req) })
+      const m = msg(cid, 'user', req.text, 0, { group, recipients, attachments: attachmentsOf(req), route })
       messages.get(cid)!.push(m)
       events.emit({ type: 'message', message: m })
       const blocked = () => [...approvals.values()].some((a) => a.mate_id === cid)
