@@ -829,32 +829,39 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   `bin/ttyl.rs` (`ttyl watch` prints the call).
 - [x] Builds:
   - After an import into a project with no open mate and at least 5
-    imported sessions (Question 5), one quick call on the router's pick
-    (Auto: Claude's fastest model when installed), with the project's
-    name and up to 100 newest session titles, 60 characters each, within
-    8 KB. The answer is `{"mates": [{"name", "role"}]}`, 1 to 3 of them,
-    parsed as 4.4's proposals are.
+    imported sessions with a title (Question 5), one quick call on the
+    router's pick (Auto: Claude's fastest model when installed), with the
+    project's name and up to 100 newest session titles, 60 characters
+    each, within 8 KB. The answer is `{"mates": [{"name", "role"}]}`, 1
+    to 3 of them, parsed as 4.4's proposals are.
   - Each mate is a 4.6 proposal: a `routes` row in state `proposed`, rule
     `import`, with no message. The quick call runs on the default
     profile, through 5.2's runner.
   - The card reads "The import proposes a new mate for shop: ui (the app's
     views and styles)". ⏎ creates the mate in the project; Esc declines.
-    Give to… isn't offered, since there is no message to give. ⌘K "Answer the
-    proposal…" lists them, as for any proposal.
+    A second ⏎ or Esc before the first lands does nothing. Give to… isn't
+    offered, since there is no message to give. ⌘K "Answer the proposal…"
+    lists them, as for any proposal.
   - A reply with no JSON, an error or the deadline proposes nothing, and
     the import's progress says so.
   - Choices the plan left open: the call runs only when the import added
     a session to the project and no offer of an earlier call still waits,
-    so an import that brings nothing new asks nothing. The calls run one
-    at a time after every project of the request is in, so they hold up
-    no import and leave the router a slot. Its deadline is 30 seconds,
-    since nothing waits on it. The progress carries `team`: `asking`,
-    then `proposed {mates}` or `failed {why}`. In the routes table an
-    offer is its own stage: accept starts the mate with nothing to do,
-    undo declines it, and a reassign is refused. The call is audited as
-    `team` with its time, prompt size and counts, never a title or a
-    role. The demo's `?imported` (with `?team` for room under 9 mates)
-    adds project 3, shop, with three offers.
+    so an import that brings nothing new asks nothing. A session with no
+    title comes in as "Untitled", which tells the call nothing, so it
+    neither counts nor goes in the prompt. The calls run one at a time
+    after every project of the request is in and the import's turn has
+    ended, so they hold up no import, the next one included, and leave
+    the router a slot. A call checks the project again before it offers:
+    a mate, or another call's offers, that came while it ran stand, and
+    the progress says so. Its offers go in together or not at all. Its
+    deadline is 30 seconds, since nothing waits on it. The progress
+    carries `team`: `asking`, then `proposed {mates}` or `failed {why}`.
+    In the routes table an offer is its own stage: accept starts the mate
+    with nothing to do, undo declines it, and a reassign is refused. Once
+    accepted it is final: an undo, a reassign or a second accept is
+    refused. The call is audited as `team` with its time, prompt size and
+    counts, never a title or a role. The demo's `?imported` (with `?team`
+    for room under 9 mates) adds project 3, shop, with three offers.
 - [x] Result: a project the import created gets a few mates the owner
   accepts one key at a time, and nothing is created without the owner.
 - [x] Unit (`core/tests/team.rs`, `lib/routing.test.ts`): a project with a
@@ -864,7 +871,12 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   KB with 100 long titles. Also: four sessions get no call and a fifth
   does; an import that adds nothing, or one while offers wait, asks
   nothing; the owner's router pick is the call's model; an offer can't be
-  given to a mate there is; the card's line and keys.
+  given to a mate there is; the card's line and keys. After the review:
+  an accepted offer can't be undone, reassigned or accepted again; one
+  whose name a mate took is refused with "decline this one"; untitled
+  sessions neither count nor reach the prompt; a title holding
+  `{project}` or a newline reaches the prompt as written, on one line; a
+  mate, or another call's offers, that came while a call ran stand.
 - [x] Live: a throwaway ttyld importing `/tmp/t5/r4`, a folder with 6
   Claude sessions on two subjects (three about its CSS, three about its
   release script). It passes when the bar shows 2 or 3 proposals with
