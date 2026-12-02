@@ -708,12 +708,9 @@ async fn settled_sessions(State(core): State<Arc<Core>>) -> ApiResult<impl IntoR
 }
 
 /// The projects other agents' sessions ran in (docs/PROJECTS-PHASE-5.md,
-/// 5.1). Reads their files and stats folders: off the async threads.
+/// 5.1 and 5.2).
 async fn import_candidates(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {
-    let view = tokio::task::spawn_blocking(move || core.import_candidates())
-        .await
-        .map_err(|e| CoreError::Internal(e.into()))??;
-    Ok(Json(view))
+    Ok(Json(core.import_candidates().await?))
 }
 
 async fn send(

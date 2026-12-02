@@ -8,9 +8,13 @@
 //! `<data>/quick/`. It gets nothing of the mate's session: no add-dirs, no
 //! memory folders, no MCP config and so no ttyl tools, and no env file, so
 //! it never reaches the hub. The question goes in on stdin and the worker
-//! prints `{"text": …}`. At most [`SLOTS`] calls run at once; the rest wait
-//! for a slot. A call that misses its deadline is killed with every process
-//! it started.
+//! prints `{"text": …}`.
+//!
+//! The runner under it takes a profile, not a mate: the import's ACP
+//! helper (`TTYL_SESSIONS=1`, core/scan/acp.rs) runs through it on the
+//! default profile. At most [`SLOTS`] runs of either kind go at once; the
+//! rest wait for a slot. A run that misses its deadline is killed with
+//! every process it started.
 
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -21,8 +25,43 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 use super::{open_live, sessions, workspaces, Core, CoreError, Result};
 
-/// Quick calls that run at once.
+/// Runs of the worker outside any mate that go at once.
 pub const SLOTS: usize = 2;
+
+/// What a run of the worker outside any mate does.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Mode {
+    /// Answers one question (channel/src/ask.ts).
+    Ask,
+    /// Lists an ACP agent's sessions, or loads one (channel/src/sessions.ts).
+    Sessions,
+}
+
+impl Mode {
+    /// The variable that puts the worker in this mode.
+    fn var(self) -> &'static str {
+        match self {
+            Mode::Ask => "TTYL_ASK",
+            Mode::Sessions => "TTYL_SESSIONS",
+        }
+    }
+
+    /// The folder in ttyld's data folder it runs in.
+    fn folder(self) -> &'static str {
+        match self {
+            Mode::Ask => "quick",
+            Mode::Sessions => "scan",
+        }
+    }
+
+    /// How its last line on stderr starts when it fails.
+    fn failed(self) -> &'static str {
+        match self {
+            Mode::Ask => "ttyl-sdk ask: ",
+            Mode::Sessions => "ttyl-sdk sessions: ",
+        }
+    }
+}
 
 /// One question for a mate's agent.
 #[derive(Debug, Clone)]
@@ -76,24 +115,17 @@ impl Core {
     /// sleeping mate stays asleep. Each call is audited as `quick_call`
     /// with its agent, model, time and bytes in and out.
     pub async fn quick_call(&self, mate_id: &str, ask: Ask) -> Result<String> {
-        let (profile_dir, model, n) = {
+        let (profile, model, n) = {
             let inner = self.lock();
             let rec = &open_live(&inner, mate_id)?.rec;
             let model = ask.model.clone().or_else(|| rec.model.clone());
-            let profile_dir = self.cfg.profiles_dir.join(&rec.profile);
-            (profile_dir, model, sessions::runs_in(&inner.db, rec))
+            (
+                rec.profile.clone(),
+                model,
+                sessions::runs_in(&inner.db, rec),
+            )
         };
-        let mut cmd = self.engine.quick_command().ok_or_else(|| {
-            CoreError::Conflict("quick calls need the SDK worker, and this ttyld runs none".into())
-        })?;
-        let dir = self.cfg.data_dir.join("quick");
-        std::fs::create_dir_all(&dir)?;
-        cmd.current_dir(&dir)
-            // The workspace's variables: an agent's own key can live there.
-            .envs(workspaces::load_env(&self.cfg.data_dir, n))
-            .env("TTYL_ASK", "1")
-            .env("TTYL_PROFILE_DIR", &profile_dir)
-            .env("TTYL_SDK_HOME", dir.join("home"));
+        let cmd = self.worker(Mode::Ask, &profile, Some(n))?;
         let input = serde_json::to_vec(&Question {
             prompt: &ask.prompt,
             system: &ask.system,
@@ -101,9 +133,14 @@ impl Core {
         })
         .map_err(anyhow::Error::from)?;
         let began = Instant::now();
-        let result = tokio::time::timeout(ask.deadline, self.run_quick(cmd, &input))
+        let result = self
+            .run_worker(Mode::Ask, cmd, &input, ask.deadline)
             .await
-            .unwrap_or_else(|_| Err(Timeout(ask.deadline).into()));
+            .and_then(|(line, n)| {
+                let answer = serde_json::from_str::<Answer>(&line)
+                    .context("the worker's answer isn't JSON")?;
+                Ok((answer.text, n))
+            });
         let detail = serde_json::json!({
             "agent": crate::agents::agent_of(model.as_deref()).id,
             "model": model,
@@ -118,12 +155,55 @@ impl Core {
             Some(mate_id),
             &detail.to_string(),
         );
-        result.map(|(text, _)| text).map_err(CoreError::Internal)
+        result.map(|(text, _)| text)
     }
 
-    /// Runs the worker once, in a slot: the answer and its size on stdout.
-    async fn run_quick(
+    /// The worker for one run in `mode` with no mate: in its folder, with
+    /// `profile`'s settings and login, and project `workspace`'s variables
+    /// (an agent's own key can live there).
+    pub(crate) fn worker(
         &self,
+        mode: Mode,
+        profile: &str,
+        workspace: Option<u32>,
+    ) -> Result<std::process::Command> {
+        let mut cmd = self.engine.quick_command().ok_or_else(|| {
+            CoreError::Conflict("quick calls need the SDK worker, and this ttyld runs none".into())
+        })?;
+        let dir = self.cfg.data_dir.join(mode.folder());
+        std::fs::create_dir_all(&dir)?;
+        cmd.current_dir(&dir)
+            .envs(
+                workspace
+                    .map(|n| workspaces::load_env(&self.cfg.data_dir, n))
+                    .unwrap_or_default(),
+            )
+            .env(mode.var(), "1")
+            .env("TTYL_PROFILE_DIR", self.cfg.profiles_dir.join(profile))
+            .env("TTYL_SDK_HOME", dir.join("home"));
+        Ok(cmd)
+    }
+
+    /// Runs `cmd` once, in a slot, with `input` on stdin: the last line it
+    /// printed, and how much it printed. `deadline` counts the wait for a
+    /// slot; past it, the run is killed with everything it started and the
+    /// error is a [`Timeout`].
+    pub(crate) async fn run_worker(
+        &self,
+        mode: Mode,
+        cmd: std::process::Command,
+        input: &[u8],
+        deadline: Duration,
+    ) -> Result<(String, usize)> {
+        tokio::time::timeout(deadline, self.run_once(mode, cmd, input))
+            .await
+            .unwrap_or_else(|_| Err(Timeout(deadline).into()))
+            .map_err(CoreError::Internal)
+    }
+
+    async fn run_once(
+        &self,
+        mode: Mode,
         cmd: std::process::Command,
         input: &[u8],
     ) -> anyhow::Result<(String, usize)> {
@@ -148,21 +228,19 @@ impl Core {
         let (out, err) = (out.await?, err.await?);
         let err = String::from_utf8_lossy(&err);
         for line in err.lines() {
-            tracing::debug!("quick call: {line}");
+            tracing::debug!("{}: {line}", mode.var());
         }
         if !status.success() {
-            let why = last_line(&err).map(|l| l.trim_start_matches("ttyl-sdk ask: "));
+            let why = last_line(&err).map(|l| l.trim_start_matches(mode.failed()));
             bail!(
                 "{}",
                 why.map_or_else(|| format!("the worker ended with {status}"), str::to_owned)
             );
         }
-        let answer = last_line(&String::from_utf8_lossy(&out))
-            .ok_or_else(|| anyhow!("the worker printed no answer"))
-            .and_then(|l| {
-                serde_json::from_str::<Answer>(l).context("the worker's answer isn't JSON")
-            })?;
-        Ok((answer.text, out.len()))
+        let line = last_line(&String::from_utf8_lossy(&out))
+            .ok_or_else(|| anyhow!("the worker printed no answer"))?
+            .to_owned();
+        Ok((line, out.len()))
     }
 }
 
