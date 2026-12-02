@@ -2070,6 +2070,23 @@ impl Core {
         {
             return self.on_artifact(mate_id, conn, req, &path, title.as_deref(), &data_b64);
         }
+        // A consult waits seconds for a quick call: off the reader. Its
+        // answer goes back on this connection (core/consult.rs).
+        if let ChannelFrame::Consult {
+            req,
+            mate,
+            question,
+        } = frame
+        {
+            tokio::spawn(Arc::clone(self).on_consult(
+                mate_id.to_owned(),
+                conn,
+                req,
+                mate,
+                question,
+            ));
+            return None;
+        }
         if let ChannelFrame::Recall { req, query, scope } = frame {
             let inner = self.lock();
             let current = inner
@@ -2156,6 +2173,7 @@ impl Core {
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::Recall { .. }
+                | ChannelFrame::Consult { .. }
                 | ChannelFrame::StartHelper { .. }
                 | ChannelFrame::StartBranch { .. }
                 | ChannelFrame::MessageHelper { .. }
@@ -3719,6 +3737,7 @@ mod artifacts;
 mod attention;
 mod cleanup;
 mod consolidate;
+mod consult;
 mod factory;
 mod gh_routines;
 mod grants;
