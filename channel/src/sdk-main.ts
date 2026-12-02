@@ -14,7 +14,8 @@
 // are the project's and the mate's memory (a helper has no mate memory),
 // and TTYL_TEAM_MEMORY its teammates', which it only reads;
 // TTYL_CLAUDE is the owner's installed `claude`. The working directory is
-// the workspace.
+// the workspace. With TTYL_ASK=1 it answers one question instead and exits
+// (src/ask.ts).
 
 import { mkdirSync } from 'node:fs'
 import { delimiter, dirname, join } from 'node:path'
@@ -33,6 +34,10 @@ import { createWorker, readPlugins, type Worker } from './sdk.ts'
 import { createTurnWorker } from './turns.ts'
 import { memoryRoots } from './memory-access.ts'
 import { removeStaleSockets, serveShellTools } from './shell-tools.ts'
+import { runAsk } from './ask.ts'
+
+// A quick call needs no hub, no mate and no session.
+if (process.env.TTYL_ASK === '1') process.exit(await runAsk(await Bun.stdin.text(), process.env, { query }, claudePath()))
 
 const need = (name: string): string => {
   const v = process.env[name]
