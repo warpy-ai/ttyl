@@ -253,6 +253,17 @@ fn allowlist() {
 }
 
 #[test]
+fn a_phone_reads_the_agents_and_nothing_beside() {
+    assert!(allowed(&Method::GET, "/v1/agents"));
+    assert!(!allowed(&Method::POST, "/v1/agents"));
+    assert!(!allowed(&Method::DELETE, "/v1/agents"));
+    assert!(!allowed(&Method::GET, "/v1/agents/claude"));
+    assert!(!allowed(&Method::GET, "/v1/plugins"));
+    assert!(!allowed(&Method::GET, "/v1/skills"));
+    assert!(!allowed(&Method::GET, "/v1/profiles"));
+}
+
+#[test]
 fn tailnet_ranges() {
     assert!(is_tailnet_ip("100.64.0.1".parse().unwrap()));
     assert!(is_tailnet_ip("100.127.255.1".parse().unwrap()));
