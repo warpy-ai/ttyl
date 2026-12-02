@@ -2,6 +2,7 @@
 // previewed without a Mac: `bun run dev`, then open the printed URL.
 
 import { createDemoTerms } from './demo-terms.ts'
+import { createDemoImport } from './demo-import.ts'
 import type { Shell } from './bridge.ts'
 import hostedApps from '../../../crates/ttyld/src/apps.json'
 import { DEFAULT_ALERTS, DEFAULT_SPEECH, type AlertPrefs, type SpeechEvent, type SpeechPrefs } from './speech.ts'
@@ -1637,6 +1638,12 @@ export function createDemoBridge(): Shell {
     return { ...c }
   }
 
+  // The import sheet (docs/PROJECTS-PHASE-5.md, 5.5).
+  const demoImport = createDemoImport({
+    emit: (ev) => events.emit(ev),
+    createWorkspace: (name, dir) => (workspaceApi('POST', undefined, { name, dirs: [dir] }) as { workspace: WorkspaceView }).workspace.n,
+  })
+
   async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
     await new Promise((r) => setTimeout(r, 30))
     const parts = path.split('?')[0]!.split('/').filter(Boolean)
@@ -1656,6 +1663,7 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'memory') return { path: `/Users/you/ttyl/memory/projects/${rid}` } as T
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T
+    if (res === 'import') return demoImport.api(method, path, body) as T
     if (res === 'github' && rid === 'issues') {
       const [, , , owner, name, num, action] = parts
       const issue = demoIssue(`${owner}/${name}`, Number(num))
