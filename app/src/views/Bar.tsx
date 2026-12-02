@@ -1039,7 +1039,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
         sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
         reassignRun: (r) => r.active && setMoving(r.active),
-        pickUp: () => setPickingFrom(true),
+        pickUp: () => setPickup('list'),
         // An explicit new mate: with no target, the router picks one.
         newMate: () => (setTarget([{ kind: 'new', name: '' }]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
@@ -1116,10 +1116,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // ---- a backlog session to a mate (docs/PROJECTS-PHASE-5.md, 5.4) ----
   /** The active project's backlog, for ⌘K's "Pick up from the backlog…". */
   const backlog = useBacklog(bridge, workspace)
-  /** ⌘K's backlog list is open. */
-  const [pickingFrom, setPickingFrom] = useState(false)
-  /** The backlog session whose mate the roster picker asks for. */
-  const [picking, setPicking] = useState<SessionView | null>(null)
+  /** ⌘K's backlog list, or the session whose mate the roster picker asks for. */
+  const [pickup, setPickup] = useState<'list' | SessionView | null>(null)
+  /** Another palette or prompt is up: the pickup never shows beside it. */
+  const otherPrompt = palette || answering || reassigning !== null || moving !== null
+  // It closes for good then, and when the project changes, so it never comes back on its own.
+  useEffect(() => {
+    if (pickup && otherPrompt) setPickup(null)
+  }, [pickup, otherPrompt])
+  useEffect(() => setPickup(null), [workspace])
 
   /** Mate `c` picks `s` up, and moves in once it is idle. */
   async function pickUpSession(s: SessionView, c: MateView) {
@@ -1487,25 +1492,25 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             }}
           />
         )}
-        {pickingFrom && !palette && (
+        {pickup === 'list' && !otherPrompt && (
           // ⌘K "Pick up from the backlog…": newest first, typed to filter.
           <Palette
-            actions={backlogActions(backlog, Date.now(), setPicking)}
+            actions={backlogActions(backlog, Date.now(), setPickup)}
             placeholder={t('Pick up which session? Type to filter, then ⏎')}
             onClose={(ran) => {
-              setPickingFrom(false)
+              setPickup(null)
               if (!ran) input.current?.focus()
             }}
           />
         )}
-        {picking && !palette && !pickingFrom && (
+        {pickup && pickup !== 'list' && !otherPrompt && (
           // Its project's roster, 1–9 or a name, then ⏎.
           <Palette
-            actions={pickupActions(picking, open, (s, c) => void pickUpSession(s, c))}
-            placeholder={t('Who picks up “{title}”? 1–9 or a name, then ⏎', { title: picking.title })}
+            actions={pickupActions(pickup, open, (s, c) => void pickUpSession(s, c))}
+            placeholder={t('Who picks up “{title}”? 1–9 or a name, then ⏎', { title: pickup.title })}
             digits
             onClose={(ran) => {
-              setPicking(null)
+              setPickup(null)
               if (!ran) input.current?.focus()
             }}
           />
