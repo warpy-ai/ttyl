@@ -1341,7 +1341,7 @@ export function createDemoBridge(): Shell {
     if (r.pickup && !r.pickup.moved && from) {
       // Its mate hadn't moved in: the session goes back, and on to `to` with the message.
       clearTimeout(r.pickup.moves)
-      shelve(from, r.pickup.session, r.pickup.rows)
+      shelve(from, r.pickup.session, r.pickup.rows, r.msg!)
       r.route.state = move === 'undo' ? 'undone' : 'reassigned'
       let next: RouteView | undefined
       if (to) {
@@ -1625,10 +1625,10 @@ export function createDemoBridge(): Shell {
     setTimeout(() => !(asked && withdrawn.has(asked.id)) && reply(to, `${said} Carrying on from there.`, asked ? { reply_to: asked.id } : {}), 1400)
   }
 
-  /** `to` hadn't moved into `s`: it goes back to the backlog with its history, and `rows` leave `to`'s box. */
-  function shelve(to: MateView, s: SessionView, rows: MessageView[]) {
+  /** `to` hadn't moved into `s`: it goes back to the backlog with its history, and the pickup's `rows` and message `sent` leave `to`'s box. */
+  function shelve(to: MateView, s: SessionView, rows: MessageView[], sent: MessageView) {
     const box = messages.get(to.id)!
-    for (const m of rows) {
+    for (const m of [...rows, sent]) {
       box.splice(box.indexOf(m), 1)
       events.emit({ type: 'message_deleted', id: m.id, mate_id: to.id })
     }
@@ -1663,10 +1663,11 @@ export function createDemoBridge(): Shell {
     const m = msg(to.id, 'user', text, 0, { route, session: s.id })
     messages.get(to.id)!.push(m)
     events.emit({ type: 'message', message: m })
+    // Long enough to try ⌘Z and ⌘R before it moves in.
     const leaving = sessionsOf(to).find((x) => x.id === to.session && x !== s)
-    const wait = leaving ? 6000 : 0
+    const wait = leaving ? 15_000 : 0
     if (leaving) setStatus(to, 'running', `wrapping up “${leaving.title}”`)
-    Object.assign(kept, { route, msg: m, pickup: { session: s, rows: [...rows, m], moves: setTimeout(() => ((kept.pickup!.moved = true), moveIn(to, s, m)), wait) } })
+    Object.assign(kept, { route, msg: m, pickup: { session: s, rows, moves: setTimeout(() => ((kept.pickup!.moved = true), moveIn(to, s, m)), wait) } })
     events.emit({ type: 'route', route: { ...route } })
     return route
   }
