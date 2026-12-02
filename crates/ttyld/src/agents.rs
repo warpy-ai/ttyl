@@ -9,7 +9,9 @@
 //! [`Ask`]), in the background, when it has no answer on file, when its
 //! program changed, or once a day. The answers live in memory and in
 //! `agent-models.json` in ttyld's data folder. An agent that can't answer
-//! offers the table's models.
+//! offers the table's models. `TTYL_AGENT_MODELS=off` asks none: each
+//! ask starts the real agent, which registers the folder it ran in
+//! within its own home, so tests and throwaway ttylds turn it off.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -320,11 +322,13 @@ pub struct Catalog {
     dirs: Vec<PathBuf>,
     /// The Claude Code binary ttyld runs (`TTYL_CLAUDE`).
     claude: String,
+    /// Whether agents are asked at all; off, each offers the table's models.
+    ask: bool,
     state: Mutex<State>,
 }
 
 impl Catalog {
-    pub fn new(data_dir: &Path, dirs: Vec<PathBuf>, claude: String) -> Arc<Self> {
+    pub fn new(data_dir: &Path, dirs: Vec<PathBuf>, claude: String, ask: bool) -> Arc<Self> {
         let file = data_dir.join("agent-models.json");
         let answers = std::fs::read(&file)
             .ok()
@@ -335,6 +339,7 @@ impl Catalog {
             cwd: data_dir.join("agents"),
             dirs,
             claude,
+            ask,
             state: Mutex::new(State {
                 answers,
                 asking: false,
@@ -392,6 +397,9 @@ impl Catalog {
     /// missing, a day old, or from another version of it. One round at a
     /// time; a call during one does nothing.
     pub fn refresh(self: &Arc<Self>) {
+        if !self.ask {
+            return;
+        }
         let now = now_ms();
         let stale: Vec<(&'static Agent, PathBuf, String)> = {
             let mut state = self.lock();

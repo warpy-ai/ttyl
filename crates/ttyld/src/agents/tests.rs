@@ -38,6 +38,7 @@ fn an_agent_this_mac_lacks_offers_the_table() {
         dir.path(),
         vec![dir.path().join("bin")],
         "/nonexistent/claude".into(),
+        true,
     );
     let l = c.list();
     assert_eq!(l.len(), AGENTS.len());
@@ -210,7 +211,7 @@ done"#,
     script(&bin, "gemini", "exit 3");
     let data = dir.path().join("data");
     std::fs::create_dir_all(&data).unwrap();
-    let c = Catalog::new(&data, vec![bin.clone()], "/nonexistent/claude".into());
+    let c = Catalog::new(&data, vec![bin.clone()], "/nonexistent/claude".into(), true);
     c.refresh();
     settled(&c).await;
 
@@ -238,8 +239,31 @@ done"#,
     assert_eq!(models(&l, "gemini"), ["gemini"]);
 
     // The answers outlive ttyld, and fresh ones aren't asked again.
-    let again = Catalog::new(&data, vec![bin], "/nonexistent/claude".into());
+    let again = Catalog::new(&data, vec![bin], "/nonexistent/claude".into(), true);
     assert_eq!(again.list(), l);
     again.refresh();
     assert!(!again.lock().asking);
+}
+
+#[tokio::test]
+async fn asking_off_starts_no_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let ran = dir.path().join("ran");
+    let body = format!("touch '{}'\nprintf 'neon\\tNeon\\n'", ran.display());
+    script(&bin, "agy", &body);
+    let c = Catalog::new(dir.path(), vec![bin], "/nonexistent/claude".into(), false);
+    c.refresh();
+    settled(&c).await;
+    assert!(!ran.exists(), "the agent ran");
+    assert!(!dir.path().join("agents").exists());
+    let agy = c
+        .list()
+        .into_iter()
+        .find(|a| a.id == "antigravity")
+        .unwrap();
+    assert!(agy.installed);
+    let ids: Vec<_> = agy.models.into_iter().map(|m| m.id).collect();
+    assert_eq!(ids, [Some("antigravity".to_owned())]);
 }
