@@ -436,25 +436,54 @@ on 1420 afterwards.
 
 ## 4.3 Recall rows carry each session's recent requests
 
-- [ ] Depends on: trunk.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: trunk.
+- [x] Edits: the files in the table above, and the unit tests in
+  `crates/ttyld/src/core/tests/recall.rs`.
+- [x] Builds:
   - A session's row in `recall_docs` keeps its title, outcome and first
     request, and adds its later owner messages, newest last, cut to their
     newest 2,000 characters.
   - `sync_sessions` already rewrites a row when its body changes. A session
     row changes when an owner message arrives, not on every mate reply.
+    The row's time is its newest request's, not the session's.
 - [ ] Result: the router's hints and a mate's `recall` find the session a
   follow-up belongs to more often. The proxy measured 15.5% to 27.6% on
   prompts to a parallel conversation, against 5.2% for random.
-- [ ] Unit: a session with three owner messages has all three in its row;
+  Rerun on 2026-12-02 with 2,876 prompts: the same 15.5% and 27.6% (60
+  and 107 of 387), 16.2% and 25.0% on resumed ones. The proxy's row is
+  the newest 2,000 characters of every prompt. 4.3's row also keeps the
+  first request, so it is close to that arm, not the same. Nothing in
+  ttyl reads a hint until 4.4.
+- [x] Unit: a session with three owner messages has all three in its row;
   a word only the third one has finds it; a rebuild from scratch gives the
   same rows; the 2 KB answer cap holds.
-- [ ] Live: none. No interaction changes.
+- [x] Live: none. No interaction changes.
 - [ ] Perf: `recall_perf` as 3.5 ran it, with 500 subjects and 1,000
   sessions of five owner messages each, on trunk first. It fails above
   trunk's cold build plus 50%, or above 50 ms for a query at p95. Log the
   index size on disk. Rerun `router_proto.py claude` and quote the arm.
+
+  The p95 holds and the cold build does not. Release runs, trunk and
+  branch alternating, on the owner's Mac. The control is trunk's code with
+  one 200-word request per session, the same 1.5 MB of text the branch
+  indexes:
+
+  | Build | Runs | Cold, median (range) | p95, median (max) | Sync alone, p50 | Index on disk |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | trunk | 10 | 53.0 ms (45 to 340) | 12.3 ms (19.9) | 5.7 ms | 1.3 MB, 0.6 MB text |
+  | 4.3 | 10 | 86.2 ms (74 to 186) | 21.0 ms (31.0) | 11.5 ms | 2.8 MB, 1.5 MB text |
+  | control | 8 | 76.2 ms (67 to 88) | 13.2 ms (15.6) | 7.0 ms | 2.8 MB, 1.5 MB text |
+  | 4.3, same runs | 8 | 87.7 ms (74 to 182) | 16.4 ms (17.2) | 10.2 ms | 2.8 MB, 1.5 MB text |
+
+  The limit is 80 ms (trunk's first five runs, median 53.7 ms, plus 50%).
+  The cold build is bound by the text FTS5 indexes: the control spends 76
+  ms on the same text with trunk's query. On a copy of the test's
+  database, Python's SQLite builds the session rows cold in 8 ms with
+  trunk's query and 24 ms with 4.3's, and 4.3's query with no sort or no
+  row-time lookup is within 1 ms of that. A window-function version took
+  33 ms cold and twice as long to sync, so 4.3 reads each session's
+  requests through `messages_session` instead. Getting under the limit
+  takes a smaller row or a higher limit.
 
 ## 4.4 The router
 
