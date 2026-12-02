@@ -765,7 +765,7 @@ impl Core {
                     earlier.extend(found);
                 }
             }
-            earlier.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            earlier.sort_by_key(|l| std::cmp::Reverse(l.updated_at));
             seats.push(Seat {
                 id: id.clone(),
                 name: l
