@@ -1,0 +1,583 @@
+//! The scan (docs/PROJECTS-PHASE-5.md, 5.1): the projects the owner works
+//! on with other agents, from Claude Code's, Codex's and Gemini CLI's
+//! session files. Each transcript is read in place from the top until its
+//! folder turns up, and the folder resolves to a project (resolve.rs).
+//! `<data>/scan-cache.json` keeps what each file said under the file's
+//! stamp, so an unchanged file costs a stat.
+//!
+//! It reads only what docs/PROJECTS.md, "Compliance", lists, writes only in
+//! ttyl's data folder, and never decodes a `session-owner` record.
+
+mod claude;
+mod codex;
+mod gemini;
+mod resolve;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::BufRead as _;
+use std::io::Read as _;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use ttyl_api::api::{AgentCount, AgentScan, Candidate, ScanView};
+
+use resolve::{Checkout, Place, Rules};
+
+use super::{workspaces, Core, Result};
+
+/// Transcripts read per agent, newest first.
+const MAX_FILES: usize = 5_000;
+/// Bytes read in one scan.
+const MAX_BYTES: u64 = 64 << 20;
+/// Bytes read from one file before its folder turns up.
+const MAX_TOP: u64 = 1 << 20;
+/// What counts as recent.
+const RECENT_MS: i64 = 30 * 24 * 3_600_000;
+/// How long a folder has to answer.
+const PROBE_LIMIT: Duration = Duration::from_secs(2);
+const CACHE_VERSION: u32 = 1;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Agent {
+    Claude,
+    Codex,
+    Gemini,
+}
+
+impl Agent {
+    const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Gemini];
+
+    /// Its id in ttyl's agent catalog (agents.rs).
+    fn id(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Gemini => "gemini",
+        }
+    }
+}
+
+/// What the scan reads and leaves out.
+pub(crate) struct ScanConfig {
+    pub home: PathBuf,
+    pub claude_home: PathBuf,
+    pub codex_home: PathBuf,
+    pub gemini_home: PathBuf,
+    /// ttyld's data folder: the cache, and the copy of Codex's database.
+    pub data_dir: PathBuf,
+    pub rules: Rules,
+    /// Native ids of sessions ttyl's own mates ran or it already imported.
+    pub own: HashSet<String>,
+    /// Each project's folders.
+    pub workspaces: Vec<(u32, Vec<PathBuf>)>,
+    pub now: i64,
+    pub probe_limit: Duration,
+}
+
+/// What one transcript says, as the cache keeps it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Read {
+    Session {
+        id: String,
+        /// The folder it started in. Gemini CLI's comes from
+        /// `projects.json` instead.
+        cwd: Option<String>,
+        /// How a Claude session came in: `claude-desktop`, `sdk-ts`, `cli`.
+        entrypoint: Option<String>,
+    },
+    /// A Codex thread ttyl started.
+    Own,
+    Skip(Skip),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Skip {
+    /// An id a resume can't take.
+    NotResumable,
+    Sidechain,
+    Subagent,
+    Compressed,
+    /// A chat with no owner message.
+    Empty,
+    NoFolder,
+    /// No folder in the first [`MAX_TOP`] bytes.
+    TooLong,
+    Unreadable,
+}
+
+/// A session the files say ran in a folder.
+struct Found {
+    agent: Agent,
+    native_id: String,
+    folder: Option<PathBuf>,
+    /// Unix ms the transcript last changed.
+    last: i64,
+}
+
+/// A transcript on disk, before it is read.
+struct Transcript {
+    path: PathBuf,
+    /// `size:mtime_ns:dev:ino`.
+    stamp: String,
+    last: i64,
+}
+
+fn transcript(path: PathBuf) -> Option<Transcript> {
+    let m = std::fs::metadata(&path).ok().filter(|m| m.is_file())?;
+    Some(Transcript {
+        stamp: stamp_of(&m),
+        last: m.mtime() * 1000 + m.mtime_nsec() / 1_000_000,
+        path,
+    })
+}
+
+fn stamp_of(m: &std::fs::Metadata) -> String {
+    let ns = i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec());
+    format!("{}:{ns}:{}:{}", m.len(), m.dev(), m.ino())
+}
+
+#[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Cache {
+    version: u32,
+    files: HashMap<String, Cached>,
+    #[serde(default)]
+    codex_roots: Option<codex::Roots>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Cached {
+    stamp: String,
+    read: Read,
+}
+
+impl Cache {
+    fn load(path: &Path) -> Cache {
+        std::fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
+            .filter(|c| c.version == CACHE_VERSION)
+            .unwrap_or_default()
+    }
+
+    /// Written to a temporary file and renamed over the old one.
+    fn save(&self, path: &Path) {
+        let Ok(text) = serde_json::to_string(self) else {
+            return;
+        };
+        let tmp = path.with_extension("json.tmp");
+        if crate::util::write_private(&tmp, &text).is_ok() {
+            let _ = std::fs::rename(&tmp, path);
+        }
+    }
+}
+
+/// Bytes read so far in this scan.
+#[derive(Default)]
+struct Budget {
+    spent: u64,
+}
+
+/// Reads `path` a line at a time from the top until `each` makes something
+/// of a line, at most [`MAX_TOP`] bytes. `None` when the file ends first.
+fn read_top(
+    path: &Path,
+    budget: &mut Budget,
+    mut each: impl FnMut(&[u8]) -> Option<Read>,
+) -> Option<Read> {
+    let Ok(file) = std::fs::File::open(path) else {
+        return Some(Read::Skip(Skip::Unreadable));
+    };
+    let mut lines = std::io::BufReader::new(file.take(MAX_TOP));
+    let mut line = Vec::new();
+    let mut read = 0;
+    loop {
+        line.clear();
+        match lines.read_until(b'\n', &mut line) {
+            Ok(0) => break,
+            Ok(n) => {
+                read += n as u64;
+                budget.spent += n as u64;
+            }
+            Err(_) => return Some(Read::Skip(Skip::Unreadable)),
+        }
+        if session_owner(&line) {
+            continue;
+        }
+        if let Some(out) = each(&line) {
+            return Some(out);
+        }
+    }
+    (read >= MAX_TOP).then_some(Read::Skip(Skip::TooLong))
+}
+
+/// Whether a line is a `session-owner` record, which holds account ids. It
+/// is never decoded.
+fn session_owner(line: &[u8]) -> bool {
+    const TAG: &[u8] = b"\"session-owner\"";
+    let mut from = 0;
+    while let Some(i) = find(&line[from..], TAG) {
+        let before = line[..from + i].trim_ascii_end();
+        if let Some(b) = before.strip_suffix(b":") {
+            if b.trim_ascii_end().ends_with(b"\"type\"") {
+                return true;
+            }
+        }
+        from += i + TAG.len();
+    }
+    false
+}
+
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Every line [`decode`] was given, for the tests.
+    static DECODED: std::cell::RefCell<Vec<Vec<u8>>> = std::cell::RefCell::default();
+}
+
+/// One JSONL record.
+fn decode<T: DeserializeOwned>(line: &[u8]) -> Option<T> {
+    #[cfg(test)]
+    DECODED.with(|d| d.borrow_mut().push(line.to_vec()));
+    serde_json::from_slice(line).ok()
+}
+
+fn files_of(agent: Agent, cfg: &ScanConfig) -> Vec<PathBuf> {
+    match agent {
+        Agent::Claude => claude::files(&cfg.claude_home),
+        Agent::Codex => codex::files(&cfg.codex_home),
+        Agent::Gemini => gemini::files(&cfg.gemini_home),
+    }
+}
+
+fn read(agent: Agent, path: &Path, budget: &mut Budget) -> Read {
+    match agent {
+        Agent::Claude => claude::read(path, budget),
+        Agent::Codex => codex::read(path, budget),
+        Agent::Gemini => gemini::read(path, budget),
+    }
+}
+
+/// A folder's entries that aren't hidden.
+fn entries(dir: &Path) -> Vec<std::fs::DirEntry> {
+    std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// One candidate project as it adds up.
+struct Tally {
+    checkout: Checkout,
+    agents: BTreeMap<Agent, AgentCount>,
+    sessions: u32,
+    recent: u32,
+    last: i64,
+    worktrees: HashSet<PathBuf>,
+}
+
+fn entry<'a>(tallies: &'a mut HashMap<String, Tally>, c: &Checkout) -> &'a mut Tally {
+    tallies.entry(c.key.clone()).or_insert_with(|| Tally {
+        checkout: c.clone(),
+        agents: BTreeMap::new(),
+        sessions: 0,
+        recent: 0,
+        last: 0,
+        worktrees: HashSet::new(),
+    })
+}
+
+impl Tally {
+    fn add(&mut self, f: &Found, recent: bool, via: Option<&PathBuf>) {
+        let a = self.agents.entry(f.agent).or_insert_with(|| AgentCount {
+            agent: f.agent.id().into(),
+            ..Default::default()
+        });
+        a.sessions += 1;
+        self.sessions += 1;
+        if recent {
+            a.recent += 1;
+            self.recent += 1;
+        }
+        self.last = self.last.max(f.last);
+        self.worktrees.extend(via.cloned());
+    }
+}
+
+/// Scans every agent's session files and lists the projects they ran in.
+pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
+    let started = Instant::now();
+    let cache_path = cfg.data_dir.join("scan-cache.json");
+    let old = Cache::load(&cache_path);
+    let mut new = Cache {
+        version: CACHE_VERSION,
+        ..Default::default()
+    };
+    let mut budget = Budget::default();
+    let mut truncated = false;
+    let mut rows: BTreeMap<Agent, AgentScan> = BTreeMap::new();
+    let mut found = Vec::new();
+    let gemini_folders = gemini::folders(&cfg.gemini_home);
+    for agent in Agent::ALL {
+        let row = rows.entry(agent).or_insert_with(|| AgentScan {
+            agent: agent.id().into(),
+            ..Default::default()
+        });
+        let mut files: Vec<Transcript> = files_of(agent, cfg)
+            .into_iter()
+            .filter_map(transcript)
+            .collect();
+        row.sessions = files.len() as u32;
+        files.sort_by_key(|t| std::cmp::Reverse(t.last));
+        if files.len() > MAX_FILES {
+            truncated = true;
+            row.skipped += (files.len() - MAX_FILES) as u32;
+            files.truncate(MAX_FILES);
+        }
+        for t in files {
+            let key = t.path.to_string_lossy().into_owned();
+            let read = match old.files.get(&key) {
+                Some(c) if c.stamp == t.stamp => c.read.clone(),
+                _ if budget.spent >= MAX_BYTES => {
+                    truncated = true;
+                    row.skipped += 1;
+                    continue;
+                }
+                _ => read(agent, &t.path, &mut budget),
+            };
+            match &read {
+                Read::Session { id, cwd, .. } => found.push(Found {
+                    agent,
+                    native_id: id.clone(),
+                    folder: match agent {
+                        Agent::Gemini => gemini::folder(&t.path, &gemini_folders),
+                        _ => cwd.as_deref().map(PathBuf::from),
+                    },
+                    last: t.last,
+                }),
+                Read::Own => row.own += 1,
+                Read::Skip(why) => {
+                    row.skipped += 1;
+                    truncated |= *why == Skip::TooLong;
+                }
+            }
+            new.files.insert(
+                key,
+                Cached {
+                    stamp: t.stamp,
+                    read,
+                },
+            );
+        }
+    }
+    new.codex_roots = codex::place_chats(&mut found, cfg, old.codex_roots.as_ref());
+
+    let folders = found
+        .iter()
+        .filter_map(|f| f.folder.clone())
+        .filter(|p| p.is_absolute())
+        .chain(
+            cfg.workspaces
+                .iter()
+                .flat_map(|(_, dirs)| dirs.iter().cloned()),
+        );
+    let places = resolve::places(folders, &cfg.rules, cfg.probe_limit);
+
+    let since = cfg.now - RECENT_MS;
+    let mut tallies: HashMap<String, Tally> = HashMap::new();
+    let mut gone = Vec::new();
+    for f in &found {
+        let row = rows.get_mut(&f.agent).expect("every agent has a row");
+        if cfg.own.contains(&f.native_id) {
+            row.own += 1;
+            continue;
+        }
+        let Some(place) = f.folder.as_ref().and_then(|p| places.get(p)) else {
+            row.skipped += 1;
+            continue;
+        };
+        let recent = f.last >= since;
+        match place {
+            Place::Excluded => row.excluded += 1,
+            Place::Slow => {
+                row.skipped += 1;
+                truncated = true;
+            }
+            Place::Gone { above } => {
+                row.gone += 1;
+                if let Some(c) = above {
+                    gone.push((f, c, recent));
+                }
+            }
+            Place::Project { checkout, via } => {
+                row.in_project += 1;
+                row.recent += u32::from(recent);
+                row.via_worktree += u32::from(via.is_some());
+                entry(&mut tallies, checkout).add(f, recent, via.as_ref());
+            }
+        }
+    }
+    // A folder since deleted joins the project above it: a checkout, or a
+    // plain folder that is a project of its own.
+    for (f, c, recent) in gone {
+        if c.git || tallies.contains_key(&c.key) {
+            entry(&mut tallies, c).add(f, recent, None);
+        }
+    }
+
+    let mut covered: HashMap<&str, u32> = HashMap::new();
+    let mut workspaces: Vec<&(u32, Vec<PathBuf>)> = cfg.workspaces.iter().collect();
+    workspaces.sort_by_key(|(n, _)| *n);
+    for (n, dirs) in workspaces {
+        for d in dirs {
+            if let Some(Place::Project { checkout, .. }) = places.get(d) {
+                covered.entry(checkout.key.as_str()).or_insert(*n);
+            }
+        }
+    }
+
+    let mut candidates: Vec<Candidate> = tallies
+        .into_values()
+        .map(|t| {
+            let workspace = covered.get(t.checkout.key.as_str()).copied();
+            let mut agents: Vec<AgentCount> = t.agents.into_values().collect();
+            agents.sort_by(|a, b| b.sessions.cmp(&a.sessions));
+            Candidate {
+                name: t
+                    .checkout
+                    .root
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                path: t.checkout.root.to_string_lossy().into_owned(),
+                key: t.checkout.key,
+                repo: t.checkout.repo,
+                agents,
+                sessions: t.sessions,
+                recent: t.recent,
+                last_active: t.last,
+                worktrees: t.worktrees.len() as u32,
+                ticked: workspace.is_none() && t.recent > 0,
+                workspace,
+            }
+        })
+        .collect();
+    candidates.sort_by(|a, b| {
+        b.last_active
+            .cmp(&a.last_active)
+            .then_with(|| a.path.cmp(&b.path))
+    });
+
+    if new != old {
+        new.save(&cache_path);
+    }
+    ScanView {
+        candidates,
+        agents: rows.into_values().collect(),
+        took_ms: started.elapsed().as_millis() as u64,
+        truncated,
+    }
+}
+
+impl Core {
+    /// `GET /v1/import/candidates`. Each scan is audited as `import_scan`
+    /// with its counts and time, never a folder.
+    pub fn import_candidates(&self) -> Result<ScanView> {
+        let view = run(&self.scan_config());
+        let agents: Vec<String> = view
+            .agents
+            .iter()
+            .map(|a| format!("{} {}/{}", a.agent, a.in_project, a.sessions))
+            .collect();
+        let detail = format!(
+            "{} candidates; in projects/sessions {}; {} ms{}",
+            view.candidates.len(),
+            agents.join(", "),
+            view.took_ms,
+            if view.truncated { "; truncated" } else { "" }
+        );
+        Self::audit(&self.lock(), "import_scan", None, &detail);
+        Ok(view)
+    }
+
+    fn scan_config(&self) -> ScanConfig {
+        let home = crate::paths::home();
+        let mut own = HashSet::new();
+        let mut projects = Vec::new();
+        {
+            let inner = self.lock();
+            // `native_ids` and `imports` come with the backlog (5.0).
+            for sql in [
+                "SELECT native_id FROM sessions WHERE native_id IS NOT NULL",
+                "SELECT native_id FROM native_ids",
+                "SELECT native_id FROM imports",
+            ] {
+                if let Ok(mut stmt) = inner.db.prepare(sql) {
+                    if let Ok(ids) = stmt.query_map([], |r| r.get::<_, String>(0)) {
+                        own.extend(ids.flatten());
+                    }
+                }
+            }
+            for n in workspaces::rows(&inner.db) {
+                projects.push((n, workspaces::load(&inner.db, n).dirs));
+            }
+        }
+        // Each mate's resume file (core/sessions.rs `resume_file`).
+        for mate in entries(&self.cfg.data_dir.join("mates")) {
+            for f in entries(&mate.path().join("sdk")) {
+                let name = f.file_name().to_string_lossy().into_owned();
+                let resume = name == "session"
+                    || name == "codex-thread"
+                    || (name.starts_with("acp-") && name.ends_with("-session"));
+                let id = resume
+                    .then(|| std::fs::read_to_string(f.path()).ok())
+                    .flatten();
+                own.extend(
+                    id.map(|id| id.trim().to_owned())
+                        .filter(|id| !id.is_empty()),
+                );
+            }
+        }
+        // The installed ttyl's folders are its own, as are this one's.
+        let mut under = vec![
+            PathBuf::from("/tmp"),
+            PathBuf::from("/private/tmp"),
+            std::env::temp_dir(),
+            home.join("Downloads"),
+            home.join("Documents/Codex"),
+        ];
+        for (configured, default) in [
+            (&self.cfg.data_dir, crate::paths::data_dir()),
+            (&self.cfg.memory_dir, crate::paths::memory_dir()),
+            (&self.cfg.profiles_dir, crate::paths::profiles_dir()),
+        ] {
+            under.push(configured.clone());
+            under.push(default);
+        }
+        let allow = std::env::var("TTYL_SCAN_ALLOW").ok();
+        ScanConfig {
+            rules: Rules::new(&home, under, allow.as_deref()),
+            claude_home: crate::paths::claude_home(),
+            codex_home: crate::paths::codex_home(),
+            gemini_home: crate::paths::gemini_home(),
+            data_dir: self.cfg.data_dir.clone(),
+            own,
+            workspaces: projects,
+            now: crate::util::now_ms(),
+            probe_limit: PROBE_LIMIT,
+            home,
+        }
+    }
+}

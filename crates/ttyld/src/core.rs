@@ -3997,6 +3997,7 @@ mod roster;
 mod router;
 mod routes;
 mod routines;
+mod scan;
 pub(crate) mod sessions;
 mod set;
 mod skills;
