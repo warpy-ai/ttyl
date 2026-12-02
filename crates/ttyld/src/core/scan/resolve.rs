@@ -40,7 +40,7 @@ impl Rules {
     pub(crate) fn new(home: &Path, under: Vec<PathBuf>, allow: Option<&str>) -> Rules {
         let forms = |p: &Path| {
             let mut v = vec![p.to_path_buf()];
-            v.extend(std::fs::canonicalize(p).ok().filter(|r| r != p));
+            v.extend(real_path(p).filter(|r| r != p));
             v
         };
         let mut allow_forms = Vec::new();
@@ -49,8 +49,8 @@ impl Rules {
             allow_forms.push(a.to_string_lossy().into_owned());
             // It needn't exist: the folders it allows start with it.
             if let (Some(dir), Some(last)) = (a.parent(), a.file_name()) {
-                if let Ok(real) = std::fs::canonicalize(dir) {
-                    allow_forms.push(real.join(last).to_string_lossy().into_owned());
+                if let Some(dir) = real_path(dir) {
+                    allow_forms.push(dir.join(last).to_string_lossy().into_owned());
                 }
             }
         }
@@ -171,8 +171,8 @@ fn is_slow(folder: &Path) -> bool {
 }
 
 fn place_of(folder: &Path, rules: &Rules) -> Place {
-    match std::fs::canonicalize(folder) {
-        Ok(real) if real.is_dir() => project_of(&real, rules),
+    match real_path(folder) {
+        Some(path) if path.is_dir() => project_of(&path, rules),
         _ => Place::Gone {
             above: above(folder, rules),
         },
@@ -202,7 +202,7 @@ fn project_of(real: &Path, rules: &Rules) -> Place {
     let mut dir = real;
     loop {
         if let Some((root, config, via)) = git_root(dir) {
-            let root = std::fs::canonicalize(&root).unwrap_or(root);
+            let root = real_path(&root).unwrap_or(root);
             if rules.excluded(&root) {
                 return Place::Excluded;
             }
@@ -304,6 +304,47 @@ fn read_small(path: &Path) -> Option<String> {
     Some(text)
 }
 
+/// `path` with its symlinks resolved, one `lstat` per component, as
+/// Python's `os.path.realpath` does it. `std::fs::canonicalize` asks the
+/// volume for its free space on macOS, which costs milliseconds a folder on
+/// an external drive. `None` when part of it doesn't exist.
+fn real_path(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::from("/");
+    let mut todo: Vec<std::ffi::OsString> = path
+        .components()
+        .rev()
+        .map(|c| c.as_os_str().to_owned())
+        .collect();
+    let mut links = 0;
+    while let Some(part) = todo.pop() {
+        match Path::new(&part).components().next()? {
+            Component::RootDir => out = PathBuf::from("/"),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            _ => {
+                let next = out.join(&part);
+                if std::fs::symlink_metadata(&next)
+                    .ok()?
+                    .file_type()
+                    .is_symlink()
+                {
+                    links += 1;
+                    if links > 40 {
+                        return None;
+                    }
+                    let target = std::fs::read_link(&next).ok()?;
+                    todo.extend(target.components().rev().map(|c| c.as_os_str().to_owned()));
+                } else {
+                    out = next;
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
 /// `path` with `.` and `..` worked out, without touching the disk.
 fn normal(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
@@ -344,5 +385,29 @@ mod tests {
             origin("[remote \"upstream\"]\n\turl = git@github.com:a/b.git\n"),
             None
         );
+    }
+
+    #[test]
+    fn real_path_follows_relative_and_absolute_links_as_canonicalize_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("code/shop/src")).unwrap();
+        std::os::unix::fs::symlink("code/shop", root.join("rel")).unwrap();
+        std::os::unix::fs::symlink(root.join("rel"), root.join("abs")).unwrap();
+        std::os::unix::fs::symlink("../code", root.join("code/shop/up")).unwrap();
+        for path in [
+            root.join("rel/src"),
+            root.join("abs/src"),
+            root.join("abs/up/shop/./src"),
+            root.join("code/shop/src/.."),
+            PathBuf::from("/tmp"),
+        ] {
+            assert_eq!(
+                real_path(&path),
+                std::fs::canonicalize(&path).ok(),
+                "{path:?}"
+            );
+        }
+        assert_eq!(real_path(&root.join("abs/missing")), None);
     }
 }
