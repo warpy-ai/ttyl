@@ -6772,6 +6772,7 @@ async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
     assert!(!prompt.contains(&format!("mates/{}/CLAUDE.md is over", a.id)));
 }
 
+mod backlog;
 mod consolidate;
 mod grants;
 mod launch;

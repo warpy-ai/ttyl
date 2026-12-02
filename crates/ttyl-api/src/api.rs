@@ -271,6 +271,9 @@ pub enum SessionState {
     Waiting,
     Done,
     Archived,
+    /// Imported from another agent, with no mate until one picks it up
+    /// (docs/PROJECTS-PHASE-5.md, 5.0).
+    Backlog,
 }
 
 impl SessionState {
@@ -280,6 +283,7 @@ impl SessionState {
             Self::Waiting => "waiting",
             Self::Done => "done",
             Self::Archived => "archived",
+            Self::Backlog => "backlog",
         }
     }
     pub fn parse(s: &str) -> Self {
@@ -287,6 +291,7 @@ impl SessionState {
             "active" => Self::Active,
             "waiting" => Self::Waiting,
             "archived" => Self::Archived,
+            "backlog" => Self::Backlog,
             _ => Self::Done,
         }
     }
@@ -302,6 +307,7 @@ pub struct SessionView {
     pub state: SessionState,
     /// The agent it runs on: `claude`, `codex`, or another agent's id.
     pub agent: String,
+    /// `None` while it is in the backlog.
     pub mate_id: Option<String>,
     /// The run of handoffs it belongs to.
     pub run_id: Option<String>,
@@ -318,6 +324,23 @@ pub struct SessionView {
     /// is the mate's current session. Older ttyld builds leave it out.
     #[serde(default = "first_workspace")]
     pub workspace: u32,
+    /// Where it came from when an import brought it in from another agent;
+    /// `None` for ttyl's own. It stays after a mate picks it up.
+    #[serde(default)]
+    pub imported: Option<ImportedFrom>,
+}
+
+/// An imported session's life outside ttyl (docs/PROJECTS-PHASE-5.md, 5.0).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportedFrom {
+    /// The agent it ran on: `claude`, `codex`, or another agent's id.
+    pub agent: String,
+    /// The folder it ran in, where it resumes.
+    pub folder: String,
+    /// Its last turn there (Unix ms).
+    pub last_active: i64,
+    /// The folder no longer exists, so it never resumes natively.
+    pub gone: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

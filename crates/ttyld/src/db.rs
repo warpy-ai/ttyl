@@ -176,7 +176,8 @@ CREATE INDEX IF NOT EXISTS handoffs_run ON handoffs(run, created_at);
 
 -- Each piece of a mate's work (core/sessions.rs). `state` is a
 -- `SessionState`. `native_id` is the agent's own session or thread id, and
--- `cwd` the folder it ran in, which a resume needs.
+-- `cwd` the folder it ran in, which a resume needs. A `backlog` session
+-- (core/backlog.rs) has no `mate_id` until a mate picks it up.
 CREATE TABLE IF NOT EXISTS sessions (
     id          TEXT PRIMARY KEY,
     workspace   INTEGER NOT NULL,
@@ -365,6 +366,12 @@ CREATE TRIGGER IF NOT EXISTS recall_stale_session_update
 BEGIN
     INSERT OR IGNORE INTO recall_stale VALUES (old.id), (new.id);
 END;
+-- A session with no mate has a row only while it is in the backlog.
+CREATE TRIGGER IF NOT EXISTS recall_stale_backlog_state AFTER UPDATE OF state ON sessions
+    WHEN new.mate_id IS NULL
+BEGIN
+    INSERT OR IGNORE INTO recall_stale VALUES (new.id);
+END;
 CREATE TRIGGER IF NOT EXISTS recall_stale_session_delete AFTER DELETE ON sessions BEGIN
     INSERT OR IGNORE INTO recall_stale VALUES (old.id);
 END;
@@ -530,6 +537,33 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE sessions ADD COLUMN reassign_to TEXT",
     "ALTER TABLE sessions ADD COLUMN ran_by TEXT",
     "CREATE INDEX IF NOT EXISTS sessions_reassign ON sessions(reassign_to) WHERE reassign_to IS NOT NULL",
+    // The backlog (core/backlog.rs, docs/PROJECTS-PHASE-5.md, 5.0): the
+    // session each imported conversation became, by its agent's own id.
+    // `source` is the transcript's path, or `acp`; `stamp` tells a changed
+    // transcript from an unchanged one; `history` is `full`, `cut` (over 200
+    // messages) or `pending` (a load failed); `folder` is where it resumes,
+    // `gone` once that folder no longer exists; `last_active` its last turn
+    // outside ttyl (Unix ms).
+    "CREATE TABLE IF NOT EXISTS imports (
+        session_id   TEXT PRIMARY KEY,
+        agent        TEXT NOT NULL,
+        native_id    TEXT NOT NULL,
+        source       TEXT NOT NULL,
+        stamp        TEXT NOT NULL,
+        history      TEXT NOT NULL,
+        folder       TEXT NOT NULL,
+        gone         INTEGER NOT NULL,
+        last_active  INTEGER NOT NULL,
+        imported_at  INTEGER NOT NULL,
+        UNIQUE (agent, native_id)
+    )",
+    // Every agent id ttyl's own workers made or took up (a `native_id`
+    // frame), which an import never brings in as the owner's.
+    "CREATE TABLE IF NOT EXISTS native_ids (
+        agent      TEXT NOT NULL,
+        native_id  TEXT NOT NULL,
+        PRIMARY KEY (agent, native_id)
+    ) WITHOUT ROWID",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {
