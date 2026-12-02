@@ -885,9 +885,14 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.6 The router picks from the backlog
 
-- [ ] Depends on: 5.4, 5.7.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: 5.4, 5.7.
+- [x] Edits: the files in the table above but `views/Box.tsx` and
+  `views/Bar.tsx`, which show the chip and run ⌘Z and ⌘R as they are; and
+  `core/backlog.rs` (`take_up`, `shelve`), `core/wrap_up.rs` (a switch
+  whose session left the mate), `core.rs` and `core/factory.rs` (a
+  reassign's decision), `core/tests/undo.rs`, `core/tests/backlog.rs`,
+  `lib/types.ts`, `lib/routing.test.ts` and `docs/SPEC.md`.
+- [x] Builds:
   - The router's prompt gains a section after the roster: "Backlog
     sessions recall found for this message, nobody's yet (id · title ·
     agent · last active)", the top 3 backlog hits. The answer
@@ -906,22 +911,103 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     | Answered | Refused. | B gets the text. M keeps S. |
 
   - `router_proto.py llm` gains a backlog example.
-- [ ] Result: "the login redirect is back" reaches `eng` in the Codex
-  session the owner left last week, which nobody in ttyl had touched.
-- [ ] Unit (`core/tests/router.rs`, a stub call): a backlog hit is listed
-  and a `PickUp` lands; a backlog id that wasn't listed goes to the lead;
-  the prompt stays under 8 KB with three long backlog lines; each cell of
-  the table, through `undo_route` and `reassign_route`.
-- [ ] Live: a throwaway ttyld, Claude `pm` and `eng` on Haiku with roles,
+  - The data shape: `RouteDecision::PickUp { mate_id, session_id }`, and
+    `RouteView.picked_up_from` (the agent the session ran on) beside
+    `session_title`, both read from the decision's session. The second row
+    of the table is its own stage, `Stage::PickedUp`: the message is
+    undelivered and its session is M's but not M's current one. Its undo is
+    `Effect::Shelve` and its reassign `Effect::PassOn`. The other rows are
+    4.5's stages as they were. A reassign's route stores the decision it
+    makes (`About::Reassign` carries it), so the passed-on route is a
+    `PickUp` for B, and B's own undo shelves the session again.
+  - The prompt is built with `format!`, and every title, role, outcome and
+    name in it is collapsed to one line, as `core/team.rs` does since
+    #241. A title holding `{message}` or `{recall}` used to be rewritten by
+    the chained `.replace`.
+  - Choices the plan left open: backlog hits are their own recall search
+    (`recall::backlog_hits`), and `project_hits` no longer returns them, so
+    a backlog session isn't listed twice or read as the project's memory.
+    The section, its answer and a rule ("Pick up a backlog session when the
+    message continues its work and no mate's own session does…") are in
+    the prompt only when recall found a backlog session, so a project with
+    no backlog sends the prompt it sent before. A pickup whose session left
+    the backlog while the router decided goes to the lead ("that session
+    left the backlog while the router decided"). An undo shelves the
+    session as the import left it: its history nobody's again, its
+    `updated_at` its last turn outside ttyl, and the pickup's line and note
+    deleted (audit `session_shelve`). A mate that was wrapping up to move
+    into the session stays where it is (`run_after` checks the session is
+    still the mate's). Once M has moved in, a pickup moves as any route
+    does. The router's audit row counts the backlog lines it listed. In the
+    demo (`?team`), "the hub reconnect test is flaky again" picks up the
+    Codex session for `eng`, which wraps up for 15 s first so ⌘Z and ⌘R can
+    be tried.
+- [x] Result: "the login redirect is back" reaches `eng` in the session the
+  owner left in another agent, which nobody in ttyl had touched. Measured
+  with a Gemini CLI session, since Codex isn't installed here.
+- [x] Unit (`core/tests/router.rs`, `core/tests/undo.rs`, a stub call): a
+  backlog hit is listed after the roster and a `PickUp` lands its message
+  after the history; a backlog id that wasn't listed, or one a mate took
+  while the router decided, goes to the lead; the prompt stays under 8 KB
+  with three long backlog lines, which go before any older session; each
+  cell of the table, through `undo_route` and `reassign_route`, and the
+  table itself. Also: a title with `{message}`, `{recall}`, `{project}` or
+  a newline reaches the prompt as written, on one line (it fails on the
+  chained `.replace`); `backlog_hits` finds a backlog session and
+  `project_hits` no longer does. App: the chip, a pickup's mate, and a
+  reassigned pickup's chips (`lib/routing.test.ts`).
+- [x] Live: a throwaway ttyld, Claude `pm` and `eng` on Haiku with roles,
   the router on Auto, and an imported Codex or Gemini session titled
   "login redirect loop" in the backlog. Send "the login redirect is back
   after the deploy" with no target. It passes when the route is `PickUp`
   for `eng`, `eng`'s box shows the history, the line and the message, and
   ⌘Z before `eng` moves in puts the session back in the backlog.
-- [ ] Perf: ten routed sends with a backlog of 100 imported sessions,
+  Measured 2026-12-02 in `/tmp/t56/r1`, a git checkout with one Gemini CLI
+  session whose first line was "login redirect loop", imported into
+  project 1 (2 history messages). `eng` had answered one message first, so
+  it had a session to wrap up. The route was `PickUp` for `eng` in 3,311
+  ms, with 1 backlog line in a 1,721-byte call. `eng`'s box showed "Picked
+  up “login redirect loop” from the backlog: it ran in Gemini CLI until 2
+  Dec", the two history messages, then the message, while it wrapped up.
+  The undo (`POST /v1/routes/{id}/undo`, what ⌘Z sends) left the session
+  in the backlog with no mate and its 2 messages only, and `eng` stayed in
+  its own session after the wrap-up. The same send again picked it up for
+  `eng` (3,376 ms), and a reassign to `pm` before `eng` moved in gave `pm`
+  the session and the message on a `PickUp` route from `eng`. `pm` moved in,
+  got the history, the brief ("This session ran in Gemini CLI, outside
+  ttyl, in /private/tmp/t56/r1…") and the note, and answered with the cause
+  at `src/auth.js:5`. `eng`'s box had none of it. The scan skipped
+  Antigravity and Cursor (`TTYL_SCAN_SKIP=opencode,antigravity,cursor`).
+  The run's two Claude project folders, two `session-env` entries, Gemini's
+  `tmp/r1` and `history/r1` and its `projects.json` entry went to the Trash.
+  The chip, the undo and the reassign were checked in the demo too.
+- [x] Perf: ten routed sends with a backlog of 100 imported sessions,
   against 4.4's measured p50 of 3.22 s. It fails above 3.72 s at p50.
   Log the prompts' sizes.
-- [ ] Tauri shell checks.
+  Passes: p50 3.49 s. A release ttyld, the router on Auto (Claude's
+  Haiku), `pm`, `eng` and `review` with roles, and 4.4's ten messages, one
+  at a time. The 100 backlog sessions are synthetic rows in the throwaway
+  database (each with its `imports` row and 2 to 4 history messages), not
+  100 agent runs; 30 of their titles share words with the messages. Each
+  send was followed by the same message in a control project with the
+  same three roles and no backlog:
+
+  | Project | Sends | Client p50 (range) | Call p50 | Call input |
+  | --- | ---: | --- | ---: | --- |
+  | 100 backlog sessions | 10 | 3,489 ms (2,121 to 4,438) | 3,472 ms | 2,187 to 3,013 bytes, 3 backlog lines each |
+  | No backlog | 10 | 2,872 ms (2,289 to 4,269) | 2,856 ms | 1,381 to 1,825 bytes |
+
+  A second round with the order swapped measured 2,950 ms with the backlog
+  and 3,194 ms without, so the first round's gap is noise: the
+  send-to-send spread (2.1 to 4.4 s) is larger than any cost of the
+  section. Over both rounds, 3,372 and 2,928 ms. The quick call is all of
+  it: ttyld's own share (stored minus call) was 4 to 43 ms, median 7, for
+  the recall sync, both searches, the prompt and the delivery. The backlog
+  adds about 0.5 KB to the prompt (the header, three lines, an answer and
+  a rule); the rest of the gap in bytes is project 1's longer roster.
+  Three sends picked up a backlog session (the webhook handler, the red
+  build and the flaky login test, each for `eng`).
+- [x] Tauri shell checks.
 - [ ] Review gate: the owner sends a message that a backlog session should
   get, and undoes one pickup.
 
@@ -1081,7 +1167,7 @@ unless the owner says otherwise.
 
 ## PROJECTS.md, revisited
 
-What this plan changes in the design. 5.6 folds these into PROJECTS.md:
+What this plan changes in the design. 5.6 folded these into PROJECTS.md:
 - "An imported session is a run of one": it has no run until a handoff
   gives it one. Every query already treats a session with no run that way.
 - "imports read them in place, capped at 200 messages per session": the

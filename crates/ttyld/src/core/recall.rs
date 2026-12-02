@@ -470,8 +470,8 @@ pub(super) fn search(
 
 /// What [`project_hits`] reads: every roster mate's memory (`?3`, a JSON
 /// list of ids), the project's memory, and every session in the project of
-/// a mate in the roster, best match first. Its backlog is
-/// [`backlog_hits`]'.
+/// a mate in the roster, best match first. [`backlog_hits`] reads the
+/// backlog.
 const PROJECT_SEARCH: &str = "
 SELECT d.kind, d.mate_id, d.source, d.title, snippet(recall_fts, 1, '', '', '…', 16)
 FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
