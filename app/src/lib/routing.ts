@@ -4,6 +4,7 @@
 // ttyld's router finds the mate in the project you are in
 // (docs/PROJECTS-PHASE-4.md, 4.4). Pure, so the rules are easy to test.
 
+import { agentView } from './agents.ts'
 import { t } from './i18n/index.ts'
 import type { MateView, RouteView, SendMessage, Via } from './types.ts'
 
@@ -315,6 +316,7 @@ export function routedTo(r: RouteView): string | null {
   if ('continue' in d) return d.continue.mate_id
   if ('switch_back' in d) return d.switch_back.mate_id
   if ('clear' in d) return d.clear.mate_id
+  if ('pick_up' in d) return d.pick_up.mate_id
   return d.propose.mate_id ?? null
 }
 
@@ -337,6 +339,10 @@ export function routeLine(r: RouteView, nameOf: (id: string) => string): string 
   if ('switch_back' in d) return t('→ {name} · ↩ resumed “{title}”', { name, title: r.session_title ?? '' })
   if ('clear' in d) return t('→ {name} · new session “{title}”', { name, title: r.session_title ?? d.clear.title ?? '' })
   if ('propose' in d) return t('→ {name} · new mate', { name })
+  if ('pick_up' in d) {
+    const from = r.picked_up_from ?? ''
+    return t('→ {name} · picked up “{title}” from the backlog ({agent})', { name, title: r.session_title ?? '', agent: agentView(from)?.label ?? from })
+  }
   return `→ ${name}`
 }
 

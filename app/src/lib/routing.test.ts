@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { route, routeKeysLive, routeLine, ROUTE_KEYS_MS, switchTo, toRequest, type Target } from './routing.ts'
+import { setAgents } from './agents.ts'
+import { route, routedTo, routeKeysLive, routeLine, ROUTE_KEYS_MS, switchTo, toRequest, type Target } from './routing.ts'
 import { chipped, givable, offerLine, proposalKey, proposalLine, shownProposal, withProposal } from './routing.ts'
 import type { MateView } from './types.ts'
 
@@ -256,6 +257,19 @@ describe('routeLine', () => {
     )
     expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'timeout' }, nameOf)).toBe('→ #1 pm · lead: the router timed out')
     expect(routeLine({ ...decided, rule: 'lead', decision: { continue: { mate_id: 'c1' } }, why: 'no such mate' }, nameOf)).toBe('→ #1 pm · lead: no such mate')
+  })
+
+  test('a session it picked up from the backlog, and the agent it ran on', () => {
+    setAgents([{ id: 'codex', label: 'Codex', maker: 'OpenAI', installed: false, effort: false, models: [] }])
+    const picked = { ...decided, rule: 'router' as const, decision: { pick_up: { mate_id: 'c2', session_id: 'se_9' } }, session_title: 'login fix' }
+    expect(routedTo(picked)).toBe('c2')
+    expect(routeLine({ ...picked, picked_up_from: 'codex' }, nameOf)).toBe('→ #2 eng · picked up “login fix” from the backlog (Codex)')
+    // An agent ttyl doesn't list keeps its id.
+    expect(routeLine({ ...picked, picked_up_from: 'pi' }, nameOf)).toBe('→ #2 eng · picked up “login fix” from the backlog (pi)')
+    // You gave it to another mate before eng moved in: that mate picked it up instead.
+    const owner = { ...decided, rule: 'owner' as const, decision: { pick_up: { mate_id: 'c1', session_id: 'se_9' } }, reassigned_from: 'c2' }
+    expect(routeLine(owner, nameOf)).toBe('→ #1 pm · reassigned from #2 eng')
+    expect(routeLine({ ...picked, state: 'reassigned', reassigned_to: 'c1' }, nameOf)).toBe('reassigned to #1 pm')
   })
 
   test('what you did with it since', () => {

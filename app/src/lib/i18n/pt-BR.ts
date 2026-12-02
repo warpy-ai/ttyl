@@ -1477,6 +1477,8 @@ const ptBR: Record<string, string> = {
   'Pick up which session? Type to filter, then ⏎': 'Pegar qual sessão? Digite para filtrar, depois ⏎',
   'Who picks up “{title}”? 1–9 or a name, then ⏎': 'Quem pega “{title}”? 1–9 ou um nome, depois ⏎',
   '{name} picked up “{title}”.': '{name} pegou “{title}”.',
+  // 5.6: the router picks from the backlog (lib/routing.ts)
+  '→ {name} · picked up “{title}” from the backlog ({agent})': '→ {name} · pegou “{title}” do backlog ({agent})',
   // 5.5: the import sheet (views/Import.tsx, lib/import.ts, lib/palette.ts, onboarding/steps.ts)
   'Import projects…': 'Importar projetos…',
   'the projects your other agents’ sessions ran in': 'os projetos onde rodaram as sessões dos seus outros agentes',

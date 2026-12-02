@@ -330,6 +330,8 @@ export type RouteDecision =
   | { clear: { mate_id: string; title: string | null } }
   /** A new mate, waiting for you; `mate_id` once you started it (4.6). */
   | { propose: { name: string; role: string; mate_id?: string } }
+  /** A session from the project's backlog the mate picks up; the message waits after its history (5.6). */
+  | { pick_up: { mate_id: string; session_id: string } }
 
 /** Where a route stands (docs/PROJECTS-PHASE-4.md, "Undo and reassign"). */
 export type RouteState = 'deciding' | 'delivered' | 'proposed' | 'undone' | 'reassigned'
@@ -344,8 +346,10 @@ export interface RouteView {
   decision?: RouteDecision
   /** Why it went to the lead: `timeout`, `no such mate`, …. */
   why?: string
-  /** The session the message went into, after a switch back or a clear. */
+  /** The session the message went into, after a switch back, a clear or a pickup. */
   session_title?: string
+  /** On a pickup: the agent its backlog session ran on, outside ttyl (`codex`). */
+  picked_up_from?: string
   /** On a reassign's route: the mate you took it from (absent when the router hadn't picked one). */
   reassigned_from?: string
   /** On a reassigned route: the mate you sent it to. */

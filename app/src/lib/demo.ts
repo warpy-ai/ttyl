@@ -1270,6 +1270,9 @@ export function createDemoBridge(): Shell {
       const to = picked ?? lead
       const words = req.text.toLowerCase().match(/[a-z]{4,}/g) ?? []
       const earlier = sessionsOf(to).find((s) => s.id !== to.session && words.some((w) => s.title.toLowerCase().includes(w)))
+      // A backlog session the message continues: the mate picks it up.
+      const shelf = picked && !earlier ? backlogHit(n, words) : undefined
+      if (shelf) return void pickUpRouted(kept, to, shelf, req.text)
       // New work ("add …", "start …") clears into a session of its own.
       const fresh = picked && !earlier && /^(add|start|new)\b/i.test(req.text.trim()) ? newSession(to, req.text.trim().replace(/^(add|start|new)\s+(an?\s+|the\s+)?/i, '')) : null
       // A message no keyword places goes to the lead, as a router that timed out would.
@@ -1314,6 +1317,8 @@ export function createDemoBridge(): Shell {
     msg?: MessageView
     /** A mate's handoff that waits as a proposal (4.6). */
     handoff?: { from: MateView; task: string; context: string; run: string }
+    /** A backlog session the router picked up (5.6), the rows it put in the mate's box, and its move in. */
+    pickup?: { session: SessionView; rows: MessageView[]; moves: ReturnType<typeof setTimeout>; moved?: boolean }
   }
   const demoRoutes = new Map<string, DemoRoute>()
   /** Messages you took back: their pretend turns end without a reply. */
@@ -1333,6 +1338,21 @@ export function createDemoBridge(): Shell {
     const who = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
     if (to && from?.id === to.id) throw new Error(`it's already with ${who(to)}`)
     if (move === 'undo' && answered) throw new Error(`${from ? who(from) : 'its mate'} already answered it, so it can't be undone; reassign it to send it to another mate too`)
+    if (r.pickup && !r.pickup.moved && from) {
+      // Its mate hadn't moved in: the session goes back, and on to `to` with the message.
+      clearTimeout(r.pickup.moves)
+      shelve(from, r.pickup.session, r.pickup.rows)
+      r.route.state = move === 'undo' ? 'undone' : 'reassigned'
+      let next: RouteView | undefined
+      if (to) {
+        r.route.reassigned_to = to.id
+        const passed: DemoRoute = { route: { id: id('rt'), rule: 'owner', state: 'delivered', workspace: r.route.workspace, reassigned_from: from.id }, text: r.text }
+        demoRoutes.set(passed.route.id!, passed)
+        next = pickUpRouted(passed, to, r.pickup.session, r.text, 'owner')
+      }
+      events.emit({ type: 'route', route: { ...r.route } })
+      return next ?? { route: { ...r.route }, text: r.text }
+    }
     if (r.msg && from && !answered) {
       // Its turn took it: the turn stops and it reads withdrawn.
       withdrawn.add(r.msg.id)
@@ -1561,32 +1581,94 @@ export function createDemoBridge(): Shell {
     const n = s.workspace ?? 1
     if (to.parent) refuse(`${labelOf(to)} is a helper: give the session to a mate`)
     if (!inRoster(to, n)) refuse(`${labelOf(to)} isn't in workspace ${n}'s roster: invite it there first`)
+    giveBacklog(to, s)
+    moveIn(to, s)
+    return { ...s }
+  }
+
+  const agentLabel = (agent: string) => DEMO_AGENTS.find((a) => a.id === agent)?.label ?? agent
+  const untilOf = (s: SessionView) => new Date(s.imported!.last_active).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+
+  /** Backlog session `s` becomes `to`'s, waiting: its line, then what was said outside ttyl, in `to`'s box. The rows it added. */
+  function giveBacklog(to: MateView, s: SessionView): MessageView[] {
     backlog.splice(backlog.indexOf(s), 1)
-    const theirs = sessionsOf(to)
-    const left = theirs.find((x) => x.id === to.session)
-    if (left) (left.state = 'waiting', (left.outcome ??= outcomeOf(to, left.id)))
-    Object.assign(s, { mate_id: to.id, state: 'active', updated_at: now() })
-    sessions.set(to.id, [s, ...theirs])
-    to.session = s.id
-    for (const x of [left, s]) if (x) events.emit({ type: 'session', session: { ...x } })
+    Object.assign(s, { mate_id: to.id, state: 'waiting', updated_at: now() })
+    sessions.set(to.id, [s, ...sessionsOf(to)])
+    events.emit({ type: 'session', session: { ...s } })
     const box = messages.get(to.id) ?? []
     messages.set(to.id, box)
-    const from = s.imported!
-    const agent = DEMO_AGENTS.find((a) => a.id === from.agent)?.label ?? from.agent
-    const until = new Date(from.last_active).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-    for (const m of [msg(to.id, 'system', `Picked up “${s.title}” from the backlog: it ran in ${agent} until ${until}`, 0, { session: sid }), ...(backlogSaid.get(sid) ?? [])]) {
+    const line = msg(to.id, 'system', `Picked up “${s.title}” from the backlog: it ran in ${agentLabel(s.imported!.agent)} until ${untilOf(s)}`, 0, { session: s.id })
+    const rows = [line, ...(backlogSaid.get(s.id) ?? [])]
+    for (const m of rows) {
       m.mate_id = to.id
       box.push(m)
       events.emit({ type: 'message', message: { ...m } })
     }
-    backlogSaid.delete(sid)
+    backlogSaid.delete(s.id)
     emitMate(to)
+    return rows
+  }
+
+  /** `to` moves into `s`, wrapping up the session it leaves, and carries the work on, answering `asked` when a message waited there. */
+  function moveIn(to: MateView, s: SessionView, asked?: MessageView) {
+    const left = sessionsOf(to).find((x) => x.id === to.session && x !== s)
+    if (left) (left.state = 'waiting', (left.outcome ??= outcomeOf(to, left.id)))
+    s.state = 'active'
+    to.session = s.id
+    for (const x of [left, s]) if (x) events.emit({ type: 'session', session: { ...x } })
     setStatus(to, 'running', `reading “${s.title}”`)
     // On the session's own agent it continues that conversation; otherwise it has the history and a brief.
+    const from = s.imported!
+    const agent = agentLabel(from.agent)
     const native = (DEMO_AGENTS.find((a) => a.id === to.model?.split('/')[0])?.id ?? 'claude') === from.agent
-    const said = native ? `I'm back in the ${agent} conversation itself, where you left it on ${until}.` : `I've read what was said in ${agent} and where ${from.folder} stands now.`
-    setTimeout(() => reply(to, `${said} Carrying on from there.`), 1400)
-    return { ...s }
+    const said = native ? `I'm back in the ${agent} conversation itself, where you left it on ${untilOf(s)}.` : `I've read what was said in ${agent} and where ${from.folder} stands now.`
+    setTimeout(() => !(asked && withdrawn.has(asked.id)) && reply(to, `${said} Carrying on from there.`, asked ? { reply_to: asked.id } : {}), 1400)
+  }
+
+  /** `to` hadn't moved into `s`: it goes back to the backlog with its history, and `rows` leave `to`'s box. */
+  function shelve(to: MateView, s: SessionView, rows: MessageView[]) {
+    const box = messages.get(to.id)!
+    for (const m of rows) {
+      box.splice(box.indexOf(m), 1)
+      events.emit({ type: 'message_deleted', id: m.id, mate_id: to.id })
+    }
+    backlogSaid.set(s.id, rows.filter((m) => m.role !== 'system').map((m) => ({ ...m, mate_id: '' })))
+    sessions.set(to.id, sessionsOf(to).filter((x) => x !== s))
+    Object.assign(s, { mate_id: null, state: 'backlog', updated_at: s.imported!.last_active })
+    backlog.push(s)
+    events.emit({ type: 'session', session: { ...s } })
+    setStatus(to, 'waiting', null)
+  }
+
+  /** The backlog session in project `n` whose title shares two of `words`, if any: what the demo router picks up (5.6). */
+  function backlogHit(n: number, words: string[]): SessionView | undefined {
+    return backlog.find((s) => (s.workspace ?? 1) === n && words.filter((w) => s.title.toLowerCase().includes(w)).length >= 2)
+  }
+
+  /**
+   * The demo router picks `s` up for `to` (docs/PROJECTS-PHASE-5.md, 5.6):
+   * the message waits after its history while `to` wraps its own session up,
+   * so ⌘Z puts it back and ⌘R gives it to another mate.
+   */
+  function pickUpRouted(kept: DemoRoute, to: MateView, s: SessionView, text: string, rule: RouteView['rule'] = 'router') {
+    const route: RouteView = {
+      ...kept.route,
+      state: 'delivered',
+      rule,
+      decision: { pick_up: { mate_id: to.id, session_id: s.id } },
+      session_title: s.title,
+      picked_up_from: s.imported!.agent,
+    }
+    const rows = giveBacklog(to, s)
+    const m = msg(to.id, 'user', text, 0, { route, session: s.id })
+    messages.get(to.id)!.push(m)
+    events.emit({ type: 'message', message: m })
+    const leaving = sessionsOf(to).find((x) => x.id === to.session && x !== s)
+    const wait = leaving ? 6000 : 0
+    if (leaving) setStatus(to, 'running', `wrapping up “${leaving.title}”`)
+    Object.assign(kept, { route, msg: m, pickup: { session: s, rows: [...rows, m], moves: setTimeout(() => ((kept.pickup!.moved = true), moveIn(to, s, m)), wait) } })
+    events.emit({ type: 'route', route: { ...route } })
+    return route
   }
 
   if (team) {
