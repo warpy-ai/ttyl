@@ -1470,6 +1470,13 @@ const ptBR: Record<string, string> = {
   'Reassign the current step of “{run}”…': 'Reatribuir a etapa atual de “{run}”…',
   'now with {name}': 'agora com {name}',
   "Give its current step, {name}'s session, to another mate": 'Passar a etapa atual, a sessão de {name}, para outro parça',
+  // 5.7: proposed teams (components/Proposal.tsx, lib/routing.ts, views/Bar.tsx)
+  'The import proposes a new mate for {project}': 'A importação propõe um parça novo para {project}',
+  'The import proposes a new mate for {project}: {name} ({role})': 'A importação propõe um parça novo para {project}: {name} ({role})',
+  'The import proposes a new mate for {project}: {name}': 'A importação propõe um parça novo para {project}: {name}',
+  'No mate starts': 'Nenhum parça é criado',
+  'Declined. {name} won’t start.': 'Recusado. {name} não vai ser criado.',
+  'from the import into {project}': 'da importação em {project}',
 }
 
 export default ptBR

@@ -1407,6 +1407,8 @@ export function createDemoBridge(): Shell {
     const pick = (body as { mate_id?: string } | undefined)?.mate_id
     const given = pick ? mates.get(pick) : undefined
     if (pick && !given) throw new Error('no open mate')
+    // An import's proposal (5.7) has no message to give.
+    if (pick && r.route.rule === 'import') throw new Error('the import proposed this mate with no message, so there is nothing to give; accept or decline it')
     const who = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
     const clash = [...mates.values()].find((c) => c.name === d.propose.name && inRoster(c, n))
     if (!given && clash) throw new Error(`${who(clash)} is in workspace ${n} now, so a new \`${d.propose.name}\` can't start there; give it the message instead`)
@@ -1426,12 +1428,31 @@ export function createDemoBridge(): Shell {
     if (r.handoff) {
       handoff(r.handoff.from, to, r.handoff.task, r.handoff.context, r.handoff.run)
       setStatus(to, 'running', 'reading the spec')
+    } else if (r.route.rule === 'import') {
+      // Nothing to give: it starts and waits for you.
+      setTimeout(() => setStatus(to, 'waiting', null), 600)
     } else {
       const res = send({ targets: { all: false, ids: [to.id], names: [] }, text: r.text }, next)
       demoRoutes.set(next.id!, { route: next, text: r.text, msg: messages.get(to.id)!.find((m) => m.id === res.deliveries[0]!.msg_id) })
     }
     events.emit({ type: 'route', route: { ...r.route } })
     return { ...next }
+  }
+
+  // ---- proposed teams (docs/PROJECTS-PHASE-5.md, 5.7) -------------------
+  // `?imported`: project 3, shop, came in from an import with no mate, and
+  // the import proposes its team, one card per mate.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('imported')) {
+    wsSettings.set(3, { name: 'shop', dirs: ['~/code/shop'], worktrees: false, context: '', env: {} })
+    const team = [
+      { name: 'ui', role: "the app's views and styles" },
+      { name: 'release', role: 'the release script, signing and the changelog' },
+      { name: 'checkout', role: 'the cart, payments and order emails' },
+    ]
+    for (const p of team) {
+      const r: RouteView = { id: id('rt'), rule: 'import', state: 'proposed', workspace: 3, decision: { propose: { ...p } } }
+      demoRoutes.set(r.id!, { route: r, text: '' })
+    }
   }
 
   // ---- reassign a session or a run's step (docs/PROJECTS-PHASE-4.md, 4.7) ----

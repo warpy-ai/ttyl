@@ -392,15 +392,33 @@ export function shownProposal(list: RouteView[], n: number, picked: string | nul
 /**
  * What a key does to the card with the field empty: ⏎ starts the mate,
  * Esc puts the message back, and 1–9 gives it to that mate. Any other key
- * types, and with text in the field every key does.
+ * types, and with text in the field every key does. `give` is false for a
+ * proposal with no message ({@link givable}), so 1–9 type.
  */
 export function proposalKey(
   e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'altKey' | 'ctrlKey' | 'shiftKey'>,
   text: string,
+  give = true,
 ): 'accept' | 'back' | number | null {
   if (text || e.metaKey || e.altKey || e.ctrlKey) return null
   if (e.key === 'Enter' && !e.shiftKey) return 'accept'
   if (e.key === 'Escape') return 'back'
-  if (/^[1-9]$/.test(e.key)) return Number(e.key)
+  if (give && /^[1-9]$/.test(e.key)) return Number(e.key)
   return null
+}
+
+// ---- proposed teams (docs/PROJECTS-PHASE-5.md, 5.7) ----------------------
+
+/** Whether a proposal has a message to give a mate there is: an import's has none. */
+export function givable(r: RouteView): boolean {
+  return r.rule !== 'import'
+}
+
+/** An import's proposal on the card: `The import proposes a new mate for shop: ui (the app's views and styles)`. */
+export function offerLine(r: RouteView, project: string): string {
+  const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
+  if (!p) return t('The import proposes a new mate for {project}', { project })
+  return p.role
+    ? t('The import proposes a new mate for {project}: {name} ({role})', { project, name: p.name, role: p.role })
+    : t('The import proposes a new mate for {project}: {name}', { project, name: p.name })
 }
