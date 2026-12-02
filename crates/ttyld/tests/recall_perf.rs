@@ -10,11 +10,11 @@
 //!
 //! `RECALL_PERF_SESSIONS=10000` runs it with that many sessions instead.
 //!
-//! It times the first recall, which builds the index from nothing (cold),
-//! then 200 more, each of which brings the index up to date and searches
-//! it, and a recall with no words to search for, which only brings it up to
-//! date. It fails above [`COLD_LIMIT`] cold or 50 ms at p95. It prints the
-//! index's size on disk.
+//! It times writing the sessions, then the first recall, which builds the
+//! index from nothing (cold), then 200 more, each of which brings the index
+//! up to date and searches it, and a recall with no words to search for,
+//! which only brings it up to date. It fails above [`COLD_LIMIT`] cold or
+//! 50 ms at p95. It prints the index's size on disk.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -224,7 +224,9 @@ async fn recall_over_500_subjects_and_the_sessions() {
     let path = dir.path().join("ttyl.db");
     let memory = dir.path().join("memory");
     let mut words = Words::new();
+    let t = Instant::now();
     build(&path, &mut words, sessions);
+    let written = t.elapsed();
     let files = subjects(&memory, &mut words);
     let core: Arc<Core> = Core::new(
         Config {
@@ -282,10 +284,12 @@ async fn recall_over_500_subjects_and_the_sessions() {
         )
         .unwrap();
     println!(
-        "{files} subjects + {sessions} sessions: cold {:.1} ms (first answer {} bytes); \
+        "{files} subjects + {sessions} sessions, written in {:.0} ms: cold {:.1} ms \
+         (first answer {} bytes); \
          recall over {ROUNDS} queries of 6 to 14 words: p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms, \
          {:.1} hits each; bringing the index up to date alone: p50 {:.2} ms; \
          index {:.1} MB on disk, {:.1} MB of it the text",
+        ms(written),
         ms(cold),
         first.len(),
         percentile(&samples, 0.5),
