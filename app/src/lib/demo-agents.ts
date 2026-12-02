@@ -11,6 +11,7 @@ const other = (id: string, label: string, maker: string, own: string, installed 
   installed,
   effort: false,
   models: [{ id, label: own, hint: 'its default model' }],
+  keeps_history: true,
 })
 
 export const DEMO_AGENTS: AgentView[] = [

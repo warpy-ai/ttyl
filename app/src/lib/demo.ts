@@ -20,7 +20,7 @@ import { DEMO_AGENTS } from './demo-agents.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
 import { mapLine } from './docEdit.ts'
-import { inRoster } from './roster.ts'
+import { inRoster, leadOf } from './roster.ts'
 import type {
   ArtifactAuthor,
   ArtifactComment,
@@ -46,7 +46,10 @@ import type {
   MateView,
   MessageView,
   RouteView,
+  RouterPick,
+  RouterView,
   SendMessage,
+  SendResult,
   SessionView,
   Status,
   StreamEvent,
@@ -1159,7 +1162,9 @@ export function createDemoBridge(): Shell {
   const attachmentsOf = (req: SendMessage): Attachment[] =>
     (req.attachments ?? []).map((a) => uploaded.get(a.path) ?? fromPath(a.path))
 
-  function send(req: SendMessage) {
+  /** `routed` is the route the demo router decided; otherwise the client's `via`. */
+  function send(req: SendMessage, routed?: RouteView): SendResult {
+    if (req.route != null && !req.targets.all && !req.targets.ids?.length) return routeDemo(req, req.route)
     let ids: string[] = []
     if (req.targets.all) ids = [...mates.values()].filter((c) => !c.parent).sort((a, b) => a.number - b.number).map((c) => c.id)
     ids.push(...(req.targets.ids ?? []).filter((x) => !ids.includes(x)))
@@ -1173,7 +1178,7 @@ export function createDemoBridge(): Shell {
     const recipients = group
       ? ids.map((i) => mates.get(i)!).map((c) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)).join(', ')
       : null
-    const route: RouteView = { rule: req.via ?? 'unknown' }
+    const route: RouteView = routed ?? { rule: req.via ?? 'unknown' }
     const deliveries = ids.map((cid, i) => {
       const c = mates.get(cid)!
       if (c.name === 'pm' && !group) {
@@ -1228,6 +1233,54 @@ export function createDemoBridge(): Shell {
       return { mate_id: cid, msg_id: m.id }
     })
     return { group, deliveries, created }
+  }
+
+  // ---- the router (docs/PROJECTS-PHASE-4.md, 4.4), by keywords ---------
+  let routerPick: RouterPick | null = null
+  const ROUTER_WORDS: [RegExp, string][] = [
+    [/\b(spec|plan|issue|linear|roadmap|priorit)/i, 'pm'],
+    [/\b(review|pull request|approve)/i, 'review'],
+    [/\b(bug|fix|login|redirect|test|build|code|deploy|crash|export)/i, 'eng'],
+    [/\b(research|compare|find out|look up|why)/i, 'research'],
+  ]
+  /** A message with no target in project `n`: ttyld's fixed rules, then a pretend router call. */
+  function routeDemo(req: SendMessage, n: number): SendResult {
+    const plain = { ...req, route: undefined }
+    const roster = [...mates.values()].filter((c) => !c.parent && inRoster(c, n)).sort((a, b) => a.number - b.number)
+    if (!roster.length) return send({ ...plain, new_workspace: n }, { rule: 'new', state: 'delivered', workspace: n })
+    if (roster.length === 1) {
+      const only = roster[0]!
+      return send({ ...plain, targets: { all: false, ids: [only.id], names: [] } }, { rule: 'only_mate', state: 'delivered', workspace: n, decision: { continue: { mate_id: only.id } } })
+    }
+    const deciding: RouteView = { id: id('rt'), rule: 'router', state: 'deciding', workspace: n }
+    setTimeout(() => {
+      const name = ROUTER_WORDS.find(([re]) => re.test(req.text))?.[1]
+      const lead = leadOf(n, leads.get(n), roster) ?? roster[0]!
+      const to = roster.find((c) => c.name === name) ?? lead
+      const words = req.text.toLowerCase().match(/[a-z]{4,}/g) ?? []
+      const earlier = sessionsOf(to).find((s) => s.id !== to.session && words.some((w) => s.title.toLowerCase().includes(w)))
+      const decided: RouteView = {
+        ...deciding,
+        state: 'delivered',
+        rule: 'router',
+        decision: earlier ? { switch_back: { mate_id: to.id, session_id: earlier.id } } : { continue: { mate_id: to.id } },
+        ...(earlier ? { session_title: earlier.title } : {}),
+      }
+      if (earlier) {
+        // It goes back to that session, as ttyld moves an idle mate.
+        const list = sessionsOf(to)
+        for (const s of list) if (s.id === to.session) s.state = 'waiting'
+        earlier.state = 'active'
+        earlier.updated_at = now()
+        sessions.set(to.id, [earlier, ...list.filter((s) => s !== earlier)])
+        to.session = earlier.id
+        events.emit({ type: 'session', session: { ...earlier } })
+        emitMate(to)
+      }
+      send({ ...plain, targets: { all: false, ids: [to.id], names: [] } }, decided)
+      events.emit({ type: 'route', route: decided })
+    }, 1400)
+    return { group: null, deliveries: [], created: [], route: deciding }
   }
 
   if (team) {
@@ -1289,6 +1342,8 @@ export function createDemoBridge(): Shell {
     mates.set(home.id, home)
     messages.set(home.id, [])
     handoff(home, research, "Lucas asks: how's the heater today?", 'context', 'r_home', 300_000)
+    // eng fixed a login redirect loop last week: the router can send it back there.
+    sessionsOf(eng).push({ ...newSession(eng, 'login redirect loop'), state: 'done', updated_at: now() - 5 * 86_400_000, last_message: 'Fixed the redirect, #57.' })
     // `?team=setup`: the workspace before its team is set up.
     if (new URLSearchParams(location.search).get('team') === 'setup') teamWs.delete(1)
   }
@@ -1461,6 +1516,10 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'agents' && method === 'GET')
       return DEMO_AGENTS as T
+    if (res === 'router') {
+      if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
+      return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T
+    }
     if (res === 'remote') return remoteApi(method, rid, parts[3], body) as T
     if (res === 'sessions' && rid === 'settled' && method === 'GET')
       return [...sessions.values()]

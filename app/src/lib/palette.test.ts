@@ -33,6 +33,14 @@ describe('command palette', () => {
     expect(labels.at(-1)).toBe('/compact')
   })
 
+  test('Router model… opens the router settings', () => {
+    const calls: string[] = []
+    const all = build(calls)
+    expect(matchPalette(all, 'router').map((a) => a.label)).toEqual(['Router model…'])
+    all.find((a) => a.id === 'router')?.run()
+    expect(calls).toEqual(['settings router'])
+  })
+
   test('shows the window toggles with their keys', () => {
     const calls: string[] = []
     const all = build(calls)

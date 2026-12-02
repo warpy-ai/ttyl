@@ -20,6 +20,7 @@ import type { ProfileMode, ProfileView, RoutineView } from '../lib/types.ts'
 import { AppsTab } from './Apps.tsx'
 import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
+import { RouterSettings } from './RouterSettings.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import { SkillsTab } from './Skills.tsx'
 import { PhoneTab } from './Phone.tsx'
@@ -37,6 +38,7 @@ const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'artifacts', label: t('Artifacts') },
   { tab: 'profiles', label: t('Profiles') },
   { tab: 'voice', label: t('Voice & alerts') },
+  { tab: 'router', label: t('Router') },
   { tab: 'phone', label: t('Phone') },
   { tab: 'about', label: t('About') },
 ]
@@ -113,6 +115,8 @@ export function Manage({
           <AppsTab bridge={bridge} />
         ) : tab === 'voice' ? (
           <VoiceSettings bridge={bridge} />
+        ) : tab === 'router' ? (
+          <RouterSettings bridge={bridge} />
         ) : tab === 'phone' ? (
           <PhoneTab bridge={bridge} />
         ) : (

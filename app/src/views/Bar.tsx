@@ -6,11 +6,11 @@ import type { Bridge } from '../lib/bridge.ts'
 import { boxShortcut } from '../lib/shortcuts.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
-import { matesIn, route, switchTo, targetIds, toRequest, workspaceSlug, WORKSPACE_WORD, type Route, type Target } from '../lib/routing.ts'
+import { matesIn, route, routedTo, routeLine, switchTo, targetIds, toRequest, workspaceSlug, WORKSPACE_WORD, type Route, type Target } from '../lib/routing.ts'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
-import { rosterCalls } from '../lib/roster.ts'
+import { inRoster, rosterCalls } from '../lib/roster.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
-import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, SendResult, SessionView, UsageView } from '../lib/types.ts'
+import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
 import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
@@ -122,6 +122,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [busy, setBusy] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const open = state.mates
+  const openRef = useRef(open)
+  openRef.current = open
 
   // ---- attachments: Finder drops by path, pastes saved by ttyld ----
   const [attached, setAttached] = useState<Pending[]>(() => firstDraft.current?.attached ?? [])
@@ -850,7 +852,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           ),
         archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
         sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
-        newMate: () => (setTarget([]), focus()),
+        // An explicit new mate: with no target, the router picks one.
+        newMate: () => (setTarget([{ kind: 'new', name: '' }]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
         inbox: () => openInbox(),
         switchWorkspace: (n) => (setWorkspace(n), setCmdNote(t('In workspace {n}: new mates start here.', { n })), focus()),
@@ -940,7 +943,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         const c = open.find((x) => x.id === d.mate_id)
         return c ? label(c) : req.new_name ? t('new: {name}', { name: req.new_name }) : t('new mate')
       })
-      if (background) {
+      if (res.route) {
+        followRoute(res.route, background)
+      } else if (background) {
         const created = res.created.length
           ? await bridge.api<MateView>('GET', `/v1/mates/${res.created[0]}`).catch(() => null)
           : null
@@ -948,7 +953,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       } else {
         setSent(hold ? t('→ {names} at {time}', { names: names.join(', '), time: resetLabel(limitedUntil + 60_000) }) : `→ ${names.join(', ')}`)
       }
-      setTimeout(() => setSent(null), background ? 3000 : 1500)
+      if (!res.route) setTimeout(() => setSent(null), background ? 3000 : 1500)
       setText('')
       setAttached([])
       setRecall(null)
@@ -981,6 +986,31 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }
 
   sendRef.current = send
+
+  /** A routed message: "routing…" until ttyld decides, then where it went. */
+  function followRoute(r: RouteView, background: boolean) {
+    const nameOf = (id: string) => {
+      const c = openRef.current.find((x) => x.id === id)
+      return c ? label(c) : t('new mate')
+    }
+    setSent(routeLine(r, nameOf))
+    let done = false
+    const finish = (decided: RouteView | null) => {
+      if (done) return
+      done = true
+      off()
+      if (!decided) return setSent(null)
+      setSent(routeLine(decided, nameOf))
+      setTimeout(() => setSent(null), 4000)
+      const to = routedTo(decided)
+      if (to && !background) void bridge.openBox(to, { focus: false })
+    }
+    const off = bridge.onEvent((ev) => {
+      if (ev.type === 'route' && ev.route.id === r.id) finish(ev.route)
+    })
+    // The router answers within 10 seconds, or the lead gets it.
+    setTimeout(() => finish(null), 20_000)
+  }
 
   /** Something to send: text, or files waiting in the strip. */
   function hasDraft() {
@@ -1118,7 +1148,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // While you talk, chips follow the partial transcript ("research …").
   const heard = live && partial && !text ? route(partial, open, vmode === 'open_mic' ? [] : target, { voice: true, active: workspace }).targets : null
   const shown = heard ?? (listeningTo.length ? listeningTo : r.targets)
-  const chips = shown.length ? shown : [{ kind: 'new', name: '' } as const]
+  // No target: in a project with mates the router picks one ("auto"),
+  // in an empty one a new mate starts.
+  const routes = open.some((c) => !c.parent && inRoster(c, workspace))
+  const chips = shown.length ? shown : [routes ? ({ kind: 'auto' } as const) : ({ kind: 'new', name: '' } as const)]
   const one = r.targets.length === 1 && r.targets[0]!.kind === 'mate' ? open.find((c) => c.id === (r.targets[0] as { id: string }).id) : undefined
   const first = r.targets[0]
   const wsOnly = r.targets.length === 1 && first?.kind === 'workspace' ? first : null
@@ -1130,7 +1163,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         ? t('Message every mate…')
         : wsOnly
           ? t('Message every mate in workspace {n}…', { n: wsOnly.n })
-          : t('Ask a new mate…  @ picks one, / for commands')
+          : routes && !r.targets.length
+            ? t('Ask this project…  @ picks a mate, / for commands')
+            : t('Ask a new mate…  @ picks one, / for commands')
   const listening = live && !text
 
   return (
@@ -1303,7 +1338,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         )}
         <div className="chips">
           {chips.map((c, i) =>
-            c.kind === 'new' && !c.name ? (
+            c.kind === 'auto' ? (
+              <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. ⌘K New mate starts one.')}>
+                {t('auto')}
+              </span>
+            ) : c.kind === 'new' && !c.name ? (
               <span key="new" className="chip new">{t('new')}</span>
             ) : (
               <Chip key={i} t={c} open={open} followUp={followUp} />

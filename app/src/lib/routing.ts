@@ -1,9 +1,11 @@
 // Decides who a message from the input bar goes to. The order and edge
 // cases follow docs/DESIGN.md ("Addressing rules and conflicts"):
-// inline mentions, then leading names, then the sticky target, then a new
-// mate. Pure, so the rules are easy to test.
+// inline mentions, then leading names, then the sticky target. With none,
+// ttyld's router finds the mate in the project you are in
+// (docs/PROJECTS-PHASE-4.md, 4.4). Pure, so the rules are easy to test.
 
-import type { MateView, Via } from './types.ts'
+import { t } from './i18n/index.ts'
+import type { MateView, RouteView, SendMessage, Via } from './types.ts'
 
 export type Target =
   | { kind: 'all' }
@@ -262,16 +264,26 @@ export function switchTo(r: Route): Target[] | null {
   return mates
 }
 
+/** The body of `POST /v1/messages` the bar builds. */
+export type MessageRequest = Required<Pick<SendMessage, 'targets' | 'text'>> & {
+  targets: { all: boolean; ids: string[]; names: string[] }
+  new_name: string | null
+  new_workspace: number | null
+  via?: Via
+  route?: number
+}
+
 /**
- * Turns a route into the body of `POST /v1/messages`. A new mate starts in
- * the workspace its mention named, else `workspace` (the one you are in).
- * `via` says which rule picked the targets, `new` when they reach no open
- * mate.
+ * Turns a route into the body of `POST /v1/messages`. No target routes it
+ * in `workspace` (the project you are in): ttyld picks the mate. A new
+ * mate (a mention of a name nobody has, ⌘K New mate) starts in the
+ * workspace its mention named, else `workspace`. `via` says which rule
+ * picked the targets, `new` when they reach no open mate.
  */
-export function toRequest(
-  r: Route,
-  workspace = 1,
-): { targets: { all: boolean; ids: string[]; names: string[] }; text: string; new_name: string | null; new_workspace: number | null; via: Via } {
+export function toRequest(r: Route, workspace = 1): MessageRequest {
+  if (!r.targets.length) {
+    return { targets: { all: false, ids: [], names: [] }, text: r.text.trim(), new_name: null, new_workspace: null, route: workspace }
+  }
   const ids: string[] = []
   let all = false
   let newName: string | null = null
@@ -294,4 +306,29 @@ export function toRequest(
     new_workspace: lone ? (newWs ?? (workspace > 1 ? workspace : null)) : null,
     via: lone || r.source === 'none' ? 'new' : r.source,
   }
+}
+
+/** The mate a route sent its message to. */
+export function routedTo(r: RouteView): string | null {
+  const d = r.decision
+  if (!d) return null
+  if ('continue' in d) return d.continue.mate_id
+  if ('switch_back' in d) return d.switch_back.mate_id
+  if ('clear' in d) return d.clear.mate_id
+  return null
+}
+
+/**
+ * The bar's line for a routed message: "routing…" while ttyld decides,
+ * then where it went: `→ #2 eng · ↩ resumed “login fix”`.
+ */
+export function routeLine(r: RouteView, nameOf: (id: string) => string): string {
+  const to = routedTo(r)
+  if (r.state === 'deciding' || !to) return t('routing…')
+  const name = nameOf(to)
+  if (r.rule === 'lead') return t('→ {name} · lead: {why}', { name, why: r.why ?? '' })
+  const d = r.decision!
+  if ('switch_back' in d) return t('→ {name} · ↩ resumed “{title}”', { name, title: r.session_title ?? '' })
+  if ('clear' in d) return t('→ {name} · new session “{title}”', { name, title: r.session_title ?? d.clear.title ?? '' })
+  return `→ ${name}`
 }

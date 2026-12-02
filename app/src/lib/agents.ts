@@ -16,6 +16,8 @@ export interface AgentView {
   effort: boolean
   /** Its own default first; what it said when ttyld last asked, else ttyl's defaults. */
   models: ModelView[]
+  /** A quick call (the router's, a consult) leaves a session in its own history. */
+  keeps_history?: boolean
 }
 
 export interface ModelView {
