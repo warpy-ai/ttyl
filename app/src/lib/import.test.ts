@@ -99,6 +99,8 @@ describe('what a row says', () => {
 
   test('the folder, the last 30 days and when it last moved', () => {
     expect(rowMeta(cand('shop', { recent: 21, worktrees: 2 }), NOW)).toBe('~/code/shop · 21 in 30 days · 1d · 2 worktrees')
+    // An ACP session with no date.
+    expect(rowMeta(cand('shop', { last_active: 0 }), NOW)).toBe('~/code/shop · 2 in 30 days')
     expect(shortPath('/Users/you')).toBe('~')
     expect(shortPath('/opt/work/app')).toBe('/opt/work/app')
   })
@@ -138,14 +140,14 @@ describe('a streamed scan', () => {
   })
 })
 
-/** A shell whose `api` records each call, and whose stream the test drives. */
-function fakeShell(fail = false) {
+/** A shell whose `api` records each call, refuses from call `failFrom` (from 1) on, and whose stream the test drives. */
+function fakeShell(failFrom = Infinity) {
   const calls: [string, string, unknown][] = []
   const listeners = new Set<(ev: StreamEvent) => void>()
   const shell = {
     api: async (method: string, path: string, body?: unknown) => {
       calls.push([method, path, body])
-      if (fail) throw new Error('ttyld is gone')
+      if (calls.length >= failFrom) throw new Error('ttyld is gone')
       return null
     },
     onEvent: (cb: (ev: StreamEvent) => void) => (listeners.add(cb), () => void listeners.delete(cb)),
@@ -178,9 +180,21 @@ describe('an import', () => {
   })
 
   test('a refused request takes the rows back', async () => {
-    const { shell } = fakeShell(true)
+    const { shell } = fakeShell(1)
     await expect(startImport(shell, ['shop'])).rejects.toThrow('ttyld is gone')
     expect(currentImports().has('shop')).toBe(false)
+  })
+
+  test('more than 64 projects go 64 to a request; a refused one takes back its rows and the rest', async () => {
+    const keys = Array.from({ length: 150 }, (_, i) => `p${i}`)
+    const { shell, calls } = fakeShell(2)
+    const taken: string[][] = []
+
+    await expect(startImport(shell, keys, (k) => taken.push(k))).rejects.toThrow('ttyld is gone')
+
+    expect(calls.map(([, , body]) => (body as { projects: unknown[] }).projects.length)).toEqual([64, 64])
+    expect(taken).toEqual([keys.slice(0, 64)])
+    expect([...currentImports().keys()]).toEqual(keys.slice(0, 64))
   })
 })
 

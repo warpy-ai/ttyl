@@ -4,6 +4,7 @@
 //! PATH stand in for the installed agents: each leaves a mark if anything
 //! ever starts it.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -292,35 +293,66 @@ const SLOW_HELPER: &str = r#"case "$req" in
   *) echo 'ttyl-sdk sessions: OpenCode needs auth: run `opencode auth login`' >&2; exit 1 ;;
 esac"#;
 
-/// 5.5: a streamed scan answers with the files' candidates before any ACP
-/// agent has listed, then sends a `scan` event per agent as each answers,
-/// each the whole view so far. One that waits sends nothing.
-#[tokio::test]
-async fn a_streamed_scan_answers_with_the_files_then_one_event_per_agent() {
-    let fx = Fx::new(SLOW_HELPER, &["agy", "opencode"]);
+/// Two repositories under `<root>/home`, and a Claude Code session in
+/// `shop`: the files find `shop`, and SLOW_HELPER's Antigravity `site`.
+fn shop_and_site(fx: &Fx) -> PathBuf {
     let home = fx.root.join("home");
     for repo in ["shop", "site"] {
         std::fs::create_dir_all(home.join(repo).join(".git")).unwrap();
         std::fs::write(home.join(repo).join(".git/config"), "").unwrap();
     }
-    let shop = home.join("shop");
     let id = "00000001-0000-4000-8000-000000000001";
-    let record = serde_json::json!({"type": "user", "cwd": shop, "sessionId": id,
+    let record = serde_json::json!({"type": "user", "cwd": home.join("shop"), "sessionId": id,
         "message": {"role": "user", "content": "fix the login redirect"}});
     let transcript = home
         .join(".claude/projects/-shop")
         .join(format!("{id}.jsonl"));
     std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     std::fs::write(&transcript, format!("{record}\n")).unwrap();
+    home
+}
+
+fn names(v: &ScanView) -> Vec<String> {
+    let mut n: Vec<String> = v.candidates.iter().map(|c| c.name.clone()).collect();
+    n.sort();
+    n
+}
+
+/// The `scan` events on `rx` until every scan in `ids` has heard from
+/// every agent, by scan.
+async fn scan_events(
+    rx: &mut tokio::sync::broadcast::Receiver<StreamEvent>,
+    ids: &[&str],
+) -> HashMap<String, Vec<ScanView>> {
+    let mut by_id: HashMap<String, Vec<ScanView>> = HashMap::new();
+    let done = |by_id: &HashMap<String, Vec<ScanView>>| {
+        ids.iter().all(|id| {
+            by_id
+                .get(*id)
+                .and_then(|v| v.last())
+                .is_some_and(|v| v.asking.is_empty())
+        })
+    };
+    while !done(&by_id) {
+        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await;
+        if let StreamEvent::Scan { scan } = ev.unwrap().unwrap() {
+            by_id.entry(scan.id.clone()).or_default().push(scan);
+        }
+    }
+    by_id
+}
+
+/// 5.5: a streamed scan answers with the files' candidates before any ACP
+/// agent has listed, then sends a `scan` event per agent as each answers,
+/// each the whole view so far. One that waits sends nothing.
+#[tokio::test]
+async fn a_streamed_scan_answers_with_the_files_then_one_event_per_agent() {
+    let fx = Fx::new(SLOW_HELPER, &["agy", "opencode"]);
+    let home = shop_and_site(&fx);
     let cfg = || {
         fx.core
             .scan_config()
             .at_home(&home, vec![fx.root.join("data")])
-    };
-    let names = |v: &ScanView| {
-        let mut n: Vec<String> = v.candidates.iter().map(|c| c.name.clone()).collect();
-        n.sort();
-        n
     };
     let mut rx = fx.core.event_sender().subscribe();
     let began = Instant::now();
@@ -338,15 +370,12 @@ async fn a_streamed_scan_answers_with_the_files_then_one_event_per_agent() {
     assert!(!first.id.is_empty());
     assert_eq!(first.asking, ["antigravity", "opencode"]);
     assert_eq!(names(&first), ["shop"]);
-    let mut events = Vec::new();
-    while events.len() < 2 {
-        let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await;
-        if let StreamEvent::Scan { scan } = ev.unwrap().unwrap() {
-            events.push(scan);
-        }
-    }
+    let events = scan_events(&mut rx, &[&first.id])
+        .await
+        .remove(&first.id)
+        .unwrap();
+    assert_eq!(events.len(), 2, "one event per agent");
     let (signed_out, last) = (&events[0], &events[1]);
-    assert_eq!((&signed_out.id, &last.id), (&first.id, &first.id));
     assert_eq!(signed_out.asking, ["antigravity"]);
     assert_eq!(
         signed_out.unlisted,
@@ -379,6 +408,67 @@ async fn a_streamed_scan_answers_with_the_files_then_one_event_per_agent() {
         )
         .unwrap();
     assert_eq!(audited, 2, "each scan is audited once");
+}
+
+/// 5.5's review: a streamed scan that starts while another is still
+/// asking the ACP agents joins that round, so each agent is asked once.
+/// Each scan still answers with its own files at once, then sends one
+/// event per agent under its own id. A scan after the round ends asks
+/// again.
+#[tokio::test]
+async fn a_streamed_scan_joins_the_agents_another_is_still_asking() {
+    let fx = Fx::new(SLOW_HELPER, &["agy", "opencode"]);
+    let home = shop_and_site(&fx);
+    let cfg = || {
+        fx.core
+            .scan_config()
+            .at_home(&home, vec![fx.root.join("data")])
+    };
+    let mut rx = fx.core.event_sender().subscribe();
+    let first = fx
+        .core
+        .scan(cfg(), Arc::clone(&fx.catalog), true)
+        .await
+        .unwrap();
+    // OpenCode has answered and Antigravity is still listing.
+    let ev = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await;
+    assert!(
+        matches!(ev.unwrap().unwrap(), StreamEvent::Scan { scan } if scan.asking == ["antigravity"])
+    );
+    let began = Instant::now();
+
+    let second = fx
+        .core
+        .scan(cfg(), Arc::clone(&fx.catalog), true)
+        .await
+        .unwrap();
+
+    assert!(
+        began.elapsed() < Duration::from_millis(900),
+        "the files' answer waited for an agent"
+    );
+    assert_ne!(second.id, first.id);
+    assert_eq!(second.asking, ["antigravity", "opencode"]);
+    assert_eq!(names(&second), ["shop"]);
+    let events = scan_events(&mut rx, &[&first.id, &second.id]).await;
+    let joined = &events[&second.id];
+    assert_eq!(joined.len(), 2, "one event per agent");
+    assert_eq!(joined[0].asking, ["antigravity"]);
+    assert_eq!(names(&joined[1]), ["shop", "site"]);
+    assert_eq!(names(events[&first.id].last().unwrap()), ["shop", "site"]);
+    let mut asked = fx.asked();
+    asked.sort();
+    assert_eq!(
+        asked,
+        ["antigravity", "opencode"],
+        "an agent was asked twice"
+    );
+
+    fx.core
+        .scan(cfg(), Arc::clone(&fx.catalog), false)
+        .await
+        .unwrap();
+    assert_eq!(fx.asked().len(), 4, "a scan after the round asks again");
 }
 
 /// The live check and timings (docs/PROJECTS-PHASE-5.md, 5.2): the real
