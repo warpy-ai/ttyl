@@ -76,6 +76,11 @@ pub trait Engine: Send + Sync {
     fn attach_command(&self, _mate_id: &str) -> Option<String> {
         None
     }
+    /// The worker, with this engine's environment, for one quick call
+    /// (core/quick.rs); `None` when this engine runs no worker.
+    fn quick_command(&self) -> Option<Command> {
+        None
+    }
 }
 
 /// Starts nothing. The channel is run by hand (or by a test).
@@ -295,6 +300,13 @@ impl Engine for CommandEngine {
         };
         Some(matches!(child.try_wait(), Ok(None)))
     }
+
+    fn quick_command(&self) -> Option<Command> {
+        let mut c = Command::new(&self.program);
+        c.args(&self.args)
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
+        Some(c)
+    }
 }
 
 /// Picks the engine by the mate's profile mode. With the default SDK engine
@@ -372,6 +384,12 @@ impl Engine for ModeEngine {
             Some(ProfileMode::ApiKey) => None,
             _ => self.subscription.attach_command(mate_id),
         }
+    }
+
+    /// The Agent SDK worker, whatever runs subscription mates: tmux only
+    /// runs `claude`, and a quick call runs every agent.
+    fn quick_command(&self) -> Option<Command> {
+        self.api_key.quick_command()
     }
 }
 
@@ -555,6 +573,26 @@ mod tests {
             std::fs::read_to_string(out).unwrap(),
             "/d/c_1/artifacts /m/projects/1 /m/mates/c_1 /m/mates/c_2:/m/mates/c_3"
         );
+    }
+
+    #[test]
+    fn a_quick_call_runs_the_sdk_worker_whatever_runs_subscription_mates() {
+        let sdk = CommandEngine::new("bun".into(), vec!["sdk-main.ts".into()])
+            .with_env("TTYL_CLAUDE", "/bin/claude");
+        let tmux = TmuxEngine {
+            claude: "claude".into(),
+            extra_args: vec![],
+        };
+        let c = ModeEngine::new(Box::new(tmux), Box::new(sdk))
+            .quick_command()
+            .unwrap();
+        assert_eq!(c.get_program(), "bun");
+        assert_eq!(c.get_args().collect::<Vec<_>>(), ["sdk-main.ts"]);
+        assert!(c
+            .get_envs()
+            .any(|(k, v)| k == "TTYL_CLAUDE" && v == Some("/bin/claude".as_ref())));
+        let manual = ModeEngine::new(Box::new(ManualEngine), Box::new(ManualEngine));
+        assert!(manual.quick_command().is_none());
     }
 
     #[test]
