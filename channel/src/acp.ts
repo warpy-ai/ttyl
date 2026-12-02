@@ -150,7 +150,7 @@ export function permissionOutcome(b: Behavior, options: { optionId: string; kind
   return o ? { outcome: { outcome: 'selected', optionId: o.optionId } } : { outcome: { outcome: 'cancelled' } }
 }
 
-const initParams = (version: string) => ({
+export const initParams = (version: string) => ({
   protocolVersion: 1,
   clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
   clientInfo: { name: 'ttyl', title: 'ttyl', version },
