@@ -321,7 +321,7 @@ export interface SendMessage {
 export type Via = 'mention' | 'leading' | 'sticky' | 'box' | 'new'
 
 /** How a message found its mate: a `Via`, or a rule ttyld ran. */
-export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'owner' | 'unknown' | 'handoff'
+export type RouteRule = Via | 'only_mate' | 'router' | 'lead' | 'owner' | 'unknown' | 'handoff' | 'import'
 
 /** Where a route sent its message (docs/PROJECTS-PHASE-4.md, "The data shape"). */
 export type RouteDecision =

@@ -1503,6 +1503,13 @@ const ptBR: Record<string, string> = {
   'done: {n} new sessions in {project}': 'pronto: {n} sessões novas em {project}',
   'done: {n} new session': 'pronto: {n} sessão nova',
   'done: {n} new sessions': 'pronto: {n} sessões novas',
+  // 5.7: proposed teams (components/Proposal.tsx, lib/routing.ts, views/Bar.tsx)
+  'The import proposes a new mate for {project}': 'A importação propõe um parça novo para {project}',
+  'The import proposes a new mate for {project}: {name} ({role})': 'A importação propõe um parça novo para {project}: {name} ({role})',
+  'The import proposes a new mate for {project}: {name}': 'A importação propõe um parça novo para {project}: {name}',
+  'No mate starts': 'Nenhum parça é criado',
+  'Declined. {name} won’t start.': 'Recusado. {name} não vai ser criado.',
+  'from the import into {project}': 'da importação em {project}',
 }
 
 export default ptBR

@@ -11,8 +11,9 @@
 //! prints `{"text": …}`.
 //!
 //! The runner under it takes a profile, not a mate: the import's ACP
-//! helper (`TTYL_SESSIONS=1`, core/scan/acp.rs) runs through it on the
-//! default profile. At most [`SLOTS`] runs of either kind go at once; the
+//! helper (`TTYL_SESSIONS=1`, core/scan/acp.rs) and its call for a team
+//! (core/team.rs) run through it on the default profile. At most [`SLOTS`]
+//! runs of either kind go at once; the
 //! rest wait for a slot. A run that misses its deadline is killed with
 //! every process it started.
 
@@ -125,7 +126,26 @@ impl Core {
                 sessions::runs_in(&inner.db, rec),
             )
         };
-        let cmd = self.worker(Mode::Ask, &profile, Some(n))?;
+        self.ask_on(&profile, model, n, Some(mate_id), ask).await
+    }
+
+    /// Asks one question with no mate: on `profile`'s login, in project
+    /// `n`, on `ask.model` (the import's team call, 5.7). Audited as
+    /// `quick_call` with no mate.
+    pub(super) async fn quick_ask(&self, profile: &str, n: u32, ask: Ask) -> Result<String> {
+        let model = ask.model.clone();
+        self.ask_on(profile, model, n, None, ask).await
+    }
+
+    async fn ask_on(
+        &self,
+        profile: &str,
+        model: Option<String>,
+        n: u32,
+        mate_id: Option<&str>,
+        ask: Ask,
+    ) -> Result<String> {
+        let cmd = self.worker(Mode::Ask, profile, Some(n))?;
         let input = serde_json::to_vec(&Question {
             prompt: &ask.prompt,
             system: &ask.system,
@@ -149,12 +169,7 @@ impl Core {
             "bytes_out": result.as_ref().map_or(0, |(_, n)| *n),
             "error": result.as_ref().err().map(|e| format!("{e:#}")),
         });
-        Self::audit(
-            &self.lock(),
-            "quick_call",
-            Some(mate_id),
-            &detail.to_string(),
-        );
+        Self::audit(&self.lock(), "quick_call", mate_id, &detail.to_string());
         result.map(|(text, _)| text)
     }
 

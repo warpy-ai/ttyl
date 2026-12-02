@@ -1,20 +1,25 @@
 // The proposal card: the router, or a mate's handoff to a name nobody has,
 // proposes a new mate, and nothing starts until you say so
-// (docs/PROJECTS-PHASE-4.md, 4.6). It sits above the input bar's field.
+// (docs/PROJECTS-PHASE-4.md, 4.6). An import into a project with no mate
+// proposes its team the same way, one card per mate, with no message to
+// give anyone (docs/PROJECTS-PHASE-5.md, 5.7). It sits above the input
+// bar's field.
 
 import type { MouseEvent } from 'react'
 import { Glyph } from '../lib/glyphs.tsx'
-import { proposalLine } from '../lib/routing.ts'
+import { givable, offerLine, proposalLine } from '../lib/routing.ts'
 import type { MateView, RouteView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
 /**
- * `from` is the mate whose handoff it is. `keys`: ⏎, 1–9 and Esc act on it
- * now (the field is empty), so the buttons show them.
+ * `from` is the mate whose handoff it is; `project` names the proposal's
+ * project. `keys`: ⏎, 1–9 and Esc act on it now (the field is empty), so
+ * the buttons show them.
  */
 export function Proposal({
   r,
   from,
+  project,
   keys,
   onAccept,
   onGive,
@@ -22,6 +27,7 @@ export function Proposal({
 }: {
   r: RouteView
   from?: MateView
+  project: string
   keys: boolean
   onAccept(): void
   onGive(): void
@@ -30,6 +36,8 @@ export function Proposal({
   const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
   if (!p) return null
   const handoff = !!r.from
+  const give = givable(r)
+  const line = give ? proposalLine(r) : offerLine(r, project)
   // Your own message, or the sender's task when its role says something else.
   const said = r.text && r.text !== p.role ? r.text : null
   const keep = (e: MouseEvent) => e.preventDefault()
@@ -40,17 +48,24 @@ export function Proposal({
           {from && <Glyph slot={from.slot} size={14} />} {from ? (from.name ?? `#${from.number}`) : t('a closed mate')}
         </span>
       )}
-      <span className="what" title={proposalLine(r)}>
-        {handoff ? t('proposes a {line}', { line: proposalLine(r) }) : proposalLine(r)}
+      <span className="what" title={line}>
+        {handoff ? t('proposes a {line}', { line }) : line}
       </span>
-      <button className="chip answer" onMouseDown={keep} onClick={onBack} title={handoff ? t('Nobody gets the task, and the mate hears so') : t('Your message goes back in the field')}>
+      <button
+        className="chip answer"
+        onMouseDown={keep}
+        onClick={onBack}
+        title={give ? (handoff ? t('Nobody gets the task, and the mate hears so') : t('Your message goes back in the field')) : t('No mate starts')}
+      >
         {keys && <kbd className="key">Esc</kbd>}
-        {handoff ? t('Decline') : t('Put back')}
+        {handoff || !give ? t('Decline') : t('Put back')}
       </button>
-      <button className="chip answer" onMouseDown={keep} onClick={onGive} title={t('Give it to a mate there is instead')}>
-        {keys && <kbd className="key">1–9</kbd>}
-        {t('Give to…')}
-      </button>
+      {give && (
+        <button className="chip answer" onMouseDown={keep} onClick={onGive} title={t('Give it to a mate there is instead')}>
+          {keys && <kbd className="key">1–9</kbd>}
+          {t('Give to…')}
+        </button>
+      )}
       <button className="chip answer primary" onMouseDown={keep} onClick={onAccept}>
         {keys && <kbd className="key">⏎</kbd>}
         {t('Start {name}', { name: p.name })}

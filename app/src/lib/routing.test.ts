@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { route, routeKeysLive, routeLine, ROUTE_KEYS_MS, switchTo, toRequest, type Target } from './routing.ts'
-import { chipped, proposalKey, proposalLine, shownProposal, withProposal } from './routing.ts'
+import { chipped, givable, offerLine, proposalKey, proposalLine, shownProposal, withProposal } from './routing.ts'
 import type { MateView } from './types.ts'
 
 function c(number: number, name: string | null): MateView {
@@ -340,6 +340,31 @@ describe('proposed mates', () => {
     expect(proposalKey(key('Enter', { metaKey: true }), '')).toBe(null)
     expect(proposalKey(key('Enter', { shiftKey: true }), '')).toBe(null)
     expect(proposalKey(key('2', { altKey: true }), '')).toBe(null)
+  })
+})
+
+describe('proposed teams', () => {
+  const key = (k: string) => ({ key: k, metaKey: false, altKey: false, ctrlKey: false, shiftKey: false })
+  const ui = { rule: 'import' as const, id: 'rt_7', state: 'proposed' as const, workspace: 3, decision: { propose: { name: 'ui', role: "the app's views and styles" } } }
+
+  test("the card's line names the project, and there is nothing to give", () => {
+    expect(offerLine(ui, 'shop')).toBe("The import proposes a new mate for shop: ui (the app's views and styles)")
+    expect(offerLine({ ...ui, decision: { propose: { name: 'ui', role: '' } } }, 'shop')).toBe('The import proposes a new mate for shop: ui')
+    expect(givable(ui)).toBe(false)
+    expect(givable({ ...ui, rule: 'router' })).toBe(true)
+    expect(givable({ ...ui, rule: 'handoff' })).toBe(true)
+  })
+
+  test('⏎ starts it and Esc declines it, while 1–9 type', () => {
+    expect(proposalKey(key('Enter'), '', false)).toBe('accept')
+    expect(proposalKey(key('Escape'), '', false)).toBe('back')
+    expect(proposalKey(key('2'), '', false)).toBe(null)
+  })
+
+  test('started, it leaves the list and gets no chip: nothing was sent', () => {
+    const started = { ...ui, state: 'delivered' as const, decision: { propose: { ...ui.decision.propose, mate_id: 'c9' } } }
+    expect(withProposal([ui], started)).toEqual([])
+    expect(chipped(started)).toBe(false)
   })
 })
 

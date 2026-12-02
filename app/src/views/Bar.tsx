@@ -24,10 +24,10 @@ import {
   type SentRoute,
   type Target,
 } from '../lib/routing.ts'
-import { proposalKey, proposalLine, shownProposal, withProposal } from '../lib/routing.ts'
+import { givable, proposalKey, proposalLine, shownProposal, withProposal } from '../lib/routing.ts'
 import { Proposal } from '../components/Proposal.tsx'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
-import { inRoster, rosterCalls } from '../lib/roster.ts'
+import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
@@ -774,9 +774,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }, [bridge])
   const proposal = shownProposal(proposals, workspace, pickedProposal)
   const otherProposals = proposals.filter((r) => r.id !== proposal?.id)
+  const wsNames = useMemo(() => new Map([...wsList.values()].map((w) => [w.n, w.name] as const)), [wsList])
+
+  /** An answer to the card on its way: another ⏎ or Esc before it lands does nothing. */
+  const cardBusy = useRef(false)
 
   /** ⏎ on the card: the proposed mate starts and gets the message. */
   async function acceptProposal(r: RouteView) {
+    if (cardBusy.current) return
+    cardBusy.current = true
     setError(null)
     try {
       const done = await bridge.api<RouteView>('POST', `/v1/routes/${r.id}/accept`, {})
@@ -786,20 +792,30 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (to) void bridge.openBox(to, { focus: false })
     } catch (e) {
       setError(String((e as Error).message ?? e))
+    } finally {
+      cardBusy.current = false
     }
     input.current?.focus()
   }
 
-  /** Esc on the card: your message goes back in the field; a mate's handoff is declined, and it hears so. */
+  /**
+   * Esc on the card: your message goes back in the field; a mate's handoff
+   * is declined, and it hears so; an import's proposed mate is declined.
+   */
   async function putBack(r: RouteView) {
-    if (!r.from) return undoRoute(r)
+    if (cardBusy.current) return
+    cardBusy.current = true
     setError(null)
     try {
+      if (!r.from && givable(r)) return await undoRoute(r)
       await bridge.api<UndoneRoute>('POST', `/v1/routes/${r.id}/undo`)
       setProposals((l) => l.filter((x) => x.id !== r.id))
-      setCmdNote(t('Declined. {name} hears that nobody got it.', { name: nameOfMate(r.from) }))
+      const p = r.decision && 'propose' in r.decision ? r.decision.propose : null
+      setCmdNote(r.from ? t('Declined. {name} hears that nobody got it.', { name: nameOfMate(r.from) }) : t('Declined. {name} won’t start.', { name: p?.name ?? '' }))
     } catch (e) {
       setError(String((e as Error).message ?? e))
+    } finally {
+      cardBusy.current = false
     }
   }
 
@@ -816,7 +832,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       id: `proposal:${r.id}`,
       group: 'Mates' as const,
       label: proposalLine(r),
-      hint: r.from ? t('from {name}', { name: nameOfMate(r.from) }) : r.text,
+      hint: r.from ? t('from {name}', { name: nameOfMate(r.from) }) : givable(r) ? r.text : t('from the import into {project}', { project: projectName(r.workspace ?? 1, wsNames) }),
       run: () => setPickedProposal(r.id ?? null),
     }))
   }
@@ -1270,7 +1286,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     // A proposed mate's card, with the field empty: ⏎ starts it, 1–9 gives
     // the message to that mate, Esc puts it back.
     if (proposal && !options.length && !attachedRef.current.length) {
-      const k = proposalKey(e, text)
+      const k = proposalKey(e, text, givable(proposal))
       if (k === 'accept') return (e.preventDefault(), void acceptProposal(proposal))
       if (k === 'back') return (e.preventDefault(), void putBack(proposal))
       if (typeof k === 'number' && giveTo(proposal, k)) return e.preventDefault()
@@ -1293,7 +1309,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       return moveRef.current(lastRoute.route, move)
     }
     // Otherwise ⌘R gives the card's proposal to a mate you pick by name.
-    if (move === 'reassign' && proposal && !text) return (e.preventDefault(), moveRef.current(proposal, 'reassign'))
+    if (move === 'reassign' && proposal && givable(proposal) && !text) return (e.preventDefault(), moveRef.current(proposal, 'reassign'))
     // ⌘. stops the addressed mate, as in a terminal.
     if (e.metaKey && e.key === '.') return (e.preventDefault(), void stopAddressed())
     // ⌥↑ takes the newest queued message back to edit.
@@ -1570,6 +1586,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         <Proposal
           r={proposal}
           from={proposal.from ? open.find((c) => c.id === proposal.from) : undefined}
+          project={projectName(proposal.workspace ?? 1, wsNames)}
           keys={!text && !attached.length}
           onAccept={() => void acceptProposal(proposal)}
           onGive={() => moveRef.current(proposal, 'reassign')}
