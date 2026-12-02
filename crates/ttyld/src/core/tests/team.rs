@@ -343,6 +343,32 @@ async fn a_started_one_is_final() {
 }
 
 #[tokio::test]
+async fn an_offer_whose_name_a_mate_took_can_only_be_declined() {
+    let fx = fx();
+    let shop = shop(&fx);
+    answering(&fx, THREE);
+    let n = fx.import_one(&shop).await.workspace.unwrap();
+    let ui = offers(&fx).remove(0);
+    fx.core
+        .create(CreateMate {
+            name: Some("ui".into()),
+            workspace: Some(n),
+            ..Default::default()
+        })
+        .unwrap();
+
+    // There is no message to give the mate there is.
+    let why = refused(fx.core.accept_route(&ui.id, None));
+    assert!(why.ends_with("; decline this one"), "{why}");
+    assert_eq!(fx.core.list().len(), 1);
+    assert_eq!(offers(&fx).len(), 3);
+
+    fx.core.undo_route(&ui.id).unwrap();
+    assert_eq!(offers(&fx).len(), 2);
+    assert_eq!(fx.core.list().len(), 1);
+}
+
+#[tokio::test]
 async fn a_declined_one_starts_nothing() {
     let fx = fx();
     let shop = shop(&fx);
