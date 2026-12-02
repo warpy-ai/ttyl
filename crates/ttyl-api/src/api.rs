@@ -458,6 +458,16 @@ impl Targets {
     pub fn is_empty(&self) -> bool {
         !self.all && self.ids.is_empty() && self.names.is_empty()
     }
+
+    /// The `via` of a client that names mates, like the CLI: naming none
+    /// starts a new mate.
+    pub fn via(&self) -> Via {
+        if self.is_empty() {
+            Via::New
+        } else {
+            Via::Mention
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -487,6 +497,101 @@ pub struct SendMessage {
     /// right now ([`UsageView::limited_until`]); otherwise it goes now.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub at_reset: bool,
+    /// How the client picked the targets. Each mate the message reaches
+    /// gets a route with this rule, [`RouteRule::Unknown`] when it's
+    /// missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Via>,
+}
+
+/// The fixed rule a client ran to address a message
+/// (docs/PROJECTS-PHASE-4.md).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Via {
+    /// `@eng`, `@all`, `@workspace:2`, or an open mate named mid-sentence.
+    Mention,
+    /// A leading name: `eng, …`.
+    Leading,
+    /// The input bar's sticky target.
+    Sticky,
+    /// From the mate's own box: an answer button, or the phone's mate
+    /// screen.
+    Box,
+    /// No open mate named: the message starts one.
+    New,
+}
+
+/// How a message found its mate: the client's [`Via`], or a rule ttyld
+/// ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteRule {
+    Mention,
+    Leading,
+    Sticky,
+    Box,
+    New,
+    /// The only open mate in the project.
+    OnlyMate,
+    /// The router call picked it.
+    Router,
+    /// The router call failed, so it went to the project's lead.
+    Lead,
+    /// The owner reassigned it.
+    Owner,
+    /// A client that didn't send `via`.
+    Unknown,
+}
+
+impl RouteRule {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Mention => "mention",
+            Self::Leading => "leading",
+            Self::Sticky => "sticky",
+            Self::Box => "box",
+            Self::New => "new",
+            Self::OnlyMate => "only_mate",
+            Self::Router => "router",
+            Self::Lead => "lead",
+            Self::Owner => "owner",
+            Self::Unknown => "unknown",
+        }
+    }
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "mention" => Self::Mention,
+            "leading" => Self::Leading,
+            "sticky" => Self::Sticky,
+            "box" => Self::Box,
+            "new" => Self::New,
+            "only_mate" => Self::OnlyMate,
+            "router" => Self::Router,
+            "lead" => Self::Lead,
+            "owner" => Self::Owner,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+impl From<Option<Via>> for RouteRule {
+    fn from(via: Option<Via>) -> Self {
+        match via {
+            Some(Via::Mention) => Self::Mention,
+            Some(Via::Leading) => Self::Leading,
+            Some(Via::Sticky) => Self::Sticky,
+            Some(Via::Box) => Self::Box,
+            Some(Via::New) => Self::New,
+            None => Self::Unknown,
+        }
+    }
+}
+
+/// How an owner message found its mate.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RouteView {
+    pub rule: RouteRule,
 }
 
 /// The owner's Claude plan usage, as Claude Code reports it to the mates'
@@ -653,6 +758,9 @@ pub struct MessageView {
     /// message is sent again, with the same id, when the pass changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory_pass: Option<MemoryPassView>,
+    /// On an owner chat message: how it found this mate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<RouteView>,
 }
 
 /// Where a consolidation pass of a project's memory stands

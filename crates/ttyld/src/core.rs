@@ -13,8 +13,8 @@ use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
     ApprovalView, ArchivedMate, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
-    Role, SearchSource, SearchStatus, SearchView, SendMessage, SendResult, SessionState,
-    StreamEvent, WindowState, EFFORT_LEVELS,
+    Role, RouteRule, RouteView, SearchSource, SearchStatus, SearchView, SendMessage, SendResult,
+    SessionState, StreamEvent, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status};
@@ -1431,6 +1431,7 @@ impl Core {
         if text.is_empty() && attachments.is_empty() {
             return Err(CoreError::BadRequest("the message is empty".into()));
         }
+        let rule = RouteRule::from(req.via);
         let mut created = Vec::new();
         let mut targets = self.resolve_targets(&req)?;
         if targets.is_empty() {
@@ -1472,7 +1473,7 @@ impl Core {
             if let Some(raw) = parse_rename(&text) {
                 let id = targets[0].clone();
                 let name = self.check_name(&inner, &raw, &id)?;
-                let msg = insert_message(
+                let mut msg = insert_message(
                     &mut inner,
                     &id,
                     Role::User,
@@ -1486,6 +1487,7 @@ impl Core {
                     "UPDATE messages SET delivered_at = ?2, answered_at = ?2 WHERE id = ?1",
                     params![msg.id, now_ms()],
                 )?;
+                msg.route = Some(routes::record(&inner, rule, &msg)?);
                 self.emit(StreamEvent::Message {
                     message: msg.clone(),
                 });
@@ -1545,7 +1547,7 @@ impl Core {
                 &attachments,
                 group.as_deref(),
                 recipients.as_deref(),
-                None,
+                Some(About::Route(rule)),
                 hold_until,
                 now,
             )?;
@@ -1641,6 +1643,7 @@ impl Core {
                 )?;
                 msg.memory_pass = Some(consolidate::view(&inner.db, &p)?);
             }
+            Some(About::Route(rule)) => msg.route = Some(routes::record(inner, rule, &msg)?),
             None => {}
         }
         let l = inner.live.get_mut(id).unwrap();
@@ -3066,6 +3069,9 @@ enum About {
     Artifact(ArtifactRef, Option<String>),
     /// The consolidation pass whose prompt it is (core/consolidate.rs).
     MemoryPass(String),
+    /// An owner chat message, and the rule that found this mate
+    /// (core/routes.rs).
+    Route(RouteRule),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3110,6 +3116,7 @@ fn insert_message(
         session,
         wrap_up: false,
         memory_pass: None,
+        route: None,
     };
     let role_s = match role {
         Role::User => "user",
@@ -3624,11 +3631,13 @@ const SELECT_MESSAGES: &str =
             CASE WHEN p.id IS NOT NULL THEN json_object(
                 'id', p.id, 'workspace', p.workspace, 'mate_id', p.mate_id, 'state', p.state,
                 'changes', json(COALESCE(p.changes, '[]')), 'created_at', p.created_at,
-                'resolved_at', p.resolved_at) END
+                'resolved_at', p.resolved_at) END,
+            r.rule
      FROM messages m
      LEFT JOIN files f ON f.id = m.file_id
      LEFT JOIN artifacts a ON a.id = m.artifact_id
-     LEFT JOIN memory_passes p ON p.msg_id = m.id";
+     LEFT JOIN memory_passes p ON p.msg_id = m.id
+     LEFT JOIN routes r ON r.id = m.route_id";
 
 fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
     let role: String = r.get(2)?;
@@ -3684,6 +3693,9 @@ fn row_to_message(r: &rusqlite::Row<'_>) -> rusqlite::Result<MessageView> {
         memory_pass: r
             .get::<_, Option<String>>(24)?
             .and_then(|o| serde_json::from_str(&o).ok()),
+        route: r.get::<_, Option<String>>(25)?.map(|rule| RouteView {
+            rule: RouteRule::parse(&rule),
+        }),
     })
 }
 
@@ -3716,6 +3728,7 @@ mod profiles;
 mod prs;
 mod recall;
 mod roster;
+mod routes;
 mod routines;
 pub(crate) mod sessions;
 mod set;

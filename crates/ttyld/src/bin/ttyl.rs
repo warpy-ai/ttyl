@@ -595,6 +595,7 @@ async fn ask_mate(client: &Client, a: Ask) -> anyhow::Result<()> {
         .post(
             "/v1/messages",
             &SendMessage {
+                via: Some(targets.via()),
                 targets,
                 text,
                 new_name,
@@ -809,6 +810,7 @@ async fn main() -> anyhow::Result<()> {
                 .post(
                     "/v1/messages",
                     &SendMessage {
+                        via: Some(targets.via()),
                         targets,
                         text,
                         new_name,
