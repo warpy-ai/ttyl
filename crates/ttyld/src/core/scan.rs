@@ -463,7 +463,7 @@ pub(crate) fn run(cfg: &ScanConfig) -> ScanView {
         .map(|t| {
             let workspace = covered.get(t.checkout.key.as_str()).copied();
             let mut agents: Vec<AgentCount> = t.agents.into_values().collect();
-            agents.sort_by(|a, b| b.sessions.cmp(&a.sessions));
+            agents.sort_by_key(|a| std::cmp::Reverse(a.sessions));
             Candidate {
                 name: t
                     .checkout
