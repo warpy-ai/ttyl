@@ -1559,7 +1559,10 @@ export function createDemoBridge(): Shell {
     backlogSaid.delete(sid)
     emitMate(to)
     setStatus(to, 'running', `reading “${s.title}”`)
-    setTimeout(() => reply(to, `I've read what was said in ${agent} and where ${from.folder} stands now. Carrying on from there.`), 1400)
+    // On the session's own agent it continues that conversation; otherwise it has the history and a brief.
+    const native = (DEMO_AGENTS.find((a) => a.id === to.model?.split('/')[0])?.id ?? 'claude') === from.agent
+    const said = native ? `I'm back in the ${agent} conversation itself, where you left it on ${until}.` : `I've read what was said in ${agent} and where ${from.folder} stands now.`
+    setTimeout(() => reply(to, `${said} Carrying on from there.`), 1400)
     return { ...s }
   }
 
