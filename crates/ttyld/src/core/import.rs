@@ -107,6 +107,7 @@ impl Core {
         let mut read = 0;
         for p in &req.projects {
             let began = Instant::now();
+            let read_before = read;
             let mut at = progress(&p.key, ImportState::Running);
             let mut tally = Tally::default();
             let out = self
@@ -114,7 +115,7 @@ impl Core {
                 .await;
             let detail = format!(
                 "project {}: {} new, {} refreshed, {} unchanged, {} taken, {} left out, {} pending; \
-                 {} ms{}{}",
+                 {} bytes read; {} ms{}{}",
                 at.workspace.map_or("-".into(), |n| n.to_string()),
                 tally.added,
                 tally.refreshed,
@@ -122,6 +123,7 @@ impl Core {
                 tally.taken,
                 tally.left_out,
                 tally.pending,
+                read - read_before,
                 began.elapsed().as_millis(),
                 if tally.stopped {
                     "; stopped at the read limit"
