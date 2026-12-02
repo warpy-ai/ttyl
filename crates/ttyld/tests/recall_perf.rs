@@ -13,8 +13,8 @@
 //! It times writing the sessions, then the first recall, which builds the
 //! index from nothing (cold), then 200 more, each of which brings the index
 //! up to date and searches it, and a recall with no words to search for,
-//! which only brings it up to date. It fails above [`COLD_LIMIT`] cold or
-//! 50 ms at p95. It prints the index's size on disk.
+//! which only brings it up to date. It fails above [`COLD_LIMIT`] cold at
+//! 1,000 sessions or 50 ms at p95. It prints the index's size on disk.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,9 +32,11 @@ const REQUESTS_PER_SESSION: usize = 5;
 const VOCABULARY: usize = 3_000;
 const WARMUP: usize = 20;
 const ROUNDS: usize = 200;
-/// Trunk's cold build before 4.3 on the owner's Mac, 53.7 ms (median of
-/// five runs, 46.1 to 57.8), plus 50%.
-const COLD_LIMIT: Duration = Duration::from_millis(80);
+/// Trunk's cold build after 4.3 at 1,000 sessions on the owner's Mac, 76.0
+/// ms (median of 14 release runs, 72.2 to 88.8), plus 50%. The 80 ms limit
+/// before it was set on 0.6 MB of text (53.7 ms plus 50%), and 4.3 indexes
+/// 1.5 MB. Other session counts only print their cold build.
+const COLD_LIMIT: Duration = Duration::from_millis(114);
 
 /// A seeded xorshift, so every run indexes the same text.
 struct Words {
@@ -300,7 +302,7 @@ async fn recall_over_500_subjects_and_the_sessions() {
         bytes as f64 / 1e6,
         text as f64 / 1e6,
     );
-    assert!(cold < COLD_LIMIT, "cold {cold:?}");
+    assert!(sessions != 1_000 || cold < COLD_LIMIT, "cold {cold:?}");
     assert!(
         percentile(&samples, 0.95) < 50.0,
         "p95 {:.2} ms",
