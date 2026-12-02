@@ -162,14 +162,64 @@ public struct ArtifactRef: Codable, Equatable, Sendable, Hashable {
     }
 }
 
+/// Who wrote an artifact version or a comment: the mate, or you with an
+/// edit (docs/ARTIFACTS-PHASE-3.md, C6).
+public enum ArtifactAuthor: String, Codable, Sendable {
+    case mate, owner
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = ArtifactAuthor(rawValue: raw) ?? .mate
+    }
+}
+
 public struct ArtifactVersion: Codable, Equatable, Sendable, Hashable {
     public var n: Int
     public var size: Int64
     public var createdAt: Int64
+    /// The mate, or you when you edited it (a Mac older than C6 sends none).
+    public var author: ArtifactAuthor
 
-    public init(n: Int, size: Int64, createdAt: Int64) {
-        self.n = n; self.size = size; self.createdAt = createdAt
+    enum CodingKeys: String, CodingKey { case n, size, createdAt, author }
+
+    public init(n: Int, size: Int64, createdAt: Int64, author: ArtifactAuthor = .mate) {
+        self.n = n; self.size = size; self.createdAt = createdAt; self.author = author
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        n = try c.decode(Int.self, forKey: .n)
+        size = try c.decode(Int64.self, forKey: .size)
+        createdAt = try c.decode(Int64.self, forKey: .createdAt)
+        author = try c.decodeIfPresent(ArtifactAuthor.self, forKey: .author) ?? .mate
+    }
+}
+
+/// Your comment on one line of a doc version
+/// (`GET /v1/artifacts/{id}/comments`, docs/ARTIFACTS-PHASE-3.md, C6).
+public struct ArtifactComment: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var artifactId: String
+    public var version: Int
+    /// From 1, in `version`'s text.
+    public var line: Int
+    public var body: String
+    public var author: ArtifactAuthor
+    public var createdAt: Int64
+    /// When the mate was sent it: comments within 30 s of the first go out together.
+    public var sentAt: Int64?
+    /// The mate's version that changed the line, which answers it.
+    public var resolvedBy: Int?
+
+    public init(id: String, artifactId: String, version: Int, line: Int, body: String,
+                author: ArtifactAuthor = .owner, createdAt: Int64, sentAt: Int64? = nil, resolvedBy: Int? = nil) {
+        self.id = id; self.artifactId = artifactId; self.version = version; self.line = line
+        self.body = body; self.author = author; self.createdAt = createdAt
+        self.sentAt = sentAt; self.resolvedBy = resolvedBy
+    }
+
+    /// Whether it still waits for the mate: no version of its has changed the line.
+    public var isOpen: Bool { resolvedBy == nil }
 }
 
 /// A file a mate published to look at again (`GET /v1/artifacts/{id}`).
@@ -269,19 +319,26 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
     /// An artifact version the mate published; the text is then its title.
     /// `nil` once the artifact is deleted.
     public var artifact: ArtifactRef?
+    /// Part of a session's wrap-up: ttyld's prompt (a `user` message) or
+    /// the mate's answer.
+    public var wrapUp: Bool
+    /// On ttyld's prompt for a pass over a project's memory: the pass as it
+    /// stands.
+    public var memoryPass: MemoryPass?
 
     enum CodingKeys: String, CodingKey {
         case id, mateId, role, text, replyTo, options, createdAt, from, file, attachments, artifact
+        case wrapUp, memoryPass
     }
 
     public init(id: String, mateId: String, role: Role, text: String, createdAt: Int64,
                 options: [String] = [], replyTo: String? = nil, from: String? = nil,
                 file: FileRef? = nil, attachments: [Attachment] = [],
-                artifact: ArtifactRef? = nil) {
+                artifact: ArtifactRef? = nil, wrapUp: Bool = false, memoryPass: MemoryPass? = nil) {
         self.id = id; self.mateId = mateId; self.role = role; self.text = text
         self.createdAt = createdAt; self.options = options; self.replyTo = replyTo
         self.from = from; self.file = file; self.attachments = attachments
-        self.artifact = artifact
+        self.artifact = artifact; self.wrapUp = wrapUp; self.memoryPass = memoryPass
     }
 
     public init(from decoder: Decoder) throws {
@@ -297,6 +354,64 @@ public struct Message: Codable, Equatable, Sendable, Identifiable {
         file = try? c.decodeIfPresent(FileRef.self, forKey: .file)
         attachments = (try? c.decodeIfPresent([Attachment].self, forKey: .attachments)) ?? []
         artifact = try? c.decodeIfPresent(ArtifactRef.self, forKey: .artifact)
+        wrapUp = (try? c.decodeIfPresent(Bool.self, forKey: .wrapUp)) ?? false
+        memoryPass = try? c.decodeIfPresent(MemoryPass.self, forKey: .memoryPass)
+    }
+
+    /// The prompt ttyld itself sent the mate in your place, if this is one.
+    /// It is shown as a one-line note, never as your words; the mate's
+    /// answer is an ordinary reply.
+    public var ttyldPrompt: TtyldPrompt? {
+        guard role == .user else { return nil }
+        if let p = memoryPass { return .memoryPass(p.state, changes: p.changes.count) }
+        return wrapUp ? .wrapUp : nil
+    }
+}
+
+/// A prompt ttyld sends a mate as if you had typed it
+/// (docs/PROJECTS-PHASE-3.md, 3.1 and 3.6).
+public enum TtyldPrompt: Equatable, Sendable {
+    /// The session is ending: the mate files what lasts and says what the
+    /// session did.
+    case wrapUp
+    /// The project's lead tidies its memory, in a pass that waits for you.
+    case memoryPass(MemoryPassState, changes: Int)
+}
+
+/// Where a pass over a project's memory stands.
+public enum MemoryPassState: String, Codable, Sendable {
+    case running, proposed, accepted, rejected, empty, skipped
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = MemoryPassState(rawValue: raw) ?? .empty
+    }
+}
+
+/// A pass over a project's memory, as its prompt carries it. The phone only
+/// says where it stands; you answer it on the Mac.
+public struct MemoryPass: Codable, Equatable, Sendable {
+    public struct Change: Codable, Equatable, Sendable {
+        public var file: String
+        public init(file: String) { self.file = file }
+    }
+
+    public var id: String
+    public var state: MemoryPassState
+    /// The subject files it changes, once its turn ends.
+    public var changes: [Change]
+
+    enum CodingKeys: String, CodingKey { case id, state, changes }
+
+    public init(id: String, state: MemoryPassState, changes: [Change] = []) {
+        self.id = id; self.state = state; self.changes = changes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        state = try c.decode(MemoryPassState.self, forKey: .state)
+        changes = (try? c.decodeIfPresent([Change].self, forKey: .changes)) ?? []
     }
 }
 

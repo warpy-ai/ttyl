@@ -17,17 +17,24 @@ public enum MarkdownBlock: Equatable, Sendable {
 
 public enum Markdown {
     public static func blocks(_ source: String) -> [MarkdownBlock] {
+        lined(source).map(\.block)
+    }
+
+    /// Each block with the line (from 1) it starts on in `source`.
+    static func lined(_ source: String) -> [(line: Int, block: MarkdownBlock)] {
         let lines = source.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        var out: [MarkdownBlock] = []
+        var out: [(line: Int, block: MarkdownBlock)] = []
         var para: [String] = []
         var quote: [String] = []
+        // Where the paragraph and the quote being read started.
+        var paraAt = 0, quoteAt = 0
         var i = 0
 
         func flushPara() {
-            if !para.isEmpty { out.append(.paragraph(para.joined(separator: "\n"))); para = [] }
+            if !para.isEmpty { out.append((paraAt + 1, .paragraph(para.joined(separator: "\n")))); para = [] }
         }
         func flushQuote() {
-            if !quote.isEmpty { out.append(.quote(quote.joined(separator: "\n"))); quote = [] }
+            if !quote.isEmpty { out.append((quoteAt + 1, .quote(quote.joined(separator: "\n")))); quote = [] }
         }
 
         while i < lines.count {
@@ -37,6 +44,7 @@ public enum Markdown {
             // Fenced code: everything up to the closing fence, as typed.
             if let fence = fenceOpen(trimmed) {
                 flushPara(); flushQuote()
+                let at = i + 1
                 let lang = String(trimmed.dropFirst(fence.count)).trimmingCharacters(in: .whitespaces)
                 var body: [String] = []
                 i += 1
@@ -44,7 +52,7 @@ public enum Markdown {
                     body.append(lines[i]); i += 1
                 }
                 i += 1 // the closing fence (or the end)
-                out.append(.code(language: lang.isEmpty ? nil : lang, text: body.joined(separator: "\n")))
+                out.append((at, .code(language: lang.isEmpty ? nil : lang, text: body.joined(separator: "\n"))))
                 continue
             }
 
@@ -57,23 +65,25 @@ public enum Markdown {
                 flushPara()
                 var q = trimmed.dropFirst()
                 if q.hasPrefix(" ") { q = q.dropFirst() }
+                if quote.isEmpty { quoteAt = i }
                 quote.append(String(q))
                 i += 1; continue
             }
             flushQuote()
 
             if let h = heading(trimmed) {
-                flushPara(); out.append(h); i += 1; continue
+                flushPara(); out.append((i + 1, h)); i += 1; continue
             }
 
             if isRule(trimmed) {
-                flushPara(); out.append(.rule); i += 1; continue
+                flushPara(); out.append((i + 1, .rule)); i += 1; continue
             }
 
             // A table: a pipe row followed by a |---|---| line.
             if trimmed.hasPrefix("|") || trimmed.contains(" | "),
                i + 1 < lines.count, isTableDivider(lines[i + 1]) {
                 flushPara()
+                let at = i + 1
                 var rows = [cells(trimmed)]
                 i += 2
                 while i < lines.count {
@@ -82,19 +92,59 @@ public enum Markdown {
                     rows.append(cells(t)); i += 1
                 }
                 let width = rows.map(\.count).max() ?? 0
-                out.append(.table(rows.map { $0 + Array(repeating: "", count: width - $0.count) }))
+                out.append((at, .table(rows.map { $0 + Array(repeating: "", count: width - $0.count) })))
                 continue
             }
 
             if let item = listItem(line) {
-                flushPara(); out.append(item); i += 1; continue
+                flushPara(); out.append((i + 1, item)); i += 1; continue
             }
 
+            if para.isEmpty { paraAt = i }
             para.append(trimmed)
             i += 1
         }
         flushPara(); flushQuote()
         return out
+    }
+
+    /// A doc cut into the blocks you read and comment on, each with the
+    /// line it starts on, the Mac's way (app/src/lib/markdown.ts,
+    /// `docBlocks`): each top-level block, and each item of a list with the
+    /// items nested under it. An ordered item says where it stands, since
+    /// it is drawn alone.
+    public static func docBlocks(_ source: String) -> [DocBlock] {
+        var out: [DocBlock] = []
+        // The number the next item of the ordered list being read takes.
+        var number = 1
+        for (line, block) in lined(source) {
+            guard case .item(let marker, let depth, let text) = block else {
+                out.append(DocBlock(line: line, blocks: [block], item: false))
+                continue
+            }
+            let ordered = marker.hasSuffix(".")
+            let last = out.last?.listKind
+            if depth > 0, last != nil {
+                out[out.count - 1].blocks.append(block)
+                continue
+            }
+            let follows = last == (ordered ? .ordered : .bullet)
+            var shown = block
+            if ordered {
+                let n = follows ? number : Int(marker.dropLast()) ?? 1
+                shown = .item(marker: "\(n).", depth: depth, text: text)
+                number = n + 1
+            }
+            out.append(DocBlock(line: line, blocks: [shown], item: follows))
+        }
+        return out
+    }
+
+    /// The block a line (from 1) belongs to: the last one starting at or before it.
+    public static func blockOf(_ blocks: [DocBlock], line: Int) -> Int {
+        var i = 0
+        while i + 1 < blocks.count && blocks[i + 1].line <= line { i += 1 }
+        return i
     }
 
     static func fenceOpen(_ t: String) -> String? {
@@ -167,6 +217,27 @@ public enum Markdown {
             }
         }
         return nil
+    }
+}
+
+/// One block of a doc as you read it and comment on it: where it starts,
+/// and what it draws (a list item brings the items nested under it).
+public struct DocBlock: Equatable, Sendable {
+    public var line: Int
+    public var blocks: [MarkdownBlock]
+    /// A list item after the first of its list, drawn close under the one before.
+    public var item: Bool
+
+    public init(line: Int, blocks: [MarkdownBlock], item: Bool) {
+        self.line = line; self.blocks = blocks; self.item = item
+    }
+
+    enum ListKind { case bullet, ordered }
+
+    /// The kind of list it is an item of, if it is one.
+    var listKind: ListKind? {
+        guard case .item(let marker, _, _) = blocks.first else { return nil }
+        return marker.hasSuffix(".") ? .ordered : .bullet
     }
 }
 
