@@ -50,9 +50,11 @@ printf '{"version":1000000}' >"$dir/app/onboarding.json"
 
 # Its secrets in files, not your Keychain: every new build would ask for the
 # login password again. Agents aren't asked for their models: each would
-# register this temp folder in its own home (~/.gemini, ~/.cursor).
+# register this temp folder in its own home (~/.gemini, ~/.cursor). The
+# import's scan never starts OpenCode, which deletes its older logs whenever
+# it starts; set TTYL_SCAN_SKIP= to list it.
 # shellcheck disable=SC2086 # TTYLD_ARGS is a word list
-TTYL_SECRETS=file TTYL_AGENT_MODELS=off "$TTYLD_BIN" --data-dir "$dir/ttyld" --profiles-dir "$dir/profiles" \
+TTYL_SECRETS=file TTYL_AGENT_MODELS=off TTYL_SCAN_SKIP="${TTYL_SCAN_SKIP-opencode}" "$TTYLD_BIN" --data-dir "$dir/ttyld" --profiles-dir "$dir/profiles" \
   --memory-dir "$dir/memory" --socket "$socket" \
   ${TTYLD_ARGS:-} >"$dir/ttyld.log" 2>&1 &
 ttyld_pid=$!

@@ -414,8 +414,11 @@ Tauri shell checks: **5.0, 5.1, 5.3, 5.4, 5.6 and 5.7** touch
 Every live box runs a throwaway ttyld, never the owner's or `~/ttyl`:
 `TTYL_DATA_DIR=/tmp/t5/d`, `TTYL_PROFILES_DIR=/tmp/t5/p`,
 `TTYL_MEMORY_DIR=/tmp/t5/m`, `TTYL_SOCKET=/tmp/t5/s.sock`,
-`TTYL_SECRETS=file`, and `TTYL_SCAN_ALLOW=/tmp/t5/r` so the throwaway
-projects under `/tmp/t5/r*` count. Nothing uses port 1420: stop any Vite
+`TTYL_SECRETS=file`, `TTYL_AGENT_MODELS=off`, `TTYL_SCAN_SKIP=opencode`,
+and `TTYL_SCAN_ALLOW=/tmp/t5/r` so the throwaway projects under
+`/tmp/t5/r*` count. OpenCode deletes its older logs whenever it starts,
+and the owner's can't be restored: only a box that needs OpenCode leaves
+`TTYL_SCAN_SKIP` unset, and says so. Nothing uses port 1420: stop any Vite
 server on it afterwards. A live box that makes sessions in an agent's home
 ends by listing and deleting what names `/tmp/t5`: Claude's
 `~/.claude/projects/-private-tmp-t5-*/`, Gemini's `tmp/<name>/`,
