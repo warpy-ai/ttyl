@@ -686,11 +686,16 @@ async fn answer_memory_pass(
     Ok(Json(view))
 }
 
+/// The switch may ask an ACP agent whether it still lists an imported
+/// session (core/backlog.rs), so it runs off the async threads.
 async fn resume_session(
     State(core): State<Arc<Core>>,
     Path((id, sid)): Path<(String, String)>,
 ) -> ApiResult<impl IntoResponse> {
-    Ok(Json(core.switch_session(&id, Some(&sid))?))
+    let session = tokio::task::spawn_blocking(move || core.switch_session(&id, Some(&sid)))
+        .await
+        .map_err(|e| CoreError::Internal(e.into()))??;
+    Ok(Json(session))
 }
 
 /// A page of a project's sessions, in one state with `?state=`: `backlog`

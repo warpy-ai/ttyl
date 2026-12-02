@@ -462,9 +462,12 @@ async fn with_worktrees_on_a_linked_worktree_is_used_and_the_main_checkout_is_no
     );
 }
 
-/// An engine whose quick calls print `list`, as the scan's helper prints
-/// an ACP agent's sessions.
-struct Lists(String);
+/// An engine whose quick calls run `before`, then print `list`, as the
+/// scan's helper prints an ACP agent's sessions.
+struct Lists {
+    list: String,
+    before: String,
+}
 
 impl crate::engine::Engine for Lists {
     fn start(&self, _spec: &crate::engine::LaunchSpec) -> anyhow::Result<()> {
@@ -478,13 +481,21 @@ impl crate::engine::Engine for Lists {
         let mut c = std::process::Command::new("/bin/sh");
         c.args([
             "-c",
-            &format!("cat >/dev/null; printf '%s\\n' '{}'", self.0),
+            &format!(
+                "cat >/dev/null; {}; printf '%s\\n' '{}'",
+                self.before, self.list
+            ),
         ]);
         Some(c)
     }
 }
 
 fn fixture_listing(list: &str) -> Fixture {
+    fixture_listing_after(":", list)
+}
+
+/// [`fixture_listing`], with the helper running `before` first.
+fn fixture_listing_after(before: &str, list: &str) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::new(
         Config {
@@ -493,7 +504,10 @@ fn fixture_listing(list: &str) -> Fixture {
             memory_dir: dir.path().join("memory"),
             channel_command: vec!["bun".into(), "channel.ts".into()],
         },
-        Arc::new(Lists(list.into())),
+        Arc::new(Lists {
+            list: list.into(),
+            before: before.into(),
+        }),
         crate::db::open_memory().unwrap(),
     )
     .unwrap();
@@ -527,4 +541,34 @@ async fn an_acp_session_resumes_only_while_its_agent_still_lists_it() {
             .unwrap()
             .starts_with(&note("Antigravity", &shop)));
     }
+}
+
+/// Asking an ACP agent's list can take its whole deadline, and a channel's
+/// frame or the stop and restart handlers ask it from a runtime's thread:
+/// meanwhile the runtime runs its other tasks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn asking_an_acp_agent_leaves_the_runtime_free() {
+    let flag = tempfile::tempdir().unwrap();
+    let asked = flag.path().join("asked");
+    let list = format!(
+        r#"{{"lists":true,"sessions":[{{"id":"{NATIVE}","cwd":null,"title":"x","updated_at":{LAST}}}]}}"#
+    );
+    let f = fixture_listing_after(&format!("touch '{}'; sleep 4", asked.display()), &list);
+    let (_, shop) = checkout(&f, false);
+    let s = backlog(&f, "antigravity", &shop, "acp", false);
+    let eng = mate_on(&f, "eng", "antigravity");
+
+    let core = Arc::clone(&f.core);
+    let quiet = tokio::spawn(async move { core.transcript_quiet(&eng.id, &s) });
+    while !asked.exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let asking = std::time::Instant::now();
+    tokio::spawn(async {}).await.unwrap();
+    let waited = asking.elapsed();
+    assert!(quiet.await.unwrap(), "listed, and still since 12 Nov");
+    assert!(
+        waited < Duration::from_secs(2),
+        "another task waited {waited:?}"
+    );
 }

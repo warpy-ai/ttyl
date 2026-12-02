@@ -513,20 +513,28 @@ fn changed_at(path: &Path) -> Option<i64> {
 }
 
 /// Runs `work` to its end from code that may be on a runtime's thread or
-/// not: on a thread of its own, with a runtime of its own.
+/// not: on a thread of its own, with a runtime of its own. On a
+/// multi-threaded runtime's worker, the runtime moves its other tasks to
+/// another thread for the wait.
 fn block_on<T: Send>(work: impl std::future::Future<Output = T> + Send) -> Option<T> {
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            let rt = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .ok()?;
-            Some(rt.block_on(work))
+    let wait = || {
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .ok()?;
+                Some(rt.block_on(work))
+            })
+            .join()
+            .ok()
+            .flatten()
         })
-        .join()
-        .ok()
-        .flatten()
-    })
+    };
+    match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),
+        _ => wait(),
+    }
 }
 
 impl Core {
