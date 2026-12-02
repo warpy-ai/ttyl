@@ -192,6 +192,17 @@ pub enum ChannelFrame {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         resets_at: Option<f64>,
     },
+    /// The worker made or took up one of its agent's own ids: Claude's
+    /// session (at init and after a `/clear`), Codex's thread or an ACP
+    /// agent's session. ttyld keeps each in `native_ids`, so an import never
+    /// takes ttyl's own sessions for the owner's (docs/PROJECTS-PHASE-5.md,
+    /// 5.0). Like a search note, it never resolves an open approval.
+    NativeId {
+        req: u64,
+        /// `claude`, `codex`, or the ACP agent's id.
+        agent: String,
+        id: String,
+    },
     /// One of the mate's subagents started or changed (see
     /// [`crate::api::SubagentUpdate`]). Like a search note, it never resolves
     /// an open approval.
@@ -689,6 +700,22 @@ mod tests {
         };
         assert_eq!(entries[0].kind, crate::api::SubagentEntryKind::Thinking);
         assert_eq!(draft.unwrap().unwrap().text, "Hel");
+    }
+
+    #[test]
+    fn native_id_frames_match_wire_format() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "native_id", "req": 4, "agent": "codex", "id": "th_1"
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::NativeId {
+                req: 4,
+                agent: "codex".into(),
+                id: "th_1".into()
+            }
+        );
     }
 
     #[test]

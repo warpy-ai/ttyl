@@ -23,6 +23,8 @@ function stateLabel(s: SessionState): string {
       return t('done')
     case 'archived':
       return t('archived')
+    case 'backlog':
+      return t('backlog')
   }
 }
 

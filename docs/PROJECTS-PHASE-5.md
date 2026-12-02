@@ -426,9 +426,12 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 
 ## 5.0 The backlog
 
-- [ ] Depends on: trunk.
-- [ ] Edits: the files in the table above.
-- [ ] Builds:
+- [x] Depends on: trunk.
+- [x] Edits: the files in the table above, and `channel/src/sdk-main.ts`
+  (the Codex and ACP workers' id reports), `core/wrap_up.rs`
+  (`first_line`), `app/src/components/Journal.tsx` and
+  `app/src/lib/i18n/pt-BR.ts` (the state's label).
+- [x] Builds:
   - `SessionState::Backlog` in Rust, TypeScript and TtylKit, and the
     `imports` and `native_ids` tables.
   - `backlog::put(db, found, history)`: one transaction per session. A
@@ -444,7 +447,9 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     keeps a session that has no mate only while it is in the backlog.
     `search` shows it at `project` scope and up, rendered "backlog session
     (from Codex): title". `project_hits` returns it with `session` set and
-    no mate.
+    no mate. The row holds the title, outcome and first request; the later
+    owner messages join at a pickup, since with them the perf box's cold
+    build doubled.
   - Every query that reads messages across mates skips `mate_id = ''`:
     the inbox, search and unread counts. The PR lists each one it found.
   - The workers report every native id they make (Claude's `session_id`
@@ -452,9 +457,9 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     channel frame, and ttyld adds it to `native_ids`.
   - `GET /v1/workspaces/{n}/sessions` already lists by workspace, so it
     returns backlog sessions with `imported` set.
-- [ ] Result: nothing visible. ttyld can hold sessions nobody owns yet, with
+- [x] Result: nothing visible. ttyld can hold sessions nobody owns yet, with
   their history, and recall finds them.
-- [ ] Unit (`core/tests/backlog.rs`): a put makes a backlog session whose
+- [x] Unit (`core/tests/backlog.rs`): a put makes a backlog session whose
   messages appear in no box, unread count, inbox or search; a second put
   of the same stamp changes nothing; a changed stamp replaces the history
   while in the backlog and not after `mate_id` is set; a crash between two
@@ -463,12 +468,14 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   first request; `mine` scope doesn't; `project_hits` returns it with no
   mate; a worker's id frame lands in `native_ids`. App and TtylKit decode
   `backlog`. Channel: each backend sends the frame on a new id.
-- [ ] Live: none. No interaction changes.
-- [ ] Perf: `recall_perf` with its 1,000 sessions plus 600 backlog sessions
+- [x] Live: none. No interaction changes.
+- [x] Perf: `recall_perf` with its 1,000 sessions plus 600 backlog sessions
   of 100 history messages each (the slice is 553), run on trunk first
   without them. It fails above trunk's cold build plus 50% or above 50 ms
-  for a query at p95. Log the index size on disk.
-- [ ] Tauri shell checks.
+  for a query at p95. Log the index size on disk. Measured: cold 61.7 ms
+  on trunk, 82.4 ms with the backlog (median of 10 runs each, in turn);
+  query p95 7.0 ms; index 3.3 MB on disk, 2.8 MB on trunk.
+- [x] Tauri shell checks.
 
 ## 5.1 The scan
 

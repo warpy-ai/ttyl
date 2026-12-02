@@ -469,7 +469,7 @@ fn answered(db: &Connection, msg: &str) -> bool {
 }
 
 /// The first line that has text, trimmed and cut to [`OUTCOME_CHARS`].
-fn first_line(text: &str) -> Option<String> {
+pub(super) fn first_line(text: &str) -> Option<String> {
     text.lines()
         .map(str::trim)
         .find(|l| !l.is_empty())

@@ -1,20 +1,24 @@
-//! The recall index's cost (docs/PROJECTS-PHASE-3.md, 3.5, and
-//! docs/PROJECTS-PHASE-4.md, 4.3): 500 memory subject files and 1,000
-//! sessions of five owner messages each, across two workspaces of ten mates
-//! each. The words follow a Zipf curve over 3,000 made-up words, so a few
-//! are in most rows and most are rare, as in prose. Run it in release:
+//! The recall index's cost (docs/PROJECTS-PHASE-3.md, 3.5,
+//! docs/PROJECTS-PHASE-4.md, 4.3, and docs/PROJECTS-PHASE-5.md, 5.0): 500
+//! memory subject files, 1,000 sessions of five owner messages each, across
+//! two workspaces of ten mates each, and 600 backlog sessions of 100
+//! history messages each, half the owner's (the owner's 30 days held 553).
+//! The words follow a Zipf curve over 3,000 made-up words, so a few are in
+//! most rows and most are rare, as in prose. Run it in release:
 //!
 //! ```text
 //! cargo test --release -p ttyld --test recall_perf -- --ignored --nocapture
 //! ```
 //!
-//! `RECALL_PERF_SESSIONS=10000` runs it with that many sessions instead.
+//! `RECALL_PERF_SESSIONS=10000` runs it with that many sessions instead, and
+//! `RECALL_PERF_BACKLOG=0` without the backlog.
 //!
-//! It times writing the sessions, then the first recall, which builds the
-//! index from nothing (cold), then 200 more, each of which brings the index
-//! up to date and searches it, and a recall with no words to search for,
-//! which only brings it up to date. It fails above [`COLD_LIMIT`] cold at
-//! 1,000 sessions or 50 ms at p95. It prints the index's size on disk.
+//! It times writing the sessions and putting the backlog, then the first
+//! recall, which builds the index from nothing (cold), then 200 more, each
+//! of which brings the index up to date and searches it, and a recall with
+//! no words to search for, which only brings it up to date. It fails above
+//! [`COLD_LIMIT`] cold at 1,000 sessions or 50 ms at p95. It prints the
+//! index's size on disk.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,6 +26,7 @@ use std::time::{Duration, Instant};
 use rusqlite::{params, Connection};
 use tokio::sync::mpsc;
 use ttyl_api::channel::{ChannelFrame, DaemonFrame, RecallScope};
+use ttyld::core::backlog::{self, Entry, History, HistoryState, Said};
 use ttyld::core::{Config, Core};
 use ttyld::engine::ManualEngine;
 
@@ -29,14 +34,17 @@ const MATES: usize = 20;
 const SUBJECTS_PER_PROJECT: usize = 100;
 const SUBJECTS_PER_MATE: usize = 15;
 const REQUESTS_PER_SESSION: usize = 5;
+/// Each backlog session's history: owner messages and replies in turn.
+const HISTORY: usize = 100;
 const VOCABULARY: usize = 3_000;
 const WARMUP: usize = 20;
 const ROUNDS: usize = 200;
-/// Trunk's cold build after 4.3 at 1,000 sessions on the owner's Mac, 76.0
-/// ms (median of 14 release runs, 72.2 to 88.8), plus 50%. The 80 ms limit
-/// before it was set on 0.6 MB of text (53.7 ms plus 50%), and 4.3 indexes
-/// 1.5 MB. Other session counts only print their cold build.
-const COLD_LIMIT: Duration = Duration::from_millis(114);
+/// Trunk's cold build before 5.0 (4a61cbc) at 1,000 sessions and no backlog
+/// on the owner's Mac, 61.7 ms (median of 10 release runs taken in turn with
+/// 5.0's, 58.8 to 67.0), plus 50%, which 5.0 must keep with its 600 backlog
+/// sessions too. The 114 ms limit before it was 4.3's 76.0 ms plus 50%.
+/// Other session counts only print their cold build.
+const COLD_LIMIT: Duration = Duration::from_millis(92);
 
 /// A seeded xorshift, so every run indexes the same text.
 struct Words {
@@ -98,6 +106,14 @@ fn sessions() -> usize {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(1_000)
+}
+
+/// How many backlog sessions the run puts: `RECALL_PERF_BACKLOG`, else 600.
+fn backlog() -> usize {
+    std::env::var("RECALL_PERF_BACKLOG")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(600)
 }
 
 fn mate(i: usize) -> String {
@@ -169,6 +185,43 @@ fn build(path: &std::path::Path, words: &mut Words, sessions: usize) {
     tx.commit().unwrap();
 }
 
+/// `count` imported Codex conversations, half in each workspace, put in
+/// their backlog as an import does: [`HISTORY`] messages of 40 words each,
+/// the owner's and the agent's in turn.
+fn put_backlog(path: &std::path::Path, words: &mut Words, count: usize) {
+    let db = ttyld::db::open(path).unwrap();
+    let start = 1_700_000_000_000_i64;
+    for n in 0..count {
+        let last = start + 1_000 * n as i64 + HISTORY as i64;
+        let entry = Entry {
+            workspace: 1 + (n % 2) as u32,
+            agent: "codex".into(),
+            native_id: format!("th_perf{n:04}"),
+            folder: format!("/src/p{}", n % 2),
+            gone: false,
+            title: words.text(8),
+            source: format!("/home/me/.codex/sessions/rollout-{n:04}.jsonl"),
+            stamp: format!("{n}:1:2:3"),
+            last_active: last,
+        };
+        let messages = (0..HISTORY)
+            .map(|k| Said {
+                owner: k % 2 == 0,
+                text: words.text(40),
+                at: last - (HISTORY - k) as i64,
+            })
+            .collect();
+        let history = History {
+            messages,
+            state: HistoryState::Full,
+        };
+        assert_eq!(
+            backlog::put(&db, &entry, &history).unwrap(),
+            backlog::Put::New
+        );
+    }
+}
+
 /// 100 subjects in each project's memory, 15 in each mate's: a first line
 /// of 12 words, then 80.
 fn subjects(root: &std::path::Path, words: &mut Words) -> usize {
@@ -222,6 +275,7 @@ fn percentile(sorted: &[f64], p: f64) -> f64 {
 #[ignore = "a measurement: run it in release with --ignored"]
 async fn recall_over_500_subjects_and_the_sessions() {
     let sessions = sessions();
+    let imported = backlog();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ttyl.db");
     let memory = dir.path().join("memory");
@@ -229,6 +283,9 @@ async fn recall_over_500_subjects_and_the_sessions() {
     let t = Instant::now();
     build(&path, &mut words, sessions);
     let written = t.elapsed();
+    let t = Instant::now();
+    put_backlog(&path, &mut words, imported);
+    let put = t.elapsed();
     let files = subjects(&memory, &mut words);
     let core: Arc<Core> = Core::new(
         Config {
@@ -252,7 +309,11 @@ async fn recall_over_500_subjects_and_the_sessions() {
     let rows: i64 = other
         .query_row("SELECT COUNT(*) FROM recall_docs", [], |r| r.get(0))
         .unwrap();
-    assert_eq!(rows as usize, files + sessions, "every subject and session");
+    assert_eq!(
+        rows as usize,
+        files + sessions + imported,
+        "every subject and session"
+    );
 
     let mut samples = Vec::with_capacity(ROUNDS);
     let mut hits = 0;
@@ -286,12 +347,14 @@ async fn recall_over_500_subjects_and_the_sessions() {
         )
         .unwrap();
     println!(
-        "{files} subjects + {sessions} sessions, written in {:.0} ms: cold {:.1} ms \
+        "{files} subjects + {sessions} sessions + {imported} backlog sessions of {HISTORY} \
+         messages, written in {:.0} ms and put in {:.0} ms: cold {:.1} ms \
          (first answer {} bytes); \
          recall over {ROUNDS} queries of 6 to 14 words: p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms, \
          {:.1} hits each; bringing the index up to date alone: p50 {:.2} ms; \
          index {:.1} MB on disk, {:.1} MB of it the text",
         ms(written),
+        ms(put),
         ms(cold),
         first.len(),
         percentile(&samples, 0.5),

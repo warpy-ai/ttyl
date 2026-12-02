@@ -36,6 +36,8 @@ export interface CodexOptions {
   toolsSocket?: string
   /** Keeps the thread id, so a restart resumes the conversation. */
   home: string
+  /** Hears each thread id it starts or resumes, for ttyld's ledger of ttyl's own. */
+  nativeId?(id: string): void
   version: string
   log?(m: string): void
 }
@@ -342,6 +344,7 @@ export function createCodex(o: CodexOptions): Backend {
     if (saved) {
       try {
         const r = await o.rpc.request('thread/resume', { threadId: saved, ...base })
+        o.nativeId?.(r.thread.id)
         return r.thread.id
       } catch (e) {
         log(`couldn't resume ${saved}, starting fresh: ${(e as Error).message}`)
@@ -349,6 +352,7 @@ export function createCodex(o: CodexOptions): Backend {
     }
     const r = await o.rpc.request('thread/start', { ...base, developerInstructions: o.instructions })
     writeFileSync(threadFile, r.thread.id, { mode: 0o600 })
+    o.nativeId?.(r.thread.id)
     return r.thread.id
   }
 

@@ -204,23 +204,29 @@ fn subject_text(text: &str) -> (String, String) {
 }
 
 /// The sessions in `recall_stale` that have a row, with `f` their first
-/// request: a session of a mate that isn't a helper, once it has a first
-/// request or an outcome.
+/// request: a session of a mate that isn't a helper, or one in the backlog
+/// with no mate yet, once it has a first request or an outcome.
 const STALE_WITH_ROWS: &str = "recall_stale x JOIN sessions s ON s.id = x.session_id
-    JOIN mates t ON t.id = s.mate_id
+    LEFT JOIN mates t ON t.id = s.mate_id
     LEFT JOIN messages f ON f.id =
         (SELECT m.id FROM messages m
          WHERE m.session_id = s.id AND m.role = 'user'
            AND m.kind IN ('chat', 'handoff', 'routine')
          ORDER BY m.seq LIMIT 1)
-    WHERE t.parent_id IS NULL AND (f.id IS NOT NULL OR s.outcome IS NOT NULL)";
+    WHERE (t.id IS NOT NULL AND t.parent_id IS NULL
+           OR s.mate_id IS NULL AND s.state = 'backlog')
+      AND (f.id IS NOT NULL OR s.outcome IS NOT NULL)";
 
-/// One row per session of a mate that isn't a helper, once it has a first
-/// request or an outcome: its title, then the outcome, the first request,
-/// and its later owner messages in the order they came, cut to their newest
-/// 2,000 characters. A row's time is its newest request's, so a mate's
-/// reply changes no row. Each session is one conversation, so a resume adds
-/// no row.
+/// One row per session of a mate that isn't a helper, and per backlog
+/// session (with no mate), once it has a first request or an outcome: its
+/// title, then the outcome, the first request, and its later owner messages
+/// in the order they came, cut to their newest 2,000 characters. A backlog
+/// session's later messages join once a mate picks it up: its title,
+/// outcome and first request name the conversation, and 600 imported
+/// sessions with theirs would double the text the index holds
+/// (crates/ttyld/tests/recall_perf.rs). A row's time is its newest
+/// request's, so a mate's reply changes no row. Each session is one
+/// conversation, so a resume adds no row.
 ///
 /// Only the sessions in `recall_stale` are read again. `meta` keeps the
 /// query the rows came from as `recall_sessions`: when it's missing or
@@ -236,9 +242,10 @@ fn sync_sessions(db: &Connection) -> rusqlite::Result<()> {
          FROM (SELECT s.id, s.mate_id, s.workspace, s.title, s.outcome, s.wrapped_at,
                       s.updated_at, substr(f.text, 1, {FIRST_REQUEST_CHARS}) AS first,
                       f.created_at AS first_at,
-                      (SELECT group_concat(m.text, char(10) ORDER BY m.seq) FROM messages m
-                       WHERE m.session_id = s.id AND m.seq > f.seq
-                         AND m.role = 'user' AND m.kind = 'chat') AS later,
+                      CASE WHEN s.mate_id IS NOT NULL THEN
+                          (SELECT group_concat(m.text, char(10) ORDER BY m.seq) FROM messages m
+                           WHERE m.session_id = s.id AND m.seq > f.seq
+                             AND m.role = 'user' AND m.kind = 'chat') END AS later,
                       (SELECT max(m.created_at) FROM messages m
                        WHERE m.session_id = s.id AND m.seq > f.seq
                          AND m.role = 'user' AND m.kind = 'chat') AS later_at
@@ -330,14 +337,15 @@ fn any_of(words: &[String]) -> String {
 
 /// The rows `who` may see in `scope`, best match first. `mine` (level 0) is
 /// the mate's own memory and its sessions in the workspace, `project` (1)
-/// adds the workspace's memory, and `team` (2) adds the teammates' memory
-/// and every session in the workspace. Never another workspace's memory or
-/// sessions, and never the mate's current session.
+/// adds the workspace's memory and its backlog sessions, and `team` (2) adds
+/// the teammates' memory and every session in the workspace. Never another
+/// workspace's memory or sessions, and never the mate's current session.
 const SEARCH: &str = "
 SELECT d.id, d.kind, d.mate_id, d.source, d.title, d.updated_at,
-       snippet(recall_fts, 1, '', '', '…', 16), t.name, t.number
+       snippet(recall_fts, 1, '', '', '…', 16), t.name, t.number, b.agent
 FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
 LEFT JOIN mates t ON t.id = d.mate_id
+LEFT JOIN sessions b ON b.id = d.source AND d.kind = 'journal' AND d.mate_id IS NULL
 WHERE recall_fts MATCH ?1
   AND d.source IS NOT ?4
   AND (d.mate_id = ?2 AND (d.kind = 'memory' OR d.workspace = ?3)
@@ -358,6 +366,8 @@ struct Hit {
     excerpt: String,
     /// Its mate's name, or `#number`.
     who: Option<String>,
+    /// A backlog session's agent.
+    backlog: Option<String>,
 }
 
 /// What `query` finds for `who` in `scope`, as the tool's answer: at most
@@ -406,15 +416,20 @@ pub(super) fn search(
                 updated_at: r.get(5)?,
                 excerpt: r.get(6)?,
                 who: name.or(number.map(|n| format!("#{n}"))),
+                backlog: r.get(9)?,
             })
         },
     )?;
     // Sessions of one mate with one title are copies of one conversation.
+    // An import already made one backlog session per conversation.
     let mut copies = HashSet::new();
     let mut hits = Vec::new();
     for hit in rows {
         let hit = hit?;
-        if hit.kind == "journal" && !copies.insert((hit.mate_id.clone(), hit.title.clone())) {
+        if hit.kind == "journal"
+            && hit.mate_id.is_some()
+            && !copies.insert((hit.mate_id.clone(), hit.title.clone()))
+        {
             continue;
         }
         hits.push(hit);
@@ -425,7 +440,9 @@ pub(super) fn search(
     if hits.is_empty() {
         let place = match scope {
             RecallScope::Mine => "your memory or sessions here",
-            RecallScope::Project => "your memory, this project's memory or your sessions here",
+            RecallScope::Project => {
+                "your memory, this project's memory and backlog, or your sessions here"
+            }
             RecallScope::Team => "this project's memory, its mates' memory or its sessions",
         };
         return Ok(format!(
@@ -452,8 +469,8 @@ pub(super) fn search(
 }
 
 /// What [`project_hits`] reads: every roster mate's memory (`?3`, a JSON
-/// list of ids), the project's memory and every session in the project of
-/// a mate in the roster, best match first.
+/// list of ids), the project's memory and backlog sessions, and every
+/// session in the project of a mate in the roster, best match first.
 const PROJECT_SEARCH: &str = "
 SELECT d.kind, d.mate_id, d.source, d.title, snippet(recall_fts, 1, '', '', '…', 16)
 FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
@@ -467,7 +484,7 @@ LIMIT 40";
 /// A recall hit across a project, for the router.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct ProjectHit {
-    /// Its mate, `None` for the project's memory.
+    /// Its mate, `None` for the project's memory and a backlog session.
     pub mate_id: Option<String>,
     /// The session it is, `None` for a memory subject.
     pub session: Option<String>,
@@ -508,7 +525,7 @@ pub(super) fn project_hits(
     for row in rows {
         let (kind, mut hit, source) = row?;
         if kind == "journal" {
-            if !copies.insert((hit.mate_id.clone(), hit.title.clone())) {
+            if hit.mate_id.is_some() && !copies.insert((hit.mate_id.clone(), hit.title.clone())) {
                 continue;
             }
             hit.session = Some(source);
@@ -541,11 +558,6 @@ impl Hit {
             };
             format!("- {whose}: {title} ({})", root.join(&self.source).display())
         } else {
-            let whose = if mine {
-                "your".to_owned()
-            } else {
-                format!("{who}'s")
-            };
             let date = chrono::DateTime::from_timestamp_millis(self.updated_at)
                 .map(|d| {
                     d.with_timezone(&chrono::Local)
@@ -553,7 +565,23 @@ impl Hit {
                         .to_string()
                 })
                 .unwrap_or_default();
-            format!("- {whose} session “{title}” ({date}, {})", self.source)
+            match &self.backlog {
+                Some(agent) => {
+                    let from = crate::agents::by_id(agent).map_or(agent.as_str(), |a| a.label);
+                    format!(
+                        "- backlog session (from {from}): “{title}” ({date}, {})",
+                        self.source
+                    )
+                }
+                None => {
+                    let whose = if mine {
+                        "your".to_owned()
+                    } else {
+                        format!("{who}'s")
+                    };
+                    format!("- {whose} session “{title}” ({date}, {})", self.source)
+                }
+            }
         };
         let excerpt = self
             .excerpt

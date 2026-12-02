@@ -172,6 +172,12 @@ export type Request =
   | { type: 'queue'; waiting: string[]; dropped?: string[] }
   /** The slash commands the session can run, without the slash. */
   | { type: 'commands'; names: string[] }
+  /**
+   * An id of the agent's own the worker made or took up: Claude's session,
+   * Codex's thread or an ACP session. ttyld keeps it, so an import never
+   * takes ttyl's own sessions for the owner's (docs/PROJECTS-PHASE-5.md, 5.0).
+   */
+  | { type: 'native_id'; agent: string; id: string }
   /** Claude Code's plan usage changed (the SDK's `rate_limit_event`), as it came. */
   | { type: 'rate_limit'; kind?: string; status: string; utilization?: number; resets_at?: number }
   /** A web search the mate ran; sent again with the same id when it ends. */

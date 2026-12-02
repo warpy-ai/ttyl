@@ -2256,6 +2256,7 @@ impl Core {
                     | ChannelFrame::Queue { .. }
                     | ChannelFrame::Commands { .. }
                     | ChannelFrame::RateLimit { .. }
+                    | ChannelFrame::NativeId { .. }
             ) {
                 // The session moved on, so any prompt it raised was answered
                 // in the terminal. (A search note can arrive while the
@@ -2364,6 +2365,9 @@ impl Core {
                 } => {
                     self.on_rate_limit(kind, &status, utilization, resets_at);
                     (req, Ok(()))
+                }
+                ChannelFrame::NativeId { req, agent, id } => {
+                    (req, backlog::note_native_id(&inner.db, &agent, &id))
                 }
                 ChannelFrame::Commands { req, names } => {
                     // Names only: letters, digits and `-_.:`, short, at most 200.
@@ -3978,6 +3982,7 @@ mod activity;
 mod artifact_edits;
 mod artifacts;
 mod attention;
+pub mod backlog;
 mod cleanup;
 mod consolidate;
 mod consult;

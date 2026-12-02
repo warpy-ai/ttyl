@@ -88,3 +88,21 @@ describe('codex and the tools socket', () => {
     }
   })
 })
+
+describe('codex thread ids for ttyld', () => {
+  test('a backend reports the thread it starts and the one it resumes', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ttyl-codex-'))
+    const run = async () => {
+      const ids: string[] = []
+      const a = fakeCodex('codex')
+      const codex = createCodex({ rpc: new Rpc(a.t), ask: async () => 'deny', cwd: '/w', writableRoots: [], instructions: '', home, version: '0', nativeId: (id) => ids.push(id) })
+      await codex.turn({ text: 'hi', images: [] })
+      await codex.turn({ text: 'again', images: [] })
+      codex.close()
+      return { ids, threads: a.seen.map((m) => m.method).filter((m) => m?.startsWith('thread/')) }
+    }
+    expect(await run()).toEqual({ ids: ['th1'], threads: ['thread/start'] })
+    // A restart resumes the same thread: still ttyl's own.
+    expect(await run()).toEqual({ ids: ['th1'], threads: ['thread/resume'] })
+  })
+})

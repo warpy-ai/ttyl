@@ -27,6 +27,8 @@ class FakeHub implements Hub {
   queues: Extract<Request, { type: 'queue' }>[] = []
   /** The session's slash commands, as reported. */
   commands: string[][] = []
+  /** Claude's session ids, as reported. */
+  nativeIds: string[] = []
   /** Live turn frames (src/activity.ts), kept apart like the queue. */
   activity: Extract<Request, { type: 'activity' }>[] = []
   sent: ChannelFrame[] = []
@@ -34,6 +36,7 @@ class FakeHub implements Hub {
     if (req.type === 'queue') this.queues.push(req)
     else if (req.type === 'activity') this.activity.push(req)
     else if (req.type === 'commands') this.commands.push(req.names)
+    else if (req.type === 'native_id') this.nativeIds.push(`${req.agent} ${req.id}`)
     else this.requests.push(req)
   }
   async publish(req: Extract<Request, { type: 'artifact' }>) {
@@ -946,6 +949,32 @@ describe('plugins', () => {
     await again.idle()
     expect(seen[3]).toBe('/mine')
     again.close()
+  })
+
+  test('each session id Claude Code gives the worker goes to ttyld once: at init and after a /clear', async () => {
+    let cleared = false
+    const fake = fakeSdk(async (text) => {
+      if (text.startsWith('/clear')) cleared = true
+      return 'ok'
+    })
+    // Like Claude Code, every result names its session, a new one after /clear.
+    const query = fake.sdk.query.bind(fake.sdk)
+    fake.sdk.query = ((p: any) => {
+      const q = query(p) as AsyncIterable<any> & { interrupt(): Promise<void> }
+      const named = (async function* () {
+        for await (const m of q) yield m.type === 'result' ? { ...m, session_id: cleared ? 's1-cleared' : 's1' } : m
+      })()
+      return Object.assign(named, { interrupt: () => q.interrupt() })
+    }) as any
+    const { hub, worker, home } = setup(async () => 'unused', undefined, undefined, undefined, true, { sdk: fake.sdk })
+    worker.deliver('hello', meta('m_1'))
+    worker.deliver('again', meta('m_2'))
+    worker.deliver('/clear', meta('m_3'))
+    worker.deliver('and now', meta('m_4'))
+    await worker.idle()
+    expect(hub.nativeIds).toEqual(['claude s1', 'claude s1-cleared'])
+    expect(readFileSync(join(home, 'session'), 'utf8')).toBe('s1-cleared')
+    worker.close()
   })
 
   test('slashCommand and readPlugins', () => {

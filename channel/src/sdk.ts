@@ -429,6 +429,8 @@ export function createWorker(o: WorkerOptions): Worker {
   /** The queue ttyld last heard about, so unchanged ones aren't sent again. */
   let reportedQueue = '[]'
   let reportedCommands = false
+  /** The session ids ttyld has heard of from this worker. */
+  const reportedIds = new Set<string>()
 
   // Approvals: while one is open, other frames wait, because ttyld takes
   // any other frame as a sign the prompt was answered elsewhere.
@@ -821,6 +823,7 @@ export function createWorker(o: WorkerOptions): Worker {
           // so time it from that message, not from a warm start.
           log(`session init ${Date.now() - fedAt} ms after the first message`)
           writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
+          reportId(m.session_id)
           resuming = false
           const names = m.slash_commands ?? []
           const changed = JSON.stringify(listed) !== JSON.stringify(names)
@@ -844,7 +847,10 @@ export function createWorker(o: WorkerOptions): Worker {
             break
           }
           // /clear starts a new conversation: resume that one after a restart.
-          if (m.session_id) writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
+          if (m.session_id) {
+            writeFileSync(sessionFile, m.session_id, { mode: 0o600 })
+            reportId(m.session_id)
+          }
           const answered = m.user_message_uuids ?? (m.user_message_uuid ? [m.user_message_uuid] : undefined)
           if (m.subtype === 'success') await onResult(m.is_error ? null : m.result, m.is_error ? m.result : null, answered)
           else await onResult(null, m.errors?.join('; ') || m.subtype.replace(/_/g, ' '), answered)
@@ -865,6 +871,17 @@ export function createWorker(o: WorkerOptions): Worker {
       // A turn queued while the query was failing starts a fresh one.
       if (!closed && inbox.length > 0) start()
     }
+  }
+
+  /**
+   * Tells ttyld, once, about a session id this worker holds, so an import
+   * never takes it for one of the owner's (docs/PROJECTS-PHASE-5.md, 5.0).
+   * Not gated: it answers no approval.
+   */
+  function reportId(id: string) {
+    if (reportedIds.has(id)) return
+    reportedIds.add(id)
+    o.hub.request({ type: 'native_id', agent: 'claude', id }).catch((e) => log(`session id report failed: ${e}`))
   }
 
   /**

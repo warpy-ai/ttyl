@@ -7,12 +7,12 @@
 //! handoffs. A run's id is the `run` its handoffs and messages carry.
 
 use super::*;
-use ttyl_api::api::{SessionState, SessionView};
+use ttyl_api::api::{ImportedFrom, SessionState, SessionView};
 
 /// A new session's title until the owner's first chat message names it.
 const NEW_TITLE: &str = "New session";
 /// A migrated session's title when its mate never got an owner message.
-const UNTITLED: &str = "Untitled";
+pub(super) const UNTITLED: &str = "Untitled";
 const MAX_TITLE: usize = 60;
 const MAX_LAST_MESSAGE: usize = 120;
 /// How long [`Core::switch_due`] waits for a mate's worker to finish
@@ -20,21 +20,31 @@ const MAX_LAST_MESSAGE: usize = 120;
 const START_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// A title from what the owner said: one line, at most 60 characters.
-fn title_of(text: &str) -> Option<String> {
+pub(super) fn title_of(text: &str) -> Option<String> {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     (!line.is_empty()).then(|| truncate(&line, MAX_TITLE))
 }
 
-/// The columns [`row_to_session`] reads, in its order.
+/// The columns [`row_to_session`] reads, in its order. An imported
+/// session's `imports` row says where it came from.
 const SELECT_SESSIONS: &str =
     "SELECT s.id, s.title, s.state, s.agent, s.mate_id, s.run_id, s.updated_at,
             (SELECT m.text FROM messages m
              WHERE m.session_id = s.id AND m.kind NOT IN ('system', 'wrap_up', 'memory_pass')
              ORDER BY m.seq DESC LIMIT 1),
-            s.outcome, s.workspace
-     FROM sessions s";
+            s.outcome, s.workspace, i.agent, i.folder, i.last_active, i.gone
+     FROM sessions s LEFT JOIN imports i ON i.session_id = s.id";
 
 fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
+    let imported = match r.get::<_, Option<String>>(10)? {
+        Some(agent) => Some(ImportedFrom {
+            agent,
+            folder: r.get(11)?,
+            last_active: r.get(12)?,
+            gone: r.get(13)?,
+        }),
+        None => None,
+    };
     Ok(SessionView {
         id: r.get(0)?,
         title: r.get(1)?,
@@ -48,6 +58,7 @@ fn row_to_session(r: &rusqlite::Row<'_>) -> rusqlite::Result<SessionView> {
             .map(|t| truncate(&t, MAX_LAST_MESSAGE)),
         outcome: r.get(8)?,
         workspace: r.get(9)?,
+        imported,
     })
 }
 
@@ -793,6 +804,12 @@ impl Core {
             let inner = self.lock();
             let s = reassigned(&inner.db, id)?
                 .ok_or_else(|| CoreError::NotFound(format!("no session `{id}`")))?;
+            if s.mate.is_empty() {
+                return Err(CoreError::Conflict(format!(
+                    "“{}” is in the project's backlog: nobody has it to give yet",
+                    s.title
+                )));
+            }
             if open_live(&inner, &s.mate).is_err() {
                 return Err(CoreError::Conflict(format!(
                     "{} is archived: reopen it to move its sessions",

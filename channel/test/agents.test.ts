@@ -939,3 +939,33 @@ describe('memory needs no approval', () => {
     expect(r.asked).toBe(9)
   })
 })
+
+describe('session ids for ttyld', () => {
+  test('an ACP backend reports the session it opens and the one it loads, and a fresh one when a load fails', async () => {
+    const dir = home()
+    let fresh = 0
+    let loads = true
+    const run = async () => {
+      const ids: string[] = []
+      const a = fakeAgent((m, out) => {
+        if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true } } })
+        if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: `s${++fresh}` } })
+        if (m.method === 'session/load') return out.send(loads ? { id: m.id, result: {} } : { id: m.id, error: { code: -32002, message: 'gone' } })
+        if (m.method === 'session/prompt') {
+          out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } } } })
+          out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+        }
+      })
+      const b = createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('antigravity')!, ask: async () => 'deny', cwd: '/w', instructions: '', home: dir, version: '0', nativeId: (id) => ids.push(id) })
+      await b.turn({ text: 'hello', images: [] })
+      await b.turn({ text: 'again', images: [] })
+      b.close()
+      return ids
+    }
+    expect(await run()).toEqual(['s1'])
+    // A restart loads the same session: still ttyl's own.
+    expect(await run()).toEqual(['s1'])
+    loads = false
+    expect(await run()).toEqual(['s2'])
+  })
+})

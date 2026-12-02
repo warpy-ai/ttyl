@@ -2141,6 +2141,16 @@
         }
       }
     },
+    "backlog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "backlog"
+          }
+        }
+      }
+    },
     "connected": {
       "localizations": {
         "pt-BR": {

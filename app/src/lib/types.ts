@@ -226,8 +226,11 @@ export interface MemoryPassView {
   resolved_at?: number
 }
 
-/** Where a session stands: the mate works in its `active` one; `/clear` sets it aside as `waiting`. */
-export type SessionState = 'active' | 'waiting' | 'done' | 'archived'
+/**
+ * Where a session stands: the mate works in its `active` one; `/clear` sets it aside as `waiting`.
+ * A `backlog` one came in from another agent and has no mate until one picks it up.
+ */
+export type SessionState = 'active' | 'waiting' | 'done' | 'archived' | 'backlog'
 
 /** A memory folder on the Mac ttyld runs on (`GET /v1/mates/{id}/memory`, `GET /v1/workspaces/{n}/memory`). */
 export interface MemoryFolder {
@@ -242,6 +245,7 @@ export interface SessionView {
   state: SessionState
   /** The agent it ran on: `claude`, `codex`, or another agent's id. */
   agent: string
+  /** Null while it is in the backlog. */
   mate_id: string | null
   run_id: string | null
   updated_at: number
@@ -250,6 +254,20 @@ export interface SessionView {
   outcome?: string | null
   /** The workspace it belongs to, from 1: where its mate runs while it is current. Older ttyld builds leave it out. */
   workspace?: number
+  /** Where an import brought it in from; null for ttyl's own. Older ttyld builds leave it out. */
+  imported?: ImportedFrom | null
+}
+
+/** An imported session's life outside ttyl (docs/PROJECTS-PHASE-5.md, 5.0). */
+export interface ImportedFrom {
+  /** The agent it ran on. */
+  agent: string
+  /** The folder it ran in, where it resumes. */
+  folder: string
+  /** Its last turn there, Unix ms. */
+  last_active: number
+  /** The folder no longer exists, so it never resumes natively. */
+  gone: boolean
 }
 
 export interface SearchSource {
