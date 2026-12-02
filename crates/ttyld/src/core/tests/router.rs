@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::*;
+use crate::core::recall::BacklogHit;
 use crate::core::router::{self, Hint, Listed, Seat, Why};
 use crate::engine::{Engine, LaunchSpec};
 use ttyl_api::api::{
@@ -169,7 +170,7 @@ pub(super) fn current_session(f: &Fixture, id: &str) -> String {
 }
 
 /// Waits for ttyld's wrap-up prompt on the mate's channel and answers it.
-async fn wrap_up_with(
+pub(super) async fn wrap_up_with(
     f: &Fixture,
     id: &str,
     (conn, rx): &mut (u64, mpsc::UnboundedReceiver<DaemonFrame>),
@@ -188,7 +189,7 @@ async fn wrap_up_with(
     reply(&f.core, id, *conn, outcome);
 }
 
-async fn until_in(f: &Fixture, id: &str, session: &str) {
+pub(super) async fn until_in(f: &Fixture, id: &str, session: &str) {
     let until = std::time::Instant::now() + Duration::from_secs(10);
     while current_session(f, id) != session {
         assert!(
@@ -270,10 +271,13 @@ fn the_prototypes_three_examples_route_as_it_did() {
     let (system, prompt) = router::prompt(
         "ttyl",
         &mut seats,
+        &mut vec![],
         &mut hints,
         "the login redirect is back after the deploy",
     );
     assert!(prompt.starts_with("You route one message from the owner to a mate in project ttyl."));
+    // With no backlog session found, the prompt has no backlog to offer.
+    assert!(!prompt.contains("acklog"), "{prompt}");
     for line in [
         "- pm: plans work from Linear issues and writes specs. se_a1 · Q1 billing spec · spec in #12, \
          waiting on eng | se_a0 · triage Monday issues · 5 issues filed",
@@ -291,7 +295,7 @@ fn the_prototypes_three_examples_route_as_it_did() {
     assert!((1_100..1_600).contains(&size), "{size} bytes");
 
     assert_eq!(
-        router::parse(r#"{"mate": "eng", "session": "se_b1"}"#, &seats),
+        router::parse(r#"{"mate": "eng", "session": "se_b1"}"#, &seats, &[]),
         Ok(RouteDecision::SwitchBack {
             mate_id: "m_eng".into(),
             session_id: "se_b1".into()
@@ -300,7 +304,8 @@ fn the_prototypes_three_examples_route_as_it_did() {
     assert_eq!(
         router::parse(
             r#"Sure! {"new_mate": {"name": "billing", "role": "payments and Stripe webhooks"}}"#,
-            &seats
+            &seats,
+            &[]
         ),
         Ok(RouteDecision::Propose {
             name: "billing".into(),
@@ -309,7 +314,7 @@ fn the_prototypes_three_examples_route_as_it_did() {
         })
     );
     assert_eq!(
-        router::parse("I think eng should take this one.", &seats),
+        router::parse("I think eng should take this one.", &seats, &[]),
         Err(Why::NoJson)
     );
     assert_eq!(Why::NoJson.to_string(), "no JSON in the answer");
@@ -318,7 +323,7 @@ fn the_prototypes_three_examples_route_as_it_did() {
 #[test]
 fn every_other_answer_is_one_decision_or_says_why() {
     let seats = proto_seats();
-    let parse = |raw: &str| router::parse(raw, &seats);
+    let parse = |raw: &str| router::parse(raw, &seats, &[]);
     let cont = |m: &str| -> Result<RouteDecision, Why> {
         Ok(RouteDecision::Continue { mate_id: m.into() })
     };
@@ -369,12 +374,12 @@ fn every_other_answer_is_one_decision_or_says_why() {
     ] {
         assert_eq!(parse(raw), Err(why), "{raw}");
     }
-    assert_eq!(router::parse("1 {} 2", &[]), Err(Why::NoSuchMate));
+    assert_eq!(router::parse("1 {} 2", &[], &[]), Err(Why::NoSuchMate));
 }
 
-#[test]
-fn the_8_kb_cap_drops_older_sessions_first() {
-    let mut seats: Vec<Seat> = (0..9)
+/// Nine mates with long roles and five long sessions each: more than 8 KB.
+fn full_seats() -> Vec<Seat> {
+    (0..9)
         .map(|i| Seat {
             id: format!("m{i}"),
             name: format!("mate{i}"),
@@ -393,15 +398,30 @@ fn the_8_kb_cap_drops_older_sessions_first() {
                 })
                 .collect(),
         })
-        .collect();
-    let mut hints = vec![
+        .collect()
+}
+
+fn full_hints() -> Vec<Hint> {
+    vec![
         Hint {
             who: "mate1".into(),
             what: "h".repeat(240),
         };
         5
-    ];
-    let (system, prompt) = router::prompt("ttyl", &mut seats, &mut hints, &"m".repeat(500));
+    ]
+}
+
+#[test]
+fn the_8_kb_cap_drops_older_sessions_first() {
+    let mut seats = full_seats();
+    let mut hints = full_hints();
+    let (system, prompt) = router::prompt(
+        "ttyl",
+        &mut seats,
+        &mut vec![],
+        &mut hints,
+        &"m".repeat(500),
+    );
     assert!(system.len() + prompt.len() <= router::MAX_PROMPT_BYTES);
     // Every current session and every hint stays; the oldest sessions went.
     assert!(seats.iter().all(|s| s.current.is_some()));
@@ -423,6 +443,218 @@ fn the_8_kb_cap_drops_older_sessions_first() {
     );
     assert!(prompt.contains("se_0_0") && !prompt.contains("se_8_4"));
 }
+
+// ---- the backlog (docs/PROJECTS-PHASE-5.md, 5.6) ------------------------
+
+/// 12 Nov 2025, noon UTC: the same day in every timezone a test runs in.
+const LAST: i64 = 1_762_948_800_000;
+
+fn hit(id: &str, title: &str) -> BacklogHit {
+    BacklogHit {
+        session: id.into(),
+        title: title.into(),
+        agent: "codex".into(),
+        last_active: LAST,
+    }
+}
+
+#[test]
+fn a_backlog_hit_is_listed_after_the_roster_and_its_id_is_a_pick_up() {
+    let mut seats = proto_seats();
+    let mut backlog = vec![hit("se_k1", "login redirect loop")];
+    let (system, prompt) = router::prompt(
+        "ttyl",
+        &mut seats,
+        &mut backlog,
+        &mut vec![],
+        "the login redirect is back after the deploy",
+    );
+    for line in [
+        "- review: reviews pull requests. se_c1 · review #57 · approved\n\n\
+         Backlog sessions recall found for this message, nobody's yet (id · title · agent · \
+         last active):\n- se_k1 · login redirect loop · Codex · 2025-11-12\n\n\
+         The recall index for this message",
+        "{\"mate\": \"<name>\", \"session\": \"<a session id listed above for that mate>\"}\n\
+         {\"mate\": \"<name>\", \"session\": \"<a backlog id listed above>\"}\n\
+         {\"mate\": \"<name>\", \"session\": \"new\"",
+        "Pick up a backlog session when the message continues its work and no mate's own \
+         session does, and give it to the mate whose role fits.",
+    ] {
+        assert!(prompt.contains(line), "missing {line:?} in\n{prompt}");
+    }
+    assert!(system.len() + prompt.len() < 1_900, "{prompt}");
+
+    let parse = |raw: &str, backlog: &[BacklogHit]| router::parse(raw, &seats, backlog);
+    let pick_up = |m: &str| -> Result<RouteDecision, Why> {
+        Ok(RouteDecision::PickUp {
+            mate_id: m.into(),
+            session_id: "se_k1".into(),
+        })
+    };
+    assert_eq!(
+        parse(r#"{"mate": "eng", "session": "se_k1"}"#, &backlog),
+        pick_up("m_eng")
+    );
+    // Nobody has it yet, so any mate can pick it up.
+    assert_eq!(
+        parse(r#"{"mate": "@pm", "session": " se_k1 "}"#, &backlog),
+        pick_up("m_pm")
+    );
+    // A backlog id it didn't list is no session at all.
+    for (raw, listed) in [
+        (r#"{"mate": "eng", "session": "se_k2"}"#, &backlog[..]),
+        (r#"{"mate": "eng", "session": "se_k1"}"#, &[][..]),
+    ] {
+        assert_eq!(parse(raw, listed), Err(Why::NoSuchSession), "{raw}");
+    }
+}
+
+#[test]
+fn the_8_kb_cap_drops_backlog_lines_before_older_sessions() {
+    // Three long backlog titles, each cut to one line of 60 characters,
+    // fit beside the prototype's roster.
+    let long = |i: usize| {
+        hit(
+            &format!("se_k{i}"),
+            &format!("login\n{}", "redirect ".repeat(300)),
+        )
+    };
+    let mut seats = proto_seats();
+    let mut backlog: Vec<BacklogHit> = (0..3).map(long).collect();
+    let (system, prompt) = router::prompt(
+        "ttyl",
+        &mut seats,
+        &mut backlog,
+        &mut full_hints(),
+        &"m".repeat(2_000),
+    );
+    assert!(system.len() + prompt.len() <= router::MAX_PROMPT_BYTES);
+    assert_eq!(backlog.len(), 3);
+    for i in 0..3 {
+        let line = format!(
+            "- se_k{i} · login redirect redirect redirect redirect redirect redirect… · Codex · \
+             2025-11-12\n"
+        );
+        assert!(prompt.contains(&line), "missing {line:?} in\n{prompt}");
+    }
+
+    // Beside a roster that doesn't fit, they go first, and the same older
+    // sessions go as with no backlog.
+    let kept = |backlog: &mut Vec<BacklogHit>| {
+        let mut seats = full_seats();
+        let (system, prompt) = router::prompt(
+            "ttyl",
+            &mut seats,
+            backlog,
+            &mut full_hints(),
+            &"m".repeat(500),
+        );
+        assert!(system.len() + prompt.len() <= router::MAX_PROMPT_BYTES);
+        let kept: Vec<String> = seats
+            .iter()
+            .flat_map(|s| s.earlier.iter().map(|l| l.id.clone()))
+            .collect();
+        (kept, prompt)
+    };
+    let mut backlog: Vec<BacklogHit> = (0..3).map(long).collect();
+    let (with, prompt) = kept(&mut backlog);
+    assert!(backlog.is_empty(), "{backlog:?}");
+    assert!(!prompt.contains("se_k0") && !prompt.contains("backlog id"));
+    assert_eq!(with, kept(&mut vec![]).0);
+}
+
+#[test]
+fn every_title_and_role_reaches_the_prompt_as_written_on_one_line() {
+    let mut seats = proto_seats();
+    seats[0].role = Some("plans {roster}\nand writes specs".into());
+    seats[1].current.as_mut().unwrap().title = "fix {message} and {recall}".into();
+    let mut backlog = vec![hit("se_k1", "the {project}\n  login loop")];
+    let mut hints = vec![Hint {
+        who: "eng".into(),
+        what: "{message}\nleaked".into(),
+    }];
+    let (_, prompt) = router::prompt(
+        "{shelf} ttyl",
+        &mut seats,
+        &mut backlog,
+        &mut hints,
+        "the owner's own words",
+    );
+    for line in [
+        "in project {shelf} ttyl.",
+        "- pm: plans {roster} and writes specs. se_a1",
+        "se_b2 · fix {message} and {recall} · - | se_b1",
+        "- se_k1 · the {project} login loop · Codex",
+        "- eng: {message} leaked\n",
+    ] {
+        assert!(prompt.contains(line), "missing {line:?} in\n{prompt}");
+    }
+    assert_eq!(
+        prompt.matches("the owner's own words").count(),
+        1,
+        "{prompt}"
+    );
+}
+
+/// A Codex conversation titled `title`, put in project 1's backlog as an
+/// import puts it: the owner asked `asked`, the agent answered. Its
+/// session.
+pub(super) fn shelved(f: &Fixture, native: &str, title: &str, asked: &str) -> String {
+    use crate::core::backlog::{put, Entry, History, HistoryState, Said};
+    let said = |owner: bool, text: &str, at: i64| Said {
+        owner,
+        text: text.into(),
+        at,
+    };
+    let entry = Entry {
+        workspace: 1,
+        agent: "codex".into(),
+        native_id: native.into(),
+        carries: Vec::new(),
+        folder: "/src/shop".into(),
+        gone: false,
+        title: title.into(),
+        source: format!("/nowhere/rollout-{native}.jsonl"),
+        stamp: "1:1:1:1".into(),
+        last_active: LAST,
+    };
+    let history = History {
+        messages: vec![
+            said(true, asked, LAST - 3_600_000),
+            said(false, "The callback sets the cookie twice.", LAST),
+        ],
+        state: HistoryState::Full,
+    };
+    let db = &f.core.lock().db;
+    put(db, &entry, &history).unwrap();
+    db.query_row(
+        "SELECT session_id FROM imports WHERE native_id = ?1",
+        [native],
+        |r| r.get(0),
+    )
+    .unwrap()
+}
+
+/// The router's answer that mate `mate` picks up session `s`.
+pub(super) fn pick(mate: &str, s: &str) -> String {
+    format!(r#"{{"mate": "{mate}", "session": "{s}"}}"#)
+}
+
+/// Mate `mate`'s box, as the app lists it: who said what.
+pub(super) fn box_of(f: &Fixture, mate: &str) -> Vec<(Role, String)> {
+    f.core
+        .messages(mate, None, 100)
+        .unwrap()
+        .into_iter()
+        .filter(|m| !m.wrap_up)
+        .map(|m| (m.role, m.text))
+        .collect()
+}
+
+pub(super) const PICKED: &str =
+    "Picked up “login redirect loop” from the backlog: it ran in Codex until 12 Nov";
+pub(super) const ASKED: &str = "the login redirect loops after the oauth callback";
+pub(super) const SENT: &str = "the login redirect is back after the deploy";
 
 fn agent(
     id: &str,
@@ -813,4 +1045,152 @@ async fn a_named_target_never_routes() {
     let shown = f.core.messages(&pm.id, None, 5).unwrap().pop().unwrap();
     assert_eq!(shown.route.unwrap().rule, RouteRule::Sticky);
     assert_eq!(calls(&f), 0);
+}
+
+// ---- picking up from the backlog (docs/PROJECTS-PHASE-5.md, 5.6) --------
+
+#[tokio::test]
+async fn a_backlog_hit_is_listed_and_a_pick_up_lands_its_message_after_the_history() {
+    let f = routed_fixture();
+    let (_pm, eng, _review) = team(&f);
+    let s = shelved(&f, "th_login", "login redirect loop", ASKED);
+    // eng is in a session of its own.
+    let mut chan = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "run the tests")).unwrap();
+    reply(&f.core, &eng.id, chan.0, "All green.");
+
+    answering(&f, &pick("eng", &s));
+    let route = decided(&f, &routed(&f, 1, SENT)).await;
+    assert_eq!(route.rule, RouteRule::Router);
+    assert_eq!(
+        route.decision,
+        Some(RouteDecision::PickUp {
+            mate_id: eng.id.clone(),
+            session_id: s.clone()
+        })
+    );
+    // The chip's words.
+    assert_eq!(
+        (
+            route.session_title.as_deref(),
+            route.picked_up_from.as_deref()
+        ),
+        (Some("login redirect loop"), Some("codex"))
+    );
+    // The router saw it in the backlog, and nowhere else.
+    let (_, prompt, _) = asked(&f);
+    assert!(
+        prompt.contains(&format!(
+            "nobody's yet (id · title · agent · last active):\n- {s} · login redirect loop · \
+             Codex · 2025-11-12\n\n"
+        )),
+        "{prompt}"
+    );
+    assert_eq!(prompt.matches(&s).count(), 1, "{prompt}");
+
+    // eng has the session, and the message waits there after its history.
+    assert_eq!(
+        message_of(&f, &route.id),
+        (eng.id.clone(), SENT.into(), Some(s.clone()))
+    );
+    let view = f.core.mate_sessions(&eng.id).unwrap();
+    let picked = view.iter().find(|v| v.id == s).unwrap();
+    assert_eq!(picked.state, SessionState::Waiting);
+    assert_eq!(
+        box_of(&f, &eng.id),
+        [
+            (Role::User, "run the tests".into()),
+            (Role::Mate, "All green.".into()),
+            (Role::System, PICKED.into()),
+            (Role::User, ASKED.into()),
+            (Role::Mate, "The callback sets the cookie twice.".into()),
+            (Role::User, SENT.into()),
+        ]
+    );
+    // It wraps its own up and moves in: the history and the brief, the
+    // note, then the message.
+    wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
+    until_in(&f, &eng.id, &s).await;
+    let (_c, mut rx) = connect(&f.core, &eng.id);
+    let heard: Vec<String> = events(&mut rx).into_iter().map(|(c, _)| c).collect();
+    assert!(
+        heard[0].contains(&format!("ttyl: {PICKED}\n\nOwner: {ASKED}")),
+        "{heard:?}"
+    );
+    assert!(
+        heard
+            .iter()
+            .any(|h| h.starts_with("This session ran in Codex, outside ttyl")),
+        "{heard:?}"
+    );
+    assert_eq!(heard.last().map(String::as_str), Some(SENT), "{heard:?}");
+}
+
+#[tokio::test]
+async fn a_backlog_id_it_didnt_list_or_one_a_mate_took_meanwhile_goes_to_the_lead() {
+    let f = routed_fixture();
+    let (pm, eng, review) = team(&f);
+    let csv = shelved(
+        &f,
+        "th_csv",
+        "CSV totals",
+        "the CSV export totals are off by one",
+    );
+    let login = shelved(&f, "th_login", "login redirect loop", ASKED);
+    let lead = |route: &RouteView| {
+        (
+            route.rule,
+            route.why.clone().unwrap_or_default(),
+            message_of(&f, &route.id).0,
+        )
+    };
+    let backlog = |f: &Fixture| -> Vec<String> {
+        f.core
+            .workspace_sessions_in(1, Some(SessionState::Backlog), None, 10)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.id)
+            .collect()
+    };
+
+    // Recall didn't find the CSV session for this message.
+    answering(&f, &pick("eng", &csv));
+    let route = decided(&f, &routed(&f, 1, SENT)).await;
+    assert!(!asked(&f).1.contains(&csv));
+    assert_eq!(
+        lead(&route),
+        (
+            RouteRule::Lead,
+            "no such session for that mate".into(),
+            pm.id.clone()
+        )
+    );
+
+    // The owner gave the login session to review while the router decided.
+    answering(&f, &pick("eng", &login));
+    script(
+        &f,
+        "cat > question.json; echo called >> calls; sleep 0.4; cat answer.json",
+    );
+    let r = routed(&f, 1, SENT);
+    while calls(&f) < 2 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    f.core.pick_up(&login, &review.id).unwrap();
+    let route = decided(&f, &r).await;
+    assert_eq!(
+        lead(&route),
+        (
+            RouteRule::Lead,
+            "that session left the backlog while the router decided".into(),
+            pm.id.clone()
+        )
+    );
+    assert_eq!(backlog(&f), [csv]);
+    assert!(f
+        .core
+        .mate_sessions(&eng.id)
+        .unwrap()
+        .iter()
+        .all(|v| v.id != login));
 }

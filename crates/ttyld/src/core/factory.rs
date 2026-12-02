@@ -772,8 +772,8 @@ impl Core {
             Some(About::Route(id)) => {
                 msg.route = Some(Box::new(routes::link(&inner.db, &id, &msg)?));
             }
-            Some(About::Reassign(old, n)) => {
-                msg.route = Some(Box::new(routes::replace(inner, &old, n, &msg)?));
+            Some(About::Reassign(old, n, decision)) => {
+                msg.route = Some(Box::new(routes::replace(inner, &old, n, &msg, decision)?));
             }
             _ => {}
         }

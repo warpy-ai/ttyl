@@ -549,27 +549,7 @@ impl Core {
     /// idle, wrapping up the session it leaves. Returns the session as it
     /// stands.
     pub fn pick_up(&self, id: &str, mate: &str) -> Result<SessionView> {
-        {
-            let mut guard = self.lock();
-            let inner = &mut *guard;
-            let s = sessions::reassigned(&inner.db, id)?
-                .ok_or_else(|| CoreError::NotFound(format!("no session `{id}`")))?;
-            if s.state != SessionState::Backlog || !s.mate.is_empty() {
-                let has = match s.mate.as_str() {
-                    "" => String::new(),
-                    m => format!(": {} has it", sessions::holder(&inner.db, m)?.label),
-                };
-                return Err(CoreError::Conflict(format!(
-                    "“{}” isn't in the backlog{has}",
-                    s.title
-                )));
-            }
-            sessions::check_target(inner, &s, mate)?;
-            let found = imported(&inner.db, id)?.ok_or_else(|| {
-                CoreError::Internal(anyhow::anyhow!("backlog session {id} has no import"))
-            })?;
-            self.move_to(inner, &s, sessions::Source::Backlog(&found), mate)?;
-        }
+        self.take_up(&mut self.lock(), id, mate)?;
         self.switch_due(Some(mate));
         let inner = self.lock();
         Ok(inner.db.query_row(
@@ -577,6 +557,73 @@ impl Core {
             [id],
             sessions::row_to_session,
         )?)
+    }
+
+    /// [`Core::pick_up`]'s refusals and move, under the lock. The caller
+    /// moves the mate in.
+    pub(super) fn take_up(&self, inner: &mut Inner, id: &str, mate: &str) -> Result<()> {
+        let s = sessions::reassigned(&inner.db, id)?
+            .ok_or_else(|| CoreError::NotFound(format!("no session `{id}`")))?;
+        if s.state != SessionState::Backlog || !s.mate.is_empty() {
+            let has = match s.mate.as_str() {
+                "" => String::new(),
+                m => format!(": {} has it", sessions::holder(&inner.db, m)?.label),
+            };
+            return Err(CoreError::Conflict(format!(
+                "“{}” isn't in the backlog{has}",
+                s.title
+            )));
+        }
+        sessions::check_target(inner, &s, mate)?;
+        let found = imported(&inner.db, id)?.ok_or_else(|| {
+            CoreError::Internal(anyhow::anyhow!("backlog session {id} has no import"))
+        })?;
+        self.move_to(inner, &s, sessions::Source::Backlog(&found), mate)
+    }
+
+    /// Puts backlog session `id`, which `mate` picked up and hasn't moved
+    /// into, back in the backlog as the import left it (5.6): the pickup's
+    /// line and note go, the history is nobody's again, and the mate's box
+    /// no longer shows it. Its route's message is the caller's.
+    pub(super) fn shelve(&self, inner: &mut Inner, id: &str, mate: &str) -> Result<()> {
+        let left: Vec<String> = inner
+            .db
+            .prepare("SELECT id FROM messages WHERE session_id = ?1 AND mate_id = ?2")?
+            .query_map(params![id, mate], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let tx = inner.db.unchecked_transaction()?;
+        // The import's history is the owner's and the agent's chat; the
+        // pickup added a line and a note.
+        tx.execute(
+            "DELETE FROM messages WHERE session_id = ?1 AND (role = 'system' OR kind != 'chat')",
+            [id],
+        )?;
+        tx.execute(
+            "UPDATE messages SET mate_id = '' WHERE session_id = ?1",
+            [id],
+        )?;
+        tx.execute(
+            "UPDATE sessions SET mate_id = NULL, state = ?2, reassign_to = NULL, wrapped_at = NULL,
+                    updated_at = (SELECT last_active FROM imports WHERE session_id = ?1)
+             WHERE id = ?1",
+            params![id, SessionState::Backlog.as_str()],
+        )?;
+        tx.commit()?;
+        for message in left {
+            self.emit(StreamEvent::MessageDeleted {
+                id: message,
+                mate_id: mate.into(),
+            });
+        }
+        self.publish_session_id(inner, id)?;
+        Self::audit(inner, "session_shelve", Some(mate), id);
+        if let Some(l) = inner.live.get(mate) {
+            if let Err(e) = self.memory_of(inner, &l.rec, sessions::runs_in(&inner.db, &l.rec)) {
+                tracing::warn!("couldn't write {mate}'s journal: {e}");
+            }
+        }
+        self.refresh(inner, mate, true);
+        Ok(())
     }
 
     /// Whether the transcript of the imported conversation that session `s`

@@ -30,6 +30,11 @@
 //! nothing to give a mate there is. A started one is `delivered`, still
 //! with no message.
 //!
+//! The router can give a message to a mate with a session from the
+//! project's backlog (5.6): a pickup. Until the mate moves into that
+//! session, an undo puts the session back in the backlog with its history,
+//! and a reassign gives the session and the message to the other mate.
+//!
 //! What a move does to the message depends on where the message stands
 //! ([`Stage`]): an undo of one the mate answered is refused, only a
 //! proposal can be accepted, and nothing moves an undone or reassigned
@@ -54,12 +59,23 @@ pub(super) fn record(
     routed: Option<u32>,
     msg: &MessageView,
 ) -> rusqlite::Result<RouteView> {
-    let db = &inner.db;
-    let workspace = routed.unwrap_or_else(|| sessions::runs_in(db, &inner.live[&msg.mate_id].rec));
-    let id = new_id("rt");
     let decision = RouteDecision::Continue {
         mate_id: msg.mate_id.clone(),
     };
+    insert(inner, rule, routed, msg, decision)
+}
+
+/// [`record`] with `decision`.
+fn insert(
+    inner: &Inner,
+    rule: RouteRule,
+    routed: Option<u32>,
+    msg: &MessageView,
+    decision: RouteDecision,
+) -> rusqlite::Result<RouteView> {
+    let db = &inner.db;
+    let workspace = routed.unwrap_or_else(|| sessions::runs_in(db, &inner.live[&msg.mate_id].rec));
+    let id = new_id("rt");
     let attachments = (!msg.attachments.is_empty())
         .then(|| serde_json::to_string(&msg.attachments).unwrap_or_default());
     db.execute(
@@ -90,6 +106,7 @@ pub(super) fn record(
         decision: Some(decision),
         why: None,
         session_title: None,
+        picked_up_from: None,
         reassigned_from: None,
         reassigned_to: None,
         from: None,
@@ -98,14 +115,16 @@ pub(super) fn record(
 }
 
 /// Stores the route of `msg`, which the owner reassigned from route `old`
-/// in project `n`: rule `owner`, and `old` reads `reassigned` to it.
+/// in project `n` as `decision` says: rule `owner`, and `old` reads
+/// `reassigned` to it.
 pub(super) fn replace(
     inner: &Inner,
     old: &str,
     n: u32,
     msg: &MessageView,
+    decision: RouteDecision,
 ) -> rusqlite::Result<RouteView> {
-    let new = record(inner, RouteRule::Owner, Some(n), msg)?;
+    let new = insert(inner, RouteRule::Owner, Some(n), msg, decision)?;
     inner.db.execute(
         "UPDATE routes SET state = ?2, replaced_by = ?3, resolved_at = COALESCE(resolved_at, ?4)
          WHERE id = ?1",
@@ -308,6 +327,9 @@ pub(super) enum Stage {
     /// The owner accepted the import's offer, and its mate started: there
     /// is nothing to take back or give.
     Started,
+    /// A pickup's message waits in the backlog session the mate picked up,
+    /// which it hasn't moved into: the session can still go back, or on.
+    PickedUp,
     /// Its message waits for the mate: in its queue, behind a running turn,
     /// held for a limit reset, or in a session the mate hasn't moved to.
     Queued,
@@ -336,6 +358,12 @@ pub(super) enum Effect {
     /// The mate gives it back, and the empty session a clear made for it
     /// goes.
     Unqueue,
+    /// The mate gives it back, and the session it picked up goes back to
+    /// the backlog with its history.
+    Shelve,
+    /// The session the mate picked up goes back, and the other mate picks
+    /// it up with the message.
+    PassOn,
     /// The turn that took it stops, and the box shows it withdrawn.
     Withdraw,
     /// The mate keeps it, and its answer.
@@ -375,6 +403,8 @@ pub(super) fn transition(from: Stage, by: Move) -> Result<(Effect, RouteState), 
         (Stage::Answered, Move::Undo) => return Err(Refused::Answered),
         (Stage::Answered, Move::Reassign) => Effect::Keep,
         (Stage::Deciding | Stage::Proposed | Stage::Offered, _) => Effect::Drop,
+        (Stage::PickedUp, Move::Undo) => Effect::Shelve,
+        (Stage::PickedUp, Move::Reassign) => Effect::PassOn,
         (Stage::Queued, _) => Effect::Unqueue,
         (Stage::Taken, _) => Effect::Withdraw,
     };
@@ -445,6 +475,17 @@ fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
     let Some((mate, delivered, answered)) = found else {
         return Ok(Stage::Queued);
     };
+    if let Some(RouteDecision::PickUp { session_id, .. }) = &r.view.decision {
+        let waits: bool = inner.db.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sessions s JOIN mates m ON m.id = s.mate_id
+                            WHERE s.id = ?1 AND m.id = ?2 AND m.session_id IS NOT s.id)",
+            params![session_id, mate],
+            |r| r.get(0),
+        )?;
+        if waits && !delivered {
+            return Ok(Stage::PickedUp);
+        }
+    }
     let waiting = inner
         .live
         .get(&mate)
@@ -525,21 +566,73 @@ impl Core {
             )));
         }
         let (effect, _) = self.allowed(&inner, &r, Move::Reassign)?;
+        // The session a pickup's mate hasn't moved into goes on with the
+        // message, when `to` can take it.
+        let passed = match (effect, &r.view.decision) {
+            (Effect::PassOn, Some(RouteDecision::PickUp { session_id, .. })) => {
+                let s = sessions::reassigned(&inner.db, session_id)?
+                    .ok_or_else(|| CoreError::NotFound(format!("no session `{session_id}`")))?;
+                sessions::check_target(&inner, &s, to)?;
+                Some(s.id)
+            }
+            _ => None,
+        };
         // A sleeping mate wakes for it: with nine running and none idle,
         // say so before anything moves.
         if target.asleep.is_some() {
             self.room(&inner, Some(to))?;
         }
         let kept = self.apply(&mut inner, &r, effect)?;
-        let about = About::Reassign(id.to_owned(), r.view.workspace);
-        let (route, handed) = self.hand_on(&mut inner, id, &r, to, about)?;
+        let (route, moves) = match passed {
+            Some(s) => (self.pass_on(&mut inner, id, &r, &s, to)?, true),
+            None => {
+                let decision = RouteDecision::Continue {
+                    mate_id: to.to_owned(),
+                };
+                let about = About::Reassign(id.to_owned(), r.view.workspace, decision);
+                self.hand_on(&mut inner, id, &r, to, about)?
+            }
+        };
         self.publish_moved(&inner, id, kept.as_deref())?;
         Self::audit(&inner, "route_reassign", Some(to), id);
-        if handed {
+        if moves {
             drop(inner);
             self.switch_due(Some(to));
         }
         Ok(route)
+    }
+
+    /// Mate `to` picks up backlog session `s`, which the route's first mate
+    /// gave back, and gets route `r`'s message there: the route that
+    /// delivered it, a pickup too.
+    fn pass_on(
+        &self,
+        inner: &mut Inner,
+        id: &str,
+        r: &Moving,
+        s: &str,
+        to: &str,
+    ) -> Result<RouteView> {
+        self.take_up(inner, s, to)?;
+        Self::engage(inner, to);
+        let decision = RouteDecision::PickUp {
+            mate_id: to.to_owned(),
+            session_id: s.to_owned(),
+        };
+        let msg = self.deliver(
+            inner,
+            to,
+            EventKind::Chat,
+            &r.text,
+            &r.attachments,
+            None,
+            None,
+            Some(About::Reassign(id.to_owned(), r.view.workspace, decision)),
+            IntoSession::Session(s.to_owned()),
+            None,
+            now_ms(),
+        )?;
+        Ok(*msg.route.expect("a moved message has its route"))
     }
 
     /// `POST /v1/routes/{id}/accept`: the owner's yes to a proposed mate.
@@ -696,15 +789,16 @@ impl Core {
             Effect::Drop | Effect::Create | Effect::Start => Ok(None),
             Effect::Keep => Ok(Some(msg.clone())),
             Effect::Unqueue => {
-                if open {
-                    self.take_back(inner, &mate, msg)?;
-                } else {
-                    inner
-                        .db
-                        .execute("DELETE FROM messages WHERE id = ?1", [msg])?;
-                }
+                self.give_back(inner, &mate, msg, open)?;
                 if let (Some(RouteDecision::Clear { .. }), Some(s)) = (&r.view.decision, session) {
                     drop_if_empty(&inner.db, &mate, &s)?;
+                }
+                Ok(None)
+            }
+            Effect::Shelve | Effect::PassOn => {
+                self.give_back(inner, &mate, msg, open)?;
+                if let Some(RouteDecision::PickUp { session_id, .. }) = &r.view.decision {
+                    self.shelve(inner, session_id, &mate)?;
                 }
                 Ok(None)
             }
@@ -719,6 +813,19 @@ impl Core {
                 Ok(Some(msg.clone()))
             }
         }
+    }
+
+    /// Takes message `msg` back from mate `mate`'s queue, or deletes it when
+    /// the mate isn't `open`.
+    fn give_back(&self, inner: &mut Inner, mate: &str, msg: &str, open: bool) -> Result<()> {
+        if open {
+            self.take_back(inner, mate, msg)?;
+        } else {
+            inner
+                .db
+                .execute("DELETE FROM messages WHERE id = ?1", [msg])?;
+        }
+        Ok(())
     }
 
     /// Tells the app that route `id` moved, with the message its first mate

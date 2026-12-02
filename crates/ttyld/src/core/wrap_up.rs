@@ -386,7 +386,18 @@ impl Core {
         match after {
             After::Switch(to) => {
                 if let sessions::To::Session(s) = &to {
-                    if Some(s) == current_session(&self.lock().db, id)?.as_ref() {
+                    let inner = self.lock();
+                    if Some(s) == current_session(&inner.db, id)?.as_ref() {
+                        return Ok(());
+                    }
+                    // The owner undid the pickup or reassigned the session
+                    // while the mate wrapped up (core/routes.rs): it stays.
+                    let mine: bool = inner.db.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND mate_id = ?2)",
+                        params![s, id],
+                        |r| r.get(0),
+                    )?;
+                    if !mine {
                         return Ok(());
                     }
                 }

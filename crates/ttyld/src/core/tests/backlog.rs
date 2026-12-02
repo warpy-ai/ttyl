@@ -438,7 +438,7 @@ async fn a_crash_between_two_puts_leaves_whole_sessions_only() {
 
 #[tokio::test]
 async fn recall_finds_a_backlog_session_from_project_scope_up() {
-    use crate::core::recall::{project_hits, ProjectHit};
+    use crate::core::recall::{backlog_hits, project_hits, BacklogHit};
     let f = fixture();
     let pm = in_ws(&f.core, "pm", None, 2);
     let eng = in_ws(&f.core, "eng", None, 2);
@@ -479,22 +479,23 @@ async fn recall_finds_a_backlog_session_from_project_scope_up() {
     let elsewhere = recall(&f, &away.id, ac, "oauth", RecallScope::Team);
     assert!(elsewhere.starts_with("Nothing in"), "{elsewhere}");
 
+    // The router reads it as a backlog session, not as the project's memory.
     let roster = [pm.id.clone(), eng.id.clone()];
-    let hits = project_hits(&f.core.lock().db, 2, &roster, "callback", 5).unwrap();
     assert_eq!(
-        hits,
-        vec![ProjectHit {
-            mate_id: None,
-            session: Some(id.clone()),
+        backlog_hits(&f.core.lock().db, 2, "callback", 3).unwrap(),
+        vec![BacklogHit {
+            session: id.clone(),
             title: "Login redirect loop".into(),
-            excerpt: hits[0].excerpt.clone(),
+            agent: "codex".into(),
+            last_active: LAST,
         }]
     );
-    assert!(
-        hits[0].excerpt.contains("callback"),
-        "{:?}",
-        hits[0].excerpt
-    );
+    assert!(project_hits(&f.core.lock().db, 2, &roster, "callback", 5)
+        .unwrap()
+        .is_empty());
+    assert!(backlog_hits(&f.core.lock().db, 3, "callback", 3)
+        .unwrap()
+        .is_empty());
     // Its later owner messages wait for a mate: title, outcome and first
     // request name it.
     let later = recall(&f, &pm.id, pc, "logout", RecallScope::Team);

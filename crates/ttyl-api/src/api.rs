@@ -662,6 +662,10 @@ pub enum RouteDecision {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mate_id: Option<String>,
     },
+    /// A session from the project's backlog, which the mate picks up
+    /// (docs/PROJECTS-PHASE-5.md, 5.6): the message waits there after its
+    /// history, and the mate moves in once idle.
+    PickUp { mate_id: String, session_id: String },
 }
 
 impl RouteDecision {
@@ -671,7 +675,8 @@ impl RouteDecision {
         match self {
             Self::Continue { mate_id }
             | Self::SwitchBack { mate_id, .. }
-            | Self::Clear { mate_id, .. } => Some(mate_id),
+            | Self::Clear { mate_id, .. }
+            | Self::PickUp { mate_id, .. } => Some(mate_id),
             Self::Propose { mate_id, .. } => mate_id.as_deref(),
         }
     }
@@ -725,10 +730,14 @@ pub struct RouteView {
     /// Why it went to the lead: `timeout`, `no such mate`, ….
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
-    /// The title of the session the message went into, after a switch back
-    /// or a clear.
+    /// The title of the session the message went into, after a switch
+    /// back, a clear or a pickup.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_title: Option<String>,
+    /// On a pickup: the agent its backlog session ran on, outside ttyl
+    /// (`codex`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked_up_from: Option<String>,
     /// On a reassign's route: the mate the owner took the message from,
     /// `None` when the router hadn't picked one yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
