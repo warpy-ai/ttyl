@@ -19,6 +19,8 @@
   "rewrites": [
     { "source": "/docs/:path*", "destination": "/docs/index.html" },
     { "source": "/pt-BR/docs/:path*", "destination": "/docs/index.html" },
+    { "source": "/blog/:path*", "destination": "/blog/index.html" },
+    { "source": "/pt-BR/blog/:path*", "destination": "/blog/index.html" },
     { "source": "/pt-BR", "destination": "/index.html" },
     { "source": "/pt-BR/", "destination": "/index.html" }
   ]

@@ -75,6 +75,23 @@ for (const name of readdirSync(join(DOCS, 'pt-BR'))) {
   if (!statSync(join(DOCS, name), { throwIfNoEntry: false })) problems.push(`docs: pt-BR/${name} has no English page`)
 }
 
+// Blog: each English post has a pt-BR post with the same front matter keys and headings.
+const BLOG = join(SRC, 'blog/posts')
+for (const name of readdirSync(BLOG).filter((n) => n.endsWith('.md'))) {
+  let src: string
+  try {
+    src = readFileSync(join(BLOG, 'pt-BR', name), 'utf8')
+  } catch {
+    problems.push(`blog: no pt-BR/${name}`)
+    continue
+  }
+  const en = readFileSync(join(BLOG, name), 'utf8')
+  if (keys(src) !== keys(en)) problems.push(`blog: pt-BR/${name} front matter keys differ`)
+  const ph = heads(src)
+  if (ph.length !== heads(en).length) problems.push(`blog: pt-BR/${name} has ${ph.length} headings, English has ${heads(en).length}`)
+  for (const h of ph) if (!/\{#[a-z0-9-]+\}\s*$/.test(h)) problems.push(`blog: pt-BR/${name}: heading needs {#id}: ${h}`)
+}
+
 if (problems.length) {
   console.error(problems.join('\n'))
   console.error(`\n${problems.length} i18n problem(s)`)
