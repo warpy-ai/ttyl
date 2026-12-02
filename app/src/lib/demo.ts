@@ -16,7 +16,7 @@ const demoTailscale: { check: TailscaleCheck } = {
 import { createDemoPlugins, demoPluginView } from './plugins.ts'
 import { createDemoSkills } from './skills.ts'
 import type { AddCustomApp } from './custom-apps.ts'
-import { AGENTS } from './agents.ts'
+import { DEMO_AGENTS } from './demo-agents.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
 import { mapLine } from './docEdit.ts'
@@ -199,7 +199,7 @@ export function createDemoBridge(): Shell {
     id: id('se'),
     title: title.replace(/\s+/g, ' ').slice(0, 60),
     state: 'active',
-    agent: AGENTS.find((a) => a.id === c.model?.split('/')[0])?.id ?? 'claude',
+    agent: DEMO_AGENTS.find((a) => a.id === c.model?.split('/')[0])?.id ?? 'claude',
     mate_id: c.id,
     run_id: null,
     updated_at: now(),
@@ -1437,8 +1437,7 @@ export function createDemoBridge(): Shell {
       ) as T
     }
     if (res === 'agents' && method === 'GET')
-      // A Mac with Claude, Codex and Gemini CLI installed.
-      return AGENTS.map((a) => ({ id: a.id, label: a.label, maker: a.maker, installed: ['claude', 'codex', 'gemini'].includes(a.id) })) as T
+      return DEMO_AGENTS as T
     if (res === 'remote') return remoteApi(method, rid, parts[3], body) as T
     if (res === 'sessions' && rid === 'settled' && method === 'GET')
       return [...sessions.values()]
@@ -2017,7 +2016,7 @@ export function createDemoBridge(): Shell {
 }
 
 function demoAgent(id: string, installed: CheckState, signed_in: CheckState, method?: string): AgentCheck {
-  const info = AGENTS.find((a) => a.id === id)!
+  const info = DEMO_AGENTS.find((a) => a.id === id)!
   return {
     id,
     label: id === 'claude' ? 'Claude Code' : info.label,

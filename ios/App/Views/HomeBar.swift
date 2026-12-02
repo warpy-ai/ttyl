@@ -19,24 +19,18 @@ enum HomeTab: CaseIterable {
     }
 }
 
-/// The agent a new mate runs.
-enum MateAgent: String, CaseIterable, Identifiable {
-    case claude = "Claude", codex = "Codex"
-    var id: String { rawValue }
-    /// The `new_model` ttyld takes; Claude uses the profile's default.
-    var model: String? { self == .codex ? "codex" : nil }
-}
-
 /// The Home and Workspaces tabs and a field that starts a mate, floating over
 /// the bottom of the screen. Typing folds the tabs away and opens the
-/// workspace, agent and watch choices above the field.
+/// workspace, agent and watch choices above the field. The agents and their
+/// models are the ones the Mac has (`GET /v1/agents`).
 struct HomeBar: View {
     @EnvironmentObject var model: AppModel
     @Binding var tab: HomeTab
     var composing: FocusState<Bool>.Binding
     @State private var task = ""
     @State private var workspace: Int?
-    @State private var agent: MateAgent = .claude
+    /// The new mate's model; `nil` is Claude on the profile's model.
+    @State private var mateModel: String?
     @State private var watch = false
     @State private var started = 0
     @Namespace private var selection
@@ -62,6 +56,9 @@ struct HomeBar: View {
         .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: tab)
         .sensoryFeedback(.success, trigger: started)
+        .onChange(of: open) { _, isOpen in
+            if isOpen { Task { await model.loadAgents() } }
+        }
     }
 
     private var tabs: some View {
@@ -132,11 +129,9 @@ struct HomeBar: View {
             }
             .accessibilityLabel(t("Workspace"))
             Menu {
-                Picker(t("Agent"), selection: $agent) {
-                    ForEach(MateAgent.allCases) { Text(verbatim: $0.rawValue).tag($0) }
-                }
+                agentChoices
             } label: {
-                chip("sparkle", agent.rawValue)
+                chip("sparkle", model.agents.title(of: mateModel))
             }
             .accessibilityLabel(t("Agent"))
             Spacer(minLength: 0)
@@ -145,6 +140,30 @@ struct HomeBar: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(watch ? .isSelected : [])
+        }
+    }
+
+    /// Each agent the Mac has; one with several models opens to them.
+    @ViewBuilder private var agentChoices: some View {
+        let on = model.agents.agent(of: mateModel)?.id
+        ForEach(model.agents.offered) { a in
+            if a.models.count == 1, let only = a.models.first {
+                choice(only, title: a.label)
+            } else {
+                Menu {
+                    ForEach(a.models, id: \.self) { choice($0, title: $0.label) }
+                } label: {
+                    if a.id == on { Label(a.label, systemImage: "checkmark") } else { Text(verbatim: a.label) }
+                    Text(verbatim: a.maker)
+                }
+            }
+        }
+    }
+
+    private func choice(_ m: ModelView, title: String) -> some View {
+        Button { mateModel = m.id } label: {
+            if m.id == mateModel { Label(say(title), systemImage: "checkmark") } else { Text(verbatim: say(title)) }
+            if !m.hint.isEmpty { Text(verbatim: say(m.hint)) }
         }
     }
 
@@ -167,10 +186,24 @@ struct HomeBar: View {
 
     private func start() {
         let ws = workspace ?? model.board.workspaceGroups.first?.workspace.n ?? 1
-        model.startMate(task, workspace: ws, model: agent.model, watch: watch)
+        model.startMate(task, workspace: ws, model: mateModel, watch: watch)
         task = ""
         started += 1
         composing.wrappedValue = false
+    }
+}
+
+/// ttyld's own labels and hints in the phone's language; an agent's own
+/// words stay as it said them.
+private func say(_ s: String) -> String {
+    switch s {
+    case "Default": return t("Default")
+    case "the profile's model": return t("the profile's model")
+    case "most capable": return t("most capable")
+    case "fast and capable": return t("fast and capable")
+    case "its default model": return t("its default model")
+    case "its configured model": return t("its configured model")
+    default: return s
     }
 }
 

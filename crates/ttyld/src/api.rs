@@ -414,11 +414,14 @@ async fn put_workspace(
     Ok(Json(out))
 }
 
-/// The coding agents a mate can run on, and which this Mac has.
-async fn agents() -> impl IntoResponse {
-    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    let claude = std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into());
-    Json(crate::agents::list(&home, &claude))
+/// The coding agents a mate can run on, which this Mac has, and their
+/// models. Asks stale agents again in the background.
+async fn agents(State(core): State<Arc<Core>>) -> impl IntoResponse {
+    let catalog = Arc::clone(core.agents());
+    catalog.refresh();
+    // Finding the agents touches the disk: off the async threads.
+    let list = tokio::task::spawn_blocking(move || catalog.list()).await;
+    Json(list.unwrap_or_default())
 }
 
 async fn plugins(State(core): State<Arc<Core>>) -> ApiResult<impl IntoResponse> {

@@ -237,6 +237,8 @@ pub struct Core {
     /// Each artifacts-folder file's size and mtime when last looked at
     /// (core/artifacts.rs).
     artifact_files: Mutex<HashMap<PathBuf, (u64, std::time::SystemTime)>>,
+    /// The coding agents and their models (agents.rs).
+    agents: Arc<crate::agents::Catalog>,
 }
 
 impl Core {
@@ -268,6 +270,11 @@ impl Core {
         )?;
         consolidate::end_at_start(&db, &cfg.memory_dir, now)?;
         let (events, _) = broadcast::channel(1024);
+        let agents = crate::agents::Catalog::new(
+            &cfg.data_dir,
+            crate::agents::search_dirs(&crate::paths::home()),
+            std::env::var("TTYL_CLAUDE").unwrap_or_else(|_| "claude".into()),
+        );
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
                 db,
@@ -288,6 +295,7 @@ impl Core {
             usage: Mutex::new(HashMap::new()),
             terms: crate::terms::Terms::default(),
             artifact_files: Mutex::new(HashMap::new()),
+            agents,
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -498,6 +506,11 @@ impl Core {
     }
 
     /// Hooks up phone access over Tailscale (once, at startup).
+    /// The coding agents and their models (agents.rs).
+    pub fn agents(&self) -> &Arc<crate::agents::Catalog> {
+        &self.agents
+    }
+
     pub fn set_remote(&self, remote: Arc<crate::remote::Remote>) {
         let _ = self.remote.set(remote);
     }

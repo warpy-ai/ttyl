@@ -918,7 +918,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             onContextMenu={(e) => (e.preventDefault(), setEditing(true))}
             title={t('Double-click or right-click to rename (or /rename <name>)')}
           >
-            <AgentIcon agent={agentOf(mate.model).agent.id} size={12} />
+            <AgentIcon agent={agentOf(mate.model).id} size={12} />
             <span className="mono">#{mate.number}</span> {mate.name}
           </span>
         )}

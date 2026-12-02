@@ -1,13 +1,10 @@
 // The slash commands ttyl ships with (docs/DESIGN.md, "Slash commands").
 
-import { AGENTS, agentOf, modelLabel } from './agents.ts'
+import { agentOf, agentView, modelLabel, offeredAgents, say } from './agents.ts'
 import { registerSource, type ArgSuggestion, type SlashCommand } from './commands.ts'
 import type { PermissionMode } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 import { renameMate } from './names.ts'
-
-/** Claude's models in the picker; `null` is the profile's default. Other agents are in agents.ts. */
-export const MODELS = AGENTS[0].models
 
 export { modelLabel }
 
@@ -100,12 +97,19 @@ const model: SlashCommand = {
   source: 'builtin',
   complete(args) {
     const q = args.toLowerCase()
-    return AGENTS.flatMap((a) =>
-      a.models.map((m) => ({ value: m.id ?? 'default', label: m.id ?? 'default', hint: a.id === 'claude' ? m.hint : t('{agent} by {maker}', { agent: a.label, maker: a.maker }) })),
-    ).filter((m) => m.value.startsWith(q))
+    return offeredAgents()
+      .flatMap((a) =>
+        a.models.map((m) => ({
+          value: m.id ?? 'default',
+          label: m.id ?? 'default',
+          hint: a.id === 'claude' ? say(m.hint) : t('{agent} by {maker}', { agent: a.label, maker: a.maker }),
+        })),
+      )
+      .filter((m) => m.value.toLowerCase().startsWith(q))
   },
   async run(args, ctx) {
-    const raw = args.trim().toLowerCase()
+    // An agent's own model id keeps its case; Claude's are lowercase.
+    const raw = args.trim().includes('/') ? args.trim() : args.trim().toLowerCase()
     if (!raw) return { error: t('Which model? /model opus, sonnet, haiku, default, or an agent such as codex or gemini') }
     const id = raw === 'default' ? null : raw
     await ctx.chooseModel(id)
@@ -147,11 +151,10 @@ export function parseHelper(args: string): { model?: string; task: string } {
   const text = args.trim()
   const [first = '', ...rest] = text.split(/\s+/)
   const word = first.toLowerCase()
-  const head = word.split('/')[0]!
-  const known =
-    AGENTS.some((a) => a.models.some((m) => m.id === word)) ||
-    (word.includes('/') && AGENTS.some((a) => a.id === head && a.id !== 'claude'))
-  if (known && rest.length) return { model: word, task: text.slice(first.length).trim() }
+  const agent = agentOf(first).id
+  // A model an agent offers, or any model under an agent's name.
+  const known = offeredAgents().some((a) => a.models.some((m) => m.id?.toLowerCase() === word)) || (first.includes('/') && agent !== 'claude' && !!agentView(agent))
+  if (known && rest.length) return { model: first.includes('/') ? first : word, task: text.slice(first.length).trim() }
   return { task: text }
 }
 
@@ -163,9 +166,9 @@ const helper: SlashCommand = {
   complete(args) {
     if (args.includes(' ')) return []
     const q = args.toLowerCase()
-    return AGENTS.flatMap((a) => a.models.flatMap((m) => (m.id ? [{ value: `${m.id} `, label: m.id, hint: t('a {model} helper', { model: a.id === 'claude' ? m.label : a.label }) }] : []))).filter(
-      (m) => m.label.startsWith(q),
-    )
+    return offeredAgents()
+      .flatMap((a) => a.models.flatMap((m) => (m.id ? [{ value: `${m.id} `, label: m.id, hint: t('a {model} helper', { model: a.id === 'claude' ? say(m.label) : a.label }) }] : [])))
+      .filter((m) => m.label.toLowerCase().startsWith(q))
   },
   async run(args, ctx) {
     const { model, task } = parseHelper(args)
@@ -176,7 +179,7 @@ const helper: SlashCommand = {
     const who = `#${v.number}${v.name ? ` ${v.name}` : ''}`
     return {
       note: model
-        ? t("Started helper {who} on {agent}. It's in the side panel on its parent's box.", { who, agent: agentOf(model).agent.label })
+        ? t("Started helper {who} on {agent}. It's in the side panel on its parent's box.", { who, agent: agentView(agentOf(model).id)?.label ?? agentOf(model).id })
         : t("Started helper {who}. It's in the side panel on its parent's box.", { who }),
     }
   },

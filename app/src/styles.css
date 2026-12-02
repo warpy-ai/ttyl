@@ -1821,8 +1821,11 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .agent-icon { display: inline-flex; flex: none; vertical-align: -2px; color: var(--text); }
 .agent-icon svg { width: 100%; height: 100%; display: block; }
 .model-btn .agent-icon { margin-right: 5px; }
-.model-menu .menu-head.agent { display: flex; align-items: center; gap: 6px; }
-.model-menu .menu-head.agent .maker { margin-left: auto; font-weight: 400; }
+/* An agent's line in the model menu; its models list under it when open. */
+.model-menu { max-height: min(70vh, 620px); overflow-y: auto; }
+.model-menu button.agent-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px 3px; font-size: 11px; color: var(--text-dim); }
+.model-menu button.agent-head[aria-expanded='false'] { color: var(--text); font-size: 12.5px; padding: 5px 10px; }
+.model-menu .agent-head .maker { margin-left: auto; font-weight: 400; }
 .model-menu .missing { padding: 6px 10px 8px; font-size: 11px; line-height: 1.4; }
 .box-header .agent-icon { margin-right: 4px; opacity: .9; }
 .agent-badge { position: absolute; left: -3px; top: -3px; padding: 1px; border-radius: 4px; background: var(--solid); box-shadow: 0 0 0 1px var(--line, rgba(0,0,0,.15)); }

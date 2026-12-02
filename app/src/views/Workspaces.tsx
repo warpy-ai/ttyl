@@ -362,7 +362,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       >
         <Glyph slot={c.slot} />
         <span className="num">{c.number}</span>
-        {agentOf(c.model).agent.id !== 'claude' && <AgentIcon className="agent-badge" agent={agentOf(c.model).agent.id} size={11} />}
+        {agentOf(c.model).id !== 'claude' && <AgentIcon className="agent-badge" agent={agentOf(c.model).id} size={11} />}
         <StatusRing status={c.status} />
         <Badge c={c} />
         {c.later_until != null && (

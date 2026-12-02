@@ -1,11 +1,12 @@
 // The mark of the agent a mate runs on: Claude, Codex, Gemini and others.
 
 import { AGENT_ICONS } from '../lib/agent-icons.ts'
-import { agentInfo } from '../lib/agents.ts'
+import { agentView } from '../lib/agents.ts'
 
 export function AgentIcon({ agent, size = 14, className }: { agent: string; size?: number; className?: string }) {
   const svg = AGENT_ICONS[agent]
-  const title = `${agentInfo(agent).label} by ${agentInfo(agent).maker}`
+  const v = agentView(agent)
+  const title = v ? `${v.label} by ${v.maker}` : agent
   if (!svg) return null
   return (
     <span

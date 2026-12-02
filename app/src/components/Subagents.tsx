@@ -97,7 +97,7 @@ export function SubagentStrip({
           title={open === h.id ? t('Helper {name}: {status}. Click to close its panel.', { name: label(h), status: HELPER_WORD[h.status] }) : t('Helper {name}: {status}. Click to open its panel.', { name: label(h), status: HELPER_WORD[h.status] })}
           onClick={() => onOpen(h.id)}
         >
-          <AgentIcon agent={agentOf(h.model).agent.id} size={12} />
+          <AgentIcon agent={agentOf(h.model).id} size={12} />
           <span className="sub-name">{label(h)}</span>
           <Dot status={helperDot(h.status)} />
           {h.status !== 'running' && <span className="sub-word">{HELPER_WORD[h.status]}</span>}
@@ -175,7 +175,7 @@ function tabOf(
   const pr = parsePullTab(id)
   if (pr) return { name: `#${pr.n}`, title: `${pr.repo}#${pr.n}`, icon: isIssue(`${pr.repo}#${pr.n}`) ? 'issue' : 'pr', dot: null }
   const h = helpers.find((x) => x.id === id)
-  if (h) return { name: label(h), title: t('Helper {name}', { name: label(h) }), icon: agentOf(h.model).agent.id, dot: helperDot(h.status) }
+  if (h) return { name: label(h), title: t('Helper {name}', { name: label(h) }), icon: agentOf(h.model).id, dot: helperDot(h.status) }
   const sub = agents.find((x) => x.id === id)
   if (sub) return { name: subagentName(sub), title: sub.description, icon: 'claude', dot: sub.status }
   return null

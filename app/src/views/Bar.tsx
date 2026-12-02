@@ -17,7 +17,7 @@ import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
 import { EFFORTS, MODES, modelLabel, runningOf, settingsLabel } from '../lib/commands-builtin.ts'
-import { AGENTS, agentOf, type AgentView } from '../lib/agents.ts'
+import { agentOf, agentView, loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
@@ -297,12 +297,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [cmdNote, setCmdNote] = useState<string | null>(null)
   const [newModel, setNewModel] = useState<string | null>(null)
   const [modelMenu, setModelMenu] = useState(false)
-  /** Which agents this Mac has, asked for when the model menu opens. */
-  const [agents, setAgents] = useState<AgentView[] | null>(null)
+  /** Which agents this Mac has and their models, asked again when the model menu opens. */
+  const agents = useAgents()
   useEffect(() => {
-    if (!modelMenu) return
-    bridge.api<AgentView[]>('GET', '/v1/agents').then(setAgents, () => setAgents(null))
-  }, [modelMenu])
+    if (modelMenu) void loadAgents(bridge)
+  }, [modelMenu, bridge])
   const [, setCommandsVersion] = useState(0)
   // ⌘K from any ttyl window opens the palette here; again closes it.
   const [palette, setPalette] = useState(false)
@@ -1420,8 +1419,8 @@ function ModelPick({
   onPick,
   onSettings,
 }: {
-  /** What ttyld says is installed; null until it answers, then every agent shows. */
-  agents: AgentView[] | null
+  /** What ttyld lists: every agent, whether this Mac has it, and its models. */
+  agents: AgentView[]
   current: string | null
   /** The addressed mate, when exactly one is: its effort and mode show too. */
   mate: MateView | null
@@ -1433,9 +1432,14 @@ function ModelPick({
 }) {
   const effort = mate?.effort ?? null
   const mode = mate?.permission_mode ?? 'ask'
-  const on = agentOf(current).agent
-  const installed = (id: string) => id === 'claude' || id === on.id || !agents || agents.some((a) => a.id === id && a.installed)
-  const missing = agents ? AGENTS.filter((a) => !installed(a.id)) : []
+  const on = agentOf(current).id
+  const effortReaches = agentView(on)?.effort ?? on === 'claude'
+  const shown = [...offeredAgents(agents), ...agents.filter((a) => a.id === on && !a.installed)]
+  const missing = agents.filter((a) => !shown.includes(a))
+  // One agent's models are listed at a time (the mate's, until another is
+  // opened); each other agent folds to its line.
+  const [unfolded, setUnfolded] = useState<string | null>(null)
+  const listing = unfolded ?? on
   return (
     <div className="model-pick">
       <button
@@ -1445,23 +1449,25 @@ function ModelPick({
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <AgentIcon agent={on.id} size={13} />
-        {mate ? settingsLabel(current, on.effort ? effort : null, mode) : modelLabel(current)}
+        <AgentIcon agent={on} size={13} />
+        {mate ? settingsLabel(current, effortReaches ? effort : null, mode) : modelLabel(current)}
       </button>
       {open && (
         <div className="model-menu menu glass" role="menu" onMouseLeave={() => setOpen(false)}>
           <div className="menu-head">{forNew ? t('Next new mate') : t('Model')}</div>
-          {AGENTS.filter((a) => installed(a.id)).map((a) => (
+          {shown.map((a) => (
             <div key={a.id} role="group" aria-label={a.label}>
-              <div className="menu-head agent">
-                <AgentIcon agent={a.id} size={12} /> {a.label} <span className="maker dim">{a.maker}</span>
-              </div>
-              {a.models.map((m) => (
-                <button key={m.label} role="menuitemradio" aria-checked={m.id === current} className={m.id === current ? 'on' : ''} onClick={() => onPick(m.id)}>
-                  {m.label} <span className="dim">{m.hint}</span>
-                </button>
-              ))}
-              {a.id === on.id && a.id !== 'claude' && current && current.includes('/') && (
+              <button className="agent-head" role="menuitem" aria-expanded={a.id === listing} onClick={() => setUnfolded(a.id)}>
+                <AgentIcon agent={a.id} size={12} /> {a.label}{' '}
+                <span className="maker dim">{a.id === listing ? a.maker : tn(a.models.length, '{n} model', '{n} models')}</span>
+              </button>
+              {a.id === listing &&
+                a.models.map((m) => (
+                  <button key={m.id ?? ''} role="menuitemradio" aria-checked={m.id === current} className={m.id === current ? 'on' : ''} onClick={() => onPick(m.id)}>
+                    {say(m.label)} <span className="dim">{say(m.hint)}</span>
+                  </button>
+                ))}
+              {a.id === listing && a.id === on && current && !a.models.some((m) => m.id === current) && (
                 <button role="menuitemradio" aria-checked className="on">
                   {modelLabel(current)} <span className="dim">{t('set with /model')}</span>
                 </button>
@@ -1475,8 +1481,8 @@ function ModelPick({
           )}
           {mate && (
             <>
-              {on.effort && <div className="menu-head">{t('Effort')}</div>}
-              {on.effort && (
+              {effortReaches && <div className="menu-head">{t('Effort')}</div>}
+              {effortReaches && (
               <div className="menu-row" role="group" aria-label={t('Effort')}>
                 {EFFORTS.map((e) => (
                   <button

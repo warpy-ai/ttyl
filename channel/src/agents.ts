@@ -1,7 +1,8 @@
-// The coding agents a mate can run on besides Claude Code. A mate's model
+// How the worker starts each coding agent a mate can run on. A mate's model
 // says which: `opus` is Claude, `codex` is Codex on its default model,
 // `codex/gpt-5.5` is Codex on that model, `antigravity` is Google's Antigravity CLI.
-// Keep the ids and commands in step with crates/ttyld/src/agents.rs.
+// The models each offers are ttyld's (crates/ttyld/src/agents.rs, served at
+// GET /v1/agents); keep the ids and commands in step with it.
 
 export type AgentProtocol = 'claude' | 'codex' | 'acp'
 

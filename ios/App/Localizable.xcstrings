@@ -421,6 +421,16 @@
         }
       }
     },
+    "Default": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrão"
+          }
+        }
+      }
+    },
     "Denied {name}": {
       "localizations": {
         "pt-BR": {
@@ -1941,6 +1951,16 @@
         }
       }
     },
+    "fast and capable": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rápido e capaz"
+          }
+        }
+      }
+    },
     "for {name}": {
       "localizations": {
         "pt-BR": {
@@ -1981,6 +2001,26 @@
         }
       }
     },
+    "its configured model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o modelo configurado dele"
+          }
+        }
+      }
+    },
+    "its default model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o modelo padrão dele"
+          }
+        }
+      }
+    },
     "later": {
       "localizations": {
         "pt-BR": {
@@ -1997,6 +2037,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "linha {line}"
+          }
+        }
+      }
+    },
+    "most capable": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o mais capaz"
           }
         }
       }
@@ -2127,6 +2177,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "travado"
+          }
+        }
+      }
+    },
+    "the profile's model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o modelo do perfil"
           }
         }
       }

@@ -73,6 +73,8 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     /// A pairing link opened from the Camera app.
     @Published var pendingLink: PairLink?
+    /// The agents a new mate can start on and their models, as the Mac lists them.
+    @Published private(set) var agents = AgentView.fallback
 
     private var client: Client?
     private var streamTask: Task<Void, Never>?
@@ -135,6 +137,7 @@ final class AppModel: ObservableObject {
     #if DEBUG
     private func showDemoBoard() {
         board = Demo.board()
+        agents = Demo.agents
         connection = .live
         if Demo.briefing { briefing = Briefing(board: board, since: Demo.now() - 50 * 60_000) }
     }
@@ -164,6 +167,7 @@ final class AppModel: ObservableObject {
         Keychain.delete()
         pairing = nil
         board = Board()
+        agents = AgentView.fallback
         path = []
         connection = .offline(nil)
     }
@@ -309,11 +313,18 @@ final class AppModel: ObservableObject {
                 for w in ws { board.workspaces[w.n] = w }
             }
             if let u = try? await client.usage() { board.usage = u }
+            await loadAgents()
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
             }
             if let id = viewing { await loadArtifacts(of: id) }
         }
+    }
+
+    /// Asks the Mac again which agents and models it has; keeps the last answer when it can't say.
+    func loadAgents() async {
+        guard let client, let list = try? await client.agents(), !list.isEmpty else { return }
+        agents = list
     }
 
     static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

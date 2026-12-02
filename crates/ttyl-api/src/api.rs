@@ -2277,7 +2277,8 @@ pub struct PullMerge {
     pub method: Option<String>,
 }
 
-/// A coding agent a mate can run on, and whether this Mac has it.
+/// `GET /v1/agents`: a coding agent a mate can run on, whether this Mac
+/// has it, and the models it offers (docs/SPEC.md, "Other agents").
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgentView {
     /// The id a model starts with: `codex`, `codex/gpt-5.5`.
@@ -2285,6 +2286,25 @@ pub struct AgentView {
     pub label: String,
     pub maker: String,
     pub installed: bool,
+    /// Whether a mate's effort setting reaches it.
+    #[serde(default)]
+    pub effort: bool,
+    /// What a picker offers, the agent's own default first: what the agent
+    /// said when ttyld last asked it, else ttyl's defaults for it.
+    #[serde(default)]
+    pub models: Vec<ModelView>,
+}
+
+/// One model an agent offers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelView {
+    /// What a mate's `model` is set to: `opus`, `codex`, `codex/gpt-5.5`.
+    /// `None` is Claude Code on the profile's own model.
+    #[serde(default)]
+    pub id: Option<String>,
+    pub label: String,
+    #[serde(default)]
+    pub hint: String,
 }
 
 /// A Claude Code plugin added to ttyl once and loaded by every mate in
@@ -2710,4 +2730,29 @@ pub struct KeptWork {
     pub branch: Option<String>,
     /// Why: "uncommitted changes", "commits on no branch", "unpushed commits".
     pub reason: String,
+}
+
+#[cfg(test)]
+mod agent_tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_from_an_older_ttyld_parses() {
+        let a: AgentView = serde_json::from_str(
+            r#"{"id":"codex","label":"Codex","maker":"OpenAI","installed":true}"#,
+        )
+        .unwrap();
+        assert_eq!(a.id, "codex");
+        assert!(!a.effort && a.models.is_empty());
+    }
+
+    #[test]
+    fn claude_on_the_profile_model_has_no_id() {
+        let m: ModelView = serde_json::from_str(r#"{"id":null,"label":"Default"}"#).unwrap();
+        assert_eq!((m.id.as_deref(), m.hint.as_str()), (None, ""));
+        assert_eq!(
+            serde_json::to_value(&m).unwrap()["id"],
+            serde_json::Value::Null
+        );
+    }
 }

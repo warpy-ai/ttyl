@@ -294,6 +294,8 @@ async fn main() -> anyhow::Result<()> {
     core.set_github(github);
     // Number events, decide alerts and keep the Mac awake from the start.
     core.journal();
+    // Ask the installed agents for their models before a picker opens.
+    core.agents().refresh();
     // Phone access over Tailscale; listens only once the owner turns it on.
     let remote = ttyld::remote::Remote::new(
         &data_dir,
