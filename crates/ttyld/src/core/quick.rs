@@ -115,7 +115,7 @@ impl Core {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
         let mut child = cmd.spawn().context("couldn't start the worker")?;
-        // Dropped on every way out, a missed deadline included.
+        // Killed at once if the call ends early: a missed deadline drops it.
         let group = Group(child.id());
         let out = tokio::spawn(read_all(child.stdout.take()));
         let err = tokio::spawn(read_all(child.stderr.take()));
@@ -124,8 +124,7 @@ impl Core {
             let _ = stdin.write_all(input).await;
         }
         let status = child.wait().await?;
-        // What it left running goes too, and with it any hold on its pipes.
-        drop(group);
+        group.release();
         let (out, err) = (out.await?, err.await?);
         let err = String::from_utf8_lossy(&err);
         for line in err.lines() {
@@ -159,20 +158,48 @@ async fn read_all(pipe: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
     buf
 }
 
-/// The worker's process group: it and every process it started. Killed
-/// when dropped, so nothing a call started outlives it.
+/// How long an agent the worker stopped may take to finish shutting down
+/// after the worker is gone. Gemini CLI takes about 0.3 s from SIGTERM to
+/// exit; Antigravity, OpenCode and Cursor under 0.03 s (measured
+/// 2026-12-02).
+const GRACE: Duration = Duration::from_secs(2);
+
+/// The worker's process group: it and every process it started, so nothing
+/// a call started outlives it.
 struct Group(Option<u32>);
+
+impl Group {
+    /// After the worker ended by itself: what it left running gets
+    /// [`GRACE`] to exit, then is killed. In the background, so the answer
+    /// doesn't wait.
+    fn release(mut self) {
+        let Some(pgid) = self.0.take() else { return };
+        std::thread::spawn(move || {
+            let until = Instant::now() + GRACE;
+            while signal("-0", pgid) && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            signal("-KILL", pgid);
+        });
+    }
+}
 
 impl Drop for Group {
     fn drop(&mut self) {
-        if let Some(pid) = self.0 {
-            let _ = std::process::Command::new("kill")
-                .args(["-KILL", "--", &format!("-{pid}")])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
+        if let Some(pgid) = self.0 {
+            signal("-KILL", pgid);
         }
     }
+}
+
+/// Sends `sig` to process group `pgid`; false when the group is gone.
+fn signal(sig: &str, pgid: u32) -> bool {
+    std::process::Command::new("kill")
+        .args([sig, "--", &format!("-{pgid}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 #[cfg(test)]
@@ -239,14 +266,17 @@ mod tests {
         }
     }
 
-    /// The `quick_call` rows of the audit log, as JSON.
-    fn audited(core: &Core) -> Vec<serde_json::Value> {
+    /// Mate `id`'s `quick_call` rows in the audit log, as JSON.
+    fn audited(core: &Core, id: &str) -> Vec<serde_json::Value> {
         let inner = core.lock();
         let mut stmt = inner
             .db
-            .prepare("SELECT detail FROM audit_log WHERE kind = 'quick_call' ORDER BY id")
+            .prepare(
+                "SELECT detail FROM audit_log WHERE kind = 'quick_call' AND mate_id = ?1
+                 ORDER BY id",
+            )
             .unwrap();
-        stmt.query_map([], |r| r.get::<_, String>(0))
+        stmt.query_map([id], |r| r.get::<_, String>(0))
             .unwrap()
             .map(|d| serde_json::from_str(&d.unwrap()).unwrap())
             .collect()
@@ -301,7 +331,7 @@ mod tests {
             assert_eq!(var(absent), None, "{absent}");
         }
 
-        let audit = audited(&core);
+        let audit = audited(&core, &id);
         assert_eq!(audit.len(), 1);
         let a = &audit[0];
         assert_eq!(
@@ -333,7 +363,7 @@ mod tests {
         core.quick_call(&id, ask).await.unwrap();
         let q = std::fs::read_to_string(tmp.path().join("data/quick/question.json")).unwrap();
         assert!(q.contains(r#""model":"codex/gpt-5.5-mini""#), "{q}");
-        assert_eq!(audited(&core)[0]["agent"], "codex");
+        assert_eq!(audited(&core, &id)[0]["agent"], "codex");
     }
 
     #[tokio::test]
@@ -362,7 +392,38 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(!alive(), "the call's child outlived its deadline");
-        assert_eq!(audited(&core)[0]["error"], "no answer in 0.5 s");
+        assert_eq!(audited(&core, &id)[0]["error"], "no answer in 0.5 s");
+    }
+
+    #[tokio::test]
+    async fn what_the_worker_leaves_running_is_stopped_after_a_grace() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (core, id) = fixture(
+            tmp.path(),
+            r#"sleep 30 </dev/null >/dev/null 2>&1 & echo $! > straggler; printf '{"text":"ok"}\n'"#,
+        );
+        let began = Instant::now();
+        let text = core
+            .quick_call(&id, lantern(Duration::from_secs(10)))
+            .await
+            .unwrap();
+        assert_eq!(text, "ok");
+        assert!(began.elapsed() < GRACE, "the answer waited for the grace");
+        let pid = std::fs::read_to_string(tmp.path().join("data/quick/straggler")).unwrap();
+        let alive = || {
+            std::process::Command::new("kill")
+                .args(["-0", pid.trim()])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        assert!(alive(), "killed before its grace");
+        let gone = Instant::now() + GRACE + Duration::from_secs(3);
+        while alive() && Instant::now() < gone {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(!alive(), "the worker's child outlived the call");
     }
 
     #[tokio::test]
@@ -456,6 +517,11 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
     async fn live() {
+        // The worker's stderr: each tool call it saw, and where the time went.
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter("ttyld=debug")
+            .with_writer(std::io::stderr)
+            .try_init();
         let var = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
         let dirs = ["TTYL_DATA_DIR", "TTYL_PROFILES_DIR", "TTYL_MEMORY_DIR"].map(var);
         let worker = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../channel/src/sdk-main.ts");
@@ -496,10 +562,7 @@ mod tests {
                 eprintln!("{model}: {a}");
                 *answers.entry(a).or_default() += 1;
             }
-            let rows: Vec<serde_json::Value> = audited(&core)
-                .into_iter()
-                .filter(|a| a["model"] == model)
-                .collect();
+            let rows = audited(&core, &mate.id);
             let mut ms: Vec<u64> = rows.iter().map(|a| a["ms"].as_u64().unwrap()).collect();
             ms.sort_unstable();
             let rank = |p: f64| ms[((p * ms.len() as f64).ceil() as usize).max(1) - 1];
