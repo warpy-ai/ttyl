@@ -17,9 +17,9 @@ const DAY: i64 = 86_400_000;
 
 /// Starts no mate; the ACP helper prints `answer.json` from the fixture,
 /// or fails when there is none, and keeps each request in `loads`. A
-/// quick call (5.7's team) prints `team.json`, or fails when there is
-/// none, keeping its question in `asked.json` and counting itself in
-/// `asks`.
+/// quick call (5.7's team) keeps its question in `asked.json` and counts
+/// itself in `asks`, waits while there is a `hold`, then prints
+/// `team.json`, or fails when there is none.
 struct Helper(PathBuf);
 
 impl Engine for Helper {
@@ -37,7 +37,9 @@ impl Engine for Helper {
             "-c",
             &format!(
                 r#"if [ "$TTYL_ASK" = 1 ]; then
-                     cat > '{root}/asked.json'; echo >> '{root}/asks'; cat '{root}/team.json'
+                     cat > '{root}/asked.json'; echo >> '{root}/asks'
+                     while [ -e '{root}/hold' ]; do sleep 0.02; done
+                     cat '{root}/team.json'
                    else
                      cat >> '{root}/loads'; echo >> '{root}/loads'; cat '{root}/answer.json'
                    fi"#

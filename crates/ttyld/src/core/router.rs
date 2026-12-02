@@ -129,6 +129,9 @@ pub(super) enum Why {
     Failed(String),
     /// The mate it picked closed before the message reached it.
     Gone(String),
+    /// The project got a mate, or another call's offers, while the import's
+    /// call for its team ran (core/team.rs).
+    Overtaken,
 }
 
 impl std::fmt::Display for Why {
@@ -142,6 +145,7 @@ impl std::fmt::Display for Why {
             Why::Timeout => f.write_str("timeout"),
             Why::Failed(e) => write!(f, "error: {e}"),
             Why::Gone(name) => write!(f, "{name} closed while the router decided"),
+            Why::Overtaken => f.write_str("the project got a mate or offers while the call ran"),
         }
     }
 }

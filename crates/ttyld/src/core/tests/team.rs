@@ -2,8 +2,11 @@
 //! project with no mate asks one quick call for its team, and each mate it
 //! proposes waits as an offer the owner accepts or declines on its own.
 
+use std::time::{Duration, Instant};
+
 use super::import::Fx;
 use super::*;
+use crate::core::router::Why;
 use crate::core::routes::{transition, Effect, Move, Refused, Stage};
 use crate::core::scan::Listed;
 use crate::core::team;
@@ -358,6 +361,53 @@ async fn a_declined_one_starts_nothing() {
     // Declined is final.
     refused(fx.core.accept_route(&ui.id, None));
     assert!(fx.core.list().is_empty());
+}
+
+#[tokio::test]
+async fn a_mate_or_offers_that_come_while_the_call_runs_stand() {
+    let fx = fx();
+    let shop = shop(&fx);
+    // No answer: the import's own call fails and offers nothing.
+    let n = fx.import_one(&shop).await.workspace.unwrap();
+    assert!(offers(&fx).is_empty());
+    answering(&fx, THREE);
+    let overtaken = TeamCall::Failed {
+        why: Why::Overtaken.to_string(),
+    };
+
+    // Two calls for one project: the first to answer offers its team, and
+    // the other offers nothing.
+    let (a, b) = tokio::join!(fx.core.propose_team(n), fx.core.propose_team(n));
+    let mut got = vec![a, b];
+    got.sort_by_key(|t| matches!(t, TeamCall::Failed { .. }));
+    assert_eq!(got, [TeamCall::Proposed { mates: 3 }, overtaken.clone()]);
+    assert_eq!(offers(&fx).len(), 3);
+
+    // Declined, they leave the project open. The owner starts a mate while
+    // the next call runs: it stays the only one.
+    for r in offers(&fx) {
+        fx.core.undo_route(&r.id).unwrap();
+    }
+    let hold = fx.root.join("hold");
+    std::fs::write(&hold, "").unwrap();
+    let asked_before = asks(&fx);
+    let (call, ()) = tokio::join!(fx.core.propose_team(n), async {
+        let until = Instant::now() + Duration::from_secs(10);
+        while asks(&fx) == asked_before {
+            assert!(Instant::now() < until, "the call never ran");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        fx.core
+            .create(CreateMate {
+                workspace: Some(n),
+                ..Default::default()
+            })
+            .unwrap();
+        std::fs::remove_file(&hold).unwrap();
+    });
+    assert_eq!(call, overtaken);
+    assert!(offers(&fx).is_empty());
+    assert_eq!(fx.core.list().len(), 1);
 }
 
 #[tokio::test]

@@ -13,7 +13,7 @@
 
 use std::time::{Duration, Instant};
 
-use ttyl_api::api::{RouteDecision, RouteRule, TeamCall};
+use ttyl_api::api::{RouteDecision, RouteRule, RouteView, RouterPick, TeamCall};
 
 use super::quick::Ask;
 use super::router::{self, Why, MAX_PROMPT_BYTES, ROLE_CHARS};
@@ -120,6 +120,40 @@ fn unteamed(inner: &Inner, n: u32) -> rusqlite::Result<bool> {
     Ok(!waiting)
 }
 
+/// Offers `mates` in project `n`, all or none, as the call `pick` answered
+/// in `ms` decided them.
+fn offer_all(
+    db: &Connection,
+    n: u32,
+    mates: &[(String, String)],
+    pick: &RouterPick,
+    ms: i64,
+) -> rusqlite::Result<Vec<RouteView>> {
+    let tx = db.unchecked_transaction()?;
+    let now = now_ms();
+    let offered = mates
+        .iter()
+        .map(|(name, role)| {
+            let decision = RouteDecision::Propose {
+                name: name.clone(),
+                role: role.clone(),
+                mate_id: None,
+            };
+            let d = Decided {
+                rule: RouteRule::Import,
+                decision: &decision,
+                why: None,
+                call_ms: Some(ms),
+                agent: Some(&pick.agent),
+                model: pick.model.as_deref(),
+            };
+            routes::offer(&tx, n, &d, now)
+        })
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    tx.commit()?;
+    Ok(offered)
+}
+
 impl Core {
     /// Whether project `n` gets a call for its team now: it has no open
     /// mate, no offer still waiting from an earlier call, and at least
@@ -130,9 +164,10 @@ impl Core {
     }
 
     /// One call for project `n`'s team. Each mate it proposes waits as an
-    /// offer on the stream; the result goes on the import's progress.
-    /// Audited as `team` with its agent, model, time and counts, never a
-    /// title.
+    /// offer on the stream; the result goes on the import's progress. A
+    /// mate, or another call's offers, that came to the project while it
+    /// ran stand, and it offers nothing. Audited as `team` with its agent,
+    /// model, time and counts, never a title.
     pub(super) async fn propose_team(&self, n: u32) -> TeamCall {
         let (project, titles) = {
             let inner = self.lock();
@@ -158,29 +193,22 @@ impl Core {
             Err(e) => Err(Why::Failed(e.to_string())),
         };
         let inner = self.lock();
-        let offered = mates.and_then(|mates| {
-            let now = now_ms();
-            for (name, role) in mates.iter().cloned() {
-                let decision = RouteDecision::Propose {
-                    name,
-                    role,
-                    mate_id: None,
-                };
-                let d = Decided {
-                    rule: RouteRule::Import,
-                    decision: &decision,
-                    why: None,
-                    call_ms: Some(ms),
-                    agent: Some(&pick.agent),
-                    model: pick.model.as_deref(),
-                };
-                let route =
-                    routes::offer(&inner.db, n, &d, now).map_err(|e| Why::Failed(e.to_string()))?;
-                Self::audit(&inner, "route_proposed", None, &route.id);
-                self.emit(StreamEvent::Route { route });
-            }
-            Ok(mates.len() as u32)
-        });
+        let failed = |e: rusqlite::Error| Why::Failed(e.to_string());
+        let offered = mates
+            .and_then(|mates| {
+                if !unteamed(&inner, n).map_err(failed)? {
+                    return Err(Why::Overtaken);
+                }
+                offer_all(&inner.db, n, &mates, &pick, ms).map_err(failed)
+            })
+            .map(|offered| {
+                let count = offered.len() as u32;
+                for route in offered {
+                    Self::audit(&inner, "route_proposed", None, &route.id);
+                    self.emit(StreamEvent::Route { route });
+                }
+                count
+            });
         let detail = serde_json::json!({
             "project": n,
             "agent": pick.agent,
