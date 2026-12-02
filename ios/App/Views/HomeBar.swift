@@ -19,10 +19,18 @@ enum HomeTab: CaseIterable {
     }
 }
 
-/// The Home and Workspaces tabs and a field that starts a mate, floating over
-/// the bottom of the screen. Typing folds the tabs away and opens the
-/// workspace, agent and watch choices above the field. The agents and their
-/// models are the ones the Mac has (`GET /v1/agents`).
+/// What the field sends: an ask of the project, where ttyld picks the mate,
+/// or a new mate (docs/PROJECTS-PHASE-4.md, 4.9).
+enum StartMode: Equatable {
+    case ask, newMate
+}
+
+/// The Home and Workspaces tabs and a field that asks a project or starts a
+/// mate, floating over the bottom of the screen. Typing folds the tabs away
+/// and opens the choices above the field: ask the project or start a new
+/// mate, the workspace, the new mate's agent, and watch. The agents and
+/// their models are the ones the Mac has (`GET /v1/agents`). After an ask,
+/// a strip above the field says where it went, with Undo and Reassign.
 struct HomeBar: View {
     @EnvironmentObject var model: AppModel
     @Binding var tab: HomeTab
@@ -32,17 +40,29 @@ struct HomeBar: View {
     /// The new mate's model; `nil` is Claude on the profile's model.
     @State private var mateModel: String?
     @State private var watch = false
+    @State private var picked = StartMode.ask
     @State private var started = 0
     @Namespace private var selection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var open: Bool { composing.wrappedValue }
     private var empty: Bool { task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// The project the field sends to.
+    private var project: Int { workspace ?? model.board.workspaceGroups.first?.workspace.n ?? 1 }
+    /// A project with mates can be asked; one without starts a mate.
+    private var mode: StartMode { model.board.roster(of: project).isEmpty ? .newMate : picked }
+    private var projectName: String {
+        model.board.workspaces[project]?.name ?? t("workspace {n}", ["n": project])
+    }
+    /// Your last ask, while its strip shows.
+    private var asked: RouteView? { model.asked.flatMap { model.board.routes[$0.id] } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if open {
                 choices.transition(Motion.slide(.bottom, reduce: reduceMotion))
+            } else if let r = asked {
+                AskStrip(route: r).transition(Motion.slide(.bottom, reduce: reduceMotion))
             }
             HStack(alignment: .bottom, spacing: 10) {
                 if !open {
@@ -53,11 +73,27 @@ struct HomeBar: View {
         }
         .padding(.horizontal, 16)
         .animation(reduceMotion ? Motion.fade : Motion.settle, value: open)
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: asked?.id)
         .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
         .sensoryFeedback(.selection, trigger: tab)
+        .sensoryFeedback(.selection, trigger: picked)
         .sensoryFeedback(.success, trigger: started)
         .onChange(of: open) { _, isOpen in
             if isOpen { Task { await model.loadAgents() } }
+        }
+        .onChange(of: model.putBack, initial: true) { _, back in
+            // An undo put your message back: it goes to the project again.
+            guard let back else { return }
+            model.putBack = nil
+            task = task.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? back.text : back.text + "\n" + task
+            workspace = back.project
+            picked = .ask
+            tab = .home
+            Task {
+                // After the conversation it came from has slid away.
+                try? await Task.sleep(for: .milliseconds(450))
+                composing.wrappedValue = true
+            }
         }
     }
 
@@ -88,7 +124,8 @@ struct HomeBar: View {
 
     private var field: some View {
         HStack(alignment: .bottom, spacing: 6) {
-            TextField(t("Start a mate…"), text: $task, axis: .vertical)
+            TextField(mode == .ask ? t("Ask {project}…", ["project": projectName]) : t("Start a mate…"),
+                      text: $task, axis: .vertical)
                 .lineLimit(open ? 1...6 : 1...1)
                 .font(.system(size: Theme.Size.body))
                 .focused(composing)
@@ -103,44 +140,91 @@ struct HomeBar: View {
             .buttonStyle(.plain)
             .disabled(empty)
             .padding(6)
-            .accessibilityLabel(watch ? t("Start and watch") : t("Start in the background"))
+            .accessibilityLabel(sendLabel)
         }
         .frame(maxWidth: .infinity, minHeight: 52)
         .glass(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
+    private var sendLabel: String {
+        switch (mode, watch) {
+        case (.ask, true): return t("Ask {project} and watch", ["project": projectName])
+        case (.ask, false): return t("Ask {project}", ["project": projectName])
+        case (.newMate, true): return t("Start and watch")
+        case (.newMate, false): return t("Start in the background")
+        }
+    }
+
     private var choices: some View {
         let groups = model.board.workspaceGroups
-        let picked = workspace ?? groups.first?.workspace.n ?? 1
         let next = (groups.map(\.workspace.n).max() ?? 0) + 1
-        let name = groups.first { $0.workspace.n == picked }?.workspace.name ?? t("new")
-        return HStack(spacing: 8) {
-            Menu {
-                Picker(t("Workspace"), selection: Binding(get: { picked }, set: { workspace = $0 })) {
-                    ForEach(groups) { g in
-                        Text(verbatim: "\(g.workspace.n) · \(g.workspace.name ?? t("workspace"))").tag(g.workspace.n)
+        let name = groups.first { $0.workspace.n == project }?.workspace.name ?? t("new")
+        return VStack(alignment: .leading, spacing: 8) {
+            if !model.board.roster(of: project).isEmpty {
+                modes.transition(Motion.slide(.bottom, reduce: reduceMotion))
+            }
+            HStack(spacing: 8) {
+                Menu {
+                    Picker(t("Workspace"), selection: Binding(get: { project }, set: { workspace = $0 })) {
+                        ForEach(groups) { g in
+                            Text(verbatim: "\(g.workspace.n) · \(g.workspace.name ?? t("workspace"))").tag(g.workspace.n)
+                        }
+                        if groups.count < 9 {
+                            Text(t("New workspace {n}", ["n": next])).tag(next)
+                        }
                     }
-                    if groups.count < 9 {
-                        Text(t("New workspace {n}", ["n": next])).tag(next)
-                    }
+                } label: {
+                    chip("square.grid.2x2", "\(project) · \(name)")
                 }
-            } label: {
-                chip("square.grid.2x2", "\(picked) · \(name)")
+                .accessibilityLabel(t("Workspace"))
+                if mode == .newMate {
+                    Menu {
+                        agentChoices
+                    } label: {
+                        chip("sparkle", model.agents.title(of: mateModel))
+                    }
+                    .accessibilityLabel(t("Agent"))
+                    .transition(Motion.slide(.leading, reduce: reduceMotion))
+                }
+                Spacer(minLength: 0)
+                Button { watch.toggle() } label: {
+                    chip(watch ? "eye.fill" : "eye", t("Watch"), on: watch, menu: false)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(watch ? .isSelected : [])
             }
-            .accessibilityLabel(t("Workspace"))
-            Menu {
-                agentChoices
-            } label: {
-                chip("sparkle", model.agents.title(of: mateModel))
-            }
-            .accessibilityLabel(t("Agent"))
-            Spacer(minLength: 0)
-            Button { watch.toggle() } label: {
-                chip(watch ? "eye.fill" : "eye", t("Watch"), on: watch, menu: false)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(watch ? .isSelected : [])
         }
+        .animation(reduceMotion ? Motion.fade : Motion.settle, value: mode)
+    }
+
+    /// Ask the project, where ttyld picks the mate, or start a new one.
+    private var modes: some View {
+        HStack(spacing: 2) {
+            modeButton(.ask, icon: "arrow.triangle.branch", title: t("Ask {project}", ["project": projectName]))
+            modeButton(.newMate, icon: "plus", title: t("New mate"))
+        }
+        .padding(4)
+        .glass(Capsule())
+        .animation(reduceMotion ? nil : Motion.settle, value: picked)
+    }
+
+    private func modeButton(_ m: StartMode, icon: String, title: String) -> some View {
+        let on = mode == m
+        return Button { picked = m } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon).font(.system(size: 12, weight: .semibold))
+                Text(verbatim: title).lineLimit(1)
+            }
+            .font(.system(size: 13.5, weight: .medium))
+            .foregroundStyle(on ? Theme.bg : Theme.text)
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .background {
+                if on { Capsule().fill(Theme.text).matchedGeometryEffect(id: "mode", in: selection) }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     /// Each agent the Mac has; one with several models opens to them.
@@ -185,11 +269,92 @@ struct HomeBar: View {
     }
 
     private func start() {
-        let ws = workspace ?? model.board.workspaceGroups.first?.workspace.n ?? 1
-        model.startMate(task, workspace: ws, model: mateModel, watch: watch)
+        switch mode {
+        case .ask: model.ask(task, project: project, watch: watch)
+        case .newMate: model.startMate(task, workspace: project, model: mateModel, watch: watch)
+        }
         task = ""
         started += 1
         composing.wrappedValue = false
+    }
+}
+
+/// Where your last ask went, above the field: "routing…" while ttyld
+/// decides, then the mate and how (`→ #2 eng · new session “CSV export”`),
+/// with Undo and Reassign while they still apply. Tapping the line opens
+/// the mate.
+struct AskStrip: View {
+    @EnvironmentObject var model: AppModel
+    let route: RouteView
+
+    var body: some View {
+        let line = route.chip.line(model.tag)
+        // One row when the line fits beside the buttons, else the line on
+        // top, in up to two lines.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                destination(line, lines: 1)
+                if route.movable { moves }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                destination(line, lines: 2)
+                if route.movable {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
+                        moves
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(minHeight: 52)
+        .glass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .animation(Motion.fade, value: line)
+    }
+
+    /// Where it went; tapping it opens the mate.
+    private func destination(_ line: String, lines: Int) -> some View {
+        Button {
+            if let to = route.mateId { model.path.append(.mate(to)) }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if route.state == .deciding {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.dim)
+                }
+                Text(verbatim: line)
+                    .font(.system(size: 14, weight: .medium))
+                    .lineLimit(lines)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: lines == 1, vertical: false)
+                    .contentTransition(.opacity)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(route.mateId == nil)
+        .accessibilityLabel(line)
+    }
+
+    private var moves: some View {
+        HStack(spacing: 8) {
+            Button(t("Undo")) { model.undo(route) }
+                .buttonStyle(ChipStyle())
+            ReassignMenu(project: route.workspace, except: route.mateId) { model.reassign(route, to: $0) } label: {
+                Text(t("Reassign…"))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Theme.text)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 32)
+                    .background(Theme.surface, in: Capsule())
+                    .overlay(Capsule().stroke(Theme.edge))
+            }
+        }
+        .fixedSize()
     }
 }
 

@@ -141,6 +141,16 @@
         }
       }
     },
+    "A new mate waits for you": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um parça novo espera por você"
+          }
+        }
+      }
+    },
     "Accepted 1 change to the project memory": {
       "localizations": {
         "pt-BR": {
@@ -237,6 +247,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pergunta {i} de {n}"
+          }
+        }
+      }
+    },
+    "Ask {project}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar a {project}"
+          }
+        }
+      }
+    },
+    "Ask {project} and watch": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar a {project} e acompanhar"
+          }
+        }
+      }
+    },
+    "Ask {project}…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar a {project}…"
           }
         }
       }
@@ -421,6 +461,26 @@
         }
       }
     },
+    "Decline": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusar"
+          }
+        }
+      }
+    },
+    "Declined. {name} hears that nobody got it.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusado. {name} fica sabendo que ninguém recebeu."
+          }
+        }
+      }
+    },
     "Default": {
       "localizations": {
         "pt-BR": {
@@ -601,6 +661,16 @@
         }
       }
     },
+    "Give to…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entregar a…"
+          }
+        }
+      }
+    },
     "Go through {n}": {
       "localizations": {
         "pt-BR": {
@@ -751,6 +821,16 @@
         }
       }
     },
+    "New mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Novo parça"
+          }
+        }
+      }
+    },
     "New workspace {n}": {
       "localizations": {
         "pt-BR": {
@@ -777,6 +857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sem mais perguntas"
+          }
+        }
+      }
+    },
+    "No sessions yet.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma sessão ainda."
           }
         }
       }
@@ -1001,12 +1091,62 @@
         }
       }
     },
+    "Put back": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Devolver"
+          }
+        }
+      }
+    },
     "Quiet hours": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Horário de silêncio"
+          }
+        }
+      }
+    },
+    "Reassign the current step of “{run}”…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reatribuir a etapa atual de “{run}”…"
+          }
+        }
+      }
+    },
+    "Reassign “{title}” to…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reatribuir “{title}” a…"
+          }
+        }
+      }
+    },
+    "Reassigned “{title}” to {name}.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“{title}” reatribuída a {name}."
+          }
+        }
+      }
+    },
+    "Reassign…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reatribuir…"
           }
         }
       }
@@ -1077,6 +1217,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Revogar"
+          }
+        }
+      }
+    },
+    "Runs": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Execuções"
           }
         }
       }
@@ -1157,6 +1307,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Envia às {time}"
+          }
+        }
+      }
+    },
+    "Sent to {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enviado pro {name}"
+          }
+        }
+      }
+    },
+    "Sessions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessões"
           }
         }
       }
@@ -1327,6 +1497,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recomeçar da v{n}"
+          }
+        }
+      }
+    },
+    "Start {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Criar {name}"
           }
         }
       }
@@ -1621,6 +1801,36 @@
         }
       }
     },
+    "Undo": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfazer"
+          }
+        }
+      }
+    },
+    "Undo or reassign it": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfazer ou reatribuir"
+          }
+        }
+      }
+    },
+    "Undone. Your message is back in the field.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desfeito. Sua mensagem voltou para o campo."
+          }
+        }
+      }
+    },
     "Unpair": {
       "localizations": {
         "pt-BR": {
@@ -1891,12 +2101,32 @@
         }
       }
     },
+    "a closed mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "um parça fechado"
+          }
+        }
+      }
+    },
     "answered in v{n}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "respondido na v{n}"
+          }
+        }
+      }
+    },
+    "archived": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "arquivada"
           }
         }
       }
@@ -1937,6 +2167,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "falhou"
+          }
+        }
+      }
+    },
+    "current": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "atual"
           }
         }
       }
@@ -2091,6 +2331,36 @@
         }
       }
     },
+    "new mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "parça novo"
+          }
+        }
+      }
+    },
+    "new mate: {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "parça novo: {name}"
+          }
+        }
+      }
+    },
+    "new mate: {name} ({role})": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "parça novo: {name} ({role})"
+          }
+        }
+      }
+    },
     "not sent yet": {
       "localizations": {
         "pt-BR": {
@@ -2107,6 +2377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "agora"
+          }
+        }
+      }
+    },
+    "now with {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "agora com {name}"
           }
         }
       }
@@ -2131,6 +2411,26 @@
         }
       }
     },
+    "reassigned": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "reatribuída"
+          }
+        }
+      }
+    },
+    "reassigned to {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "reatribuída a {name}"
+          }
+        }
+      }
+    },
     "replied": {
       "localizations": {
         "pt-BR": {
@@ -2141,12 +2441,32 @@
         }
       }
     },
+    "routing…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "encaminhando…"
+          }
+        }
+      }
+    },
     "running · {ago}": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "rodando · {ago}"
+          }
+        }
+      }
+    },
+    "saved": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "salva"
           }
         }
       }
@@ -2191,6 +2511,16 @@
         }
       }
     },
+    "the router timed out": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "o roteador não respondeu a tempo"
+          }
+        }
+      }
+    },
     "ttyl": {
       "localizations": {
         "pt-BR": {
@@ -2207,6 +2537,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "ttyl {version} · protocolo {n}"
+          }
+        }
+      }
+    },
+    "undone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "desfeita"
           }
         }
       }
@@ -2331,6 +2671,26 @@
         }
       }
     },
+    "withdrawn": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "retirada"
+          }
+        }
+      }
+    },
+    "withdrawn · {line}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "retirada · {line}"
+          }
+        }
+      }
+    },
     "working": {
       "localizations": {
         "pt-BR": {
@@ -2347,6 +2707,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "workspace"
+          }
+        }
+      }
+    },
+    "workspace {n}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "workspace {n}"
           }
         }
       }
@@ -2387,6 +2757,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Resposta: {names}"
+          }
+        }
+      }
+    },
+    "{name} proposes a new mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} propõe um parça novo"
           }
         }
       }
@@ -2477,6 +2857,66 @@
           "stringUnit": {
             "state": "translated",
             "value": "{n} trabalhando"
+          }
+        }
+      }
+    },
+    "→ {name} · lead: {why}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · líder: {why}"
+          }
+        }
+      }
+    },
+    "→ {name} · new mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · parça novo"
+          }
+        }
+      }
+    },
+    "→ {name} · new session “{title}”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · nova sessão “{title}”"
+          }
+        }
+      }
+    },
+    "→ {name} · reassigned": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · reatribuída"
+          }
+        }
+      }
+    },
+    "→ {name} · reassigned from {from}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · reatribuída de {from}"
+          }
+        }
+      }
+    },
+    "→ {name} · ↩ resumed “{title}”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · ↩ retomou “{title}”"
           }
         }
       }
