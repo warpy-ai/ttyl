@@ -766,7 +766,15 @@ on 1420 afterwards.
       there.
     - Withdrawn is `messages.withdrawn_at`, shown as `MessageView.withdrawn`.
       The turn stops with "Stopped: you took your message back". The agent
-      still has the message in its session; nothing tells it more.
+      still has the message in its session, so the next message ttyld
+      delivers there, a wrap-up's included, starts with `The owner
+      withdrew their message "<first 120 chars>". Don't act on it.`
+      (`messages.withdrawn_told_at` marks it told, so it goes once). The
+      note rides the event's text, so Claude, Codex and ACP mates read it
+      alike; an owner's slash command goes as typed and the note waits for
+      the message after it. With no next turn in that session, nothing is
+      sent. A message the worker already holds behind the stopped turn
+      starts without it.
     - `RouteView` gains `reassigned_from` (on the new route) and
       `reassigned_to` (on the old one), both read from `replaced_by`, so the
       chips name the other mate. `MessageView.route` is boxed: the two

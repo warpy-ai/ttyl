@@ -3321,11 +3321,11 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         rows.collect::<rusqlite::Result<_>>()?
     };
     let now = now_ms();
+    let mut withdrawn = untold_withdrawals(&inner.db, mate_id)?;
     for (id, kind, text, group, recipients, from, run, attached) in pending {
         let attachments: Vec<Attachment> = attached
             .and_then(|a| serde_json::from_str(&a).ok())
             .unwrap_or_default();
-        let text = with_attachment_list(&text, &attachments);
         let kind = match kind.as_str() {
             "routine" => EventKind::Routine,
             "system" | "memory_pass" => EventKind::System,
@@ -3337,9 +3337,14 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
             EventKind::System => "ttyld",
             _ => "owner",
         };
+        // The owner's slash command must reach Claude Code as typed, so a
+        // withdrawal note waits for the message after it.
+        let command = kind == EventKind::Chat && text.trim_start().starts_with('/');
+        let told = if command { &[][..] } else { &withdrawn[..] };
+        let content = with_withdrawals(told, with_attachment_list(&text, &attachments));
         let sent = l.send(DaemonFrame::Event {
             attachments,
-            content: text,
+            content,
             meta: EventMeta {
                 mate_id: mate_id.into(),
                 msg_id: id.clone(),
@@ -3356,6 +3361,53 @@ fn flush(inner: &mut Inner, mate_id: &str) -> rusqlite::Result<()> {
         }
         inner.db.execute(
             "UPDATE messages SET delivered_at = ?2 WHERE id = ?1",
+            params![id, now],
+        )?;
+        if !told.is_empty() {
+            mark_told(&inner.db, told, now)?;
+            withdrawn.clear();
+        }
+    }
+    Ok(())
+}
+
+/// Messages the owner took back after mate `mate_id`'s turn took them
+/// (core/routes.rs, `Effect::Withdraw`), in the mate's current session,
+/// that its agent hasn't been told of: id and text. The session still
+/// holds them, so the next message it gets carries a note.
+fn untold_withdrawals(db: &Connection, mate_id: &str) -> rusqlite::Result<Vec<(String, String)>> {
+    let mut stmt = db.prepare(
+        "SELECT id, text FROM messages
+         WHERE mate_id = ?1 AND withdrawn_at IS NOT NULL AND withdrawn_told_at IS NULL
+           AND (session_id IS NULL OR session_id = (SELECT session_id FROM mates WHERE id = ?1))
+         ORDER BY seq",
+    )?;
+    let rows = stmt.query_map([mate_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    rows.collect()
+}
+
+/// `content` with a note ahead of it for each of the `withdrawn` messages.
+fn with_withdrawals(withdrawn: &[(String, String)], content: String) -> String {
+    if withdrawn.is_empty() {
+        return content;
+    }
+    let mut out = String::new();
+    for (_, text) in withdrawn {
+        out.push_str(&format!(
+            "The owner withdrew their message \"{}\". Don't act on it.\n",
+            truncate(text, 120)
+        ));
+    }
+    out.push('\n');
+    out.push_str(&content);
+    out
+}
+
+/// The agent has read the note on each of the `withdrawn` messages.
+fn mark_told(db: &Connection, withdrawn: &[(String, String)], now: i64) -> rusqlite::Result<()> {
+    for (id, _) in withdrawn {
+        db.execute(
+            "UPDATE messages SET withdrawn_told_at = ?2 WHERE id = ?1",
             params![id, now],
         )?;
     }

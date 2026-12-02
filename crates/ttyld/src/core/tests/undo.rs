@@ -291,3 +291,67 @@ async fn an_undone_or_reassigned_route_moves_no_more() {
         Err(CoreError::NotFound(_))
     ));
 }
+
+/// What mate `id`'s agent reads next, after the owner sends it `text`.
+fn next_prompt(
+    f: &Fixture,
+    id: &str,
+    rx: &mut mpsc::UnboundedReceiver<DaemonFrame>,
+    text: &str,
+) -> String {
+    events(rx);
+    f.core.send(to(&[id], text)).unwrap();
+    let got = events(rx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    got.into_iter().next().unwrap().0
+}
+
+#[tokio::test]
+async fn the_agent_hears_of_a_withdrawn_message_on_its_next_turn_once() {
+    let f = routed_fixture();
+    let (_pm, eng, review) = team(&f);
+    let (_conn, mut rx) = connect(&f.core, &eng.id);
+    let (_rconn, mut rrx) = connect(&f.core, &review.id);
+    answering(&f, r#"{"mate": "eng"}"#);
+    let route = decided(&f, &routed(&f, 1, "fix the flaky test")).await;
+    f.core.undo_route(&route.id).unwrap();
+
+    // A slash command goes as typed; the note waits for the next message.
+    assert_eq!(next_prompt(&f, &eng.id, &mut rx, "/compact"), "/compact");
+    assert_eq!(
+        next_prompt(&f, &eng.id, &mut rx, "look at the README"),
+        "The owner withdrew their message \"fix the flaky test\". Don't act on it.\n\n\
+         look at the README"
+    );
+    assert_eq!(
+        next_prompt(&f, &eng.id, &mut rx, "and the changelog"),
+        "and the changelog"
+    );
+
+    // A reassign that withdraws it says so too; review reads it plain.
+    let route = decided(&f, &routed(&f, 1, "fix the build")).await;
+    events(&mut rrx);
+    f.core.reassign_route(&route.id, &review.id).unwrap();
+    let got = events(&mut rrx);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, "fix the build");
+    assert_eq!(
+        next_prompt(&f, &eng.id, &mut rx, "ship it"),
+        "The owner withdrew their message \"fix the build\". Don't act on it.\n\nship it"
+    );
+}
+
+#[tokio::test]
+async fn an_undo_before_the_worker_takes_it_tells_the_agent_nothing() {
+    let f = routed_fixture();
+    let (_pm, eng, _review) = team(&f);
+    answering(&f, r#"{"mate": "eng"}"#);
+    let route = decided(&f, &routed(&f, 1, "fix the flaky test")).await;
+    f.core.undo_route(&route.id).unwrap();
+
+    let (_conn, mut rx) = connect(&f.core, &eng.id);
+    assert_eq!(
+        next_prompt(&f, &eng.id, &mut rx, "look at the README"),
+        "look at the README"
+    );
+}
