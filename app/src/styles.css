@@ -52,35 +52,19 @@ button { font: inherit; color: inherit; }
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 
-/* ---- workspaces (beside the input bar) ------------------------------ */
+/* ---- workspace tabs, in the window's title bar ------------------------ */
 
-.ws-strip { position: absolute; left: calc(100% + 12px); bottom: 0; }
-/* One capsule, like a segmented control: each workspace is its number and
-   its mates; the current one sits on a highlight that slides to it. */
-.ws-row {
-  --spring: cubic-bezier(0.3, 1.25, 0.45, 1);
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 52px;
-  padding: 4px;
-  border-radius: 18px;
-  background: var(--glass);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
-  width: max-content;
-  /* Too many workspaces for the space beside the bar: wrap upward. */
-  flex-wrap: wrap-reverse;
-}
+.ws-strip { position: relative; }
+/* Each tab is its name and its mates; the current one sits on a highlight
+   that slides to it. */
+.ws-row { --spring: cubic-bezier(0.3, 1.25, 0.45, 1); position: relative; display: flex; align-items: center; gap: 4px; width: max-content; }
 .ws-glow {
   position: absolute;
   left: 0;
   top: 0;
-  border-radius: 14px;
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--edge);
+  border-radius: 10px;
+  background: var(--solid);
+  box-shadow: inset 0 0 0 1px var(--edge), 0 1px 2px rgba(0, 0, 0, 0.12);
   transition: transform 320ms var(--spring), width 120ms var(--ease), height 120ms var(--ease);
   pointer-events: none;
 }
@@ -89,22 +73,24 @@ button { font: inherit; color: inherit; }
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 8px;
-  border-radius: 14px;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
 }
-.ws.small { gap: 4px; }
+.ws:not(.active):hover { background: var(--fill-soft); }
 .ws-num {
-  /* Grows with the number: workspaces have no cap (workspaceWidth). */
-  min-width: 10px;
-  height: 36px;
+  height: 38px;
   border: 0;
   padding: 0;
-  margin-right: 2px;
+  margin-right: 4px;
   background: none;
   color: var(--text-dim);
-  font-weight: 600;
+  font: 500 13px var(--font);
+  white-space: nowrap;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: default;
   transition: color 200ms var(--ease);
 }
@@ -119,7 +105,7 @@ button { font: inherit; color: inherit; }
 .ws .dock-icon .ring { width: calc(var(--ic) + 6px); height: calc(var(--ic) + 6px); }
 .ws:not(.active) .dock-icon { opacity: 0.72; }
 .ws:not(.active) .dock-icon:hover { opacity: 1; }
-.ws.small .dock-icon .num, .ws.small .dock-icon .badge.emoji, .ws.small .dock-icon .passed { display: none; }
+.ws.small .dock-icon .passed { display: none; }
 .ws.small .dock-icon .badge { top: -4px; right: -4px; width: 10px; height: 10px; font-size: 0; }
 .ws.small .dock-icon .unread { width: 5px; height: 5px; right: 1px; bottom: 1px; }
 .ws-more {
@@ -197,13 +183,6 @@ button { font: inherit; color: inherit; }
 .dock-icon:hover { transform: translateY(-1px); }
 .dock-icon.targeted { box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 2px var(--text-dim); }
 
-.dock-icon .num {
-  position: absolute;
-  left: 4px;
-  bottom: 2px;
-  font: 10px/12px var(--mono);
-  color: var(--text-dim);
-}
 /* Holding ⌘: each mate's key over its icon, like a tab bar's hints. */
 .dock-icon .key-hint {
   position: absolute;
@@ -2341,16 +2320,9 @@ body { background: var(--window-bg); }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 104px; height: 100%; flex: none; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
-.window-ws .ws-strip { position: relative; left: 0; bottom: auto; }
-/* Workspace tabs: a name, then its mates' icons with their status and emoji. */
-.ws-row.tabs { background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; min-height: 0; padding: 0; gap: 4px; flex-wrap: nowrap; border-radius: 0; }
-.ws-row.tabs .ws { min-height: 38px; padding: 0 12px; gap: 10px; border-radius: 10px; }
-.ws-row.tabs .dock-icon .badge.emoji { top: -5px; right: -6px; width: 15px; height: 15px; font-size: 10px; line-height: 15px; }
-.ws-row.tabs .ws:not(.active):hover { background: var(--fill-soft); }
-.ws-row.tabs .ws-glow { border-radius: 10px; background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge), 0 1px 2px rgba(0, 0, 0, 0.12); }
-.ws-row.tabs .ws-num { width: auto; height: 38px; margin-right: 4px; font: 500 13px var(--font); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
-.ws-row.tabs .dock-icon .num { display: none; }
-.ws-row.tabs .ws.small .dock-icon .badge.emoji { display: block; top: -5px; right: -5px; width: 14px; height: 14px; font-size: 9px; line-height: 14px; }
+/* In a tab the emoji badge stays, smaller on small icons. */
+.ws .dock-icon .badge.emoji { top: -5px; right: -6px; width: 15px; height: 15px; font-size: 10px; line-height: 15px; }
+.ws.small .dock-icon .badge.emoji { top: -5px; right: -5px; width: 14px; height: 14px; font-size: 9px; line-height: 14px; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
 .window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }
 .window .dim { color: var(--text-dim); }

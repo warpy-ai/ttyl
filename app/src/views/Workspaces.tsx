@@ -1,9 +1,8 @@
-// The workspaces: mate icons gathered into numbered boxes, beside the input
-// bar (docs/DESIGN.md, "Workspaces"). Each workspace shows up to three
-// icons, then "+N". Clicking a workspace's number shows its mates' boxes
-// and tucks the rest away. There's no cap on workspaces: those that don't
-// fit fold into "…". Lives in the bar's window, so its clickable parts are
-// reported with the bar's.
+// The workspace tabs in the window's title bar (docs/DESIGN.md,
+// "Workspaces"): each is the workspace's name and its mates' icons, then
+// "+N". Clicking a workspace's name shows its mates' boxes and tucks the
+// rest away. There's no cap on workspaces: those that don't fit fold into
+// "…".
 
 import { renameMate } from '../lib/names.ts'
 import { attentionOf } from '../lib/inbox.ts'
@@ -27,21 +26,8 @@ import { t, tx } from '../lib/i18n/index.ts'
 /** No cap: a fitted workspace shows every mate. */
 const SHOWN_ALL = 99
 
-/** Icon sizes in px: the current workspace's, the others', the smallest. */
-export const BIG = 36
-export const SMALL = 26
-export const TINY = 20
-
-/** How the row draws its workspaces (docs/DESIGN.md, "Workspaces"). */
-export type RowStyle =
-  /** The current workspace shows every mate at full size, the others small. */
-  | 'expand'
-  /** Every workspace the same size, like a segmented control. */
-  | 'uniform'
-  /** Only the current workspace shows icons; the others are numbers. */
-  | 'focus'
-  /** Named tabs in the window's title bar, each with its mates' icons. */
-  | 'tabs'
+/** The largest icon size in px. */
+export const BIG = 28
 
 /** What one workspace shows: its icon size (0: number only) and how many. */
 export interface Fit {
@@ -61,33 +47,13 @@ export function rowWidth(boxes: { size: number; shown: number; count: number; la
   return 8 + boxes.reduce((s, b) => s + workspaceWidth(b.size, b.size ? b.shown : 0, b.count - (b.size ? b.shown : 0), b.label), 0) + 2 * Math.max(0, boxes.length - 1)
 }
 
-/** [current workspace's size, the others'] to try in order, per style. */
-const PLANS: Record<RowStyle, [number, number][]> = {
-  expand: [
-    [BIG, SMALL],
-    [BIG, TINY],
-    [28, TINY],
-    [28, 0],
-    [SMALL, 0],
-  ],
-  uniform: [
-    [28, 28],
-    [SMALL, SMALL],
-    [TINY, TINY],
-    [TINY, 0],
-  ],
-  focus: [
-    [BIG, 0],
-    [28, 0],
-    [SMALL, 0],
-  ],
-  tabs: [
-    [28, 22],
-    [28, 18],
-    [22, 18],
-    [22, 0],
-  ],
-}
+/** [current workspace's icon size, the others'] to try in order. */
+const PLANS: [number, number][] = [
+  [BIG, 22],
+  [BIG, 18],
+  [22, 18],
+  [22, 0],
+]
 
 /**
  * Sizes the row to fit in `room` px. Every mate shows while a plan fits;
@@ -95,11 +61,10 @@ const PLANS: Record<RowStyle, [number, number][]> = {
  * "+N", and if numbers alone still don't fit the row wraps upward
  * (styles.css) instead of running off the screen.
  */
-export function fitWorkspaces(groups: { n: number; count: number; label?: number }[], active: number, room: number, style: RowStyle = 'expand'): Map<number, Fit> {
+export function fitWorkspaces(groups: { n: number; count: number; label?: number }[], active: number, room: number): Map<number, Fit> {
   const build = ([a, o]: [number, number]) => groups.map((g) => ({ n: g.n, count: g.count, label: g.label, size: g.n === active ? a : o, shown: g.count }))
-  const plans = PLANS[style]
-  let boxes = build(plans[plans.length - 1]!)
-  for (const plan of plans) {
+  let boxes = build(PLANS[PLANS.length - 1]!)
+  for (const plan of PLANS) {
     const b = build(plan)
     if (rowWidth(b) <= room) {
       boxes = b
@@ -124,10 +89,8 @@ export function foldWorkspaces(
   groups: { n: number; count: number; needs?: boolean; label?: number }[],
   active: number,
   room: number,
-  style: RowStyle = 'expand',
 ): { shown: number[]; folded: number[] } {
-  const plans = PLANS[style]
-  const [a, o] = plans[plans.length - 1]!
+  const [a, o] = PLANS[PLANS.length - 1]!
   // At its smallest: the current workspace with one icon, the others as
   // the last plan draws them.
   const box = (g: (typeof groups)[number]) => {
@@ -154,8 +117,6 @@ interface Props {
   /** The workspace new mates join: the one last picked or targeted. */
   active: number
   setActive(n: number): void
-  /** How the row draws workspaces; the demo page tries the others. */
-  rowStyle?: RowStyle
   /** Room to leave free at the right of the row, in px. */
   reserve?: number
 }
@@ -175,7 +136,7 @@ export function workspacesOf(rosters: ReadonlyMap<number, MateView[]>, created: 
   return ns.map((n) => ({ n, mates: rosters.get(n) ?? [] }))
 }
 
-export function Workspaces({ bridge, state, target, setTarget, active, setActive, rowStyle = 'expand', reserve = 16 }: Props) {
+export function Workspaces({ bridge, state, target, setTarget, active, setActive, reserve = 16 }: Props) {
   const [hover, setHover] = useState<{ c: MateView; n: number; x: number; y: number } | null>(null)
   // A mate's menu, from its icon in workspace `n`: Archive asks in place,
   // Invite lists the projects it can join, and a refusal from ttyld shows
@@ -390,7 +351,6 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         }}
       >
         <Glyph slot={c.slot} />
-        <span className="num">{c.number}</span>
         {held && n === active && keys.get(c.id) && (
           <span className="key-hint" aria-hidden>
             {hint('mate', keys.get(c.id)! - 1)}
@@ -413,23 +373,20 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   }
 
   if (!groups.length) return null
-  const tabs = rowStyle === 'tabs'
   // A tab reads its workspace's name, else its folder, else its number.
   const nameOf = (n: number) => names.get(n) ?? list.get(n)?.dir?.split('/').filter(Boolean).pop() ?? t('Workspace {n}', { n })
   const sized = groups.map((w) => ({
     n: w.n,
     count: w.mates.length,
     needs: w.mates.some((c) => c.status === 'ask' || c.status === 'error'),
-    // A tab's name, or the digits a number has past the first.
-    label: tabs ? nameOf(w.n).length * 7.5 : (String(w.n).length - 1) * 8,
+    label: nameOf(w.n).length * 7.5,
   }))
-  const { shown, folded } = foldWorkspaces(sized, active, room, rowStyle)
+  const { shown, folded } = foldWorkspaces(sized, active, room)
   const visible = groups.filter((w) => shown.includes(w.n))
   const fit = fitWorkspaces(
     sized.filter((g) => shown.includes(g.n)),
     active,
     room - (folded.length ? OVERFLOW : 0),
-    rowStyle,
   )
   const fitOf = (n: number): Fit => fit.get(n) ?? { size: BIG, shown: SHOWN_ALL }
   const shownOf = (n: number) => fitOf(n).shown
@@ -437,7 +394,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const foldedNeed = groups.some((w) => folded.includes(w.n) && w.mates.some((c) => c.status === 'ask' || c.status === 'error'))
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
-      <div className={`ws-row ${rowStyle}`} ref={row} role="toolbar" aria-label={t('Workspaces')} style={{ maxWidth: room }}>
+      <div className="ws-row" ref={row} role="toolbar" aria-label={t('Workspaces')} style={{ maxWidth: room }}>
         {glow && <span className="ws-glow" aria-hidden style={{ transform: `translate(${glow.x}px, ${glow.y}px)`, width: glow.w, height: glow.h }} />}
         {visible.map((w) => {
           const hidden = w.mates.slice(shownOf(w.n))
@@ -452,7 +409,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               aria-label={t('Workspace {n}', { n: w.n })}
             >
               <button
-                className="ws-num mono"
+                className="ws-num"
                 title={t("{name}: click to show its mates' boxes, right-click to open the project or its settings", { name: names.get(w.n) ?? t('Workspace {n}', { n: w.n }) })}
                 onClick={() => show(w)}
                 onContextMenu={(e) => {
@@ -462,7 +419,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                   setNumMenu({ n: w.n, x: e.clientX, y: e.clientY + 6 })
                 }}
               >
-                {tabs ? nameOf(w.n) : w.n}
+                {nameOf(w.n)}
               </button>
               {w.mates.slice(0, shownOf(w.n)).map((c) => icon(c, w.n))}
               {hidden.length > 0 && (
