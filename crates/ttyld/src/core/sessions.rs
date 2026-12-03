@@ -349,7 +349,10 @@ impl Core {
     /// stopped worker ran; it becomes where the next one runs, the
     /// workspace of the session it moves to. `quiet` says whether an
     /// imported session's own transcript can be continued
-    /// ([`Core::transcript_quiet`], looked at before the lock).
+    /// ([`Core::transcript_quiet`], looked at before the lock). A session
+    /// that stopped being the mate's since the switch was decided (an undo
+    /// or a reassign while it wrapped up, core/routes.rs) leaves the mate
+    /// where it is, resuming its own conversation.
     pub(super) fn swap(
         &self,
         inner: &mut Inner,
@@ -358,6 +361,11 @@ impl Core {
         quiet: bool,
         spec: &mut crate::engine::LaunchSpec,
     ) -> Result<Context> {
+        if let To::Session(s) = to {
+            if !holds(&inner.db, mate_id, s)? {
+                return Ok(Context::Native);
+            }
+        }
         let rec = open_live(inner, mate_id)?.rec.clone();
         let agent = crate::agents::agent_of(rec.model.as_deref()).id;
         let file = spec.sdk_home.join(resume_file(agent));
@@ -775,6 +783,15 @@ pub(super) fn reassigned(db: &Connection, id: &str) -> rusqlite::Result<Option<R
         },
     )
     .optional()
+}
+
+/// Whether session `s` is mate `mate`'s.
+pub(super) fn holds(db: &Connection, mate: &str, s: &str) -> rusqlite::Result<bool> {
+    db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND mate_id = ?2)",
+        params![s, mate],
+        |r| r.get(0),
+    )
 }
 
 /// A mate a session came from, open or archived.

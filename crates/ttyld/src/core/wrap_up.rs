@@ -386,7 +386,15 @@ impl Core {
         match after {
             After::Switch(to) => {
                 if let sessions::To::Session(s) = &to {
-                    if Some(s) == current_session(&self.lock().db, id)?.as_ref() {
+                    let inner = self.lock();
+                    if Some(s) == current_session(&inner.db, id)?.as_ref() {
+                        return Ok(());
+                    }
+                    // The owner undid the pickup or reassigned the session
+                    // while the mate wrapped up (core/routes.rs): it stays,
+                    // and its worker runs on. `swap` looks again once the
+                    // worker has stopped.
+                    if !sessions::holds(&inner.db, id, s)? {
                         return Ok(());
                     }
                 }

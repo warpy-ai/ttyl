@@ -18,8 +18,9 @@ of mates on each project instead of a new mate per conversation.
 - **Mates are persistent teammates.** A project has a few mates, each with a
   role, its own memory and a journal of the sessions it worked on. A message to
   the project goes to the mate whose role fits, and a mate takes on sessions
-  from the backlog. Importing 200 sessions gives a project 200 backlog entries,
-  not 200 mates.
+  from the backlog. Importing 200 sessions gives a project one backlog entry
+  per conversation, not 200 mates. A resume or a fork carries an older id,
+  so it joins its conversation (16 of 546 Claude files here).
 
 What prompted this: the owner asked how T3 Code finds and imports projects from
 other agents (research in [IMPORT.md](IMPORT.md)). Following that literally
@@ -125,7 +126,9 @@ projects. T3 only ever asks per project.
 - **Claude** (`~/.claude/projects/<slug>/<id>.jsonl`)
   - Records carry `cwd`, which changes when the session moves between folders.
     The first one is where the session started, and that's what a resume needs.
-    A later `relocated` record moves it.
+    A later `relocated` record names a new folder, but Claude keeps the file
+    under the first folder's slug (25 of 26 moved sessions here), and a
+    resume needs that folder.
   - Titles are separate `custom-title` and `ai-title` records.
   - `session-owner` records hold account ids. ttyl never reads them.
   - ttyl's own plan-mode mates write here too, with a `cwd` under
@@ -142,7 +145,10 @@ projects. T3 only ever asks per project.
     `{id, timestamp, type, content}`.
 
 So every agent ttyl runs can be discovered: Claude, Codex and Gemini from their
-files, and the other ACP agents by asking them.
+files, and the other ACP agents by asking them. Antigravity ignores the `cwd`
+filter, so ttyl lists every session and filters by folder itself. The helpers
+run from one folder, since Cursor makes a project folder for each folder it
+starts in.
 
 ## Proposal
 
@@ -152,7 +158,7 @@ files, and the other ACP agents by asking them.
 | --- | --- |
 | **Project** | Today's workspace, with no cap. It has folders, context, a **roster** of mates (its own, plus global mates invited in), a **lead**, a **backlog** of sessions and runs, and **project memory**. |
 | **Session** | A unit of work. It has: a title; a state (`backlog`, `active`, `waiting`, `done`, `archived`); an owner mate (can be empty); the agent and native ids it ran on; and its messages. It comes from: a message to the project, a mate clearing, an import, a routine, a handoff, or a GitHub event. |
-| **Run** | One piece of work that may span mates, such as an issue going through pm, eng and review. It groups sessions. A session started by the owner starts a run; an imported session is a run of one. |
+| **Run** | One piece of work that may span mates, such as an issue going through pm, eng and review. It groups sessions. A session started by the owner starts a run. An imported session has no run until a handoff gives it one, and every query treats a session with no run as a run of one. |
 | **Mate** | A persistent teammate. It has: a name, a role (one or two lines on what it covers, which the router reads), an agent and model, a profile (persona, skills, connectors, permissions), **its own memory**, and a **journal**. It belongs to one project or is global. Its box shows its **current session**. |
 | **Lead** | One mate per project. It owns what fits nobody, and the router falls back to it. The first mate in a project is its lead until the owner picks another. |
 
@@ -220,8 +226,10 @@ search only on 2026-12-01, with no model download. If that changes,
 **Keeping memory small means consolidating it, not compressing bytes.** Measured
 on the owner's Mac on 2026-12-01: ttyl's memory folder is 176 KB, Claude Code's
 own memory across every project is 552 KB in 129 notes, and ttyl's data folder
-is 5 MB. The agents' transcripts are 2.3 GB, but they belong to the agents, and
-imports read them in place, capped at 200 messages per session. So:
+is 5 MB. The agents' transcripts are 2.3 GB, but they belong to the agents. The
+scan reads them in place. An import copies each session's history into ttyl,
+capped at 200 messages (10.2 MB for the owner's 30 days), since an agent can
+delete or move its transcript later. So:
 - each index has a byte cap that fails loudly, and the mate is asked to merge
   subjects as it nears it
 - the wrap-up is where a session's lessons get filed
@@ -271,13 +279,18 @@ enormous transcript around. Its continuity comes from its memory and journal.
    - mate M, continuing its current session
    - mate M, **switching back to** session S
    - mate M, clearing into a new session titled T
+   - mate M, **picking up** session S from the project's backlog, which recall
+     found for the message (5.6)
    - a **new mate** (name, role), proposed to the owner
 3. **Any failure goes to the lead:** a timeout, an answer that can't be read,
    or a mate or session that doesn't exist.
 
 The box shows what happened as a chip, for example "→ eng · ↩ resumed 'login
-fix'". One key undoes it (back to the input with the message), and one key
-reassigns it to another mate.
+fix'" or "→ eng · picked up 'login fix' from the backlog (Codex)". One key
+undoes it (back to the input with the message), and one key reassigns it to
+another mate. Before the mate moves into a session it picked up, an undo puts
+the session back in the backlog, and a reassign gives the session and the
+message to the other mate.
 
 **New mates are proposed, never created silently.** A proposal reads, for
 example: "new mate: billing (payments, Stripe webhooks)". ⏎ creates the mate
@@ -325,7 +338,9 @@ run limits and the huddle stand-up, and gain nothing. What changes underneath:
 ### Importing from other agents
 
 **The scan** runs in ttyld and covers every agent ttyl runs:
-- **Claude, Codex and Gemini:** from their session files.
+- **Claude, Codex and Gemini:** from their session files. Gemini CLI is never
+  started to scan: it can't list, and starting its ACP server registers the
+  folder and writes a chat file.
 - **Antigravity, OpenCode, Cursor** and any other ACP agent that advertises
   `session/list`: a global list, through a short-lived helper in the channel
   (`ttyl-sdk` with an argument: `initialize`, then `session/list` with cursors).
@@ -346,7 +361,8 @@ Each session's starting folder resolves to a project the way T3 does it:
 - ttyl's data folder, the memory folder (`~/ttyl/memory`) and the mates'
   folders (`~/ttyl/profiles/*/workspaces`)
 - Codex threads with `originator: "ttyl"`
-- any native id already in a mate's SDK folder or already imported
+- any native id ttyl's own workers made (the `native_ids` ledger, every
+  `sessions.native_id`, a mate's resume file) or already imported
 
 **What the owner sees** is a list of candidate projects:
 - folder, repository, the agents whose sessions are there, the number of
@@ -370,7 +386,9 @@ Projects that are new and active in the last 30 days are ticked by default.
 - **No duplicates.** Importing again skips sessions that haven't changed, and
   refreshes one that changed and that no mate has touched.
 
-**Picking up an imported session** goes through the router like any message:
+**Picking up an imported session** goes through the router like any message,
+or the owner's hand (⌘K "Pick up from the backlog…" and
+`POST /v1/sessions/{id}/pickup`):
 - A mate on the same agent resumes it natively.
 - Any other mate gets the brief.
 - **Claude sessions need care** before a native resume:
@@ -409,6 +427,9 @@ now. Projects, mates and sessions can number in the hundreds.
   never calls the Claude API with a subscription token (rule 4).
 - **Resuming** uses each agent's own resume through the same unmodified
   binaries.
+- **Listing ACP sessions writes in the agent's home:** a log, and Cursor's
+  project folder for ttyl's scan folder. So the helper runs from one folder,
+  and the scan never starts Gemini CLI.
 
 ## Phases
 
@@ -481,10 +502,12 @@ Made by Lucas on 2026-11-30.
   unmeasured. There is no skip by recency: the proxy found that a prompt
   within a minute of the last one went to the same conversation only 47% of
   the time, and the sticky rule already covers a conversation in progress.
-- **Claude sessions in worktree projects.** A native resume needs the session's
-  original folder, but in a project with worktrees on, mates run in their own
-  worktree. The likely answer: a session runs in the folder it started in,
-  and a new session follows the project's worktree setting.
+- **Claude sessions in worktree projects:** settled in
+  [PROJECTS-PHASE-5.md](PROJECTS-PHASE-5.md) (Question 4). An imported session
+  runs in its own folder when that folder is the project's and isn't the
+  owner's main checkout of a worktree project. There, the mate works in its
+  own worktree with the history and a brief. A new session follows the
+  project's worktree setting.
 - **What "closing" a mate becomes:** decided in 2.4. It is archiving: the
   mate leaves the roster, its memory is saved and its sessions are kept,
   archived, and it can be reopened for 30 days.

@@ -469,22 +469,36 @@ pub(super) fn search(
 }
 
 /// What [`project_hits`] reads: every roster mate's memory (`?3`, a JSON
-/// list of ids), the project's memory and backlog sessions, and every
-/// session in the project of a mate in the roster, best match first.
+/// list of ids), the project's memory, and every session in the project of
+/// a mate in the roster, best match first. [`backlog_hits`] reads the
+/// backlog.
 const PROJECT_SEARCH: &str = "
 SELECT d.kind, d.mate_id, d.source, d.title, snippet(recall_fts, 1, '', '', '…', 16)
 FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
 WHERE recall_fts MATCH ?1
-  AND (d.mate_id IS NULL AND d.workspace = ?2
+  AND (d.mate_id IS NULL AND d.kind = 'memory' AND d.workspace = ?2
        OR d.mate_id IN (SELECT value FROM json_each(?3))
           AND (d.kind = 'memory' OR d.workspace = ?2))
 ORDER BY bm25(recall_fts), d.updated_at DESC
 LIMIT 40";
 
+/// What [`backlog_hits`] reads: project `?2`'s backlog sessions, best match
+/// first, at most `?3`.
+const BACKLOG_SEARCH: &str = "
+SELECT s.id, s.title, i.agent, i.last_active
+FROM recall_fts JOIN recall_docs d ON d.id = recall_fts.rowid
+JOIN sessions s ON s.id = d.source
+JOIN imports i ON i.session_id = s.id
+WHERE recall_fts MATCH ?1
+  AND d.kind = 'journal' AND d.mate_id IS NULL AND d.workspace = ?2
+  AND s.state = 'backlog' AND s.mate_id IS NULL
+ORDER BY bm25(recall_fts), d.updated_at DESC
+LIMIT ?3";
+
 /// A recall hit across a project, for the router.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct ProjectHit {
-    /// Its mate, `None` for the project's memory and a backlog session.
+    /// Its mate, `None` for the project's memory.
     pub mate_id: Option<String>,
     /// The session it is, `None` for a memory subject.
     pub session: Option<String>,
@@ -541,6 +555,42 @@ pub(super) fn project_hits(
         }
     }
     Ok(out)
+}
+
+/// A backlog session recall found across a project, for the router
+/// (docs/PROJECTS-PHASE-5.md, 5.6).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct BacklogHit {
+    pub session: String,
+    pub title: String,
+    /// The agent it ran on, outside ttyl.
+    pub agent: String,
+    /// Its last turn there (Unix ms).
+    pub last_active: i64,
+}
+
+/// What `query` finds in project `n`'s backlog: at most `limit` sessions,
+/// best first. A hit counts as no use.
+pub(super) fn backlog_hits(
+    db: &Connection,
+    n: u32,
+    query: &str,
+    limit: usize,
+) -> rusqlite::Result<Vec<BacklogHit>> {
+    let words = words(query);
+    if words.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    db.prepare(BACKLOG_SEARCH)?
+        .query_map(params![any_of(&words), n, limit as i64], |r| {
+            Ok(BacklogHit {
+                session: r.get(0)?,
+                title: r.get(1)?,
+                agent: r.get(2)?,
+                last_active: r.get(3)?,
+            })
+        })?
+        .collect()
 }
 
 impl Hit {

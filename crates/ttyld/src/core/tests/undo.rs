@@ -4,9 +4,11 @@
 use std::time::{Duration, Instant};
 
 use super::router::{
-    answering, calls, current_session, decided, message_of, routed, routed_fixture, script, team,
+    answering, box_of, calls, current_session, decided, message_of, pick, routed, routed_fixture,
+    script, shelved, shelved_on, team, until_in, wrap_up_asked, wrap_up_with, ASKED, PICKED, SENT,
 };
 use super::*;
+use crate::core::routes::{transition, Effect, Move, Refused, Stage};
 use ttyl_api::api::{RouteDecision, RouteState, RouteView};
 
 fn route_of(f: &Fixture, id: &str) -> RouteView {
@@ -38,7 +40,12 @@ fn refused<T: std::fmt::Debug>(r: Result<T>) -> String {
 
 /// The router picks `eng`, `secs` after it is asked.
 fn slow_eng(f: &Fixture, secs: f32) {
-    answering(f, r#"{"mate": "eng"}"#);
+    slow(f, r#"{"mate": "eng"}"#, secs);
+}
+
+/// The router answers `answer`, `secs` after it is asked.
+fn slow(f: &Fixture, answer: &str, secs: f32) {
+    answering(f, answer);
     script(
         f,
         &format!("cat > question.json; echo called >> calls; sleep {secs}; cat answer.json"),
@@ -354,4 +361,423 @@ async fn an_undo_before_the_worker_takes_it_tells_the_agent_nothing() {
         next_prompt(&f, &eng.id, &mut rx, "look at the README"),
         "look at the README"
     );
+}
+
+// ---- a pickup's message (docs/PROJECTS-PHASE-5.md, 5.6) -----------------
+
+#[test]
+fn the_table_moves_a_pickup_by_where_its_message_stands() {
+    use RouteState::{Reassigned, Undone};
+    let cells = [
+        (Stage::Deciding, Move::Undo, Ok((Effect::Drop, Undone))),
+        (
+            Stage::Deciding,
+            Move::Reassign,
+            Ok((Effect::Drop, Reassigned)),
+        ),
+        (Stage::PickedUp, Move::Undo, Ok((Effect::Shelve, Undone))),
+        (
+            Stage::PickedUp,
+            Move::Reassign,
+            Ok((Effect::PassOn, Reassigned)),
+        ),
+        (Stage::PickedUp, Move::Accept, Err(Refused::NotProposed)),
+        (Stage::Taken, Move::Undo, Ok((Effect::Withdraw, Undone))),
+        (
+            Stage::Taken,
+            Move::Reassign,
+            Ok((Effect::Withdraw, Reassigned)),
+        ),
+        (Stage::Answered, Move::Undo, Err(Refused::Answered)),
+        (
+            Stage::Answered,
+            Move::Reassign,
+            Ok((Effect::Keep, Reassigned)),
+        ),
+    ];
+    for (stage, by, want) in cells {
+        assert_eq!(transition(stage, by), want, "{stage:?} {by:?}");
+    }
+}
+
+/// Backlog session `s`: its mate, its state, and its messages that are
+/// nobody's.
+fn shelf_of(f: &Fixture, s: &str) -> (Option<String>, SessionState, i64) {
+    f.core
+        .lock()
+        .db
+        .query_row(
+            "SELECT mate_id, state,
+                    (SELECT count(*) FROM messages WHERE session_id = ?1 AND mate_id = '')
+             FROM sessions WHERE id = ?1",
+            [s],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    SessionState::parse(&r.get::<_, String>(1)?),
+                    r.get(2)?,
+                ))
+            },
+        )
+        .unwrap()
+}
+
+/// In the backlog as the import left it: nobody's, with its two messages.
+fn in_backlog() -> (Option<String>, SessionState, i64) {
+    (None, SessionState::Backlog, 2)
+}
+
+/// `mate` has a session of its own with an answered message, so a pickup
+/// waits for it to wrap that up: its channel and that session.
+fn busy(f: &Fixture, mate: &str) -> ((u64, mpsc::UnboundedReceiver<DaemonFrame>), String) {
+    let (conn, rx) = connect(&f.core, mate);
+    f.core.send(to(&[mate], "run the tests")).unwrap();
+    reply(&f.core, mate, conn, "All green.");
+    ((conn, rx), current_session(f, mate))
+}
+
+/// Waits until `mate` wraps its session up to move to another.
+async fn wrapping(f: &Fixture, mate: &str) {
+    let until = Instant::now() + Duration::from_secs(10);
+    while f.core.lock().live[mate].wrap_up.is_none() {
+        assert!(Instant::now() < until, "{mate} never wrapped up");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_pickup_undone_or_reassigned_while_the_router_decides_leaves_the_backlog_alone() {
+    let f = routed_fixture();
+    let (_pm, eng, review) = team(&f);
+    let s = shelved(&f, "th_login", "login redirect loop", ASKED);
+    slow(&f, &pick("eng", &s), 0.4);
+
+    let id = routed(&f, 1, SENT).route.unwrap().id;
+    calling(&f, 1).await;
+    assert_eq!(f.core.undo_route(&id).unwrap().text, SENT);
+    router_done(&f, 1).await;
+    assert!(box_of(&f, &eng.id).is_empty(), "the answer reached eng");
+    assert_eq!(shelf_of(&f, &s), in_backlog());
+
+    let id = routed(&f, 1, SENT).route.unwrap().id;
+    calling(&f, 2).await;
+    let new = f.core.reassign_route(&id, &review.id).unwrap();
+    assert_eq!(
+        new.decision,
+        Some(RouteDecision::Continue {
+            mate_id: review.id.clone()
+        })
+    );
+    assert_eq!(asked_of(&f, &review.id), [line(SENT, false)]);
+    router_done(&f, 2).await;
+    assert!(box_of(&f, &eng.id).is_empty(), "the answer reached eng");
+    assert_eq!(shelf_of(&f, &s), in_backlog());
+}
+
+#[tokio::test]
+async fn before_the_mate_moves_in_an_undo_puts_the_session_back_in_the_backlog() {
+    let f = routed_fixture();
+    let (_pm, eng, _review) = team(&f);
+    let s = shelved(&f, "th_login", "login redirect loop", ASKED);
+    let (mut chan, own) = busy(&f, &eng.id);
+    let before = box_of(&f, &eng.id);
+    answering(&f, &pick("eng", &s));
+    let route = decided(&f, &routed(&f, 1, SENT)).await;
+    assert_eq!(box_of(&f, &eng.id).len(), before.len() + 4);
+    wrapping(&f, &eng.id).await;
+
+    let (_, mut stream) = f.core.subscribe();
+    let back = f.core.undo_route(&route.id).unwrap();
+    assert_eq!(
+        (back.text.as_str(), back.route.state),
+        (SENT, RouteState::Undone)
+    );
+    // As the import left it, last active when it was, and eng's box is
+    // eng's own again.
+    assert_eq!(shelf_of(&f, &s), in_backlog());
+    let listed = f
+        .core
+        .workspace_sessions_in(1, Some(SessionState::Backlog), None, 10)
+        .unwrap();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|v| (v.id.as_str(), v.title.as_str()))
+            .collect::<Vec<_>>(),
+        [(s.as_str(), "login redirect loop")]
+    );
+    assert_eq!(listed[0].updated_at, 1_762_948_800_000);
+    assert_eq!(box_of(&f, &eng.id), before);
+    // The app hears that the four rows left eng's box and the session came back.
+    let mut left = 0;
+    let mut back_in = false;
+    while let Ok(ev) = stream.try_recv() {
+        match ev {
+            StreamEvent::MessageDeleted { mate_id, .. } => left += usize::from(mate_id == eng.id),
+            StreamEvent::Session { session } if session.id == s => {
+                back_in = session.state == SessionState::Backlog && session.mate_id.is_none()
+            }
+            _ => {}
+        }
+    }
+    assert!(left >= 4 && back_in, "{left} rows left, back in: {back_in}");
+
+    // eng wraps its own session up and stays there.
+    wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
+    assert_eq!(current_session(&f, &eng.id), own);
+    // It can be picked up again, once.
+    f.core.pick_up(&s, &eng.id).unwrap();
+    let shown = box_of(&f, &eng.id);
+    let once = |text: &str| shown.iter().filter(|(_, t)| t == text).count() == 1;
+    assert!(
+        once(PICKED) && once(ASKED) && !shown.iter().any(|(_, t)| t == SENT),
+        "{shown:?}"
+    );
+}
+
+#[tokio::test]
+async fn before_the_mate_moves_in_a_reassign_gives_the_session_and_the_message_on() {
+    let f = routed_fixture();
+    let (_pm, eng, review) = team(&f);
+    let s = shelved(&f, "th_login", "login redirect loop", ASKED);
+    let (mut chan, own) = busy(&f, &eng.id);
+    let before = box_of(&f, &eng.id);
+    answering(&f, &pick("eng", &s));
+    let route = decided(&f, &routed(&f, 1, SENT)).await;
+    wrapping(&f, &eng.id).await;
+
+    let new = f.core.reassign_route(&route.id, &review.id).unwrap();
+    assert_eq!(
+        (new.rule, new.reassigned_from.as_deref()),
+        (RouteRule::Owner, Some(eng.id.as_str()))
+    );
+    assert_eq!(
+        new.decision,
+        Some(RouteDecision::PickUp {
+            mate_id: review.id.clone(),
+            session_id: s.clone()
+        })
+    );
+    assert_eq!(new.session_title.as_deref(), Some("login redirect loop"));
+    assert_eq!(
+        message_of(&f, &new.id),
+        (review.id.clone(), SENT.into(), Some(s.clone()))
+    );
+    let old = route_of(&f, &route.id);
+    assert_eq!(
+        (old.state, old.reassigned_to),
+        (RouteState::Reassigned, Some(review.id.clone()))
+    );
+    // review picked it up as eng would have, and moves in: it has nothing
+    // of its own to wrap up.
+    assert_eq!(
+        box_of(&f, &review.id),
+        [
+            (Role::System, PICKED.into()),
+            (Role::User, ASKED.into()),
+            (Role::Mate, "The callback sets the cookie twice.".into()),
+            (Role::User, SENT.into()),
+        ]
+    );
+    until_in(&f, &review.id, &s).await;
+    // eng never had it, and stays in its own session.
+    assert_eq!(box_of(&f, &eng.id), before);
+    wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
+    assert_eq!(current_session(&f, &eng.id), own);
+}
+
+#[tokio::test]
+async fn a_pickup_undone_or_reassigned_while_its_mate_leaves_for_it_stays_where_the_owner_put_it() {
+    for reassign in [false, true] {
+        let f = routed_fixture();
+        let _pm = in_ws(&f.core, "pm", None, 1);
+        let eng = f
+            .core
+            .create(CreateMate {
+                name: Some("eng".into()),
+                model: Some("antigravity".into()),
+                workspace: Some(1),
+                ..Default::default()
+            })
+            .unwrap();
+        let review = in_ws(&f.core, "review", None, 1);
+        // An Antigravity conversation: before eng moves in, ttyld asks
+        // Antigravity whether the owner left it, outside the lock. That
+        // ask waits while there is a `hold`.
+        let s = shelved_on(
+            &f,
+            "antigravity",
+            "acp",
+            "th_login",
+            "login redirect loop",
+            ASKED,
+        );
+        let ((conn, mut rx), own) = busy(&f, &eng.id);
+        answering(&f, &pick("eng", &s));
+        let (hold, asked) = (f._dir.path().join("hold"), f._dir.path().join("asked"));
+        script(
+            &f,
+            &format!(
+                r#"if [ "$TTYL_SESSIONS" = 1 ]; then
+                     cat > /dev/null; echo >> '{asked}'
+                     while [ -e '{hold}' ]; do sleep 0.02; done
+                     echo '{{"lists":true,"sessions":[]}}'
+                   else
+                     cat > question.json; echo called >> calls; cat answer.json
+                   fi"#,
+                asked = asked.display(),
+                hold = hold.display()
+            ),
+        );
+        std::fs::write(&hold, "").unwrap();
+        let route = decided(&f, &routed(&f, 1, SENT)).await;
+
+        // eng answers its wrap-up, and the owner moves the pickup while
+        // Antigravity is asked.
+        wrap_up_asked(&eng.id, &mut rx).await;
+        let core = Arc::clone(&f.core);
+        let id = eng.id.clone();
+        let wrapped = std::thread::spawn(move || reply(&core, &id, conn, "Ran the tests."));
+        let until = Instant::now() + Duration::from_secs(10);
+        while !asked.exists() {
+            assert!(Instant::now() < until, "Antigravity was never asked");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        if reassign {
+            f.core.reassign_route(&route.id, &review.id).unwrap();
+        } else {
+            f.core.undo_route(&route.id).unwrap();
+        }
+        std::fs::remove_file(&hold).unwrap();
+        wrapped.join().unwrap();
+
+        // eng stays in its own session, and the session is where the owner
+        // put it: back in the backlog, or review's.
+        assert_eq!(current_session(&f, &eng.id), own, "reassign: {reassign}");
+        if reassign {
+            until_in(&f, &review.id, &s).await;
+            let (mate, state, _) = shelf_of(&f, &s);
+            assert_eq!(
+                (mate.as_deref(), state),
+                (Some(review.id.as_str()), SessionState::Active)
+            );
+        } else {
+            assert_eq!(shelf_of(&f, &s), in_backlog());
+        }
+    }
+}
+
+#[tokio::test]
+async fn with_a_second_message_waiting_there_a_pickups_undo_or_reassign_takes_only_its_own() {
+    const AGAIN: &str = "the login redirect drops the cart too";
+    for reassign in [false, true] {
+        let f = routed_fixture();
+        let (_pm, eng, review) = team(&f);
+        let s = shelved(&f, "th_login", "login redirect loop", ASKED);
+        let (mut chan, _own) = busy(&f, &eng.id);
+        answering(&f, &pick("eng", &s));
+        let first = decided(&f, &routed(&f, 1, SENT)).await;
+        wrapping(&f, &eng.id).await;
+        // While eng wraps up, the router sends it a second message there:
+        // the session is eng's now, so it switches back to it.
+        let second = decided(&f, &routed(&f, 1, AGAIN)).await;
+        assert_eq!(
+            second.decision,
+            Some(RouteDecision::SwitchBack {
+                mate_id: eng.id.clone(),
+                session_id: s.clone()
+            })
+        );
+
+        if reassign {
+            let new = f.core.reassign_route(&first.id, &review.id).unwrap();
+            assert_eq!(
+                new.decision,
+                Some(RouteDecision::Continue {
+                    mate_id: review.id.clone()
+                })
+            );
+            assert_eq!(asked_of(&f, &review.id), [line(SENT, false)]);
+        } else {
+            assert_eq!(f.core.undo_route(&first.id).unwrap().text, SENT);
+        }
+        // Only the first message went. The session stays eng's, with its
+        // history, the pickup's line and the second message, and eng
+        // moves in once it has wrapped up.
+        let shown = box_of(&f, &eng.id);
+        let has = |text: &str| shown.iter().any(|(_, t)| t == text);
+        assert!(
+            has(PICKED) && has(ASKED) && has(AGAIN) && !has(SENT),
+            "reassign: {reassign}: {shown:?}"
+        );
+        assert_eq!(
+            message_of(&f, &second.id),
+            (eng.id.clone(), AGAIN.into(), Some(s.clone()))
+        );
+        wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
+        until_in(&f, &eng.id, &s).await;
+    }
+}
+
+#[tokio::test]
+async fn once_the_mate_took_a_pickup_an_undo_or_a_reassign_withdraws_it_and_the_session_stays() {
+    let f = routed_fixture();
+    let (pm, eng, review) = team(&f);
+    let a = shelved(&f, "th_a", "login redirect loop", ASKED);
+    let b = shelved(&f, "th_b", "logout button stays", "the logout button stays");
+    // Nothing of its own to wrap up: the mate moves in at once, and its
+    // worker takes the message.
+    let taken = async |mate: &MateView, s: &str, text: &str| {
+        answering(&f, &pick(mate.name.as_deref().unwrap(), s));
+        let route = decided(&f, &routed(&f, 1, text)).await;
+        until_in(&f, &mate.id, s).await;
+        let (_c, mut rx) = connect(&f.core, &mate.id);
+        assert!(events(&mut rx).iter().any(|(c, _)| c == text));
+        (route, rx)
+    };
+
+    let (route, mut rx) = taken(&eng, &a, SENT).await;
+    f.core.undo_route(&route.id).unwrap();
+    assert!(stopped(&mut rx), "the turn went on");
+    assert_eq!(asked_of(&f, &eng.id).last(), Some(&line(SENT, true)));
+    assert_eq!(shelf_of(&f, &a).0.as_deref(), Some(eng.id.as_str()));
+    assert_eq!(current_session(&f, &eng.id), a);
+
+    let (route, mut rx) = taken(&pm, &b, "the logout button is back").await;
+    f.core.reassign_route(&route.id, &review.id).unwrap();
+    assert!(stopped(&mut rx), "the turn went on");
+    assert_eq!(
+        asked_of(&f, &pm.id).last(),
+        Some(&line("the logout button is back", true))
+    );
+    assert_eq!(
+        asked_of(&f, &review.id),
+        [line("the logout button is back", false)]
+    );
+    assert_eq!(shelf_of(&f, &b).0.as_deref(), Some(pm.id.as_str()));
+    assert_eq!(current_session(&f, &pm.id), b);
+}
+
+#[tokio::test]
+async fn after_an_answer_a_pickups_undo_is_refused_and_a_reassign_leaves_the_session() {
+    let f = routed_fixture();
+    let (_pm, eng, review) = team(&f);
+    let s = shelved(&f, "th_login", "login redirect loop", ASKED);
+    answering(&f, &pick("eng", &s));
+    let route = decided(&f, &routed(&f, 1, SENT)).await;
+    until_in(&f, &eng.id, &s).await;
+    let (conn, _rx) = connect(&f.core, &eng.id);
+    reply(
+        &f.core,
+        &eng.id,
+        conn,
+        "The redirect is back: the deploy reverted #57.",
+    );
+
+    let why = refused(f.core.undo_route(&route.id));
+    assert!(why.contains("eng already answered it"), "{why}");
+    f.core.reassign_route(&route.id, &review.id).unwrap();
+    assert_eq!(asked_of(&f, &review.id), [line(SENT, false)]);
+    assert_eq!(shelf_of(&f, &s).0.as_deref(), Some(eng.id.as_str()));
+    assert_eq!(current_session(&f, &eng.id), s);
 }

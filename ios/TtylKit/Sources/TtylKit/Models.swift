@@ -675,11 +675,14 @@ public enum RouteDecision: Equatable, Sendable {
     case clear(mateId: String, title: String?)
     /// A new mate, which waits for you; `mateId` is the one your accept started.
     case propose(name: String, role: String, mateId: String?)
+    /// A session from the project's backlog, which the mate picks up: the
+    /// message waits after its history (docs/PROJECTS-PHASE-5.md, 5.6).
+    case pickUp(mateId: String, sessionId: String)
 
     /// The mate it sends the message to; none for a proposal not accepted yet.
     public var mateId: String? {
         switch self {
-        case .continue(let id), .switchBack(let id, _), .clear(let id, _): return id
+        case .continue(let id), .switchBack(let id, _), .clear(let id, _), .pickUp(let id, _): return id
         case .propose(_, _, let id): return id
         }
     }
@@ -687,7 +690,7 @@ public enum RouteDecision: Equatable, Sendable {
 
 extension RouteDecision: Codable {
     // ttyld tags each with its name: `{"switch_back": {"mate_id": …, "session_id": …}}`.
-    enum Kind: String, CodingKey { case `continue`, switchBack, clear, propose }
+    enum Kind: String, CodingKey { case `continue`, switchBack, clear, propose, pickUp }
     enum Field: String, CodingKey { case mateId, sessionId, title, name, role }
 
     public init(from decoder: Decoder) throws {
@@ -709,6 +712,9 @@ extension RouteDecision: Codable {
             self = .propose(name: try f.decode(String.self, forKey: .name),
                             role: try f.decodeIfPresent(String.self, forKey: .role) ?? "",
                             mateId: try f.decodeIfPresent(String.self, forKey: .mateId))
+        case .pickUp:
+            self = .pickUp(mateId: try f.decode(String.self, forKey: .mateId),
+                           sessionId: try f.decode(String.self, forKey: .sessionId))
         }
     }
 
@@ -731,6 +737,10 @@ extension RouteDecision: Codable {
             try f.encode(name, forKey: .name)
             try f.encode(role, forKey: .role)
             try f.encodeIfPresent(id, forKey: .mateId)
+        case .pickUp(let id, let session):
+            var f = c.nestedContainer(keyedBy: Field.self, forKey: .pickUp)
+            try f.encode(id, forKey: .mateId)
+            try f.encode(session, forKey: .sessionId)
         }
     }
 }
@@ -746,8 +756,10 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
     public var decision: RouteDecision?
     /// Why it went to the lead: `timeout`, `no such mate`, ….
     public var why: String?
-    /// The session it went into, after a switch back or a clear.
+    /// The session it went into, after a switch back, a clear or a pickup.
     public var sessionTitle: String?
+    /// On a pickup: the agent its backlog session ran on, outside ttyl (`codex`).
+    public var pickedUpFrom: String?
     /// On a reassign's route: the mate you took it from.
     public var reassignedFrom: String?
     /// On a reassigned route: the mate you sent it to.
@@ -758,15 +770,16 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
     public var text: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, rule, state, workspace, decision, why, sessionTitle, reassignedFrom, reassignedTo, from, text
+        case id, rule, state, workspace, decision, why, sessionTitle, pickedUpFrom, reassignedFrom, reassignedTo, from, text
     }
 
     public init(id: String, rule: RouteRule, state: RouteState, workspace: Int = 1,
                 decision: RouteDecision? = nil, why: String? = nil, sessionTitle: String? = nil,
-                reassignedFrom: String? = nil, reassignedTo: String? = nil, from: String? = nil,
-                text: String? = nil) {
+                pickedUpFrom: String? = nil, reassignedFrom: String? = nil, reassignedTo: String? = nil,
+                from: String? = nil, text: String? = nil) {
         self.id = id; self.rule = rule; self.state = state; self.workspace = workspace
         self.decision = decision; self.why = why; self.sessionTitle = sessionTitle
+        self.pickedUpFrom = pickedUpFrom
         self.reassignedFrom = reassignedFrom; self.reassignedTo = reassignedTo
         self.from = from; self.text = text
     }
@@ -780,6 +793,7 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
         decision = try? c.decodeIfPresent(RouteDecision.self, forKey: .decision)
         why = try c.decodeIfPresent(String.self, forKey: .why)
         sessionTitle = try c.decodeIfPresent(String.self, forKey: .sessionTitle)
+        pickedUpFrom = try c.decodeIfPresent(String.self, forKey: .pickedUpFrom)
         reassignedFrom = try c.decodeIfPresent(String.self, forKey: .reassignedFrom)
         reassignedTo = try c.decodeIfPresent(String.self, forKey: .reassignedTo)
         from = try c.decodeIfPresent(String.self, forKey: .from)
@@ -822,6 +836,7 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
         case .clear(_, let title): return .newSession(to: to, title: sessionTitle ?? title ?? "")
         case .propose: return .newMate(to: to)
         case .continue: return .sent(to: to)
+        case .pickUp: return .pickedUp(to: to, title: sessionTitle ?? "", agent: pickedUpFrom ?? "")
         }
     }
 }
@@ -834,6 +849,8 @@ public enum RouteChip: Equatable, Sendable {
     case sent(to: String)
     case resumed(to: String, title: String)
     case newSession(to: String, title: String)
+    /// A session from the backlog that ran on `agent` (an agent id), which `to` picked up.
+    case pickedUp(to: String, title: String, agent: String)
     /// The mate your accept of a proposal started.
     case newMate(to: String)
     /// The router failed, so the lead got it.

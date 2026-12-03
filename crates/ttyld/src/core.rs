@@ -13,8 +13,8 @@ use tokio::sync::{broadcast, mpsc};
 use ttyl_api::api::{
     ApprovalView, ArchivedMate, ArtifactKind, ArtifactRef, AttachIn, Attachment, AttachmentKind,
     CreateMate, Delivery, FileRef, MateView, MessageView, PatchMate, PermissionMode, QueuedMessage,
-    Role, RouteRule, RouteView, SearchSource, SearchStatus, SearchView, SendMessage, SendResult,
-    SessionState, StreamEvent, WindowState, EFFORT_LEVELS,
+    Role, RouteDecision, RouteRule, RouteView, SearchSource, SearchStatus, SearchView, SendMessage,
+    SendResult, SessionState, StreamEvent, WindowState, EFFORT_LEVELS,
 };
 use ttyl_api::channel::{Behavior, ChannelFrame, DaemonFrame, EventKind, EventMeta};
 use ttyl_api::{sanitize_emoji, validate_name, ChannelState, Status};
@@ -1757,8 +1757,8 @@ impl Core {
             Some(About::Route(route)) => {
                 msg.route = Some(Box::new(routes::link(&inner.db, &route, &msg)?))
             }
-            Some(About::Reassign(old, n)) => {
-                msg.route = Some(Box::new(routes::replace(inner, &old, n, &msg)?))
+            Some(About::Reassign(old, n, decision)) => {
+                msg.route = Some(Box::new(routes::replace(inner, &old, n, &msg, decision)?))
             }
             None => {}
         }
@@ -3259,9 +3259,9 @@ enum About {
     Fixed(RouteRule, Option<u32>),
     /// A routed message, and its deciding route (core/router.rs).
     Route(String),
-    /// An owner's reassign: the route it replaces, and that route's
-    /// project (core/routes.rs).
-    Reassign(String, u32),
+    /// An owner's reassign: the route it replaces, that route's project,
+    /// and where the new route sends the message (core/routes.rs).
+    Reassign(String, u32, RouteDecision),
 }
 
 /// The session of the mate's an owner message goes into
@@ -3899,15 +3899,23 @@ macro_rules! route_json {
                                     OR json_type(r.decision, '$.clear') IS NOT NULL
                              THEN (SELECT s.title FROM messages x
                                    JOIN sessions s ON s.id = x.session_id
-                                   WHERE x.id = r.msg_id) END,
+                                   WHERE x.id = r.msg_id)
+                             WHEN json_type(r.decision, '$.pick_up') IS NOT NULL
+                             THEN (SELECT s.title FROM sessions s
+                                   WHERE s.id = json_extract(r.decision, '$.pick_up.session_id')) END,
+            'picked_up_from', CASE WHEN json_type(r.decision, '$.pick_up') IS NOT NULL
+                              THEN (SELECT i.agent FROM imports i
+                                    WHERE i.session_id = json_extract(r.decision, '$.pick_up.session_id')) END,
             'reassigned_from', CASE WHEN r.rule = 'owner'
                                THEN (SELECT COALESCE(json_extract(o.decision, '$.continue.mate_id'),
                                                      json_extract(o.decision, '$.switch_back.mate_id'),
                                                      json_extract(o.decision, '$.clear.mate_id'),
-                                                     json_extract(o.decision, '$.propose.mate_id'))
+                                                     json_extract(o.decision, '$.propose.mate_id'),
+                                                     json_extract(o.decision, '$.pick_up.mate_id'))
                                      FROM routes o WHERE o.replaced_by = r.id) END,
             'reassigned_to', CASE WHEN r.replaced_by IS NOT NULL
-                             THEN (SELECT json_extract(n.decision, '$.continue.mate_id')
+                             THEN (SELECT COALESCE(json_extract(n.decision, '$.continue.mate_id'),
+                                                   json_extract(n.decision, '$.pick_up.mate_id'))
                                    FROM routes n WHERE n.id = r.replaced_by) END,
             'from', r.from_id,
             'text', CASE WHEN r.state = 'proposed' THEN NULLIF(r.text, '') END)"
