@@ -133,28 +133,95 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 
 **Keyboard shortcuts**
 
-| Shortcut | Action |
-| --- | --- |
-| Global hotkey (default `⌥Space`) | Bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it |
-| `⌘L` | From a box or the huddle: back to the input bar |
-| `⌘K` | The command palette over the input bar (mates, workspaces, boxes, settings and every / command) |
-| `⌘J` | Toggle the keyboard between the input bar and the addressed mate's box, so arrows, Page Up/Down and Space scroll its messages |
-| `⌘1` to `⌘9` | Switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
-| `⌘0` | The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate |
-| `⌘⏎` | With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again. On an empty field it allows an approval or a merge, as before |
-| `⌘N` | New conversation (clear the target) |
-| `⌘.` | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |
-| `⌘Z` / `⌘R` | With the field empty, for 30 seconds after a routed send: undo its route (the text comes back to the field) or reassign it to a mate you pick (1–9 or a name, then ⏎). Otherwise ⌘Z undoes typing |
-| `↑` / `↓` | In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent) |
-| `⌥↑` | Take the newest queued message back into the input bar to edit |
-| `⌥⏎` | Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue)) |
-| `⌘⇧V` | Paste inline, however long (a long `⌘V` paste goes as a text file) |
-| `⌘M` | Minimize the focused box to the dock (in the input bar: the addressed mate's box) |
-| `⌘⇧E` | Expand or shrink the focused box, or from the input bar the addressed mate's box |
-| `⌘⇧F` | Focus mode on the focused box, or from the input bar the addressed mate's box |
-| `⌘W` | Hide the focused box, or from the input bar the addressed mate's box (the mate keeps running in the dock) |
-| `⌘⇧W` | Archive the mate: it leaves the roster after a confirmation in the box, and its sessions are kept. From the input bar it asks about the addressed mate, with the keyboard on the confirmation. Also ⌥-click the box's ×, or right-click its dock icon → Archive mate… |
-| Push-to-talk key (default: hold `⌃⌥Space`) | Record while held |
+<!-- keys:spec start: `bun run keys:spec` writes this table from app/src/lib/keys.ts -->
+
+| Shortcut | Where | Action |
+| --- | --- | --- |
+| `⌥Space` | Anywhere on the Mac | The global hotkey (Settings changes it): bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it |
+| `⌃⌥Space` | Anywhere on the Mac | Push to talk (Settings changes it): record while held |
+| `⌥⌘V` | Anywhere on the Mac | Switch between open mic and push to talk |
+| `⌘L` | The window | From a box or the huddle: back to the input bar |
+| `⌘K` | The window | The command palette over the input bar (mates, workspaces, boxes, settings and every / command) |
+| `⌘1` to `⌘9` | The window | Switch the input to mate 1 to 9, open its box, and put the caret in the input bar |
+| `⌘0` | The window | The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate |
+| `⌘B` | The window | The Inbox column: every workspace’s mates by what they need; again to close it |
+| `⌥⌘A` | The window | Arrange the boxes |
+| `⌥⌘M` | The window | Minimize every box; again to bring them back |
+| `` ⌘` `` | The window | The next box |
+| `⏎` | The input bar | Send |
+| `⌘⏎` | The input bar | With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again |
+| `⌥⏎` | The input bar | Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue)) |
+| `⌘⇧V` | The input bar | Paste inline, however long (a long `⌘V` paste goes as a text file) |
+| `⌘S` | The input bar | Stash the draft; on an empty field, bring the newest back |
+| `⌘N` | The input bar | New conversation (clear the target) |
+| `⌘.` | The input bar | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |
+| `⌘Z` | The input bar | With the field empty, for 30 seconds after a routed send: undo its route (the text comes back to the field). Otherwise ⌘Z undoes typing |
+| `⌘R` | The input bar | With the field empty, for 30 seconds after a routed send: reassign it to a mate you pick (1–9 or a name, then ⏎) |
+| `↑` / `↓` | The input bar | In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent) |
+| `⌥↑` | The input bar | Take the newest queued message back into the input bar to edit |
+| `Esc` | The input bar | Clear the field, then the target, then hide the huddle |
+| `⌫` | The input bar | On an empty field: drop the last target |
+| `⌘J` | The input bar | Move the keyboard to the addressed mate’s box, so arrows, Page Up/Down and Space scroll its messages |
+| `⌘M` | The input bar | Minimize the addressed mate’s box to the dock |
+| `⌘W` | The input bar | Hide the addressed mate’s box (the mate keeps running in the dock) |
+| `⌘⇧E` | The input bar | Expand or shrink the addressed mate’s box |
+| `⌘⇧F` | The input bar | Focus mode on the addressed mate’s box |
+| `⌘⇧W` | The input bar | Archive the addressed mate, with the keyboard on the confirmation in its box |
+| `⌥1` to `⌥9` | The input bar, with a question or an approval waiting | Answer the addressed mate’s question with that option |
+| `⌘⏎` | The input bar, with a question or an approval waiting | On an empty field: allow the approval or merge |
+| `⌘⌫` | The input bar, with a question or an approval waiting | On an empty field: deny the approval, or send the merge back |
+| `⏎` | The input bar, with a proposed mate on the card | On an empty field: start the proposed mate |
+| `1` to `9` | The input bar, with a proposed mate on the card | On an empty field: give the message to mate 1 to 9 instead |
+| `⌘R` | The input bar, with a proposed mate on the card | On an empty field: give the message to a mate you pick by name |
+| `Esc` | The input bar, with a proposed mate on the card | On an empty field: put the proposal back |
+| `↑` / `↓` | The input bar’s @ or / menu | Move in the menu |
+| `⏎` / `⇥` | The input bar’s @ or / menu | Pick the option |
+| `Esc` | The input bar’s @ or / menu | Shut the menu and keep what you typed |
+| `↑` / `↓` | The inbox stack | Move between rows |
+| `⇥` / `⇧⇥` | The inbox stack | The next or the previous group |
+| `⌘O` | The inbox stack | Open the row |
+| `⏎` | The inbox stack | On an empty field: open the row, or reopen an archived mate |
+| `⌘E` | The inbox stack | Settle the row |
+| `⌘L` | The inbox stack | Later: the menu of when to bring the row back |
+| `Esc` | The inbox stack | On an empty field: close the stack |
+| `1` to `9` | The inbox stack’s Later menu | Pick that choice |
+| `→` / `↓` / `←` / `↑` | The inbox stack’s Later menu | Move between choices |
+| `⏎` | The inbox stack’s Later menu | Pick the choice |
+| `Esc` | The inbox stack’s Later menu | Close the menu |
+| `⌘J` | The focused box | Back to the input bar |
+| `⌘M` | The focused box | Minimize the box to the dock |
+| `⌘W` | The focused box | Hide the box (the mate keeps running in the dock) |
+| `⌘⇧E` | The focused box | Expand or shrink the box |
+| `⌘⇧F` | The focused box | Focus mode |
+| `⌘⇧W` | The focused box | Archive the mate: it leaves the roster after a confirmation in the box, and its sessions are kept. Also ⌥-click the box’s ×, or right-click its dock icon → Archive mate… |
+| `Esc` | The focused box | While the archive confirmation shows: keep the mate |
+| `⌘⇧S` | The focused box | The session menu |
+| `1` to `9` / `⌥1` to `⌥9` | The focused box | Answer the mate’s question with that option |
+| `⌘]` | The focused box | Open the side panel, or move to the next subagent |
+| `⌘[` | The focused box | Close the side panel |
+| `⌘T` | The focused box | A new terminal tab |
+| `⌃⇥` / `⌃⇧⇥` | The focused box | The next or the previous tab |
+| `⌘⇧W` | A box’s terminal tab | Close the terminal |
+| `↑` / `↓` | A box’s session menu | Move between sessions |
+| `⏎` | A box’s session menu | Resume the session, or start a new one |
+| `→` | A box’s session menu | Reassign the session to another mate |
+| `Esc` | A box’s session menu | Close the menu |
+| `⌘⏎` | An approval, merge or memory card | Allow, merge or accept |
+| `⌘⌫` | An approval, merge or memory card | Deny, send back or reject |
+| `↑` / `↓` | The command palette | Move between actions |
+| `⏎` | The command palette | Run the action |
+| `Esc` | The command palette | Close the palette |
+| `1` to `9` | The command palette | In a roster (reassign, pick up), on an empty field: that mate |
+| `Esc` | The huddle | Close the huddle |
+| `↑` / `↓` | The import sheet | Move between projects |
+| `Space` | The import sheet | Tick or untick the project |
+| `⌘A` / `⌃A` | The import sheet | Tick every project |
+| `⏎` | The import sheet | Import the ticked projects |
+| `Esc` | The import sheet | Close the sheet |
+| `Esc` | Settings | Close settings |
+| `Esc` | Setup | Close setup |
+
+<!-- keys:spec end -->
 
 ### Attachments
 

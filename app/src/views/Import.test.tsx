@@ -114,7 +114,9 @@ const error = () => document.querySelector('.manage-error')?.textContent ?? null
 
 /** A key, where the keyboard is. */
 async function press(key: string, o: KeyboardEventInit = {}) {
-  act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...o })))
+  // A letter's physical key, as a browser reports it with the character.
+  const code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : undefined
+  act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...o })))
   await settle()
 }
 

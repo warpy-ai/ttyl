@@ -2,6 +2,7 @@
 // work with mates from the keyboard alone (docs/DESIGN.md, "Answering from
 // the keyboard"). Pure, so the rules are easy to test.
 
+import { matches, type KeyPress } from './keys.ts'
 import { openPass } from './memory-pass.ts'
 import type { ApprovalView, MemoryPassView, MergeView, MessageView } from './types.ts'
 
@@ -62,7 +63,7 @@ export function typingIn(target: EventTarget | null): boolean {
  * text field is the field's: there ⌘⌫ deletes the line, and the input bar
  * answers the card itself on an empty field.
  */
-export function cardKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'altKey' | 'shiftKey' | 'defaultPrevented' | 'target'>): 'yes' | 'no' | null {
-  if (!e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented || typingIn(e.target)) return null
-  return e.key === 'Enter' ? 'yes' : e.key === 'Backspace' ? 'no' : null
+export function cardKey(e: KeyPress & Pick<KeyboardEvent, 'defaultPrevented' | 'target'>): 'yes' | 'no' | null {
+  if (e.defaultPrevented || typingIn(e.target)) return null
+  return matches(e, 'card-yes') ? 'yes' : matches(e, 'card-no') ? 'no' : null
 }

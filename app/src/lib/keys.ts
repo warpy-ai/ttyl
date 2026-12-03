@@ -1,0 +1,235 @@
+// Every shortcut ttyl has, once (docs/PROJECTS-PHASE-6.md, "One table for
+// keys"). Handlers match a key press by id with `matches`, palette rows take
+// their hint from here, and `bun run keys:spec` writes docs/SPEC.md's table.
+
+/**
+ * Where a key works. Scopes nest: `global` holds the window, the window
+ * holds the rest, and a sheet, a menu or the open stack is the innermost.
+ */
+export const SCOPES = {
+  global: { parent: null, where: 'Anywhere on the Mac' },
+  window: { parent: 'global', where: 'The window' },
+  bar: { parent: 'window', where: 'The input bar' },
+  ask: { parent: 'bar', where: 'The input bar, with a question or an approval waiting' },
+  proposal: { parent: 'bar', where: 'The input bar, with a proposed mate on the card' },
+  menu: { parent: 'bar', where: 'The input bar’s @ or / menu' },
+  inbox: { parent: 'bar', where: 'The inbox stack' },
+  later: { parent: 'inbox', where: 'The inbox stack’s Later menu' },
+  box: { parent: 'window', where: 'The focused box' },
+  sessions: { parent: 'box', where: 'A box’s session menu' },
+  terminal: { parent: 'box', where: 'A box’s terminal tab' },
+  card: { parent: 'window', where: 'An approval, merge or memory card' },
+  palette: { parent: 'window', where: 'The command palette' },
+  huddle: { parent: 'window', where: 'The huddle' },
+  'sheet:import': { parent: 'window', where: 'The import sheet' },
+  'sheet:manage': { parent: 'window', where: 'Settings' },
+  'sheet:setup': { parent: 'window', where: 'Setup' },
+} as const satisfies Record<string, { parent: string | null; where: string }>
+
+export type Scope = keyof typeof SCOPES
+
+export interface KeyDef {
+  id: string
+  /** As shown: modifiers (⌃⌥⇧⌘) then the key. Letters and digits match the physical key. */
+  keys: readonly string[]
+  scope: Scope
+  /** SPEC's words for what it does. */
+  label: string
+  /** The outer entry whose key this one reuses here. */
+  shadows?: string
+  /** The palette row (its id, or its id's prefix before `:`) that does the same and shows the key. */
+  palette?: string
+}
+
+const DIGITS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
+const digits = (mod = '') => DIGITS.map((d) => mod + d)
+
+export const KEYS = [
+  // ---- anywhere: the shell registers these (app/src-tauri/src/lib.rs) ----
+  { id: 'summon', scope: 'global', keys: ['⌥Space'], label: 'The global hotkey (Settings changes it): bring the window forward with the caret in the input bar, from anywhere; again (while it has the keyboard) to hide it' },
+  { id: 'talk', scope: 'global', keys: ['⌃⌥Space'], label: 'Push to talk (Settings changes it): record while held' },
+  { id: 'voice-mode', scope: 'global', keys: ['⌥⌘V'], label: 'Switch between open mic and push to talk' },
+
+  // ---- the window ----
+  { id: 'focus-bar', scope: 'window', keys: ['⌘L'], label: 'From a box or the huddle: back to the input bar' },
+  { id: 'palette', scope: 'window', keys: ['⌘K'], label: 'The command palette over the input bar (mates, workspaces, boxes, settings and every / command)' },
+  { id: 'mate', scope: 'window', keys: DIGITS.map((d) => `⌘${d}`), label: 'Switch the input to mate 1 to 9, open its box, and put the caret in the input bar', palette: 'talk' },
+  { id: 'inbox', scope: 'window', keys: ['⌘0'], label: 'The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate', palette: 'inbox' },
+  { id: 'inbox-column', scope: 'window', keys: ['⌘B'], label: 'The Inbox column: every workspace’s mates by what they need; again to close it' },
+  { id: 'arrange', scope: 'window', keys: ['⌥⌘A'], label: 'Arrange the boxes', palette: 'arrange' },
+  { id: 'minimize-all', scope: 'window', keys: ['⌥⌘M'], label: 'Minimize every box; again to bring them back', palette: 'minimize-all' },
+  { id: 'cycle', scope: 'window', keys: ['⌘`'], label: 'The next box', palette: 'cycle' },
+
+  // ---- the input bar ----
+  { id: 'send', scope: 'bar', keys: ['⏎'], label: 'Send' },
+  { id: 'background', scope: 'bar', keys: ['⌘⏎'], label: 'With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again' },
+  { id: 'steer', scope: 'bar', keys: ['⌥⏎'], label: 'Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue))' },
+  { id: 'paste-inline', scope: 'bar', keys: ['⌘⇧V'], label: 'Paste inline, however long (a long `⌘V` paste goes as a text file)' },
+  { id: 'stash', scope: 'bar', keys: ['⌘S'], label: 'Stash the draft; on an empty field, bring the newest back' },
+  { id: 'new', scope: 'bar', keys: ['⌘N'], label: 'New conversation (clear the target)' },
+  { id: 'stop', scope: 'bar', keys: ['⌘.'], label: 'Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue))' },
+  { id: 'route-undo', scope: 'bar', keys: ['⌘Z'], label: 'With the field empty, for 30 seconds after a routed send: undo its route (the text comes back to the field). Otherwise ⌘Z undoes typing', palette: 'route-undo' },
+  { id: 'route-reassign', scope: 'bar', keys: ['⌘R'], label: 'With the field empty, for 30 seconds after a routed send: reassign it to a mate you pick (1–9 or a name, then ⏎)', palette: 'route-reassign' },
+  { id: 'history', scope: 'bar', keys: ['↑', '↓'], label: 'In an empty input bar: your earlier prompts to the addressed mate, newest first (with no mate addressed, what this bar sent)' },
+  { id: 'edit-queued', scope: 'bar', keys: ['⌥↑'], label: 'Take the newest queued message back into the input bar to edit' },
+  { id: 'clear', scope: 'bar', keys: ['Esc'], label: 'Clear the field, then the target, then hide the huddle' },
+  { id: 'untarget', scope: 'bar', keys: ['⌫'], label: 'On an empty field: drop the last target' },
+  { id: 'addressed-keyboard', scope: 'bar', keys: ['⌘J'], label: 'Move the keyboard to the addressed mate’s box, so arrows, Page Up/Down and Space scroll its messages' },
+  { id: 'addressed-minimize', scope: 'bar', keys: ['⌘M'], label: 'Minimize the addressed mate’s box to the dock' },
+  { id: 'addressed-hide', scope: 'bar', keys: ['⌘W'], label: 'Hide the addressed mate’s box (the mate keeps running in the dock)' },
+  { id: 'addressed-expand', scope: 'bar', keys: ['⌘⇧E'], label: 'Expand or shrink the addressed mate’s box' },
+  { id: 'addressed-focus', scope: 'bar', keys: ['⌘⇧F'], label: 'Focus mode on the addressed mate’s box' },
+  { id: 'addressed-archive', scope: 'bar', keys: ['⌘⇧W'], label: 'Archive the addressed mate, with the keyboard on the confirmation in its box' },
+  { id: 'ask-option', scope: 'ask', keys: digits('⌥'), label: 'Answer the addressed mate’s question with that option' },
+  { id: 'ask-yes', scope: 'ask', keys: ['⌘⏎'], shadows: 'background', label: 'On an empty field: allow the approval or merge' },
+  { id: 'ask-no', scope: 'ask', keys: ['⌘⌫'], label: 'On an empty field: deny the approval, or send the merge back' },
+  { id: 'proposal-accept', scope: 'proposal', keys: ['⏎'], shadows: 'send', label: 'On an empty field: start the proposed mate' },
+  { id: 'proposal-give', scope: 'proposal', keys: DIGITS, label: 'On an empty field: give the message to mate 1 to 9 instead' },
+  { id: 'proposal-reassign', scope: 'proposal', keys: ['⌘R'], shadows: 'route-reassign', label: 'On an empty field: give the message to a mate you pick by name' },
+  { id: 'proposal-back', scope: 'proposal', keys: ['Esc'], shadows: 'clear', label: 'On an empty field: put the proposal back' },
+  { id: 'menu-move', scope: 'menu', keys: ['↑', '↓'], shadows: 'history', label: 'Move in the menu' },
+  { id: 'menu-pick', scope: 'menu', keys: ['⏎', '⇥'], shadows: 'send', label: 'Pick the option' },
+  { id: 'menu-close', scope: 'menu', keys: ['Esc'], shadows: 'clear', label: 'Shut the menu and keep what you typed' },
+  { id: 'inbox-move', scope: 'inbox', keys: ['↑', '↓'], shadows: 'history', label: 'Move between rows' },
+  { id: 'inbox-group', scope: 'inbox', keys: ['⇥', '⇧⇥'], label: 'The next or the previous group' },
+  { id: 'inbox-open', scope: 'inbox', keys: ['⌘O'], label: 'Open the row' },
+  { id: 'inbox-enter', scope: 'inbox', keys: ['⏎'], shadows: 'send', label: 'On an empty field: open the row, or reopen an archived mate' },
+  { id: 'inbox-settle', scope: 'inbox', keys: ['⌘E'], label: 'Settle the row' },
+  { id: 'inbox-later', scope: 'inbox', keys: ['⌘L'], shadows: 'focus-bar', label: 'Later: the menu of when to bring the row back' },
+  { id: 'inbox-close', scope: 'inbox', keys: ['Esc'], shadows: 'clear', label: 'On an empty field: close the stack' },
+  { id: 'later-pick', scope: 'later', keys: DIGITS, label: 'Pick that choice' },
+  { id: 'later-move', scope: 'later', keys: ['→', '↓', '←', '↑'], shadows: 'inbox-move', label: 'Move between choices' },
+  { id: 'later-choose', scope: 'later', keys: ['⏎'], shadows: 'inbox-enter', label: 'Pick the choice' },
+  { id: 'later-close', scope: 'later', keys: ['Esc'], shadows: 'inbox-close', label: 'Close the menu' },
+
+  // ---- a box ----
+  { id: 'box-to-bar', scope: 'box', keys: ['⌘J'], label: 'Back to the input bar' },
+  { id: 'box-minimize', scope: 'box', keys: ['⌘M'], label: 'Minimize the box to the dock' },
+  { id: 'box-hide', scope: 'box', keys: ['⌘W'], label: 'Hide the box (the mate keeps running in the dock)' },
+  { id: 'box-expand', scope: 'box', keys: ['⌘⇧E'], label: 'Expand or shrink the box' },
+  { id: 'box-focus', scope: 'box', keys: ['⌘⇧F'], label: 'Focus mode' },
+  { id: 'box-archive', scope: 'box', keys: ['⌘⇧W'], label: 'Archive the mate: it leaves the roster after a confirmation in the box, and its sessions are kept. Also ⌥-click the box’s ×, or right-click its dock icon → Archive mate…' },
+  { id: 'box-archive-cancel', scope: 'box', keys: ['Esc'], label: 'While the archive confirmation shows: keep the mate' },
+  { id: 'box-sessions', scope: 'box', keys: ['⌘⇧S'], label: 'The session menu' },
+  { id: 'box-option', scope: 'box', keys: [...DIGITS, ...digits('⌥')], label: 'Answer the mate’s question with that option' },
+  { id: 'box-side-next', scope: 'box', keys: ['⌘]'], label: 'Open the side panel, or move to the next subagent' },
+  { id: 'box-side-close', scope: 'box', keys: ['⌘['], label: 'Close the side panel' },
+  { id: 'box-terminal', scope: 'box', keys: ['⌘T'], label: 'A new terminal tab' },
+  { id: 'box-tab', scope: 'box', keys: ['⌃⇥', '⌃⇧⇥'], label: 'The next or the previous tab' },
+  { id: 'terminal-close', scope: 'terminal', keys: ['⌘⇧W'], shadows: 'box-archive', label: 'Close the terminal' },
+  { id: 'sessions-move', scope: 'sessions', keys: ['↑', '↓'], label: 'Move between sessions' },
+  { id: 'sessions-resume', scope: 'sessions', keys: ['⏎'], label: 'Resume the session, or start a new one' },
+  { id: 'sessions-reassign', scope: 'sessions', keys: ['→'], label: 'Reassign the session to another mate' },
+  { id: 'sessions-close', scope: 'sessions', keys: ['Esc'], shadows: 'box-archive-cancel', label: 'Close the menu' },
+
+  // ---- cards, the palette and the sheets ----
+  { id: 'card-yes', scope: 'card', keys: ['⌘⏎'], label: 'Allow, merge or accept' },
+  { id: 'card-no', scope: 'card', keys: ['⌘⌫'], label: 'Deny, send back or reject' },
+  { id: 'palette-move', scope: 'palette', keys: ['↑', '↓'], label: 'Move between actions' },
+  { id: 'palette-run', scope: 'palette', keys: ['⏎'], label: 'Run the action' },
+  { id: 'palette-close', scope: 'palette', keys: ['Esc'], label: 'Close the palette' },
+  { id: 'pick', scope: 'palette', keys: DIGITS, label: 'In a roster (reassign, pick up), on an empty field: that mate' },
+  { id: 'huddle-close', scope: 'huddle', keys: ['Esc'], label: 'Close the huddle' },
+  { id: 'import-move', scope: 'sheet:import', keys: ['↑', '↓'], label: 'Move between projects' },
+  { id: 'import-tick', scope: 'sheet:import', keys: ['Space'], label: 'Tick or untick the project' },
+  { id: 'import-all', scope: 'sheet:import', keys: ['⌘A', '⌃A'], label: 'Tick every project' },
+  { id: 'import-send', scope: 'sheet:import', keys: ['⏎'], label: 'Import the ticked projects' },
+  { id: 'import-close', scope: 'sheet:import', keys: ['Esc'], label: 'Close the sheet' },
+  { id: 'manage-close', scope: 'sheet:manage', keys: ['Esc'], label: 'Close settings' },
+  { id: 'setup-close', scope: 'sheet:setup', keys: ['Esc'], label: 'Close setup' },
+] as const satisfies readonly KeyDef[]
+
+export type KeyId = (typeof KEYS)[number]['id']
+
+const BY_ID = new Map<string, KeyDef>(KEYS.map((k) => [k.id, k]))
+
+export function keyDef(id: KeyId): KeyDef {
+  return BY_ID.get(id)!
+}
+
+/** A key as a press: modifiers, and the physical key (`code`) or the character (`key`). */
+export interface Chord {
+  meta: boolean
+  alt: boolean
+  shift: boolean
+  ctrl: boolean
+  code?: string
+  key?: string
+}
+
+const NAMED: Record<string, string> = { '⏎': 'Enter', Esc: 'Escape', '↑': 'ArrowUp', '↓': 'ArrowDown', '←': 'ArrowLeft', '→': 'ArrowRight', '⇥': 'Tab', '⌫': 'Backspace', Space: ' ' }
+
+/** `⌥⌘A` as a chord. Letters, digits and ` match the physical key; the rest the character. */
+export function chord(s: string): Chord {
+  const mods = /^[⌃⌥⇧⌘]*/.exec(s)![0]
+  const k = s.slice(mods.length)
+  const c: Chord = { meta: mods.includes('⌘'), alt: mods.includes('⌥'), shift: mods.includes('⇧'), ctrl: mods.includes('⌃') }
+  if (/^[A-Z]$/.test(k)) c.code = `Key${k}`
+  else if (/^[0-9]$/.test(k)) c.code = `Digit${k}`
+  else if (k === '`') c.code = 'Backquote'
+  else c.key = NAMED[k] ?? k
+  return c
+}
+
+/** One chord's identity, for finding two entries on the same key. */
+export function chordId(c: Chord): string {
+  return `${c.ctrl ? '⌃' : ''}${c.alt ? '⌥' : ''}${c.shift ? '⇧' : ''}${c.meta ? '⌘' : ''}${c.code ?? c.key}`
+}
+
+const CHORDS = new Map<string, Chord[]>(KEYS.map((k) => [k.id, k.keys.map(chord)]))
+
+export type KeyPress = Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'altKey' | 'shiftKey' | 'ctrlKey'>
+
+function pressed(e: KeyPress, c: Chord): boolean {
+  if (e.metaKey !== c.meta || e.altKey !== c.alt || e.shiftKey !== c.shift || e.ctrlKey !== c.ctrl) return false
+  if (c.key !== undefined) return e.key === c.key
+  return e.code === c.code || (c.code!.startsWith('Digit') && e.code === `Numpad${c.code!.slice(5)}`)
+}
+
+/** Which of the entry's keys this press is, or -1: `⌘3` is 2 for `mate`. */
+export function keyIndex(e: KeyPress, id: KeyId): number {
+  return CHORDS.get(id)!.findIndex((c) => pressed(e, c))
+}
+
+export function matches(e: KeyPress, id: KeyId): boolean {
+  return keyIndex(e, id) >= 0
+}
+
+/** The entry's key as shown, for a palette row or a key cap: `hint('mate', 2)` is `⌘3`. */
+export function hint(id: KeyId, i = 0): string | undefined {
+  return keyDef(id).keys[i]
+}
+
+/** A key in Markdown code: ⌘` needs a double fence. */
+const code = (k: string) => (k.includes('`') ? `\`\` ${k} \`\`` : `\`${k}\``)
+
+/** The keys as SPEC shows them: a run of digits reads `⌘1` to `⌘9`. */
+export function shownKeys(def: KeyDef): string {
+  const parts: string[] = []
+  const ks = def.keys
+  for (let i = 0; i < ks.length; ) {
+    let j = i
+    const head = ks[i]!.slice(0, -1)
+    while (j + 1 < ks.length && /[0-9]$/.test(ks[j]!) && ks[j + 1] === `${head}${Number(ks[j]!.slice(-1)) + 1}`) j++
+    parts.push(j - i >= 2 ? `${code(ks[i]!)} to ${code(ks[j]!)}` : ks.slice(i, j + 1).map(code).join(' / '))
+    i = j + 1
+  }
+  return parts.join(' / ')
+}
+
+/** docs/SPEC.md's "Keyboard shortcuts" table. */
+export function specTable(): string {
+  const rows = KEYS.map((k: KeyDef) => `| ${shownKeys(k)} | ${SCOPES[k.scope].where} | ${k.label} |`)
+  return ['| Shortcut | Where | Action |', '| --- | --- | --- |', ...rows].join('\n')
+}
+
+export const SPEC_START = '<!-- keys:spec start: `bun run keys:spec` writes this table from app/src/lib/keys.ts -->'
+export const SPEC_END = '<!-- keys:spec end -->'
+
+/** SPEC with its table replaced by `specTable()`. */
+export function withSpecTable(spec: string): string {
+  const a = spec.indexOf(SPEC_START)
+  const b = spec.indexOf(SPEC_END)
+  if (a < 0 || b < a) throw new Error('docs/SPEC.md has no keys:spec markers')
+  return `${spec.slice(0, a + SPEC_START.length)}\n\n${specTable()}\n\n${spec.slice(b)}`
+}

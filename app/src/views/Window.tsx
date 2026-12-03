@@ -20,6 +20,7 @@ import { Bar } from './Bar.tsx'
 import { Huddle, useHuddle } from './Huddle.tsx'
 import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
+import { matches } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
@@ -84,7 +85,7 @@ export function Window({ shell, sheet }: Props) {
   }, [inbox])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyB' || !e.metaKey || e.altKey || e.shiftKey || e.ctrlKey) return
+      if (!matches(e, 'inbox-column')) return
       e.preventDefault()
       setInbox((v) => !v)
     }

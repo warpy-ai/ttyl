@@ -342,7 +342,7 @@ describe('proposed mates', () => {
   })
 
   test('⏎, Esc and 1–9 act only with the field empty', () => {
-    const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({ key: k, metaKey: false, altKey: false, ctrlKey: false, shiftKey: false, ...mods })
+    const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({ key: k, code: /^[0-9]$/.test(k) ? `Digit${k}` : k, metaKey: false, altKey: false, ctrlKey: false, shiftKey: false, ...mods })
     expect(proposalKey(key('Enter'), '')).toBe('accept')
     expect(proposalKey(key('Escape'), '')).toBe('back')
     expect(proposalKey(key('2'), '')).toBe(2)
@@ -358,7 +358,7 @@ describe('proposed mates', () => {
 })
 
 describe('proposed teams', () => {
-  const key = (k: string) => ({ key: k, metaKey: false, altKey: false, ctrlKey: false, shiftKey: false })
+  const key = (k: string) => ({ key: k, code: /^[0-9]$/.test(k) ? `Digit${k}` : k, metaKey: false, altKey: false, ctrlKey: false, shiftKey: false })
   const ui = { rule: 'import' as const, id: 'rt_7', state: 'proposed' as const, workspace: 3, decision: { propose: { name: 'ui', role: "the app's views and styles" } } }
 
   test("the card's line names the project, and there is nothing to give", () => {

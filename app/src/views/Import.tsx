@@ -27,6 +27,7 @@ import {
 } from '../lib/import.ts'
 import { useWorkspaceList } from '../lib/store.ts'
 import type { PageProps } from '../onboarding/steps.ts'
+import { keyIndex, matches } from '../lib/keys.ts'
 import type { Candidate } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
@@ -34,7 +35,7 @@ import { t } from '../lib/i18n/index.ts'
 export function ImportSheet({ bridge }: { bridge: Bridge }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea, select')) void bridge.hideImport()
+      if (matches(e, 'import-close') && !(e.target as HTMLElement).closest('input, textarea, select')) void bridge.hideImport()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -129,12 +130,13 @@ export function ImportList({ bridge }: { bridge: Bridge }) {
     startImport(bridge, sendable, taken).catch((e) => setSendError(String((e as Error).message ?? e)))
   }
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const next = candidates[Math.min(candidates.length - 1, Math.max(0, cursor + (e.key === 'ArrowDown' ? 1 : -1)))]
+    const move = keyIndex(e, 'import-move')
+    if (move >= 0) {
+      const next = candidates[Math.min(candidates.length - 1, Math.max(0, cursor + (move === 1 ? 1 : -1)))]
       if (next) setAt(next.key)
-    } else if (e.key === ' ' && current) toggle(current)
-    else if (e.key.toLowerCase() === 'a' && (e.metaKey || e.ctrlKey)) setOwn((o) => tickAll(candidates, o, imports))
-    else if (e.key === 'Enter') send()
+    } else if (matches(e, 'import-tick') && current) toggle(current)
+    else if (matches(e, 'import-all')) setOwn((o) => tickAll(candidates, o, imports))
+    else if (matches(e, 'import-send')) send()
     else return
     e.preventDefault()
   }

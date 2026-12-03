@@ -10,6 +10,7 @@ import { ago } from './inbox.ts'
 import type { PaletteAction } from './palette.ts'
 import { inRoster } from './roster.ts'
 import { statusLabel } from './status.ts'
+import { hint } from './keys.ts'
 import { label } from './store.ts'
 import type { MateView, SessionView } from './types.ts'
 import { t } from './i18n/index.ts'
@@ -73,7 +74,7 @@ export function pickupActions(s: SessionView, mates: MateView[], give: (s: Sessi
       group: 'Mates' as const,
       label: label(c),
       hint: c.role ?? statusLabel(c.status),
-      keys: c.number <= 9 ? String(c.number) : undefined,
+      keys: hint('pick', c.number - 1),
       run: () => give(s, c),
     }))
 }

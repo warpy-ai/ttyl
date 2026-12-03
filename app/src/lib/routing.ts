@@ -6,6 +6,7 @@
 
 import { agentView } from './agents.ts'
 import { t } from './i18n/index.ts'
+import { keyIndex, matches, type KeyPress } from './keys.ts'
 import type { MateView, RouteView, SendMessage, Via } from './types.ts'
 
 export type Target =
@@ -401,16 +402,12 @@ export function shownProposal(list: RouteView[], n: number, picked: string | nul
  * types, and with text in the field every key does. `give` is false for a
  * proposal with no message ({@link givable}), so 1–9 type.
  */
-export function proposalKey(
-  e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'altKey' | 'ctrlKey' | 'shiftKey'>,
-  text: string,
-  give = true,
-): 'accept' | 'back' | number | null {
-  if (text || e.metaKey || e.altKey || e.ctrlKey) return null
-  if (e.key === 'Enter' && !e.shiftKey) return 'accept'
-  if (e.key === 'Escape') return 'back'
-  if (give && /^[1-9]$/.test(e.key)) return Number(e.key)
-  return null
+export function proposalKey(e: KeyPress, text: string, give = true): 'accept' | 'back' | number | null {
+  if (text) return null
+  if (matches(e, 'proposal-accept')) return 'accept'
+  if (matches(e, 'proposal-back')) return 'back'
+  const k = keyIndex(e, 'proposal-give')
+  return give && k >= 0 ? k + 1 : null
 }
 
 // ---- proposed teams (docs/PROJECTS-PHASE-5.md, 5.7) ----------------------

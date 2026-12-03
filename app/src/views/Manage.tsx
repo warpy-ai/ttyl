@@ -24,6 +24,7 @@ import { RouterSettings } from './RouterSettings.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import { SkillsTab } from './Skills.tsx'
 import { PhoneTab } from './Phone.tsx'
+import { matches } from '../lib/keys.ts'
 import { ArtifactsTab } from './Artifacts.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
 import { t, tn, tx } from '../lib/i18n/index.ts'
@@ -76,7 +77,7 @@ export function Manage({
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea, select')) bridge.hideManage()
+      if (matches(e, 'manage-close') && !(e.target as HTMLElement).closest('input, textarea, select')) bridge.hideManage()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

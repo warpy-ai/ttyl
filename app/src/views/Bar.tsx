@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Bridge, RouteMove } from '../lib/bridge.ts'
-import { boxShortcut, routeShortcut } from '../lib/shortcuts.ts'
+import { hint, keyIndex, matches } from '../lib/keys.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import MatrixOrb from '../components/rare/matrix-orb.tsx'
 import {
@@ -98,6 +98,9 @@ interface Option {
   /** A mention (`@name`), a slash command's name, or one of its arguments. */
   kind?: 'mention' | 'command' | 'arg'
 }
+
+/** The box keys the input bar applies to the addressed mate's box. */
+const BOX_KEYS = ['addressed-keyboard', 'addressed-minimize', 'addressed-hide', 'addressed-expand', 'addressed-focus', 'addressed-archive'] as const
 
 function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
   if (to.kind === 'all') return <span className="chip new">all</span>
@@ -483,28 +486,29 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   /** The stack's keys; true when one was used. */
   function inboxKey(e: React.KeyboardEvent<HTMLTextAreaElement>): boolean {
-    const plain = !e.metaKey && !e.altKey && !e.ctrlKey
     if (laterMenu) {
       const n = laterMenu.choices.length
-      if (plain && /^[1-9]$/.test(e.key) && Number(e.key) <= n) return void pickLater(Number(e.key) - 1), true
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') return setLaterMenu({ ...laterMenu, active: (laterMenu.active + 1) % n }), true
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') return setLaterMenu({ ...laterMenu, active: (laterMenu.active - 1 + n) % n }), true
-      if (e.key === 'Enter') return void pickLater(laterMenu.active), true
-      if (e.key === 'Escape') return setLaterMenu(null), true
+      const pick = keyIndex(e, 'later-pick')
+      if (pick >= 0 && pick < n) return void pickLater(pick), true
+      // → and ↓ move forward, ← and ↑ back.
+      const move = keyIndex(e, 'later-move')
+      if (move >= 0) return setLaterMenu({ ...laterMenu, active: (laterMenu.active + (move < 2 ? 1 : n - 1)) % n }), true
+      if (matches(e, 'later-choose')) return void pickLater(laterMenu.active), true
+      if (matches(e, 'later-close')) return setLaterMenu(null), true
       return false
     }
-    if (plain && !e.shiftKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) return moveSel(e.key === 'ArrowDown' ? 1 : -1), true
-    if (plain && e.key === 'Tab') return nextGroup(e.shiftKey), true
-    if (e.metaKey && !e.altKey && !e.shiftKey) {
-      if (e.code === 'KeyO') return void inboxAction('open'), true
-      if (e.code === 'KeyE') return void inboxAction('settle'), true
-      if (e.code === 'KeyL') return startLater(), true
-    }
+    const move = keyIndex(e, 'inbox-move')
+    if (move >= 0) return moveSel(move === 1 ? 1 : -1), true
+    const group = keyIndex(e, 'inbox-group')
+    if (group >= 0) return nextGroup(group === 1), true
+    if (matches(e, 'inbox-open')) return void inboxAction('open'), true
+    if (matches(e, 'inbox-settle')) return void inboxAction('settle'), true
+    if (matches(e, 'inbox-later')) return startLater(), true
     // ⏎ on an empty field opens the row (or reopens an archived mate).
-    if (plain && !e.shiftKey && e.key === 'Enter' && !hasDraft() && selRow) {
+    if (matches(e, 'inbox-enter') && !hasDraft() && selRow) {
       return void inboxAction(selRow.kind === 'archived' ? 'reopen' : 'open'), true
     }
-    if (e.key === 'Escape' && !text) return closeInbox(), true
+    if (matches(e, 'inbox-close') && !text) return closeInbox(), true
     return false
   }
   useEffect(() => onCommandsChanged(() => setCommandsVersion((v) => v + 1)), [])
@@ -753,7 +757,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         group: 'Mates' as const,
         label: label(c),
         hint: c.role ?? statusLabel(c.status),
-        keys: c.number <= 9 ? String(c.number) : undefined,
+        keys: hint('pick', c.number - 1),
         run: () => void reassignRoute(r, c.id),
       }))
   }
@@ -1141,7 +1145,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         group: 'Mates' as const,
         label: label(c),
         hint: c.role ?? statusLabel(c.status),
-        keys: c.number <= 9 ? String(c.number) : undefined,
+        keys: hint('pick', c.number - 1),
         run: () => void reassignSession(s, c),
       }))
   }
@@ -1280,7 +1284,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }
 
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyV') {
+    if (matches(e, 'paste-inline')) {
       // ⌘⇧V: paste inline, however long (a long ⌘V paste goes as a file).
       e.preventDefault()
       const el = e.currentTarget
@@ -1310,15 +1314,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (ask) {
       // ⌥1–9 picks an option; ⌘⏎ allows or merges; ⌘⌫ (on an empty field)
       // denies or sends a merge back. Plain keys always type.
-      if (ask.kind === 'options' && e.altKey && !e.metaKey && !e.ctrlKey) {
+      if (ask.kind === 'options' && matches(e, 'ask-option')) {
         const i = optionIndex(e.nativeEvent.code, ask.options.length)
         if (i !== null) return (e.preventDefault(), void answerAsk(i))
       }
-      if (ask.kind !== 'options' && e.metaKey && !e.altKey && !e.shiftKey) {
+      if (ask.kind !== 'options') {
         // With text in the field ⌘⏎ sends it to the background instead
         // (below), so finishing a sentence never approves anything.
-        if (e.key === 'Enter' && !hasDraft()) return (e.preventDefault(), void answerAsk('yes'))
-        if (e.key === 'Backspace' && !text) return (e.preventDefault(), void answerAsk('no'))
+        if (matches(e, 'ask-yes') && !hasDraft()) return (e.preventDefault(), void answerAsk('yes'))
+        if (matches(e, 'ask-no') && !text) return (e.preventDefault(), void answerAsk('no'))
       }
     }
     // A proposed mate's card, with the field empty: ⏎ starts it, 1–9 gives
@@ -1331,35 +1335,37 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     if (menu) {
       // Esc shuts the menu and keeps what you typed; a second Esc clears it.
-      if (e.key === 'Escape') return (e.preventDefault(), setSlot(closePrompt))
-      if (e.key === 'ArrowDown') return (e.preventDefault(), setActive((a) => (a + 1) % options.length))
-      if (e.key === 'ArrowUp') return (e.preventDefault(), setActive((a) => (a - 1 + options.length) % options.length))
-      if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
+      if (matches(e, 'menu-close')) return (e.preventDefault(), setSlot(closePrompt))
+      const move = keyIndex(e, 'menu-move')
+      if (move === 1) return (e.preventDefault(), setActive((a) => (a + 1) % options.length))
+      if (move === 0) return (e.preventDefault(), setActive((a) => (a - 1 + options.length) % options.length))
+      if (matches(e, 'menu-pick')) {
         e.preventDefault()
         return pick(options[active]!)
       }
     }
     // ⌘S stashes the draft; on an empty field it brings the newest back.
-    if (e.metaKey && !e.altKey && !e.shiftKey && e.code === 'KeyS') return (e.preventDefault(), stashKey())
+    if (matches(e, 'stash')) return (e.preventDefault(), stashKey())
     // With the field empty, for 30 seconds after a routed send, ⌘Z undoes
     // its route and ⌘R reassigns it. Otherwise ⌘Z undoes typing as usual.
-    const move = routeShortcut(e)
+    const move = matches(e, 'route-undo') ? 'undo' : matches(e, 'route-reassign') ? 'reassign' : null
     if (move && lastRoute && routeKeysLive(lastRoute, text, Date.now())) {
       e.preventDefault()
       return moveRef.current(lastRoute.route, move)
     }
     // Otherwise ⌘R gives the card's proposal to a mate you pick by name.
-    if (move === 'reassign' && proposal && givable(proposal) && !text) return (e.preventDefault(), moveRef.current(proposal, 'reassign'))
+    if (matches(e, 'proposal-reassign') && proposal && givable(proposal) && !text) return (e.preventDefault(), moveRef.current(proposal, 'reassign'))
     // ⌘. stops the addressed mate, as in a terminal.
-    if (e.metaKey && e.key === '.') return (e.preventDefault(), void stopAddressed())
+    if (matches(e, 'stop')) return (e.preventDefault(), void stopAddressed())
     // ⌥↑ takes the newest queued message back to edit.
-    if (e.altKey && e.key === 'ArrowUp' && queued.length) {
+    if (matches(e, 'edit-queued') && queued.length) {
       e.preventDefault()
       return void editQueued(queued[queued.length - 1]!)
     }
     // ↑ and ↓ in an empty field (or on a recalled prompt) walk the history.
-    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.metaKey && !e.shiftKey && (!text || text === recall?.text)) {
-      const next = step(history, text ? recall : null, e.key === 'ArrowUp')
+    const back = keyIndex(e, 'history')
+    if (back >= 0 && (!text || text === recall?.text)) {
+      const next = step(history, text ? recall : null, back === 0)
       if (next) {
         e.preventDefault()
         setText(next.text)
@@ -1367,55 +1373,52 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return
       }
     }
-    if (e.metaKey && /^[0-9]$/.test(e.key)) {
-      e.preventDefault()
-      // ⌘0 is the inbox; ⌘1–9 a mate.
-      if (e.key === '0') inbox ? closeInbox() : openInbox()
-      else targetNumber(Number(e.key))
-      return
-    }
+    // ⌘0 is the inbox; ⌘1–9 a mate.
+    if (matches(e, 'inbox')) return (e.preventDefault(), inbox ? closeInbox() : openInbox())
+    const n = keyIndex(e, 'mate')
+    if (n >= 0) return (e.preventDefault(), targetNumber(n + 1))
     // The box shortcuts act on the addressed mate's box from here too
     // (docs/SPEC.md, "Keyboard shortcuts"): ⌘J moves the keyboard to it,
     // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W archive.
-    const box = boxShortcut(e)
+    const box = BOX_KEYS.find((k) => matches(e, k))
     if (box) {
       const [only] = target
       if (target.length !== 1 || only?.kind !== 'mate') return
       e.preventDefault()
       const id = only.id
-      if (box === 'keyboard') void bridge.openBox(id, { focus: true })
-      else if (box === 'minimize') void bridge.hideBox(id)
-      else if (box === 'expand') void bridge.toggleExpand(id)
-      else if (box === 'focus') void bridge.toggleFocus(id)
+      if (box === 'addressed-keyboard') void bridge.openBox(id, { focus: true })
+      else if (box === 'addressed-minimize' || box === 'addressed-hide') void bridge.hideBox(id)
+      else if (box === 'addressed-expand') void bridge.toggleExpand(id)
+      else if (box === 'addressed-focus') void bridge.toggleFocus(id)
       else void bridge.openBox(id, { focus: true }).then(() => bridge.askArchive(id))
       return
     }
-    if (e.metaKey && e.key.toLowerCase() === 'n') {
+    if (matches(e, 'new')) {
       e.preventDefault()
       return setTarget([])
     }
     // ⌘⏎ sends to the background (t3code's key): nothing opens.
-    if (e.key === 'Enter' && e.metaKey && !e.altKey && !e.shiftKey) {
+    if (matches(e, 'background')) {
       e.preventDefault()
       if (hasDraft()) return void send(r, false, false, true)
       return
     }
-    if (e.key === 'Enter' && e.altKey && !e.shiftKey && !e.metaKey) {
+    if (matches(e, 'steer')) {
       e.preventDefault()
       return void send(r, false, true)
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.metaKey) {
+    if (matches(e, 'send')) {
       e.preventDefault()
       return void send()
     }
-    if (e.key === 'Escape') {
+    if (matches(e, 'clear')) {
       e.preventDefault()
       if (text) setText('')
       else if (target.length) setTarget([])
       else void bridge.hideHuddle()
       return
     }
-    if (e.key === 'Backspace' && !text && target.length) {
+    if (matches(e, 'untarget') && !text && target.length) {
       e.preventDefault()
       setTarget(target.slice(0, -1))
     }
@@ -2133,8 +2136,8 @@ function AskStrip({ ask, mate, onAnswer }: { ask: Ask; mate: MateView; onAnswer(
       <div className="ask-strip glass" aria-label={t('{name} asks', { name: label(mate) })}>
         {who}
         {ask.options.map((o, i) => (
-          <button key={o} className="chip answer" onClick={() => onAnswer(i)} title={i < MAX_KEYED ? `⌥${i + 1}` : undefined}>
-            {i < MAX_KEYED && <kbd className="key">⌥{i + 1}</kbd>}
+          <button key={o} className="chip answer" onClick={() => onAnswer(i)} title={i < MAX_KEYED ? hint('ask-option', i) : undefined}>
+            {i < MAX_KEYED && <kbd className="key">{hint('ask-option', i)}</kbd>}
             {o}
           </button>
         ))}

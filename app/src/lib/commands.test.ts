@@ -33,7 +33,8 @@ describe('slash commands', () => {
   })
 
   test('built-ins come first and keep their name', () => {
-    const off = registerSource('plugins', () => [passthrough('workspace', 'shadow', 'plugins'), passthrough('pstack:unslop', 'Unslop', 'plugins')])
+    // Its own source: dropping it must leave the real plugins source registered.
+    const off = registerSource('test-plugins', () => [passthrough('workspace', 'shadow', 'plugins'), passthrough('pstack:unslop', 'Unslop', 'plugins')])
     const names = allCommands().map((c) => `${c.source}:${c.name}`)
     expect(names[0]).toBe('builtin:workspace')
     expect(names).toContain('plugins:pstack:unslop')

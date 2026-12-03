@@ -23,6 +23,7 @@ import { MergeCard } from '../components/MergeCard.tsx'
 import { MemoryPassCard, MemoryPassNote } from '../components/MemoryPass.tsx'
 import { openPass } from '../lib/memory-pass.ts'
 import { cardKey, latestOptions, MAX_KEYED, optionIndex, typingIn } from '../lib/asks.ts'
+import { hint, keyIndex, matches } from '../lib/keys.ts'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { AiStatus } from '../components/rare/ai-status.tsx'
 import ProximitySidebar from '../components/rare/proximity-sidebar.tsx'
@@ -416,11 +417,12 @@ function SessionMenu({
     }
   }
   const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'ArrowDown') (e.preventDefault(), setAt((i) => (i + 1) % rows.length))
-    else if (e.key === 'ArrowUp') (e.preventDefault(), setAt((i) => (i - 1 + rows.length) % rows.length))
-    else if (e.key === 'Enter') (e.preventDefault(), void pick(rows[at] ?? null))
-    else if (e.key === 'ArrowRight' && rows[at] && rows[at] !== 'reassign') (e.preventDefault(), reassign(rows[at]))
-    else if (e.key === 'Escape') (e.preventDefault(), e.stopPropagation(), onClose())
+    const move = keyIndex(e, 'sessions-move')
+    if (move === 1) (e.preventDefault(), setAt((i) => (i + 1) % rows.length))
+    else if (move === 0) (e.preventDefault(), setAt((i) => (i - 1 + rows.length) % rows.length))
+    else if (matches(e, 'sessions-resume')) (e.preventDefault(), void pick(rows[at] ?? null))
+    else if (matches(e, 'sessions-reassign') && rows[at] && rows[at] !== 'reassign') (e.preventDefault(), reassign(rows[at]))
+    else if (matches(e, 'sessions-close')) (e.preventDefault(), e.stopPropagation(), onClose())
   }
   return (
     <div
@@ -804,11 +806,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     const onKey = (e: KeyboardEvent) => {
       // In the one window every pane listens: only the focused one answers.
       if (!focused) return
-      if (e.key === 'Escape' && archiving) return setArchiving(false)
+      if (matches(e, 'box-archive-cancel') && archiving) return setArchiving(false)
       // ⌘⇧S: the session menu.
-      if (e.metaKey && e.shiftKey && !e.altKey && e.code === 'KeyS') return (e.preventDefault(), setSessionsOpen((o) => !o))
+      if (matches(e, 'box-sessions')) return (e.preventDefault(), setSessionsOpen((o) => !o))
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
-      if (!sessionsOpen && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.defaultPrevented && !typingIn(e.target)) {
+      if (!sessionsOpen && !e.defaultPrevented && !typingIn(e.target) && matches(e, 'box-option')) {
         const i = optionIndex(e.code, options.length)
         if (i !== null) {
           e.preventDefault()
@@ -816,23 +818,21 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           return
         }
       }
-      if (!e.metaKey || e.altKey) return
-      const k = e.key.toLowerCase()
       // ⌘J: back to the input bar (⌘J there brings the keyboard here).
-      if (k === 'j' && !e.shiftKey) (e.preventDefault(), void bridge.focusBar())
-      if (k === 'm') (e.preventDefault(), bridge.hideBox(mateId))
-      if (k === 'w' && !e.shiftKey) (e.preventDefault(), bridge.hideBox(mateId))
-      if (k === 'w' && e.shiftKey) (e.preventDefault(), archive())
-      if (k === 'e' && e.shiftKey) (e.preventDefault(), bridge.toggleExpand(mateId))
-      if (k === 'f' && e.shiftKey) (e.preventDefault(), bridge.toggleFocus(mateId))
+      if (matches(e, 'box-to-bar')) (e.preventDefault(), void bridge.focusBar())
+      if (matches(e, 'box-minimize')) (e.preventDefault(), bridge.hideBox(mateId))
+      if (matches(e, 'box-hide')) (e.preventDefault(), bridge.hideBox(mateId))
+      if (matches(e, 'box-archive')) (e.preventDefault(), archive())
+      if (matches(e, 'box-expand')) (e.preventDefault(), bridge.toggleExpand(mateId))
+      if (matches(e, 'box-focus')) (e.preventDefault(), bridge.toggleFocus(mateId))
       // ⌘] opens the side panel, or moves to the next subagent; ⌘[ closes it.
       const side = [...helpers.map((h) => h.id), ...subagents.map((a) => a.id)]
-      if (e.key === ']' && side.length) {
+      if (matches(e, 'box-side-next') && side.length) {
         e.preventDefault()
         const at = side.indexOf(subActive ?? '')
         openSub(side[at < 0 ? side.length - 1 : (at + 1) % side.length]!)
       }
-      if (e.key === '[' && subActive) (e.preventDefault(), setSubActive(null))
+      if (matches(e, 'box-side-close') && subActive) (e.preventDefault(), setSubActive(null))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -1233,7 +1233,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
                   title={i < MAX_KEYED ? t('Press {n} here, or ⌥{n} in the input bar', { n: i + 1 }) : undefined}
                   onClick={() => void answerOption(o)}
                 >
-                  {i < MAX_KEYED && <kbd className="key">{i + 1}</kbd>}
+                  {i < MAX_KEYED && <kbd className="key">{hint('box-option', i)}</kbd>}
                   {o}
                 </button>
               ))}

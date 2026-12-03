@@ -32,6 +32,7 @@ import {
   type SetupStatus,
 } from '../lib/setup.ts'
 import type { ProfileMode, ProfileView, RemoteView, SendResult } from '../lib/types.ts'
+import { matches } from '../lib/keys.ts'
 import { PAGES, PERMISSIONS, type PageProps } from '../onboarding/steps.ts'
 import { t, tx } from '../lib/i18n/index.ts'
 
@@ -79,7 +80,7 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, textarea')) void bridge.hideOnboarding()
+      if (matches(e, 'setup-close') && !(e.target as HTMLElement).closest('input, textarea')) void bridge.hideOnboarding()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
