@@ -937,9 +937,9 @@ impl Core {
         Ok(view)
     }
 
-    /// What a scan reads, with what every installed ACP agent lists.
-    pub(super) async fn listed_config(&self) -> ScanConfig {
-        let listings = self.list_acp(&self.agents, acp::LIST_DEADLINE).await;
+    /// What a scan reads, with what every ACP agent in `catalog` lists.
+    pub(super) async fn listed_config(self: &Arc<Self>, catalog: Arc<Catalog>) -> ScanConfig {
+        let listings = self.list_acp(&catalog, acp::LIST_DEADLINE).await;
         ScanConfig {
             acp: listings,
             ..self.scan_config()
