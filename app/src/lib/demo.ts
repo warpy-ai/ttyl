@@ -270,8 +270,11 @@ export function createDemoBridge(): Shell {
     const morning = new Date()
     morning.setDate(morning.getDate() + 1)
     morning.setHours(9, 0, 0, 0)
-    Object.assign(seed[5]!, { workspace: 2, later_until: morning.getTime(), last_reply: 'Paddle is 5% + 50¢, Lemon Squeezy 5% + 50¢ plus 1.5% for EU cards.' })
+    Object.assign(seed[5]!, { later_until: morning.getTime(), last_reply: 'Paddle is 5% + 50¢, Lemon Squeezy 5% + 50¢ plus 1.5% for EU cards.' })
     Object.assign(seed[6]!, { settled_since: now() - 3_600_000, last_reply: 'README now says bun, not npm, in all four places.' })
+    // site, project 2, has #4, #7 and #12 with #7 leading (below): ⌘1 reaches
+    // #7, ⌘2 #4 and ⌘3 #12 there (docs/PROJECTS-PHASE-6.md, 6.2).
+    for (const c of [seed[3]!, seed[6]!, seed[10]!]) c.workspace = 2
   }
   /** Mates archived in the last 30 days, for the inbox's Settled group. */
   const archivedMates: ArchivedMate[] = [
@@ -300,7 +303,7 @@ export function createDemoBridge(): Shell {
   }
   // The lead the owner picked per workspace (`PATCH /v1/workspaces/{n}`); it
   // counts while the mate is open and in the roster, as in ttyld.
-  const leads = new Map<number, string>()
+  const leads = new Map<number, string>([[2, 'c_demo7']])
   const pickedLead = (n: number) => {
     const c = mates.get(leads.get(n) ?? '')
     return c && ((c.workspace ?? 1) === n || !!c.invited?.includes(n)) ? c.id : null
@@ -481,8 +484,6 @@ export function createDemoBridge(): Shell {
   const turns = new Map<string, TurnView[]>()
   mates.get('c_demo1')!.unread = 1
   mates.get('c_demo2')!.profile = 'code'
-  // Two workspaces, like the wireframe: four mates on one project, one on another.
-  mates.get('c_demo5')!.workspace = 2
   const earlier = msg('c_demo1', 'user', 'is the 2.11 tray bug fixed upstream?', 3_400_000)
   const later = msg('c_demo1', 'user', 'did the vibrancy change break anything for us?', 2_600_000)
   const asked = msg('c_demo1', 'user', "what's new in Tauri 2.12?", 900_000)
@@ -536,12 +537,13 @@ export function createDemoBridge(): Shell {
     const last = [...list].reverse().find((m) => m.role === 'mate')
     if (c && last && !c.last_reply) c.last_reply = last.text.split('\n').find((l) => l.trim())?.trim()
   }
-  // research is a global mate (docs/PROJECTS-PHASE-3.md, 3.3): at home in
-  // ttyl and invited into site. Its wrapped-up sessions keep the line the
-  // wrap-up left, which its journal and session menu show.
+  // research is a global mate (docs/PROJECTS-PHASE-3.md, 3.3), at home in
+  // ttyl: ⌘K "Invite research to site" makes it site's guest, after its own
+  // mates. Its wrapped-up sessions keep the line the wrap-up left, which its
+  // journal and session menu show; one ran in site while it was invited.
   {
     const research = mates.get('c_demo1')!
-    Object.assign(research, { global: true, invited: [2] })
+    Object.assign(research, { global: true })
     const list = sessionsOf(research)
     for (const [title, outcome, workspace, state, hours] of [
       ['Tray menu on double click', 'The double-click tray bug is fixed upstream in 2.11.3; nothing to change on our side.', 1, 'waiting', 26],

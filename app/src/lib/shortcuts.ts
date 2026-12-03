@@ -1,29 +1,18 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { Bridge } from './bridge.ts'
 import { keyIndex, matches } from './keys.ts'
-import type { MateView } from './types.ts'
+
+/** How long ⌘ alone is held before the workspace row shows each mate's key. */
+export const HOLD_MS = 400
 
 /** The window's shortcuts (docs/DESIGN.md, "Shortcuts"). */
 export function useWindowShortcuts(bridge: Bridge) {
   useEffect(() => {
-    /** ⌘1–9 switches the input to mate N and shows its box; ⌘0 opens the inbox. */
-    async function switchTo(n: number) {
-      if (n === 0) return bridge.inbox()
-      // The input bar takes the keyboard at once; the box follows.
-      void bridge.focusBar()
-      const open = await bridge.api<MateView[]>('GET', '/v1/mates').catch(() => [] as MateView[])
-      {
-        const c = open.find((x) => x.number === n)
-        if (!c) return
-        bridge.setTarget([{ kind: 'mate', id: c.id }])
-        await bridge.openBox(c.id, { focus: false })
-      }
-    }
-
     const onKey = (e: KeyboardEvent) => {
-      // The input bar handles its own keys first (⌘1–9 there too).
+      // The input bar handles its own keys first.
       if (e.defaultPrevented) return
-      const n = keyIndex(e, 'mate')
+      const mate = keyIndex(e, 'mate')
+      const project = keyIndex(e, 'project')
       if (matches(e, 'arrange')) {
         e.preventDefault()
         bridge.arrangeBoxes()
@@ -37,9 +26,15 @@ export function useWindowShortcuts(bridge: Bridge) {
       } else if (matches(e, 'cycle')) {
         e.preventDefault()
         bridge.cycleBoxes()
-      } else if (matches(e, 'inbox') || n >= 0) {
+      } else if (matches(e, 'inbox')) {
         e.preventDefault()
-        void switchTo(n + 1)
+        bridge.inbox()
+      } else if (mate >= 0 || project >= 0) {
+        // ⌘1–⌘9 a mate in the current project, ⌥⌘1–⌥⌘9 a project: the input
+        // bar knows the roster, so it takes the keyboard and acts.
+        e.preventDefault()
+        void bridge.focusBar()
+        bridge.numberKey(mate >= 0 ? 'mate' : 'project', (mate >= 0 ? mate : project) + 1)
       } else if (matches(e, 'palette')) {
         // ⌘K: the command palette, in the input bar.
         e.preventDefault()
@@ -53,4 +48,36 @@ export function useWindowShortcuts(bridge: Bridge) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [bridge])
+}
+
+/**
+ * Whether ⌘ alone has been held for `HOLD_MS`, like a tab bar's key hints.
+ * Any other key on the way (an ordinary ⌘ shortcut) cancels it, and so does
+ * letting go or leaving the window.
+ */
+export function useMetaHold(ms = HOLD_MS): boolean {
+  const [held, setHeld] = useState(false)
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const stop = () => {
+      clearTimeout(timer)
+      timer = undefined
+      setHeld(false)
+    }
+    const down = (e: KeyboardEvent) => {
+      if (e.key !== 'Meta' || e.altKey || e.shiftKey || e.ctrlKey) return stop()
+      timer ??= setTimeout(() => setHeld(true), ms)
+    }
+    const up = (e: KeyboardEvent) => e.key === 'Meta' && stop()
+    window.addEventListener('keydown', down, true)
+    window.addEventListener('keyup', up, true)
+    window.addEventListener('blur', stop)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('keydown', down, true)
+      window.removeEventListener('keyup', up, true)
+      window.removeEventListener('blur', stop)
+    }
+  }, [ms])
+  return held
 }

@@ -1519,6 +1519,7 @@ const ptBR: Record<string, string> = {
   'No mate starts': 'Nenhum parça é criado',
   'Declined. {name} won’t start.': 'Recusado. {name} não vai ser criado.',
   'from the import into {project}': 'da importação em {project}',
+  'No mate on ⌘{k} in {project}.': 'Nenhum parça no ⌘{k} em {project}.',
 }
 
 export default ptBR

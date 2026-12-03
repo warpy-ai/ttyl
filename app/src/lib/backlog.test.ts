@@ -4,6 +4,7 @@ import { backlogActions, mergeBacklog, pickUp, pickupActions, useBacklog } from 
 import { setAgents } from './agents.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 import { matchPalette, paletteActions, type PaletteHooks } from './palette.ts'
+import { projectRoster } from './project.ts'
 import type { MateView, SessionView, StreamEvent } from './types.ts'
 
 const NOW = 1_764_000_000_000
@@ -71,19 +72,20 @@ describe('pick up from the backlog (docs/PROJECTS-PHASE-5.md, 5.4)', () => {
     expect(list.map((s) => s.id)).toEqual(['b'])
   })
 
-  test("the roster picker lists the project's mates, 1–9 or a name, and sends the pickup", async () => {
+  test("the roster picker lists the project's mates by their ⌘ key or name, and sends the pickup", async () => {
     const s = session('se_1', 'backlog', 'codex', DAY)
     const mates = [mate(3, 'review'), mate(1, 'eng'), mate(2, 'away', { workspace: 2 }), mate(4, 'helper', { parent: 'c_1' })]
     const sent: [string, string, unknown][] = []
     const bridge = {
       api: async <T,>(method: string, path: string, body?: unknown) => (sent.push([method, path, body]), { ...s, mate_id: 'c_3' } as T),
     }
-    const actions = pickupActions(s, mates, (x, c) => void pickUp(bridge, x, c))
+    // The roster's own keys: #3 is on 2, as ⌘2 reaches it (lib/project.ts).
+    const actions = pickupActions(projectRoster(1, null, mates), (x, c) => void pickUp(bridge, x, c), s)
     expect(actions.map((a) => [a.label, a.keys])).toEqual([
       ['#1 eng', '1'],
-      ['#3 review', '3'],
+      ['#3 review', '2'],
     ])
-    actions.find((a) => a.keys === '3')!.run()
+    actions.find((a) => a.keys === '2')!.run()
     await Promise.resolve()
     expect(sent).toEqual([['POST', '/v1/sessions/se_1/pickup', { mate_id: 'c_3' }]])
   })

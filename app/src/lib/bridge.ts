@@ -10,6 +10,9 @@ import type { AlertPrefs, SpeechEvent, SpeechPrefs, SpeechProvider, VoiceOption 
 
 import type { PermissionState, SetupStatus, TailscaleCheck } from './setup.ts'
 
+/** A digit key with ⌘: a mate in the current project, or a project. */
+export type NumberKey = 'mate' | 'project'
+
 export type ManageTab =
   | 'workspaces'
   | 'skills'
@@ -217,6 +220,9 @@ export interface Bridge extends Shell {
   /** ⌘0: the input bar with the inbox open (or closed). */
   inbox(): void
   onInbox(cb: () => void): () => void
+  /** ⌘1–⌘9 (`mate`) or ⌥⌘1–⌥⌘9 (`project`) from anywhere in the window: the input bar acts on it. */
+  numberKey(which: NumberKey, n: number): void
+  onNumberKey(cb: (which: NumberKey, n: number) => void): () => void
   onAskArchive(cb: (id: string) => void): () => void
   /** Shows a mate's box with this artifact's tab open beside the chat (Manage's Artifacts). */
   openArtifact(mateId: string, a: ArtifactRef): Promise<void>

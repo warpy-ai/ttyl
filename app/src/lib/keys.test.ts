@@ -73,7 +73,7 @@ describe('the key table', () => {
 describe('palette hints come from the table', () => {
   const mate = (number: number) => ({ id: `c_${number}`, number, name: `m${number}`, status: 'waiting' }) as unknown as MateView
   const hooks = new Proxy({} as PaletteHooks, { get: () => () => {} })
-  const rows = paletteActions({ mates: Array.from({ length: 10 }, (_, i) => mate(i + 1)), workspaces: [1], active: 1, commands: [], lastRoute: '→ #1 m1' }, hooks)
+  const rows = paletteActions({ mates: Array.from({ length: 10 }, (_, i) => mate(i + 1)), workspaces: [1, 2], active: 1, commands: [], lastRoute: '→ #1 m1' }, hooks)
 
   test('every palette action with a key shows it', () => {
     for (const k of ALL.filter((k) => k.palette)) {

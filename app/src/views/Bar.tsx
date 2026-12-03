@@ -28,6 +28,7 @@ import { givable, proposalKey, proposalLine, shownProposal, withProposal } from 
 import { Proposal } from '../components/Proposal.tsx'
 import { label, useMessages, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { inRoster, projectName, rosterCalls } from '../lib/roster.ts'
+import { keyOf, mateOnKey, projectRoster } from '../lib/project.ts'
 import { MAX_KEYED, optionIndex, pendingAsk, type Ask } from '../lib/asks.ts'
 import type { Attention, ArchivedMate, MateView, PermissionMode, QueuedMessage, RouteView, SendResult, SessionView, UndoneRoute, UsageView } from '../lib/types.ts'
 import { statusLabel } from '../lib/status.ts'
@@ -518,6 +519,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   useEffect(() => setClaudeMates(open), [open])
   const wsList = useWorkspaceList(bridge)
   const workspaceNumbers = [...new Set([1, ...wsList.keys(), ...open.map((c) => c.workspace ?? 1)])].sort((a, b) => a - b)
+  /** Project `n`'s roster in ⌘-key order (lib/project.ts). */
+  const rosterOf = (n: number) => projectRoster(n, wsList.get(n)?.lead, open)
+  /** A roster picker's key for mate `c`: its ⌘ key in project `n`, without the ⌘. */
+  const pickKey = (n: number) => {
+    const rows = rosterOf(n)
+    return (c: MateView) => {
+      const k = keyOf(rows, c.id)
+      return k ? hint('pick', k - 1) : undefined
+    }
+  }
   useEffect(() => {
     if (!cmdNote) return
     const t = setTimeout(() => setCmdNote(null), 4000)
@@ -749,15 +760,17 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   /** The roster a route's message can go to instead: its project's mates but the one it's with. */
   function reassignList(r: RouteView): PaletteAction[] {
     const from = routedTo(r)
-    return open
-      .filter((c) => !c.parent && c.id !== from && inRoster(c, r.workspace ?? workspace))
-      .sort((a, b) => a.number - b.number)
+    const n = r.workspace ?? workspace
+    const keyFor = pickKey(n)
+    return rosterOf(n)
+      .map((row) => row.mate)
+      .filter((c) => c.id !== from)
       .map((c) => ({
         id: `reassign:${c.id}`,
         group: 'Mates' as const,
         label: label(c),
         hint: c.role ?? statusLabel(c.status),
-        keys: hint('pick', c.number - 1),
+        keys: keyFor(c),
         run: () => void reassignRoute(r, c.id),
       }))
   }
@@ -837,9 +850,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
   }
 
-  /** 1–9 on the card: mate #n in the proposal's project gets the message instead. */
+  /** 1–9 on the card: the mate on that key in the proposal's project gets the message instead. */
   function giveTo(r: RouteView, n: number): boolean {
-    const c = open.find((x) => x.number === n && !x.parent && inRoster(x, r.workspace ?? workspace))
+    const c = mateOnKey(rosterOf(r.workspace ?? workspace), n)
     if (c) void reassignRoute(r, c.id)
     return !!c
   }
@@ -1067,7 +1080,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         proposals: otherProposals.length,
       },
       {
-        talkTo: (m) => targetNumber(m.number),
+        talkTo: (m) => targetMate(m),
         openBox: (m) => void bridge.openBox(m.id, { focus: true }),
         stop: (m) =>
           void bridge.api('POST', `/v1/mates/${m.id}/stop`).then(
@@ -1099,7 +1112,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         invite: (m, n) => say(roster.invite(m, n)),
         uninvite: (m, n) => say(roster.uninvite(m, n)),
         // Its box shows the new session, and the next line you type goes to it.
-        startIn: (m, n) => say(roster.startIn(m, n).then((note) => (targetNumber(m.number), note))),
+        startIn: (m, n) => say(roster.startIn(m, n).then((note) => (targetMate(m), note))),
         openMemory: (of) => void bridge.openMemory(of).catch((e) => setError(String((e as Error).message ?? e))),
         journal: (m) => void bridge.openJournal(m.id),
         makeLead: (m, n) => say(roster.makeLead(m, n)),
@@ -1137,15 +1150,17 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   /** The mates a session can go to: its project's roster but the mate that has it. */
   function sessionReassignList(s: SessionView): PaletteAction[] {
-    return open
-      .filter((c) => !c.parent && c.id !== s.mate_id && inRoster(c, s.workspace ?? workspace))
-      .sort((a, b) => a.number - b.number)
+    const n = s.workspace ?? workspace
+    const keyFor = pickKey(n)
+    return rosterOf(n)
+      .map((row) => row.mate)
+      .filter((c) => c.id !== s.mate_id)
       .map((c) => ({
         id: `move:${c.id}`,
         group: 'Mates' as const,
         label: label(c),
         hint: c.role ?? statusLabel(c.status),
-        keys: hint('pick', c.number - 1),
+        keys: keyFor(c),
         run: () => void reassignSession(s, c),
       }))
   }
@@ -1169,9 +1184,26 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     input.current?.focus()
   }
 
-  function targetNumber(n: number) {
-    const c = open.find((x) => x.number === n)
-    if (!c) return
+  /** ⌘1–⌘9: the current project's mate on that key; a key with no mate says so. */
+  function targetKey(k: number) {
+    const c = mateOnKey(rosterOf(workspace), k)
+    if (c) return targetMate(c)
+    setCmdNote(t('No mate on ⌘{k} in {project}.', { k, project: projectName(workspace, wsNames) }))
+    input.current?.focus()
+  }
+
+  /** ⌥⌘1–⌥⌘9: project `n`, as `/workspace n`. */
+  function switchProject(n: number) {
+    if (!workspaceNumbers.includes(n)) return setCmdNote(t("There's no workspace {n}. /workspace create makes one.", { n }))
+    setWorkspace(n)
+    setCmdNote(t('In workspace {n}: new mates start here.', { n }))
+  }
+
+  const numberKeyRef = useRef({ targetKey, switchProject })
+  numberKeyRef.current = { targetKey, switchProject }
+  useEffect(() => bridge.onNumberKey((which, n) => (which === 'mate' ? numberKeyRef.current.targetKey(n) : numberKeyRef.current.switchProject(n))), [bridge])
+
+  function targetMate(c: MateView) {
     setTarget([{ kind: 'mate', id: c.id }])
     // The caret stays in the field: keep typing to the mate at once.
     input.current?.focus()
@@ -1373,10 +1405,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return
       }
     }
-    // ⌘0 is the inbox; ⌘1–9 a mate.
+    // ⌘0 is the inbox. ⌘1–⌘9 and ⌥⌘1–⌥⌘9 go on to the window's handler,
+    // which hands them back here from anywhere (lib/shortcuts.ts).
     if (matches(e, 'inbox')) return (e.preventDefault(), inbox ? closeInbox() : openInbox())
-    const n = keyIndex(e, 'mate')
-    if (n >= 0) return (e.preventDefault(), targetNumber(n + 1))
     // The box shortcuts act on the addressed mate's box from here too
     // (docs/SPEC.md, "Keyboard shortcuts"): ⌘J moves the keyboard to it,
     // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W archive.
@@ -1542,7 +1573,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           // Its project's roster, 1–9 or a name, then ⏎.
           <Palette
             key="pickup"
-            actions={pickupActions(prompt.session, open, (s, c) => void pickUpSession(s, c))}
+            actions={pickupActions(rosterOf(prompt.session.workspace ?? 1), (s, c) => void pickUpSession(s, c), prompt.session)}
             placeholder={t('Who picks up “{title}”? 1–9 or a name, then ⏎', { title: prompt.session.title })}
             digits
             onClose={(ran) => {
