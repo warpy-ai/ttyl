@@ -96,6 +96,9 @@ jobs:
             site:
               - *ci
               - 'site/**'
+              # The site's copy of the theme engine (site/scripts/sync-theme.ts).
+              - 'app/src/lib/theme.ts'
+              - 'app/src/lib/themes.json'
 
   core:
     name: ttyld and channel

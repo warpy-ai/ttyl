@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Connect, type Plugin } from 'vite'
 import { frontMatter } from './src/blog/front-matter.ts'
+import { THEMES, tokens } from './src/lib/app-theme/theme.ts'
 
 // /docs/<page>/ (and /pt-BR/docs/<page>/) is one app (docs/index.html) that routes in the browser.
 // vercel.json rewrites the same paths in production.
@@ -21,6 +22,25 @@ function docsRoutes(): Plugin {
     name: 'docs-routes',
     configureServer: (server) => void server.middlewares.use(rewrite),
     configurePreviewServer: (server) => void server.middlewares.use(rewrite),
+  }
+}
+
+/**
+ * Every page paints in the app's Default theme (Warm ink) before any script
+ * runs: its tokens for both schemes, mixed by the app's own theme engine, and
+ * the browser's bar in the same background.
+ */
+function themeTokens(): Plugin {
+  const { light, dark } = THEMES[0]!
+  const decl = (o: Record<string, string>) => Object.entries(o).map(([k, v]) => `${k}: ${v};`).join(' ')
+  const css = `:root { ${decl(tokens(light, 'light'))} }\n@media (prefers-color-scheme: dark) { :root { ${decl(tokens(dark, 'dark'))} } }`
+  return {
+    name: 'theme-tokens',
+    transformIndexHtml: () => [
+      { tag: 'style', children: css, injectTo: 'head-prepend' },
+      { tag: 'meta', attrs: { name: 'theme-color', media: '(prefers-color-scheme: light)', content: light.bg }, injectTo: 'head' },
+      { tag: 'meta', attrs: { name: 'theme-color', media: '(prefers-color-scheme: dark)', content: dark.bg }, injectTo: 'head' },
+    ],
   }
 }
 
@@ -116,7 +136,7 @@ ${items}
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), docsRoutes(), blogPages()],
+  plugins: [react(), tailwindcss(), themeTokens(), docsRoutes(), blogPages()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   build: {
     outDir: 'dist',

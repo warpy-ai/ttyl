@@ -78,7 +78,7 @@ function Sidebar({ path, go, onSearch, onHide }: { path: string; go: (h: string)
       <div className="flex items-center gap-2 px-5 pt-6">
         <a href={href('/')} className="flex items-center gap-2" aria-label={t('ttyl home')}>
           <Mark size={30} />
-          <Wordmark dots={false} className="text-[21px]" />
+          <Wordmark className="text-[21px]" />
         </a>
         <span className="mt-0.5 rounded-full bg-fill px-2 py-0.5 font-mono text-[10.5px] tracking-wide text-dim uppercase">docs</span>
         {onHide && (
@@ -244,7 +244,7 @@ export function DocsApp() {
         </button>
         <a href={href('/')} className="flex items-center gap-2" aria-label={t('ttyl home')}>
           <Mark size={24} />
-          <Wordmark dots={false} className="text-[18px]" />
+          <Wordmark className="text-[18px]" />
         </a>
         <span className="rounded-full bg-fill px-2 py-0.5 font-mono text-[10px] tracking-wide text-dim uppercase">docs</span>
         <button onClick={() => setSearchOpen(true)} className="ml-auto rounded-lg p-2 text-dim hover:text-ink" aria-label={t('Search the docs')}>
