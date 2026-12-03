@@ -207,7 +207,9 @@ export function tokens(p: Palette, scheme: Scheme, accentOverride: Hex | null = 
     'accent-soft': alpha(accent, RATIO.accentSoft),
     'accent-ring': alpha(accent, RATIO.accentRing),
   }
-  const tuned = p.tuned ?? {}
+  const tuned = { ...p.tuned }
+  // A tuned label is for the theme's own accent, not a picked one.
+  if (accentOverride) delete tuned['on-accent']
   // A tuned pane carries its glass with it.
   const solid = parseHex(tuned.solid)
   if (solid) Object.assign(made, { glass: alpha(solid, RATIO.glass), 'glass-idle': alpha(solid, RATIO.glassIdle) })
