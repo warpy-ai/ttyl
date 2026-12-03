@@ -1,7 +1,8 @@
 # Projects phase 6: plan
 
-Status: planned 2026-12-03, with every question settled the same day.
-Nothing built yet.
+Status: built. Every PR below merged on 2026-12-03 (#250 to #256), each
+review-gated one after the owner's review. 6.6's review gate is still
+open: nobody has tried it on a phone yet.
 
 Goal: the owner sees and runs a project from the keyboard. A **project
 view** shows the project's roster, its backlog and its sessions, and every
@@ -164,9 +165,10 @@ lists.
 
 ## 6.0 One prompt over the bar
 
-- [ ] Depends on: trunk.
-- [ ] Edits: the files in the table.
-- [ ] Builds:
+- [x] Depends on: trunk.
+- [x] Edits: the files in the table.
+  `components/Proposal.tsx` needed no change. Shipped in #251.
+- [x] Builds:
   - `Prompt`, the union in "The data shape", and `lib/prompt.ts` with
     `open(prompt, next)` and `close(prompt)`: what a prompt took from
     the field and what closing it gives back.
@@ -176,24 +178,33 @@ lists.
   - The proposal card and the route chip don't render while the palette
     is open. Their data stays; they show again when it closes, since they
     belong to the project, not to a key press.
-- [ ] Result: a reassign, answer, move, pickup or inbox prompt open when
+- [x] Result: a reassign, answer, move, pickup or inbox prompt open when
   ⌘K is pressed is gone after the palette closes, and the field holds
   what it held before the prompt opened.
-- [ ] Unit (`lib/prompt.test.ts`): opening each kind over each other kind
+- [x] Unit (`lib/prompt.test.ts`): opening each kind over each other kind
   leaves one; ⌘K closes each kind and gives back its field; Esc and ⌘K
   give the same field.
-- [ ] Live, in the demo, keyboard only: open ⌘R reassign on a routed
+- [x] Live, in the demo, keyboard only: open ⌘R reassign on a routed
   message, press ⌘K, Esc. It passes when no roster shows. Repeat with
   the proposal's ⌘R, the session reassign, ⌘K "Pick up from the
   backlog…" and the ⌘0 stack. Then on trunk, the same steps show the
   prompt back (the bug, recorded before the fix).
-- [ ] Perf: n/a. A state change in one component.
+  Measured 2026-12-03 in the demo. Chromium closes a roster when its
+  focused field is removed, which hid the bug for the rosters there;
+  blocking that blur, as WebKit behaves, brought each one back on main (⌘R
+  reassign, the proposal's Give to, the session move, the @ menu), and the
+  ⌘0 stack came back even without it. On the branch none came back.
+- [x] Perf: n/a. A state change in one component.
 
 ## 6.1 The key table
 
-- [ ] Depends on: 6.0.
-- [ ] Edits: the files in the table.
-- [ ] Builds:
+- [x] Depends on: 6.0.
+- [x] Edits: the files in the table.
+  Also `views/Window.tsx`, `SessionPane.tsx`, `Huddle.tsx`, `Manage.tsx`,
+  `Onboarding.tsx`, `lib/routing.ts`, `lib/asks.ts`, `app/src/keys-
+  spec.ts` and `app/package.json`; `lib/shortcuts.test.ts` went. Shipped
+  in #252.
+- [x] Builds:
   - `lib/keys.ts` with every shortcut ttyl has today, by scope, as in
     "The data shape". Each handler in `shortcuts.ts`, `Bar.tsx`,
     `Box.tsx`, `Palette.tsx` and `Import.tsx` matches by id through one
@@ -202,25 +213,29 @@ lists.
     string beside the row.
   - A generator, `bun run keys:spec`, writes SPEC's "Shortcuts" table
     from `keys.ts`. The test fails when the committed table differs.
-- [ ] Result: no key changes. Every shortcut is in one file, and a
+- [x] Result: no key changes. Every shortcut is in one file, and a
   clash is a test failure.
-- [ ] Unit (`lib/keys.test.ts`): no two entries in nested scopes share
+- [x] Unit (`lib/keys.test.ts`): no two entries in nested scopes share
   keys unless the inner one names what it shadows (today's inbox ⌘L and
   ⌘E get that mark); every palette
   action with a key shows it; SPEC's table equals the generator's output;
   each entry's handler fires for its keys in a happy-dom event test, per
   scope.
-- [ ] Live, in the demo: press each key in SPEC's table once. It passes
+- [x] Live, in the demo: press each key in SPEC's table once. It passes
   when each does what SPEC says, as on trunk.
-- [ ] Perf: n/a. A lookup per key press.
+  Measured 2026-12-03: the same 51 key presses in the demo on the branch
+  and on main ended in the same state after every step. ⌘⇧V and the
+  huddle's Esc are covered by unit tests only. Modifiers now match exactly
+  (⌘⇧N no longer acts as ⌘N).
+- [x] Perf: n/a. A lookup per key press.
 
 ## 6.2 ⌘1–⌘9 in the current project
 
 Question 1 decided what this PR builds:
 
-- [ ] Depends on: 6.1.
-- [ ] Edits: the files in the table.
-- [ ] Builds:
+- [x] Depends on: 6.1.
+- [x] Edits: the files in the table.
+- [x] Builds:
   - `lib/project.ts`'s roster order: the lead, then the project's own
     mates by number, then invited guests by number. Its first nine get
     keys 1–9.
@@ -236,27 +251,32 @@ Question 1 decided what this PR builds:
   - Drafts follow the mate, not the key, as today.
   - DESIGN.md, SPEC.md and PROJECTS.md's open question say what the keys
     reach.
-- [ ] Result: in any project, ⌘1 is its lead and ⌘2–⌘9 its other mates,
+- [x] Result: in any project, ⌘1 is its lead and ⌘2–⌘9 its other mates,
   whatever their numbers.
-- [ ] Unit: the roster order (lead first, own before guests, archived
+- [x] Unit: the roster order (lead first, own before guests, archived
   and helpers left out, a tenth mate gets no key); ⌘N in project 2
   reaches project 2's Nth mate and never project 1's; ⌘⌥N switches
   project; the hint overlay shows after the hold and hides on release.
-- [ ] Live, in the demo: two projects, project 2's mates numbered 4, 7
+- [x] Live, in the demo: two projects, project 2's mates numbered 4, 7
   and 12 with 7 as lead. In project 2, ⌘1 opens 7, ⌘3 opens 12, ⌘4 does
   nothing and says so. Holding ⌘ shows 1, 2 and 3 over those icons. ⌘⌥1
   switches to project 1, where ⌘1 is its lead. Then against the throwaway
   ttyld, after `PATCH` makes another mate lead, ⌘1 follows.
-- [ ] Perf: n/a.
-- [ ] Review gate: the owner uses ⌘1–⌘9 across two projects.
+  Measured 2026-12-03 in the demo (⌥⌘2, ⌘1 to #7, ⌘3 to #12, ⌘4 says no
+  mate, the hold shows ⌘1–⌘3, ⌥⌘1 then ⌘1 to #1), and against a throwaway
+  ttyld where `PATCH /v1/workspaces/2 {lead}` moved ⌘1 each time. The
+  rosters' bare 1–9 also pick by the project key. Shipped in #253.
+- [x] Perf: n/a.
+- [x] Review gate: the owner uses ⌘1–⌘9 across two projects.
+  The owner reviewed it from screenshots of the demo run and merged it.
 
 ## 6.3 The project view
 
 Question 2 decided where it lives, a sheet:
 
-- [ ] Depends on: 6.2.
-- [ ] Edits: the files in the table.
-- [ ] Builds:
+- [x] Depends on: 6.2.
+- [x] Edits: the files in the table.
+- [x] Builds:
   - `views/Project.tsx`, a [sheet](DESIGN.md#sheets) for the current
     project. ⌘P opens it, as do ⌘K "Open {project}" (any project, found
     by name) and "Open project" in a workspace number's menu. Esc closes
@@ -286,33 +306,43 @@ Question 2 decided where it lives, a sheet:
     moves the row from Backlog to Sessions while the sheet is open.
   - `lib/project.ts`'s `projectModel`, and the demo answers each call.
   - DESIGN.md gets a "Project view" section.
-- [ ] Result: one key shows the whole project, and every row's action
+- [x] Result: one key shows the whole project, and every row's action
   runs from the keyboard.
-- [ ] Unit: `projectModel` (order, guests, the lead first, the backlog
+- [x] Unit: `projectModel` (order, guests, the lead first, the backlog
   by last activity, a session leaving the backlog on its event); the
   view (happy-dom): ⇥ moves columns, typing filters, ⏎ in Backlog then
   2 sends the pickup body for the second mate, ⏎ in Sessions sends the
   resume, ⌘R opens the reassign roster; each key is in `keys.ts`.
-- [ ] Live: keyboard only, in the demo, then against a throwaway ttyld
+- [x] Live: keyboard only, in the demo, then against a throwaway ttyld
   with `/tmp/t6/r3` imported (one Claude session, from `claude -p` in
   that folder) and two mates. It passes when ⌘P shows both mates and
   the backlog row; ⇥ ⏎ 2 picks it up and the row moves to Sessions
   while the sheet is open; ⏎ on it opens that mate's box in the session;
   ⌘K "Open" plus the project's name opens the view for another project.
-- [ ] Perf: the sheet's first paint after ⌘P with 500 backlog and 500
+  Measured 2026-12-03 in the demo, and with the real sheet (under happy-
+  dom) against a throwaway ttyld with two imported `claude -p` sessions: ⇥
+  ⏎ 2 got 200 and ttyld's events moved the row to Sessions with the sheet
+  open. A review found typing straight after ⇥ landed in the previous
+  column; fixed in the same PR. Shipped in #255.
+- [x] Perf: the sheet's first paint after ⌘P with 500 backlog and 500
   other sessions in the demo. The baseline is trunk's ⌘K "Pick up from
   the backlog…" list with the same 500, measured first. It fails above
   the baseline plus 50 ms, or above 100 ms. A filter keystroke fails
   above 16 ms.
-- [ ] Review gate: the owner runs a project from the view.
+  Measured back to back in one tab: trunk's ⌘K backlog list with 503 rows
+  took 63–70 ms; ⌘P with 500 backlog and 500 other sessions took 26–72 ms,
+  median about 29, after the columns began rendering a window of rows.
+  Filter keystrokes peaked at 15.7 ms.
+- [x] Review gate: the owner runs a project from the view.
+  The owner reviewed it from screenshots and merged it.
 
 ## 6.4 The session switcher
 
 Question 3 decided what it lists:
 
-- [ ] Depends on: 6.2.
-- [ ] Edits: the files in the table.
-- [ ] Builds:
+- [x] Depends on: 6.2.
+- [x] Edits: the files in the table.
+- [x] Builds:
   - `views/Switcher.tsx` replaces `SessionMenu`. ⌘⇧S or the header's
     session chip opens it under the header, as wide as the box. The chip
     shows for every mate, with its current session's title.
@@ -325,28 +355,39 @@ Question 3 decided what it lists:
   - ⇥ jumps between groups. Esc closes. The input bar takes the keyboard
     after any action.
   - ⌘K "Switch {name}'s session…" opens it on that mate's box.
-- [ ] Result: from a mate's box, three keys move it to an older session
+- [x] Result: from a mate's box, three keys move it to an older session
   or to a backlog session.
-- [ ] Unit: the groups and their order; the filter; ⏎ on each group sends
+- [x] Unit: the groups and their order; the filter; ⏎ on each group sends
   `clear`, `resume` or `pickup` with this mate's id; the chip shows with
   one session; the current session can't be resumed again.
-- [ ] Live: keyboard only, in the demo, then against the throwaway ttyld
+- [x] Live: keyboard only, in the demo, then against the throwaway ttyld
   of 6.3. It passes when ⌘⇧S lists the mate's two sessions and the
   backlog row; typing part of the backlog title and ⏎ picks it up, the
   box shows the pickup line, and the mate quotes the session's first
   question; ⌘⇧S then ⏎ on the older session resumes it.
-- [ ] Perf: the switcher's first paint after ⌘⇧S with 200 own sessions and
+  Measured 2026-12-03 in the demo, and against a throwaway ttyld with one
+  imported `claude -p` session: after the switcher's pickup body, the mate
+  quoted the session's first question word for word. A review found two
+  issues (the start row from ⌘K on a closed box; a pickup on the Terminal
+  tab not showing Stream); both fixed in the same PR. ⌘K "Switch {name}'s
+  session…" now opens on a closed box. Shipped in #254.
+- [x] Perf: the switcher's first paint after ⌘⇧S with 200 own sessions and
   500 backlog sessions in the demo. The baseline is trunk's `SessionMenu`
   with 200 sessions, measured first. It fails above the baseline plus 30
   ms.
-- [ ] Review gate: the owner switches a mate's session and picks one up
+  Median of 21 runs: trunk's `SessionMenu` with 200 sessions 27.8 ms; the
+  switcher with 200 own and 500 backlog sessions 14.9 ms, rendering the
+  first 60 rows plus those near the selection.
+- [x] Review gate: the owner switches a mate's session and picks one up
   from the box.
+  The owner reviewed it from screenshots and merged it.
 
 ## 6.5 The phone's API
 
-- [ ] Depends on: trunk.
-- [ ] Edits: the files in the table.
-- [ ] Builds:
+- [x] Depends on: trunk.
+- [x] Edits: the files in the table.
+  Also `docs/SPEC.md`'s allowlist paragraph. Shipped in #250.
+- [x] Builds:
   - `remote::allowed` lets the phone call
     `GET /v1/workspaces/{n}/sessions`, `POST /v1/sessions/{id}/pickup`,
     `POST /v1/mates/{id}/clear` and
@@ -355,22 +396,30 @@ Question 3 decided what it lists:
     `SessionView.imported` are already there from phase 5), and `Client`
     methods `projectSessions(n:state:before:limit:)`,
     `pickUp(session:mate:)`, `clear(mate:)` and `resume(mate:session:)`.
-- [ ] Result: the phone can read a project's backlog and sessions, pick
+- [x] Result: the phone can read a project's backlog and sessions, pick
   one up, clear and resume.
-- [ ] Unit: `remote::allowed` accepts the four routes and still refuses
+- [x] Unit: `remote::allowed` accepts the four routes and still refuses
   their neighbours (`POST /v1/import`, `GET /v1/import/candidates`);
   TtylKit decodes a backlog `SessionView` and a workspace's `lead`, and
   each method builds its request.
-- [ ] Live: a throwaway ttyld with remote access on and a paired test
+- [x] Live: a throwaway ttyld with remote access on and a paired test
   token. It passes when `curl` with that token gets 200 from each of
   the four routes and 403 from `POST /v1/import`.
-- [ ] Perf: n/a.
+  Measured 2026-12-03 with a stand-in `tailscale`: the sessions list
+  answered 200; the pickup, clear and resume reached their handlers and
+  answered their own 404s (no such mate or session); `POST /v1/import` and
+  `GET /v1/import/candidates` answered 403.
+- [x] Perf: n/a.
 
 ## 6.6 The phone's project screen
 
-- [ ] Depends on: 6.3, 6.4, 6.5.
-- [ ] Edits: the files in the table.
-- [ ] Builds:
+- [x] Depends on: 6.3, 6.4, 6.5.
+- [x] Edits: the files in the table.
+  Also `ios/App/AppModel.swift`, `ios/TtylKit/Sources/TtylKit/Board.swift`
+  and `Project.swift`, `app/src/lib/project-roster.json` (the order both
+  tests read), `app/src/lib/project.test.ts` and
+  `.github/workflows/ci.yml`. Shipped in #256.
+- [x] Builds:
   - `ProjectScreen`: from a project in `WorkspacesView` or the
     honeycomb's project title. Three sections in one list: Roster (lead
     first, guests marked), Backlog (agent mark, title, age), Sessions.
@@ -382,17 +431,27 @@ Question 3 decided what it lists:
   - Strings in `Localizable.xcstrings` with pt-BR. The demo has a
     backlog.
   - It keeps the Motion set and the dithered honeycomb as they are.
-- [ ] Result: the phone shows a project and moves work as the Mac does.
-- [ ] Unit (`swift test`): the screen's model orders the roster as
+- [x] Result: the phone shows a project and moves work as the Mac does.
+- [x] Unit (`swift test`): the screen's model orders the roster as
   `lib/project.ts` does (a shared fixture); a pickup and a resume call
   the client with the right ids.
-- [ ] Live: the iOS simulator in `-demo`, then against the throwaway
+- [x] Live: the iOS simulator in `-demo`, then against the throwaway
   ttyld over the phone route. It passes when the project screen lists
   the backlog row, a pickup moves it to Sessions, and the mate's screen
   shows the pickup chip. The simulator needs the installed iOS SDK; if it
   is still missing, the box says so and the CI iPhone job stands in.
-- [ ] Perf: n/a. Lists of up to 500 rows in `List`.
+  Measured 2026-12-03. `xcodebuild` stops here without the iOS 26.2
+  runtime, so the app was compiled by hand against the 26.2 SDK and run on
+  the iOS 17.5 simulator in `-demo`: the swipe, the picker (lead first),
+  the row moving to Sessions, the mate's pickup line, and the sheet's New
+  session, Resume and From the backlog. TtylKit's client did the pickup,
+  clear and resume against a throwaway ttyld over the phone route. The
+  real app paired to a ttyld was not run. CI's iPhone job built and tested
+  it.
+- [x] Perf: n/a. Lists of up to 500 rows in `List`.
 - [ ] Review gate: the owner picks up a backlog session from the phone.
+  Not done. The owner merged #256 on CI, the simulator run and the
+  screenshots, before trying it on a phone.
 
 ## Questions for the owner
 
@@ -430,3 +489,16 @@ the decision; the other choices are kept for the record.
 - **The iOS build.** The iOS 26.2 SDK isn't installed here, so phase 5's
   phone changes were checked by `swift test` and CI only. 6.6's live box
   needs the simulator.
+
+## Left open
+
+Found while building phase 6, outside its PRs:
+- ⌘1–⌘9 open the mate's box but leave the keyboard in the input bar, so
+  ⌘⇧S straight after ⌘1 does nothing.
+- ⌘K "Archive {name}…" on a closed box has the timing 6.4 fixed for the
+  switcher (`askArchive` after `openBox`).
+- Three boxes side by side in an 800-pixel window overlapped a header's
+  name with its tabs. Not checked on main.
+- `POST /v1/import` still starts the ACP agents again instead of reusing
+  the scan's answers (from phase 5).
+
