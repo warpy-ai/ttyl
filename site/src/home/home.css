@@ -167,11 +167,42 @@ svg.g { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round
 .hov .s.ask { color: var(--ask-text); } .hov .s.error { color: var(--error-text); } .hov .s.running { color: var(--text); }
 .hov .f { margin-top: 5px; padding-top: 6px; border-top: .7px solid var(--edge); color: var(--faint); font-size: 11px; }
 
+/* ---- agents ---- */
+.head2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 40px 64px; align-items: end; }
+.agents { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 48px; }
+.agent { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 12px; background: var(--fill-soft); box-shadow: inset 0 0 0 .7px var(--edge); min-width: 0; }
+.agent .top { display: flex; align-items: center; gap: 10px; } .agent .ai { width: 22px; height: 22px; color: var(--text); }
+.agent b { font-weight: 600; font-size: 14px; display: block; } .agent small { color: var(--faint); font-size: 12px; }
+.agent code { font: 11.5px/1.4 var(--font-mono); color: var(--text-dim); overflow-wrap: anywhere; }
+.agent .via { margin-left: auto; font: 500 10px/1 var(--font-mono); color: var(--faint); padding: 3px 5px; border-radius: 5px; box-shadow: inset 0 0 0 .7px var(--edge-strong); white-space: nowrap; align-self: flex-start; }
+
+/* ---- status + keys ---- */
+.demo-tabs { margin: 32px 0 22px; display: flex; flex-wrap: wrap; gap: 8px; zoom: 1.2; padding: 4px 3px; }
+.demo-tabs .tab.on { background: var(--raised); }
+.legend { display: grid; gap: 2px; }
+.lg { display: grid; grid-template-columns: 22px 64px 1fr; gap: 12px; align-items: center; padding: 8px 0; border-top: .7px solid var(--edge); font-size: 14px; color: var(--text-dim); }
+.lg b { font: 500 12.5px var(--font-mono); color: var(--text); }
+.sw { width: 20px; height: 14px; border-radius: 4px; background: var(--fill); position: relative; }
+.sw.running { box-shadow: 0 0 0 1.5px var(--ring); clip-path: inset(-3px 0 -3px -3px round 4px); }
+.sw.ask { box-shadow: 0 0 0 1.5px var(--ask); } .sw.error { box-shadow: 0 0 0 1.5px var(--error); }
+.sw.stalled { outline: 1.5px dashed var(--text-dim); outline-offset: 1px; }
+.sw.waiting::after { content: ''; position: absolute; right: -3px; bottom: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--tint-2); }
+.greytoggle { margin-top: 20px; }
+.grey .demo-tabs, .grey .legend .sw { filter: grayscale(1); }
+.keysdemo { margin: 40px 0 28px; display: grid; gap: 8px; justify-items: start; }
+.keysdemo .bar { width: 100%; }
+.route { font: 12px var(--font-mono); color: var(--faint); padding-left: 12px; min-height: 18px; }
+.keys { display: grid; gap: 0; }
+.key { display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: baseline; padding: 8px 0; border-top: .7px solid var(--edge); font-size: 14px; color: var(--text-dim); }
+.key span:first-child { display: flex; gap: 4px; flex-wrap: wrap; }
+.home .key kbd { font-size: 12px; color: var(--text); padding: 3px 6px; background: var(--fill); }
+
 /* ---- narrower ---- */
 @media (max-width: 1180px) {
   .hero { grid-template-columns: 1fr; height: auto; }
   .hero .vis { height: 620px; }
   .duo { grid-template-columns: 1fr; }
+  .agents { grid-template-columns: repeat(3, 1fr); }
 }
 @media (max-width: 760px) {
   .page { padding: 0 6px 6px; gap: 6px; }
@@ -180,7 +211,13 @@ svg.g { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round
   .hero h1 { font-size: 40px; margin-top: 18px; } .lede { font-size: 15.5px; } .hero .copy > .icon { width: 46px; height: 46px; }
   .hero .vis { height: 540px; } .winwrap { inset: 20px 12px; }
   .claim { font-size: 21px; }
-  .notes { grid-template-columns: 1fr; gap: 24px; }
+  .head2, .notes { grid-template-columns: 1fr; gap: 24px; }
+  .agents { grid-template-columns: 1fr 1fr; margin-top: 32px; }
+  .agent { padding: 12px; } .agent .via { display: none; }
+  .demo-tabs { zoom: 1; }
+  .lg { grid-template-columns: 22px 58px 1fr; font-size: 13.5px; }
+  .key { grid-template-columns: 96px 1fr; font-size: 13.5px; }
+  .keysdemo, .demo-tabs { margin-top: 28px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home *, .home *::before, .home *::after, .hov { animation: none !important; transition: opacity 120ms !important; }

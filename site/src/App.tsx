@@ -3,9 +3,9 @@ import { useEffect, useState } from 'react'
 import { Faq, type FaqItem } from '@/components/rare/faq.tsx'
 import { Mark } from '@/components/brand.tsx'
 import { Footer, Nav } from '@/components/chrome.tsx'
-import { Addressing, Approval, Architecture, Routines, Section, Spice, StatusKit, Voice } from '@/components/sections.tsx'
-import { AgentGrid } from '@/components/agents.tsx'
+import { Approval, Architecture, Routines, Section, Spice, Voice } from '@/components/sections.tsx'
 import { t } from '@/i18n.ts'
+import { Agents, StatusAndKeys } from '@/home/crew.tsx'
 import { Hero } from '@/home/hero.tsx'
 import '@/home/home.css'
 
@@ -126,50 +126,10 @@ export function App() {
       <Nav />
       <main className="page" id="top">
         <Hero />
+        <Agents />
+        <StatusAndKeys />
       </main>
       <div>
-        <Section
-          id="glance"
-          index="01"
-          eyebrow={t('Your mates')}
-          title={
-            <>
-              {t('See who needs you.')} <span className="text-faint">{t('Ignore the rest.')}</span>
-            </>
-          }
-          lede={t('Every mate sits in the title bar, grouped into numbered workspaces. Each state has its own shape as well as a colour, so it reads in greyscale and at a glance. Only a mate that needs you pulses.')}
-        >
-          <StatusKit />
-        </Section>
-
-        <Section
-          id="agents"
-          index="02"
-          eyebrow={t('Your agents')}
-          title={
-            <>
-              {t('Not just Claude.')} <span className="text-faint">{t('Bring every agent you pay for.')}</span>
-            </>
-          }
-          lede={t('A mate can run Claude Code, Codex, Antigravity, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code or Kimi Code. Mix them in one crew and @all of them at once. Each runs on your own subscription, signed in with its own CLI.')}
-        >
-          <AgentGrid />
-        </Section>
-
-        <Section
-          id="talk"
-          index="03"
-          eyebrow={t('The input bar')}
-          title={
-            <>
-              {t('One bar.')} <span className="text-faint">{t('Talk to one, some or all.')}</span>
-            </>
-          }
-          lede={t('⌥Space brings it up from anywhere. Mention a mate, start with its name, press its number, or say @all. The chips show the route before you hit return.')}
-        >
-          <Addressing />
-        </Section>
-
         <Section
           id="voice"
           index="04"

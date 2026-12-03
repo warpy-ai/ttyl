@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { t, tn, tx } from '@/i18n.ts'
 import { tintVar } from '@/lib/glyphs.tsx'
-import { Ai, ICONS, Outline, STATUS, Tile, tint, worst, type Status } from './kit.tsx'
+import { Ai, ICONS, Outline, STATUS, Tile, tint, worst, type Status, type TileMate } from './kit.tsx'
 import { Reply } from './reply.tsx'
 
 type Term = [icon: 'shell' | 'nvim' | 'run', title: string, dot?: boolean]
@@ -235,12 +235,12 @@ export function Pane({ m, focus, pri = 1, side, onAnswer, children }: { m: Mate;
 }
 
 /** A project's tab: number, its first mates' tiles and its name, in its most urgent mate's outline. */
-export function Tab({ p, on, onHover }: { p: Project; on?: boolean; onHover?: (p: Project | null, el?: HTMLElement) => void }) {
+export function Tab({ p, on, onHover }: { p: { n: number; name: string; mates: TileMate[]; backlog?: number }; on?: boolean; onHover?: (n: number | null, el?: HTMLElement) => void }) {
   const shown = p.mates.slice(0, 3)
   return (
     <span
       className={`tab ${on ? 'on' : ''} ${p.mates.length ? '' : 'empty'}`}
-      onMouseEnter={onHover && ((e) => onHover(p, e.currentTarget))}
+      onMouseEnter={onHover && ((e) => onHover(p.n, e.currentTarget))}
       onMouseLeave={onHover && (() => onHover(null))}
     >
       <Outline st={worst(p.mates.map((m) => m.st))} r={9} />
@@ -326,7 +326,8 @@ export function Window({ streaming, live }: { streaming: boolean; live: boolean 
 
   const focus = byId('eng')
   const need = mates.filter((m) => m.st === 'ask' || m.st === 'error' || (m.st === 'waiting' && m.unread)).length
-  const onHover = (p: Project | null, el?: HTMLElement) => {
+  const onHover = (n: number | null, el?: HTMLElement) => {
+    const p = projects.find((x) => x.n === n)
     if (!p || !el) return setHover(null)
     const r = el.getBoundingClientRect()
     setHover({ p, x: Math.min(r.left, innerWidth - 330), y: r.bottom + 8 })
