@@ -44,4 +44,4 @@ keyring = { version = "3", features = ["apple-native"] }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
-tokio-tungstenite = "0.27"
+tokio-tungstenite = "0.29"
