@@ -58,6 +58,8 @@ export interface PaneProps {
   body: React.ReactNode | null
   /** The stream tab is showing. */
   stream: boolean
+  /** Shows the stream tab. */
+  showStream(): void
 }
 
 /** The first line of the card is written by ttyl from the tool category,
@@ -836,7 +838,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     >
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
       {sessionsOpen && (
-        <Switcher bridge={bridge} mate={mate} sessions={sessions} project={here?.workspace ?? home} projectOf={projectOf} onClose={() => setSessionsOpen(false)} />
+        <Switcher bridge={bridge} mate={mate} sessions={sessions} project={here?.workspace ?? home} projectOf={projectOf} onSwitched={pane.showStream} onClose={() => setSessionsOpen(false)} />
       )}
       <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
       <div className="box-main">

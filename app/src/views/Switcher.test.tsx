@@ -187,4 +187,17 @@ describe('the session switcher', () => {
     expect(active()).toBe('Tray menu on double click')
     await press(field(), 'Esc')
   })
+
+  test('a pickup made on the Terminal tab shows the Stream, with the pickup in it', async () => {
+    const tab = () => $('.box.focused .session-tab.on')?.textContent?.replace('×', '')
+    if ($('.switcher')) await press(field(), 'Esc')
+    if (tab() === 'Stream') await press(document.body, '⌃⇥')
+    expect(tab()).toBe('Terminal')
+    await opened()
+    await type('dark mode')
+    await press(field(), '⏎')
+    await settle(200)
+    expect(tab()).toBe('Stream')
+    expect($$('.msg').some((m) => m.textContent?.includes('Picked up “Dark mode for the settings window” from the backlog'))).toBe(true)
+  })
 })

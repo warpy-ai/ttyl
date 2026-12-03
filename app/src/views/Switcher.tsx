@@ -23,6 +23,7 @@ export function Switcher({
   sessions,
   project,
   projectOf,
+  onSwitched,
   onClose,
 }: {
   bridge: Bridge
@@ -33,6 +34,8 @@ export function Switcher({
   project: number
   /** A session's project, when it isn't the mate's own workspace. */
   projectOf(s: SessionView): string | null
+  /** The mate moved to another conversation: the box shows it. */
+  onSwitched(): void
   onClose(): void
 }) {
   const backlog = useBacklog(bridge, project)
@@ -73,6 +76,7 @@ export function Switcher({
       if (r.kind === 'new') await bridge.api('POST', `/v1/mates/${mate.id}/clear`)
       else if (r.kind === 'own') await bridge.api('POST', `/v1/mates/${mate.id}/sessions/${r.session.id}/resume`)
       else await pickUp(bridge, r.session, mate)
+      onSwitched()
       onClose()
       void bridge.focusBar()
     } catch (e) {

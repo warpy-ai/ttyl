@@ -220,7 +220,7 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
       focused={focused}
       expanded={expanded}
       focusMode={focusMode}
-      pane={{ tabs, body, stream: tab === 'stream' }}
+      pane={{ tabs, body, stream: tab === 'stream', showStream: () => pick('stream') }}
     />
   )
 }
