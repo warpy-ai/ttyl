@@ -187,7 +187,7 @@ jobs:
             {
               echo "## Install"
               echo
-              echo "Download the .dmg for your Mac: **aarch64** for Apple Silicon (M1 and later), **x64** for Intel. ttyl needs macOS 13 or later, with [Claude Code](https://docs.claude.com/en/docs/claude-code) and [Bun](https://bun.sh) installed."
+              echo "Download the .dmg for your Mac: **aarch64** for Apple Silicon (M1 and later), **x64** for Intel. ttyl needs macOS 13 or later, with [Claude Code](https://docs.claude.com/en/docs/claude-code) installed."
               if [ "$SIGNED" != "true" ]; then
                 echo
                 echo "This build isn't notarized yet. After dragging ttyl to Applications, run \`xattr -dr com.apple.quarantine /Applications/ttyl.app\` once, or open it, then choose Open Anyway in System Settings › Privacy & Security."
