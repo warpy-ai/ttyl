@@ -288,6 +288,7 @@ const ptBR: Record<string, string> = {
   'Only the first two matter to get going.': 'Só as duas primeiras importam pra começar.',
   'You said no. Switch it on in System Settings if you change your mind.': 'Você disse não. Ative nos Ajustes do Sistema se mudar de ideia.',
   'Waiting…': 'Esperando…',
+  'Loading apps…': 'Carregando apps…',
   'macOS needs ttyl to reopen before it can record the screen. Quit ttyl (⌘Q) and open it again: Setup comes back to this page.': 'O macOS precisa que o ttyl reabra antes de gravar a tela. Feche o ttyl (⌘Q) e abra de novo: a configuração volta pra esta página.',
   'Optional ones can wait. Change any of them later in System Settings.': 'As opcionais podem esperar. Dá pra mudar qualquer uma depois nos Ajustes do Sistema.',
   'Tailscale installed': 'Tailscale instalado',

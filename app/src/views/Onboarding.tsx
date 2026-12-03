@@ -138,6 +138,7 @@ export function Onboarding({ bridge }: { bridge: Bridge }) {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest('input, textarea, select')) return
       if (matches(e, 'setup-close')) return void bridge.hideOnboarding()
+      if ((e.target as HTMLElement).closest('[role="radiogroup"]')) return
       const turn = keyIndex(e, 'setup-page')
       if (turn < 0) return
       e.preventDefault()
@@ -644,7 +645,10 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
   const [granting, setGranting] = useState<string | null>(null)
   const { busy, error, act } = useAct()
   const ref = useRef<HTMLDivElement>(null)
-  usePoll(granting !== null, recheck)
+  const cur = PERMISSIONS.find((p) => p.id === granting)
+  const curOn = cur && state.permissions[cur.id] === 'granted'
+  // macOS can't report Notifications, so there's nothing to wait for there.
+  usePoll(cur !== undefined && cur.how !== 'test' && !curOn, recheck)
   useEffect(() => ref.current?.focus(), [])
   useEffect(() => {
     // Esc closes the panel, not Setup, and ← → don't turn the page under it.
@@ -675,8 +679,6 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
       setGranting(p.id)
     })
 
-  const cur = PERMISSIONS.find((p) => p.id === granting)
-  const curOn = cur && state.permissions[cur.id] === 'granted'
   return (
     <div className="ob-scrim" onClick={(e) => e.target === e.currentTarget && close()}>
       <div className={`ob-panel${granting ? ' granting' : ''}`} role="dialog" aria-modal="true" aria-label={t('Manage permissions')} tabIndex={-1} ref={ref}>
@@ -730,7 +732,7 @@ function Permissions({ bridge, state, recheck, note, close }: PageProps & { clos
                   <Badge tone="ok">
                     <CheckIcon size={12} aria-hidden="true" /> {t('Allowed')}
                   </Badge>
-                ) : granting === p.id ? (
+                ) : granting === p.id && p.how !== 'test' ? (
                   <Badge tone="dim">{t('Waiting…')}</Badge>
                 ) : refused ? (
                   <button className="ob-btn sm" disabled={busy(p.id)} onClick={() => openSettings(p)}>
@@ -906,6 +908,7 @@ function Apps({ bridge }: PageProps) {
   const shown = SETUP_APPS.flatMap((id) => apps.items?.find((i) => i.id === id) ?? [])
   return (
     <>
+      {apps.items === null && !apps.error && <p className="ob-note">{t('Loading apps…')}</p>}
       <ul className="ob-apps">
         {shown.map((i) => {
           const l = appLook(i)
