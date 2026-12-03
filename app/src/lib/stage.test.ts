@@ -81,3 +81,24 @@ describe("⌘K's “Switch {name}'s session…” (docs/PROJECTS-PHASE-6.md, 6.4
     expect(opened).toBe(2)
   })
 })
+
+describe("⌘K's “Archive {name}…” and “Set {name}'s role…” on a box that isn't open", () => {
+  for (const [what, ask, on] of [
+    ['archive', 'askArchive', 'onAskArchive'],
+    ['role', 'askRole', 'onAskRole'],
+  ] as const)
+    test(`${what}: the box opens out from under a sheet and hears the ask once it listens`, async () => {
+      const stage = createStage(shell, () => [mate('m1', 2)], { kind: 'settings', tab: 'workspaces', workspace: 1 })
+      await stage.bridge[ask]('m1')
+      expect(stage.get()).toMatchObject({ sheet: null, workspace: 2, focused: 'm1' })
+      let asked = 0
+      const off = stage.bridge[on]('m1', () => asked++)
+      expect(asked).toBe(1)
+      await stage.bridge[ask]('m1')
+      expect(asked).toBe(2)
+      off()
+      stage.bridge[on]('m1', () => asked++)
+      await stage.bridge[ask]('m2')
+      expect(asked).toBe(2)
+    })
+})

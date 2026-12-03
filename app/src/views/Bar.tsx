@@ -101,7 +101,7 @@ interface Option {
 }
 
 /** The box keys the input bar applies to the addressed mate's box. */
-const BOX_KEYS = ['addressed-keyboard', 'addressed-minimize', 'addressed-hide', 'addressed-expand', 'addressed-focus', 'addressed-archive'] as const
+const BOX_KEYS = ['addressed-keyboard', 'addressed-minimize', 'addressed-hide', 'addressed-expand', 'addressed-focus', 'addressed-archive', 'addressed-sessions'] as const
 
 function Chip({ t: to, open, followUp }: { t: Target; open: MateView[]; followUp?: FollowUp | null }) {
   if (to.kind === 'all') return <span className="chip new">all</span>
@@ -1087,7 +1087,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             () => setCmdNote(`Stopped ${label(m)}.`),
             (e) => setError(String((e as Error).message ?? e)),
           ),
-        archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
+        archive: (m) => void bridge.askArchive(m.id),
         sessions: (m) => void bridge.askSessions(m.id),
         reassignRun: (r) => r.active && show({ kind: 'move', session: r.active }),
         pickUp: () => show({ kind: 'pickup', session: null }),
@@ -1116,7 +1116,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         openMemory: (of) => void bridge.openMemory(of).catch((e) => setError(String((e as Error).message ?? e))),
         journal: (m) => void bridge.openJournal(m.id),
         makeLead: (m, n) => say(roster.makeLead(m, n)),
-        setRole: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askRole(m.id)),
+        setRole: (m) => void bridge.askRole(m.id),
         undoRoute: () => movableRoute && moveRef.current(movableRoute, 'undo'),
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
         answerProposal: () => show({ kind: 'answer' }),
@@ -1411,7 +1411,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (matches(e, 'inbox')) return (e.preventDefault(), inbox ? closeInbox() : openInbox())
     // The box shortcuts act on the addressed mate's box from here too
     // (docs/SPEC.md, "Keyboard shortcuts"): ⌘J moves the keyboard to it,
-    // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W archive.
+    // ⌘M / ⌘W minimize it, ⌘⇧E expands, ⌘⇧F focus mode, ⌘⇧W archive,
+    // ⌘⇧S its session switcher.
     const box = BOX_KEYS.find((k) => matches(e, k))
     if (box) {
       const [only] = target
@@ -1422,7 +1423,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       else if (box === 'addressed-minimize' || box === 'addressed-hide') void bridge.hideBox(id)
       else if (box === 'addressed-expand') void bridge.toggleExpand(id)
       else if (box === 'addressed-focus') void bridge.toggleFocus(id)
-      else void bridge.openBox(id, { focus: true }).then(() => bridge.askArchive(id))
+      else if (box === 'addressed-sessions') void bridge.askSessions(id)
+      else void bridge.askArchive(id)
       return
     }
     if (matches(e, 'new')) {
