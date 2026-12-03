@@ -33,7 +33,8 @@
 //! The router can give a message to a mate with a session from the
 //! project's backlog (5.6): a pickup. Until the mate moves into that
 //! session, an undo puts the session back in the backlog with its history,
-//! and a reassign gives the session and the message to the other mate.
+//! and a reassign gives the session and the message to the other mate,
+//! unless a second message waits there too: then only the message moves.
 //!
 //! What a move does to the message depends on where the message stands
 //! ([`Stage`]): an undo of one the mate answered is refused, only a
@@ -327,8 +328,11 @@ pub(super) enum Stage {
     /// The owner accepted the import's offer, and its mate started: there
     /// is nothing to take back or give.
     Started,
-    /// A pickup's message waits in the backlog session the mate picked up,
-    /// which it hasn't moved into: the session can still go back, or on.
+    /// A pickup's message is the only one waiting in the backlog session
+    /// the mate picked up, which it hasn't moved into: the session can
+    /// still go back, or on. With another waiting there too (a switch
+    /// back), the pickup's message is [`Stage::Queued`], and the session
+    /// stays with the mate.
     PickedUp,
     /// Its message waits for the mate: in its queue, behind a running turn,
     /// held for a limit reset, or in a session the mate hasn't moved to.
@@ -476,13 +480,17 @@ fn stage(inner: &Inner, r: &Moving) -> rusqlite::Result<Stage> {
         return Ok(Stage::Queued);
     };
     if let Some(RouteDecision::PickUp { session_id, .. }) = &r.view.decision {
-        let waits: bool = inner.db.query_row(
+        // The pickup's note to the mate (kind `system`) waits there too.
+        let alone: bool = inner.db.query_row(
             "SELECT EXISTS (SELECT 1 FROM sessions s JOIN mates m ON m.id = s.mate_id
-                            WHERE s.id = ?1 AND m.id = ?2 AND m.session_id IS NOT s.id)",
-            params![session_id, mate],
+                            WHERE s.id = ?1 AND m.id = ?2 AND m.session_id IS NOT s.id)
+                AND NOT EXISTS (SELECT 1 FROM messages
+                                WHERE session_id = ?1 AND id != ?3 AND role = 'user'
+                                  AND kind != 'system' AND delivered_at IS NULL)",
+            params![session_id, mate, msg],
             |r| r.get(0),
         )?;
-        if waits && !delivered {
+        if alone && !delivered {
             return Ok(Stage::PickedUp);
         }
     }
