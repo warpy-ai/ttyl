@@ -28,7 +28,7 @@ use axum::response::Html;
 use axum::routing::get;
 use axum::Router;
 use base64::Engine as _;
-use rand::Rng;
+use rand::RngExt;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
