@@ -25,6 +25,8 @@ import { ImportSheet } from './Import.tsx'
 import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
+import { StatusOutline } from '../components/StatusOutline.tsx'
+import { mostUrgent } from '../lib/urgency.ts'
 
 const TITLE_H = 56
 /** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
@@ -224,6 +226,7 @@ export function Window({ shell, sheet }: Props) {
         const g = active?.kind === 'drag' && active.id === id && active.moved ? active : null
         const place = id === focus ? panel : id === zoomed ? area : r
         const at = g ? { left: g.x, top: g.y } : { left: place.x, top: place.y }
+        const focused = s.focused === id && !s.sheet
         return (
           <div
             key={id}
@@ -239,11 +242,13 @@ export function Window({ shell, sheet }: Props) {
               }
             }}
           >
+            {/* A box that isn't focused wears its mate's status outline; the focused one says it in its header. */}
+            <StatusOutline status={focused ? null : mostUrgent([mate])} />
             <SessionPane
               bridge={bridge}
               state={state}
               mate={mate}
-              focused={s.focused === id && !s.sheet}
+              focused={focused}
               expanded={id === zoomed}
               focusMode={id === focus}
             />

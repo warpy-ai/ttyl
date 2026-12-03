@@ -422,6 +422,10 @@ button { font: inherit; color: inherit; }
    their own edge: nothing in the header draws over its neighbour. */
 .box-header .box-info { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .box-header .state { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.box-header .state-word.running { color: var(--text); }
+.box-header .state-word.ask { color: var(--ask); }
+.box-header .state-word.error { color: var(--error); }
+.box-header { --under: var(--solid); }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
 .box-header .state.name-error { color: var(--error); }
@@ -2246,7 +2250,9 @@ body { background: var(--window-bg); }
 .window-bar { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; z-index: 9; }
 .window-bar .bar { max-width: calc(100vw - 16px); }
 /* Tiles here glide into place: quick, no overshoot. */
+/* A box's place. Its radius is the box's, so the status outline follows it. */
 .window .tile {
+  border-radius: 12px;
   transition: left 200ms var(--ease), top 200ms var(--ease), width 200ms var(--ease), height 200ms var(--ease);
   animation: window-tile-in 160ms var(--ease);
 }
