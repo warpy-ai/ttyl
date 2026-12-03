@@ -7,6 +7,7 @@ import { Approval, Architecture, Routines, Section, Spice, Voice } from '@/compo
 import { t } from '@/i18n.ts'
 import { Agents, StatusAndKeys } from '@/home/crew.tsx'
 import { Hero } from '@/home/hero.tsx'
+import { Artifacts, Projects } from '@/home/work.tsx'
 import '@/home/home.css'
 
 const SHOTS = [
@@ -128,6 +129,8 @@ export function App() {
         <Hero />
         <Agents />
         <StatusAndKeys />
+        <Projects />
+        <Artifacts />
       </main>
       <div>
         <Section
