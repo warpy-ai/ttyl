@@ -44,7 +44,7 @@ pub enum Start {
 }
 
 fn new_epoch() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     let n: u64 = rand::rng().random();
     format!("{n:016x}")
 }

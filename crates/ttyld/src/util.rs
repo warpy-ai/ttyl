@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::RngExt;
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()

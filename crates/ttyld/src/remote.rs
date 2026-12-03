@@ -352,14 +352,14 @@ fn hash(token: &str) -> String {
 
 fn new_token() -> String {
     use base64::Engine;
-    use rand::RngCore;
+    use rand::Rng;
     let mut b = [0u8; 32];
     rand::rng().fill_bytes(&mut b);
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
 }
 
 fn new_code() -> String {
-    use rand::Rng;
+    use rand::RngExt;
     // No 0/O, 1/l/I: it may be typed by hand.
     const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     let mut rng = rand::rng();

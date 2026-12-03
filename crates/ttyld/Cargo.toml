@@ -29,11 +29,11 @@ futures-util = "0.3"
 hyper = { version = "1", features = ["client", "http1"] }
 memchr = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-rand = "0.9"
+rand = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
-qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
-sha2 = "0.10"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
+sha2 = "0.11"
 portable-pty = "0.9"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -44,4 +44,4 @@ keyring = { version = "3", features = ["apple-native"] }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 tempfile = "3"
-tokio-tungstenite = "0.27"
+tokio-tungstenite = "0.30"
