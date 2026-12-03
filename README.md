@@ -37,14 +37,14 @@ ttyl is not affiliated with Anthropic, OpenAI, Google or any other agent maker. 
 | `crates/ttyl-setup` | First-run checks shared by the app's setup window and `ttyl doctor` |
 | `crates/ttyld` | The daemon (`ttyld`) and a terminal client (`ttyl`) |
 | `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
-| `channel` | `ttyl-channel`: the worker that drives each mate's agent (Agent SDK, Codex app-server or ACP) and the MCP channel Claude Code sessions load (Bun) |
+| `channel` | `ttyl-channel`: the worker that drives each mate's agent (Agent SDK, Codex app-server or ACP) and the MCP channel Claude Code sessions load (Bun; releases ship it compiled as `ttyl-worker`) |
 | `nvim` | ttyl.nvim: ask mates about code from Neovim through the `ttyl` CLI |
 | `profiles/default` | The default profile's persona |
 | `site` | The website (Vite, React, Tailwind), deployed to Vercel by `.github/workflows/deploy-site.yml` |
 
 ## Running it
 
-You need Rust, [Bun](https://bun.sh) and at least one coding agent signed in. Claude Code (`claude auth login`) is the default; add any of the [others](#supported-agents) and pick them per mate. `cargo run --bin ttyl -- doctor` checks Bun, Claude Code and the background service.
+You need Rust, [Bun](https://bun.sh) and at least one coding agent signed in. Claude Code (`claude auth login`) is the default; add any of the [others](#supported-agents) and pick them per mate. `cargo run --bin ttyl -- doctor` checks Claude Code and the background service.
 
 ```sh
 cargo build
@@ -121,7 +121,7 @@ Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) down
 
 Push a tag like `v0.1.0` and the Release workflow (`.github/workflows/release.yml`) builds ttyl on Apple Silicon and Intel runners and attaches `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg`, zipped `.app`s, the `ttyl`/`ttyld` CLI tarballs and `SHA256SUMS.txt` to that tag's GitHub release. The version comes from the tag. `sh scripts/release-build.sh` makes the same files locally in `dist/release/`.
 
-The app bundle carries ttyld (`Contents/MacOS`) and the bundled channel (`Contents/Resources/channel`); Bun and the coding agents come from the owner's Mac. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
+The app bundle carries ttyld and `ttyl-worker`, the channel and Agent SDK worker compiled with Bun, in `Contents/MacOS`, so owners don't install Bun; the coding agents come from their Mac. Building from source still needs Bun. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
 
 ## Tests
 

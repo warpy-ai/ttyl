@@ -8,5 +8,10 @@
   <true/>
   <key>com.apple.security.automation.apple-events</key>
   <true/>
+  <!-- Tauri signs the sidecars in Contents/MacOS with this file too.
+       ttyl-worker is compiled Bun, whose JIT the hardened runtime blocks
+       without this: the Agent SDK then dies at load on SharedArrayBuffer. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
 </dict>
 </plist>

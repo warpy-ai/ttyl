@@ -110,7 +110,7 @@ pub fn run_in_terminal(command: &str) -> Result<(), String> {
 }
 
 /// One fix from the setup window:
-/// `install:claude|tmux|bun`, `agent`, `model`, `sign-in`, `key-file:<profile>`,
+/// `install:claude|tmux`, `agent`, `model`, `sign-in`, `key-file:<profile>`,
 /// `install-agent:<id>`, `login:<id>` (a coding agent's own sign-in), and
 /// `tailscale:install` / `tailscale:open`.
 #[tauri::command]
