@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use ttyl_api::api::{ScanView, StreamEvent, Unlisted};
+use ttyl_api::api::{ImportProject, ImportRequest, ScanView, StreamEvent, Unlisted};
 
 use super::*;
 use crate::core::Config;
@@ -126,6 +126,19 @@ const HELPER: &str = r#"case "$req" in
   *) echo 'ttyl-sdk sessions: OpenCode is not signed in' >&2; exit 1 ;;
 esac"#;
 
+/// What every agent in `catalog` that lists says, asked at once.
+async fn list_acp(core: &Core, catalog: &Catalog, deadline: Duration) -> Vec<Listing> {
+    let lists = catalog
+        .listers()
+        .into_iter()
+        .map(|(agent, stamp)| core.list_one(catalog, agent.id, stamp, deadline));
+    futures_util::future::join_all(lists)
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 fn ids(listings: &[Listing]) -> Vec<(&str, Option<usize>)> {
     listings
         .iter()
@@ -137,7 +150,7 @@ fn ids(listings: &[Listing]) -> Vec<(&str, Option<usize>)> {
 async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again() {
     let fx = Fx::new(HELPER, &["agy", "cursor-agent", "opencode", "gemini"]);
 
-    let first = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    let first = list_acp(&fx.core, &fx.catalog, LIST_DEADLINE).await;
 
     assert_eq!(
         ids(&first),
@@ -164,7 +177,7 @@ async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again
 
     // Cursor said it doesn't list: the next scan, and a restarted ttyld's,
     // leave it alone. Gemini CLI is read from its files, never started.
-    let again = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    let again = list_acp(&fx.core, &fx.catalog, LIST_DEADLINE).await;
     assert_eq!(ids(&again), [("antigravity", Some(1)), ("opencode", None)]);
     let restarted = Catalog::new(
         &fx.root.join("data"),
@@ -173,7 +186,7 @@ async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again
         false,
         Vec::new(),
     );
-    fx.core.list_acp(&restarted, LIST_DEADLINE).await;
+    list_acp(&fx.core, &restarted, LIST_DEADLINE).await;
     let asked = fx.asked();
     assert_eq!(asked.iter().filter(|a| *a == "cursor").count(), 1);
     assert!(!asked.iter().any(|a| a == "gemini"));
@@ -185,10 +198,7 @@ async fn a_helper_past_its_deadline_is_killed_with_what_it_started() {
     let fx = Fx::new("sleep 30 & echo $! > straggler; wait", &["agy"]);
     let began = Instant::now();
 
-    let listings = fx
-        .core
-        .list_acp(&fx.catalog, Duration::from_millis(500))
-        .await;
+    let listings = list_acp(&fx.core, &fx.catalog, Duration::from_millis(500)).await;
 
     assert!(began.elapsed() < Duration::from_secs(5));
     assert_eq!(ids(&listings), [("antigravity", None)]);
@@ -275,11 +285,13 @@ async fn a_skipped_agent_is_never_started() {
         agents::skipped(" opencode, "),
     );
 
-    assert!(fx.core.list_acp(&skipping, LIST_DEADLINE).await.is_empty());
+    assert!(list_acp(&fx.core, &skipping, LIST_DEADLINE)
+        .await
+        .is_empty());
     assert_eq!(fx.asked(), Vec::<String>::new());
     assert_eq!(fx.started(), Vec::<String>::new());
 
-    let listed = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    let listed = list_acp(&fx.core, &fx.catalog, LIST_DEADLINE).await;
     assert_eq!(ids(&listed), [("opencode", Some(1))]);
     assert_eq!(fx.started(), ["opencode"]);
     assert!(agents::skipped("").is_empty());
@@ -469,6 +481,115 @@ async fn a_streamed_scan_joins_the_agents_another_is_still_asking() {
         .await
         .unwrap();
     assert_eq!(fx.asked().len(), 4, "a scan after the round asks again");
+}
+
+/// The agents the helper was asked to list, sorted.
+fn lists(fx: &Fx) -> Vec<String> {
+    let mut agents: Vec<String> = fx
+        .requests()
+        .iter()
+        .filter(|r| r["op"] == "list")
+        .map(|r| r["agent"].as_str().unwrap().to_owned())
+        .collect();
+    agents.sort();
+    agents
+}
+
+fn sorted(listings: &[Listing]) -> Vec<(&str, Option<usize>)> {
+    let mut ids = ids(listings);
+    ids.sort();
+    ids
+}
+
+/// The import of a candidate the sheet's scan showed takes the agents'
+/// lists from that scan's round, so between them each agent is started to
+/// list once: OpenCode deletes older logs whenever it starts.
+#[tokio::test]
+async fn an_import_after_a_scan_lists_no_agent_again() {
+    let fx = Fx::new(SLOW_HELPER, &["agy", "opencode"]);
+    let home = shop_and_site(&fx);
+    let excluded = || vec![fx.root.join("data")];
+    let scanned = fx
+        .core
+        .scan(
+            fx.core.scan_config().at_home(&home, excluded()),
+            Arc::clone(&fx.catalog),
+            false,
+        )
+        .await
+        .unwrap();
+    let site = scanned
+        .candidates
+        .iter()
+        .find(|c| c.name == "site")
+        .unwrap();
+    let req = ImportRequest {
+        projects: vec![ImportProject {
+            key: site.key.clone(),
+            workspace: None,
+        }],
+    };
+
+    let cfg = fx.core.listed_config(Arc::clone(&fx.catalog)).await;
+    let grew = fx
+        .core
+        .run_import(&req, cfg.at_home(&home, excluded()))
+        .await;
+
+    assert_eq!(
+        lists(&fx),
+        ["antigravity", "opencode"],
+        "the import started an agent the scan had listed"
+    );
+    let added: Vec<u32> = grew.iter().map(|p| p.added).collect();
+    assert_eq!(added, [1], "Antigravity's session came in");
+}
+
+/// An import with no scan before it lists each agent once.
+#[tokio::test]
+async fn an_import_with_no_scan_lists_each_agent_once() {
+    let fx = Fx::new(SLOW_HELPER, &["agy", "opencode"]);
+
+    let cfg = fx.core.listed_config(Arc::clone(&fx.catalog)).await;
+
+    assert_eq!(lists(&fx), ["antigravity", "opencode"]);
+    assert_eq!(
+        sorted(&cfg.acp),
+        [("antigravity", Some(1)), ("opencode", None)]
+    );
+}
+
+/// An import that starts while a scan still asks the agents waits for
+/// that scan's answers instead of asking again.
+#[tokio::test]
+async fn an_import_during_a_scan_waits_for_its_answers() {
+    let fx = Fx::new(SLOW_HELPER, &["agy", "opencode"]);
+    let home = shop_and_site(&fx);
+    let first = fx
+        .core
+        .scan(
+            fx.core
+                .scan_config()
+                .at_home(&home, vec![fx.root.join("data")]),
+            Arc::clone(&fx.catalog),
+            true,
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.asking, ["antigravity", "opencode"]);
+
+    let cfg = fx.core.listed_config(Arc::clone(&fx.catalog)).await;
+
+    assert_eq!(
+        lists(&fx),
+        ["antigravity", "opencode"],
+        "an agent was asked twice"
+    );
+    assert_eq!(
+        sorted(&cfg.acp),
+        [("antigravity", Some(1)), ("opencode", None)],
+        "the import didn't wait for Antigravity"
+    );
 }
 
 /// The live check and timings (docs/PROJECTS-PHASE-5.md, 5.2): the real

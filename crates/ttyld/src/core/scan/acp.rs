@@ -66,7 +66,7 @@ pub(crate) struct Listed {
 }
 
 /// One agent's sessions, for the scan to fold in.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Listing {
     pub agent: &'static str,
     /// Why it couldn't list them, when it couldn't; ttyld's log says more.
@@ -95,24 +95,9 @@ pub enum Role {
 }
 
 impl Core {
-    /// Every installed agent in `catalog` that lists its sessions, asked
-    /// at once and run two at a time, each within `deadline`. What each
-    /// one's `initialize` says about listing goes to the catalog, so one
-    /// that doesn't list isn't started again until its program changes.
-    pub(super) async fn list_acp(&self, catalog: &Catalog, deadline: Duration) -> Vec<Listing> {
-        let lists = catalog
-            .listers()
-            .into_iter()
-            .map(|(agent, stamp)| self.list_one(catalog, agent.id, stamp, deadline));
-        futures_util::future::join_all(lists)
-            .await
-            .into_iter()
-            .flatten()
-            .collect()
-    }
-
     /// What `agent`, program `stamp`, lists within `deadline`. `None` when
-    /// its `initialize` offers no list, which the catalog keeps.
+    /// its `initialize` offers no list, which the catalog keeps, so one
+    /// that doesn't list isn't started again until its program changes.
     pub(super) async fn list_one(
         &self,
         catalog: &Catalog,

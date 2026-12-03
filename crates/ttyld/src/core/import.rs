@@ -82,7 +82,7 @@ impl Core {
         tokio::spawn(async move {
             let grew = {
                 let _one = core.importing.lock().await;
-                let cfg = core.listed_config().await;
+                let cfg = core.listed_config(Arc::clone(&core.agents)).await;
                 core.run_import(&req, cfg).await
             };
             core.propose_teams(grew).await;

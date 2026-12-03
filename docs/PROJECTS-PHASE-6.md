@@ -499,6 +499,8 @@ Found while building phase 6, outside its PRs:
   switcher (`askArchive` after `openBox`).
 - Three boxes side by side in an 800-pixel window overlapped a header's
   name with its tabs. Not checked on main.
-- `POST /v1/import` still starts the ACP agents again instead of reusing
-  the scan's answers (from phase 5).
+- `POST /v1/import` started the ACP agents again instead of reusing the
+  scan's answers (from phase 5). Fixed outside this plan: the import takes
+  the latest scan round's lists when it is still asking or began in the
+  last 10 minutes.
 
