@@ -1338,8 +1338,9 @@ export function createDemoBridge(): Shell {
     const who = (c: MateView) => (c.name ? `#${c.number} ${c.name}` : `#${c.number}`)
     if (to && from?.id === to.id) throw new Error(`it's already with ${who(to)}`)
     if (move === 'undo' && answered) throw new Error(`${from ? who(from) : 'its mate'} already answered it, so it can't be undone; reassign it to send it to another mate too`)
-    if (r.pickup && !r.pickup.moved && from) {
-      // Its mate hadn't moved in: the session goes back, and on to `to` with the message.
+    if (r.pickup && !r.pickup.moved && from && from.session !== r.pickup.session.id) {
+      // Its mate hadn't moved in (a switch back there for a second message moves it in at once): the session goes back, and on to `to` with the message.
+      if (to) checkPickUp(to, r.pickup.session)
       clearTimeout(r.pickup.moves)
       shelve(from, r.pickup.session, r.pickup.rows, r.msg!)
       r.route.state = move === 'undo' ? 'undone' : 'reassigned'
@@ -1578,12 +1579,17 @@ export function createDemoBridge(): Shell {
     }
     const to = mates.get((body as { mate_id?: string } | undefined)?.mate_id ?? '') ?? refuse('no open mate')
     const s = backlog.find((x) => x.id === sid) ?? refuse(`session \`${sid}\` isn't in the backlog`)
-    const n = s.workspace ?? 1
-    if (to.parent) refuse(`${labelOf(to)} is a helper: give the session to a mate`)
-    if (!inRoster(to, n)) refuse(`${labelOf(to)} isn't in workspace ${n}'s roster: invite it there first`)
+    checkPickUp(to, s)
     giveBacklog(to, s)
     moveIn(to, s)
     return { ...s }
+  }
+
+  /** Refuses `to` picking up backlog session `s`, as ttyld's `check_target`: a helper, or a mate outside its project's roster. */
+  function checkPickUp(to: MateView, s: SessionView) {
+    const n = s.workspace ?? 1
+    if (to.parent) throw new Error(`${labelOf(to)} is a helper: give the session to a mate`)
+    if (!inRoster(to, n)) throw new Error(`${labelOf(to)} isn't in workspace ${n}'s roster: invite it there first`)
   }
 
   const agentLabel = (agent: string) => DEMO_AGENTS.find((a) => a.id === agent)?.label ?? agent
@@ -1629,7 +1635,8 @@ export function createDemoBridge(): Shell {
   function shelve(to: MateView, s: SessionView, rows: MessageView[], sent: MessageView) {
     const box = messages.get(to.id)!
     for (const m of [...rows, sent]) {
-      box.splice(box.indexOf(m), 1)
+      const at = box.indexOf(m)
+      if (at >= 0) box.splice(at, 1)
       events.emit({ type: 'message_deleted', id: m.id, mate_id: to.id })
     }
     backlogSaid.set(s.id, rows.filter((m) => m.role !== 'system').map((m) => ({ ...m, mate_id: '' })))
