@@ -37,7 +37,7 @@ struct ProjectScreen: View {
                         Button { picking = s } label: { BacklogRow(session: s) }
                             .buttonStyle(.plain)
                             .swipeActions(edge: .trailing) {
-                                Button(t("Pick up")) { picking = s }.tint(Theme.running)
+                                Button(t("Pick up")) { picking = s }
                             }
                             .contextMenu { pickMenu(s, roster: p.roster) }
                             .accessibilityHint(t("Pick it up with a mate"))

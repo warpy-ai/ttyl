@@ -43,6 +43,8 @@ export interface Palette {
   accent: Hex
   /** Tokens set by hand instead of mixed. */
   tuned?: Partial<Record<Token, string>>
+  /** The iPhone's tokens set by hand (ios/TtylKit/Sources/TtylKit/Themes.swift). */
+  phone?: Record<string, string>
 }
 
 export interface Theme {
