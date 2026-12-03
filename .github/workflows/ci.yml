@@ -9,7 +9,8 @@ name: CI
 # so their filters list exactly what they build:
 #   app shell  the Tauri crate and the four crates it depends on. The UI is
 #              checked on Linux by `app UI`; the shell only embeds the build.
-#   iPhone     ios/ alone. TtylKit mirrors ttyl-api's JSON but doesn't read it.
+#   iPhone     ios/, plus the two tables it shares with app/src/lib. TtylKit
+#              mirrors ttyl-api's JSON but doesn't read it.
 # Cross-directory reads the filters account for:
 #   ttyld embeds profiles/ and its tests read site/public/oauth/client.json.
 #   The app UI imports crates/ttyld/src/apps.json.
@@ -90,6 +91,8 @@ jobs:
               - 'ios/**'
               # The roster order the phone shares with the Mac (6.6).
               - 'app/src/lib/project-roster.json'
+              # The themes, which the app bundles and TtylKit tests.
+              - 'app/src/lib/themes.json'
             site:
               - *ci
               - 'site/**'

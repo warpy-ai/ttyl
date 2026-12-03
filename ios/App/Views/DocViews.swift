@@ -144,7 +144,7 @@ struct DocView: View {
                 Button { post() } label: {
                     if posting { ProgressView().controlSize(.small) } else { Text("Comment") }
                 }
-                .buttonStyle(ChipStyle(selected: true))
+                .buttonStyle(ChipStyle(primary: true))
                 .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || posting)
             }
         }
@@ -328,7 +328,7 @@ struct StaleEdit: View {
                         Button(t("Add v{n}’s changes to mine", ["n": latest])) {
                             model.edit(view.id, .rebase(latest: latest, from: theirs, text: merged))
                         }
-                        .buttonStyle(ChipStyle(selected: true))
+                        .buttonStyle(ChipStyle(primary: true))
                         .accessibilityHint(t("v{n} changed other lines than yours", ["n": latest]))
                     }
                     Button(t("Save mine over v{n}", ["n": latest])) {

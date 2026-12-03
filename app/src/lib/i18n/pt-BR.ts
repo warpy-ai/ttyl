@@ -808,7 +808,6 @@ const ptBR: Record<string, string> = {
   'Stop reading': 'Parar de ler',
   'Read aloud': 'Ler em voz alta',
   'This mate was archived.': 'Este parça foi arquivado.',
-  '{status} · asleep': '{status} · dormindo',
   'Open helper {name} in the side panel': 'Abrir o ajudante {name} no painel lateral',
   '⌘-click for GitHub.': '⌘-clique pro GitHub.',
   'Open {name}': 'Abrir {name}',
@@ -1552,6 +1551,18 @@ const ptBR: Record<string, string> = {
   '⏎ resume · → reassign': '⏎ retomar · → reatribuir',
   'No session matches “{query}”.': 'Nenhuma sessão bate com “{query}”.',
   '{n} more': 'mais {n}',
+
+  // The workspace tabs' cards and fold list (views/TabCard.tsx, views/Workspaces.tsx)
+  'guest from {project}': 'convidado de {project}',
+  '{n} in the backlog': '{n} no backlog',
+  'No mates yet.': 'Nenhum parça ainda.',
+  '{n} session in the backlog.': '{n} sessão no backlog.',
+  '{n} sessions in the backlog.': '{n} sessões no backlog.',
+  'Nothing in the backlog.': 'Nada no backlog.',
+  'Click to show its boxes · {key} finds it by name': 'Clique pra mostrar as janelas · {key} acha pelo nome',
+  'Click to show it · {key} finds it by name': 'Clique pra mostrar · {key} acha pelo nome',
+  '{key} finds any workspace by number or name': '{key} acha qualquer workspace pelo número ou nome',
+
   // views/LookAndFeel.tsx (docs/DESIGN.md "Theming")
   'Look & feel': 'Aparência',
   'Theme': 'Tema',

@@ -9,7 +9,7 @@ struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: HomeTab = .home
     @FocusState private var composing: Bool
-    @State private var showSettings = false
+    @State private var showSettings = Self.startsInSettings
     @State private var showAllDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -76,6 +76,15 @@ struct HomeView: View {
             .ignoresSafeArea(.keyboard)
     }
 
+    /// `-demo -demoSettings` starts with Settings open.
+    private static var startsInSettings: Bool {
+        #if DEBUG
+        return Demo.isOn && Demo.opensSettings
+        #else
+        return false
+        #endif
+    }
+
     private var queue: some View {
         let board = model.board
         let needs = mates.filter { board.priority(of: $0) <= 2 }
@@ -90,7 +99,7 @@ struct HomeView: View {
         let laterAt = workingAt + 1 + working.count
         let doneAt = laterAt + 1 + later.count
         return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.groupGap) {
                 TopBar(onHost: { showSettings = true })
                     .launchArrival(0)
                 ProjectTitles()
@@ -408,13 +417,13 @@ struct QueueRow: View {
             if state == .error {
                 HStack(spacing: 8) {
                     Button("Open", action: onOpen).buttonStyle(ChipStyle())
-                    Button("Restart") { model.restart(mate.id) }.buttonStyle(ChipStyle(selected: true))
+                    Button("Restart") { model.restart(mate.id) }.buttonStyle(ChipStyle(primary: true))
                 }
                 .padding(.leading, 46)
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.vertical, Theme.rowPadding)
         .opacity(state.dim ? 0.8 : 1)
         .contextMenu {
             if mate.status == .running {
