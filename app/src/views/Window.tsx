@@ -28,7 +28,8 @@ import { Workspaces } from './Workspaces.tsx'
 import { StatusOutline } from '../components/StatusOutline.tsx'
 import { mostUrgent } from '../lib/urgency.ts'
 
-const TITLE_H = 56
+/** The title bar's height (styles.css, .window-title; src-tauri windows.rs centres the traffic lights in it). */
+const TITLE_H = 44
 /** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
 const BAR_BOTTOM = 14
 const BAR_GAP = 10
