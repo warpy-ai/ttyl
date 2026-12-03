@@ -1,11 +1,10 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
-import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Shell } from './bridge.ts'
 import { HOLD_MS } from './shortcuts.ts'
 import { keyOf, mateOnKey, projectRoster } from './project.ts'
-import * as stageModule from './stage.ts'
 import type { Target } from './routing.ts'
 import type { MateView } from './types.ts'
 
@@ -61,7 +60,6 @@ function key(k: string, mods: Partial<KeyboardEventInit> = {}, type = 'keydown')
 
 describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
   let root: Root
-  let stage: stageModule.Stage
   const targets: Target[][] = []
   const settle = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
   const field = () => document.querySelector<HTMLTextAreaElement>('.bar-wrap textarea')!
@@ -71,6 +69,8 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
   }
   const targeted = () => targets.at(-1)?.flatMap((t) => (t.kind === 'mate' ? [t.id] : []))
   const hints = () => [...document.querySelectorAll('.key-hint')].map((e) => e.textContent)
+  const project = () => Number(document.querySelector('.ws.active')?.getAttribute('data-ws'))
+  const boxOpen = (name: string) => [...document.querySelectorAll('.tile')].some((t) => t.textContent?.includes(name))
 
   beforeAll(async () => {
     GlobalRegistrator.register({ url: 'http://localhost:5173/' })
@@ -87,13 +87,10 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     const shell: Shell = createDemoBridge()
     const setTarget = shell.setTarget.bind(shell)
     shell.setTarget = (t) => (targets.push(t), setTarget(t))
-    const createStage = stageModule.createStage
-    const spy = spyOn(stageModule, 'createStage').mockImplementation((...a: Parameters<typeof createStage>) => (stage = createStage(...a)))
     const el = document.createElement('div')
     document.body.appendChild(el)
     root = createRoot(el)
     await act(async () => root.render(createElement(Window, { shell, sheet: null })))
-    spy.mockRestore()
     await settle(300)
   })
 
@@ -104,10 +101,10 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
 
   test('⌥⌘2 switches to project 2, where ⌘1 is its lead and ⌘3 its third mate', async () => {
     await press('2', { metaKey: true, altKey: true })
-    expect(stage.get().workspace).toBe(2)
+    expect(project()).toBe(2)
     await press('1', { metaKey: true })
     expect(targeted()).toEqual(['c_demo7'])
-    expect(stage.get().open.has('c_demo7')).toBe(true)
+    expect(boxOpen('#7 docs')).toBe(true)
     await press('3', { metaKey: true })
     expect(targeted()).toEqual(['c_demo12'])
   })
@@ -140,14 +137,14 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
 
   test('⌥⌘1 goes back to project 1, where ⌘1 is its own lead', async () => {
     await press('1', { metaKey: true, altKey: true })
-    expect(stage.get().workspace).toBe(1)
+    expect(project()).toBe(1)
     await press('1', { metaKey: true })
     expect(targeted()).toEqual(['c_demo1'])
   })
 
   test('⌥⌘ on a project that does not exist stays put and says so', async () => {
     await press('8', { metaKey: true, altKey: true })
-    expect(stage.get().workspace).toBe(1)
+    expect(project()).toBe(1)
     expect(document.querySelector('.cmd-note')?.textContent).toContain('workspace 8')
   })
 })
