@@ -1,9 +1,10 @@
 // The workspace tabs in the window's title bar (docs/DESIGN.md,
 // "Workspaces"). A tab is the workspace's number, a stack of its first
 // three mates' tiles with "+N" for the rest, and its name; its outline
-// shows its most urgent mate (lib/urgency.ts). Clicking a tab shows its
-// mates' boxes and tucks the rest away. There's no cap on workspaces: those
-// that don't fit fold into "…".
+// shows its most urgent mate (lib/urgency.ts), and hovering it opens its
+// card (TabCard.tsx). Clicking a tab shows its mates' boxes and tucks the
+// rest away. There's no cap on workspaces: those that don't fit fold into
+// "…".
 
 import { renameMate } from '../lib/names.ts'
 import { attentionOf } from '../lib/inbox.ts'
@@ -12,7 +13,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { Glyph } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
-import { ago, label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
+import { useBacklogCounts } from '../lib/backlog.ts'
 import { canInvite, guestIn, inRoster, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
 import { projectRoster } from '../lib/project.ts'
 import { hint } from '../lib/keys.ts'
@@ -21,7 +23,7 @@ import type { MateView, WorkspaceUpdate } from '../lib/types.ts'
 import { mostUrgent, needsYou } from '../lib/urgency.ts'
 import { StatusOutline } from '../components/StatusOutline.tsx'
 import { Tile } from '../components/Tile.tsx'
-import { MateStatus } from '../components/MateStatus.tsx'
+import { TabCard } from './TabCard.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
 
 /** Tiles a tab's stack shows; the rest count as "+N". */
@@ -36,15 +38,15 @@ export const SPREAD = 20
 
 /**
  * A tab's width at rest, in px (styles.css, .tab): its number, its stack
- * (18 px tiles overlapping by 7) with "+N", and its name, which truncates
- * past 150 px.
+ * (18 px tiles overlapping by 7) with "+N" or, with no mates, its backlog
+ * count, and its name, which truncates past 150 px.
  */
-export function tabWidth(n: number, mates: number, name: string): number {
+export function tabWidth(n: number, mates: number, name: string, backlog = 0): number {
   const shown = Math.min(mates, STACK)
   const hidden = mates - shown
   const parts = [
     String(n).length * 7,
-    shown ? 18 + (shown - 1) * 11 + (hidden ? 10 + (String(hidden).length + 1) * 6 : 0) : 0,
+    shown ? 18 + (shown - 1) * 11 + (hidden ? 10 + (String(hidden).length + 1) * 6 : 0) : backlog ? 16 + String(backlog).length * 6.5 : 0,
     Math.min(150, Math.ceil(name.length * 7.5)),
   ].filter((w) => w > 0)
   return 18 + parts.reduce((a, b) => a + b, 0) + 7 * (parts.length - 1)
@@ -98,7 +100,8 @@ export function workspacesOf(rosters: ReadonlyMap<number, MateView[]>, created: 
 }
 
 export function Workspaces({ bridge, state, target, setTarget, active, setActive, reserve = 16 }: Props) {
-  const [hover, setHover] = useState<{ c: MateView; n: number; x: number; y: number } | null>(null)
+  // The tab under the pointer, for its card: where the card drops, under it.
+  const [hover, setHover] = useState<{ n: number; x: number; y: number } | null>(null)
   // A mate's menu, from its tile in workspace `n`: Archive asks in place,
   // Invite lists the projects it can join, and a refusal from ttyld shows
   // at its foot.
@@ -111,10 +114,12 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const list = useWorkspaceList(bridge)
   // Each project's mates in ⌘-key order: the lead, its own mates, its guests (lib/project.ts).
   const groups = workspacesOf(state.rosters, list.keys()).map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates).map((r) => r.mate) }))
-  // Holding ⌘ shows each key over its tile in the current project.
+  // Holding ⌘ opens the current tab's card, which shows each mate's key.
   const held = useMetaHold()
   const keys = new Map(projectRoster(active, list.get(active)?.lead, state.mates).map((r) => [r.mate.id, r.key]))
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
+  // An empty workspace's tab shows its backlog count, and every card its own.
+  const backlog = useBacklogCounts(bridge, [...groups.filter((w) => !w.mates.length).map((w) => w.n), ...(hover ? [hover.n] : []), ...(held ? [active] : [])])
   const calls = rosterCalls(bridge, names)
   /** Workspace `n`'s lead's id (lib/roster.ts). */
   const leadIn = (n: number) => leadOf(n, list.get(n)?.lead, state.mates)?.id
@@ -273,7 +278,6 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           if (!d || d.id !== c.id) return
           if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return
           d.moved = true
-          setHover(null)
           setGhost({ c, x: e.clientX, y: e.clientY })
           markBar(barAt(e.clientX, e.clientY))
         }}
@@ -295,23 +299,12 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         onDoubleClick={() => bridge.openBox(c.id, { focus: true, expand: true })}
         onContextMenu={(e) => {
           e.preventDefault()
-          setHover(null)
           // Under the tile (the row is in the title bar), kept on screen at the right edge.
           const r = e.currentTarget.getBoundingClientRect()
           setMenu({ c, n, x: Math.min(e.clientX, innerWidth - 240), y: r.bottom + 6 })
         }}
-        onMouseEnter={(e) => {
-          // The label drops under the tile: the row is in the title bar.
-          const r = e.currentTarget.getBoundingClientRect()
-          setHover({ c, n, x: r.left, y: r.bottom + 10 })
-        }}
       >
         <Tile mate={c} n={n} num />
-        {held && n === active && keys.get(c.id) && (
-          <span className="key-hint" aria-hidden>
-            {hint('mate', keys.get(c.id)! - 1)}
-          </span>
-        )}
       </button>
     )
   }
@@ -320,11 +313,25 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   // A tab reads its workspace's name, else its folder, else its number.
   const nameOf = (n: number) => names.get(n) ?? list.get(n)?.dir?.split('/').filter(Boolean).pop() ?? t('Workspace {n}', { n })
   const { shown, folded } = foldTabs(
-    groups.map((w) => ({ n: w.n, width: tabWidth(w.n, w.mates.length, nameOf(w.n)), mates: w.mates.length, needs: needsYou(w.mates) })),
+    groups.map((w) => ({ n: w.n, width: tabWidth(w.n, w.mates.length, nameOf(w.n), backlog.get(w.n)), mates: w.mates.length, needs: needsYou(w.mates) })),
     active,
     room - SPREAD,
   )
   const foldedNeed = groups.some((w) => folded.includes(w.n) && needsYou(w.mates))
+  /** A workspace's backlog count, as a tray and the number, where it has no mates. */
+  const tray = (n: number) =>
+    !!backlog.get(n) && (
+      <span className="tray mono" title={t('{n} in the backlog', { n: backlog.get(n)! })}>
+        <svg viewBox="0 0 14 14" aria-hidden>
+          <path d="M1.5 8.5 3 3h8l1.5 5.5v3a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z" />
+          <path d="M1.5 8.5h3.2l.8 1.5h3l.8-1.5h3.2" />
+        </svg>
+        {backlog.get(n)}
+      </span>
+    )
+  // The card shows under the hovered tab, or the current one while ⌘ is held.
+  const card = held && glow ? { n: active, x: glow.x, y: glow.y + glow.h + 8 } : !menu && !overflow ? hover : null
+  const carded = card && groups.find((w) => w.n === card.n)
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
       <div className="ws-row" ref={row} role="toolbar" aria-label={t('Workspaces')} style={{ maxWidth: room }}>
@@ -349,6 +356,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                   setMenu(null)
                   setNumMenu({ n: w.n, x: e.clientX, y: e.clientY + 6 })
                 }}
+                onMouseEnter={(e) => setHover({ n: w.n, x: e.currentTarget.offsetLeft, y: e.currentTarget.offsetTop + e.currentTarget.offsetHeight + 8 })}
               >
                 <StatusOutline status={urgent} />
                 <span className="tab-num mono">{w.n}</span>
@@ -363,6 +371,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                     )}
                   </span>
                 )}
+                {w.mates.length === 0 && tray(w.n)}
                 <button className="tab-name" title={t("{name}: click to show its mates' boxes, right-click to open the project or its settings", { name: names.get(w.n) ?? t('Workspace {n}', { n: w.n }) })}>
                   {nameOf(w.n)}
                 </button>
@@ -377,7 +386,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
               setMenu(null)
-              setOverflow(overflow ? null : { x: Math.min(r.left, innerWidth - 240), y: r.bottom + 10 })
+              setOverflow(overflow ? null : { x: Math.min(r.left, innerWidth - 290), y: r.bottom + 8 })
             }}
           >
             …
@@ -398,35 +407,39 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       )}
 
       {overflow && folded.length > 0 && (
-        <div className="menu glass" style={{ left: overflow.x, top: overflow.y }} role="menu" aria-label={t('More workspaces')}>
+        <div className="menu glass ws-folded" style={{ left: overflow.x, top: overflow.y }} role="menu" aria-label={t('More workspaces')}>
           {groups
             .filter((w) => folded.includes(w.n))
             .map((w) => (
-              <button key={w.n} onClick={() => void show(w)}>
-                <span className="mono">{w.n}</span> · {names.get(w.n) ?? (w.mates.map((c) => label(c)).join(', ') || nameOf(w.n))}
+              <button key={w.n} role="menuitem" onClick={() => void show(w)}>
+                <span className="tab-num mono">{w.n}</span>
+                {w.mates.length > 0 && (
+                  <span className="stack">
+                    {w.mates.slice(0, STACK).map((c) => (
+                      <Tile key={c.id} mate={c} n={w.n} />
+                    ))}
+                  </span>
+                )}
+                {w.mates.length === 0 && tray(w.n)}
+                <span className="name">{nameOf(w.n)}</span>
+                {needsYou(w.mates) && <kbd className="needs">{t('needs you')}</kbd>}
               </button>
             ))}
+          <div className="foot">{t('{key} finds any workspace by number or name', { key: hint('palette')! })}</div>
         </div>
       )}
 
-      {hover && !menu && (
-        <div className="dock-label glass" style={{ left: hover.x, top: hover.y }}>
-          {(() => {
-            const c = state.mates.find((x) => x.id === hover.c.id) ?? hover.c
-            return (
-              <>
-                <div>
-                  <span className="mono">#{c.number}</span> {c.name ?? t('unnamed')} · {statusLabel(c.status)}{c.global ? ` · ${t('global')}` : ''}{leadIn(hover.n) === c.id ? ` · ${t('lead')}` : ''}{c.asleep ? ` · ${t('asleep')}` : ''} · {ago(c.status_since)}
-                </div>
-                {c.status === 'running' || c.status === 'stalled' ? (
-                  <MateStatus mate={c} className="mate-status" />
-                ) : (
-                  c.status_note && <div className="note">{c.status_note}</div>
-                )}
-              </>
-            )
-          })()}
-        </div>
+      {carded && card && (
+        <TabCard
+          n={carded.n}
+          name={nameOf(carded.n)}
+          mates={carded.mates}
+          lead={leadIn(carded.n)}
+          keys={carded.n === active ? keys : new Map()}
+          backlog={backlog.get(carded.n) ?? 0}
+          names={names}
+          style={{ left: Math.max(0, Math.min(card.x, room - 340)), top: card.y }}
+        />
       )}
 
       {menu && (

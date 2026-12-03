@@ -9,14 +9,15 @@ import type { MateView } from '../lib/types.ts'
  * its number bottom-left (`num`, in a tab's stack), the "?" or "!" badge
  * top-right, the unread dot bottom-right, the Later crescent top-left, and a
  * globe at its foot for a global mate, on a dashed rim where it is a guest
- * of workspace `n`.
+ * of workspace `n`. The mate's badge emoji shows only where `emoji` is on:
+ * the hover card and the box header don't repeat it.
  */
-export function Tile({ mate: c, n, num = false }: { mate: MateView; n?: number; num?: boolean }) {
+export function Tile({ mate: c, n, num = false, emoji = true }: { mate: MateView; n?: number; num?: boolean; emoji?: boolean }) {
   return (
     <span className="mate-tile" style={{ '--t': tintVar(c.slot) } as React.CSSProperties}>
       <Glyph slot={c.slot} />
       {num && <span className="tile-num">{c.number}</span>}
-      <Badge c={c} />
+      <Badge c={c} emoji={emoji ? c.status_emoji : null} />
       {c.status === 'waiting' && c.unread > 0 && <span className="tile-unread" />}
       {c.later_until != null && (
         <span className="tile-later" title={t('Later')}>
@@ -35,9 +36,9 @@ export function Tile({ mate: c, n, num = false }: { mate: MateView; n?: number; 
  * amber, so the two states that need the owner read at a glance; a mate's
  * emoji only changes what sits inside (docs/DESIGN.md, "Badge emoji").
  */
-function Badge({ c }: { c: MateView }) {
+function Badge({ c, emoji }: { c: MateView; emoji: string | null | undefined }) {
   if (c.status === 'error') return <span className="tile-badge error">!</span>
-  const emoji = c.status === 'stalled' ? null : c.status_emoji
+  if (c.status === 'stalled') return null
   if (c.status === 'ask') return emoji ? <span className="tile-badge ask emoji" aria-hidden>{emoji}</span> : <span className="tile-badge ask">?</span>
   return emoji ? <span className="tile-badge emoji" aria-hidden>{emoji}</span> : null
 }

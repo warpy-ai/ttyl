@@ -3,7 +3,7 @@
 // each session's agent and age, typed to filter; ⏎ opens the project's
 // roster, and the mate you pick carries the session on.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import { agentView } from './agents.ts'
 import { ago } from './inbox.ts'
@@ -44,6 +44,34 @@ export function useBacklog(bridge: Pick<Shell, 'api' | 'onEvent'>, n: number): S
     }
   }, [bridge, n])
   return list
+}
+
+/**
+ * How many sessions each of projects `ns` has in its backlog, kept current.
+ * A project is read the first time it is asked for (a tab's count, its
+ * hover card).
+ */
+export function useBacklogCounts(bridge: Pick<Shell, 'api' | 'onEvent'>, ns: readonly number[]): ReadonlyMap<number, number> {
+  const [lists, setLists] = useState(new Map<number, SessionView[]>())
+  const asked = useRef(new Set<number>())
+  useEffect(
+    () =>
+      bridge.onEvent((ev) => {
+        if (ev.type === 'session') setLists((m) => new Map([...m].map(([n, l]) => [n, mergeBacklog(l, ev.session, n)])))
+      }),
+    [bridge],
+  )
+  useEffect(() => {
+    for (const n of ns) {
+      if (asked.current.has(n)) continue
+      asked.current.add(n)
+      bridge.api<SessionView[]>('GET', `/v1/workspaces/${n}/sessions?state=backlog&limit=500`).then(
+        (got) => setLists((m) => new Map(m).set(n, got.reduce((l, s) => mergeBacklog(l, s, n), m.get(n) ?? []))),
+        () => asked.current.delete(n),
+      )
+    }
+  }, [bridge, ns.join()])
+  return useMemo(() => new Map([...lists].map(([n, l]) => [n, l.length])), [lists])
 }
 
 /** The backlog with `s` in it while it is in project `n`'s backlog, and out once a mate has it. Newest first. */
