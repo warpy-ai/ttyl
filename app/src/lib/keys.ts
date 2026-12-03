@@ -24,6 +24,7 @@ export const SCOPES = {
   'sheet:import': { parent: 'window', where: 'The import sheet' },
   'sheet:manage': { parent: 'window', where: 'Settings' },
   'sheet:setup': { parent: 'window', where: 'Setup' },
+  'sheet:project': { parent: 'window', where: 'The project view' },
 } as const satisfies Record<string, { parent: string | null; where: string }>
 
 export type Scope = keyof typeof SCOPES
@@ -139,6 +140,19 @@ export const KEYS = [
   { id: 'import-close', scope: 'sheet:import', keys: ['Esc'], label: 'Close the sheet' },
   { id: 'manage-close', scope: 'sheet:manage', keys: ['Esc'], label: 'Close settings' },
   { id: 'setup-close', scope: 'sheet:setup', keys: ['Esc'], label: 'Close setup' },
+
+  // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ----
+  { id: 'project-view', scope: 'window', keys: ['⌘P'], label: 'The project view: the current project’s roster, backlog and sessions, as a sheet', palette: 'project' },
+  { id: 'project-column', scope: 'sheet:project', keys: ['⇥', '⇧⇥'], label: 'The next or the previous column' },
+  { id: 'project-move', scope: 'sheet:project', keys: ['↑', '↓'], label: 'Move between rows. Typing filters the column: every word must match the title, the agent or the mate' },
+  { id: 'project-enter', scope: 'sheet:project', keys: ['⏎'], label: 'Roster: open the mate’s box. Backlog: pick the mate that picks it up (1–9 or a name). Sessions: open it in its mate’s box, resuming it' },
+  { id: 'project-pick', scope: 'sheet:project', keys: DIGITS, label: 'Backlog, with no filter typed: the mate on that key picks the session up' },
+  { id: 'project-lead', scope: 'sheet:project', keys: ['⌘⇧L'], label: 'Roster: make the mate the project’s lead' },
+  { id: 'project-invite', scope: 'sheet:project', keys: ['⌘I'], label: 'Roster: invite a global mate (1–9 or a name)' },
+  { id: 'project-remove', scope: 'sheet:project', keys: ['⌘⌫'], label: 'Roster: remove the guest from the project (its sessions there are kept)' },
+  { id: 'project-new', scope: 'sheet:project', keys: ['⌘N'], label: 'Start a new mate in the project' },
+  { id: 'project-reassign', scope: 'sheet:project', keys: ['⌘R'], label: 'Sessions: reassign the session to a mate you pick (1–9 or a name)' },
+  { id: 'project-close', scope: 'sheet:project', keys: ['Esc'], label: 'Close the project view' },
 ] as const satisfies readonly KeyDef[]
 
 export type KeyId = (typeof KEYS)[number]['id']

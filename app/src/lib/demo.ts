@@ -1573,6 +1573,23 @@ export function createDemoBridge(): Shell {
     ['mate', 'Done for the tabs and lists. The color pickers still draw on white.'],
   ])
 
+  // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) -----------------
+  // `?many=500`: project 1 gets 500 more backlog sessions and 500 more done
+  // ones, spread over its mates, for the view's first-paint measure.
+  const many = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('many') ?? 0) : 0
+  if (many > 0) {
+    const agents = ['claude', 'codex', 'gemini']
+    const own = [...mates.values()].filter((c) => !c.parent && (c.workspace ?? 1) === 1)
+    for (let i = 0; i < many; i++) {
+      const ago = (i + 1) * 3_600_000
+      const agent = agents[i % agents.length]!
+      backlog.push({ id: id('se'), title: `Imported session ${i + 1}: ${['flaky test', 'CSV export', 'login redirect', 'docs pass'][i % 4]}`, state: 'backlog', agent, mate_id: null, run_id: null, updated_at: now() - ago, last_message: null, workspace: 1, imported: { agent, folder: i % 5 ? '~/code/ttyl' : '~/code/ttyl/app', last_active: now() - ago, gone: i % 17 === 0 } })
+      const c = own[i % own.length]!
+      const s = { ...newSession(c, `Earlier work ${i + 1}: ${['release notes', 'router tweak', 'inbox copy', 'dock icons'][i % 4]}`), state: 'done' as const, updated_at: now() - ago - 1_800_000 }
+      sessionsOf(c).push(s)
+    }
+  }
+
   // ---- `?switcher`: a long session switcher (docs/PROJECTS-PHASE-6.md, 6.4) ----
   // research has 200 sessions and project 1's backlog 500, for the switcher's perf box.
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('switcher')) {
@@ -1860,10 +1877,17 @@ export function createDemoBridge(): Shell {
     if (res === 'workspaces' && sub === 'roster') return rosterApi(method, Number(rid), method === 'POST' ? (body as { mate_id: string }).mate_id : parts[4]!) as T
     // A project's sessions, `?state=backlog` for its backlog (docs/PROJECTS-PHASE-5.md, 5.4).
     if (res === 'workspaces' && sub === 'sessions' && method === 'GET') {
-      const state = new URLSearchParams(path.split('?')[1] ?? '').get('state')
+      const q = new URLSearchParams(path.split('?')[1] ?? '')
+      const state = q.get('state')
+      // Pages as ttyld's: newest first, up to `limit` (at most 500) that changed before `before`.
+      const before = Number(q.get('before') ?? Infinity)
+      const limit = Math.min(500, Number(q.get('limit') ?? 100))
+      // The project view lists every mate's current session (docs/PROJECTS-PHASE-6.md, 6.3).
+      if (!state) for (const c of mates.values()) if (!c.parent && !c.session && (c.workspace ?? 1) === Number(rid)) (sessionsOf(c), emitMate(c))
       return [...backlog, ...[...sessions.values()].flat()]
-        .filter((s) => (s.workspace ?? 1) === Number(rid) && (!state || s.state === state))
+        .filter((s) => (s.workspace ?? 1) === Number(rid) && (!state || s.state === state) && s.updated_at < before)
         .sort((a, b) => b.updated_at - a.updated_at)
+        .slice(0, limit)
         .map((s) => ({ ...s })) as T
     }
     if (res === 'workspaces') return workspaceApi(method, rid, body) as T

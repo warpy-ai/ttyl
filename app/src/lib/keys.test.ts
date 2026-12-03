@@ -192,7 +192,7 @@ describe('each entry fires its handler', () => {
   /** Back to the plain window: no palette, no sheet, no huddle. */
   async function calm() {
     for (const r of cards.splice(0)) await act(async () => emit({ type: 'route', route: { ...r, state: 'undone' } }))
-    await act(async () => void (await Promise.all([bridge.hideImport(), bridge.hideManage(), bridge.hideOnboarding(), bridge.hideHuddle()])))
+    await act(async () => void (await Promise.all([bridge.hideImport(), bridge.hideManage(), bridge.hideOnboarding(), bridge.hideProject(), bridge.hideHuddle()])))
     const p = $('.palette-field')
     if (p) await act(async () => void p.dispatchEvent(eventFor('Esc')))
     await settle()
@@ -283,6 +283,14 @@ describe('each entry fires its handler', () => {
         await act(async () => void (await bridge.showOnboarding()))
         await settle()
         return document.body
+      case 'sheet:project': {
+        // ⏎ on a mate closes the sheet; ⏎, ⌘I and ⌘R open a picker over the column.
+        if (!$('.project-sheet')) await act(async () => void (await bridge.showProject()))
+        await settle()
+        const picker = $('.project-pick .palette-field')
+        if (picker) await press(picker, 'Esc')
+        return $('.project-col.on .project-find')!
+      }
     }
   }
 

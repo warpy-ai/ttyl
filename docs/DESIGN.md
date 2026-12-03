@@ -200,7 +200,7 @@ until you look at it.
 
 ### Sheets
 
-Settings, Setup and the import sheet open as a sheet inside the window: it covers the tiles
+Settings, Setup, the import sheet and the project view open as a sheet inside the window: it covers the tiles
 and the input bar under the title bar, opaque, its panel centred up to
 880 px wide. Esc or × closes it and the input bar takes the keyboard
 again. Asking for a mate (a notification, the menu bar) or ⌥Space closes
@@ -483,6 +483,19 @@ Finishing writes `onboarding.json` in the data folder, closes the sheet and give
 
 - **It streams.** The session files' candidates paint at once. Each ACP agent's sessions fold in when its list returns, with a quiet line over the list until then, "asking Antigravity and Cursor…", with a dot that pulses. An agent that couldn't list says so and why ("Cursor couldn't list its sessions: signed out."), and a scan a budget or a slow folder cut short says the list may be incomplete. A candidate an agent adds keeps ttyld's tick; the ones you changed keep yours.
 - **Keys.** ↑↓ move, space ticks, ⌘A ticks all (again unticks all), ⏎ imports the ticked: **Import 5 projects ⏎**. Each sent row shows its import as it goes, "waiting…", "importing… 20 of 64", then "done: 61 new sessions in shop" in green or "couldn't import: …" in red. Esc closes the sheet; an import keeps going in ttyld, and reopening the sheet shows it still going, or marks the project "already a project".
+
+### Project view
+
+⌘P opens the current project as a sheet ([PROJECTS-PHASE-6.md](PROJECTS-PHASE-6.md), 6.3); ⌘K "Open shop" opens any project's, and so does "Open project" in a workspace number's right-click menu. The header has the project's name, its folders in mono and three counts, "4 mates · 3 in backlog · 9 sessions". Below, three columns, each with its heading, its count and a filter field:
+
+- **Roster**: the project's mates in ⌘ key order (the lead, its own mates by number, then invited guests), each with its key, glyph, `#7 eng`, a crown for the lead or a "guest" tag, its role and its current session's title, and its agent's mark on the right.
+- **Backlog**: the sessions an import brought in, newest last activity first, each with its agent as a mono chip (`codex`), its title, its folder when it isn't the project's first, and its age. A session whose folder is gone says "folder gone" in amber.
+- **Sessions**: the project's other sessions, newest first, each with the glyph of the mate that has it, `#7 eng · done · 3d`, and "current" in green on a mate's current one. It reads further back with `?before=` as it scrolls.
+
+The focused column is tinted blue and its row under the cursor has a blue edge. A column renders 40 rows and more as it scrolls, so a backlog of 500 paints at once.
+
+- **Keys.** ⇥ and ⇧⇥ move between columns, ↑↓ between rows, and typing filters the column (every word in the title, the agent or the mate). Roster: ⏎ opens the mate's box and closes the sheet, ⌘⇧L makes it lead, ⌘⌫ removes a guest, ⌘I invites a global mate (1–9 or a name). Backlog: ⏎ opens the roster under the row (1–9 or a name), and 1–9 on an empty filter picks up to that key's mate at once. Sessions: ⏎ opens the session in its mate's box, resuming it when the mate is in another one; ⌘R reassigns it (1–9 or a name). ⌘N in any column starts a new mate in the project. Esc closes the picker, then the sheet.
+- **It follows ttyld.** A pickup moves its row from Backlog to Sessions while the sheet is open, and the Sessions cursor waits on it, so ⇥ ⏎ opens it. The foot shows the column's keys, or what the last action did.
 
 ### Notifications
 

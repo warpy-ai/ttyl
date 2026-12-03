@@ -39,6 +39,10 @@ export function useWindowShortcuts(bridge: Bridge) {
         // ⌘K: the command palette, in the input bar.
         e.preventDefault()
         bridge.palette()
+      } else if (matches(e, 'project-view')) {
+        // ⌘P: the current project's view, as a sheet.
+        e.preventDefault()
+        void bridge.showProject()
       } else if (matches(e, 'focus-bar')) {
         // ⌘L: back to the input bar from a box, the dock or the huddle.
         e.preventDefault()

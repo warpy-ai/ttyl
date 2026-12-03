@@ -22,6 +22,7 @@ import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
 import { matches } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
+import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
@@ -58,11 +59,11 @@ export function Window({ shell, sheet }: Props) {
   }, [target])
   // The shell (menu bar, a notification, ⌥Space) asked to show something.
   useEffect(() => shell.onShow(stage.show), [shell, stage])
-  // A sheet takes the keyboard from the input bar under it.
+  // A sheet takes the keyboard from the input bar under it, unless a field in it already took it.
   const sheetRef = useRef<HTMLDivElement>(null)
   const sheetKind = s.sheet?.kind ?? null
   useEffect(() => {
-    if (sheetKind) sheetRef.current?.focus()
+    if (sheetKind && !sheetRef.current?.contains(document.activeElement)) sheetRef.current?.focus()
   }, [sheetKind])
   // The first run opens on Setup.
   useEffect(() => {
@@ -284,6 +285,8 @@ export function Window({ shell, sheet }: Props) {
             <Onboarding bridge={bridge} />
           ) : s.sheet.kind === 'import' ? (
             <ImportSheet bridge={bridge} />
+          ) : s.sheet.kind === 'project' ? (
+            <ProjectSheet key={s.sheet.n} bridge={bridge} state={state} n={s.sheet.n} />
           ) : (
             <Manage
               bridge={bridge}
