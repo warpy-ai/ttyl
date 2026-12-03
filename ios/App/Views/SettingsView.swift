@@ -8,11 +8,14 @@ struct SettingsView: View {
     @AppStorage(Prefs.notifyReplies) private var replies = true
     @AppStorage(Prefs.notifyErrors) private var errors = true
     @AppStorage(Prefs.quietHours) private var quiet = false
-    @AppStorage(Prefs.floating) private var floating = true
+    @AppStorage(Prefs.appearance) private var appearance = ""
     @State private var confirmUnpair = false
+    @State private var path: [Page] = Self.demoPath
+
+    enum Page: Hashable { case appearance }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 Section("Mac") {
                     VStack(alignment: .leading, spacing: 3) {
@@ -54,11 +57,13 @@ struct SettingsView: View {
                     Text("Notifications show while ttyl is open or was used recently. Notifications that reach a closed app need push, which is coming next.")
                 }
                 .listRowBackground(Theme.surface)
-                Section("Home") {
-                    Toggle(isOn: $floating) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Animated honeycomb")
-                            Text("Halos breathe and turn. Off with Reduce Motion.").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                Section {
+                    NavigationLink(value: Page.appearance) {
+                        HStack {
+                            Text("Appearance")
+                            Spacer()
+                            Text(verbatim: themeName(Theme.table.theme(Appearance(json: appearance).theme)))
+                                .foregroundStyle(Theme.faint)
                         }
                     }
                 }
@@ -75,6 +80,7 @@ struct SettingsView: View {
             .background(Theme.bg)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: Page.self) { _ in AppearanceView() }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
@@ -90,6 +96,14 @@ struct SettingsView: View {
             }
         }
         .presentationBackground(Theme.bg)
+    }
+
+    /// `-demoSettings appearance` opens on Appearance.
+    private static var demoPath: [Page] {
+        #if DEBUG
+        if Demo.isOn && UserDefaults.standard.string(forKey: "demoSettings") == "appearance" { return [.appearance] }
+        #endif
+        return []
     }
 
     private var connectionText: String {

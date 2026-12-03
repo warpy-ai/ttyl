@@ -9,7 +9,7 @@ struct HomeView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: HomeTab = .home
     @FocusState private var composing: Bool
-    @State private var showSettings = false
+    @State private var showSettings = Self.startsInSettings
     @State private var showAllDone = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -70,6 +70,15 @@ struct HomeView: View {
             .accessibilityHidden(tab != p)
             // The keyboard lifts the bar, not the comb.
             .ignoresSafeArea(.keyboard)
+    }
+
+    /// `-demo -demoSettings` starts with Settings open.
+    private static var startsInSettings: Bool {
+        #if DEBUG
+        return Demo.isOn && Demo.opensSettings
+        #else
+        return false
+        #endif
     }
 
     private var queue: some View {

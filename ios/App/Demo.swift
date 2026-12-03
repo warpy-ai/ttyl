@@ -7,12 +7,15 @@ import TtylKit
 /// for a new version of the release notes every 15 seconds, `-demoProbe` for
 /// the escape probe page, `-demoConnectFor 3` for three seconds of the
 /// connecting screen first, `-demoCrashAfter 5` for #2 to crash five seconds
-/// after the board shows, `-demoOpen m4` to start in #4's conversation).
+/// after the board shows, `-demoOpen m4` to start in #4's conversation,
+/// `-demoSettings` to start in Settings, `-demoSettings appearance` in its
+/// Appearance page).
 /// You can edit and comment on the release notes, and #4 answers with a
 /// version of its own. Debug builds only; nothing here talks to a Mac.
 enum Demo {
     static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     static var briefing: Bool { ProcessInfo.processInfo.arguments.contains("-demoBriefing") }
+    static var opensSettings: Bool { ProcessInfo.processInfo.arguments.contains("-demoSettings") }
 
     static let pairing = Pairing(address: "studio-mac.example.ts.net", port: 37130,
                                  token: "demo", deviceId: "demo", macName: "studio-mac")
