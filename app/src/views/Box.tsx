@@ -5,7 +5,8 @@ import { glyph } from '../lib/attach.ts'
 import { Thumb } from '../components/Thumb.tsx'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { Glyph, tintVar } from '../lib/glyphs.tsx'
+import { tintVar } from '../lib/glyphs.tsx'
+import { Tile } from '../components/Tile.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { projectName } from '../lib/roster.ts'
 import { JOURNAL_TAB, JournalTab } from '../components/Journal.tsx'
@@ -776,11 +777,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const projectOf = (s: SessionView) => (s.workspace != null && s.workspace !== home ? projectName(s.workspace, names) : null)
   const here = sessions.find((s) => s.id === mate.session)
   const away = mate.global && here ? projectOf(here) : null
-  const stateText = mate.asleep
-    ? t('{status} · asleep', { status: statusLabel(mate.status) })
-    : mate.status_note && !live
-      ? `${statusLabel(mate.status)} · ${mate.status_note}`
-      : statusLabel(mate.status)
+  // The state word, in ink for running, amber for ask and red for error, then what it is doing.
+  const stateMore = mate.asleep ? ` · ${t('asleep')}` : mate.status_note && !live ? ` · ${mate.status_note}` : ''
   const queuedIds = new Set((mate.queued ?? []).map((q) => q.id))
   // Links and #N in the mate's words: helpers open in the side panel,
   // other mates in their box, the rest on GitHub.
@@ -858,7 +856,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           if (e.detail === 2 && !(e.target as HTMLElement).closest('.title, .role')) void bridge.toggleExpand(mateId)
         }}
       >
-        <Glyph slot={mate.slot} size={18} />
+        <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} />
         <span className={`who${editingRole ? ' editing-role' : ''}`}>
           {editing ? (
             <input
@@ -925,7 +923,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               {nameError}
             </span>
           ) : (
-            <span className="state">{stateText}</span>
+            <span className="state">
+              <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>
+              {stateMore}
+            </span>
           )}
           {away && (
             <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>

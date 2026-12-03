@@ -812,7 +812,6 @@ const ptBR: Record<string, string> = {
   'Stop reading': 'Parar de ler',
   'Read aloud': 'Ler em voz alta',
   'This mate was archived.': 'Este parça foi arquivado.',
-  '{status} · asleep': '{status} · dormindo',
   'Open helper {name} in the side panel': 'Abrir o ajudante {name} no painel lateral',
   '⌘-click for GitHub.': '⌘-clique pro GitHub.',
   'Open {name}': 'Abrir {name}',
