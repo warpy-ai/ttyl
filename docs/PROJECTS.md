@@ -494,9 +494,11 @@ Made by Lucas on 2026-11-30.
   its own git repo committed nightly: `projects/<n>/` and `mates/<id>/`.
   A mate's folder is keyed by id, since a name changes on rename and a mate
   can move to another profile.
-- **What ⌘1–⌘9 address** once mates persist: the mates of the current project
-  in roster order, or the running sessions. Until phase 6 they reach mate
-  numbers 1 to 9, and numbers past nine go by name, ⌘K or `@name` (2.4).
+- **What ⌘1–⌘9 address:** settled in
+  [PROJECTS-PHASE-6.md](PROJECTS-PHASE-6.md) (Question 1). They reach the
+  current project's roster: the lead, then its own mates by number, then
+  invited guests. ⌘⌥1–9 switch project. A mate keeps its number for `#N`
+  and `@name`.
 - **The router's model and cost per message:** the model is the owner's pick,
   Auto by default (docs/PROJECTS-PHASE-4.md, Questions, 2). The cost is
   unmeasured. There is no skip by recency: the proxy found that a prompt

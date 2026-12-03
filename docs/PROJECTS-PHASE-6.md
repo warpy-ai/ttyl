@@ -1,6 +1,7 @@
 # Projects phase 6: plan
 
-Status: planned 2026-12-03. Nothing built yet.
+Status: planned 2026-12-03, with every question settled the same day.
+Nothing built yet.
 
 Goal: the owner sees and runs a project from the keyboard. A **project
 view** shows the project's roster, its backlog and its sessions, and every
@@ -215,7 +216,7 @@ lists.
 
 ## 6.2 ⌘1–⌘9 in the current project
 
-Question 1 decides what this PR builds. The default:
+Question 1 decided what this PR builds:
 
 - [ ] Depends on: 6.1.
 - [ ] Edits: the files in the table.
@@ -251,7 +252,7 @@ Question 1 decides what this PR builds. The default:
 
 ## 6.3 The project view
 
-Question 2 decides where it lives. The default is a sheet:
+Question 2 decided where it lives, a sheet:
 
 - [ ] Depends on: 6.2.
 - [ ] Edits: the files in the table.
@@ -307,7 +308,7 @@ Question 2 decides where it lives. The default is a sheet:
 
 ## 6.4 The session switcher
 
-Question 3 decides what it lists. The default:
+Question 3 decided what it lists:
 
 - [ ] Depends on: 6.2.
 - [ ] Edits: the files in the table.
@@ -395,22 +396,24 @@ Question 3 decides what it lists. The default:
 
 ## Questions for the owner
 
-Product calls no run can settle. Each has a default the plan follows
-unless the owner says otherwise.
+Product calls no run can settle. The owner took every default on
+2026-12-03, after the sketches at
+https://claude.ai/artifact/GZsDjzVj7Fem4GkHXQU5Co. Each answer below is
+the decision; the other choices are kept for the record.
 
-1. **What ⌘1–⌘9 reach.** Default: the current project's roster, lead
+1. **What ⌘1–⌘9 reach.** Decided: the current project's roster, lead
    first, then its own mates by number, then invited guests. Holding ⌘
    shows the keys. The other choices are the running sessions in any
    project, or keeping global mate numbers 1–9 as today.
-2. **Where the project view lives.** Default: a sheet on ⌘P, like the
+2. **Where the project view lives.** Decided: a sheet on ⌘P, like the
    import sheet, with three columns. It covers the boxes while open. The
    other choice is a column on the right beside the boxes, like the ⌘B
    inbox on the left, so the backlog shows while you talk.
-3. **What the box's switcher lists.** Default: this mate's sessions and
+3. **What the box's switcher lists.** Decided: this mate's sessions and
    the project's backlog. The other choice adds other mates' sessions,
    where ⏎ would reassign them to this mate. The project view already
    does that with ⌘R.
-4. **The phone's scope.** Default: the project screen with pickup,
+4. **The phone's scope.** Decided: the project screen with pickup,
    clear and resume. The other choice is a read-only backlog on the
    phone.
 
