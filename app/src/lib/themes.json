@@ -1,0 +1,73 @@
+{
+  "themes": [
+    {
+      "id": "default",
+      "name": "Warm ink",
+      "light": {
+        "bg": "#ebe6e1",
+        "fg": "#1c1714",
+        "accent": "#1c1714",
+        "tuned": {
+          "solid": "#fcfaf8",
+          "text-dim": "#62574f",
+          "edge": "rgba(40, 20, 10, 0.08)",
+          "fill": "rgba(40, 20, 10, 0.08)",
+          "fill-soft": "rgba(40, 20, 10, 0.06)",
+          "on-accent": "rgba(252, 250, 248, 0.9)"
+        }
+      },
+      "dark": {
+        "bg": "#16110f",
+        "fg": "#efe6df",
+        "accent": "#efe6df",
+        "tuned": {
+          "solid": "#221a17",
+          "card": "#2a211d",
+          "text-dim": "#a8988d",
+          "edge": "rgba(255, 220, 200, 0.09)",
+          "fill": "rgba(255, 235, 220, 0.08)",
+          "fill-soft": "rgba(255, 235, 220, 0.06)",
+          "ring": "rgba(255, 240, 230, 0.8)",
+          "on-accent": "rgba(34, 26, 23, 0.9)"
+        }
+      }
+    },
+    {
+      "id": "cool",
+      "name": "Cool",
+      "light": { "bg": "#f7f8fa", "fg": "#1b1e24", "accent": "#2f63e8" },
+      "dark": { "bg": "#0f1115", "fg": "#e6e9ef", "accent": "#3d6ef5" }
+    },
+    {
+      "id": "ember",
+      "name": "Ember",
+      "light": { "bg": "#faf4ee", "fg": "#3f3027", "accent": "#c8622f" },
+      "dark": { "bg": "#16110e", "fg": "#e8ddd4", "accent": "#ec9150" }
+    },
+    {
+      "id": "moss",
+      "name": "Moss",
+      "light": { "bg": "#f2f8f2", "fg": "#2e4231", "accent": "#2f9a5c" },
+      "dark": { "bg": "#0e1410", "fg": "#cfdccf", "accent": "#5fcf8a" }
+    },
+    {
+      "id": "plum",
+      "name": "Plum",
+      "light": { "bg": "#f7f4fb", "fg": "#3c3350", "accent": "#6d4fd0" },
+      "dark": { "bg": "#14101b", "fg": "#ddd4ec", "accent": "#a98bff" }
+    },
+    {
+      "id": "graphite",
+      "name": "Graphite",
+      "light": { "bg": "#f4f4f4", "fg": "#1a1a1a", "accent": "#1a1a1a" },
+      "dark": { "bg": "#121212", "fg": "#d4d4d4", "accent": "#f2f2f2" }
+    },
+    {
+      "id": "rose",
+      "name": "Rose",
+      "light": { "bg": "#fcf4f6", "fg": "#4a3540", "accent": "#c4416e" },
+      "dark": { "bg": "#171115", "fg": "#e6d3dc", "accent": "#f27ba3" }
+    }
+  ],
+  "accents": ["#3d6ef5", "#4fb4f2", "#35b27a", "#e8963a", "#ec5f8f", "#9b6cf2"]
+}
