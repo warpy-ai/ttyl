@@ -19,6 +19,7 @@ export type ManageTab =
   | 'routines'
   | 'artifacts'
   | 'profiles'
+  | 'look'
   | 'apps'
   | 'voice'
   | 'router'
@@ -149,7 +150,7 @@ export interface Shell {
   /** Just the Tailscale part of the setup status. */
   tailscaleStatus(): Promise<TailscaleCheck>
   /**
-   * One fix: `install:claude|tmux|bun` and `sign-in` open Terminal, `agent`
+   * One fix: `install:claude|tmux` and `sign-in` open Terminal, `agent`
    * installs the launch agent, `model` downloads the speech model (progress
    * arrives as voice `model` events), `key-file:<profile>` opens the
    * profile's API key file in TextEdit.
