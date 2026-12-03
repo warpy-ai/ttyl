@@ -6,16 +6,16 @@ import { useEffect, useState } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { afterConnect, appName, applyIntegration, look, publicClient, setupSteps } from '../lib/integrations.ts'
 import type { ConnectStarted, IntegrationView, ProfileView } from '../lib/types.ts'
-import type { PageProps } from '../onboarding/steps.ts'
 import { GithubAppExtras } from './GithubApp.tsx'
 import { t } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
-/** Connect, disconnect and status for every integration in one profile. */
-export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Bridge; profile?: string }) {
+/** One profile's integrations, kept current from ttyld, and the one action each offers. */
+export function useIntegrations(bridge: Bridge, profile: string) {
   const [items, setItems] = useState<IntegrationView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** The integration whose one-time app form is open. */
   const [setup, setSetup] = useState<string | null>(null)
 
   useEffect(() => {
@@ -56,6 +56,40 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
     }
   }
 
+  /** Stops a sign-in or disconnects, outside the row's one action (the GitHub App's Cancel). */
+  const cancel = (i: IntegrationView) =>
+    void bridge.api('DELETE', `/v1/integrations/${i.id}?profile=${encodeURIComponent(profile)}`).catch((e) => setError(errText(e)))
+
+  return { items, error, setup, setSetup, act, cancel }
+}
+
+type Integrations = ReturnType<typeof useIntegrations>
+
+/** What opens under an integration: the GitHub App's sign-in, or the one-time app form. */
+export function IntegrationExtras({ bridge, apps, integration: i }: { bridge: Bridge; apps: Integrations; integration: IntegrationView }) {
+  return (
+    <>
+      {i.sign_in === 'github_app' && !i.shared && (
+        <GithubAppExtras bridge={bridge} integration={i} onCancel={() => apps.cancel(i)} />
+      )}
+      {apps.setup === i.id && (
+        <AppForm
+          bridge={bridge}
+          integration={i}
+          onSaved={() => {
+            apps.setSetup(null)
+            void apps.act({ ...i, needs_app: false })
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+/** Connect, disconnect and status for every integration in one profile. */
+export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Bridge; profile?: string }) {
+  const apps = useIntegrations(bridge, profile)
+  const { items, error, setup, setSetup, act } = apps
   return (
     <div className="integrations">
       {error && <div className="manage-error">{error}</div>}
@@ -93,25 +127,7 @@ export function IntegrationsList({ bridge, profile = 'default' }: { bridge: Brid
                   )}
                 </div>
               </div>
-              {i.sign_in === 'github_app' && !i.shared && (
-                <GithubAppExtras
-                  bridge={bridge}
-                  integration={i}
-                  onCancel={() =>
-                    void bridge.api('DELETE', `/v1/integrations/${i.id}?profile=${encodeURIComponent(profile)}`).catch((e) => setError(errText(e)))
-                  }
-                />
-              )}
-              {setup === i.id && (
-                <AppForm
-                  bridge={bridge}
-                  integration={i}
-                  onSaved={() => {
-                    setSetup(null)
-                    void act({ ...i, needs_app: false })
-                  }}
-                />
-              )}
+              <IntegrationExtras bridge={bridge} apps={apps} integration={i} />
             </li>
           )
         })}
@@ -210,18 +226,5 @@ export function IntegrationsTab({ bridge, profiles }: { bridge: Bridge; profiles
         {t('Sign-ins are kept in your Keychain for this profile only. Mates started after you connect can use it.')}
       </small>
     </div>
-  )
-}
-
-/** The optional "connect your apps" page of first-run setup. */
-export function ConnectTools({ bridge }: PageProps) {
-  return (
-    <>
-      <h2>{t('Connect your apps')}</h2>
-      <p className="dim intro">
-        {t('Give your mates GitHub, Linear, Slack, Gmail, Drive or Jira. You sign in in your browser, and the sign-in stays in your Keychain. Skip this and connect more later from Apps… in the menu bar.')}
-      </p>
-      <IntegrationsList bridge={bridge} profile="default" />
-    </>
   )
 }
