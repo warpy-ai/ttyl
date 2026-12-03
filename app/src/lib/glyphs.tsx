@@ -77,14 +77,15 @@ export function tintVar(slot: number): string {
   return `var(--tint-${(slot % 9) + 1})`
 }
 
-export function Glyph({ slot, size = 24 }: { slot: number; size?: number }) {
+/** A clip glyph in its slot's tint, or in `color` (on a tinted tile). */
+export function Glyph({ slot, size = 24, color }: { slot: number; size?: number; color?: string }) {
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
       fill="none"
-      stroke={tintVar(slot)}
+      stroke={color ?? tintVar(slot)}
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
