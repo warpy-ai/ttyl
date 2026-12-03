@@ -39,11 +39,10 @@ ls dist/release/
 ttyl.app/Contents/
   MacOS/ttyl                    o app
   MacOS/ttyld                   o daemon
-  Resources/channel/index.js    o worker dos parças
-  Resources/channel/sdk.js
+  MacOS/ttyl-worker             o worker dos parças, compilado com Bun
 ```
 
-O Bun e o Claude Code vêm do Mac de quem usa, não do pacote.
+O Claude Code e os outros agentes de código vêm do Mac de quem usa, não do pacote. Quem usa não precisa do Bun.
 
 ## Assinatura e notarização {#signing-and-notarization}
 
