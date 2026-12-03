@@ -1,6 +1,6 @@
 ---
 title: Instalação
-description: Baixe o app pro Mac, instale o Bun e os agentes de código que você usa, e deixe a configuração inicial conferir o resto.
+description: Baixe o app pro Mac, instale os agentes de código que você usa, e deixe a configuração inicial conferir o resto.
 ---
 
 ## Requisitos {#requirements}
@@ -9,7 +9,6 @@ description: Baixe o app pro Mac, instale o Bun e os agentes de código que voc�
 | --- | --- |
 | macOS em Apple Silicon ou Intel | O ttyl é um app nativo de Mac (Tauri). |
 | Pelo menos um agente de código | Cada parça usa uma CLI de agente que você instalou e logou. O [Claude Code](https://code.claude.com) é o padrão e o que a configuração confere; Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code e Kimi Code também funcionam. |
-| [Bun](https://bun.sh) | Roda o pequeno worker por onde cada parça conversa. |
 | Os planos dos seus agentes | Os parças usam os limites da assinatura de cada agente. Parças Claude também podem cobrar por token numa chave de API do Console. |
 
 Opcional: [Tailscale](https://tailscale.com) pra [acessar pelo celular](/docs/phone/).
@@ -59,7 +58,6 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 Se ainda não tiver:
 
 ```sh
-curl -fsSL https://bun.sh/install | bash
 npm install -g @anthropic-ai/claude-code
 claude auth login        # entre com sua conta Claude, no fluxo da própria Anthropic
 # e os outros que você usa, cada um com a própria CLI: codex login, cursor-agent login…
@@ -71,7 +69,7 @@ A configuração inicial pode rodar esses instaladores pra você numa janela vis
 
 A primeira abertura mostra a configuração como uma folha dentro da janela do ttyl. Dá pra voltar a qualquer passo, e nada te trava: um requisito que falta transforma **Continuar** em **Continuar assim mesmo**.
 
-1. **Ferramentas.** Claude Code, Bun, o serviço em segundo plano (`ai.warpy.ttyl.ttyld`, um launch agent) e o modelo de fala (opcional, uns 140 MB). Cada linha mostra a versão e uma ação.
+1. **Ferramentas.** Claude Code, o serviço em segundo plano (`ai.warpy.ttyl.ttyld`, um launch agent) e o modelo de fala (opcional, uns 140 MB). Cada linha mostra a versão e uma ação.
 2. **Permissões.** Notificações, Automação pro Terminal, Microfone (opcional) e Monitoramento de Entrada (opcional). Cada linha diz por que o ttyl quer aquilo.
 3. **Claude.** Use o seu plano Claude (recomendado), que abre o `claude auth login` no Terminal e espera o `claude auth status`, ou uma chave de API do Console, que abre o `.env` do perfil no TextEdit. O ttyl nunca lê a chave.
 4. **Primeiro parça.** Um nome e uma primeira mensagem, se quiser. Ele responde na janela dele.
