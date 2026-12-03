@@ -124,6 +124,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     sheet: first,
   }
   const kept = new Map<number, [string, boolean][]>(saved?.kept ?? [])
+  /** Remembers the boxes open in the workspace you're leaving. */
+  const keep = () => kept.set(s.workspace, [...s.open].map(([id, w]) => [id, w.expanded]))
   const bus = new Bus<StageState>()
   const palettes = new Bus<null>()
   const inboxes = new Bus<null>()
@@ -246,12 +248,16 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     setWorkspace: (n) => {
       if (s.workspace === n) return
+      keep()
       s.workspace = n
       publish()
     },
     showWorkspace: async (n, roster) => {
-      if (n === s.workspace) return
-      kept.set(s.workspace, [...s.open].map(([id, w]) => [id, w.expanded]))
+      // Already there with its own boxes open: nothing to bring back. Its tab
+      // can still show it after a switch that left other boxes open (a mate
+      // moved there) or after every box was closed.
+      if (n === s.workspace && s.open.size && [...s.open.keys()].every((id) => roster.includes(id))) return
+      if (n !== s.workspace) keep()
       s.workspace = n
       const back = kept.get(n)?.filter(([id]) => roster.includes(id)) ?? roster.map((id): [string, boolean] => [id, false])
       s.open = new Map(back.map(([id, expanded]) => [id, { expanded }]))

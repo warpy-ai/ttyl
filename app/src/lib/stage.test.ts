@@ -128,4 +128,16 @@ describe('clicking a workspace brings back the boxes you kept open there', () =>
     await stage.bridge.showWorkspace(2, ['b1'])
     expect([...stage.get().open.keys()]).toEqual(['b1'])
   })
+
+  test('a tab click after the workspace changed elsewhere still brings its boxes', async () => {
+    const all = [mate('a1', 1), mate('b1', 2), mate('b2', 2)]
+    const stage = createStage(shell, () => all)
+    await stage.bridge.openBox('a1')
+    // Moving a mate switches the workspace without touching the boxes.
+    stage.bridge.setWorkspace(2)
+    await stage.bridge.showWorkspace(2, ['b1', 'b2'])
+    expect([...stage.get().open.keys()]).toEqual(['b1', 'b2'])
+    await stage.bridge.showWorkspace(1, ['a1'])
+    expect([...stage.get().open.keys()]).toEqual(['a1'])
+  })
 })
