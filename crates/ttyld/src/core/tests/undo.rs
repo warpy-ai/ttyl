@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use super::router::{
     answering, box_of, calls, current_session, decided, message_of, pick, routed, routed_fixture,
-    script, shelved, team, until_in, wrap_up_with, ASKED, PICKED, SENT,
+    script, shelved, shelved_on, team, until_in, wrap_up_asked, wrap_up_with, ASKED, PICKED, SENT,
 };
 use super::*;
 use crate::core::routes::{transition, Effect, Move, Refused, Stage};
@@ -584,6 +584,87 @@ async fn before_the_mate_moves_in_a_reassign_gives_the_session_and_the_message_o
     assert_eq!(box_of(&f, &eng.id), before);
     wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
     assert_eq!(current_session(&f, &eng.id), own);
+}
+
+#[tokio::test]
+async fn a_pickup_undone_or_reassigned_while_its_mate_leaves_for_it_stays_where_the_owner_put_it() {
+    for reassign in [false, true] {
+        let f = routed_fixture();
+        let _pm = in_ws(&f.core, "pm", None, 1);
+        let eng = f
+            .core
+            .create(CreateMate {
+                name: Some("eng".into()),
+                model: Some("antigravity".into()),
+                workspace: Some(1),
+                ..Default::default()
+            })
+            .unwrap();
+        let review = in_ws(&f.core, "review", None, 1);
+        // An Antigravity conversation: before eng moves in, ttyld asks
+        // Antigravity whether the owner left it, outside the lock. That
+        // ask waits while there is a `hold`.
+        let s = shelved_on(
+            &f,
+            "antigravity",
+            "acp",
+            "th_login",
+            "login redirect loop",
+            ASKED,
+        );
+        let ((conn, mut rx), own) = busy(&f, &eng.id);
+        answering(&f, &pick("eng", &s));
+        let (hold, asked) = (f._dir.path().join("hold"), f._dir.path().join("asked"));
+        script(
+            &f,
+            &format!(
+                r#"if [ "$TTYL_SESSIONS" = 1 ]; then
+                     cat > /dev/null; echo >> '{asked}'
+                     while [ -e '{hold}' ]; do sleep 0.02; done
+                     echo '{{"lists":true,"sessions":[]}}'
+                   else
+                     cat > question.json; echo called >> calls; cat answer.json
+                   fi"#,
+                asked = asked.display(),
+                hold = hold.display()
+            ),
+        );
+        std::fs::write(&hold, "").unwrap();
+        let route = decided(&f, &routed(&f, 1, SENT)).await;
+
+        // eng answers its wrap-up, and the owner moves the pickup while
+        // Antigravity is asked.
+        wrap_up_asked(&eng.id, &mut rx).await;
+        let core = Arc::clone(&f.core);
+        let id = eng.id.clone();
+        let wrapped = std::thread::spawn(move || reply(&core, &id, conn, "Ran the tests."));
+        let until = Instant::now() + Duration::from_secs(10);
+        while !asked.exists() {
+            assert!(Instant::now() < until, "Antigravity was never asked");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        if reassign {
+            f.core.reassign_route(&route.id, &review.id).unwrap();
+        } else {
+            f.core.undo_route(&route.id).unwrap();
+        }
+        std::fs::remove_file(&hold).unwrap();
+        wrapped.join().unwrap();
+
+        // eng stays in its own session, and the session is where the owner
+        // put it: back in the backlog, or review's.
+        assert_eq!(current_session(&f, &eng.id), own, "reassign: {reassign}");
+        if reassign {
+            until_in(&f, &review.id, &s).await;
+            let (mate, state, _) = shelf_of(&f, &s);
+            assert_eq!(
+                (mate.as_deref(), state),
+                (Some(review.id.as_str()), SessionState::Active)
+            );
+        } else {
+            assert_eq!(shelf_of(&f, &s), in_backlog());
+        }
+    }
 }
 
 #[tokio::test]

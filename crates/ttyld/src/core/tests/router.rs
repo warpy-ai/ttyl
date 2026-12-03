@@ -176,17 +176,22 @@ pub(super) async fn wrap_up_with(
     (conn, rx): &mut (u64, mpsc::UnboundedReceiver<DaemonFrame>),
     outcome: &str,
 ) {
+    wrap_up_asked(id, rx).await;
+    reply(&f.core, id, *conn, outcome);
+}
+
+/// Waits for ttyld's wrap-up prompt on mate `id`'s channel.
+pub(super) async fn wrap_up_asked(id: &str, rx: &mut mpsc::UnboundedReceiver<DaemonFrame>) {
     let until = std::time::Instant::now() + Duration::from_secs(10);
     loop {
         let got = tokio::time::timeout(Duration::from_millis(100), rx.recv()).await;
         if let Ok(Some(DaemonFrame::Event { content, meta, .. })) = got {
             if meta.kind == EventKind::System && content.starts_with("Wrap up this session") {
-                break;
+                return;
             }
         }
         assert!(std::time::Instant::now() < until, "no wrap-up for {id}");
     }
-    reply(&f.core, id, *conn, outcome);
 }
 
 pub(super) async fn until_in(f: &Fixture, id: &str, session: &str) {
@@ -600,6 +605,20 @@ fn every_title_and_role_reaches_the_prompt_as_written_on_one_line() {
 /// import puts it: the owner asked `asked`, the agent answered. Its
 /// session.
 pub(super) fn shelved(f: &Fixture, native: &str, title: &str, asked: &str) -> String {
+    let source = format!("/nowhere/rollout-{native}.jsonl");
+    shelved_on(f, "codex", &source, native, title, asked)
+}
+
+/// [`shelved`], a conversation of `agent` that the import read from
+/// `source`: a transcript's path, or `acp` for an ACP agent's list.
+pub(super) fn shelved_on(
+    f: &Fixture,
+    agent: &str,
+    source: &str,
+    native: &str,
+    title: &str,
+    asked: &str,
+) -> String {
     use crate::core::backlog::{put, Entry, History, HistoryState, Said};
     let said = |owner: bool, text: &str, at: i64| Said {
         owner,
@@ -608,13 +627,13 @@ pub(super) fn shelved(f: &Fixture, native: &str, title: &str, asked: &str) -> St
     };
     let entry = Entry {
         workspace: 1,
-        agent: "codex".into(),
+        agent: agent.into(),
         native_id: native.into(),
         carries: Vec::new(),
         folder: "/src/shop".into(),
         gone: false,
         title: title.into(),
-        source: format!("/nowhere/rollout-{native}.jsonl"),
+        source: source.into(),
         stamp: "1:1:1:1".into(),
         last_active: LAST,
     };
