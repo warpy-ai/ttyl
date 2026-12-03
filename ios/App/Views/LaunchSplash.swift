@@ -75,3 +75,37 @@ struct MoonMark: View {
         }
     }
 }
+
+extension EnvironmentValues {
+    /// True while the launch splash covers home, before its moon opens.
+    /// Home holds its entrance until then: the comb unfolds and the rows blur
+    /// in (`launchArrival`) as the hole grows.
+    var launchCovered: Bool {
+        get { self[LaunchCoveredKey.self] }
+        set { self[LaunchCoveredKey.self] = newValue }
+    }
+}
+
+private struct LaunchCoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension View {
+    /// One of home's rows: hidden under the launch splash, it blurs in once
+    /// the moon opens, `order` rows after the top one.
+    func launchArrival(_ order: Int) -> some View {
+        modifier(LaunchArrival(order: order))
+    }
+}
+
+private struct LaunchArrival: ViewModifier {
+    let order: Int
+    @Environment(\.launchCovered) private var covered
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(covered ? 0 : 1)
+            .blur(radius: covered ? 8 : 0)
+            .animation(.easeOut(duration: Splash.arrive).delay(Double(order) * Splash.stagger), value: covered)
+    }
+}
