@@ -38,10 +38,12 @@ export function Switcher({
   const backlog = useBacklog(bridge, project)
   const [query, setQuery] = useState('')
   const rows = useMemo(() => switcherRows(sessions, mate.session, backlog, query), [sessions, mate.session, backlog, query])
-  const [at, setAt] = useState(() => firstPick(rows))
-  // Typing starts over from the best match; the lists coming in keep the place.
-  useEffect(() => setAt(firstPick(rows)), [query])
-  const here = Math.min(at, rows.length - 1)
+  // The row the owner moved to, by key; until then, and after typing, the
+  // switcher's pick, so the lists coming in move it and keep a chosen row.
+  const [chosen, setChosen] = useState<string | null>(null)
+  const at = chosen === null ? -1 : rows.findIndex((r) => rowKey(r) === chosen)
+  const here = at < 0 ? firstPick(rows) : at
+  const setAt = (i: number) => setChosen(rowKey(rows[i]!))
   // Hundreds of sessions: past the first page, only the rows around the
   // selection render until the scroll reaches them, so the switcher opens,
   // and ⇥ jumps to the backlog, at once.
@@ -168,7 +170,7 @@ export function Switcher({
           aria-controls="switcher-list"
           aria-activedescendant={`sw-${mate.id}-${here}`}
           spellCheck={false}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => (setQuery(e.target.value), setChosen(null))}
           onKeyDown={onKey}
         />
         <span className="switcher-keys">{t('⇥ next group · Esc closes')}</span>

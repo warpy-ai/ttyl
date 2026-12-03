@@ -169,4 +169,22 @@ describe('the session switcher', () => {
     expect($('.palette-field')).not.toBeNull()
     await press($('.palette-field')!, 'Esc')
   })
+
+  // research (#1) has two saved sessions besides its current one, and a
+  // Terminal tab its box opens on.
+  test("⌘K's “Switch research's session…” starts on the session it left, as ⌘⇧S does", async () => {
+    await press(document.body, '⌘K')
+    const p = $<HTMLInputElement>('.palette-field')!
+    const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'switch research' }, currentTarget: p }))
+    await settle()
+    await press(p, '⏎')
+    await settle(200)
+    expect(rows().slice(0, 4)).toEqual(['New session', 'is the 2.11 tray bug fixed upstream? *', 'Tray menu on double click', 'Pricing page headline'])
+    expect(active()).toBe('Tray menu on double click')
+    await press(field(), 'Esc')
+    await press(document.body, '⌘⇧S')
+    expect(active()).toBe('Tray menu on double click')
+    await press(field(), 'Esc')
+  })
 })
