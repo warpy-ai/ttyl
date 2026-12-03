@@ -1,71 +1,134 @@
-import { describe, expect, test } from 'bun:test'
-import { BIG, OVERFLOW, SMALL, TINY, fitWorkspaces, foldWorkspaces, rowWidth } from './Workspaces.tsx'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { OVERFLOW, foldTabs, tabWidth } from './Workspaces.tsx'
 
-const groups = [
-  { n: 1, count: 4 },
-  { n: 2, count: 3 },
-  { n: 3, count: 1 },
-]
-const width = (fit: ReturnType<typeof fitWorkspaces>) => rowWidth(groups.map((g) => ({ ...g, ...fit.get(g.n)! })))
-
-describe('workspace row', () => {
-  test('the current workspace shows every mate big, the others small', () => {
-    const fit = fitWorkspaces(groups, 2, 2000)
-    expect(fit.get(2)).toEqual({ size: BIG, shown: 3 })
-    expect(fit.get(1)).toEqual({ size: SMALL, shown: 4 })
+describe('a tab', () => {
+  test('its stack stops at three tiles: more mates only add "+N"', () => {
+    expect(tabWidth(1, 3, 'ttyl')).toBeGreaterThan(tabWidth(1, 1, 'ttyl'))
+    expect(tabWidth(1, 9, 'ttyl') - tabWidth(1, 3, 'ttyl')).toBeLessThan(30)
+    expect(tabWidth(1, 9, 'ttyl')).toBe(tabWidth(1, 4, 'ttyl'))
   })
 
-  test('shrinks the others before the current one, and fits', () => {
-    const fit = fitWorkspaces(groups, 1, 340)
-    expect(width(fit)).toBeLessThanOrEqual(340)
-    expect(fit.get(1)!.shown).toBe(4)
-    expect(fit.get(2)!.size).toBeLessThanOrEqual(TINY)
-  })
-
-  test('past every plan the current workspace folds into +N', () => {
-    const many = [{ n: 1, count: 9 }, ...[2, 3, 4, 5, 6].map((n) => ({ n, count: 1 }))]
-    const fit = fitWorkspaces(many, 1, 260)
-    expect(fit.get(1)!.shown).toBeLessThan(9)
-    expect(fit.get(2)!.shown).toBe(0)
-  })
-
-  test('uniform and focus styles', () => {
-    expect(fitWorkspaces(groups, 1, 2000, 'uniform').get(2)!.size).toBe(fitWorkspaces(groups, 1, 2000, 'uniform').get(1)!.size)
-    expect(fitWorkspaces(groups, 1, 2000, 'focus').get(2)).toEqual({ size: 0, shown: 0 })
+  test('a long name truncates past 150 px', () => {
+    expect(tabWidth(1, 2, 'x'.repeat(40))).toBe(tabWidth(1, 2, 'x'.repeat(400)))
   })
 })
 
 describe('more workspaces than fit', () => {
   // Thirty projects: no cap on workspaces.
-  const thirty = Array.from({ length: 30 }, (_, i) => ({ n: i + 1, count: i % 7 === 0 ? 2 : 0, label: i + 1 >= 10 ? 8 : 0 }))
+  const thirty = Array.from({ length: 30 }, (_, i) => {
+    const n = i + 1
+    const mates = n % 7 === 0 ? 2 : 0
+    return { n, mates, needs: false, width: tabWidth(n, mates, `project-${n}`) }
+  })
+  const width = (ns: number[]) => thirty.filter((x) => ns.includes(x.n)).reduce((s, x) => s + x.width + 3, -3)
 
   test('everything shows while it fits', () => {
-    expect(foldWorkspaces(groups, 1, 2000)).toEqual({ shown: [1, 2, 3], folded: [] })
+    expect(foldTabs(thirty.slice(0, 3), 1, 2000)).toEqual({ shown: [1, 2, 3], folded: [] })
   })
 
   test('folds the rest into "…", keeping the current one, then those needing you, then those with mates', () => {
-    const many = thirty.map((g) => (g.n === 25 ? { ...g, count: 1, needs: true } : g))
-    const { shown, folded } = foldWorkspaces(many, 17, 300)
+    const many = thirty.map((x) => (x.n === 25 ? { ...x, mates: 1, needs: true } : x))
+    const { shown, folded } = foldTabs(many, 17, 600)
     expect(folded.length).toBeGreaterThan(0)
     expect(shown).toContain(17)
     expect(shown).toContain(25)
     // Number order, and nothing lost.
     expect(shown).toEqual([...shown].sort((a, b) => a - b))
-    expect([...shown, ...folded].sort((a, b) => a - b)).toEqual(thirty.map((g) => g.n))
+    expect([...shown, ...folded].sort((a, b) => a - b)).toEqual(thirty.map((x) => x.n))
     // Every workspace with mates shows before any empty one.
-    const withMates = many.filter((g) => g.count > 0).map((g) => g.n)
+    const withMates = many.filter((x) => x.mates > 0).map((x) => x.n)
     if (folded.some((n) => withMates.includes(n))) expect(shown.every((n) => n === 17 || withMates.includes(n))).toBe(true)
+    // Among equals the highest numbers fold first.
+    const emptyShown = shown.filter((n) => !withMates.includes(n) && n !== 17)
+    const emptyFolded = folded.filter((n) => !withMates.includes(n))
+    if (emptyShown.length && emptyFolded.length) expect(Math.max(...emptyShown)).toBeLessThan(Math.min(...emptyFolded))
   })
 
   test('what shows, plus "…", fits the room', () => {
-    const room = 260
-    const { shown } = foldWorkspaces(thirty, 1, room)
-    const fit = fitWorkspaces(
-      thirty.filter((g) => shown.includes(g.n)),
-      1,
-      room - OVERFLOW,
-    )
-    const kept = thirty.filter((g) => shown.includes(g.n))
-    expect(rowWidth(kept.map((g) => ({ ...g, ...fit.get(g.n)! }))) + OVERFLOW).toBeLessThanOrEqual(room)
+    for (const room of [200, 600, 1200]) {
+      const { shown } = foldTabs(thirty, 1, room)
+      expect(width(shown) + OVERFLOW).toBeLessThanOrEqual(room)
+    }
+  })
+})
+
+describe("a tab's hover card", () => {
+  // The whole window against the browser demo's `?tabs` seed, narrow enough to fold some tabs into "…".
+  let root: import('react-dom/client').Root
+  let act: typeof import('react').act
+  const $ = (sel: string) => document.querySelector<HTMLElement>(sel)
+  const tab = (n: number) => $(`.tab[data-ws="${n}"]`)!
+  const fire = (el: Element, type: string, init: MouseEventInit = {}) =>
+    act(async () => void el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, relatedTarget: document.body, ...init })))
+  const card = () => $('.tab-card')?.querySelector('.head')?.textContent ?? null
+  /** The pointer moves onto `to`, from `from` or from outside the window; React reads either as mouseenter. */
+  const move = (to: Element, from?: Element) => (from ? fire(from, 'mouseout', { relatedTarget: to }) : fire(to, 'mouseover'))
+
+  beforeAll(async () => {
+    GlobalRegistrator.register({ url: 'http://localhost:5173/?tabs', width: 700 })
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    // happy-dom rejects a cancelled animation's `finished`, which nobody awaits.
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...a: Parameters<typeof animate>) {
+      const run = animate.apply(this, a)
+      run.finished.catch(() => {})
+      return run
+    }
+    const react = await import('react')
+    act = react.act
+    const { createRoot } = await import('react-dom/client')
+    const { createDemoBridge } = await import('../lib/demo.ts')
+    const { Window } = await import('./Window.tsx')
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    root = createRoot(el)
+    await act(async () => root.render(react.createElement(Window, { shell: createDemoBridge(), sheet: null })))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 300))))
+  })
+
+  afterAll(async () => {
+    await act(async () => root.unmount())
+    GlobalRegistrator.unregister()
+  })
+
+  test("hovering a tab opens its card; its menu or a mate's hides it, even over another tab", async () => {
+    await move(tab(3))
+    expect(card()).toContain('hollowcrown')
+
+    await fire(tab(3).querySelector('.tab-name')!, 'contextmenu', { clientX: 40, clientY: 20 })
+    expect($('.ws-num-menu')).not.toBeNull()
+    expect(card()).toBeNull()
+    await move(tab(1), tab(3))
+    expect(card()).toBeNull()
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect($('.ws-num-menu')).toBeNull()
+
+    await move(tab(3), tab(1))
+    expect(card()).toContain('hollowcrown')
+    await fire(tab(3).querySelector('.tile-btn')!, 'contextmenu', { clientX: 40, clientY: 20 })
+    expect($('.menu[role="menu"]')).not.toBeNull()
+    expect(card()).toBeNull()
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  })
+
+  test('dragging a mate\'s tile closes its tab\'s card', async () => {
+    await move(tab(3))
+    expect(card()).toContain('hollowcrown')
+    const tile = tab(3).querySelector('.tile-btn')!
+    const at = (x: number) => ({ bubbles: true, clientX: x, clientY: 10, button: 0, pointerId: 1 })
+    await act(async () => void tile.dispatchEvent(new PointerEvent('pointerdown', at(10))))
+    await act(async () => void tile.dispatchEvent(new PointerEvent('pointermove', at(40))))
+    expect(card()).toBeNull()
+    await act(async () => void tile.dispatchEvent(new PointerEvent('pointerup', at(40))))
+  })
+
+  test('moving onto "…" closes the last tab\'s card', async () => {
+    const more = $('.ws-overflow')!
+    const last = more.previousElementSibling!
+    await move(last)
+    expect(card()).not.toBeNull()
+    await move(more, last)
+    expect(card()).toBeNull()
   })
 })

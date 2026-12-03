@@ -144,8 +144,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<IntegrationCmd>,
     },
-    /// Check what ttyl needs: Claude Code, tmux, Bun, the background
-    /// service and Claude Code's sign-in.
+    /// Check what ttyl needs: Claude Code, the background service and
+    /// Claude Code's sign-in.
     Doctor,
     /// The coding team (pm, eng, review): status, or
     /// `setup`/`runs`/`merges`/`merge`/`decline`.
@@ -1351,6 +1351,12 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Alert { alert } => {
                         println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
                     }
+                    StreamEvent::Appearance { appearance: a } => println!(
+                        "appearance: {} {:?}, accent {}",
+                        a.theme,
+                        a.scheme,
+                        a.accent.as_deref().unwrap_or("the theme's own")
+                    ),
                     StreamEvent::Import { progress: p } => println!(
                         "import {} into {}: {:?} {}/{}, {} new, {} refreshed{}{}",
                         p.key,

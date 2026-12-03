@@ -6,19 +6,20 @@ import { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
+import { onRepaint, paintedScheme } from '../lib/appearance.ts'
 import type { Bridge } from '../lib/bridge.ts'
 import type { TermView } from '../lib/types.ts'
 
-function css(name: string, fallback: string): string {
+function css(name: string, fallback = ''): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback
 }
 
 function theme() {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches
+  const dark = paintedScheme() === 'dark'
   return {
-    background: css('--solid', dark ? '#221a17' : '#fcfaf8'),
-    foreground: css('--text', dark ? '#efe6df' : '#1c1714'),
-    cursor: css('--text', dark ? '#efe6df' : '#1c1714'),
+    background: css('--solid'),
+    foreground: css('--text'),
+    cursor: css('--text'),
     selectionBackground: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.14)',
     ...(dark
       ? {}
@@ -94,13 +95,11 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
     }
     const ro = new ResizeObserver(resize)
     ro.observe(el)
-    const scheme = matchMedia('(prefers-color-scheme: dark)')
-    const recolor = () => (t.options.theme = theme())
-    scheme.addEventListener('change', recolor)
+    const offRepaint = onRepaint(() => (t.options.theme = theme()))
     return () => {
       clearTimeout(timer)
       ro.disconnect()
-      scheme.removeEventListener('change', recolor)
+      offRepaint()
       typed.dispose()
       off()
       t.dispose()

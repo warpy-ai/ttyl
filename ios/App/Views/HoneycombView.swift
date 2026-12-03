@@ -20,6 +20,8 @@ struct HoneycombView: View {
     @State private var onScreen = true
     @State private var appeared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Under the launch splash the comb waits to unfold until the moon opens.
+    @Environment(\.launchCovered) private var launchCovered
     @AppStorage(Prefs.floating) private var animated = true
 
     static let height: CGFloat = 220
@@ -54,16 +56,17 @@ struct HoneycombView: View {
 
     var body: some View {
         let cells = Honeycomb.cells(Self.filled(mates.count))
+        let shown = appeared && !launchCovered
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !animate)) { ctx in
                 let time = animate ? ctx.date.timeIntervalSinceReferenceDate : 0
                 let placed = place(cells, in: geo.size)
                 ZStack {
                     ghosts(cells, in: geo.size)
-                    halos(placed, time: time)
+                    halos(placed, time: time, shown: shown)
                     ForEach(placed) { p in
                         Bubble(p: p, centered: p.index == centerIndex, spin: spin(p, time),
-                               appeared: appeared, reduce: reduceMotion, onOpen: onOpen)
+                               appeared: shown, reduce: reduceMotion, onOpen: onOpen)
                     }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
@@ -137,7 +140,7 @@ struct HoneycombView: View {
     }
 
     /// Soft glows, turned into dither cells by the shader.
-    private func halos(_ placed: [Placed], time: Double) -> some View {
+    private func halos(_ placed: [Placed], time: Double, shown: Bool) -> some View {
         let ringAfterLast = Honeycomb.ring(max(placed.count - 1, 0)) + 1
         return Canvas { ctx, _ in
             for p in placed {
@@ -161,8 +164,8 @@ struct HoneycombView: View {
                      maxSampleOffset: CGSize(width: CGFloat(cell), height: CGFloat(cell)))
         // 0.001, not 0, so the dither shader is built in home's first draw:
         // built mid-unfold, it stalled the comb for about 140 ms.
-        .opacity(appeared ? 1 : 0.001)
-        .animation(Motion.unfold(ring: ringAfterLast, reduce: reduceMotion), value: appeared)
+        .opacity(shown ? 1 : 0.001)
+        .animation(Motion.unfold(ring: ringAfterLast, reduce: reduceMotion), value: shown)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

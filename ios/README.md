@@ -8,8 +8,10 @@ mate, most urgent in the middle, each with a dithered halo for its state
 (`App/Dither.metal`: amber for an ask, a turning blue arc while it works, red
 for a crash). Under it, what needs you comes first, then what's working, put
 off and done. An ask opens on its own review screen with a sticky Deny /
-Allow bar. Colours are the desktop's warm ink and warm paper tokens
-(docs/DESIGN.md) and follow the system appearance.
+Allow bar. Colours come from the Mac's theme table,
+`app/src/lib/themes.json`, which the app bundles: TtylKit's theme engine
+mixes them the way the Mac does (docs/DESIGN.md, "Theming"). Settings ›
+Appearance picks the theme, Auto, Light or Dark, the accent and the density.
 
 - `TtylKit/` is the core, Foundation only: the session server's types, the
   live stream reducer, the honeycomb layout and the clip glyphs. `swift test`
@@ -34,8 +36,9 @@ Without a Mac to pair with, a Debug build has a made-up one: add `-demo` to
 the scheme's launch arguments (and `-demoBriefing` for the "while you were
 away" line, `-demoPublishEvery 20` for a new version of release-notes'
 artifact every 20 seconds, `-demoOpen m4` to start in release-notes'
-conversation). You can edit and comment on the release notes, and the
-mate answers with a version of its own. It never touches the network.
+conversation, `-demoSettings appearance` to start in Settings ›
+Appearance). You can edit and comment on the release notes, and the mate
+answers with a version of its own. It never touches the network.
 
 CI builds the app for the Simulator on every pull request and uploads it
 as the `ttyl-simulator` artifact. Unzip it and drag `ttyl.app` onto a

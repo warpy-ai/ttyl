@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
-import { backlogActions, mergeBacklog, pickUp, pickupActions, useBacklog } from './backlog.ts'
+import { backlogActions, mergeBacklog, pickUp, pickupActions, useBacklog, useBacklogCounts } from './backlog.ts'
 import { setAgents } from './agents.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
 import { matchPalette, paletteActions, type PaletteHooks } from './palette.ts'
@@ -120,6 +120,40 @@ describe('the backlog list ⌘K reads', () => {
     await act(async () => tell({ type: 'session', session: added }))
     await act(async () => answer([taken, session('old', 'backlog', 'gemini', 2 * DAY)]))
     expect(shown.map((s) => s.id)).toEqual(['added', 'old'])
+    await act(async () => root.unmount())
+  })
+
+  test("a tab's backlog count keeps what the stream said while the list was on its way, and holds still when nothing moved", async () => {
+    const { act, createElement } = await import('react')
+    const { createRoot } = await import('react-dom/client')
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    let tell: (ev: StreamEvent) => void = () => {}
+    let answer: (list: SessionView[]) => void = () => {}
+    const bridge = {
+      api: <T,>() => new Promise<T>((done) => (answer = done as (list: SessionView[]) => void)),
+      onEvent: (f: (ev: StreamEvent) => void) => ((tell = f), () => {}),
+    }
+    let counts: ReadonlyMap<number, number> = new Map()
+    function Probe() {
+      counts = useBacklogCounts(bridge, [1])
+      return null
+    }
+    const root = createRoot(document.createElement('div'))
+    await act(async () => root.render(createElement(Probe)))
+
+    const taken = session('taken', 'backlog', 'codex', DAY)
+    await act(async () => tell({ type: 'session', session: { ...taken, state: 'waiting', mate_id: 'c_1' } }))
+    await act(async () => tell({ type: 'session', session: session('added', 'backlog', 'claude', 0) }))
+    await act(async () => tell({ type: 'session', session: session('also', 'backlog', 'codex', 0) }))
+    // The list comes back from before all three: it still has the taken one and lacks the new ones.
+    await act(async () => answer([taken, session('old', 'backlog', 'gemini', 2 * DAY)]))
+    expect(counts.get(1)).toBe(3)
+
+    // A backlog session that only changed, and another project's, leave the count as it was.
+    const before = counts
+    await act(async () => tell({ type: 'session', session: session('old', 'backlog', 'gemini', 0) }))
+    await act(async () => tell({ type: 'session', session: session('far', 'backlog', 'codex', 0, { workspace: 2 }) }))
+    expect(counts).toBe(before)
     await act(async () => root.unmount())
   })
 })

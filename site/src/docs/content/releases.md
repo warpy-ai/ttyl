@@ -39,11 +39,10 @@ ls dist/release/
 ttyl.app/Contents/
   MacOS/ttyl                    the app
   MacOS/ttyld                   the daemon
-  Resources/channel/index.js    the mate worker
-  Resources/channel/sdk.js
+  MacOS/ttyl-worker             the mate worker, compiled with Bun
 ```
 
-Bun and Claude Code come from the user's Mac, not the bundle.
+Claude Code and the other coding agents come from the user's Mac, not the bundle. The user doesn't need Bun.
 
 ## Signing and notarization
 

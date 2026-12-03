@@ -2,40 +2,62 @@ import SwiftUI
 import UIKit
 import TtylKit
 
-/// The desktop's tokens (docs/DESIGN.md): warm ink in dark, warm paper in
-/// light, following the system appearance. Surfaces stay quiet; colour is
-/// for status and for a mate's own tint.
+/// The phone's colours, mixed by the theme engine (TtylKit/Themes.swift)
+/// from a theme in app/src/lib/themes.json, the Mac's own table. Each
+/// follows the system appearance. Surfaces stay quiet; colour is for status
+/// and for a mate's own tint.
 enum Theme {
+    /// The themes, as the Mac has them (bundled with the app).
+    static let table: ThemeTable = {
+        guard let url = Bundle.main.url(forResource: "themes", withExtension: "json"),
+              let data = try? Data(contentsOf: url), let table = try? ThemeTable(json: data)
+        else { fatalError("themes.json is missing from the app bundle or isn't valid") }
+        return table
+    }()
+
+    private static var look: Look { Paint.shared.look }
+
     // ---- surfaces and text ---------------------------------------------------
 
     /// The window behind everything.
-    static let bg = dynamic(dark: 0x16110F, light: 0xF2EEEA)
+    static var bg: Color { look[.bg] }
     /// Cards, rows, sheets.
-    static let surface = dynamic(dark: 0x221A17, light: 0xFCFAF8)
+    static var surface: Color { look[.surface] }
     /// Your own messages, selected chips, the secondary button.
-    static let raised = dynamic(dark: 0x2E2522, light: 0xE9E3DD)
+    static var raised: Color { look[.raised] }
     /// Code and command previews.
-    static let deep = dynamic(dark: 0x0F0B0A, light: 0xEDE7E1)
-    static let text = dynamic(dark: 0xEFE6DF, light: 0x1C1714)
+    static var deep: Color { look[.deep] }
+    static var text: Color { look[.text] }
     /// Meta, timestamps, secondary lines (4.5:1 on `surface`).
-    static let dim = dynamic(dark: 0xA8988D, light: 0x62574F)
+    static var dim: Color { look[.dim] }
     /// Section labels and hints.
-    static let faint = dynamic(dark: 0x948379, light: 0x786C63)
+    static var faint: Color { look[.faint] }
     /// The hairline around surfaces.
-    static let edge = Color(UIColor { $0.userInterfaceStyle == .dark
-        ? UIColor(red: 1, green: 0.86, blue: 0.78, alpha: 0.09)
-        : UIColor(red: 0.16, green: 0.08, blue: 0.04, alpha: 0.09) })
+    static var edge: Color { look[.edge] }
     /// Dividers.
-    static let line = edge
+    static var line: Color { edge }
+    /// Line numbers, quote bars and a mate put off: quieter than `faint`.
+    static var held: Color { look[.held] }
+    /// A running mate: ink, never the accent.
+    static var running: Color { look[.running] }
+    /// The one primary action on a screen. Never a status.
+    static var accent: Color { look[.accent] }
+    /// Text on the accent.
+    static var onAccent: Color { look[.onAccent] }
 
     // ---- status ------------------------------------------------------------
 
     static let ask = dynamic(dark: 0xFFB020, light: 0xA86400)
     static let error = dynamic(dark: 0xFF6B6F, light: 0xC2413B)
     static let errorText = dynamic(dark: 0xFF8F8F, light: 0xB3372F)
-    static let running = dynamic(dark: 0x6CB4FF, light: 0x1F6FD1)
     static let ok = dynamic(dark: 0x5FD3A7, light: 0x16845C)
-    static let held = dynamic(dark: 0x5A4E48, light: 0xB5AAA1)
+
+    // ---- density -----------------------------------------------------------
+
+    /// A queue row's padding above and below: 11 pt, 8 in Compact.
+    static var rowPadding: CGFloat { Paint.shared.density == .compact ? 8 : 11 }
+    /// The gap between groups: 14 pt, 10 in Compact.
+    static var groupGap: CGFloat { Paint.shared.density == .compact ? 10 : 14 }
 
     // ---- type --------------------------------------------------------------
 
@@ -90,6 +112,65 @@ enum Theme {
     }
 }
 
+/// What the phone paints with. Views read it through `Theme`, so showing
+/// another appearance repaints every view that uses a colour.
+@Observable final class Paint {
+    static let shared: Paint = {
+        let d = UserDefaults.standard
+        return Paint(.shown(phone: d.string(forKey: Prefs.appearance) ?? "", mac: d.string(forKey: Prefs.macAppearance) ?? "",
+                            matching: d.object(forKey: Prefs.matchMac) == nil || d.bool(forKey: Prefs.matchMac)))
+    }()
+
+    private(set) var look: Look
+    private(set) var density: Appearance.Density
+    @ObservationIgnored private var shown: Appearance
+
+    private init(_ a: Appearance) {
+        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+    }
+
+    func show(_ a: Appearance) {
+        guard a != shown else { return }
+        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+    }
+}
+
+extension Appearance {
+    /// What the phone shows, from what it keeps (`Prefs`): its own
+    /// appearance, and the Mac's while Match the Mac is on.
+    static func shown(phone: String, mac: String, matching: Bool) -> Appearance {
+        Appearance(json: phone).shown(mac: mac.isEmpty ? nil : Appearance(json: mac), matching: matching)
+    }
+}
+
+extension Appearance.SchemeChoice {
+    /// What the app asks of the system: nothing for Auto.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .auto: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
+/// A theme's phone tokens in both schemes, each colour following the
+/// system's light or dark appearance.
+struct Look {
+    private let colors: [PhoneToken: Color]
+
+    init(_ theme: ColorTheme, accent: RGBA? = nil) {
+        let light = phoneTokens(theme.light, .light, accent: accent)
+        let dark = phoneTokens(theme.dark, .dark, accent: accent)
+        colors = Dictionary(uniqueKeysWithValues: PhoneToken.allCases.map { t in
+            let (l, d) = (UIColor(light[t]), UIColor(dark[t]))
+            return (t, Color(UIColor { $0.userInterfaceStyle == .dark ? d : l }))
+        })
+    }
+
+    subscript(token: PhoneToken) -> Color { colors[token]! }
+}
+
 enum Motion {
     static let comb = Animation.spring(response: 0.45, dampingFraction: 0.85)
     static let settle = Animation.spring(response: 0.35, dampingFraction: 0.9)
@@ -129,6 +210,10 @@ enum Motion {
 }
 
 extension UIColor {
+    convenience init(_ c: RGBA) {
+        self.init(red: c.r / 255, green: c.g / 255, blue: c.b / 255, alpha: c.a)
+    }
+
     convenience init(hex: UInt32, alpha: CGFloat = 1) {
         self.init(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                   blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
@@ -154,8 +239,8 @@ extension View {
     }
 }
 
-/// The big buttons: ink for the one primary action, a quiet surface for the
-/// rest. `destructive` colours the label, never the fill.
+/// The big buttons: the accent for the one primary action, a quiet surface
+/// for the rest. `destructive` colours the label, never the fill.
 struct PillButtonStyle: ButtonStyle {
     var primary = false
     var destructive = false
@@ -165,8 +250,8 @@ struct PillButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 16, weight: .semibold))
             .frame(maxWidth: .infinity, minHeight: height)
-            .foregroundStyle(primary ? Theme.bg : (destructive ? Theme.errorText : Theme.text))
-            .background(primary ? Theme.text : Theme.surface,
+            .foregroundStyle(primary ? Theme.onAccent : (destructive ? Theme.errorText : Theme.text))
+            .background(primary ? Theme.accent : Theme.surface,
                         in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .overlay {
                 if !primary {
@@ -179,18 +264,20 @@ struct PillButtonStyle: ButtonStyle {
     }
 }
 
-/// Small rounded chips (Later, Settle, answers, reasons).
+/// Small rounded chips (Later, Settle, answers, reasons). A chosen one is
+/// filled with ink; the one action of a row or card with the accent.
 struct ChipStyle: ButtonStyle {
     var selected = false
+    var primary = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .medium))
-            .foregroundStyle(selected ? Theme.bg : Theme.text)
+            .foregroundStyle(primary ? Theme.onAccent : selected ? Theme.bg : Theme.text)
             .padding(.horizontal, 12)
             .frame(minHeight: 32)
-            .background(selected ? Theme.text : Theme.surface, in: Capsule())
-            .overlay { if !selected { Capsule().stroke(Theme.edge) } }
+            .background(primary ? Theme.accent : selected ? Theme.text : Theme.surface, in: Capsule())
+            .overlay { if !selected && !primary { Capsule().stroke(Theme.edge) } }
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

@@ -22,7 +22,6 @@ import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import type { MateView, SessionState, SessionView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 import { Palette } from './Palette.tsx'
-import { LeadMark } from './Workspaces.tsx'
 
 type Col = 'roster' | 'backlog' | 'sessions'
 const COLS: readonly Col[] = ['roster', 'backlog', 'sessions']
@@ -455,3 +454,14 @@ const SessionItem = memo(function SessionItem({ s, holder, now }: { s: SessionVi
     </>
   )
 })
+
+/** The project's lead's mark beside its name: a crown. */
+function LeadMark() {
+  return (
+    <span className="lead-badge" title={t('Lead')} aria-hidden>
+      <svg viewBox="0 0 12 12" fill="currentColor">
+        <path d="M1.5 4 3.8 6.2 6 2.5l2.2 3.7L10.5 4l-.9 5H2.4z" />
+      </svg>
+    </span>
+  )
+}

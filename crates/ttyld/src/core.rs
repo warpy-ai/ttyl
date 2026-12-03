@@ -4016,6 +4016,7 @@ fn row_to_approval(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApprovalView> {
 }
 
 mod activity;
+mod appearance;
 mod artifact_edits;
 mod artifacts;
 mod attention;

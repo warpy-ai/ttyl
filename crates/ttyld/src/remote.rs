@@ -243,6 +243,8 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("GET", ["v1", "workspaces"])
             | ("GET", ["v1", "usage"])
             | ("GET", ["v1", "agents"])
+            // The Mac's look, which the phone follows (docs/DESIGN.md, "On the iPhone").
+            | ("GET", ["v1", "appearance"])
             | ("GET", ["v1", "files", _])
             | ("GET", ["v1", "artifacts"])
             | ("GET", ["v1", "artifacts", _])

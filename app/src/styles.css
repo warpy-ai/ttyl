@@ -1,18 +1,10 @@
-/* Tokens from docs/DESIGN.md ("Visual language"). */
+/* Tokens from docs/DESIGN.md ("Visual language"). The theme's colours
+   (--window-bg, --solid, --glass, --text, --text-dim, --edge, --fill,
+   --ring, --accent and the rest) come from lib/theme.ts, painted on <html>
+   by lib/appearance.ts with `dark` or `light` as its class. */
 :root {
-  /* Warm ink: warm neutrals instead of blue-grays, all opaque. */
-  --glass: rgba(252, 250, 248, 0.9);
-  --glass-idle: rgba(252, 250, 248, 0.84);
-  /* Mate boxes are solid: nothing shows through them. */
-  --solid: rgb(252, 250, 248);
   --code-glass: rgba(255, 255, 255, 0.38);
-  --edge: rgba(40, 20, 10, 0.08);
   --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
-  --text: #1c1714;
-  --text-dim: #62574f;
-  --fill: rgba(40, 20, 10, 0.08);
-  --fill-soft: rgba(40, 20, 10, 0.06);
-  --ring: rgba(28, 23, 20, 0.8);
   --ask: #ffb020;
   --error: #ff5a5f;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
@@ -21,29 +13,18 @@
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --text-size: 14px;
-  color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --glass: rgba(34, 26, 23, 0.9);
-    --glass-idle: rgba(34, 26, 23, 0.84);
-    --solid: rgb(34, 26, 23);
-    --code-glass: rgba(0, 0, 0, 0.28);
-    --edge: rgba(255, 220, 200, 0.09);
-    --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
-    --text: #efe6df;
-    --text-dim: #a8988d;
-    --fill: rgba(255, 235, 220, 0.08);
-    --fill-soft: rgba(255, 235, 220, 0.06);
-    --ring: rgba(255, 240, 230, 0.8);
-    --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
-    --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
-  }
+:root.dark {
+  --code-glass: rgba(0, 0, 0, 0.28);
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+  --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
+  --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
 }
 
+/* Over the theme's inline tokens, hence !important. */
 @media (prefers-reduced-transparency: reduce) {
-  :root { --glass: Canvas; --glass-idle: Canvas; }
+  :root { --glass: Canvas !important; --glass-idle: Canvas !important; }
 }
 
 * { box-sizing: border-box; }
@@ -71,112 +52,48 @@ button { font: inherit; color: inherit; }
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 
-/* ---- workspaces (beside the input bar) ------------------------------ */
+/* ---- workspace tabs (views/Workspaces.tsx), in the window's title bar -- */
 
-.ws-strip { position: absolute; left: calc(100% + 12px); bottom: 0; }
-/* One capsule, like a segmented control: each workspace is its number and
-   its mates; the current one sits on a highlight that slides to it. */
-.ws-row {
-  --spring: cubic-bezier(0.3, 1.25, 0.45, 1);
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 52px;
-  padding: 4px;
-  border-radius: 18px;
-  background: var(--glass);
-  backdrop-filter: blur(28px) saturate(180%);
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
-  width: max-content;
-  /* Too many workspaces for the space beside the bar: wrap upward. */
-  flex-wrap: wrap-reverse;
-}
+.ws-strip { position: relative; }
+.ws-row { --spring: cubic-bezier(0.3, 1.25, 0.45, 1); position: relative; display: flex; align-items: center; gap: 3px; width: max-content; }
+/* The current tab's highlight, sliding to it. */
 .ws-glow {
-  position: absolute;
-  left: 0;
-  top: 0;
-  border-radius: 14px;
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--edge);
-  transition: transform 320ms var(--spring), width 120ms var(--ease), height 120ms var(--ease);
-  pointer-events: none;
+  position: absolute; left: 0; top: 0; border-radius: 9px; pointer-events: none;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge-strong), 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: transform 340ms var(--spring), width 160ms var(--ease), height 160ms var(--ease);
 }
-.ws {
-  --ic: 36px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  padding: 0 8px;
-  border-radius: 14px;
+/* `--under` is what the tab sits on: its tiles are mixed into it and ringed with it. */
+.tab {
+  --under: var(--window-bg);
+  position: relative; flex: none; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 8px;
+  border-radius: 9px; white-space: nowrap; color: var(--text-dim); cursor: default; transition: color 160ms var(--ease);
 }
-.ws.small { gap: 4px; }
-.ws-num {
-  /* Grows with the number: workspaces have no cap (workspaceWidth). */
-  min-width: 10px;
-  height: 36px;
-  border: 0;
-  padding: 0;
-  margin-right: 2px;
-  background: none;
-  color: var(--text-dim);
-  font-weight: 600;
-  cursor: default;
-  transition: color 200ms var(--ease);
-}
-.ws.active .ws-num, .ws-num:hover { color: var(--text); }
-.ws .dock-icon {
-  width: var(--ic);
-  height: var(--ic);
-  border-radius: calc(var(--ic) * 0.3);
-  transition: width 320ms var(--spring), height 320ms var(--spring), opacity 200ms var(--ease), transform 160ms var(--ease);
-}
-.ws .dock-icon > svg:not(.ring) { width: calc(var(--ic) * 0.58); height: calc(var(--ic) * 0.58); transition: width 320ms var(--spring), height 320ms var(--spring); }
-.ws .dock-icon .ring { width: calc(var(--ic) + 6px); height: calc(var(--ic) + 6px); }
-.ws:not(.active) .dock-icon { opacity: 0.72; }
-.ws:not(.active) .dock-icon:hover { opacity: 1; }
-.ws.small .dock-icon .num, .ws.small .dock-icon .badge.emoji, .ws.small .dock-icon .passed { display: none; }
-.ws.small .dock-icon .badge { top: -4px; right: -4px; width: 10px; height: 10px; font-size: 0; }
-.ws.small .dock-icon .unread { width: 5px; height: 5px; right: 1px; bottom: 1px; }
-.ws-more {
-  min-width: 24px;
-  height: 24px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--fill-soft);
-  color: var(--text-dim);
-  font-size: 11px;
-  cursor: default;
-}
-.ws-more:hover { color: var(--text); background: var(--fill); }
-.ws-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1.5px var(--ask); }
-/* The workspaces that don't fit (OVERFLOW in Workspaces.tsx: 28 + 2 gap). */
+.tab:hover:not(.on) { background: var(--fill-soft); color: var(--text); }
+.tab.on { --under: var(--raised); color: var(--text); }
+.tab.error { animation: shake 360ms var(--ease) 1; }
+.tab-num { font: 500 11px var(--mono); color: var(--faint); min-width: 7px; }
+.tab.on .tab-num { color: var(--text-dim); }
+.tab-name { all: unset; font-weight: 500; font-size: 13px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.tab-name:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring); border-radius: 4px; }
+.tab.empty .tab-name { color: var(--faint); }
+/* The stack: 18 px tiles overlapping, spread apart while the pointer is on the tab. */
+.stack { display: flex; align-items: center; }
+.tile-btn { all: unset; position: relative; display: block; transition: margin 220ms var(--spring), opacity 160ms var(--ease); }
+.stack .tile-btn + .tile-btn { margin-left: -7px; }
+.tab:hover .stack .tile-btn + .tile-btn { margin-left: 3px; }
+.stack .mate-tile { box-shadow: 0 0 0 1.5px var(--under), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
+.tile-btn.settled { opacity: 0.45; }
+.tab:hover .tile-btn.settled { opacity: 1; }
+.stack .tile-btn.targeted .mate-tile { box-shadow: 0 0 0 1.5px var(--under), 0 0 0 3px var(--text-dim); }
+.stack-more { margin-left: 4px; padding: 1px 3px; border-radius: 4px; font: 500 10px var(--mono); color: var(--faint); }
+.stack-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1px var(--ask); }
+/* The workspaces that don't fit (OVERFLOW in Workspaces.tsx: 26 + 3 gap). */
 .ws-overflow {
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--fill-soft);
-  color: var(--text-dim);
-  font-weight: 600;
-  cursor: default;
+  flex: none; height: 24px; min-width: 26px; padding: 0 6px; border: 0; border-radius: 7px;
+  background: none; color: var(--text-dim); font-weight: 600; letter-spacing: 1px; cursor: default;
 }
-.ws-overflow:hover { color: var(--text); background: var(--fill); }
-.ws-overflow.needs { color: var(--ask); box-shadow: inset 0 0 0 1.5px var(--ask); }
-.ws-pop {
-  position: fixed;
-  display: flex;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
-  z-index: 10;
-}
+.ws-overflow:hover { color: var(--text); background: var(--fill-soft); }
+.ws-overflow.needs { color: var(--ask); box-shadow: inset 0 0 0 1.2px var(--ask); }
 .menu-head { padding: 4px 10px 2px; font-size: 11px; color: var(--text-dim); }
 .menu.ws-rename { position: absolute; left: 0; top: calc(100% + 8px); }
 
@@ -197,116 +114,88 @@ button { font: inherit; color: inherit; }
 }
 .pill:hover { color: var(--text); }
 
-/* ---- mate icons ------------------------------------------------------ */
+/* ---- mate tiles (components/Tile.tsx) -------------------------------- */
 
+/* The glyph in its tint (`--t`) on a square of the tint at 18%, edged with
+   it at 35%, and the mate's marks in its corners. */
+.mate-tile {
+  --size: 18px;
+  position: relative; display: grid; place-items: center; flex: none; width: var(--size); height: var(--size);
+  border-radius: 30%; color: var(--t);
+  background: color-mix(in srgb, var(--t) 18%, var(--under, var(--window-bg)));
+  box-shadow: inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent);
+}
+.mate-tile > svg { width: 62%; height: 62%; }
+.mate-tile > span { position: absolute; z-index: 2; }
+.tile-num {
+  left: -4px; bottom: -3px; z-index: 1 !important; min-width: 9px; height: 9px; padding: 0 1.5px; border-radius: 3px;
+  background: var(--under, var(--window-bg)); color: var(--text-dim); font: 600 7.5px/9px var(--mono); text-align: center;
+}
+.tile-badge {
+  top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; display: grid; place-items: center;
+  font: 800 8px/1 var(--font); color: #1b1208; box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); animation: pop-in 220ms var(--ease);
+}
+.tile-badge.ask { background: var(--ask); }
+.tile-badge.error { background: var(--error); color: white; animation: pop-in 220ms var(--ease), shake 360ms 220ms var(--ease) 1; }
+/* A mate's emoji on a glass disc 2 px larger, so it reads on any tint; in
+   `ask` the disc keeps an amber rim. */
+.tile-badge.emoji { top: -5px; right: -5px; width: 13px; height: 13px; font: 9px/1 var(--font); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge); }
+.tile-badge.ask.emoji { box-shadow: inset 0 0 0 2px var(--ask); }
+.tile-unread { bottom: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--t); box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); }
+.tile-later { top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; display: grid; place-items: center; background: var(--under, var(--window-bg)); color: var(--tint-9); }
+.tile-later svg { width: 8px; height: 8px; fill: currentColor; }
+.tile-globe {
+  left: 55%; bottom: -4px; transform: translateX(-50%); width: 9px; height: 9px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--under, var(--window-bg)); box-shadow: inset 0 0 0 0.7px var(--edge-strong); color: var(--text-dim);
+}
+.tile-globe svg { width: 7px; height: 7px; }
+.tile-globe.guest { box-shadow: none; outline: 1px dashed var(--text-dim); outline-offset: -1px; color: var(--text); }
 
-.dock-icon {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  border: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  cursor: default;
-  transition: transform 160ms var(--ease), opacity 160ms var(--ease);
-  animation: drop-in 220ms var(--ease);
-}
-.dock-icon:hover { transform: translateY(-1px); }
-.dock-icon.targeted { box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 2px var(--text-dim); }
-
-.dock-icon .num {
-  position: absolute;
-  left: 4px;
-  bottom: 2px;
-  font: 10px/12px var(--mono);
-  color: var(--text-dim);
-}
-/* Holding ⌘: each mate's key over its icon, like a tab bar's hints. */
-.dock-icon .key-hint {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  transform: translate(-50%, -50%);
-  padding: 1px 5px;
-  border-radius: 6px;
-  font: 600 11px/15px var(--mono);
-  color: var(--solid);
-  background: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  pointer-events: none;
-  z-index: 2;
-  animation: key-hint-in 120ms var(--ease);
-}
-@keyframes key-hint-in { from { opacity: 0; transform: translate(-50%, -40%); } }
-@media (prefers-reduced-motion: reduce) { .dock-icon .key-hint { animation: none; } }
-/* `box-shadow: none`: Tailwind (Rare UI) also has a `.ring` utility that
-   would draw a white square around the status ring. */
-.dock-icon .ring { position: absolute; inset: -3px; pointer-events: none; overflow: visible; box-shadow: none; }
-.dock-icon .badge {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  width: 16px;
-  height: 16px;
-  border-radius: 8px;
-  font: 700 11px/16px var(--font);
-  text-align: center;
-  color: #17171a;
-}
-.badge.ask { background: var(--ask); }
-.badge.error { background: var(--error); color: white; animation: shake 360ms var(--ease) 1; }
-/* A mate's emoji sits on a glass disc so it reads on any tint. In `ask` the
-   disc keeps an amber rim (and the amber ring stays), so ask still reads
-   at a glance. */
-.dock-icon .badge.emoji {
-  top: -6px;
-  right: -6px;
-  width: 18px;
-  height: 18px;
-  border-radius: 9px;
-  font: 12px/18px var(--font);
-  background: var(--glass);
-  box-shadow: inset 0 0 0 1px var(--edge);
-  backdrop-filter: blur(8px);
-  animation: pop-in 220ms var(--ease) 1;
-}
-.dock-icon .badge.ask.emoji { box-shadow: inset 0 0 0 2px var(--ask); }
-.dock-icon .unread {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 4px;
-}
-.dock-icon .passed {
-  position: absolute;
-  right: 2px;
-  bottom: 0;
-  font-size: 10px;
-  color: var(--text-dim);
-  animation: fade-out 3s var(--ease) forwards;
-}
-
+/* A status outline (components/StatusOutline.tsx): its host's rounded
+   border, 2.5 px outside it. */
+.status-outline { position: absolute; left: -2.5px; top: -2.5px; pointer-events: none; overflow: visible; fill: none; stroke-width: 1.5; }
 .ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
 /* With `pathLength="100"` and a dash of 100 then a gap of 100, the offset runs
    empty (100), full (0), then empty again from the start (-100). */
 @keyframes trace { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -100; } }
 .ring-ask { animation: breathe 1.2s ease-in-out infinite alternate; }
 
-.dock-label {
-  position: fixed;
-  padding: 6px 10px;
-  border-radius: 8px;
-  white-space: nowrap;
-  font-size: 12px;
-  line-height: 16px;
-  pointer-events: none;
-  animation: slide-out 160ms var(--ease);
-  max-width: 260px;
+/* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
+.tab-card {
+  --under: var(--raised);
+  position: absolute; z-index: 10; min-width: 250px; max-width: 330px; padding: 8px 10px 6px; border-radius: 10px;
+  background: var(--raised); box-shadow: 0 0 0 0.7px var(--edge-strong), 0 8px 24px rgba(0, 0, 0, 0.35);
+  font-size: 12px; line-height: 16px; pointer-events: none; animation: page-in 140ms var(--ease);
 }
-.dock-label .note { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .tab-card { animation: none !important; } }
+.tab-card .num { font-size: 11px; color: var(--faint); }
+.tab-card .head { display: flex; gap: 6px; align-items: baseline; margin-bottom: 6px; font-weight: 600; }
+.tab-card .head .sub { margin-left: auto; color: var(--faint); font-weight: 400; font-size: 11px; }
+.tab-card .row { display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; }
+.tab-card .row .mate-tile { --size: 16px; margin-top: 1px; }
+.tab-card .text { flex: 1; min-width: 0; }
+/* A mate's line ends in "…" where it doesn't fit; its tag stays whole up to 60%. */
+.tab-card .line { display: flex; align-items: baseline; white-space: nowrap; }
+.tab-card .line .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tab-card .state.ask { color: var(--ask); }
+.tab-card .state.error { color: var(--error); }
+.tab-card .tag { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; padding: 0 4px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--edge-strong); color: var(--text-dim); font-size: 11px; }
+.tab-card .note { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-card .mate-status { height: 18px; margin-top: 2px; }
+.tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--faint); }
+.tab-card .empty { padding: 2px 0 4px; color: var(--text-dim); }
+.tab-card .empty b { color: var(--text); font-weight: 500; }
+.tab-card .foot { margin-top: 5px; padding-top: 6px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
+/* An empty workspace's backlog count: a tray and the number. */
+.tray { display: flex; align-items: center; gap: 3px; color: var(--faint); font: 500 10.5px var(--mono); }
+.tray svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+/* The workspaces folded into "…": number, stack, name and "needs you". */
+.menu.ws-folded { --under: var(--solid); min-width: 270px; }
+.menu.ws-folded button { display: flex; align-items: center; gap: 8px; }
+.menu.ws-folded .tab-num { min-width: 12px; }
+.menu.ws-folded .stack .mate-tile + .mate-tile { margin-left: -7px; }
+.menu.ws-folded kbd.needs { margin-left: auto; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--ask); }
+.menu.ws-folded .foot { margin-top: 4px; padding: 6px 10px 4px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
 
 .menu {
   position: fixed;
@@ -469,7 +358,7 @@ button { font: inherit; color: inherit; }
 }
 .ask-strip .who { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; margin-right: 2px; }
 .ask-strip .what { color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ask-strip .chip.answer.primary { background: var(--text); color: var(--glass); }
+.ask-strip .chip.answer.primary { background: var(--accent); color: var(--on-accent); }
 .ask-strip .chip.answer.primary .key { background: transparent; color: inherit; opacity: 0.7; }
 /* A proposed mate's card (4.6): what you sent goes on a line of its own. */
 .ask-strip.proposal .said { flex-basis: 100%; padding: 0 2px; color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -533,6 +422,10 @@ button { font: inherit; color: inherit; }
    their own edge: nothing in the header draws over its neighbour. */
 .box-header .box-info { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden; }
 .box-header .state { font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.box-header .state-word.running { color: var(--text); }
+.box-header .state-word.ask { color: var(--ask); }
+.box-header .state-word.error { color: var(--error); }
+.box-header { --under: var(--solid); }
 .box-header .name-edit { width: 128px; border: 0; outline: none; background: var(--fill); color: var(--text); border-radius: 6px; padding: 2px 6px; font-size: 12px; box-shadow: inset 0 0 0 1px transparent; }
 .box-header .name-edit.bad { box-shadow: inset 0 0 0 1px var(--error); }
 .box-header .state.name-error { color: var(--error); }
@@ -612,10 +505,9 @@ button { font: inherit; color: inherit; }
 .msg.inline-status .mate-status { color: var(--text-dim); height: 20px; }
 .msg.inline-status.live .mate-status { color: var(--text); }
 /* Rare UI's AI status line (components/MateStatus.tsx), sized for a box
-   header and the dock label. */
+   header and a tab's card. */
 .mate-status { height: 22px; font: 500 12px/16px var(--font); color: var(--text); }
 .mate-status [data-slot='ai-status-detail'] span:last-child { max-width: 200px; }
-.dock-label .mate-status { height: 18px; margin-top: 2px; }
 /* A turn's steps (components/TurnSteps.tsx): live under the status while
    the mate works, and unfolded from a reply's "Worked for" line. Tools are
    one quiet mono line each, thinking is italic and clamped, the words being
@@ -773,7 +665,7 @@ button { font: inherit; color: inherit; }
   background: var(--fill);
   font-size: 13px;
 }
-.btn.primary { background: var(--text); color: var(--glass); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn kbd { font: 11px var(--mono); opacity: 0.7; margin-left: 6px; }
 
 .error-card { display: flex; align-items: center; gap: 8px; }
@@ -821,7 +713,6 @@ button { font: inherit; color: inherit; }
 @keyframes drop-in { from { transform: translateY(-8px) scale(0.9); opacity: 0; } 70% { transform: translateY(1px) scale(1.03); } to { transform: none; opacity: 1; } }
 @keyframes shake { 0%, 100% { transform: none; } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
 @keyframes slide-out { from { transform: translateX(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes fade-out { 0%, 70% { opacity: 1; } to { opacity: 0; } }
 @keyframes pop-in { from { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.12); } to { transform: none; opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -966,6 +857,30 @@ button { font: inherit; color: inherit; }
 .voice-settings .voice-words { font: 13px var(--font); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); resize: vertical; }
 .voice-settings small { font-size: 12px; margin: 0 2px; }
 .seg.wide { align-self: stretch; }
+
+/* Look & feel tab (docs/DESIGN.md "Theming"): theme tiles, then swatches. */
+.look .seg { align-self: flex-start; }
+.look-themes { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 6px; }
+.look-theme {
+  flex: none; display: flex; flex-direction: column; gap: 6px; align-items: center;
+  border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-dim);
+}
+.look-theme.on { color: var(--text); font-weight: 600; }
+.look-sample {
+  width: 112px; height: 64px; border-radius: 10px; padding: 8px 10px; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+  box-shadow: inset 0 0 0 1px var(--edge); position: relative;
+}
+.look-theme.on .look-sample { box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--solid); }
+.look-sample .aa { font-size: 19px; font-weight: 500; letter-spacing: -0.02em; line-height: 1; }
+.look-sample .chip { font: 600 9px var(--mono); padding: 1px 4px; border-radius: 4px; }
+.look-sample .pill { position: absolute; right: 10px; bottom: 8px; width: 7px; height: 18px; border-radius: 3px; }
+.look-swatches { display: flex; gap: 8px; padding: 2px; }
+.swatch {
+  width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0;
+  background: var(--swatch); box-shadow: inset 0 0 0 1px var(--edge);
+}
+.swatch.on { box-shadow: 0 0 0 2px var(--solid), 0 0 0 4px var(--swatch); }
 .seg.wide button { flex: 1; }
 .voice-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .voice-row .rate { display: flex; align-items: center; gap: 6px; font-size: 12px; flex: 1; min-width: 160px; }
@@ -1189,8 +1104,8 @@ button { font: inherit; color: inherit; }
 }
 .onboarding .pill:hover { background: var(--fill); }
 .onboarding .pill:active { transform: scale(0.98); }
-.onboarding .pill.primary { background: var(--text); color: var(--glass); box-shadow: none; }
-.onboarding .pill.primary:hover { background: color-mix(in srgb, var(--text) 88%, transparent); }
+.onboarding .pill.primary { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.onboarding .pill.primary:hover { background: color-mix(in srgb, var(--accent) 88%, transparent); }
 .onboarding .skip { border: 0; background: none; color: var(--text-dim); font-size: 13px; padding: 4px 8px; }
 .onboarding .skip:hover { color: var(--text); }
 .onboarding .link {
@@ -1257,7 +1172,7 @@ button { font: inherit; color: inherit; }
 .ob-badge.ok { color: #1d8a4e; background: color-mix(in srgb, #34c759 16%, transparent); }
 .ob-badge.dim { color: var(--text-dim); background: var(--fill); }
 .ob-badge.warn { color: color-mix(in srgb, var(--ask) 60%, var(--text)); background: color-mix(in srgb, var(--ask) 18%, transparent); }
-@media (prefers-color-scheme: dark) { .ob-badge.ok { color: #5fdc8f; } }
+.dark .ob-badge.ok { color: #5fdc8f; }
 
 .setup-row .row-icon {
   flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
@@ -1676,7 +1591,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .gh-device .gh-code .icon:hover { background: var(--fill); color: var(--text); }
 .gh-device .gh-help { font-size: 11px; }
 .gh-device .gh-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
-.btn.small.primary { color: var(--glass); }
+.btn.small.primary { color: var(--on-accent); }
 
 .env-editor { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .env-tools { position: absolute; right: 0; top: -22px; display: flex; align-items: center; gap: 4px; }
@@ -1914,7 +1829,6 @@ button.route-chip:hover span { text-decoration: underline; }
 .model-menu .agent-head .maker { margin-left: auto; font-weight: 400; }
 .model-menu .missing { padding: 6px 10px 8px; font-size: 11px; line-height: 1.4; }
 .box-header .agent-icon { margin-right: 4px; opacity: .9; }
-.agent-badge { position: absolute; left: -3px; top: -3px; padding: 1px; border-radius: 4px; background: var(--solid); box-shadow: 0 0 0 1px var(--line, rgba(0,0,0,.15)); }
 /* Phone: pair a phone over Tailscale (views/Phone.tsx). */
 .phone-tab { display: flex; flex-direction: column; gap: 12px; }
 .phone-tab .fine { font-size: 11px; }
@@ -2003,7 +1917,7 @@ button.route-chip:hover span { text-decoration: underline; }
 
 /* ---- pull request tab in the side panel: docs/DESIGN.md "Pull request tab" ---- */
 :root { --pr-add: #1a7f37; --pr-del: #cf222e; --pr-add-bg: rgba(46, 160, 67, 0.12); --pr-del-bg: rgba(248, 81, 73, 0.12); --pr-merged: #8250df; }
-@media (prefers-color-scheme: dark) { :root { --pr-add: #3fb950; --pr-del: #f85149; --pr-add-bg: rgba(46, 160, 67, 0.16); --pr-del-bg: rgba(248, 81, 73, 0.16); --pr-merged: #a371f7; } }
+:root.dark { --pr-add: #3fb950; --pr-del: #f85149; --pr-add-bg: rgba(46, 160, 67, 0.16); --pr-del-bg: rgba(248, 81, 73, 0.16); --pr-merged: #a371f7; }
 .pr-glyph { flex: none; color: var(--text-dim); }
 .sub-tab.on .pr-glyph { color: var(--text); }
 .pr-meta { align-items: center; padding-bottom: 6px; flex-wrap: nowrap; white-space: nowrap; }
@@ -2082,7 +1996,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .pr-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; }
 .pr-btn:hover:not(:disabled) { background: var(--fill); }
 .pr-btn:disabled { opacity: 0.5; }
-.pr-btn.primary { background: var(--text); color: var(--solid); border-color: transparent; }
+.pr-btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .pr-btn.ok { background: var(--pr-add); color: #fff; border-color: transparent; }
 .sub-card > .pr-btn { justify-self: start; margin-top: 4px; }
 .pr-desc { border-top: 1px solid var(--edge); padding-top: 8px; }
@@ -2123,7 +2037,7 @@ button.route-chip:hover span { text-decoration: underline; }
 
 /* ---- inbox stack (⌘0): docs/DESIGN.md "Inbox" ---- */
 :root { --later: #7d6740; }
-@media (prefers-color-scheme: dark) { :root { --later: #d8c29a; } }
+:root.dark { --later: #d8c29a; }
 .inbox {
   width: var(--bar-w);
   margin-bottom: 8px;
@@ -2193,38 +2107,9 @@ button.route-chip:hover span { text-decoration: underline; }
 .ib-count kbd { font: inherit; opacity: 0.8; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
-/* The workspace row: Later wears the crescent, Settled fades. */
-.dock-icon.settled { opacity: 0.45; }
-.dock-icon.settled:hover, .dock-icon.settled.targeted, .dock-icon.settled:has(.key-hint) { opacity: 1; }
-.dock-icon .later-badge {
-  position: absolute; top: -4px; left: -4px; width: 13px; height: 13px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
-}
-.ws.small .dock-icon .later-badge { width: 10px; height: 10px; top: -3px; left: -3px; }
-/* A global mate wears a globe at its foot; in a project it was invited
-   into, on a dashed rim (views/Workspaces.tsx, GlobalMark). */
-.dock-icon .global-badge {
-  position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); width: 12px; height: 12px; border-radius: 50%;
-  display: grid; place-items: center; color: var(--text-dim); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
-  backdrop-filter: blur(8px); pointer-events: none;
-}
-.dock-icon .global-badge svg { width: 9px; height: 9px; }
-.dock-icon .global-badge.guest { box-shadow: none; border: 1px dashed var(--text-dim); color: var(--text); }
-.ws.small .dock-icon .global-badge { width: 10px; height: 10px; bottom: -5px; }
-.ws.small .dock-icon .global-badge svg { width: 7px; height: 7px; }
-/* A project's lead wears a crown on top (views/Workspaces.tsx, LeadMark). */
-.dock-icon .lead-badge {
-  position: absolute; left: 50%; top: -7px; transform: translateX(-50%); width: 14px; height: 12px; border-radius: 6px;
-  display: grid; place-items: center; color: var(--text); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
-  backdrop-filter: blur(8px); pointer-events: none;
-}
-.dock-icon .lead-badge svg { width: 9px; height: 9px; }
-.ws.small .dock-icon .lead-badge { width: 11px; height: 10px; top: -6px; }
-.ws.small .dock-icon .lead-badge svg { width: 7px; height: 7px; }
-
 /* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
 :root { --link: #2f6bd3; }
-@media (prefers-color-scheme: dark) { :root { --link: #84b4ff; } }
+:root.dark { --link: #84b4ff; }
 .ref-link {
   color: var(--link); text-decoration: none; border-radius: 3px; cursor: pointer;
   background-image: linear-gradient(currentColor, currentColor); background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 100%;
@@ -2332,22 +2217,10 @@ button.route-chip:hover span { text-decoration: underline; }
 /* ---- the one window (views/Window.tsx) ----------------------------- */
 
 body { background: var(--window-bg); }
-:root { --window-bg: #ebe6e1; }
-@media (prefers-color-scheme: dark) { :root { --window-bg: #16110f; } }
 .window { position: relative; height: 100%; overflow: hidden; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 104px; height: 100%; flex: none; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
-.window-ws .ws-strip { position: relative; left: 0; bottom: auto; }
-/* Workspace tabs: a name, then its mates' icons with their status and emoji. */
-.ws-row.tabs { background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; min-height: 0; padding: 0; gap: 4px; flex-wrap: nowrap; border-radius: 0; }
-.ws-row.tabs .ws { min-height: 38px; padding: 0 12px; gap: 10px; border-radius: 10px; }
-.ws-row.tabs .dock-icon .badge.emoji { top: -5px; right: -6px; width: 15px; height: 15px; font-size: 10px; line-height: 15px; }
-.ws-row.tabs .ws:not(.active):hover { background: var(--fill-soft); }
-.ws-row.tabs .ws-glow { border-radius: 10px; background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge), 0 1px 2px rgba(0, 0, 0, 0.12); }
-.ws-row.tabs .ws-num { width: auto; height: 38px; margin-right: 4px; font: 500 13px var(--font); white-space: nowrap; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
-.ws-row.tabs .dock-icon .num { display: none; }
-.ws-row.tabs .ws.small .dock-icon .badge.emoji { display: block; top: -5px; right: -5px; width: 14px; height: 14px; font-size: 9px; line-height: 14px; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
 .window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }
 .window .dim { color: var(--text-dim); }
@@ -2377,7 +2250,9 @@ body { background: var(--window-bg); }
 .window-bar { position: absolute; left: 0; right: 0; bottom: 14px; display: flex; justify-content: center; z-index: 9; }
 .window-bar .bar { max-width: calc(100vw - 16px); }
 /* Tiles here glide into place: quick, no overshoot. */
+/* A box's place. Its radius is the box's, so the status outline follows it. */
 .window .tile {
+  border-radius: 12px;
   transition: left 200ms var(--ease), top 200ms var(--ease), width 200ms var(--ease), height 200ms var(--ease);
   animation: window-tile-in 160ms var(--ease);
 }
