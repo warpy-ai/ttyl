@@ -668,6 +668,58 @@ async fn a_pickup_undone_or_reassigned_while_its_mate_leaves_for_it_stays_where_
 }
 
 #[tokio::test]
+async fn with_a_second_message_waiting_there_a_pickups_undo_or_reassign_takes_only_its_own() {
+    const AGAIN: &str = "the login redirect drops the cart too";
+    for reassign in [false, true] {
+        let f = routed_fixture();
+        let (_pm, eng, review) = team(&f);
+        let s = shelved(&f, "th_login", "login redirect loop", ASKED);
+        let (mut chan, _own) = busy(&f, &eng.id);
+        answering(&f, &pick("eng", &s));
+        let first = decided(&f, &routed(&f, 1, SENT)).await;
+        wrapping(&f, &eng.id).await;
+        // While eng wraps up, the router sends it a second message there:
+        // the session is eng's now, so it switches back to it.
+        let second = decided(&f, &routed(&f, 1, AGAIN)).await;
+        assert_eq!(
+            second.decision,
+            Some(RouteDecision::SwitchBack {
+                mate_id: eng.id.clone(),
+                session_id: s.clone()
+            })
+        );
+
+        if reassign {
+            let new = f.core.reassign_route(&first.id, &review.id).unwrap();
+            assert_eq!(
+                new.decision,
+                Some(RouteDecision::Continue {
+                    mate_id: review.id.clone()
+                })
+            );
+            assert_eq!(asked_of(&f, &review.id), [line(SENT, false)]);
+        } else {
+            assert_eq!(f.core.undo_route(&first.id).unwrap().text, SENT);
+        }
+        // Only the first message went. The session stays eng's, with its
+        // history, the pickup's line and the second message, and eng
+        // moves in once it has wrapped up.
+        let shown = box_of(&f, &eng.id);
+        let has = |text: &str| shown.iter().any(|(_, t)| t == text);
+        assert!(
+            has(PICKED) && has(ASKED) && has(AGAIN) && !has(SENT),
+            "reassign: {reassign}: {shown:?}"
+        );
+        assert_eq!(
+            message_of(&f, &second.id),
+            (eng.id.clone(), AGAIN.into(), Some(s.clone()))
+        );
+        wrap_up_with(&f, &eng.id, &mut chan, "Ran the tests.").await;
+        until_in(&f, &eng.id, &s).await;
+    }
+}
+
+#[tokio::test]
 async fn once_the_mate_took_a_pickup_an_undo_or_a_reassign_withdraws_it_and_the_session_stays() {
     let f = routed_fixture();
     let (pm, eng, review) = team(&f);
