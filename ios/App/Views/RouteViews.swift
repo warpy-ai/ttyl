@@ -6,8 +6,9 @@ import TtylKit
 // Mac's (app/src/lib/routing.ts).
 
 extension RouteChip {
-    /// The chip's line, with `name` turning a mate id into `#2 eng`.
-    func line(_ name: (String) -> String) -> String {
+    /// The chip's line, with `name` turning a mate id into `#2 eng` and
+    /// `agents` naming the agent a picked-up session ran on.
+    func line(_ name: (String) -> String, agents: [AgentView]) -> String {
         switch self {
         case .routing:
             return t("routing…")
@@ -17,6 +18,9 @@ extension RouteChip {
             return t("→ {name} · ↩ resumed “{title}”", ["name": name(to), "title": title])
         case .newSession(let to, let title):
             return t("→ {name} · new session “{title}”", ["name": name(to), "title": title])
+        case .pickedUp(let to, let title, let agent):
+            return t("→ {name} · picked up “{title}” from the backlog ({agent})",
+                     ["name": name(to), "title": title, "agent": agents.label(of: agent)])
         case .newMate(let to):
             return t("→ {name} · new mate", ["name": name(to)])
         case .lead(let to, let why):
@@ -76,7 +80,7 @@ struct RouteChipView: View {
     let withdrawn: Bool
 
     var body: some View {
-        let chip = route.chip.line(model.tag)
+        let chip = route.chip.line(model.tag, agents: model.agents)
         let line = withdrawn ? t("withdrawn · {line}", ["line": chip]) : chip
         if route.movable {
             Menu {

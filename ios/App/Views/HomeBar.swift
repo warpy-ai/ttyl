@@ -288,7 +288,7 @@ struct AskStrip: View {
     let route: RouteView
 
     var body: some View {
-        let line = route.chip.line(model.tag)
+        let line = route.chip.line(model.tag, agents: model.agents)
         // One row when the line fits beside the buttons, else the line on
         // top, in up to two lines.
         ViewThatFits(in: .horizontal) {

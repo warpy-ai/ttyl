@@ -71,6 +71,7 @@ final class RouteWireTests: XCTestCase {
             (#"{"clear":{"mate_id":"m1","title":null}}"#, .clear(mateId: "m1", title: nil)),
             (#"{"propose":{"name":"billing","role":"payments"}}"#, .propose(name: "billing", role: "payments", mateId: nil)),
             (#"{"propose":{"name":"billing","role":"payments","mate_id":"m6"}}"#, .propose(name: "billing", role: "payments", mateId: "m6")),
+            (#"{"pick_up":{"mate_id":"m1","session_id":"se_9"}}"#, .pickUp(mateId: "m1", sessionId: "se_9")),
         ]
         for (json, want) in decisions {
             let r = try decode(RouteView.self, #"{"rule":"router","id":"rt","state":"delivered","decision":\#(json)}"#)
@@ -86,6 +87,38 @@ final class RouteWireTests: XCTestCase {
         let future = try decode(RouteView.self, #"{"rule":"router","id":"rt","state":"delivered","decision":{"split":{"mate_id":"m1"}}}"#)
         XCTAssertNil(future.decision)
         XCTAssertEqual(future.id, "rt")
+    }
+
+    func testDecodesAPickupAndItsChip() throws {
+        // The router gave eng a session from the backlog that ran in Gemini CLI.
+        let routed = try decode(Message.self, #"""
+        {"id":"x3","mate_id":"m2","role":"user","text":"the login redirect is back","created_at":7,"session":"se_9",
+         "route":{"rule":"router","id":"rt_3","state":"delivered","workspace":1,
+                  "decision":{"pick_up":{"mate_id":"m2","session_id":"se_9"}},
+                  "session_title":"login redirect loop","picked_up_from":"gemini"}}
+        """#)
+        let route = try XCTUnwrap(routed.route)
+        XCTAssertEqual(route, RouteView(
+            id: "rt_3", rule: .router, state: .delivered, workspace: 1,
+            decision: .pickUp(mateId: "m2", sessionId: "se_9"), sessionTitle: "login redirect loop",
+            pickedUpFrom: "gemini"))
+        XCTAssertEqual(route.mateId, "m2")
+        XCTAssertEqual(route.chip, .pickedUp(to: "m2", title: "login redirect loop", agent: "gemini"))
+        XCTAssertTrue(route.chipped)
+        XCTAssertTrue(route.movable)
+
+        // The chip names the agent as the Mac lists it, or by its id.
+        let agents = [AgentView(id: "gemini", label: "Gemini CLI", maker: "Google", installed: true, models: [])]
+        XCTAssertEqual(agents.label(of: "gemini"), "Gemini CLI")
+        XCTAssertEqual(agents.label(of: "pi"), "pi")
+
+        // You gave it to another mate before eng moved in: a pickup for that mate, from eng.
+        let passed = try decode(RouteView.self, #"""
+        {"rule":"owner","id":"rt_4","state":"delivered","workspace":1,
+         "decision":{"pick_up":{"mate_id":"m3","session_id":"se_9"}},
+         "session_title":"login redirect loop","picked_up_from":"gemini","reassigned_from":"m2"}
+        """#)
+        XCTAssertEqual(passed.chip, .reassigned(to: "m3", from: "m2"))
     }
 
     func testDecodesAProposal() throws {

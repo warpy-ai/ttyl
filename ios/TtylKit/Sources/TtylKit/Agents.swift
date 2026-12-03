@@ -70,6 +70,9 @@ public extension Array where Element == AgentView {
         return first { $0.id == (other ? head : "claude") }
     }
 
+    /// An agent's name by its id (`Codex`); one this Mac doesn't list keeps its id.
+    func label(of id: String) -> String { first { $0.id == id }?.label ?? id }
+
     /// A model's short name, for a chip: `Claude` (the profile's model),
     /// `Opus 5.5`, `Codex` (its default), `GPT-5.5`.
     func title(of model: String?) -> String {

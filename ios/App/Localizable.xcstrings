@@ -2901,6 +2901,16 @@
         }
       }
     },
+    "→ {name} · picked up “{title}” from the backlog ({agent})": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "→ {name} · pegou “{title}” do backlog ({agent})"
+          }
+        }
+      }
+    },
     "→ {name} · reassigned": {
       "localizations": {
         "pt-BR": {
