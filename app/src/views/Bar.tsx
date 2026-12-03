@@ -1120,6 +1120,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         undoRoute: () => movableRoute && moveRef.current(movableRoute, 'undo'),
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
         answerProposal: () => show({ kind: 'answer' }),
+        openProject: (n) => void bridge.showProject(n),
       },
     )
   }

@@ -251,6 +251,9 @@ export interface Bridge extends Shell {
   /** The import sheet (⌘K "Import projects…", docs/PROJECTS-PHASE-5.md, 5.5). */
   showImport(): Promise<void>
   hideImport(): Promise<void>
+  /** The project view of project `n`, the current one by default (⌘P, docs/PROJECTS-PHASE-6.md, 6.3). */
+  showProject(n?: number): Promise<void>
+  hideProject(): Promise<void>
 }
 
 let shell: Shell | null = null

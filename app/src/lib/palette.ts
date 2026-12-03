@@ -69,6 +69,8 @@ export interface PaletteHooks {
   reassignRoute(): void
   /** Puts a proposed mate the bar isn't showing on its card (docs/PROJECTS-PHASE-4.md, 4.6). */
   answerProposal(): void
+  /** The project view of project `n` (docs/PROJECTS-PHASE-6.md, 6.3). */
+  openProject(n: number): void
 }
 
 /** A ⌘K entry that applies to a mate, or to a mate and a project, `when` it says. */
@@ -200,6 +202,9 @@ export function paletteActions(
     out.push({ id: 'pickup', group: 'Mates', label: t('Pick up from the backlog…'), hint: t('sessions other agents ran here: {n}', { n: o.backlog }), run: h.pickUp })
   for (const n of o.workspaces)
     if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), keys: n <= 9 ? hint('project', n - 1) : undefined, run: () => h.switchWorkspace(n) })
+  // The project view, any project by name; ⌘P opens the current one's.
+  for (const n of o.workspaces)
+    out.push({ id: `project:${n}`, group: 'Workspaces', label: t('Open {project}', { project: projectName(n, o.names) }), hint: t('its roster, backlog and sessions'), keys: n === o.active ? hint('project-view') : undefined, run: () => h.openProject(n) })
   out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
   out.push({ id: 'import', group: 'Workspaces', label: t('Import projects…'), hint: t('the projects your other agents’ sessions ran in'), run: h.importProjects })
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })

@@ -37,7 +37,7 @@ export interface StageState {
   sheet: Sheet | null
 }
 
-export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { kind: 'setup' } | { kind: 'import' }
+export type Sheet = { kind: 'settings'; tab: ManageTab; workspace: number } | { kind: 'setup' } | { kind: 'import' } | { kind: 'project'; n: number }
 
 /**
  * A settings tab by name, from the menu bar menu or a command
@@ -305,6 +305,16 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     },
     hideImport: async () => {
       if (s.sheet?.kind !== 'import') return
+      s.sheet = null
+      publish()
+      void focusBar()
+    },
+    showProject: async (n) => {
+      s.sheet = { kind: 'project', n: n ?? s.workspace }
+      publish()
+    },
+    hideProject: async () => {
+      if (s.sheet?.kind !== 'project') return
       s.sheet = null
       publish()
       void focusBar()

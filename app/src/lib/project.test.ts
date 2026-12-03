@@ -4,9 +4,10 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { Shell } from './bridge.ts'
 import { HOLD_MS } from './shortcuts.ts'
-import { keyOf, mateOnKey, projectRoster } from './project.ts'
+import { mergeBacklog } from './backlog.ts'
+import { keyOf, mateOnKey, matchesQuery, mergeOthers, projectModel, projectRoster } from './project.ts'
 import type { Target } from './routing.ts'
-import type { MateView } from './types.ts'
+import type { MateView, SessionView } from './types.ts'
 
 const mate = (number: number, extra: Partial<MateView> = {}) =>
   ({ id: `c_${number}`, number, name: `m${number}`, status: 'waiting', workspace: 1, created_at: number, ...extra }) as unknown as MateView
@@ -45,6 +46,70 @@ describe("a project's roster order (docs/PROJECTS-PHASE-6.md, 6.2)", () => {
     expect(rows.map((r) => r.mate.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     expect(rows.map((r) => r.key)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, null])
     expect(keyOf(rows, 'c_20')).toBeNull()
+  })
+})
+
+describe('the project model (docs/PROJECTS-PHASE-6.md, 6.3)', () => {
+  const session = (id: string, extra: Partial<SessionView> = {}) =>
+    ({ id, title: id, state: 'waiting', agent: 'claude', mate_id: null, run_id: null, updated_at: 0, last_message: null, workspace: 2, ...extra }) as SessionView
+  const ws = { n: 2, name: 'shop', lead: 'c_7', dirs: ['/Users/you/code/shop'], dir: '/Users/you/code/shop' }
+  const mates = [mate(12, { workspace: 2 }), mate(4, { workspace: 2, session: 'se_4' }), mate(7, { workspace: 2, session: 'se_7' }), mate(3, { global: true, invited: [2], session: 'se_elsewhere' })]
+  const imported = (last: number) => ({ agent: 'codex', folder: '/Users/you/code/shop', last_active: last, gone: false })
+
+  test('the roster in key order with each mate’s current session here; the backlog by last activity; the rest newest first', () => {
+    const backlog = [
+      session('b_old', { state: 'backlog', updated_at: 900, imported: imported(100) }),
+      session('b_new', { state: 'backlog', updated_at: 100, imported: imported(800) }),
+      session('b_mine', { state: 'backlog', updated_at: 500 }),
+    ]
+    const others = [session('se_4', { mate_id: 'c_4', updated_at: 50 }), session('se_7', { mate_id: 'c_7', state: 'active', updated_at: 70 }), session('done', { mate_id: 'c_7', state: 'done', updated_at: 60 })]
+    const m = projectModel(ws, mates, backlog, others)
+    expect(m).toMatchObject({ n: 2, name: 'shop', dirs: ['/Users/you/code/shop'] })
+    expect(m.roster.map((r) => [r.mate.number, r.key, r.lead, r.guest, r.session?.id ?? null])).toEqual([
+      [7, 1, true, false, 'se_7'],
+      [4, 2, false, false, 'se_4'],
+      [12, 3, false, false, null],
+      // A guest working in another project has no session here.
+      [3, 4, false, true, null],
+    ])
+    expect(m.backlog.map((s) => s.id)).toEqual(['b_new', 'b_mine', 'b_old'])
+    expect(m.sessions.map((s) => s.id)).toEqual(['se_7', 'done', 'se_4'])
+  })
+
+  test('each list keeps its own state and project', () => {
+    const m = projectModel(ws, mates, [session('b', { state: 'backlog' }), session('w'), session('b1', { state: 'backlog', workspace: 1 })], [session('s'), session('b2', { state: 'backlog' }), session('s1', { workspace: 1 })])
+    expect(m.backlog.map((s) => s.id)).toEqual(['b'])
+    expect(m.sessions.map((s) => s.id)).toEqual(['s'])
+    // A project with no name reads as its number.
+    expect(projectModel({ n: 5, name: null, dir: null }, [], [], []).name).toBe('workspace 5')
+  })
+
+  test('a pickup moves the session from the backlog to the sessions on its event', () => {
+    const shelf = session('b', { state: 'backlog', updated_at: 10, imported: imported(10) })
+    let backlog = [shelf, session('b2', { state: 'backlog', updated_at: 5 })]
+    let others = [session('se_7', { mate_id: 'c_7', updated_at: 20 })]
+    const picked = { ...shelf, state: 'waiting' as const, mate_id: 'c_4', updated_at: 30 }
+    backlog = mergeBacklog(backlog, picked, 2)
+    others = mergeOthers(others, picked, 2)
+    const m = projectModel(ws, mates, backlog, others)
+    expect(m.backlog.map((s) => s.id)).toEqual(['b2'])
+    expect(m.sessions.map((s) => [s.id, s.mate_id])).toEqual([
+      ['b', 'c_4'],
+      ['se_7', 'c_7'],
+    ])
+    // Shelved again (an undo), it goes back.
+    const shelved = { ...picked, state: 'backlog' as const, mate_id: null, updated_at: 10 }
+    expect(mergeOthers(others, shelved, 2).map((s) => s.id)).toEqual(['se_7'])
+    expect(mergeBacklog(backlog, shelved, 2).map((s) => s.id)).toEqual(['b', 'b2'])
+    // Another project's session leaves the lists alone.
+    expect(mergeOthers(others, session('x', { workspace: 1 }), 2)).toBe(others)
+  })
+
+  test('a filter needs every word in the title, the agent or the mate', () => {
+    expect(matchesQuery('', 'anything')).toBe(true)
+    expect(matchesQuery('login FIX', 'Fix the login redirect', 'Codex')).toBe(true)
+    expect(matchesQuery('login codex', 'Fix the login redirect', 'Codex', '#4 pm')).toBe(true)
+    expect(matchesQuery('login gemini', 'Fix the login redirect', 'Codex', null)).toBe(false)
   })
 })
 

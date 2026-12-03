@@ -185,6 +185,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   // The workspaces folded into "…", listed under it.
   const [overflow, setOverflow] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
+  // A workspace number's menu: its project view and its settings.
+  const [numMenu, setNumMenu] = useState<{ n: number; x: number; y: number } | null>(null)
   const list = useWorkspaceList(bridge)
   // Each project's icons in ⌘-key order: the lead, its own mates, its guests (lib/project.ts).
   const groups = workspacesOf(state.rosters, list.keys()).map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates).map((r) => r.mate) }))
@@ -225,6 +227,20 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   })
+
+  useEffect(() => {
+    if (!numMenu) return
+    const close = (e: Event) => !(e.target as Element | null)?.closest?.('.ws-num-menu') && setNumMenu(null)
+    const off = () => setNumMenu(null)
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', off)
+    window.addEventListener('blur', off)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', off)
+      window.removeEventListener('blur', off)
+    }
+  }, [numMenu])
 
   useEffect(() => {
     if (!menu && !more && !overflow) return
@@ -437,13 +453,13 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             >
               <button
                 className="ws-num mono"
-                title={t("{name}: click to show its mates' boxes, right-click for its settings", { name: names.get(w.n) ?? t('Workspace {n}', { n: w.n }) })}
+                title={t("{name}: click to show its mates' boxes, right-click to open the project or its settings", { name: names.get(w.n) ?? t('Workspace {n}', { n: w.n }) })}
                 onClick={() => show(w)}
                 onContextMenu={(e) => {
                   e.preventDefault()
                   setMenu(null)
                   setMore(null)
-                  bridge.showManage('workspaces', w.n)
+                  setNumMenu({ n: w.n, x: e.clientX, y: e.clientY + 6 })
                 }}
               >
                 {tabs ? nameOf(w.n) : w.n}
@@ -481,6 +497,18 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           </button>
         )}
       </div>
+
+      {numMenu && (
+        <div className="menu glass ws-num-menu" style={{ left: numMenu.x, top: numMenu.y }} role="menu" aria-label={t('Workspace {n}', { n: numMenu.n })}>
+          <button role="menuitem" onClick={() => (setNumMenu(null), void bridge.showProject(numMenu.n))}>
+            {t('Open project')}
+            {numMenu.n === active && <kbd className="key">{hint('project-view')}</kbd>}
+          </button>
+          <button role="menuitem" onClick={() => (setNumMenu(null), void bridge.showManage('workspaces', numMenu.n))}>
+            {t('Settings…')}
+          </button>
+        </div>
+      )}
 
       {overflow && folded.length > 0 && (
         <div className="menu glass" style={{ left: overflow.x, top: overflow.y }} role="menu" aria-label={t('More workspaces')}>
@@ -664,7 +692,7 @@ function GlobalMark({ guest }: { guest: boolean }) {
 }
 
 /** The project's lead's mark: a crown on top of its icon (docs/PROJECTS-PHASE-4.md, 4.1). */
-function LeadMark() {
+export function LeadMark() {
   return (
     <span className="lead-badge" title={t('Lead')} aria-hidden>
       <svg viewBox="0 0 12 12" fill="currentColor">

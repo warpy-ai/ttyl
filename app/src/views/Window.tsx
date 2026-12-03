@@ -22,6 +22,7 @@ import { Manage } from './Manage.tsx'
 import { Onboarding } from './Onboarding.tsx'
 import { matches } from '../lib/keys.ts'
 import { ImportSheet } from './Import.tsx'
+import { ProjectSheet } from './Project.tsx'
 import { SessionPane } from './SessionPane.tsx'
 import { Workspaces } from './Workspaces.tsx'
 
@@ -284,6 +285,8 @@ export function Window({ shell, sheet }: Props) {
             <Onboarding bridge={bridge} />
           ) : s.sheet.kind === 'import' ? (
             <ImportSheet bridge={bridge} />
+          ) : s.sheet.kind === 'project' ? (
+            <ProjectSheet key={s.sheet.n} bridge={bridge} state={state} n={s.sheet.n} />
           ) : (
             <Manage
               bridge={bridge}

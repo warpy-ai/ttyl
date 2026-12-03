@@ -221,6 +221,17 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `Esc` | The import sheet | Close the sheet |
 | `Esc` | Settings | Close settings |
 | `Esc` | Setup | Close setup |
+| `⌘P` | The window | The project view: the current project’s roster, backlog and sessions, as a sheet |
+| `⇥` / `⇧⇥` | The project view | The next or the previous column |
+| `↑` / `↓` | The project view | Move between rows. Typing filters the column: every word must match the title, the agent or the mate |
+| `⏎` | The project view | Roster: open the mate’s box. Backlog: pick the mate that picks it up (1–9 or a name). Sessions: open it in its mate’s box, resuming it |
+| `1` to `9` | The project view | Backlog, with no filter typed: the mate on that key picks the session up |
+| `⌘⇧L` | The project view | Roster: make the mate the project’s lead |
+| `⌘I` | The project view | Roster: invite a global mate (1–9 or a name) |
+| `⌘⌫` | The project view | Roster: remove the guest from the project (its sessions there are kept) |
+| `⌘N` | The project view | Start a new mate in the project |
+| `⌘R` | The project view | Sessions: reassign the session to a mate you pick (1–9 or a name) |
+| `Esc` | The project view | Close the project view |
 
 <!-- keys:spec end -->
 
