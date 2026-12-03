@@ -14,20 +14,22 @@ import { TerminalView } from './TerminalView.tsx'
 
 export type SessionTab = 'stream' | string
 
-/** The session's terminals, live. */
-export function useTerms(bridge: Bridge, mateId: string): TermView[] {
-  const [terms, setTerms] = useState<TermView[]>([])
+const NO_TERMS: TermView[] = []
+
+/** The session's terminals, live; null until the first list arrives. */
+export function useTerms(bridge: Bridge, mateId: string): TermView[] | null {
+  const [terms, setTerms] = useState<TermView[] | null>(null)
   useEffect(() => {
     let live = true
     bridge.api<TermView[]>('GET', `/v1/mates/${mateId}/terms`).then(
       (ts) => live && setTerms(ts ?? []),
-      () => {},
+      () => live && setTerms([]),
     )
     const off = bridge.onEvent((ev) => {
       if (ev.type === 'term' && ev.term.mate_id === mateId) {
-        setTerms((ts) => (ts.some((x) => x.id === ev.term.id) ? ts.map((x) => (x.id === ev.term.id ? ev.term : x)) : [...ts, ev.term]))
+        setTerms((ts) => ts && (ts.some((x) => x.id === ev.term.id) ? ts.map((x) => (x.id === ev.term.id ? ev.term : x)) : [...ts, ev.term]))
       } else if (ev.type === 'term_closed' && ev.mate_id === mateId) {
-        setTerms((ts) => ts.filter((x) => x.id !== ev.id))
+        setTerms((ts) => ts && ts.filter((x) => x.id !== ev.id))
       }
     })
     return () => {
@@ -77,7 +79,8 @@ interface Props {
 }
 
 export function SessionPane({ bridge, state, mate, focused, expanded, focusMode }: Props) {
-  const terms = useTerms(bridge, mate.id)
+  const listed = useTerms(bridge, mate.id)
+  const terms = listed ?? NO_TERMS
   const [tab, setTab] = useState<SessionTab>('stream')
   // Tabs a mate opened that you haven't looked at yet.
   const [fresh, setFresh] = useState<Set<string>>(new Set())
@@ -87,6 +90,7 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
   const seen = useRef<Set<string> | null>(null)
 
   useEffect(() => {
+    if (!listed) return
     // The first list is what was already there; only later ones are new.
     if (seen.current === null) {
       seen.current = new Set(terms.map((x) => x.id))

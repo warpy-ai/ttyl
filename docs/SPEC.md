@@ -168,6 +168,7 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `⌘⇧E` | The input bar | Expand or shrink the addressed mate’s box |
 | `⌘⇧F` | The input bar | Focus mode on the addressed mate’s box |
 | `⌘⇧W` | The input bar | Archive the addressed mate, with the keyboard on the confirmation in its box |
+| `⌘⇧S` | The input bar | The addressed mate’s session switcher, in its box: `⌘1` then `⌘⇧S` switches the lead’s session |
 | `⌥1` to `⌥9` | The input bar, with a question or an approval waiting | Answer the addressed mate’s question with that option |
 | `⌘⏎` | The input bar, with a question or an approval waiting | On an empty field: allow the approval or merge |
 | `⌘⌫` | The input bar, with a question or an approval waiting | On an empty field: deny the approval, or send the merge back |
@@ -194,7 +195,7 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `⌘W` | The focused box | Hide the box (the mate keeps running in the dock) |
 | `⌘⇧E` | The focused box | Expand or shrink the box |
 | `⌘⇧F` | The focused box | Focus mode |
-| `⌘⇧W` | The focused box | Archive the mate: it leaves the roster after a confirmation in the box, and its sessions are kept. Also ⌥-click the box’s ×, or right-click its dock icon → Archive mate… |
+| `⌘⇧W` | The focused box | Archive the mate: it leaves the roster after a confirmation in the box (the box shows its conversation tab for it), and its sessions are kept. Also ⌥-click the box’s ×, right-click its dock icon → Archive mate…, or ⌘K “Archive {name}…” |
 | `Esc` | The focused box | While the archive confirmation shows: keep the mate |
 | `⌘⇧S` | The focused box | The session switcher: New session, this mate’s sessions and the project’s backlog, typed to filter; again to close it |
 | `1` to `9` / `⌥1` to `⌥9` | The focused box | Answer the mate’s question with that option |

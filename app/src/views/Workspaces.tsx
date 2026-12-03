@@ -299,7 +299,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     if (what === 'memory') void bridge.openMemory({ mate: c.id }).catch(() => {})
     if (what === 'journal') void bridge.openJournal(c.id)
     if (what === 'rename') setRenaming(c.id)
-    if (what === 'role') void bridge.openBox(c.id, { focus: true }).then(() => bridge.askRole(c.id))
+    if (what === 'role') void bridge.askRole(c.id)
     if (what === 'minimize') bridge.hideBox(c.id)
     if (what.startsWith('move:')) {
       // "New workspace": ttyld picks its number.

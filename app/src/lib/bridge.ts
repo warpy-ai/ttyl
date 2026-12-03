@@ -190,15 +190,18 @@ export interface Bridge extends Shell {
   toggleExpand(id: string): Promise<void>
   /** A box opened or closed its side panel: its tile grows or shrinks to fit. */
   boxPanel(id: string, open: boolean): Promise<void>
-  /** Asks a mate's box to show its "Archive this mate?" card (⌘⇧W from the input bar). */
-  askArchive(id: string): void
+  /** Shows a mate's box with its "Archive this mate?" card (⌘⇧W from the input bar, ⌘K "Archive {name}…"). */
+  askArchive(id: string): Promise<void>
+  /** The box asked to show its archive card: an ask made before the box listens waits for it. */
+  onAskArchive(mateId: string, cb: () => void): () => void
   /** Shows a mate's box with its session switcher open (⌘K "Switch {name}'s session…"). */
   askSessions(id: string): Promise<void>
   /** The box asked to open its switcher: an ask made before the box listens waits for it. */
   onAskSessions(mateId: string, cb: () => void): () => void
-  /** Asks a mate's box to open its role line to edit (⌘K "Set …'s role…", the mate menu). */
-  askRole(id: string): void
-  onAskRole(cb: (id: string) => void): () => void
+  /** Shows a mate's box with its role line open to edit (⌘K "Set …'s role…", the mate menu). */
+  askRole(id: string): Promise<void>
+  /** The box asked to edit its role: an ask made before the box listens waits for it. */
+  onAskRole(mateId: string, cb: () => void): () => void
   /** A route chip in a box asks the input bar to undo or reassign that route (docs/PROJECTS-PHASE-4.md, 4.5). */
   askRoute(route: RouteView, move: RouteMove): void
   onAskRoute(cb: (ask: { route: RouteView; move: RouteMove }) => void): () => void
@@ -224,7 +227,6 @@ export interface Bridge extends Shell {
   /** ⌘1–⌘9 (`mate`) or ⌥⌘1–⌥⌘9 (`project`) from anywhere in the window: the input bar acts on it. */
   numberKey(which: NumberKey, n: number): void
   onNumberKey(cb: (which: NumberKey, n: number) => void): () => void
-  onAskArchive(cb: (id: string) => void): () => void
   /** Shows a mate's box with this artifact's tab open beside the chat (Manage's Artifacts). */
   openArtifact(mateId: string, a: ArtifactRef): Promise<void>
   /** The box asked to open an artifact: one asked for before the box listens waits for it. */

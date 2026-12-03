@@ -123,6 +123,7 @@ describe('each entry fires its handler', () => {
   let shell: Shell
   /** The window's bridge: the stage over the demo shell. */
   let bridge: Bridge
+  let stage: stageModule.Stage
   let emit: (ev: StreamEvent) => void
   let matchSpy: ReturnType<typeof spyOn<typeof keys, 'matches'>>
   let indexSpy: ReturnType<typeof spyOn<typeof keys, 'keyIndex'>>
@@ -355,7 +356,7 @@ describe('each entry fires its handler', () => {
     emit = (ev) => extra.forEach((cb) => cb(ev))
     const createStage = stageModule.createStage
     spyOn(stageModule, 'createStage').mockImplementation((...a: Parameters<typeof createStage>) => {
-      const stage = createStage(...a)
+      stage = createStage(...a)
       bridge = stage.bridge
       return stage
     })
@@ -375,6 +376,49 @@ describe('each entry fires its handler', () => {
     GlobalRegistrator.unregister()
   })
 
+  /** No box open, no palette, no sheet: a fresh window. */
+  async function fresh() {
+    await calm()
+    await act(async () => void (await Promise.all([...stage.get().open.keys()].map((id) => bridge.hideBox(id)))))
+    await inbox(false)
+    await settle()
+  }
+
+  test('⌘1 then ⌘⇧S, with the keyboard still in the input bar, opens that mate’s switcher', async () => {
+    await fresh()
+    await press(document.body, '⌘1')
+    await until(() => $('.box'))
+    await type('')
+    await press(field(), '⌘⇧S')
+    await until(() => $('.switcher input'))
+    expect($('.switcher input')).not.toBeNull()
+    expect($('.switcher')!.closest('.box')!.querySelector('.who')!.textContent).toContain('research')
+    // Again from the bar, with the box focused now: the box doesn't answer
+    // the same keypress too and shut the switcher the bar opened.
+    await press($('.switcher input')!, 'Esc')
+    await act(async () => void (await bridge.focusBar()))
+    await press(field(), '⌘⇧S')
+    await settle(200)
+    expect($('.switcher input')).not.toBeNull()
+    await fresh()
+  }, 20_000)
+
+  test('⌘K “Archive {name}…” on a box that isn’t open shows the prompt, over any terminal tab', async () => {
+    await fresh()
+    await act(async () => bridge.palette())
+    await until(() => $('.palette-field'))
+    const p = $<HTMLInputElement>('.palette-field')!
+    const props = Object.entries(p).find(([k]) => k.startsWith('__reactProps$'))![1] as { onChange(e: unknown): void }
+    await act(async () => props.onChange({ target: { value: 'archive #1' }, currentTarget: p }))
+    await settle(60)
+    await press(p, '⏎')
+    // research's session already has a terminal tab: the prompt still shows.
+    await settle(300)
+    const head = [...document.querySelectorAll('.card .head')].find((h) => h.textContent?.includes('research'))
+    expect(head?.textContent).toBe('Archive #1 research?')
+    expect((head!.closest('.box-stream') as HTMLElement).style.display).not.toBe('none')
+    await fresh()
+  }, 20_000)
   // The shell's own keys never reach the window (the test above checks lib.rs).
   const SHELL_ONLY = new Set(['summon', 'talk'])
   // ⌥⌘V leaves the demo's bar transcribing for a while, so global goes last.

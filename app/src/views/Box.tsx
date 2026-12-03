@@ -436,7 +436,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   useEffect(() => bridge.onAskSessions(mateId, () => setSessionsOpen(true)), [bridge, mateId])
   // The role line under the name, open to edit (⌘K or the mate menu asked).
   const [editingRole, setEditingRole] = useState(false)
-  useEffect(() => bridge.onAskRole((id) => id === mateId && setEditingRole(true)), [bridge, mateId])
+  useEffect(() => bridge.onAskRole(mateId, () => setEditingRole(true)), [bridge, mateId])
   // Subagents: chips in the footer, and the side panel with tabs.
   const subagents = useSubagents(bridge, mateId)
   // What the mate is doing right now, and what it did on recent turns.
@@ -628,8 +628,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     return () => document.removeEventListener('selectionchange', onSel)
   }, [])
 
-  // ⌘⇧W in the input bar asks this box to confirm archiving its mate.
-  useEffect(() => bridge.onAskArchive((id) => id === mateId && setArchiving(true)), [bridge, mateId])
+  // ⌘⇧W in the input bar or ⌘K asks this box to confirm archiving its mate.
+  useEffect(() => bridge.onAskArchive(mateId, () => setArchiving(true)), [bridge, mateId])
+  // The card is in the stream: a terminal tab in front would hide it.
+  useEffect(() => void (archiving && pane.showStream()), [archiving])
   const approval = state.approvals.find((a) => a.mate_id === mateId)
   const merges = state.merges.filter((m) => m.mate_id === mateId && (m.state === 'open' || m.state === 'merging'))
   // A memory pass this mate ran as its project's lead, waiting for you.
@@ -702,8 +704,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // In the one window every pane listens: only the focused one answers.
-      if (!focused) return
+      // In the one window every pane listens: only the focused one answers,
+      // and not to a key the input bar already acted on (its ⌘J or ⌘⇧S
+      // focuses this box in the same keypress).
+      if (!focused || e.defaultPrevented) return
       if (matches(e, 'box-archive-cancel') && archiving) return setArchiving(false)
       // ⌘⇧S: the session switcher.
       if (matches(e, 'box-sessions')) return (e.preventDefault(), setSessionsOpen((o) => !o))

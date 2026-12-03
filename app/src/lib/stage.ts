@@ -126,16 +126,17 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const inboxes = new Bus<null>()
   const numberKeys = new Bus<{ which: NumberKey; n: number }>()
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
-  const archiveAsks = new Bus<string>()
-  const roleAsks = new Bus<string>()
   const routeAsks = new Bus<{ route: RouteView; move: RouteMove }>()
   const reassignAsks = new Bus<SessionView>()
   // Artifacts to open in a box, by the box's mate; kept until that box listens.
   const artifactBoxes = new Map<string, Set<(a: ArtifactRef) => void>>()
   const artifactAsks = new Map<string, ArtifactRef>()
-  // Boxes asked to show their journal or their session switcher.
+  // Boxes asked to show their journal, their session switcher, the archive
+  // card or their role line to edit.
   const journalAsks = new BoxAsk()
   const sessionAsks = new BoxAsk()
+  const archiveAsks = new BoxAsk()
+  const roleAsks = new BoxAsk()
   /** Tells the shell what is on screen (for its notification rules). */
   const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
@@ -159,6 +160,14 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     const all = mates()
     const m = all.find((x) => x.id === id)
     return m?.parent && all.some((x) => x.id === m.parent) ? m.parent : id
+  }
+
+  /** Asks the mate's box, out from under a sheet, with the keyboard on it. */
+  const askBox = (asks: BoxAsk) => async (raw: string) => {
+    const id = topOf(raw)
+    asks.ask(id)
+    s.sheet = null
+    await bridge.openBox(id, { focus: true })
   }
 
   const focusBar = async () => {
@@ -251,17 +260,12 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onNumberKey: (cb) => numberKeys.on(({ which, n }) => cb(which, n)),
     quote: (mateId, text, note) => quotes.emit({ mateId, text, ...(note !== undefined ? { note } : {}) }),
     onQuote: (cb) => quotes.on(cb),
-    askArchive: (id) => archiveAsks.emit(id),
-    onAskArchive: (cb) => archiveAsks.on(cb),
-    askSessions: async (raw) => {
-      const id = topOf(raw)
-      sessionAsks.ask(id)
-      s.sheet = null
-      await bridge.openBox(id, { focus: true })
-    },
+    askArchive: askBox(archiveAsks),
+    onAskArchive: (id, cb) => archiveAsks.on(id, cb),
+    askSessions: askBox(sessionAsks),
     onAskSessions: (id, cb) => sessionAsks.on(id, cb),
-    askRole: (id) => roleAsks.emit(id),
-    onAskRole: (cb) => roleAsks.on(cb),
+    askRole: askBox(roleAsks),
+    onAskRole: (id, cb) => roleAsks.on(id, cb),
     askRoute: (route, move) => (routeAsks.emit({ route, move }), void focusBar()),
     onAskRoute: (cb) => routeAsks.on(cb),
     askReassign: (session) => (reassignAsks.emit(session), void focusBar()),
@@ -274,12 +278,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
       s.sheet = null
       await bridge.openBox(id, { focus: true })
     },
-    openJournal: async (raw) => {
-      const id = topOf(raw)
-      journalAsks.ask(id)
-      s.sheet = null
-      await bridge.openBox(id, { focus: true })
-    },
+    openJournal: askBox(journalAsks),
     onOpenJournal: (id, cb) => journalAsks.on(id, cb),
     onOpenArtifact: (id, cb) => {
       const boxes = artifactBoxes.get(id) ?? new Set()
