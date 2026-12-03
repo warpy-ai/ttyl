@@ -2243,6 +2243,59 @@ pub struct PutLocale {
     pub locale: String,
 }
 
+/// How the owner's ttyl looks (`GET`/`PUT /v1/appearance`): a theme from
+/// app/src/lib/themes.json, the colour scheme, the window style, the
+/// density, and an accent that replaces the theme's. The Mac sets it, so
+/// the phone can follow it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub theme: String,
+    pub scheme: ColorScheme,
+    pub style: WindowStyle,
+    pub density: Density,
+    /// `#rrggbb`; `None` keeps the theme's own.
+    pub accent: Option<String>,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            theme: "default".into(),
+            scheme: ColorScheme::default(),
+            style: WindowStyle::default(),
+            density: Density::default(),
+            accent: None,
+        }
+    }
+}
+
+/// `Auto` follows the system's light or dark appearance.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorScheme {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowStyle {
+    #[default]
+    Classic,
+    Glass,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlertView {
     pub id: String,
