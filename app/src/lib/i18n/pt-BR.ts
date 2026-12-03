@@ -1129,6 +1129,7 @@ const ptBR: Record<string, string> = {
   'None of these is green yet.': 'Nenhum destes está verde ainda.',
   'What should change? (optional)': 'O que deveria mudar? (opcional)',
   'Send back': 'Devolver',
+  'Send back with a note…': 'Devolver com um recado…',
   'Squash and merge all {n}': 'Squash and merge dos {n}',
   'Merge the green ones now': 'Fazer merge dos verdes agora',
   'Merge all anyway': 'Fazer merge de todos mesmo assim',
