@@ -5,7 +5,7 @@
 //! back to Default.
 
 use rusqlite::params;
-use ttyl_api::api::Appearance;
+use ttyl_api::api::{Appearance, StreamEvent};
 
 use super::{Core, CoreError, Result};
 
@@ -48,6 +48,9 @@ impl Core {
              ON CONFLICT (key) DO UPDATE SET value = excluded.value",
             params![META_KEY, json],
         )?;
+        self.emit(StreamEvent::Appearance {
+            appearance: a.clone(),
+        });
         Ok(a)
     }
 }

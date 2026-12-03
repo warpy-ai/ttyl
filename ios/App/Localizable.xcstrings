@@ -151,6 +151,16 @@
         }
       }
     },
+    "Accent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destaque"
+          }
+        }
+      }
+    },
     "Accepted 1 change to the project memory": {
       "localizations": {
         "pt-BR": {
@@ -221,6 +231,16 @@
         }
       }
     },
+    "Appearance": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aparência"
+          }
+        }
+      }
+    },
     "Arrives with push notifications": {
       "localizations": {
         "pt-BR": {
@@ -281,6 +301,16 @@
         }
       }
     },
+    "Auto": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automático"
+          }
+        }
+      }
+    },
     "Back": {
       "localizations": {
         "pt-BR": {
@@ -297,6 +327,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Backlog"
+          }
+        }
+      }
+    },
+    "Blue": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Azul"
           }
         }
       }
@@ -371,6 +411,26 @@
         }
       }
     },
+    "Color scheme": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esquema de cores"
+          }
+        }
+      }
+    },
+    "Comfortable": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confortável"
+          }
+        }
+      }
+    },
     "Comment": {
       "localizations": {
         "pt-BR": {
@@ -407,6 +467,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Comentar na linha {line}; {n} em aberto"
+          }
+        }
+      }
+    },
+    "Compact": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compacto"
           }
         }
       }
@@ -451,6 +521,16 @@
         }
       }
     },
+    "Cool": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frio"
+          }
+        }
+      }
+    },
     "Copy code": {
       "localizations": {
         "pt-BR": {
@@ -467,6 +547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Falhou"
+          }
+        }
+      }
+    },
+    "Dark": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuro"
           }
         }
       }
@@ -507,6 +597,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Negado pro {name}"
+          }
+        }
+      }
+    },
+    "Density": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Densidade"
           }
         }
       }
@@ -631,6 +731,16 @@
         }
       }
     },
+    "Ember": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brasa"
+          }
+        }
+      }
+    },
     "Empty": {
       "localizations": {
         "pt-BR": {
@@ -697,6 +807,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Revisar {n}"
+          }
+        }
+      }
+    },
+    "Graphite": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Grafite"
+          }
+        }
+      }
+    },
+    "Green": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verde"
           }
         }
       }
@@ -771,6 +901,26 @@
         }
       }
     },
+    "Layout": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Layout"
+          }
+        }
+      }
+    },
+    "Light": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claro"
+          }
+        }
+      }
+    },
     "Limit until {time}": {
       "localizations": {
         "pt-BR": {
@@ -831,6 +981,16 @@
         }
       }
     },
+    "Match the Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir o Mac"
+          }
+        }
+      }
+    },
     "Message {name}…": {
       "localizations": {
         "pt-BR": {
@@ -847,6 +1007,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mais"
+          }
+        }
+      }
+    },
+    "Moss": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Musgo"
           }
         }
       }
@@ -1011,6 +1181,16 @@
         }
       }
     },
+    "On by default. Turn it off to give this iPhone its own look.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligado por padrão. Desligue para este iPhone ter um visual próprio."
+          }
+        }
+      }
+    },
     "On lines that changed since": {
       "localizations": {
         "pt-BR": {
@@ -1091,6 +1271,16 @@
         }
       }
     },
+    "Orange": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laranja"
+          }
+        }
+      }
+    },
     "Pair": {
       "localizations": {
         "pt-BR": {
@@ -1157,6 +1347,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pegar “{title}” com…"
+          }
+        }
+      }
+    },
+    "Pink": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rosa"
+          }
+        }
+      }
+    },
+    "Plum": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ameixa"
           }
         }
       }
@@ -1337,6 +1547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Revogar"
+          }
+        }
+      }
+    },
+    "Rose": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rosé"
           }
         }
       }
@@ -1557,6 +1777,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pula os testes de integração, eles precisam do Docker"
+          }
+        }
+      }
+    },
+    "Sky": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Céu"
           }
         }
       }
@@ -1791,6 +2021,26 @@
         }
       }
     },
+    "The theme's own": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A do tema"
+          }
+        }
+      }
+    },
+    "Theme": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tema"
+          }
+        }
+      }
+    },
     "This mate closed.": {
       "localizations": {
         "pt-BR": {
@@ -2021,12 +2271,32 @@
         }
       }
     },
+    "Use the Mac's theme and accent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa o tema e o destaque do Mac"
+          }
+        }
+      }
+    },
     "Version": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Versão"
+          }
+        }
+      }
+    },
+    "Violet": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Violeta"
           }
         }
       }
@@ -2097,6 +2367,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Quer usar {tool}"
+          }
+        }
+      }
+    },
+    "Warm ink": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tinta quente"
           }
         }
       }

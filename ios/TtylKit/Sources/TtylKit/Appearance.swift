@@ -31,6 +31,14 @@ public struct Appearance: Equatable, Sendable, Codable {
         self = (try? JSONDecoder().decode(Appearance.self, from: Data(json.utf8))) ?? Appearance()
     }
 
+    /// What the phone shows. While it matches the Mac and knows the Mac's
+    /// look, that is the Mac's theme and accent in this phone's scheme and
+    /// density, which stay the phone's own.
+    public func shown(mac: Appearance?, matching: Bool) -> Appearance {
+        guard matching, let mac else { return self }
+        return Appearance(theme: mac.theme, scheme: scheme, density: density, accent: mac.accent)
+    }
+
     public var json: String {
         String(decoding: (try? JSONEncoder().encode(self)) ?? Data(), as: UTF8.self)
     }

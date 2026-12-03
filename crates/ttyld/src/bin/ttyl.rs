@@ -1351,6 +1351,12 @@ async fn main() -> anyhow::Result<()> {
                     StreamEvent::Alert { alert } => {
                         println!("alert {:?}: {}: {}", alert.kind, alert.title, alert.body)
                     }
+                    StreamEvent::Appearance { appearance: a } => println!(
+                        "appearance: {} {:?}, accent {}",
+                        a.theme,
+                        a.scheme,
+                        a.accent.as_deref().unwrap_or("the theme's own")
+                    ),
                     StreamEvent::Import { progress: p } => println!(
                         "import {} into {}: {:?} {}/{}, {} new, {} refreshed{}{}",
                         p.key,
