@@ -36,7 +36,7 @@ ttyl never touches Claude credentials and never pretends to be Claude Code: Clau
 | --- | --- | --- |
 | 1 | Claude runs only as the published Claude Code binary or the official Agent SDK. No forks, patches or wrappers that change it. | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
 | 2 | Subscription sign-in happens only through `/login` inside Claude Code on the host, done by the owner. ttyl has no "Sign in with Claude" and never reads, copies or stores Claude credentials or session tokens. | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance): sign-in must complete through Anthropic's own flow |
-| 3 | The Agent SDK worker authenticates one of two ways, set per profile: subscription mode runs the owner's own installed `claude` with their normal environment, so Claude Code uses the login the owner made with `claude auth login` (ttyl never reads, passes or stores it); API-key mode passes only a Console key and an empty config folder, never a plan login. Decided by Lucas on 2026-11-25, following t3code; the Agent SDK overview asks third-party products not to offer claude.ai login without Anthropic's approval, so revisit if Anthropic objects. | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) |
+| 3 | The Agent SDK worker authenticates one of two ways, set per profile: subscription mode runs the owner's own installed `claude` with their normal environment, so Claude Code uses the login the owner made with `claude auth login` (ttyl never reads, passes or stores it); API-key mode passes only a Console key and an empty config folder, never a plan login. Decided by Lucas on 2026-11-25; the Agent SDK overview asks third-party products not to offer claude.ai login without Anthropic's approval, so revisit if Anthropic objects. | [Agent SDK overview](https://code.claude.com/docs/en/agent-sdk/overview) |
 | 4 | ttyl's own code never calls the Claude API with a subscription token and never copies Claude Code headers, user agent or system-prompt identity. | The pattern Anthropic shut down in third-party harnesses in 2026 |
 | 5 | One person per subscription, used at ordinary individual levels. Anyone else self-hosts their own copy and signs in with their own account or key. | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
 | 6 | Only in the opt-in terminal engine (`ttyld --engine tmux`): ttyl's channel loads with `--dangerously-load-development-channels` during the research preview, and the owner accepts its warning dialog by hand, never by script. | [Channels reference](https://code.claude.com/docs/en/channels-reference) |
@@ -360,11 +360,11 @@ Approving tool calls is off by default because it lets the other app say yes on 
 
 `ttyld` can run on a separate always-on machine instead. It then listens on its Tailscale interface only, and the app pairs once by scanning or pasting a one-time code; later requests are signed with a device key kept in the macOS Keychain. Everything else is the same. Voice is still transcribed on the Mac.
 
-The plan for growing ttyld into a Rex-style session server (client identity, API revisions, a catalog, a terminal data plane, restore, scopes and remote hosts) is in [SESSION-SERVER.md](SESSION-SERVER.md).
+The plan for growing ttyld into a session server (client identity, API revisions, a catalog, a terminal data plane, restore, scopes and remote hosts) is in [SESSION-SERVER.md](SESSION-SERVER.md).
 
 ## Engine modes
 
-Every mate runs headless inside ttyl through the Agent SDK worker (`channel/src/sdk-main.ts`), the way t3code runs Claude: no terminal window, no tmux and no channel dialog. A profile's mode only decides how that worker authenticates. Subscription mode is the default.
+Every mate runs headless inside ttyl through the Agent SDK worker (`channel/src/sdk-main.ts`), as a headless SDK process: no terminal window, no tmux and no channel dialog. A profile's mode only decides how that worker authenticates. Subscription mode is the default.
 
 |  | Subscription mode | API-key mode |
 | --- | --- | --- |

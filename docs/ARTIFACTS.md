@@ -47,7 +47,6 @@ second, unrelated file.
 | LibreChat | A `:::artifact{identifier type title}` block in the reply; the same identifier updates it | In the conversation | Sandpack (CodeSandbox) bundler | None built in |
 | Open WebUI | Any HTML or SVG code block in a reply | In the conversation | Sandboxed iframe | None |
 | MCP Apps (SEP-1865, `io.modelcontextprotocol/ui`) | An MCP tool points at a `ui://` resource, HTML with `text/html;profile=mcp-app` | The server's | Host renders it in a sandboxed iframe and talks to it over JSON-RPC on `postMessage`; CSP lives on the resource; tools still return plain text | n/a |
-| t3code | No artifacts that I could find; its rich views are its own (diffs, PR panel) | | | |
 
 Three lessons for ttyl:
 

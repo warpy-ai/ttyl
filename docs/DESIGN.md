@@ -352,7 +352,7 @@ Plugins add their own commands to the same menu; those go to the addressed mate 
 
 ### Inbox
 
-t3code's sidebar sorts tasks like email: Needs attention, Working, Snoozed, Settled. ttyl keeps the idea without a sidebar. Every mate (not helpers, which live in their parent's row) is in one group, worked out by ttyld (docs/SPEC.md, "Inbox"):
+Mates sort like an email inbox, without a sidebar: Needs attention, Working, Snoozed, Settled. Every mate (not helpers, which live in their parent's row) is in one group, worked out by ttyld (docs/SPEC.md, "Inbox"):
 
 | Group | Who | Leaves when |
 | --- | --- | --- |
@@ -365,7 +365,7 @@ t3code's sidebar sorts tasks like email: Needs attention, Working, Snoozed, Sett
 
 "Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its icon. Settled icons fade to 45% until hovered or targeted. A mate settled for a day settles its session and sleeps, and with nine sessions running the idle mate quiet longest does the same to make room. Neither leaves the roster (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)). A mate whose session settled shows once in Settled, as that session.
 
-**The stack (⌘0).** ⌘0, the "N need you ⌘0" chip at the left of the bar, or Inbox in the ⌘K palette opens the stack directly above the bar, as wide as it. Needs you is open (and Working too when nothing needs you); the other groups are one line each, "WORKING (2)", with a rule and a chevron, like t3code. A row is the glyph tile with its status mark (amber "?", red "!", a dot for unread, the crescent for Later), `#3 name`, its workspace, and one line: the question or approval, the error, the first line of the reply, "Back from later · …", or "Until tomorrow 09:00 · …". Its age is on the right.
+**The stack (⌘0).** ⌘0, the "N need you ⌘0" chip at the left of the bar, or Inbox in the ⌘K palette opens the stack directly above the bar, as wide as it. Needs you is open (and Working too when nothing needs you); the other groups are one line each, "WORKING (2)", with a rule and a chevron. A row is the glyph tile with its status mark (amber "?", red "!", a dot for unread, the crescent for Later), `#3 name`, its workspace, and one line: the question or approval, the error, the first line of the reply, "Back from later · …", or "Until tomorrow 09:00 · …". Its age is on the right.
 
 The highlighted row is the bar's target, so the stack works like an inbox you reply from:
 
@@ -383,7 +383,7 @@ The highlighted row is the bar's target, so the stack works like an inbox you re
 
 Clicking a row highlights it, double-clicking opens it, and clicking a group's line opens or folds it. The stack never opens by itself.
 
-**Background sends (⌘⏎).** t3code sends with ⏎ and to the background with ⌘⏎. In ttyl ⏎ sends and shows you the mate, as before; ⌘⏎ sends with nothing opening:
+**Background sends (⌘⏎).** In ttyl ⏎ sends and shows you the mate, as before; ⌘⏎ sends with nothing opening:
 
 | Target | ⌘⏎ |
 | --- | --- |

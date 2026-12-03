@@ -21,8 +21,8 @@ of mates on each project instead of a new mate per conversation.
   from the backlog. Importing 200 sessions gives a project 200 backlog entries,
   not 200 mates.
 
-What prompted this: the owner asked how T3 Code finds and imports projects from
-other agents (research in [IMPORT.md](IMPORT.md)). Following that literally
+What prompted this: the owner asked how other agent apps find and import
+projects from other agents (research in [IMPORT.md](IMPORT.md)). Following that literally
 would turn every imported session into a mate, which doesn't fit how ttyl's
 mates are meant to work.
 
@@ -61,9 +61,9 @@ mates are meant to work.
 
 ## How others do it
 
-### T3 Code
+### An app with threads
 
-T3 Code has threads but no persistent agents. It finds projects in two ways,
+One app studied has threads but no persistent agents. It finds projects in two ways,
 detailed in [IMPORT.md](IMPORT.md):
 
 1. **It reads the agents' own session files** (Claude, Codex, Pi). It takes
@@ -76,10 +76,9 @@ detailed in [IMPORT.md](IMPORT.md):
    project's folder, then `session/load` to replay a chosen session's history
    into a new thread.
 
-### OpenBot
+### An app with persistent teammates
 
-OpenBot has persistent agents ("teammates")
-and no projects.
+Another has persistent agents ("teammates") and no projects.
 
 - **An agent** has its own memory (`projection_agent_memories`). The
   "essential" entries go into every turn within 8 KB; the rest can be searched.
@@ -119,7 +118,7 @@ and no projects.
 
 Each listed session carries `sessionId`, `cwd`, `title` and `updatedAt`. ACP
 makes `cwd` an optional filter, so one call with no folder finds an agent's
-projects. T3 only ever asks per project.
+projects. The app with threads only ever asks per project.
 
 **Session stores:**
 - **Claude** (`~/.claude/projects/<slug>/<id>.jsonl`)
@@ -206,7 +205,7 @@ service, and works offline.
   only by the one line that describes its role.
 
 **Why keyword search only.** None of the five agents studied on 2026-12-01
-(Claude Code, Codex, OpenBot, OpenCode, T3 Code) uses embeddings for memory.
+(Claude Code, Codex, OpenCode and two agent apps) uses embeddings for memory.
 They inject a small index and give the model a search tool, keyword search or
 a plain grep. Embeddings would need a model on the Mac (a 134 MB download for
 the smallest strong English one) or a paid API. The 3.5 prototype ran keyword
@@ -283,10 +282,10 @@ and gives it the session; picking an existing mate instead is one key.
 ### Handoff stays, built on sessions
 
 The new model still needs what handoff does: a mate, not the owner, moving work
-to another mate where the owner can see it. OpenBot's three verbs map onto
+to another mate where the owner can see it. The teammate app's three verbs map onto
 ttyl like this:
 
-| OpenBot | ttyl |
+| Teammate app | ttyl |
 | --- | --- |
 | `channel_assign` (delegate and wait) | handoff, plus `read_box` when the sender wants to check progress |
 | `channel_transfer` (change the owner) | the owner's **reassign** (new) |
@@ -324,7 +323,7 @@ run limits and the huddle stand-up, and gain nothing. What changes underneath:
   `session/list`: a global list, through a short-lived helper in the channel
   (`ttyl-sdk` with an argument: `initialize`, then `session/list` with cursors).
 
-Each session's starting folder resolves to a project the way T3 does it:
+Each session's starting folder resolves to a project the way the app with threads does it:
 - **Git identity is read from the files, not from `git`:** the `.git` folder or
   gitfile, `commondir`, and `config` for the origin.
 - **Linked worktrees** (`.claude/worktrees/*` among them) count toward their

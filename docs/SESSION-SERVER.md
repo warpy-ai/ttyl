@@ -1,4 +1,4 @@
-# ttyl session server — a Rex-style ttyld
+# ttyl session server
 
 Status: draft spec, 2026-11-29. Nothing here is built yet beyond what "What ttyld has today" lists. The open decisions are at the end.
 
@@ -6,30 +6,30 @@ Status: draft spec, 2026-11-29. Nothing here is built yet beyond what "What ttyl
 
 One server on the Mac owns every mate, every terminal and every editor a mate's session uses. Any number of clients attach to it and detach from it without anything stopping: the desktop app, a torn-off window, the iPhone, a second Mac, the `ttyl` CLI, ttyl.nvim, and other agents through `ttyl mcp`. Closing a client never stops work. A client that reconnects, after a tunnel or a lid close, gets exactly what it missed.
 
-Rex (Superlogical's terminal) is built this way: the app is only a client, and the `rex` server keeps sessions alive. This spec takes the parts of Rex's server that fit ttyl and maps them onto `ttyld`, which already does most of the job. It isn't a rewrite and it doesn't make ttyld speak Rex's protocol.
+Some terminals are built this way: the app is only a client, and a server process keeps sessions alive. This spec takes the parts of that design that fit ttyl and maps them onto `ttyld`, which already does most of the job. It isn't a rewrite and it doesn't adopt another product's protocol.
 
-## What Rex's server is
+## The reference design
 
-From Rex's own API catalog (`rex api list --json`, API revision 27, as vendored in the public `rexrs` SDK) and the Rex Rune compatibility notes:
+From the published API catalog of one such terminal server:
 
-| Part | How Rex does it |
+| Part | How the reference server does it |
 | --- | --- |
-| Listeners | A Unix socket for the local user, plus Tailscale (system Tailscale, or a built-in copy so the machine joins the tailnet itself) and HTTPS/WSS. SSH hosts work by forwarding the Unix socket. Default port 37129. |
-| Control plane | One WebSocket, `GET /api/control`, subprotocol `rex.control.v1`. JSON requests, replies and events on the same connection. 73 methods in namespaces `session`, `block`, `client`, `server`, `hosts`, `data`, `target`, `help`. |
+| Listeners | A Unix socket for the local user, plus Tailscale (system Tailscale, or a built-in copy so the machine joins the tailnet itself) and HTTPS/WSS. SSH hosts work by forwarding the Unix socket. |
+| Control plane | One WebSocket, `GET /api/control`, a versioned subprotocol. JSON requests, replies and events on the same connection. 73 methods in namespaces `session`, `block`, `client`, `server`, `hosts`, `data`, `target`, `help`. |
 | Versioning | The client sends HELLO with the API revisions it speaks (0 to 27), the server picks one in WELCOME, and every feature is gated on the negotiated revision. Old clients keep working. |
 | Self-description | `help.all` (also `GET /api/help`) returns every method with input and output JSON Schema, examples and validation notes, plus each block type's methods. The Rust SDK is generated from it. `/llms.txt` serves the same to agents. |
-| Object model | host › session › window › layer and split › block. A block is a typed thing with its own methods and events (`com.superlogical.terminal`: write, resize, pwd, process, program_status, title…). |
+| Object model | host › session › window › layer and split › block. A block is a typed thing with its own methods and events (a terminal block: write, resize, pwd, process, program_status, title…). |
 | Attach | A connection is a client with a `client_id`. `session.bootstrap` attaches and returns the current view with a `seq`; the client applies the view, then every event with a higher `seq`. Reattaching keeps the same `client_id`. Detaching hands a block it owned to the next client in line. |
-| Data plane | Terminal bytes don't go over the control socket. `data.connect` gives a one-time ticket (60 s), the client opens `/api/data` with subprotocol `rex.data.terminal.v1` and sends the ticket in its HELLO. A ticket is bound to the caller's identity and used up even when the handshake fails. |
+| Data plane | Terminal bytes don't go over the control socket. `data.connect` gives a one-time ticket (60 s), the client opens `/api/data` with a terminal data subprotocol and sends the ticket in its HELLO. A ticket is bound to the caller's identity and used up even when the handshake fails. |
 | Identity | Every connection has a `principal` fixed when it opens: a Unix peer (uid, gid, pid) or a Tailscale node (user id, login, node, tags). `server.whoami` shows it. Some methods, like `server.stop`, only work over the local socket. |
 | Reliability | A client that falls more than 8 MiB of events behind is disconnected rather than silently skipping events. Creation methods take an `idempotency_key`, so a retry returns the first answer. |
 | Restore | With restore on, a server restart brings sessions back, and "Program Resume" relaunches trusted programs (built-in rules for `claude`, `codex`, `opencode`), for example `claude --resume <id>`. Untrusted ones come back as a plain shell. |
 | Status | OSC 7501 (idle, working, done, blocked, error) from programs in a terminal, OSC 9 and 777 notifications, OSC 9;4 progress, BEL. Claude Code emits OSC 7501. |
-| Agents | `rex skill` lets an agent open tabs and splits, write to panes and read them. |
+| Agents | A built-in agent skill lets an agent open tabs and splits, write to panes and read them. |
 
 ## What ttyld has today
 
-| Rex part | ttyld on `main` | Gap |
+| Part | ttyld on `main` | Gap |
 | --- | --- | --- |
 | Server owns sessions | Yes. ttyld is a launchd agent and every mate's session is its child (`engine.rs`). The app is a client of the Unix socket. | None |
 | Local listener | Unix socket, mode 0600 (`lib.rs`) | No peer uid check. Fine while the socket is 0600 in a 0700 folder |
@@ -51,7 +51,7 @@ So the work is: make clients first-class (identity, revisions, catalog), give te
 ```
 host (one ttyld)
 └── workspace
-    └── mate                 ← Rex "session"
+    └── mate                 ← a "session" in the reference design
         ├── conversation     ← a block: turns, replies, asks (exists)
         ├── term: shell      ← blocks from PR 129
         ├── term: run        (dev server, tests)
@@ -113,7 +113,7 @@ ttyld gets one integer API revision. Stream protocol 2 becomes revision 2; this 
 
 ### Data plane for terminals
 
-Terminal bytes get their own WebSocket, like Rex, instead of riding the REST auth path:
+Terminal bytes get their own WebSocket, as in the reference design, instead of riding the REST auth path:
 
 1. `POST /v1/terms/{id}/ticket` returns `{"ticket":"…","expires_in_ms":60000}`. The ticket is random (128 bits), works once, is bound to the caller's principal and that terminal, and is used up even if the handshake fails.
 2. The client opens `GET /v1/data` with subprotocol `ttyl.data.term.v1` and sends the ticket as its first frame, with the last byte offset it has (`0` for none).
@@ -164,7 +164,7 @@ What survives what:
 | ttyld restarts or upgrades | Restart, resume the agent session | Gone | Restored |
 | Mac reboots | Restart, resume | Gone | Restored |
 
-Restore works like Rex's Program Resume, without a background holder process:
+Restore works like the reference server's program resume, without a background holder process:
 
 - ttyld keeps each terminal in a `terms` table (mate, kind, command, cwd, title, tab order) and writes its scrollback to `terms/<id>.log` (capped at 256 KB) every few seconds and on shutdown.
 - On start, a `shell` comes back as a new shell in the same folder, with its old scrollback above a line saying ttyld restarted. An `nvim` comes back with the same files, and with ttyl.nvim it restores its session (`:mksession`). A `run` comes back stopped, with a Run again button, unless it was opened with `restart: true` (a dev server), then it's run again.
@@ -182,7 +182,7 @@ ttyld reads these escape sequences from every terminal's output (and passes them
 
 ### Mates drive their own tabs
 
-The ttyl channel gives every mate these tools, the ttyl version of `rex skill`:
+The ttyl channel gives every mate these tools:
 
 | Tool | Does |
 | --- | --- |
@@ -204,7 +204,7 @@ The desktop app attaches to another machine's ttyld (SPEC.md "Remote host", phas
 
 ### Built-in Tailscale (later)
 
-Rex can join the tailnet itself, so the machine doesn't need the Tailscale app. ttyld could do the same with `tsnet` (Go, so a small sidecar) or the Rust `tailscale` bindings once they're usable. It makes setup easier for people without Tailscale, but adds a second device per Mac on the tailnet and a Go sidecar. Not in the first phases.
+A server can join the tailnet itself, so the machine doesn't need the Tailscale app. ttyld could do the same with `tsnet` (Go, so a small sidecar) or the Rust `tailscale` bindings once they're usable. It makes setup easier for people without Tailscale, but adds a second device per Mac on the tailnet and a Go sidecar. Not in the first phases.
 
 ## API changes
 
@@ -241,14 +241,14 @@ Each phase ships alone and keeps older clients working.
 
 ## Not doing
 
-- Speaking Rex's own protocol (`rex.control.v1`). Rex is closed and invite-only, and its model (windows, layers, splits) is a terminal multiplexer's, not ttyl's.
+- Speaking another terminal's protocol. A terminal multiplexer's model (windows, layers, splits) isn't ttyl's.
 - A Lua config, SSH hosts, or listeners outside the tailnet. Tailscale is the only remote path.
 - Server-side window layout. Tabs are shared; where boxes and tiles sit stays on each client.
 - Linux and Windows servers here. See the Linux port plan.
 
 ## Decisions for Lucas
 
-1. **Control plane.** Keep REST for commands and make `/v1/stream` the client's connection (recommended: the CLI, `ttyl mcp`, the app and the phone all keep working, and this is phases 1 and 2 at M each), or move everything onto one Rex-style control WebSocket with requests and events on the same socket (cleaner on paper, but it rewrites every client, about L+).
+1. **Control plane.** Keep REST for commands and make `/v1/stream` the client's connection (recommended: the CLI, `ttyl mcp`, the app and the phone all keep working, and this is phases 1 and 2 at M each), or move everything onto one control WebSocket with requests and events on the same socket (cleaner on paper, but it rewrites every client, about L+).
 2. **Terminals across ttyld upgrades.** Restore them after a restart from saved state (recommended, phase 4), or add a small separate process that holds the terminals so even a ttyld upgrade doesn't interrupt a running dev server (more moving parts, another launchd agent).
 3. **Typing in terminals from the phone.** View by default, typing behind a per-device toggle with Face ID (recommended), or allow typing for every paired phone.
 4. **Shared tabs.** ttyld keeps each mate's tab list so every client shows the same tabs (recommended), or each client keeps its own.

@@ -1,26 +1,15 @@
-# Importing projects from other agents: how T3 Code does it
+# Importing projects from other agents: research notes
 
-Research notes, 2026-11-30, read from T3 Code at `df2cbe3961`. How ttyl uses this is in [PROJECTS.md](PROJECTS.md).
+Research notes, 2026-11-30, from reading how an existing agent app imports projects. How ttyl uses this is in [PROJECTS.md](PROJECTS.md).
 
 ## Summary
 
-T3 Code finds projects in two different ways:
+The app finds projects in two different ways:
 
 1. **It reads the agents' own session files.** This works for Claude Code, Codex and Pi. A scanner lists each agent's transcripts on disk, reads the working directory (`cwd`) each session ran in, maps that folder to its git checkout, and merges the results into one list of candidate projects. Importing a project then copies its last 30 days of sessions in as threads. Each thread is tied to the original session id, so the next message resumes the real session.
-2. **It asks ACP agents.** There's no file scanning for ACP agents. If an agent advertises `session/list` in `initialize`, T3 calls `session/list {cwd: <project root>}` and shows the sessions. Importing one creates a thread bound to that session id, opens it with `session/load` or `session/resume`, and copies the replayed history into the thread.
+2. **It asks ACP agents.** There's no file scanning for ACP agents. If an agent advertises `session/list` in `initialize`, the app calls `session/list {cwd: <project root>}` and shows the sessions. Importing one creates a thread bound to that session id, opens it with `session/load` or `session/resume`, and copies the replayed history into the thread.
 
 The first way is what onboarding uses ("Import projects and their threads"). The second only exists as a per-project list on the ACP agent's settings page.
-
-Main files:
-
-| What | Where (in t3code) |
-| --- | --- |
-| Scan and thread reading | `apps/server/src/project/AgentSessionScanner.ts` |
-| Import into threads | `apps/server/src/project/AgentSessionImporter.ts` |
-| Wire types | `packages/contracts/src/agentSessions.ts` (`agentSessions.scan`, `agentSessions.import`) |
-| ACP list and import | `apps/server/src/provider/AcpRegistrySessions.ts`, `ws.ts` (`listAcpRegistrySessions`), `packages/provider-acp-registry/src/server/probe.ts` |
-| Onboarding UI | `apps/web/src/components/onboarding/WelcomePage.tsx`, `apps/web/src/onboarding/projectImport.logic.ts` |
-| ACP sessions UI | `apps/web/src/components/settings/AcpSessionManagementSection.tsx` |
 
 ## 1. Where each agent keeps its sessions
 
@@ -28,17 +17,17 @@ The scanner runs once for each enabled provider instance. An instance can point 
 
 | Agent | Files | Where the cwd comes from | Title | Excluded |
 | --- | --- | --- | --- | --- |
-| Claude Code | `~/.claude/projects/<slug>/<sessionId>.jsonl`, project folders read newest first by mtime | The `cwd` field on records. The folder slug is lossy, so T3 never decodes it. | The latest `customTitle` (a rename), else `aiTitle`, else the first user line, up to 100 characters | `isSidechain`, `isMeta` and `isCompactSummary` records; command blocks, shell output and `<wake>` envelopes; session ids that aren't UUIDs (they can't be resumed); model `<synthetic>` |
+| Claude Code | `~/.claude/projects/<slug>/<sessionId>.jsonl`, project folders read newest first by mtime | The `cwd` field on records. The folder slug is lossy, so the app never decodes it. | The latest `customTitle` (a rename), else `aiTitle`, else the first user line, up to 100 characters | `isSidechain`, `isMeta` and `isCompactSummary` records; command blocks, shell output and `<wake>` envelopes; session ids that aren't UUIDs (they can't be resumed); model `<synthetic>` |
 | Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl`, or `.jsonl.zst` for older compressed ones; newest first | `payload.cwd` on `session_meta`. A chat started in a scratch folder takes its project root from `~/.codex/state_5.sqlite` (`threads` joined to `project_roots`), because the Codex app files a chat under a project without changing the rollout's cwd. | The newest `thread_name` in `session_index.jsonl` (the last 1 MB is read), else the first request, skipping Codex's `<environment_context>`, AGENTS.md and similar preamble | Subagent rollouts (`session_meta.payload.source.subagent`). Rewound rollouts are stitched back onto the prefix they inherit (`history_base.thread_id` and `end_byte_offset`). |
 | Pi | `~/.pi/agent/sessions/<dir>/*.jsonl`, or a flat `PI_CODING_AGENT_SESSION_DIR` | The `cwd` on the `type: "session"` record | First user line | Abandoned branches. Pi stores a tree, and only the active branch is kept (from the last entry back to the root). |
 
-Reading cwds is cheap and bounded. T3 streams each file from the top with a JSON selector that keeps only the `cwd` fields, so a record carrying a big image is never held in memory. Claude writes `cwd` before `message`, so a read stops as soon as it finds one. Each source has its own limits: 64 MB of metadata reads, 1 MB of cwd fields per file, and 100,000 records. Transcripts that were already imported and haven't changed reuse their stored cwd and cost nothing. If any budget runs out, the result carries `truncated: true` and the UI says the list may be incomplete.
+Reading cwds is cheap and bounded. The app streams each file from the top with a JSON selector that keeps only the `cwd` fields, so a record carrying a big image is never held in memory. Claude writes `cwd` before `message`, so a read stops as soon as it finds one. Each source has its own limits: 64 MB of metadata reads, 1 MB of cwd fields per file, and 100,000 records. Transcripts that were already imported and haven't changed reuse their stored cwd and cost nothing. If any budget runs out, the result carries `truncated: true` and the UI says the list may be incomplete.
 
 ## 2. From a cwd to a project
 
 Every cwd goes through `resolveDirectoryProjects`:
 
-- **Exclusions.** These are never offered as projects: the home folder, `/tmp`, `/private/tmp`, the OS temp folder, anything under `~/Downloads` or `~/Documents/Codex`, and T3's own data and worktree folders, including any path with `/.t3/worktrees/`. The check runs again after resolving symlinks, so a link can't sneak a worktree in.
+- **Exclusions.** These are never offered as projects: the home folder, `/tmp`, `/private/tmp`, the OS temp folder, anything under `~/Downloads` or `~/Documents/Codex`, and the app's own data and worktree folders. The check runs again after resolving symlinks, so a link can't sneak a worktree in.
 - **Git identity is read from files, not `git`.**
   - When `.git` is a folder, the directory is a repository.
   - When `.git` is a file, it's a gitfile pointer. A pointer into `…/worktrees/<name>` marks a linked worktree. The scanner reads that folder's `commondir` to find the main repository, then `config` to get `origin`, which gives `remoteKey` and `owner/repo`.
@@ -85,23 +74,23 @@ What a candidate looks like on the wire:
 
 ## 4. The ACP path
 
-- **Capabilities.** When T3 probes an ACP agent (it runs `initialize`), it records `nativeSessions {canList, canLoad, canResume, canDelete}`:
+- **Capabilities.** When the app probes an ACP agent (it runs `initialize`), it records `nativeSessions {canList, canLoad, canResume, canDelete}`:
   - `canList`: `sessionCapabilities.list`
   - `canLoad`: `loadSession`
   - `canResume`: `sessionCapabilities.resume`
   - `canDelete`: `sessionCapabilities.delete`
 
   Listing never installs or starts an agent that hasn't been probed yet.
-- **Listing.** T3 starts a short-lived management connection to the agent and sends `initialize`, then `session/list {cwd: project.workspaceRoot, cursor?}`.
+- **Listing.** The app starts a short-lived management connection to the agent and sends `initialize`, then `session/list {cwd: project.workspaceRoot, cursor?}`.
   - It keeps up to 256 sessions per page, each with `sessionId`, `cwd`, `title`, `updatedAt` and `additionalDirectories`.
   - The UI pages through the rest with `nextCursor`.
   - Each session is marked with the thread it was imported into, if any.
 - **Import.** The thread id is derived from (driver, instance, sessionId).
-  - T3 launches a thread carrying `importedNativeThread {nativeId: sessionId}`.
+  - The app launches a thread carrying `importedNativeThread {nativeId: sessionId}`.
   - It opens the session, which replays the history through `session/update`, with a 2-minute timeout.
   - It reads the adapter's snapshot and commits the user, assistant and reasoning messages as history.
   - If that history copy fails, the thread stays "history pending", and pressing Import again repairs it.
-- **Global discovery.** T3 never lists ACP sessions without a project. In ACP v1, `cwd` is only an optional filter on `session/list`, so calling it with no `cwd` would return sessions from every folder, which could be grouped into projects exactly like the file scan. The cost is starting each installed agent once.
+- **Global discovery.** The app never lists ACP sessions without a project. In ACP v1, `cwd` is only an optional filter on `session/list`, so calling it with no `cwd` would return sessions from every folder, which could be grouped into projects exactly like the file scan. The cost is starting each installed agent once.
 
 ## 5. The UI
 
@@ -120,12 +109,12 @@ backlog, and persistent mates take them on. The design, the decisions and what
 was measured on the owner's Mac live in [PROJECTS.md](PROJECTS.md), under
 "Importing from other agents".
 
-Two of T3's choices carry over as they are:
+Two of the app's choices carry over as they are:
 - the git-identity grouping and its exclusions (section 2)
 - binding each imported session to its native id, so continuing it resumes the
   real session (section 3)
 
-Two things go further than T3:
+Two things go further than the app:
 - **ACP agents.** ACP makes `cwd` an optional filter on `session/list`, so ttyl
   lists each agent's sessions globally instead of per project.
 - **Gemini CLI.** It can't list its sessions, so ttyl reads its files.

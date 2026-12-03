@@ -49,9 +49,8 @@ iPhone already see every artifact through ttyld, with no cloud.
 
 Phase 2 proved the frame is sealed. Phase 3 opens one narrow channel. The
 spike checked that the channel stays narrow on both platforms. Measured on
-2026-12-01. The throwaway code and its logs are in
-`/private/tmp/claude-501/-Volumes-WD-2TB-warpy-ttyl/39095f66-ab27-42f0-a701-4f99d24d468f/scratchpad/bridge-spike`
-(`mac/` and `ios/`), outside the repo.
+2026-12-01. The throwaway code and its logs
+(`mac/` and `ios/`) were kept outside the repo.
 
 Both platforms passed, each with one change to what the plan assumed. The
 Mac needs a one-time frame URL. The iPhone needs the content-world shape,

@@ -179,15 +179,14 @@ A5 and A6 change interactions. Lucas reviewed them on 2026-11-30: A5
   Screenshots for each kind.
 - [ ] Perf: n/a.
 
-Compared with opencode, openbot and t3code (clones read on 2026-11-30):
-none of them keeps versions, so none has an answer for a new version
-arriving while one is open. t3code swaps the content silently, openbot
-shows a snapshot, opencode reloads open files on change. The card, the
-side-panel tab, the action set and the preview/source toggle match what
-openbot and t3code already do. Two ideas from them wait for later phases:
-an `html_preview` tool that returns a screenshot and console output so the
-mate checks a page before publishing it (openbot and t3code, for `page`),
-and comments on an artifact that reach the mate (opencode).
+Compared with other agent apps (read on 2026-11-30): none of them keeps
+versions, so none has an answer for a new version arriving while one is
+open. Some swap the content silently, some show a snapshot, some reload
+open files on change. The card, the side-panel tab, the action set and the
+preview/source toggle follow common practice. Two ideas wait for later
+phases: an `html_preview` tool that returns a screenshot and console output
+so the mate checks a page before publishing it (for `page`), and comments
+on an artifact that reach the mate.
 
 ## A6. iPhone: card and viewer
 
