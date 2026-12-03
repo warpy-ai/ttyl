@@ -38,6 +38,8 @@ enum Theme {
     static var line: Color { edge }
     /// Line numbers, quote bars and a mate put off: quieter than `faint`.
     static var held: Color { look[.held] }
+    /// A running mate: ink, never the accent.
+    static var running: Color { look[.running] }
     /// The one primary action on a screen. Never a status.
     static var accent: Color { look[.accent] }
     /// Text on the accent.
@@ -48,7 +50,6 @@ enum Theme {
     static let ask = dynamic(dark: 0xFFB020, light: 0xA86400)
     static let error = dynamic(dark: 0xFF6B6F, light: 0xC2413B)
     static let errorText = dynamic(dark: 0xFF8F8F, light: 0xB3372F)
-    static let running = dynamic(dark: 0x6CB4FF, light: 0x1F6FD1)
     static let ok = dynamic(dark: 0x5FD3A7, light: 0x16845C)
 
     // ---- type --------------------------------------------------------------
