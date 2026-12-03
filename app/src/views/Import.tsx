@@ -59,13 +59,8 @@ export function ImportSheet({ bridge }: { bridge: Bridge }) {
 }
 
 /** Setup's Projects step: the same list, once the background service runs. */
-export function ImportStep({ bridge, status }: PageProps) {
-  return (
-    <>
-      <Intro />
-      {status?.daemon ? <ImportList bridge={bridge} /> : <p className="dim center">{t('Waiting for the background service. Set it up under This Mac.')}</p>}
-    </>
-  )
+export function ImportStep({ bridge, state }: PageProps) {
+  return state.status?.daemon ? <ImportList bridge={bridge} /> : <p className="dim center">{t('Waiting for the background service. Set it up under This Mac.')}</p>
 }
 
 function Intro() {

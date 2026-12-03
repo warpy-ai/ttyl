@@ -51,28 +51,48 @@ export function optionLabel(o: Option): string {
   return labels[o]
 }
 
-export function LookAndFeel({ bridge }: { bridge: Bridge }) {
+/** The appearance, and a pick that paints at once and is kept in ttyld. */
+export function useLook(bridge: Bridge) {
   const a = useAppearance()
-  const [error, setError] = useState<string | null>(null)
   const scheme = usePaintedScheme()
+  const [error, setError] = useState<string | null>(null)
   const set = (change: Partial<Appearance>) => {
     setError(null)
     setAppearance(bridge, { ...a, ...change }).catch((e) => setError(String((e as Error).message ?? e)))
   }
+  return { a, scheme, set, error }
+}
 
-  const choice = <K extends 'scheme' | 'style' | 'density'>(key: K, title: string, options: readonly Appearance[K][]) => (
-    <section>
-      <h3>{title}</h3>
-      <div className="seg" role="radiogroup" aria-label={title}>
-        {options.map((o) => (
-          <button key={o} role="radio" aria-checked={a[key] === o} className={a[key] === o ? 'on' : ''} onClick={() => set({ [key]: o })}>
-            {optionLabel(o)}
+type Look = ReturnType<typeof useLook>
+
+/** A tile per theme: "Aa", a `@mate` chip and the accent. Picking one resets the accent. */
+export function ThemeTiles({ look: { a, scheme, set } }: { look: Look }) {
+  return (
+    <div className="look-themes" role="radiogroup" aria-label={t('Theme')}>
+      {THEMES.map((theme) => {
+        const v = tokens(theme[scheme], scheme)
+        const on = theme.id === a.theme
+        return (
+          <button key={theme.id} role="radio" aria-checked={on} className={`look-theme${on ? ' on' : ''}`} onClick={() => set({ theme: theme.id, accent: null })}>
+            <span className="look-sample" style={{ background: v['--window-bg'], color: v['--text-dim'] }} aria-hidden>
+              <span className="aa" style={{ color: v['--text'] }}>
+                Aa
+              </span>
+              <span className="chip" style={{ background: v['--accent-ring'], color: v['--accent'] }}>
+                @mate
+              </span>
+              <span className="pill" style={{ background: v['--accent'] }} />
+            </span>
+            {themeName(theme)}
           </button>
-        ))}
-      </div>
-    </section>
+        )
+      })}
+    </div>
   )
+}
 
+/** The theme's own accent, then the six swatches. */
+export function AccentSwatches({ look: { a, scheme, set } }: { look: Look }) {
   const own = themeOf(a.theme)[scheme].accent
   const swatch = (accent: string | null, label: string) => (
     <button
@@ -86,41 +106,42 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
       onClick={() => set({ accent: accent as Appearance['accent'] })}
     />
   )
+  return (
+    <div className="look-swatches" role="radiogroup" aria-label={t('Accent')}>
+      {swatch(null, t("The theme's own"))}
+      {ACCENTS.map((c) => swatch(c, accentName(c)))}
+    </div>
+  )
+}
+
+export function LookAndFeel({ bridge }: { bridge: Bridge }) {
+  const look = useLook(bridge)
+  const { a, set, error } = look
+  const choice = <K extends 'scheme' | 'style' | 'density'>(key: K, title: string, options: readonly Appearance[K][]) => (
+    <section>
+      <h3>{title}</h3>
+      <div className="seg" role="radiogroup" aria-label={title}>
+        {options.map((o) => (
+          <button key={o} role="radio" aria-checked={a[key] === o} className={a[key] === o ? 'on' : ''} onClick={() => set({ [key]: o })}>
+            {optionLabel(o)}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
 
   return (
     <div className="manage-body voice-settings look">
       <section>
         <h3>{t('Theme')}</h3>
-        <div className="look-themes" role="radiogroup" aria-label={t('Theme')}>
-          {THEMES.map((theme) => {
-            const v = tokens(theme[scheme], scheme)
-            const on = theme.id === a.theme
-            return (
-              <button key={theme.id} role="radio" aria-checked={on} className={`look-theme${on ? ' on' : ''}`} onClick={() => set({ theme: theme.id, accent: null })}>
-                <span className="look-sample" style={{ background: v['--window-bg'], color: v['--text-dim'] }} aria-hidden>
-                  <span className="aa" style={{ color: v['--text'] }}>
-                    Aa
-                  </span>
-                  <span className="chip" style={{ background: v['--accent-ring'], color: v['--accent'] }}>
-                    @mate
-                  </span>
-                  <span className="pill" style={{ background: v['--accent'] }} />
-                </span>
-                {themeName(theme)}
-              </button>
-            )
-          })}
-        </div>
+        <ThemeTiles look={look} />
       </section>
       {choice('scheme', t('Color scheme'), SCHEMES)}
       {choice('style', t('Window style'), STYLES)}
       {choice('density', t('Density'), DENSITIES)}
       <section>
         <h3>{t('Accent')}</h3>
-        <div className="look-swatches" role="radiogroup" aria-label={t('Accent')}>
-          {swatch(null, t("The theme's own"))}
-          {ACCENTS.map((c) => swatch(c, accentName(c)))}
-        </div>
+        <AccentSwatches look={look} />
       </section>
       {error && <div className="manage-error">{error}</div>}
     </div>
