@@ -44,7 +44,9 @@ enum Demo {
                  workspace: 2, statusSince: now - 3 * min, parent: "m1", attention: .needsYou),
             Mate(id: "m4", number: 4, name: "release-notes", slot: 2, status: .waiting,
                  workspace: 1, statusSince: now - 18 * min, attention: .settled,
-                 lastReply: "Drafted the v0.9 notes in docs/RELEASE.md.", settledSince: now - 15 * min),
+                 lastReply: "Drafted the v0.9 notes in docs/RELEASE.md.", settledSince: now - 15 * min,
+                 // Invited into the site project as a guest.
+                 invited: [2]),
             Mate(id: "m6", number: 6, name: "deps-bump", slot: 5, status: .waiting,
                  workspace: 2, statusSince: now - 40 * min, attention: .later,
                  laterUntil: now + 3 * 60 * min),
@@ -62,7 +64,8 @@ enum Demo {
         b.usage = Usage(windows: [
             UsageWindow(kind: "five_hour", status: .allowed, used: 62, resetsAt: now + 140 * min),
         ])
-        b.workspaces = [1: Workspace(n: 1, name: "ttyl"), 2: Workspace(n: 2, name: "site")]
+        // The site project's lead is the one you picked; ttyl's is its first mate.
+        b.workspaces = [1: Workspace(n: 1, name: "ttyl"), 2: Workspace(n: 2, name: "site", lead: "m5")]
         b.messages = [
             "m3": [
                 // ttyld wrapped up the session before: its prompt shows as a note, the answer as a reply.

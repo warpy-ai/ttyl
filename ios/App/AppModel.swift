@@ -8,6 +8,8 @@ enum Route: Hashable {
     case mate(String)
     /// The asks waiting, starting with this mate's.
     case review(String)
+    /// A project's roster, backlog and sessions.
+    case project(Int)
 }
 
 /// What changed while the phone was put away, for the line at the top of
@@ -803,6 +805,61 @@ final class AppModel: ObservableObject {
             #endif
             return try await live().reassign(run: r.id, to: mate.id)
         }
+    }
+
+    // ---- a project's sessions (docs/PROJECTS-PHASE-6.md, 6.6) ----------------
+
+    /// Project `n`'s backlog and its newest other sessions, for its screen
+    /// and a mate's "From the backlog".
+    func loadProject(_ n: Int) async {
+        #if DEBUG
+        if Demo.isOn {
+            board = Demo.withProject(board, n)
+            return
+        }
+        #endif
+        guard let client else { return }
+        do {
+            // ttyld's pages stop at 500: the whole backlog, and the newest of the rest.
+            async let backlog = client.projectSessions(n: n, state: .backlog, limit: 500)
+            async let recent = client.projectSessions(n: n, limit: 500)
+            let (b, r) = try await (backlog, recent)
+            var seen = Set<String>()
+            board.load(project: n, (b + r).filter { seen.insert($0.id).inserted })
+        } catch {
+            show(error)
+        }
+    }
+
+    /// Picks a backlog session up, starts a mate on a new session, or takes
+    /// it back to an earlier one. `title` names the session in the toast.
+    func move(_ m: SessionMove, title: String) {
+        Task {
+            do {
+                let s = try await moved(m)
+                board.merge(session: s)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                let name = tag(s.mateId ?? "")
+                switch m {
+                case .pickUp: show(t("{name} picks up “{title}”.", ["name": name, "title": title]))
+                case .clear: show(t("{name} saved its session and started a new one.", ["name": name]))
+                case .resume: show(t("{name} goes back to “{title}”.", ["name": name, "title": title]))
+                }
+            } catch {
+                show(error)
+            }
+        }
+    }
+
+    private func moved(_ m: SessionMove) async throws -> SessionView {
+        #if DEBUG
+        if Demo.isOn {
+            let (b, s) = try Demo.move(board, m)
+            board = b
+            return s
+        }
+        #endif
+        return try await live().move(m)
     }
 
     private func moveWork(_ title: String, to mate: Mate, _ f: @escaping () async throws -> SessionView) {

@@ -60,6 +60,87 @@ final class ProjectTests: XCTestCase {
         XCTAssertEqual(r.url, "\(base)/v1/mates/m2/sessions/se_1/resume")
         XCTAssertTrue(r.body.isEmpty)
     }
+
+    // ---- the project screen (6.6) --------------------------------------------
+
+    /// The Mac's roster cases, from the file its own test reads.
+    func testOrdersTheRosterAsTheMacDoes() throws {
+        struct Fixture: Decodable {
+            struct Case: Decodable { var why: String; var n: Int; var lead: String?; var want: [[Want]] }
+            enum Want: Decodable, Equatable {
+                case id(String), flag(Bool)
+                init(from d: Decoder) throws {
+                    let c = try d.singleValueContainer()
+                    if let b = try? c.decode(Bool.self) { self = .flag(b) } else { self = .id(try c.decode(String.self)) }
+                }
+            }
+            var mates: [Mate]
+            var cases: [Case]
+        }
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("app/src/lib/project-roster.json")
+        let fx = try Wire.decoder().decode(Fixture.self, from: Data(contentsOf: file))
+        XCTAssertFalse(fx.cases.isEmpty)
+        for c in fx.cases {
+            let got = projectRoster(c.n, pick: c.lead, mates: fx.mates).map { [Fixture.Want.id($0.mate.id), .flag($0.lead), .flag($0.guest)] }
+            XCTAssertEqual(got, c.want, c.why)
+        }
+    }
+
+    func testTheProjectListsItsBacklogApartAndAPickupMovesItToSessions() {
+        var b = Board()
+        b.workspaces[2] = Workspace(n: 2, name: "shop", lead: "m7")
+        for m in [Mate(id: "m4", number: 4, workspace: 2), Mate(id: "m7", number: 7, workspace: 2),
+                  Mate(id: "m3", number: 3, workspace: 1, invited: [2])] { b.mates[m.id] = m }
+        let codex = { (at: Int64) in ImportedFrom(agent: "codex", folder: "/src/shop", lastActive: at) }
+        b.load(project: 2, [
+            SessionView(id: "b_old", title: "CSV export", state: .backlog, mateId: nil, updatedAt: 900, workspace: 2, imported: codex(100)),
+            SessionView(id: "b_new", title: "Redirect loop", state: .backlog, mateId: nil, updatedAt: 100, workspace: 2, imported: codex(800)),
+            SessionView(id: "se_7", title: "login fix", state: .active, mateId: "m7", updatedAt: 50, workspace: 2),
+            SessionView(id: "se_4", title: "roadmap", state: .waiting, mateId: "m4", updatedAt: 70, workspace: 2),
+            SessionView(id: "other", title: "elsewhere", mateId: "m3", updatedAt: 99, workspace: 1),
+        ])
+        var p = b.project(2)
+        XCTAssertEqual(p.name, "shop")
+        XCTAssertEqual(p.roster.map { [$0.mate.id, "\($0.lead)", "\($0.guest)"] },
+                       [["m7", "true", "false"], ["m4", "false", "false"], ["m3", "false", "true"]])
+        XCTAssertEqual(p.backlog.map(\.id), ["b_new", "b_old"])
+        XCTAssertEqual(p.sessions.map(\.id), ["se_4", "se_7"])
+
+        // ttyld answers a pickup with the session, now the mate's.
+        b.merge(session: SessionView(id: "b_new", title: "Redirect loop", state: .waiting, agent: "codex", mateId: "m4",
+                                     updatedAt: 1000, workspace: 2, imported: codex(800)))
+        p = b.project(2)
+        XCTAssertEqual(p.backlog.map(\.id), ["b_old"])
+        XCTAssertEqual(p.sessions.map(\.id), ["b_new", "se_4", "se_7"])
+        // A session moved to another project leaves this one.
+        b.merge(session: SessionView(id: "se_4", title: "roadmap", mateId: "m4", updatedAt: 1001, workspace: 1))
+        XCTAssertEqual(b.project(2).sessions.map(\.id), ["b_new", "se_7"])
+        // A project the phone never opened stays unloaded.
+        XCTAssertNil(b.projectSessions[1])
+    }
+
+    func testAPickupAClearAndAResumeCallTheClientWithTheirIds() async throws {
+        let client = Client(
+            pairing: Pairing(address: "mac.tail1.ts.net", port: 37130, token: "tok", deviceId: "d", macName: "Mac"),
+            session: Recorder.session())
+        let base = "http://mac.tail1.ts.net:37130"
+
+        _ = try await client.move(.pickUp(session: "se_9", mate: "m2"))
+        var r = Recorder.last()
+        XCTAssertEqual([r.method, r.url], ["POST", "\(base)/v1/sessions/se_9/pickup"])
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: r.body) as? [String: String], ["mate_id": "m2"])
+
+        _ = try await client.move(.resume(mate: "m2", session: "se_1"))
+        r = Recorder.last()
+        XCTAssertEqual([r.method, r.url], ["POST", "\(base)/v1/mates/m2/sessions/se_1/resume"])
+
+        _ = try await client.move(.clear(mate: "m2"))
+        r = Recorder.last()
+        XCTAssertEqual([r.method, r.url], ["POST", "\(base)/v1/mates/m2/clear"])
+    }
 }
 
 /// Answers every request with a session (or a list of one, for a GET) and

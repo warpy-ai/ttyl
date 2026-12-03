@@ -212,11 +212,10 @@ extension Demo {
         if b.sessions[mateId] == nil {
             let at = now()
             let hour: Int64 = 3_600_000
-            let first = b.messages[mateId]?.first { $0.role == .user && $0.ttyldPrompt == nil }?.text
-            let current = SessionView(id: "se-\(mateId)-1", title: String((first ?? mate.label).prefix(60)), state: .active,
-                                      mateId: mateId, updatedAt: mate.statusSince, lastMessage: mate.lastReply ?? mate.statusNote,
-                                      workspace: mate.workspace)
-            let earlier = [
+            let current = current(of: mate, in: b)
+            // What its project's screen moved meanwhile: a pickup, a new session.
+            let moved = (b.projectSessions[mate.workspace] ?? []).filter { $0.mateId == mateId && $0.id != current.id }
+            let earlier = moved + [
                 SessionView(id: "se-\(mateId)-2", title: "Map every caller of the old refresh path", mateId: mateId,
                             updatedAt: at - 5 * hour, outcome: "Listed 14 callers; three still read the token directly.",
                             workspace: mate.workspace),
@@ -245,6 +244,108 @@ extension Demo {
         moved.state = .waiting
         moved.updatedAt = now()
         return moved
+    }
+
+    // ---- a project's backlog (docs/PROJECTS-PHASE-6.md, 6.6) -----------------
+
+    /// What the import brought into each project: sessions other agents ran
+    /// in its folders, by title, agent and days since they last ran.
+    static let backlog: [Int: [(String, String, Int64)]] = [
+        1: [("Fix the stream reconnect after sleep", "codex", 2),
+            ("Export a conversation as Markdown", "claude", 5),
+            ("Retry the Tailscale probe on wake", "gemini", 9)],
+        2: [("Stripe webhook retries", "codex", 3),
+            ("CSV export for orders", "claude", 6)],
+    ]
+
+    /// Project `n`'s backlog and its mates' current sessions, the first time
+    /// its screen opens.
+    static func withProject(_ board: Board, _ n: Int) -> Board {
+        var b = board
+        guard b.projectSessions[n] == nil else { return b }
+        let day: Int64 = 86_400_000
+        let folder = n == 1 ? "/Users/you/code/ttyl" : "/Users/you/code/site"
+        let imported = (backlog[n] ?? []).enumerated().map { i, s in
+            SessionView(id: "bl-\(n)-\(i)", title: s.0, state: .backlog, agent: s.1, mateId: nil,
+                        updatedAt: now() - s.2 * day, workspace: n,
+                        imported: ImportedFrom(agent: s.1, folder: folder, lastActive: now() - s.2 * day, gone: s.2 > 7))
+        }
+        let currents = b.roster(of: n).filter { $0.workspace == n }.map { current(of: $0, in: b) }
+        let ids = Set(currents.map(\.id))
+        let earlier = b.sessions.values.joined().filter { $0.workspace == n && !ids.contains($0.id) }
+        b.load(project: n, imported + currents + earlier)
+        for s in currents { b.mates[s.mateId ?? ""]?.session = s.id }
+        return b
+    }
+
+    /// The session a mate is in, titled by your first message to it.
+    private static func current(of mate: Mate, in b: Board) -> SessionView {
+        let known = (b.sessions[mate.id] ?? []) + (b.projectSessions[mate.workspace] ?? [])
+        if let s = known.first(where: { $0.id == mate.session }) { return s }
+        let first = b.messages[mate.id]?.first { $0.role == .user && $0.ttyldPrompt == nil }?.text
+        return SessionView(id: "se-\(mate.id)-1", title: String((first ?? mate.label).prefix(60)), state: .active,
+                           mateId: mate.id, updatedAt: mate.statusSince, lastMessage: mate.lastReply ?? mate.statusNote,
+                           workspace: mate.workspace)
+    }
+
+    /// `POST /v1/sessions/{id}/pickup`, `/v1/mates/{id}/clear` and
+    /// `/v1/mates/{id}/sessions/{sid}/resume`, as ttyld answers them. A
+    /// pickup waits for its mate to move in, with a line in its conversation.
+    static func move(_ board: Board, _ m: SessionMove) throws -> (Board, SessionView) {
+        var b = board
+        let known = Array(b.projectSessions.values.joined()) + Array(b.sessions.values.joined())
+        func mate(_ id: String) throws -> Mate {
+            guard let m = b.mates[id] else { throw ClientError(status: 404, message: "no open mate `\(id)`") }
+            return m
+        }
+        /// The mate leaves its current session, which it saves, for `s`.
+        func switchTo(_ s: SessionView, _ to: Mate) {
+            if let was = known.first(where: { $0.id == to.session }), was.id != s.id {
+                var done = was
+                done.state = .done
+                done.updatedAt = now()
+                b.merge(session: done)
+            }
+            b.mates[to.id]?.session = s.id
+            b.merge(session: s)
+        }
+        switch m {
+        case .pickUp(let sid, let to):
+            let c = try mate(to)
+            guard var s = known.first(where: { $0.id == sid }), s.state == .backlog else {
+                throw ClientError(status: 409, message: "it isn't in the backlog")
+            }
+            guard c.inRoster(s.workspace) else {
+                throw ClientError(status: 409, message: "\(c.tag) isn't in this session's project")
+            }
+            s.mateId = to
+            s.state = .waiting
+            s.updatedAt = now()
+            b.merge(session: s)
+            if b.messages[to] == nil { b.messages[to] = [] }
+            let day = DateFormatter()
+            day.dateFormat = "d MMM"
+            let until = day.string(from: Date(timeIntervalSince1970: Double(s.lastActive) / 1000))
+            b.apply(StreamFrame(seq: nil, event: .message(Message(
+                id: id("x"), mateId: to, role: .system,
+                text: "Picked up “\(s.title)” from the backlog: it ran in \(agents.label(of: s.agent)) until \(until)",
+                createdAt: now()))))
+            return (b, s)
+        case .clear(let to):
+            let c = try mate(to)
+            let s = SessionView(id: id("se"), title: "New session", state: .active, mateId: to, updatedAt: now(), workspace: c.workspace)
+            switchTo(s, c)
+            return (b, s)
+        case .resume(let to, let sid):
+            let c = try mate(to)
+            guard var s = known.first(where: { $0.id == sid && $0.mateId == to }) else {
+                throw ClientError(status: 404, message: "no session `\(sid)` of \(c.tag)")
+            }
+            s.state = .active
+            s.updatedAt = now()
+            switchTo(s, c)
+            return (b, s)
+        }
     }
 }
 #endif

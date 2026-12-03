@@ -54,6 +54,7 @@ struct HomeView: View {
                 switch route {
                 case .mate(let id): MateScreen(mateId: id)
                 case .review(let id): ReviewView(mateId: id)
+                case .project(let n): ProjectScreen(n: n)
                 }
             }
         }
@@ -81,6 +82,7 @@ struct HomeView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TopBar(onHost: { showSettings = true })
+                ProjectTitles()
                 HoneycombView(mates: mates, onOpen: open, onPinchOut: { tab = .workspaces })
                     .padding(.horizontal, -16)
                 if let b = model.briefing {
@@ -211,6 +213,32 @@ struct TopBar: View {
         case .live: return t("connected")
         case .connecting: return t("connecting")
         case .offline: return t("offline")
+        }
+    }
+}
+
+/// The honeycomb's projects by name, each opening its project screen.
+struct ProjectTitles: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let groups = model.board.workspaceGroups.filter { !$0.mates.isEmpty }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(groups) { g in
+                    let w = g.workspace
+                    Button { model.path.append(.project(w.n)) } label: {
+                        HStack(spacing: 5) {
+                            Text(verbatim: "\(w.n)").font(Theme.mono(11, .semibold)).foregroundStyle(Theme.dim)
+                            Text(verbatim: w.name ?? t("workspace {n}", ["n": w.n]))
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.faint)
+                        }
+                    }
+                    .buttonStyle(ChipStyle())
+                    .accessibilityLabel(t("Open project {name}", ["name": w.name ?? "\(w.n)"]))
+                }
+            }
+            .padding(.horizontal, 4)
         }
     }
 }

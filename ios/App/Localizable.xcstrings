@@ -291,6 +291,16 @@
         }
       }
     },
+    "Backlog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backlog"
+          }
+        }
+      }
+    },
     "Bring back": {
       "localizations": {
         "pt-BR": {
@@ -651,6 +661,16 @@
         }
       }
     },
+    "From the backlog": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Do backlog"
+          }
+        }
+      }
+    },
     "Getting {name} from your Mac…": {
       "localizations": {
         "pt-BR": {
@@ -771,6 +791,16 @@
         }
       }
     },
+    "Loading…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carregando…"
+          }
+        }
+      }
+    },
     "Lock screen": {
       "localizations": {
         "pt-BR": {
@@ -827,6 +857,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Novo parça"
+          }
+        }
+      }
+    },
+    "New session": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessão nova"
           }
         }
       }
@@ -911,6 +951,16 @@
         }
       }
     },
+    "Nothing in the backlog. Import sessions on the Mac.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada no backlog. Importe sessões no Mac."
+          }
+        }
+      }
+    },
     "Nothing in the project memory to tidy": {
       "localizations": {
         "pt-BR": {
@@ -991,6 +1041,16 @@
         }
       }
     },
+    "Open project {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir o projeto {name}"
+          }
+        }
+      }
+    },
     "Open the conversation": {
       "localizations": {
         "pt-BR": {
@@ -1047,6 +1107,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pareando…"
+          }
+        }
+      }
+    },
+    "Pick it up with a mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar com um parça"
+          }
+        }
+      }
+    },
+    "Pick up": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar"
+          }
+        }
+      }
+    },
+    "Pick up with…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar com…"
+          }
+        }
+      }
+    },
+    "Pick up “{title}”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar “{title}”"
+          }
+        }
+      }
+    },
+    "Pick up “{title}” with…": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegar “{title}” com…"
           }
         }
       }
@@ -1211,12 +1321,32 @@
         }
       }
     },
+    "Resume “{title}”": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retomar “{title}”"
+          }
+        }
+      }
+    },
     "Revoke": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Revogar"
+          }
+        }
+      }
+    },
+    "Roster": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Equipe"
           }
         }
       }
@@ -1247,6 +1377,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salvar o meu por cima da v{n}"
+          }
+        }
+      }
+    },
+    "Saves this session and starts a new one": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salva esta sessão e começa uma nova"
           }
         }
       }
@@ -2211,6 +2351,16 @@
         }
       }
     },
+    "folder gone": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pasta sumiu"
+          }
+        }
+      }
+    },
     "for {name}": {
       "localizations": {
         "pt-BR": {
@@ -2237,6 +2387,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "de {name}"
+          }
+        }
+      }
+    },
+    "guest": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "convidado"
           }
         }
       }
@@ -2277,6 +2437,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "depois"
+          }
+        }
+      }
+    },
+    "lead": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "líder"
           }
         }
       }
@@ -2731,6 +2901,16 @@
         }
       }
     },
+    "{mates} mates · {backlog} in backlog · {sessions} sessions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{mates} parças · {backlog} no backlog · {sessions} sessões"
+          }
+        }
+      }
+    },
     "{names} asked": {
       "localizations": {
         "pt-BR": {
@@ -2771,12 +2951,52 @@
         }
       }
     },
+    "{name} goes back to “{title}”.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} volta para “{title}”."
+          }
+        }
+      }
+    },
+    "{name} picks up “{title}”.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} pega “{title}”."
+          }
+        }
+      }
+    },
     "{name} proposes a new mate": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "{name} propõe um parça novo"
+          }
+        }
+      }
+    },
+    "{name} saved its session and started a new one.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} salvou a sessão e começou uma nova."
+          }
+        }
+      }
+    },
+    "{name} · lead": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} · líder"
           }
         }
       }

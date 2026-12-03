@@ -88,6 +88,8 @@ jobs:
             ios:
               - *ci
               - 'ios/**'
+              # The roster order the phone shares with the Mac (6.6).
+              - 'app/src/lib/project-roster.json'
             site:
               - *ci
               - 'site/**'

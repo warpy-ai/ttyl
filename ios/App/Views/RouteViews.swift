@@ -177,9 +177,12 @@ struct ProposalCard: View {
 }
 
 /// A mate's sessions, newest first, and the runs it is part of. Each can go
-/// to another mate in its project, with its history (4.7).
+/// to another mate in its project, with its history (4.7); the mate can
+/// start a new session, go back to an earlier one, or pick one up from its
+/// project's backlog, as the Mac's switcher does (6.6).
 struct SessionsSheet: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
     let mateId: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -187,12 +190,21 @@ struct SessionsSheet: View {
         let mate = model.board.mates[mateId]
         let sessions = model.board.sessions[mateId]
         let runs = model.board.runs.filter { !$0.shipped && $0.active != nil && $0.involves(mateId) }
+        let backlog = mate.map { model.board.project($0.workspace).backlog } ?? []
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Sessions").font(.system(size: 22, weight: .semibold))
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Sessions").font(.system(size: 22, weight: .semibold))
+                        if let mate {
+                            Text(verbatim: mate.tag).font(.system(size: Theme.Size.callout)).foregroundStyle(Theme.dim)
+                        }
+                    }
+                    Spacer()
                     if let mate {
-                        Text(verbatim: mate.tag).font(.system(size: Theme.Size.callout)).foregroundStyle(Theme.dim)
+                        Button(t("New session"), systemImage: "plus") { go(.clear(mate: mate.id), title: "") }
+                            .buttonStyle(ChipStyle())
+                            .accessibilityHint(t("Saves this session and starts a new one"))
                     }
                 }
                 if let sessions {
@@ -202,7 +214,9 @@ struct SessionsSheet: View {
                         VStack(spacing: 0) {
                             ForEach(Array(sessions.enumerated()), id: \.element.id) { i, s in
                                 if i > 0 { Rectangle().fill(Theme.line).frame(height: 1) }
-                                SessionRow(session: s, current: s.id == mate?.session)
+                                let current = s.id == mate?.session
+                                SessionRow(session: s, current: current,
+                                           onResume: current ? nil : { go(.resume(mate: mateId, session: s.id), title: s.title) })
                                     .transition(Motion.leave(.trailing, reduce: reduceMotion))
                             }
                         }
@@ -210,6 +224,24 @@ struct SessionsSheet: View {
                     }
                 } else {
                     ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
+                }
+                if !backlog.isEmpty {
+                    SectionLabel(title: t("From the backlog"), count: backlog.count)
+                    VStack(spacing: 0) {
+                        ForEach(Array(backlog.enumerated()), id: \.element.id) { i, s in
+                            if i > 0 { Rectangle().fill(Theme.line).frame(height: 1) }
+                            HStack(spacing: 10) {
+                                BacklogRow(session: s)
+                                Button(t("Pick up")) { go(.pickUp(session: s.id, mate: mateId), title: s.title) }
+                                    .buttonStyle(ChipStyle())
+                                    .accessibilityLabel(t("Pick up “{title}”", ["title": s.title]))
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .transition(Motion.leave(.trailing, reduce: reduceMotion))
+                        }
+                    }
+                    .card(16)
                 }
                 if !runs.isEmpty {
                     SectionLabel(title: t("Runs"), count: runs.count)
@@ -224,18 +256,30 @@ struct SessionsSheet: View {
             }
             .padding(20)
             .animation(reduceMotion ? nil : Motion.settle, value: sessions?.map(\.id))
+            .animation(reduceMotion ? nil : Motion.settle, value: backlog.map(\.id))
         }
         .presentationBackground(Theme.bg)
         .presentationDragIndicator(.visible)
-        .task { await model.loadSessions(of: mateId) }
+        .task {
+            await model.loadSessions(of: mateId)
+            if let n = model.board.mates[mateId]?.workspace { await model.loadProject(n) }
+        }
+    }
+
+    /// The mate moves to other work, and its conversation shows it.
+    private func go(_ m: SessionMove, title: String) {
+        model.move(m, title: title)
+        dismiss()
     }
 }
 
-/// One session: its title, what it did or said last, and Reassign.
+/// One session: its title, what it did or said last, Resume unless the mate
+/// is in it, and Reassign.
 struct SessionRow: View {
     @EnvironmentObject var model: AppModel
     let session: SessionView
     let current: Bool
+    var onResume: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -259,6 +303,18 @@ struct SessionRow: View {
                     .foregroundStyle(Theme.faint)
             }
             Spacer(minLength: 4)
+            if let onResume {
+                Button(action: onResume) {
+                    Image(systemName: "arrow.uturn.backward")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.text)
+                        .frame(width: 40, height: 40)
+                        .background(Theme.raised, in: Circle())
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(t("Resume “{title}”", ["title": session.title]))
+            }
             ReassignMenu(project: session.workspace, except: session.mateId) { model.reassign(session: session, to: $0) } label: {
                 Image(systemName: "arrow.triangle.swap")
                     .font(.system(size: 15, weight: .medium))

@@ -1,0 +1,52 @@
+{
+  "about": "A project's roster order, read by app/src/lib/project.test.ts and ios/TtylKit's ProjectTests so the Mac and the phone order it the same way (docs/PROJECTS-PHASE-6.md, 6.2 and 6.6). Each case's `want` is [mate id, lead, guest] in order.",
+  "mates": [
+    { "id": "c_7", "number": 7, "workspace": 2, "created_at": 30 },
+    { "id": "c_4", "number": 4, "workspace": 2, "created_at": 40 },
+    { "id": "c_12", "number": 12, "workspace": 2, "created_at": 10 },
+    { "id": "c_9", "number": 9, "workspace": 1, "invited": [2, 4], "created_at": 5 },
+    { "id": "c_3", "number": 3, "workspace": 1, "invited": [2, 3], "created_at": 6 },
+    { "id": "c_1", "number": 1, "workspace": 1, "created_at": 50 },
+    { "id": "c_20", "number": 20, "workspace": 2, "parent": "c_7", "created_at": 1 },
+    { "id": "c_5", "number": 5, "workspace": 3, "created_at": 70 },
+    { "id": "c_6", "number": 6, "workspace": 3, "created_at": 70 }
+  ],
+  "cases": [
+    {
+      "why": "the picked lead first, then the project's own mates by number, then invited guests by number; helpers left out",
+      "n": 2,
+      "lead": "c_7",
+      "want": [["c_7", true, false], ["c_4", false, false], ["c_12", false, false], ["c_3", false, true], ["c_9", false, true]]
+    },
+    {
+      "why": "with no lead picked, the project's own mate created first leads",
+      "n": 2,
+      "lead": null,
+      "want": [["c_12", true, false], ["c_4", false, false], ["c_7", false, false], ["c_3", false, true], ["c_9", false, true]]
+    },
+    {
+      "why": "a guest picked as lead goes first and stays a guest",
+      "n": 2,
+      "lead": "c_9",
+      "want": [["c_9", true, true], ["c_4", false, false], ["c_7", false, false], ["c_12", false, false], ["c_3", false, true]]
+    },
+    {
+      "why": "a lead that is closed, a helper or outside the roster falls back to the first own mate",
+      "n": 2,
+      "lead": "c_20",
+      "want": [["c_12", true, false], ["c_4", false, false], ["c_7", false, false], ["c_3", false, true], ["c_9", false, true]]
+    },
+    {
+      "why": "mates created together: the lower number leads",
+      "n": 3,
+      "lead": "c_gone",
+      "want": [["c_5", true, false], ["c_6", false, false], ["c_3", false, true]]
+    },
+    {
+      "why": "a project of guests only has no lead",
+      "n": 4,
+      "lead": null,
+      "want": [["c_9", false, true]]
+    }
+  ]
+}

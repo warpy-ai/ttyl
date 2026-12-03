@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { act, createElement } from 'react'
@@ -212,4 +214,16 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     expect(project()).toBe(1)
     expect(document.querySelector('.cmd-note')?.textContent).toContain('workspace 8')
   })
+})
+
+describe('the roster order the phone shares (docs/PROJECTS-PHASE-6.md, 6.6)', () => {
+  // ios/TtylKit's ProjectTests read the same file, so the two can't drift.
+  const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'project-roster.json'), 'utf8')) as {
+    mates: MateView[]
+    cases: { why: string; n: number; lead: string | null; want: [string, boolean, boolean][] }[]
+  }
+  for (const c of fixture.cases)
+    test(c.why, () => {
+      expect(projectRoster(c.n, c.lead, fixture.mates).map((r) => [r.mate.id, r.lead, r.guest])).toEqual(c.want)
+    })
 })
