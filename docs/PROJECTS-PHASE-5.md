@@ -380,7 +380,7 @@ layout.
 | 5.3 | Import | 5.0, 5.2 | `crates/ttyld/src/core/import.rs` (new), `core/backlog.rs`, `core/scan.rs`, `core/workspaces.rs`, `api.rs` (`/v1/import`), `crates/ttyl-api/src/api.rs`, `bin/ttyl.rs` (`ttyl watch`), `app/src-tauri/src/daemon.rs`, `docs/SPEC.md` |
 | 5.4 | Pick up | 5.3 | `core/backlog.rs` (`pick_up`), `core/sessions.rs` (`swap`, `move_rows`), `core.rs` (`launch_in`), `core/switch.rs` (the brief), `api.rs`, `crates/ttyl-api/src/api.rs`, `app/src/lib/palette.ts`, `views/Bar.tsx`, `views/Box.tsx`, `lib/demo.ts`, `lib/i18n/pt-BR.ts`, `docs/SPEC.md` |
 | 5.5 | The import sheet | 5.3 | `app/src/views/Import.tsx` (new), `views/Onboarding.tsx`, `lib/palette.ts`, `lib/types.ts`, `lib/bridge.ts`, `lib/demo.ts`, `lib/i18n/pt-BR.ts`, `styles.css`, `docs/DESIGN.md` |
-| 5.6 | The router picks from the backlog | 5.4, 5.7 | `core/router.rs`, `core/routes.rs`, `core/recall.rs` (`project_hits`), `crates/ttyl-api/src/api.rs`, `app/src/views/Bar.tsx`, `views/Box.tsx`, `lib/routing.ts`, `lib/demo.ts`, `lib/i18n/pt-BR.ts`, `scripts/router-proto/router_proto.py`, `docs/PROJECTS.md` |
+| 5.6 | The router picks from the backlog | 5.4, 5.7 | `core/router.rs`, `core/routes.rs`, `core/recall.rs` (`project_hits`), `core/sessions.rs` (`swap`), `crates/ttyl-api/src/api.rs`, `ios/TtylKit/Sources/TtylKit/Models.swift`, `ios/App/Views/RouteViews.swift`, `app/src/views/Bar.tsx`, `views/Box.tsx`, `lib/routing.ts`, `lib/demo.ts`, `lib/i18n/pt-BR.ts`, `scripts/router-proto/router_proto.py`, `docs/PROJECTS.md` |
 | 5.7 | Proposed teams | 5.3 | `core/import.rs`, `core/routes.rs`, `core/quick.rs`, `core/router.rs` (the pick), `crates/ttyl-api/src/api.rs`, `app/src/components/Proposal.tsx`, `lib/routing.ts`, `lib/demo.ts`, `lib/i18n/pt-BR.ts` |
 
 The queue:
@@ -888,10 +888,14 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 - [x] Depends on: 5.4, 5.7.
 - [x] Edits: the files in the table above but `views/Box.tsx` and
   `views/Bar.tsx`, which show the chip and run ⌘Z and ⌘R as they are; and
-  `core/backlog.rs` (`take_up`, `shelve`), `core/wrap_up.rs` (a switch
-  whose session left the mate), `core.rs` and `core/factory.rs` (a
-  reassign's decision), `core/tests/undo.rs`, `core/tests/backlog.rs`,
-  `lib/types.ts`, `lib/routing.test.ts` and `docs/SPEC.md`.
+  `core/backlog.rs` (`take_up`, `shelve`), `core/wrap_up.rs` and
+  `core/sessions.rs` (`swap`: a switch whose session left the mate),
+  `core.rs` and `core/factory.rs` (a reassign's decision),
+  `core/tests/undo.rs`, `core/tests/backlog.rs`, `lib/types.ts`,
+  `lib/routing.test.ts`, `docs/SPEC.md`, and the iPhone's chip
+  (`ios/TtylKit/Sources/TtylKit/Models.swift`, `Agents.swift`,
+  `ios/App/Views/RouteViews.swift`, `HomeBar.swift`,
+  `Localizable.xcstrings`, `RoutesTests.swift`).
 - [x] Builds:
   - The router's prompt gains a section after the roster: "Backlog
     sessions recall found for this message, nobody's yet (id · title ·
@@ -900,13 +904,15 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     to `PickUp`. The 8 KB cap drops backlog lines before older sessions.
   - Landing a `PickUp` runs `pick_up(S, M)` and stores the message in S, so
     `switch_due` moves M in and the message follows the history.
-  - The chip: "→ eng · picked up “login fix” from the backlog (Codex)".
+  - The chip: "→ eng · picked up “login fix” from the backlog (Codex)",
+    on the Mac and the iPhone.
   - Undo and reassign are rows of `routes::transition`:
 
     | The pickup's message | Undo | Reassign to mate B |
     | --- | --- | --- |
     | Deciding | Drops the answer. | Undo, then B. |
-    | Not taken (M hasn't moved in) | Unqueue it, and S goes back to the backlog with its history. | S and the message go to B. |
+    | Not taken (M hasn't moved in), the only message waiting in S | Unqueue it, and S goes back to the backlog with its history. | S and the message go to B. |
+    | Not taken, with a second message waiting in S | Unqueue it. S stays M's. | Unqueue it, then B. S stays M's. |
     | Taken, not answered | Withdraw it. S stays M's. | Undo, then B. |
     | Answered | Refused. | B gets the text. M keeps S. |
 
@@ -915,7 +921,10 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     `RouteView.picked_up_from` (the agent the session ran on) beside
     `session_title`, both read from the decision's session. The second row
     of the table is its own stage, `Stage::PickedUp`: the message is
-    undelivered and its session is M's but not M's current one. Its undo is
+    undelivered, its session is M's but not M's current one, and no other
+    message waits there (ttyld's note about the pickup aside). With a
+    second one waiting there, a switch back the router sent while M
+    wrapped up, the pickup's message is `Stage::Queued`. Its undo is
     `Effect::Shelve` and its reassign `Effect::PassOn`. The other rows are
     4.5's stages as they were. A reassign's route stores the decision it
     makes (`About::Reassign` carries it), so the passed-on route is a
@@ -936,12 +945,15 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
     session as the import left it: its history nobody's again, its
     `updated_at` its last turn outside ttyl, and the pickup's line and note
     deleted (audit `session_shelve`). A mate that was wrapping up to move
-    into the session stays where it is (`run_after` checks the session is
-    still the mate's). Once M has moved in, a pickup moves as any route
-    does. The router's audit row counts the backlog lines it listed. In the
-    demo (`?team`), "the hub reconnect test is flaky again" picks up the
-    Codex session for `eng`, which wraps up for 15 s first so ⌘Z and ⌘R can
-    be tried.
+    into the session stays where it is: `run_after` checks the session is
+    still the mate's when the wrap-up ends, and `swap` checks again under
+    the lock, since an ACP agent is asked about the transcript and the
+    worker stops outside it. Abandoned there, the switch restarts the
+    worker on the mate's own conversation. Once M has moved in, a pickup
+    moves as any route does. The router's audit row counts the backlog
+    lines it listed. In the demo (`?team`), "the hub reconnect test is
+    flaky again" picks up the Codex session for `eng`, which wraps up for
+    15 s first so ⌘Z and ⌘R can be tried.
 - [x] Result: "the login redirect is back" reaches `eng` in the session the
   owner left in another agent, which nobody in ttyl had touched. Measured
   with a Gemini CLI session, since Codex isn't installed here.
@@ -951,11 +963,16 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   while the router decided, goes to the lead; the prompt stays under 8 KB
   with three long backlog lines, which go before any older session; each
   cell of the table, through `undo_route` and `reassign_route`, and the
-  table itself. Also: a title with `{message}`, `{recall}`, `{project}` or
-  a newline reaches the prompt as written, on one line (it fails on the
-  chained `.replace`); `backlog_hits` finds a backlog session and
-  `project_hits` no longer does. App: the chip, a pickup's mate, and a
-  reassigned pickup's chips (`lib/routing.test.ts`).
+  table itself; an undo or a reassign while ttyld asks an ACP agent about
+  the transcript, before the mate moves in (a stub that holds the ask),
+  leaves the mate in its own session; with a second message waiting in S,
+  an undo or a reassign moves only the pickup's message. Also: a title
+  with `{message}`, `{recall}`, `{project}` or a newline reaches the
+  prompt as written, on one line (it fails on the chained `.replace`);
+  `backlog_hits` finds a backlog session and `project_hits` no longer
+  does. App: the chip, a pickup's mate, and a
+  reassigned pickup's chips (`lib/routing.test.ts`). iPhone: TtylKit
+  decodes a pickup route and its chip (`RoutesTests.swift`).
 - [x] Live: a throwaway ttyld, Claude `pm` and `eng` on Haiku with roles,
   the router on Auto, and an imported Codex or Gemini session titled
   "login redirect loop" in the backlog. Send "the login redirect is back
