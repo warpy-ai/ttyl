@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: Download the Mac app, install Bun and the coding agents you use, and let first-run setup check the rest.
+description: Download the Mac app, install the coding agents you use, and let first-run setup check the rest.
 ---
 
 ## Requirements
@@ -9,7 +9,6 @@ description: Download the Mac app, install Bun and the coding agents you use, an
 | --- | --- |
 | macOS on Apple Silicon or Intel | ttyl is a native Mac app (Tauri). |
 | At least one coding agent | Every mate drives an agent CLI you installed and signed in to. [Claude Code](https://code.claude.com) is the default and the one setup checks; Codex, Gemini CLI, Cursor, OpenCode, GitHub Copilot, Goose, Qwen Code and Kimi Code work too. |
-| [Bun](https://bun.sh) | Runs the small worker each mate talks through. |
 | Your agents' own plans | Mates use each agent's own subscription limits. Claude mates can also bill per token on a Console API key. |
 
 Optional: [Tailscale](https://tailscale.com) for [phone access](/docs/phone/).
@@ -59,7 +58,6 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 If you don't have them yet:
 
 ```sh
-curl -fsSL https://bun.sh/install | bash
 npm install -g @anthropic-ai/claude-code
 claude auth login        # sign in with your Claude account, in Anthropic's own flow
 # and any others you use, each with its own CLI: codex login, cursor-agent login…
@@ -71,7 +69,7 @@ First-run setup can run these installers for you in a visible Terminal window, s
 
 The first launch opens setup as a sheet inside the ttyl window. Every step can be revisited, and nothing blocks you: an unmet requirement turns **Continue** into **Continue anyway**.
 
-1. **Tools.** Claude Code, Bun, the background service (`ai.warpy.ttyl.ttyld`, a launch agent) and the speech model (optional, about 140 MB). Each row shows its version and one action.
+1. **Tools.** Claude Code, the background service (`ai.warpy.ttyl.ttyld`, a launch agent) and the speech model (optional, about 140 MB). Each row shows its version and one action.
 2. **Permissions.** Notifications, Automation for Terminal, Microphone (optional) and Input Monitoring (optional). Each row says why ttyl wants it.
 3. **Claude.** Use your Claude plan (recommended), which opens `claude auth login` in Terminal and waits for `claude auth status`, or a Console API key, which opens the profile's `.env` in TextEdit. ttyl never reads the key.
 4. **First mate.** An optional name and first message. It answers in its box.

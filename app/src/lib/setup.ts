@@ -71,16 +71,12 @@ export interface SetupStatus {
 export type PermissionState = 'granted' | 'denied' | 'not_determined' | 'restricted' | 'unknown'
 
 /**
- * Tools every mate needs whichever agent it runs on; the speech model is
- * optional. The agents themselves are their own page.
+ * Is everything a mate needs to start in place? The app carries its own
+ * worker, so that is ttyld answering; the speech model is optional, and the
+ * agents themselves are their own page.
  */
-export const REQUIRED_TOOLS = ['bun'] as const
-
-/** Is everything a mate needs to start in place? */
 export function toolsReady(s: SetupStatus | null): boolean {
-  if (!s) return false
-  const tools = REQUIRED_TOOLS.every((id) => s.tools.find((t) => t.id === id)?.state === 'ok')
-  return tools && s.daemon
+  return !!s?.daemon
 }
 
 /** Is at least one agent installed, so a mate has something to run on? */
