@@ -200,6 +200,32 @@ public final class Client: @unchecked Sendable {
         try await post("/v1/sessions/\(id)/reassign", ["mate_id": mateId])
     }
 
+    /// A page of project `n`'s sessions, newest first, older than `before`
+    /// (Unix ms) when given. `state: .backlog` lists what a mate can pick up.
+    public func projectSessions(n: Int, state: SessionState? = nil, before: Int64? = nil,
+                                limit: Int = 100) async throws -> [SessionView] {
+        var query = [URLQueryItem(name: "limit", value: String(limit))]
+        if let state { query.append(URLQueryItem(name: "state", value: state.rawValue)) }
+        if let before { query.append(URLQueryItem(name: "before", value: String(before))) }
+        return try await get("/v1/workspaces/\(n)/sessions", query: query)
+    }
+
+    /// Gives a backlog session to mate `mateId`, which resumes it.
+    public func pickUp(session id: String, mate mateId: String) async throws -> SessionView {
+        try await post("/v1/sessions/\(id)/pickup", ["mate_id": mateId])
+    }
+
+    /// Saves the mate's session and starts it on a new one. Answers with the new one.
+    public func clear(mate mateId: String) async throws -> SessionView {
+        try Wire.decoder().decode(SessionView.self, from: try await raw("POST", "/v1/mates/\(mateId)/clear"))
+    }
+
+    /// Switches the mate back to one of its earlier sessions.
+    public func resume(mate mateId: String, session id: String) async throws -> SessionView {
+        try Wire.decoder().decode(SessionView.self,
+                                  from: try await raw("POST", "/v1/mates/\(mateId)/sessions/\(id)/resume"))
+    }
+
     /// The newest runs of handoffs.
     public func runs(limit: Int = 10) async throws -> [RunView] {
         try await get("/v1/runs", query: [URLQueryItem(name: "limit", value: String(limit))])

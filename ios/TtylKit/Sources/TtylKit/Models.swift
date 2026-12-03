@@ -507,19 +507,23 @@ public struct Workspace: Codable, Equatable, Sendable, Identifiable {
     public var n: Int
     public var name: String?
     public var mates: [String]
+    /// The mate the owner picked to lead it; nil leaves it to its first
+    /// own mate.
+    public var lead: String?
     public var id: Int { n }
 
-    public init(n: Int, name: String? = nil, mates: [String] = []) {
-        self.n = n; self.name = name; self.mates = mates
+    public init(n: Int, name: String? = nil, mates: [String] = [], lead: String? = nil) {
+        self.n = n; self.name = name; self.mates = mates; self.lead = lead
     }
 
-    enum CodingKeys: String, CodingKey { case n, name, mates }
+    enum CodingKeys: String, CodingKey { case n, name, mates, lead }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         n = try c.decode(Int.self, forKey: .n)
         name = try c.decodeIfPresent(String.self, forKey: .name)
         mates = try c.decodeIfPresent([String].self, forKey: .mates) ?? []
+        lead = try c.decodeIfPresent(String.self, forKey: .lead)
     }
 }
 

@@ -273,6 +273,12 @@ pub fn allowed(method: &Method, path: &str) -> bool {
             | ("POST", ["v1", "sessions", _, "reassign"])
             | ("GET", ["v1", "runs"])
             | ("POST", ["v1", "runs", _, "reassign"])
+            // A project's backlog and sessions, picking one up, clearing
+            // and resuming (docs/PROJECTS-PHASE-6.md, 6.5).
+            | ("GET", ["v1", "workspaces", _, "sessions"])
+            | ("POST", ["v1", "sessions", _, "pickup"])
+            | ("POST", ["v1", "mates", _, "clear"])
+            | ("POST", ["v1", "mates", _, "sessions", _, "resume"])
     )
 }
 
