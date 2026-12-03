@@ -12,12 +12,7 @@
   /* The shadcn colour names some components use, mapped onto the app's tokens. */
   --color-foreground: var(--text);
   --color-background: var(--glass);
-  --color-card: var(--rare-card);
-}
-
-:root { --rare-card: #ffffff; }
-@media (prefers-color-scheme: dark) {
-  :root { --rare-card: #2a211d; }
+  --color-card: var(--card);
 }
 
 /* The slice of Tailwind's preflight the components assume, kept inside them. */

@@ -2,15 +2,16 @@
 // Copyright (c) 2026 Swami Malode. MIT + Commons Clause License Condition v1.0 + Attribution.
 // The copyright notice and credit must stay; see app/THIRD_PARTY.md.
 // Changed for ttyl: diff additions and removals are green and red, and `palette="github"` colours tokens
-// as GitHub does, so each language reads like it does there.
+// as GitHub does, so each language reads like it does there. "auto" follows the scheme ttyl paints.
 
 
 import { Copy } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { Highlight, type PrismTheme } from 'prism-react-renderer'
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
+import { usePaintedScheme } from '../../lib/appearance.ts'
 import { t } from '../../lib/i18n/index.ts'
 
 const TAP_SPRING = { type: 'spring', stiffness: 500, damping: 30 } as const
@@ -42,38 +43,6 @@ export type CodeBlockProps = Omit<React.ComponentProps<'div'>, 'children'> & {
     /** ttyl: "github" colours tokens with GitHub's palette; the accent still tints the frame. */
     palette?: 'accent' | 'github'
 }
-function resolvePageMode(): 'dark' | 'light' {
-    const root = document.documentElement
-    if (root.classList.contains('dark')) return 'dark'
-    if (root.classList.contains('light')) return 'light'
-    const attr = root.getAttribute('data-theme')
-    if (attr === 'dark') return 'dark'
-    if (attr === 'light') return 'light'
-    // jsdom has no matchMedia
-    if (typeof window.matchMedia !== 'function') return 'dark'
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
-
-function subscribeToPageMode(onChange: () => void) {
-    const observer = new MutationObserver(onChange)
-    observer.observe(document.documentElement, {
-        attributes: true,
-        attributeFilter: ['class', 'data-theme'],
-    })
-    const media =
-        typeof window.matchMedia === 'function'
-            ? window.matchMedia('(prefers-color-scheme: dark)')
-            : null
-    // old Safari doesn't have addEventListener here
-    media?.addEventListener?.('change', onChange)
-    return () => {
-        observer.disconnect()
-        media?.removeEventListener?.('change', onChange)
-    }
-}
-
-// the server can't know the theme, so assume dark
-const serverMode = () => 'dark' as const
 
 const FALLBACK_HSL: [number, number, number] = [211, 100, 52]
 
@@ -330,7 +299,7 @@ export function CodeBlock({
 }: CodeBlockProps) {
     // don't crash on bad props
     const safeLanguage = typeof language === 'string' ? language : 'tsx'
-    const pageMode = useSyncExternalStore(subscribeToPageMode, resolvePageMode, serverMode)
+    const pageMode = usePaintedScheme()
     const safeMode = mode === 'light' || mode === 'dark' ? mode : pageMode
     const { colors, theme } = useMemo(() => buildTheme(accent, safeMode, palette), [accent, safeMode, palette])
     const trimmed = useMemo(() => {

@@ -18,6 +18,7 @@ import { createDemoPlugins, demoPluginView } from './plugins.ts'
 import { createDemoSkills } from './skills.ts'
 import type { AddCustomApp } from './custom-apps.ts'
 import { DEMO_AGENTS } from './demo-agents.ts'
+import { parseAppearance } from './theme.ts'
 import { fromPath } from './attach.ts'
 import { demoIssue, demoPull } from './demo-pulls.ts'
 import { mapLine } from './docEdit.ts'
@@ -1975,6 +1976,11 @@ export function createDemoBridge(): Shell {
       return DEMO_AGENTS as T
     if (res === 'routes' && method === 'GET' && rid === 'proposed') return [...demoRoutes.values()].filter((r) => r.route.state === 'proposed').map((r) => ({ ...r.route })) as T
     if (res === 'routes' && method === 'POST') return moveRoute(rid!, sub!, body) as T
+    // The demo's ttyld keeps the appearance in this browser.
+    if (res === 'appearance') {
+      if (method === 'PUT') localStorage.setItem('ttyl.demo.appearance', JSON.stringify(parseAppearance(body)))
+      return parseAppearance(JSON.parse(localStorage.getItem('ttyl.demo.appearance') ?? 'null')) as T
+    }
     if (res === 'router') {
       if (method === 'PATCH') routerPick = (body as { pick: RouterPick | null }).pick
       return { pick: routerPick, auto: { agent: 'claude', model: 'haiku' }, answer_ms: { claude: 2510, gemini: 2400, antigravity: 7560 } } satisfies RouterView as T

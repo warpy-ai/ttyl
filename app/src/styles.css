@@ -1,18 +1,10 @@
-/* Tokens from docs/DESIGN.md ("Visual language"). */
+/* Tokens from docs/DESIGN.md ("Visual language"). The theme's colours
+   (--window-bg, --solid, --glass, --text, --text-dim, --edge, --fill,
+   --ring, --accent and the rest) come from lib/theme.ts, painted on <html>
+   by lib/appearance.ts with `dark` or `light` as its class. */
 :root {
-  /* Warm ink: warm neutrals instead of blue-grays, all opaque. */
-  --glass: rgba(252, 250, 248, 0.9);
-  --glass-idle: rgba(252, 250, 248, 0.84);
-  /* Mate boxes are solid: nothing shows through them. */
-  --solid: rgb(252, 250, 248);
   --code-glass: rgba(255, 255, 255, 0.38);
-  --edge: rgba(40, 20, 10, 0.08);
   --shadow: 0 18px 48px rgba(30, 15, 5, 0.12);
-  --text: #1c1714;
-  --text-dim: #62574f;
-  --fill: rgba(40, 20, 10, 0.08);
-  --fill-soft: rgba(40, 20, 10, 0.06);
-  --ring: rgba(28, 23, 20, 0.8);
   --ask: #ffb020;
   --error: #ff5a5f;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
@@ -21,29 +13,18 @@
   --font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --text-size: 14px;
-  color-scheme: light dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --glass: rgba(34, 26, 23, 0.9);
-    --glass-idle: rgba(34, 26, 23, 0.84);
-    --solid: rgb(34, 26, 23);
-    --code-glass: rgba(0, 0, 0, 0.28);
-    --edge: rgba(255, 220, 200, 0.09);
-    --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
-    --text: #efe6df;
-    --text-dim: #a8988d;
-    --fill: rgba(255, 235, 220, 0.08);
-    --fill-soft: rgba(255, 235, 220, 0.06);
-    --ring: rgba(255, 240, 230, 0.8);
-    --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
-    --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
-  }
+:root.dark {
+  --code-glass: rgba(0, 0, 0, 0.28);
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+  --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
+  --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
 }
 
+/* Over the theme's inline tokens, hence !important. */
 @media (prefers-reduced-transparency: reduce) {
-  :root { --glass: Canvas; --glass-idle: Canvas; }
+  :root { --glass: Canvas !important; --glass-idle: Canvas !important; }
 }
 
 * { box-sizing: border-box; }
@@ -469,7 +450,7 @@ button { font: inherit; color: inherit; }
 }
 .ask-strip .who { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; margin-right: 2px; }
 .ask-strip .what { color: var(--text-dim); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ask-strip .chip.answer.primary { background: var(--text); color: var(--glass); }
+.ask-strip .chip.answer.primary { background: var(--accent); color: var(--on-accent); }
 .ask-strip .chip.answer.primary .key { background: transparent; color: inherit; opacity: 0.7; }
 /* A proposed mate's card (4.6): what you sent goes on a line of its own. */
 .ask-strip.proposal .said { flex-basis: 100%; padding: 0 2px; color: var(--text-dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -773,7 +754,7 @@ button { font: inherit; color: inherit; }
   background: var(--fill);
   font-size: 13px;
 }
-.btn.primary { background: var(--text); color: var(--glass); }
+.btn.primary { background: var(--accent); color: var(--on-accent); }
 .btn kbd { font: 11px var(--mono); opacity: 0.7; margin-left: 6px; }
 
 .error-card { display: flex; align-items: center; gap: 8px; }
@@ -966,6 +947,30 @@ button { font: inherit; color: inherit; }
 .voice-settings .voice-words { font: 13px var(--font); padding: 8px 10px; border-radius: 8px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); resize: vertical; }
 .voice-settings small { font-size: 12px; margin: 0 2px; }
 .seg.wide { align-self: stretch; }
+
+/* Look & feel tab (docs/DESIGN.md "Theming"): theme tiles, then swatches. */
+.look .seg { align-self: flex-start; }
+.look-themes { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 6px; }
+.look-theme {
+  flex: none; display: flex; flex-direction: column; gap: 6px; align-items: center;
+  border: 0; background: none; padding: 0; font-size: 12px; color: var(--text-dim);
+}
+.look-theme.on { color: var(--text); font-weight: 600; }
+.look-sample {
+  width: 112px; height: 64px; border-radius: 10px; padding: 8px 10px; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start;
+  box-shadow: inset 0 0 0 1px var(--edge); position: relative;
+}
+.look-theme.on .look-sample { box-shadow: 0 0 0 2px var(--accent), 0 0 0 4px var(--solid); }
+.look-sample .aa { font-size: 19px; font-weight: 500; letter-spacing: -0.02em; line-height: 1; }
+.look-sample .chip { font: 600 9px var(--mono); padding: 1px 4px; border-radius: 4px; }
+.look-sample .pill { position: absolute; right: 10px; bottom: 8px; width: 7px; height: 18px; border-radius: 3px; }
+.look-swatches { display: flex; gap: 8px; padding: 2px; }
+.swatch {
+  width: 22px; height: 22px; border-radius: 50%; border: 0; padding: 0;
+  background: var(--swatch); box-shadow: inset 0 0 0 1px var(--edge);
+}
+.swatch.on { box-shadow: 0 0 0 2px var(--solid), 0 0 0 4px var(--swatch); }
 .seg.wide button { flex: 1; }
 .voice-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .voice-row .rate { display: flex; align-items: center; gap: 6px; font-size: 12px; flex: 1; min-width: 160px; }
@@ -1189,8 +1194,8 @@ button { font: inherit; color: inherit; }
 }
 .onboarding .pill:hover { background: var(--fill); }
 .onboarding .pill:active { transform: scale(0.98); }
-.onboarding .pill.primary { background: var(--text); color: var(--glass); box-shadow: none; }
-.onboarding .pill.primary:hover { background: color-mix(in srgb, var(--text) 88%, transparent); }
+.onboarding .pill.primary { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.onboarding .pill.primary:hover { background: color-mix(in srgb, var(--accent) 88%, transparent); }
 .onboarding .skip { border: 0; background: none; color: var(--text-dim); font-size: 13px; padding: 4px 8px; }
 .onboarding .skip:hover { color: var(--text); }
 .onboarding .link {
@@ -1257,7 +1262,7 @@ button { font: inherit; color: inherit; }
 .ob-badge.ok { color: #1d8a4e; background: color-mix(in srgb, #34c759 16%, transparent); }
 .ob-badge.dim { color: var(--text-dim); background: var(--fill); }
 .ob-badge.warn { color: color-mix(in srgb, var(--ask) 60%, var(--text)); background: color-mix(in srgb, var(--ask) 18%, transparent); }
-@media (prefers-color-scheme: dark) { .ob-badge.ok { color: #5fdc8f; } }
+.dark .ob-badge.ok { color: #5fdc8f; }
 
 .setup-row .row-icon {
   flex: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
@@ -1676,7 +1681,7 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .gh-device .gh-code .icon:hover { background: var(--fill); color: var(--text); }
 .gh-device .gh-help { font-size: 11px; }
 .gh-device .gh-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
-.btn.small.primary { color: var(--glass); }
+.btn.small.primary { color: var(--on-accent); }
 
 .env-editor { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .env-tools { position: absolute; right: 0; top: -22px; display: flex; align-items: center; gap: 4px; }
@@ -2003,7 +2008,7 @@ button.route-chip:hover span { text-decoration: underline; }
 
 /* ---- pull request tab in the side panel: docs/DESIGN.md "Pull request tab" ---- */
 :root { --pr-add: #1a7f37; --pr-del: #cf222e; --pr-add-bg: rgba(46, 160, 67, 0.12); --pr-del-bg: rgba(248, 81, 73, 0.12); --pr-merged: #8250df; }
-@media (prefers-color-scheme: dark) { :root { --pr-add: #3fb950; --pr-del: #f85149; --pr-add-bg: rgba(46, 160, 67, 0.16); --pr-del-bg: rgba(248, 81, 73, 0.16); --pr-merged: #a371f7; } }
+:root.dark { --pr-add: #3fb950; --pr-del: #f85149; --pr-add-bg: rgba(46, 160, 67, 0.16); --pr-del-bg: rgba(248, 81, 73, 0.16); --pr-merged: #a371f7; }
 .pr-glyph { flex: none; color: var(--text-dim); }
 .sub-tab.on .pr-glyph { color: var(--text); }
 .pr-meta { align-items: center; padding-bottom: 6px; flex-wrap: nowrap; white-space: nowrap; }
@@ -2082,7 +2087,7 @@ button.route-chip:hover span { text-decoration: underline; }
 .pr-btn { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--edge); background: var(--fill-soft); color: var(--text); font-size: 12px; }
 .pr-btn:hover:not(:disabled) { background: var(--fill); }
 .pr-btn:disabled { opacity: 0.5; }
-.pr-btn.primary { background: var(--text); color: var(--solid); border-color: transparent; }
+.pr-btn.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .pr-btn.ok { background: var(--pr-add); color: #fff; border-color: transparent; }
 .sub-card > .pr-btn { justify-self: start; margin-top: 4px; }
 .pr-desc { border-top: 1px solid var(--edge); padding-top: 8px; }
@@ -2123,7 +2128,7 @@ button.route-chip:hover span { text-decoration: underline; }
 
 /* ---- inbox stack (⌘0): docs/DESIGN.md "Inbox" ---- */
 :root { --later: #7d6740; }
-@media (prefers-color-scheme: dark) { :root { --later: #d8c29a; } }
+:root.dark { --later: #d8c29a; }
 .inbox {
   width: var(--bar-w);
   margin-bottom: 8px;
@@ -2224,7 +2229,7 @@ button.route-chip:hover span { text-decoration: underline; }
 
 /* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
 :root { --link: #2f6bd3; }
-@media (prefers-color-scheme: dark) { :root { --link: #84b4ff; } }
+:root.dark { --link: #84b4ff; }
 .ref-link {
   color: var(--link); text-decoration: none; border-radius: 3px; cursor: pointer;
   background-image: linear-gradient(currentColor, currentColor); background-size: 100% 1px; background-repeat: no-repeat; background-position: 0 100%;
@@ -2332,8 +2337,6 @@ button.route-chip:hover span { text-decoration: underline; }
 /* ---- the one window (views/Window.tsx) ----------------------------- */
 
 body { background: var(--window-bg); }
-:root { --window-bg: #ebe6e1; }
-@media (prefers-color-scheme: dark) { :root { --window-bg: #16110f; } }
 .window { position: relative; height: 100%; overflow: hidden; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 104px; height: 100%; flex: none; }
