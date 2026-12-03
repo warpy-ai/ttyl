@@ -1,7 +1,8 @@
 # Projects phase 5: plan
 
-Status: proposed, 2026-12-02. Nothing built yet. Execution starts on the
-owner's go.
+Status: built. Every PR below merged by 2026-12-03 (#233 to #247, with
+#236 and #240 keeping test runs out of the agents' homes), each
+review-gated one after the owner's review.
 
 Goal: ttyl finds the projects the owner already works on with other agents
 and brings their recent work in. A **scan** reads Claude Code's, Codex's and
@@ -483,7 +484,8 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
 ## 5.1 The scan
 
 - [x] Depends on: trunk.
-- [ ] Edits: the files in the table above.
+- [x] Edits: the files in the table above, plus `core.rs`, the crate's
+  `Cargo.toml` and `core/scan/tests.rs` (#234).
 - [x] Builds:
   - `scan::run(cfg) -> ScanView`: the file readers and the folder
     resolution in "The data shape", ported from `import_proto.py`, with the
@@ -520,7 +522,7 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   every exclusion; a gitfile that never answers is skipped within its
   timeout; the cache makes an unchanged file cost no read; a native id in
   `native_ids` is skipped.
-- [ ] Live: a throwaway ttyld, read-only against the owner's real agent
+- [x] Live: a throwaway ttyld, read-only against the owner's real agent
   homes. It passes when `GET /v1/import/candidates` lists 22 projects or
   the prototype's count on that day, with the same per-agent session
   counts as `import_proto.py scan --ttyl /tmp/t5/s.sock`, and
@@ -528,6 +530,13 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   wrote. Then `claude -p "say lantern"` in `/tmp/t5/r1` (a `git init`
   folder) and a rescan: the candidate list gains `/tmp/t5/r1` with one
   Claude session. Delete its transcript afterwards.
+  Measured in two parts. #234: 22 of 22 candidates with the prototype's
+  per-agent counts, and the rescan step with a throwaway `CLAUDE_CONFIG_DIR`,
+  since `claude -p` was refused there. The writes `find -newer` found came
+  from the agent catalog at startup, which #236 turned off for test runs.
+  The real `claude -p` step ran in 5.3's and 5.4's live boxes: the scan
+  listed the new folder with its Claude session, and the agent homes matched
+  their before lists once each box's own sessions were moved out.
 - [x] Perf: the scan on the owner's Mac, 10 runs each, against the
   prototype on the same day (66 to 75 ms cold, 10 to 14 ms warm). It fails
   above twice the prototype's median cold or warm, or above 1 second for
@@ -773,7 +782,7 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   Trash; 4 Antigravity `implicit/*.pb` files that don't name it stay.
 - [x] Perf: n/a. One transaction, then 4.7's switch.
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner picks up an imported session from ⌘K.
+- [x] Review gate: the owner picks up an imported session from ⌘K.
 
 ## 5.5 The import sheet
 
@@ -881,7 +890,7 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   with React's double mount). Put together, not measured end to end
   (the browser has no ttyld, and the shell's IPC is left out): first
   paint is about the files' time plus 50 ms, under the 200 ms bar.
-- [ ] Review gate: the owner imports real projects from the sheet.
+- [x] Review gate: the owner imports real projects from the sheet.
 
 ## 5.6 The router picks from the backlog
 
@@ -1025,7 +1034,7 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   Three sends picked up a backlog session (the webhook handler, the red
   build and the flaky login test, each for `eng`).
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner sends a message that a backlog session should
+- [x] Review gate: the owner sends a message that a backlog session should
   get, and undoes one pickup.
 
 ## 5.7 Proposed teams
@@ -1107,7 +1116,7 @@ Cursor's `~/.cursor/projects/private-tmp-t5-*`, and Codex rollouts whose
   997 bytes with 6 titles. One import of the owner's largest project (100
   titles) made a 3,979-byte prompt and answered in 2,745 ms with 3 mates.
 - [x] Tauri shell checks.
-- [ ] Review gate: the owner accepts one proposed mate and declines
+- [x] Review gate: the owner accepts one proposed mate and declines
   another.
 
 ## Questions for the owner
