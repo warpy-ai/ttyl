@@ -126,6 +126,19 @@ const HELPER: &str = r#"case "$req" in
   *) echo 'ttyl-sdk sessions: OpenCode is not signed in' >&2; exit 1 ;;
 esac"#;
 
+/// What every agent in `catalog` that lists says, asked at once.
+async fn list_acp(core: &Core, catalog: &Catalog, deadline: Duration) -> Vec<Listing> {
+    let lists = catalog
+        .listers()
+        .into_iter()
+        .map(|(agent, stamp)| core.list_one(catalog, agent.id, stamp, deadline));
+    futures_util::future::join_all(lists)
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 fn ids(listings: &[Listing]) -> Vec<(&str, Option<usize>)> {
     listings
         .iter()
@@ -137,7 +150,7 @@ fn ids(listings: &[Listing]) -> Vec<(&str, Option<usize>)> {
 async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again() {
     let fx = Fx::new(HELPER, &["agy", "cursor-agent", "opencode", "gemini"]);
 
-    let first = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    let first = list_acp(&fx.core, &fx.catalog, LIST_DEADLINE).await;
 
     assert_eq!(
         ids(&first),
@@ -164,7 +177,7 @@ async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again
 
     // Cursor said it doesn't list: the next scan, and a restarted ttyld's,
     // leave it alone. Gemini CLI is read from its files, never started.
-    let again = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    let again = list_acp(&fx.core, &fx.catalog, LIST_DEADLINE).await;
     assert_eq!(ids(&again), [("antigravity", Some(1)), ("opencode", None)]);
     let restarted = Catalog::new(
         &fx.root.join("data"),
@@ -173,7 +186,7 @@ async fn each_listing_agent_is_asked_and_one_that_doesnt_list_isnt_started_again
         false,
         Vec::new(),
     );
-    fx.core.list_acp(&restarted, LIST_DEADLINE).await;
+    list_acp(&fx.core, &restarted, LIST_DEADLINE).await;
     let asked = fx.asked();
     assert_eq!(asked.iter().filter(|a| *a == "cursor").count(), 1);
     assert!(!asked.iter().any(|a| a == "gemini"));
@@ -185,10 +198,7 @@ async fn a_helper_past_its_deadline_is_killed_with_what_it_started() {
     let fx = Fx::new("sleep 30 & echo $! > straggler; wait", &["agy"]);
     let began = Instant::now();
 
-    let listings = fx
-        .core
-        .list_acp(&fx.catalog, Duration::from_millis(500))
-        .await;
+    let listings = list_acp(&fx.core, &fx.catalog, Duration::from_millis(500)).await;
 
     assert!(began.elapsed() < Duration::from_secs(5));
     assert_eq!(ids(&listings), [("antigravity", None)]);
@@ -275,11 +285,13 @@ async fn a_skipped_agent_is_never_started() {
         agents::skipped(" opencode, "),
     );
 
-    assert!(fx.core.list_acp(&skipping, LIST_DEADLINE).await.is_empty());
+    assert!(list_acp(&fx.core, &skipping, LIST_DEADLINE)
+        .await
+        .is_empty());
     assert_eq!(fx.asked(), Vec::<String>::new());
     assert_eq!(fx.started(), Vec::<String>::new());
 
-    let listed = fx.core.list_acp(&fx.catalog, LIST_DEADLINE).await;
+    let listed = list_acp(&fx.core, &fx.catalog, LIST_DEADLINE).await;
     assert_eq!(ids(&listed), [("opencode", Some(1))]);
     assert_eq!(fx.started(), ["opencode"]);
     assert!(agents::skipped("").is_empty());

@@ -56,6 +56,10 @@ const MAX_RECORD: u64 = 16 << 20;
 const RECENT_MS: i64 = 30 * 24 * 3_600_000;
 /// How long a folder has to answer.
 const PROBE_LIMIT: Duration = Duration::from_secs(2);
+/// How long a round's answers stand for an import. The import names
+/// candidates from the sheet the owner just looked over, which shows the
+/// latest round; an import later than this lists again.
+const ROUND_FRESH: Duration = Duration::from_secs(10 * 60);
 const CACHE_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -790,9 +794,11 @@ type Answer = (&'static str, Option<Arc<acp::Listing>>);
 
 /// One round of asking every listing ACP agent for its sessions (5.5). A
 /// scan that starts while a round is still asking joins it, so a reopened
-/// sheet doesn't start every agent again.
+/// sheet doesn't start every agent again, and the import takes the
+/// answers of a round that began within [`ROUND_FRESH`].
 #[derive(Clone)]
 pub(super) struct Round {
+    began: Instant,
     asked: Arc<[&'static str]>,
     /// The answers so far, in the order they came. Closed once every
     /// agent has answered.
@@ -827,7 +833,7 @@ impl Core {
                 .await
                 .map_err(anyhow::Error::from)?
         };
-        let round = self.round(catalog);
+        let round = self.round(catalog, Duration::ZERO);
         if !stream {
             return self
                 .finish_scan(files, cfg, round, String::new(), |_| {})
@@ -845,13 +851,15 @@ impl Core {
         Ok(first)
     }
 
-    /// The round still asking, or a new one that asks each of `catalog`'s
-    /// listers at once.
-    fn round(self: &Arc<Self>, catalog: Arc<Catalog>) -> Round {
+    /// The round still asking or begun within `fresh`, or a new one that
+    /// asks each of `catalog`'s listers at once.
+    fn round(self: &Arc<Self>, catalog: Arc<Catalog>, fresh: Duration) -> Round {
         let mut slot = self.scan_round.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(round) = slot.as_ref().filter(|r| !r.answers.is_closed()) {
+        let reusable = |r: &&Round| !r.answers.is_closed() || r.began.elapsed() < fresh;
+        if let Some(round) = slot.as_ref().filter(reusable) {
             return round.clone();
         }
+        let began = Instant::now();
         let listers = catalog.listers();
         let asked = listers.iter().map(|(a, _)| a.id).collect();
         let (tx, answers) = watch::channel(Vec::new());
@@ -873,7 +881,11 @@ impl Core {
                 tx.send_modify(|answers| answers.push(answer));
             }
         });
-        let round = Round { asked, answers };
+        let round = Round {
+            began,
+            asked,
+            answers,
+        };
         *slot = Some(round.clone());
         round
     }
@@ -888,7 +900,9 @@ impl Core {
         id: String,
         mut each: impl FnMut(&ScanView),
     ) -> Result<ScanView> {
-        let Round { asked, mut answers } = round;
+        let Round {
+            asked, mut answers, ..
+        } = round;
         let mut asking = asked.to_vec();
         let mut last = None;
         loop {
@@ -937,11 +951,20 @@ impl Core {
         Ok(view)
     }
 
-    /// What a scan reads, with what every ACP agent in `catalog` lists.
+    /// What a scan reads, with what every ACP agent in `catalog` lists, for
+    /// the import: the answers of the round still asking or begun within
+    /// [`ROUND_FRESH`], so the agents the sheet's scan listed aren't
+    /// started again. OpenCode deletes older logs whenever it starts.
     pub(super) async fn listed_config(self: &Arc<Self>, catalog: Arc<Catalog>) -> ScanConfig {
-        let listings = self.list_acp(&catalog, acp::LIST_DEADLINE).await;
+        let mut answers = self.round(catalog, ROUND_FRESH).answers;
+        while answers.changed().await.is_ok() {}
+        let acp = answers
+            .borrow()
+            .iter()
+            .filter_map(|(_, listing)| listing.as_deref().cloned())
+            .collect();
         ScanConfig {
-            acp: listings,
+            acp,
             ..self.scan_config()
         }
     }
