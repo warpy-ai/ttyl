@@ -15,7 +15,7 @@ enum Theme {
         return table
     }()
 
-    private static let look = Look(table.themes[0])
+    private static var look: Look { Paint.shared.look }
 
     // ---- surfaces and text ---------------------------------------------------
 
@@ -51,6 +51,13 @@ enum Theme {
     static let error = dynamic(dark: 0xFF6B6F, light: 0xC2413B)
     static let errorText = dynamic(dark: 0xFF8F8F, light: 0xB3372F)
     static let ok = dynamic(dark: 0x5FD3A7, light: 0x16845C)
+
+    // ---- density -----------------------------------------------------------
+
+    /// A queue row's padding above and below: 11 pt, 8 in Compact.
+    static var rowPadding: CGFloat { Paint.shared.density == .compact ? 8 : 11 }
+    /// The gap between groups: 14 pt, 10 in Compact.
+    static var groupGap: CGFloat { Paint.shared.density == .compact ? 10 : 14 }
 
     // ---- type --------------------------------------------------------------
 
@@ -102,6 +109,48 @@ enum Theme {
 
     static func dynamic(dark: UInt32, light: UInt32) -> Color {
         Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
+    }
+}
+
+/// What the phone paints with. Views read it through `Theme`, so showing
+/// another appearance repaints every view that uses a colour.
+@Observable final class Paint {
+    static let shared: Paint = {
+        let d = UserDefaults.standard
+        return Paint(.shown(phone: d.string(forKey: Prefs.appearance) ?? "", mac: d.string(forKey: Prefs.macAppearance) ?? "",
+                            matching: d.object(forKey: Prefs.matchMac) == nil || d.bool(forKey: Prefs.matchMac)))
+    }()
+
+    private(set) var look: Look
+    private(set) var density: Appearance.Density
+    @ObservationIgnored private var shown: Appearance
+
+    private init(_ a: Appearance) {
+        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+    }
+
+    func show(_ a: Appearance) {
+        guard a != shown else { return }
+        (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+    }
+}
+
+extension Appearance {
+    /// What the phone shows, from what it keeps (`Prefs`): its own
+    /// appearance, and the Mac's while Match the Mac is on.
+    static func shown(phone: String, mac: String, matching: Bool) -> Appearance {
+        Appearance(json: phone).shown(mac: mac.isEmpty ? nil : Appearance(json: mac), matching: matching)
+    }
+}
+
+extension Appearance.SchemeChoice {
+    /// What the app asks of the system: nothing for Auto.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .auto: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
     }
 }
 
