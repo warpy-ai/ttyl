@@ -22,11 +22,15 @@ struct HomeView: View {
                     if mates.isEmpty {
                         VStack(spacing: 0) {
                             TopBar(onHost: { showSettings = true })
-                            if model.connection == .connecting && model.board.host.isEmpty {
-                                Connecting(name: model.pairing?.macName ?? "Mac")
-                            } else {
-                                EmptyHome(onStart: { composing = true })
+                                .launchArrival(0)
+                            Group {
+                                if model.connection == .connecting && model.board.host.isEmpty {
+                                    Connecting(name: model.pairing?.macName ?? "Mac")
+                                } else {
+                                    EmptyHome(onStart: { composing = true })
+                                }
                             }
+                            .launchArrival(1)
                         }
                     } else {
                         queue
@@ -88,43 +92,58 @@ struct HomeView: View {
         let later = mates.filter { board.priority(of: $0) == 5 }
         let done = mates.filter { board.priority(of: $0) == 4 }
         let manyWorkspaces = Set(mates.map(\.workspace)).count > 1
+        let shownDone = showAllDone ? done : Array(done.prefix(4))
+        // The order the rows blur in when the launch splash opens, top down.
+        let header = 2 + (model.briefing == nil ? 0 : 1) + board.proposals.count
+        let workingAt = header + 1 + needs.count
+        let laterAt = workingAt + 1 + working.count
+        let doneAt = laterAt + 1 + later.count
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.groupGap) {
                 TopBar(onHost: { showSettings = true })
+                    .launchArrival(0)
                 ProjectTitles()
+                    .launchArrival(1)
                 HoneycombView(mates: mates, onOpen: open, onPinchOut: { tab = .workspaces })
                     .padding(.horizontal, -16)
                 if let b = model.briefing {
                     BriefingCard(briefing: b, onReview: review, onDismiss: {
                         withAnimation(Motion.settle) { model.dismissBriefing() }
                     })
+                    .launchArrival(2)
                     .transition(Motion.slide(.top, reduce: reduceMotion))
                 }
                 // A new mate proposed for your ask, or by a mate's handoff: it waits for you.
                 ForEach(board.proposals) { r in
                     ProposalCard(route: r, showProject: manyWorkspaces)
+                        .launchArrival(header - 1)
                         .transition(Motion.slide(.top, reduce: reduceMotion))
                 }
                 CountHeader(needs: needs, working: working.count)
+                    .launchArrival(header)
                 if !needs.isEmpty {
-                    group(needs, manyWorkspaces: manyWorkspaces)
+                    group(needs, manyWorkspaces: manyWorkspaces, arriving: header + 1)
                 }
                 if !working.isEmpty {
                     SectionLabel(title: t("Working"), count: working.count)
-                    group(working, manyWorkspaces: manyWorkspaces)
+                        .launchArrival(workingAt)
+                    group(working, manyWorkspaces: manyWorkspaces, arriving: workingAt + 1)
                 }
                 if !later.isEmpty {
                     SectionLabel(title: t("Later"), count: later.count)
-                    group(later, manyWorkspaces: manyWorkspaces)
+                        .launchArrival(laterAt)
+                    group(later, manyWorkspaces: manyWorkspaces, arriving: laterAt + 1)
                 }
                 if !done.isEmpty {
                     SectionLabel(title: t("Done"), count: done.count)
-                    group(showAllDone ? done : Array(done.prefix(4)), manyWorkspaces: manyWorkspaces)
+                        .launchArrival(doneAt)
+                    group(shownDone, manyWorkspaces: manyWorkspaces, arriving: doneAt + 1)
                     if done.count > 4 && !showAllDone {
                         Button(t("Show all {n}", ["n": done.count])) {
                             withAnimation { showAllDone = true }
                         }
                         .buttonStyle(ChipStyle())
+                        .launchArrival(doneAt + 1 + shownDone.count)
                     }
                 }
             }
@@ -140,15 +159,20 @@ struct HomeView: View {
         }
     }
 
-    private func group(_ list: [Mate], manyWorkspaces: Bool) -> some View {
+    /// A card of rows. Under the launch splash the card arrives with its
+    /// first row, at `order`, and each row after it one step later.
+    private func group(_ list: [Mate], manyWorkspaces: Bool, arriving order: Int) -> some View {
         VStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.element.id) { i, m in
-                if i > 0 { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 60) }
-                QueueRow(mate: m, showWorkspace: manyWorkspaces, onOpen: { open(m) })
-                    .transition(Motion.leave(.trailing, reduce: reduceMotion))
+                Group {
+                    if i > 0 { Rectangle().fill(Theme.line).frame(height: 1).padding(.leading, 60) }
+                    QueueRow(mate: m, showWorkspace: manyWorkspaces, onOpen: { open(m) })
+                        .transition(Motion.leave(.trailing, reduce: reduceMotion))
+                }
+                .launchArrival(order + i)
             }
         }
-        .card(18)
+        .background { Color.clear.card(18).launchArrival(order) }
     }
 
     /// An ask opens on its review screen; everything else on the conversation.

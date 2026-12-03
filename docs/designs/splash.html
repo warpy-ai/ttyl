@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ttyl splash</title>
+<!--
+  Three splash concepts for the iPhone app, judged before any Swift: each
+  plays once over a mock home, in warm ink (dark) and warm paper (light).
+  All of them are ordered dithering (8x8 Bayer) in coarse cells, built from
+  the mate tints or the app icon, with ttyl's mark from the icon.
+
+  ?concept=A|B|C  ?scheme=dark|light
+  ?t=0.6      hold one frame (negative: the launch screen)
+  ?rec=1      only the phone
+  ?sheet=1    contact sheet of key frames, every concept, one scheme
+-->
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0b0908; color: #efe6df; font: 13px -apple-system, system-ui, sans-serif; }
+  main { display: flex; gap: 24px; padding: 24px; align-items: flex-start; flex-wrap: wrap; }
+  canvas.phone { width: 393px; height: 852px; border-radius: 48px; box-shadow: 0 0 0 1px #3a302c; }
+  aside { display: grid; gap: 12px; max-width: 340px; }
+  aside button { font: inherit; color: inherit; background: #221a17; border: 1px solid #3a302c; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  aside button[aria-pressed=true] { background: #efe6df; color: #16110f; }
+  aside p { margin: 0; color: #a8988d; line-height: 1.45; }
+  body.rec main { padding: 0; }
+  body.rec aside { display: none; }
+  body.rec canvas.phone { border-radius: 0; box-shadow: none; }
+  .sheet { display: grid; gap: 6px; padding: 16px; }
+  .sheet .row { display: flex; gap: 6px; align-items: center; }
+  .sheet .label { width: 92px; color: #a8988d; }
+  .sheet canvas { width: 196px; height: 426px; border-radius: 22px; }
+  .sheet .times { display: flex; gap: 6px; margin-left: 98px; color: #a8988d; }
+  .sheet .times span { width: 196px; text-align: center; }
+</style>
+</head>
+<body>
+<script>
+// ---- Theme (ios/App/Theme.swift) -------------------------------------------
+
+const hex = n => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+const css = (rgb, a = 1) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
+const SCHEMES = {
+  dark: {
+    bg: 0x16110F, surface: 0x221A17, raised: 0x2E2522, text: 0xEFE6DF, dim: 0xA8988D, faint: 0x948379,
+    edge: [255, 219, 199, 0.09], ask: 0xFFB020, running: 0x6CB4FF, ok: 0x5FD3A7,
+    tints: [0x6CB4FF, 0x5FD3A7, 0xF2B451, 0xF27BA3, 0xA98BFF, 0x4FCFD6, 0xFF8F6B, 0xB4D660, 0xD8C29A],
+  },
+  light: {
+    bg: 0xF2EEEA, surface: 0xFCFAF8, raised: 0xE9E3DD, text: 0x1C1714, dim: 0x62574F, faint: 0x786C63,
+    edge: [41, 20, 10, 0.09], ask: 0xA86400, running: 0x1F6FD1, ok: 0x16845C,
+    tints: [0x1F6FD1, 0x16845C, 0x9A6410, 0xB23A66, 0x6446C8, 0x0E7E86, 0xB44A26, 0x5D7A10, 0x7D6740],
+  },
+};
+function theme(name) {
+  const s = SCHEMES[name], o = { name, glow: hex(name === 'dark' ? 0xFFF3D6 : 0xFFFFFF) };
+  for (const k of Object.keys(s)) {
+    if (k === 'tints') o.tints = s.tints.map(hex);
+    else if (k === 'edge') o.edge = `rgba(${s.edge.join(',')})`;
+    else o[k] = hex(s[k]);
+  }
+  return o;
+}
+
+// ---- Motion -----------------------------------------------------------------
+
+// SwiftUI's .easeOut is cubic-bezier(0, 0, 0.58, 1).
+function bezier(x1, y1, x2, y2) {
+  const f = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * (1 - t) * t * t + t ** 3;
+  return x => {
+    if (x <= 0) return 0; if (x >= 1) return 1;
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 30; i++) { const m = (lo + hi) / 2; if (f(x1, x2, m) < x) lo = m; else hi = m; }
+    return f(y1, y2, (lo + hi) / 2);
+  };
+}
+const easeOut = bezier(0, 0, 0.58, 1);
+
+// Motion.comb: .spring(response: 0.45, dampingFraction: 0.85), from 0 to 1.
+function spring(t, response = 0.45, zeta = 0.85) {
+  if (t <= 0) return 0;
+  const w0 = 2 * Math.PI / response, wd = w0 * Math.sqrt(1 - zeta * zeta);
+  return 1 - Math.exp(-zeta * w0 * t) * (Math.cos(wd * t) + zeta * w0 / wd * Math.sin(wd * t));
+}
+
+
+// ---- the phone ----------------------------------------------------------------
+
+const W = 393, H = 852, CX = W / 2, CY = H / 2;
+const COMB_CELL = 3;   // the comb's halo cells (App/Dither.metal)
+const PX = 4;          // the splash's dither cells: coarser than the comb's
+const BAYER8 = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38,
+  60, 28, 52, 20, 62, 30, 54, 22, 3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25,
+  15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+// The 8×8 Bayer threshold at a cell; `k` shifts the matrix so two decisions
+// in one cell don't share a pattern.
+const bayer = (i, j, k = 0) => (BAYER8[((j + 3 * k) & 7) * 8 + ((i + 5 * k) & 7)] + 0.5) / 64;
+// Home's rows blur in this far apart once the cover lifts (the Mac's streaming text).
+const STAGGER = 0.016, ARRIVE = 0.3;
+
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const smooth = x => { x = clamp01(x); return x * x * (3 - 2 * x); };
+const inOut = x => { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2; };
+
+// ---- ttyl's mark: the icon's crescent and orb (ios/scripts/app-icon.svg) ----------
+
+// On the icon's 64-unit grid. The crescent is the outer disc minus the inner
+// one (SVG widens the 17-unit arc to the half chord, 18.56).
+const MOON = { x: 35.77, y: 32.0, r: 21 }, SHADE = { x: 44.5, y: 27.5, r: 18.56 }, ORB = { x: 41, y: 31, r: 6.2 };
+const CREAM = [hex(0xFFF3D6), hex(0xD9BF86)], BLUE = [hex(0xA9D3FF), hex(0x3F8FE6)];
+
+// The mark, crisp. `wax` slides the shade off (0: crescent, 1: full moon).
+function drawMark(g, mx, my, s, { alpha = 1, wax = 0, clip = null } = {}) {
+  if (alpha <= 0) return;
+  g.save();
+  if (clip) g.clip(clip);
+  g.globalAlpha = alpha;
+  g.translate(mx - 32 * s, my - 32 * s); g.scale(s, s);
+  const shade = new Path2D(); shade.rect(-1e3, -1e3, 2e3, 2e3);
+  const sx = SHADE.x + wax * 34, sy = SHADE.y - wax * 14;
+  shade.moveTo(sx + SHADE.r, sy); shade.arc(sx, sy, SHADE.r, 0, 2 * Math.PI);
+  g.save(); g.clip(shade, 'evenodd');
+  const lin = g.createLinearGradient(14, 11, 53, 53);
+  lin.addColorStop(0, css(CREAM[0])); lin.addColorStop(1, css(CREAM[1]));
+  g.fillStyle = lin; g.beginPath(); g.arc(MOON.x, MOON.y, MOON.r, 0, 2 * Math.PI); g.fill();
+  g.restore();
+  g.globalAlpha = alpha * (1 - wax);
+  const rad = g.createRadialGradient(ORB.x - 2, ORB.y - 2.2, 0, ORB.x - 2, ORB.y - 2.2, ORB.r * 1.6);
+  rad.addColorStop(0, css(BLUE[0])); rad.addColorStop(1, css(BLUE[1]));
+  g.fillStyle = rad; g.beginPath(); g.arc(ORB.x + wax * 20, ORB.y - wax * 8, ORB.r, 0, 2 * Math.PI); g.fill();
+  g.restore();
+}
+
+// What the mark covers at a point (screen points), for drawing it in cells.
+function markAt(x, y, mx, my, s) {
+  const u = (x - mx) / s + 32, v = (y - my) / s + 32;
+  if (Math.hypot(u - ORB.x, v - ORB.y) < ORB.r) return { part: 'orb', k: clamp01(Math.hypot(u - ORB.x + 2, v - ORB.y + 2.2) / (ORB.r * 1.6)) };
+  if (Math.hypot(u - MOON.x, v - MOON.y) < MOON.r && Math.hypot(u - SHADE.x, v - SHADE.y) > SHADE.r)
+    return { part: 'moon', k: clamp01(((u - 14) * 39 + (v - 11) * 42) / (39 * 39 + 42 * 42)) };
+  return null;
+}
+
+// ---- the field: mate tints, dithered ------------------------------------------------
+
+// Soft pools of mate tints that drift a little: slot, centre (fractions of
+// the screen), reach (fraction of its height), drift phase.
+const POOLS = [
+  [4, 0.88, 0.10, 0.42, 0.0], // violet, top right
+  [0, 0.08, 0.22, 0.36, 1.3], // blue, top left
+  [5, 0.52, 0.47, 0.26, 2.1], // cyan, behind the mark
+  [3, 0.04, 0.84, 0.42, 3.4], // pink, bottom left
+  [6, 0.96, 0.72, 0.34, 4.2], // orange, right
+  [2, 0.62, 1.04, 0.34, 5.0], // amber, bottom
+];
+// The spectrum along a moving edge: green to amber, by hue.
+const SPECTRUM = [1, 5, 0, 4, 3, 6, 2];
+
+// A cell of the field: one tint, dithered against its neighbour pool and
+// against the background by how strong the pools are there.
+function fieldCell(th, x, y, t, i, j, develop) {
+  let a = -1, wa = 0, b = -1, wb = 0, sum = 0;
+  for (let n = 0; n < POOLS.length; n++) {
+    const [, px, py, reach, ph] = POOLS[n];
+    const cx = (px + 0.03 * Math.cos(t * 1.1 + ph)) * W, cy = (py + 0.025 * Math.sin(t * 0.9 + ph)) * H;
+    const w = Math.exp(-(((x - cx) ** 2 + (y - cy) ** 2) / (reach * H) ** 2));
+    sum += w;
+    if (w > wa) { b = a; wb = wa; a = n; wa = w; } else if (w > wb) { b = n; wb = w; }
+  }
+  const density = (1 - Math.exp(-2.2 * sum)) * develop;
+  if (density <= bayer(i, j)) return th.bg;
+  const pick = wb / (wa + wb) > bayer(i, j, 1) * 0.5 + 0.25 ? b : a;
+  return th.tints[POOLS[pick][0]];
+}
+
+function spectral(th, s, i, j) {
+  const f = clamp01(s) * (SPECTRUM.length - 1), k = Math.floor(f);
+  return th.tints[SPECTRUM[Math.min(SPECTRUM.length - 1, k + (f - k > bayer(i, j, 2) ? 1 : 0))]];
+}
+
+// ---- cells -------------------------------------------------------------------------
+
+const COLS = Math.ceil(W / PX), ROWS = Math.ceil(H / PX);
+const buf = document.createElement('canvas'); buf.width = COLS; buf.height = ROWS;
+const bufCtx = buf.getContext('2d');
+
+// Fills the screen with square cells: `cell(i, j, x, y)` returns an rgb, or
+// null where home shows through.
+function drawCells(g, cell) {
+  const img = bufCtx.createImageData(COLS, ROWS), px = img.data;
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+    const rgb = cell(i, j, (i + 0.5) * PX, (j + 0.5) * PX);
+    if (!rgb) continue;
+    const o = (j * COLS + i) * 4;
+    px[o] = rgb[0]; px[o + 1] = rgb[1]; px[o + 2] = rgb[2]; px[o + 3] = 255;
+  }
+  bufCtx.putImageData(img, 0, 0);
+  g.save(); g.imageSmoothingEnabled = false; g.drawImage(buf, 0, 0, COLS * PX, ROWS * PX); g.restore();
+}
+
+// A dithered glow: light cells around a point, thinning out.
+function glowCell(th, x, y, gx, gy, reach, strength, i, j) {
+  const d = Math.hypot(x - gx, y - gy);
+  return strength * Math.exp(-((d / reach) ** 2)) > bayer(i, j, 3) ? th.glow : null;
+}
+
+// ---- A: full moon ------------------------------------------------------------------
+// The tint field develops from the launch colour, the mark comes in with a
+// dithered glow, the crescent waxes into a full moon, and the moon opens:
+// it breaks into cells and grows into the hole home shows through, a
+// dithered spectrum on its rim.
+
+const A = {
+  name: 'A', title: 'Full moon', lift: 0.8, reveal: 0.55,
+  get duration() { return this.lift + this.reveal; },
+  launch: th => th.bg,
+  draw(g, th, t) {
+    const s = 2, mx = CX + (MOON.x - 32) * s, develop = smooth(t / 0.32);
+    const appear = smooth((t - 0.05) / 0.28), wax = inOut((t - 0.34) / 0.4);
+    const u = clamp01((t - this.lift) / this.reveal);
+    const R0 = MOON.r * s, far = Math.hypot(Math.max(mx, W - mx), Math.max(CY, H - CY)) + 30;
+    const R = R0 + (far - R0) * u ** 2, rim = 16, open = clamp01((t - this.lift) / 0.16);
+    drawCells(g, (i, j, x, y) => {
+      if (t >= this.lift) {
+        const r = Math.hypot(x - mx, y - CY);
+        if (r < R - rim * 0.4) return (1 - open) > bayer(i, j, 4) ? CREAM[r / R > bayer(i, j, 2) ? 1 : 0] : null;
+        if (r < R + rim * 0.6) {
+          const k = (r - (R - rim * 0.4)) / rim;
+          return 1 - k * 0.7 > bayer(i, j, 5) ? spectral(th, k, i, j) : fieldCell(th, x, y, t, i, j, 1);
+        }
+      } else {
+        const glow = glowCell(th, x, y, mx, CY, 64 + 30 * wax, 0.55 * appear + 0.2 * wax, i, j);
+        if (glow) return glow;
+      }
+      return fieldCell(th, x, y, t, i, j, develop);
+    });
+    if (t < this.lift) drawMark(g, CX, CY, s * (0.94 + 0.06 * appear), { alpha: appear, wax });
+  },
+};
+
+// ---- B: comb dissolve --------------------------------------------------------------
+// All of it in honeycomb cells: the field and the mark develop in Bayer
+// order, then dissolve cell by cell from the mark outward, each cell running
+// through the spectrum as it goes.
+
+const HEX = 3.4, HEX_W = Math.sqrt(3) * HEX, HEX_H = 1.5 * HEX;
+const HEX_PATH = new Path2D();
+for (let k = 0; k < 6; k++) {
+  const a = Math.PI / 3 * k + Math.PI / 6, r = HEX + 0.25;
+  k ? HEX_PATH.lineTo(r * Math.cos(a), r * Math.sin(a)) : HEX_PATH.moveTo(r * Math.cos(a), r * Math.sin(a));
+}
+HEX_PATH.closePath();
+
+const B = {
+  name: 'B', title: 'Comb dissolve', lift: 0.62, sweep: 0.66, jitter: 0.16, flash: 0.12,
+  get duration() { return this.lift + this.sweep + this.jitter; },
+  launch: th => th.bg,
+  draw(g, th, t) {
+    const s = 2.3, develop = smooth(t / 0.32), far = Math.hypot(CX, CY);
+    const pulse = 0.5 + 0.15 * Math.sin(t * 7);
+    const batches = new Map();
+    for (let j = -1; j * HEX_H < H + HEX; j++) for (let i = -1; i * HEX_W < W + HEX_W; i++) {
+      const x = i * HEX_W + (j & 1 ? HEX_W / 2 : 0), y = j * HEX_H;
+      const ii = i + 8, jj = j + 8;
+      let rgb;
+      const gone = this.lift + (Math.hypot(x - CX, y - CY) / far) ** 0.85 * this.sweep + bayer(ii, jj, 4) * this.jitter;
+      if (t >= gone) continue;
+      if (t >= gone - this.flash) rgb = spectral(th, 1 - (gone - t) / this.flash, ii, jj);
+      else {
+        const m = markAt(x, y, CX, CY, s);
+        if (m && develop > bayer(ii, jj, 6)) rgb = (m.part === 'orb' ? BLUE : CREAM)[m.k > bayer(ii, jj, 2) ? 1 : 0];
+        else rgb = glowCell(th, x, y, CX, CY, 78, develop * pulse, ii, jj) ?? fieldCell(th, x, y, t, ii, jj, develop);
+      }
+      const key = rgb.join();
+      (batches.get(key) ?? batches.set(key, new Path2D()).get(key)).addPath(HEX_PATH, new DOMMatrix([1, 0, 0, 1, x, y]));
+    }
+    for (const [key, path] of batches) { g.fillStyle = `rgb(${key})`; g.fill(path); }
+  },
+};
+
+// ---- C: icon to app ----------------------------------------------------------------
+// The app icon at full bleed: its navy, its blue and violet light, dithered,
+// and its mark as big as on the icon, so iOS's zoom from the icon lands on
+// the same picture (the launch screen is the navy and the mark). The light
+// comes from the top right, and so does the sweep: a dithered spectrum that
+// crosses the screen and leaves home behind it.
+
+const ICON = { base: hex(0x14161F), blue: hex(0x2F5288), violet: hex(0x7A4580), mid: hex(0x1E2740) };
+const DIR = (() => { const x = -0.42, y = 1, n = Math.hypot(x, y); return [x / n, y / n]; })();
+const along = (x, y) => (x - W) * DIR[0] + y * DIR[1];
+const SPAN = along(0, H);
+
+function iconCell(x, y, i, j, develop) {
+  const a = clamp01(1 - Math.hypot(x - 0.9 * W, y) / (0.95 * H)) * develop;
+  const b = clamp01(1 - Math.hypot(x - 0.05 * W, y - H) / (0.8 * H)) * develop;
+  if (a * 1.25 > bayer(i, j)) return a * 2.2 - 0.9 > bayer(i, j, 1) ? ICON.blue : ICON.mid;
+  if (b * 1.35 > bayer(i, j, 2)) return b * 2.2 - 0.8 > bayer(i, j, 3) ? ICON.violet : ICON.mid;
+  return ICON.base;
+}
+
+const C = {
+  name: 'C', title: 'Icon to app', lift: 0.6, sweep: 0.8, band: 26, fade: 70,
+  get duration() { return this.lift + this.sweep; },
+  launch: (th, g) => { g.fillStyle = css(ICON.base); g.fillRect(0, 0, W, H); drawMark(g, CX, CY, 2.6); },
+  draw(g, th, t) {
+    const develop = smooth(t / 0.3), u = smooth((t - this.lift) / this.sweep);
+    const F = u * (SPAN + this.band + this.fade + 20) - 10;
+    const orbX = CX + (ORB.x - 32) * 2.6, orbY = CY + (ORB.y - 32) * 2.6;
+    const halo = 0.45 * smooth((t - 0.15) / 0.3) * (0.8 + 0.2 * Math.sin(t * 8));
+    drawCells(g, (i, j, x, y) => {
+      const s = along(x, y);
+      if (t >= this.lift && s < F) {
+        const behind = F - s;
+        if (behind < this.band) return 1 - (behind / this.band) * 0.6 > bayer(i, j, 5) ? spectral(th, behind / this.band, i, j) : iconCell(x, y, i, j, 1);
+        return 1 - (behind - this.band) / this.fade > bayer(i, j, 4) ? iconCell(x, y, i, j, 1) : null;
+      }
+      const d = Math.hypot(x - orbX, y - orbY);
+      if (halo * Math.exp(-((d / 46) ** 2)) > bayer(i, j, 6)) return BLUE[d > 26 ? 1 : 0];
+      return iconCell(x, y, i, j, develop);
+    });
+    // the mark stays crisp ahead of the sweep
+    const ahead = new Path2D();
+    const p = (s, k) => [W + DIR[0] * s + DIR[1] * k, DIR[1] * s - DIR[0] * k];
+    const edge = t >= this.lift ? F : -1e4;
+    [p(edge, -2e3), p(edge, 2e3), p(5e3, 2e3), p(5e3, -2e3)].forEach(([x, y], k) => k ? ahead.lineTo(x, y) : ahead.moveTo(x, y));
+    drawMark(g, CX, CY, 2.6, { clip: ahead });
+  },
+};
+
+const CONCEPTS = { A, B, C };
+
+// One frame, `t` seconds after launch (negative: still the launch screen).
+function render(g, name, schemeName, t) {
+  const th = theme(schemeName), c = CONCEPTS[name];
+  if (t < 0) {
+    const launch = c.launch(th, g);
+    if (launch) { g.fillStyle = css(launch); g.fillRect(0, 0, W, H); }
+  } else {
+    drawHome(g, th, t, c.lift);
+    if (t < c.duration) c.draw(g, th, t);
+  }
+  drawChrome(g, th, c === C && t < c.lift + 0.15);
+}
+
+const GLYPHS = [
+  ['M9.5 7v9.5a2.5 2.5 0 0 0 5 0V5.5a4 4 0 0 0-8 0V17a5.5 5.5 0 0 0 11 0V8'],
+  ['M5 13h14l-1.6 6.2a1 1 0 0 1-1 .8H7.6a1 1 0 0 1-1-.8z', 'M8 13 6.5 4.5h3.5L11 13M16 13l1.5-8.5H14L13 13'],
+  ['M4 14a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z', 'M7 12V8.5a1.5 1.5 0 0 1 1.5-1.5h7A1.5 1.5 0 0 1 17 8.5V12', 'M10 4h4'],
+  ['M12 12C10.5 6 5 4.5 4.5 8.5S9 12 12 12Zm0 0c1.5-6 7-7.5 7.5-3.5S15 12 12 12Zm0 0v8'],
+  ['M9 3v15.5a2 2 0 0 0 4 0V15l2-1.5-2-1.5 2-1.5-2-1.5 2-1.5-2-1.5V3'],
+  ['M5.5 9.5h13a2.5 2.5 0 0 1 0 5h-13a2.5 2.5 0 0 1 0-5z', 'M7 12a1 1 0 1 1-2 0a1 1 0 1 1 2 0', 'M10 12h8'],
+  ['M17 10a5 5 0 1 1-10 0a5 5 0 1 1 10 0', 'M6 15.5h12v3H6zM12 15.5V15'],
+  ['M19 7H7a3 3 0 0 0 0 6h12M19 10H8M5 17h14'],
+  ['M7.5 3 10 21M16.5 3 14 21', 'M14.2 11.5a2.2 2.2 0 1 1-4.4 0a2.2 2.2 0 1 1 4.4 0'],
+].map(ps => ps.map(p => new Path2D(p)));
+
+function glyphAt(g, slot, x, y, size, color, width) {
+  g.save(); g.translate(x - size / 2, y - size / 2); g.scale(size / 24, size / 24);
+  g.strokeStyle = color; g.lineWidth = width * 24 / size; g.lineCap = 'round'; g.lineJoin = 'round';
+  for (const p of GLYPHS[slot]) g.stroke(p);
+  g.restore();
+}
+
+function rrect(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+
+// ---- the mock home ------------------------------------------------------------
+
+const MATES = [ // the comb: centre first, then ring 1
+  { n: 12, slot: 3, state: 'ask' }, { n: 7, slot: 1, state: 'working' }, { n: 3, slot: 0, state: 'settled' },
+  { n: 9, slot: 8, state: 'working' }, { n: 4, slot: 6, state: 'settled' }, { n: 15, slot: 2, state: 'reply' },
+];
+const RING1 = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
+const COMB_Y = 277;
+
+// How far home's entrance has come: the comb unfolds and the rows blur in
+// once the cover lifts. `lift` is null when there's no splash (Reduce Motion).
+function arrival(t, lift, order) {
+  if (lift === null) return 1;
+  return easeOut((t - lift - order * STAGGER) / ARRIVE);
+}
+
+function drawHome(g, th, t, lift) {
+  g.fillStyle = css(th.bg); g.fillRect(0, 0, W, H);
+  const row = (order, draw) => {
+    const a = arrival(t, lift, order);
+    if (a <= 0) return;
+    g.save(); g.globalAlpha = a; if (a < 1) g.filter = `blur(${(8 * (1 - a)).toFixed(2)}px)`;
+    draw(); g.restore();
+  };
+  const text = (s, x, y, size, weight, color, mono = false, align = 'left') => {
+    g.font = `${weight} ${size}px ${mono ? 'ui-monospace, "SF Mono", Menlo, monospace' : '-apple-system, "SF Pro Text", system-ui, sans-serif'}`;
+    g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y);
+  };
+  const capsule = (x, y, w, h, fill) => {
+    rrect(g, x, y, w, h, h / 2); g.fillStyle = css(fill); g.fill(); g.strokeStyle = th.edge; g.lineWidth = 1; g.stroke();
+  };
+
+  // TopBar
+  row(0, () => {
+    capsule(16, 69, 104, 32, th.surface);
+    g.fillStyle = css(th.ok); g.beginPath(); g.arc(31.5, 85, 3.5, 0, 7); g.fill();
+    text('studio', 42, 89.5, 13, 500, css(th.text));
+    g.lineWidth = 2.5; g.strokeStyle = th.edge; g.beginPath(); g.arc(325, 85, 6.75, 0, 7); g.stroke();
+    g.strokeStyle = css(th.dim); g.lineCap = 'round'; g.beginPath(); g.arc(325, 85, 6.75, -Math.PI / 2, -Math.PI / 2 + 2 * Math.PI * 0.42); g.stroke();
+    text('42%', 338, 89.5, 13, 500, css(th.dim), true);
+  });
+  // ProjectTitles
+  row(1, () => {
+    let x = 20;
+    for (const [n, name] of [['1', 'ttyl'], ['2', 'site'], ['3', 'nvim']]) {
+      const w = 36 + name.length * 7.4;
+      capsule(x, 121, w, 32, th.surface);
+      text(n, x + 12, 141, 11, 600, css(th.dim), true);
+      text(name, x + 22, 141.5, 13, 500, css(th.text));
+      text('›', x + w - 14, 141.5, 12, 600, css(th.faint));
+      x += w + 6;
+    }
+  });
+  // The comb: it unfolds ring by ring (Motion.unfold) once the cover lifts.
+  const unfold = ring => lift === null ? 1 : spring(t - lift - ring * 0.03);
+  const placed = MATES.map((m, i) => {
+    const [q, r] = i === 0 ? [0, 0] : RING1[i - 1];
+    const x = CX + 64 * (q + r / 2), y = COMB_Y + 64 * 0.866 * r;
+    const dist = Math.hypot(x - CX, y - COMB_Y), k = Math.min(1.5, dist / 172);
+    const scale = Math.max(0.34, 1 - k * k * 0.62), opacity = Math.max(0.22, Math.min(1, 1.25 - k * 0.75));
+    return { ...m, x, y, d: 46 * scale * (i === 0 ? 1.1 : 1), opacity, ring: i === 0 ? 0 : 1 };
+  });
+  // the empty seventh cell
+  {
+    const [q, r] = RING1[5], x = CX + 64 * (q + r / 2) + 64, y = COMB_Y - 64 * 0.866;
+    g.save(); g.globalAlpha = 0.8 * Math.min(1, unfold(1)); g.setLineDash([3, 4]); g.lineWidth = 1.2; g.strokeStyle = th.edge;
+    g.beginPath(); g.arc(x, y, 46 * 0.78 * 0.82 / 2, 0, 7); g.stroke(); g.restore();
+  }
+  // halos, dithered like the comb's (8×8 Bayer, 3 pt cells)
+  const haloAlpha = Math.min(1, Math.max(0, unfold(2)));
+  if (haloAlpha > 0) {
+    for (const p of placed) {
+      if (p.state !== 'ask' && p.state !== 'working') continue;
+      const r = p.d / 2, reach = p.state === 'ask' ? r * 1.95 : r * 1.4;
+      const color = p.state === 'ask' ? th.ask : th.running, amp = (p.state === 'ask' ? 0.82 : 0.5) * p.opacity * haloAlpha;
+      g.fillStyle = css(color);
+      for (let cy = Math.floor((p.y - reach) / COMB_CELL); cy <= (p.y + reach) / COMB_CELL; cy++) {
+        for (let cx = Math.floor((p.x - reach) / COMB_CELL); cx <= (p.x + reach) / COMB_CELL; cx++) {
+          const dd = Math.hypot((cx + 0.5) * COMB_CELL - p.x, (cy + 0.5) * COMB_CELL - p.y);
+          if (dd > reach) continue;
+          const kk = r / reach, u = dd / reach;
+          const a = u < kk ? amp : u < kk + (1 - kk) * 0.45 ? amp + (amp * 0.22 - amp) * (u - kk) / ((1 - kk) * 0.45)
+            : amp * 0.22 * (1 - (u - kk - (1 - kk) * 0.45) / ((1 - kk) * 0.55));
+          if (a > (BAYER8[((cy % 8) + 8) % 8 * 8 + ((cx % 8) + 8) % 8] + 0.5) / 64) g.fillRect(cx * COMB_CELL, cy * COMB_CELL, COMB_CELL, COMB_CELL);
+        }
+      }
+    }
+  }
+  for (const p of placed) {
+    const u = unfold(p.ring), s = 0.4 + 0.6 * u;
+    if (u <= 0) continue;
+    g.save(); g.globalAlpha = Math.min(1, u); g.translate(p.x, p.y); g.scale(s, s);
+    g.fillStyle = css(th.bg); g.beginPath(); g.arc(0, 0, p.d / 2, 0, 7); g.fill();
+    g.globalAlpha *= p.opacity;
+    const tint = th.tints[p.slot];
+    g.fillStyle = css(tint, 0.16); g.beginPath(); g.arc(0, 0, p.d / 2, 0, 7); g.fill();
+    g.strokeStyle = css(tint, 0.55); g.lineWidth = 1.2; g.stroke();
+    glyphAt(g, p.slot, 0, 0, p.d * 0.5, css(tint), Math.max(1.3, p.d / 22));
+    if (p.state === 'working') {
+      g.strokeStyle = css(th.running); g.lineWidth = p.d / 2 * 0.3 * 0.5; g.lineCap = 'round';
+      g.beginPath(); g.arc(0, 0, p.d / 2 * 1.3 - 2, -0.4, 1.4); g.stroke();
+    }
+    text(`#${p.n}`, 0, p.d / 2 + 14, 10.5, 500, css(p.ring ? th.dim : th.text), true, 'center');
+    g.restore();
+  }
+  // CountHeader
+  row(2, () => {
+    text('2', 20, 444, 34, 500, css(th.text), true);
+    text('need you', 48, 443, 22, 600, css(th.text));
+    text('1 ask · 1 reply', 20, 464, 13, 400, css(th.dim));
+  });
+  const card = (y, n) => { rrect(g, 16, y, W - 32, n * 60, 18); g.fillStyle = css(th.surface); g.fill(); g.strokeStyle = th.edge; g.stroke(); };
+  const queueRow = (y, m, title, note, pill, pillColor, last) => {
+    const tint = th.tints[m];
+    rrect(g, 30, y + 13, 34, 34, 10); g.fillStyle = css(tint, 0.15); g.fill();
+    glyphAt(g, m, 47, y + 30, 18.4, css(tint), 1.55);
+    text(title[0], 76, y + 27, 13, 500, css(th.dim), true);
+    text(title[1], 76 + title[0].length * 8 + 5, y + 27, 15, 600, css(th.text));
+    text(note, 76, y + 45, 13, 400, css(th.dim));
+    g.font = '600 12px -apple-system, system-ui, sans-serif';
+    const pw = g.measureText(pill).width + 20;
+    rrect(g, W - 30 - pw, y + 19, pw, 22, 11); g.fillStyle = css(pillColor, 0.14); g.fill();
+    text(pill, W - 30 - pw / 2, y + 34.5, 12, 600, css(pillColor), false, 'center');
+    if (!last) { g.fillStyle = th.edge; g.fillRect(76, y + 60, W - 92, 1); }
+  };
+  row(3, () => card(478, 2));
+  row(3, () => queueRow(478, 3, ['#12', 'release-notes'], 'Wants to run git push origin main', 'Ask', th.ask));
+  row(4, () => queueRow(538, 8, ['#15', 'docs-pass'], 'Asked which tone you want', 'Reply', th.dim, true));
+  row(5, () => {
+    g.save(); g.font = '600 11px -apple-system, system-ui, sans-serif'; g.letterSpacing = '0.8px';
+    g.fillStyle = css(th.faint); g.fillText('WORKING', 20, 624); g.restore();
+    text('2', 86, 624, 11, 500, css(th.faint), true);
+  });
+  row(6, () => card(636, 2));
+  row(6, () => queueRow(636, 1, ['#7', 'splash'], 'Editing DotField.swift', '2m 14s', th.running));
+  row(7, () => queueRow(696, 6, ['#9', 'themes'], 'Running swift test', '48s', th.running, true));
+  // HomeBar
+  g.save();
+  capsule(16, H - 34 - 8 - 50, W - 32 - 58, 50, th.surface);
+  text('Ask a project or start a mate', 34, H - 34 - 8 - 20, 15, 400, css(th.faint));
+  capsule(W - 16 - 50, H - 34 - 8 - 50, 50, 50, th.surface);
+  g.strokeStyle = css(th.text); g.lineWidth = 2; g.lineCap = 'round'; g.beginPath();
+  g.moveTo(W - 41, H - 77 - 8); g.lineTo(W - 41, H - 65 + 8); g.moveTo(W - 49, H - 67); g.lineTo(W - 33, H - 67); g.stroke();
+  g.restore();
+}
+
+function drawChrome(g, th, onNavy = false) {
+  // status bar and the island, above everything, as on the phone
+  const ink = onNavy ? '#fff' : css(th.text);
+  g.font = '600 17px -apple-system, "SF Pro Text", system-ui, sans-serif'; g.fillStyle = ink; g.textAlign = 'center';
+  g.fillText('9:41', 66, 38);
+  g.fillStyle = '#000'; rrect(g, CX - 62.5, 11, 125, 37, 18.5); g.fill();
+  g.fillStyle = ink;
+  for (let i = 0; i < 4; i++) g.fillRect(296 + i * 5, 35 - 3 - i * 2.4, 3, 3 + i * 2.4);
+  g.beginPath(); g.arc(325, 36, 9, -Math.PI * 0.75, -Math.PI * 0.25); g.lineTo(325, 36); g.fill();
+  rrect(g, 340, 26.5, 25, 12, 3.5); g.strokeStyle = css(th.text, 0.4); g.lineWidth = 1; g.stroke();
+  rrect(g, 342, 28.5, 18, 8, 2); g.fill();
+  g.fillRect(366, 30.5, 1.5, 4);
+  g.fillStyle = ink; g.fillRect(CX - 67, H - 8 - 5, 134, 5);
+}
+
+
+// ---- the page ---------------------------------------------------------------------
+
+window.renderFrame = render;
+window.concepts = Object.fromEntries(Object.values(CONCEPTS).map(c => [c.name, { title: c.title, lift: c.lift, duration: c.duration }]));
+
+const q = new URLSearchParams(location.search);
+let concept = q.get('concept') ?? 'A', scheme = q.get('scheme') ?? 'dark';
+
+function phone() {
+  const c = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+  c.width = W * dpr; c.height = H * dpr; c.className = 'phone';
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  return [c, g];
+}
+
+if (q.has('sheet')) {
+  const times = (q.get('times') ?? '0.1,0.3,0.5,0.7,0.85,1.0,1.15,1.3,1.6').split(',').map(Number);
+  const sheet = document.createElement('div'); sheet.className = 'sheet';
+  sheet.innerHTML = `<div class="times">${times.map(t => `<span>${t.toFixed(2)} s</span>`).join('')}</div>`;
+  for (const c of Object.values(CONCEPTS)) {
+    const r = document.createElement('div'); r.className = 'row';
+    r.innerHTML = `<span class="label">${c.name}<br>${c.title}</span>`;
+    for (const t of times) { const [cv, g] = phone(); cv.className = ''; render(g, c.name, scheme, t); r.append(cv); }
+    sheet.append(r);
+  }
+  document.body.append(sheet);
+} else {
+  if (q.has('rec')) document.body.classList.add('rec');
+  const main = document.createElement('main'), [cv, g] = phone(), aside = document.createElement('aside');
+  main.append(cv, aside); document.body.append(main);
+  window.phoneContext = g;
+  const hold = q.has('t') ? Number(q.get('t')) : null;
+  // a cycle: the launch screen, the splash, then home a while
+  const LAUNCH = 0.5, REST = 1.2;
+  let started = performance.now();
+  const frame = now => {
+    let t = hold ?? (now - started) / 1000 - LAUNCH;
+    if (hold === null && t > CONCEPTS[concept].duration + REST) { started = now; t = -LAUNCH; }
+    render(g, concept, scheme, t);
+    if (hold === null) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  const ui = () => {
+    const c = CONCEPTS[concept];
+    aside.innerHTML = `
+      <div>${Object.values(CONCEPTS).map(k => `<button data-concept="${k.name}" aria-pressed="${k.name === concept}">${k.name}: ${k.title}</button>`).join(' ')}</div>
+      <div>${['dark', 'light'].map(s => `<button data-scheme="${s}" aria-pressed="${s === scheme}">${s}</button>`).join(' ')}</div>
+      <p>${c.duration.toFixed(2)} s; home starts to show at ${c.lift.toFixed(2)} s, its rows blurring in ${STAGGER * 1000} ms apart
+      while the comb unfolds. The home is a mock.</p>`;
+    aside.querySelectorAll('button').forEach(b => b.onclick = () => {
+      concept = b.dataset.concept ?? concept; scheme = b.dataset.scheme ?? scheme;
+      started = performance.now(); ui();
+    });
+  };
+  ui();
+}
+window.ready = true;
+</script>
+</body>
+</html>
