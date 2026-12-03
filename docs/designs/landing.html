@@ -302,7 +302,7 @@ html[data-scheme='light'] .win { box-shadow: 0 0 0 .7px var(--edge-strong), 0 1.
 .greytoggle { margin-top: 20px; }
 .grey .demo-tabs, .grey .legend .sw { filter: grayscale(1); }
 .keysdemo { margin: 40px 0 28px; display: grid; gap: 8px; justify-items: start; }
-.keysdemo .bar { width: 100%; }
+.keysdemo .bar { width: 100%; } .keysdemo .kchip { display: contents; }
 .route { font: 12px var(--mono); color: var(--faint); padding-left: 12px; min-height: 18px; }
 .keys { display: grid; gap: 0; }
 .key { display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: baseline; padding: 8px 0; border-top: .7px solid var(--edge); font-size: 14px; color: var(--text-dim); }
@@ -987,9 +987,17 @@ const SCENES = [
   { at: '', chip: () => `<span class="tgt">${tile(byId('eng'), { bare: 1 })}<span class="n">#1</span>eng</span>`, text: 'use bun, not npm', route: '⌥⏎ steers #1 eng\'s current turn' },
 ];
 let kScene = 0, kStep = 0;
-function kPaint(chip, typed, route, cls = 'typed') {
-  $('#kbar').innerHTML = `${chip || ''}<span class="field ${typed ? cls : ''}">${typed || 'Ask a new mate…  @ picks one, / for commands'}</span><span class="mic">${I.mic}</span>`;
-  $('#kroute').textContent = route || '';
+// The bar is built once and only its parts change, so the chip's pop-in plays
+// once per scene instead of restarting on every typed letter.
+$('#kbar').innerHTML = `<span class="kchip"></span><span class="field"></span><span class="mic">${I.mic}</span>`;
+const kChip = $('#kbar .kchip'), kField = $('#kbar .field'), kRoute = $('#kroute');
+function kPaint(chip, typed, route) {
+  chip = chip || '';
+  if (kChip.dataset.html !== chip) { kChip.innerHTML = chip; kChip.dataset.html = chip; }
+  const html = typed || 'Ask a new mate…  @ picks one, / for commands';
+  if (kField.dataset.html !== html) { kField.innerHTML = html; kField.dataset.html = html; }
+  kField.classList.toggle('typed', !!typed);
+  if (kRoute.textContent !== (route || '')) kRoute.textContent = route || '';
 }
 function kTick() {
   const sc = SCENES[kScene], full = sc.at.length + sc.text.length;
