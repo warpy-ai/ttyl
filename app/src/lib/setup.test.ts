@@ -21,7 +21,6 @@ const base = (): SetupStatus => ({
   tools: [
     { id: 'claude', state: 'ok', version: '2.1.300 (Claude Code)' },
     { id: 'tmux', state: 'ok', version: 'tmux 3.4' },
-    { id: 'bun', state: 'ok', version: '1.3.2' },
   ],
   agent: { id: 'ttyld', state: 'ok' },
   daemon: true,
@@ -85,11 +84,8 @@ describe('agents and Tailscale', () => {
 })
 
 describe('setup', () => {
-  test('tools are ready when every required tool works and ttyld answers', () => {
+  test('tools are ready when ttyld answers', () => {
     expect(toolsReady(base())).toBe(true)
-    const s = base()
-    s.tools.find((t) => t.id === 'bun')!.state = 'missing'
-    expect(toolsReady(s)).toBe(false)
     // tmux is only for the opt-in terminal engine.
     const t = base()
     t.tools.find((x) => x.id === 'tmux')!.state = 'missing'
