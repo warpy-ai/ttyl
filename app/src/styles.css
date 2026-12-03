@@ -2605,6 +2605,7 @@ body { background: var(--window-bg); }
 .project-empty { padding: 8px 6px; font-size: 12px; }
 .project-pick { list-style: none; padding: 2px 0 6px; }
 .project-pick .palette { width: auto; margin: 0; }
+.project-pick .palette-group { display: none; }
 .project-foot {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 8px 16px 10px; box-shadow: inset 0 1px 0 var(--edge); font-size: 12px;
