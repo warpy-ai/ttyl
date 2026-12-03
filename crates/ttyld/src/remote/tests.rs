@@ -253,6 +253,13 @@ fn allowlist() {
 }
 
 #[test]
+fn a_phone_reads_the_macs_appearance_but_never_sets_it() {
+    assert!(allowed(&Method::GET, "/v1/appearance"));
+    assert!(!allowed(&Method::PUT, "/v1/appearance"));
+    assert!(!allowed(&Method::GET, "/v1/appearance/theme"));
+}
+
+#[test]
 fn a_phone_reads_the_agents_and_nothing_beside() {
     assert!(allowed(&Method::GET, "/v1/agents"));
     assert!(!allowed(&Method::POST, "/v1/agents"));

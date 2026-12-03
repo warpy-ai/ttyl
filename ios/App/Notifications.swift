@@ -106,6 +106,10 @@ enum Prefs {
     static let floating = "floatingBubbles"
     /// The phone's own appearance, as `Appearance.json`.
     static let appearance = "appearance"
+    /// Whether the phone shows the Mac's theme and accent. On until turned off.
+    static let matchMac = "matchMac"
+    /// The Mac's appearance as last heard, as `Appearance.json`.
+    static let macAppearance = "macAppearance"
 
     static func inQuietHours(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
         guard defaults.bool(forKey: quietHours) else { return false }

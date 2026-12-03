@@ -9,6 +9,8 @@ struct SettingsView: View {
     @AppStorage(Prefs.notifyErrors) private var errors = true
     @AppStorage(Prefs.quietHours) private var quiet = false
     @AppStorage(Prefs.appearance) private var appearance = ""
+    @AppStorage(Prefs.macAppearance) private var macAppearance = ""
+    @AppStorage(Prefs.matchMac) private var matchMac = true
     @State private var confirmUnpair = false
     @State private var path: [Page] = Self.demoPath
 
@@ -62,7 +64,7 @@ struct SettingsView: View {
                         HStack {
                             Text("Appearance")
                             Spacer()
-                            Text(verbatim: themeName(Theme.table.theme(Appearance(json: appearance).theme)))
+                            Text(verbatim: themeName(Theme.table.theme(Appearance.shown(phone: appearance, mac: macAppearance, matching: matchMac).theme)))
                                 .foregroundStyle(Theme.faint)
                         }
                     }

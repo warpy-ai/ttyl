@@ -33,9 +33,11 @@ struct TtylApp: App {
 struct RootView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(Prefs.appearance) private var appearance = ""
+    @AppStorage(Prefs.macAppearance) private var macAppearance = ""
+    @AppStorage(Prefs.matchMac) private var matchMac = true
 
     var body: some View {
-        let shown = Appearance(json: appearance)
+        let shown = Appearance.shown(phone: appearance, mac: macAppearance, matching: matchMac)
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
             if model.pairing == nil {
@@ -56,7 +58,7 @@ struct RootView: View {
         .animation(.spring(response: 0.35), value: model.toast)
         .tint(Theme.text)
         .preferredColorScheme(shown.scheme.colorScheme)
-        .onChange(of: shown) { _, a in Paint.shared.show(a) }
+        .onChange(of: shown, initial: true) { _, a in Paint.shared.show(a) }
     }
 }
 

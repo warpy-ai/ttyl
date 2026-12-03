@@ -44,6 +44,8 @@ public enum StreamEvent: Equatable, Sendable {
     case route(RouteView)
     /// A session started, or its title, state, mate or project changed.
     case session(SessionView)
+    /// The owner picked another look on the Mac.
+    case appearance(Appearance)
     case other(String)
 }
 
@@ -60,7 +62,7 @@ public struct StreamFrame: Equatable, Sendable {
 extension StreamFrame: Decodable {
     enum Key: String, CodingKey {
         case type, seq, mates, approvals, mate, id, mateId, message, approval
-        case usage, workspace, n, alert, artifact, comment, route, session
+        case usage, workspace, n, alert, artifact, comment, route, session, appearance
     }
 
     public init(from decoder: Decoder) throws {
@@ -108,6 +110,8 @@ extension StreamFrame: Decodable {
             event = .route(try c.decode(RouteView.self, forKey: .route))
         case "session":
             event = .session(try c.decode(SessionView.self, forKey: .session))
+        case "appearance":
+            event = .appearance(try c.decode(Appearance.self, forKey: .appearance))
         default:
             event = .other(type)
         }

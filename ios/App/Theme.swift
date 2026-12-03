@@ -115,7 +115,11 @@ enum Theme {
 /// What the phone paints with. Views read it through `Theme`, so showing
 /// another appearance repaints every view that uses a colour.
 @Observable final class Paint {
-    static let shared = Paint(Appearance(json: UserDefaults.standard.string(forKey: Prefs.appearance) ?? ""))
+    static let shared: Paint = {
+        let d = UserDefaults.standard
+        return Paint(.shown(phone: d.string(forKey: Prefs.appearance) ?? "", mac: d.string(forKey: Prefs.macAppearance) ?? "",
+                            matching: d.object(forKey: Prefs.matchMac) == nil || d.bool(forKey: Prefs.matchMac)))
+    }()
 
     private(set) var look: Look
     private(set) var density: Appearance.Density
@@ -128,6 +132,14 @@ enum Theme {
     func show(_ a: Appearance) {
         guard a != shown else { return }
         (shown, look, density) = (a, Look(Theme.table.theme(a.theme), accent: a.accent), a.density)
+    }
+}
+
+extension Appearance {
+    /// What the phone shows, from what it keeps (`Prefs`): its own
+    /// appearance, and the Mac's while Match the Mac is on.
+    static func shown(phone: String, mac: String, matching: Bool) -> Appearance {
+        Appearance(json: phone).shown(mac: mac.isEmpty ? nil : Appearance(json: mac), matching: matching)
     }
 }
 

@@ -1,19 +1,36 @@
 import SwiftUI
 import TtylKit
 
-/// Settings › Appearance (docs/DESIGN.md, "On the iPhone"): the scheme, the
-/// theme, the accent and the density, kept on this phone. Each choice
-/// paints at once.
+/// Settings › Appearance (docs/DESIGN.md, "On the iPhone"): Match the Mac,
+/// then the scheme, the theme, the accent and the density, kept on this
+/// phone. While it matches the Mac, the theme and the accent are the Mac's.
+/// Each choice paints at once.
 struct AppearanceView: View {
+    @EnvironmentObject var model: AppModel
     @AppStorage(Prefs.appearance) private var stored = ""
+    @AppStorage(Prefs.macAppearance) private var mac = ""
+    @AppStorage(Prefs.matchMac) private var matchMac = true
     @AppStorage(Prefs.floating) private var floating = true
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let a = Appearance(json: stored)
+        let a = Appearance.shown(phone: stored, mac: mac, matching: matchMac)
         let scheme: Scheme = colorScheme == .dark ? .dark : .light
         let theme = Theme.table.theme(a.theme)
         List {
+            Section {
+                Toggle(isOn: matching) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Match the Mac")
+                        Text("Use the Mac's theme and accent").font(.system(size: 12.5)).foregroundStyle(Theme.faint)
+                    }
+                }
+            } header: {
+                Text(verbatim: model.board.host.isEmpty ? (model.pairing?.macName ?? "Mac") : model.board.host)
+            } footer: {
+                Text("On by default. Turn it off to give this iPhone its own look.")
+            }
+            .listRowBackground(Theme.surface)
             Section("Color scheme") {
                 Picker("Color scheme", selection: set(\.scheme)) {
                     Text("Auto").tag(Appearance.SchemeChoice.auto)
@@ -33,6 +50,8 @@ struct AppearanceView: View {
                     }
                 }
                 .padding(.vertical, 8)
+                .disabled(matchMac)
+                .opacity(matchMac ? 0.55 : 1)
             }
             .listRowBackground(Theme.surface)
             Section("Accent") {
@@ -47,6 +66,8 @@ struct AppearanceView: View {
                     }
                 }
                 .padding(.vertical, 6)
+                .disabled(matchMac)
+                .opacity(matchMac ? 0.55 : 1)
             }
             .listRowBackground(Theme.surface)
             Section("Layout") {
@@ -74,6 +95,15 @@ struct AppearanceView: View {
         .background(Theme.bg)
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// Turning Match the Mac off starts the phone's own look from the Mac's,
+    /// so nothing jumps.
+    private var matching: Binding<Bool> {
+        Binding(get: { matchMac }, set: { on in
+            if !on, !mac.isEmpty { stored = Appearance.shown(phone: stored, mac: mac, matching: true).json }
+            matchMac = on
+        })
     }
 
     private func change(_ edit: (inout Appearance) -> Void) {
