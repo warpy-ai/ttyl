@@ -915,73 +915,75 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             )
           )}
         </span>
-        {nameError ? (
-          <span className="state name-error" role="alert" title={nameError}>
-            {nameError}
-          </span>
-        ) : (
-          <span className="state">{stateText}</span>
-        )}
-        {away && (
-          <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
-            {t('in {project}', { project: away })}
-          </span>
-        )}
-        {mate.branch && (
-          <span className="branch-chip mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>
-            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
-              <circle cx="3" cy="2.5" r="1.3" />
-              <circle cx="3" cy="9.5" r="1.3" />
-              <circle cx="9" cy="4" r="1.3" />
-              <path d="M3 3.8v4.4M9 5.3c0 2-2.5 2-6 3" />
-            </svg>
-            {mate.branch}
-          </span>
-        )}
-        {(mate.prs ?? []).slice(-3).map((pr) => (
-          <button
-            key={`${pr.repo}#${pr.number}`}
-            className={`pr-chip ${pr.state}`}
-            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? `. ${t('It settles when this merges.')}` : ''} ${t('Click to open it in the side panel, ⌘-click for GitHub.')}`}
-            onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: e.metaKey })}
-          >
-            <span className="dot" />#{pr.number}
-          </button>
-        ))}
-        {mate.suggested_name && !mate.name && (
-          <span style={{ display: 'flex', gap: 2 }}>
+        <span className="box-info">
+          {nameError ? (
+            <span className="state name-error" role="alert" title={nameError}>
+              {nameError}
+            </span>
+          ) : (
+            <span className="state">{stateText}</span>
+          )}
+          {away && (
+            <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
+              {t('in {project}', { project: away })}
+            </span>
+          )}
+          {mate.branch && (
+            <span className="branch-chip mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+                <circle cx="3" cy="2.5" r="1.3" />
+                <circle cx="3" cy="9.5" r="1.3" />
+                <circle cx="9" cy="4" r="1.3" />
+                <path d="M3 3.8v4.4M9 5.3c0 2-2.5 2-6 3" />
+              </svg>
+              {mate.branch}
+            </span>
+          )}
+          {(mate.prs ?? []).slice(-3).map((pr) => (
             <button
-              className="suggest"
-              onClick={() => bridge.api('PATCH', `/v1/mates/${mateId}`, { name: mate.suggested_name })}
-              title={t('Accept this name')}
+              key={`${pr.repo}#${pr.number}`}
+              className={`pr-chip ${pr.state}`}
+              title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? `. ${t('It settles when this merges.')}` : ''} ${t('Click to open it in the side panel, ⌘-click for GitHub.')}`}
+              onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: e.metaKey })}
             >
-              {tx('call me {name}?', { name: <span className="mono">{mate.suggested_name}</span> })}
+              <span className="dot" />#{pr.number}
             </button>
+          ))}
+          {mate.suggested_name && !mate.name && (
+            <span style={{ display: 'flex', gap: 2 }}>
+              <button
+                className="suggest"
+                onClick={() => bridge.api('PATCH', `/v1/mates/${mateId}`, { name: mate.suggested_name })}
+                title={t('Accept this name')}
+              >
+                {tx('call me {name}?', { name: <span className="mono">{mate.suggested_name}</span> })}
+              </button>
+              <button
+                className="icon-btn"
+                aria-label={t('Dismiss name')}
+                onClick={() => bridge.api('PATCH', `/v1/mates/${mateId}`, { dismiss_suggestion: true })}
+              >
+                ×
+              </button>
+            </span>
+          )}
+          <span className="sessions-anchor">
             <button
-              className="icon-btn"
-              aria-label={t('Dismiss name')}
-              onClick={() => bridge.api('PATCH', `/v1/mates/${mateId}`, { dismiss_suggestion: true })}
+              className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
+              title={t('Sessions (⌘⇧S): switch to a saved one, start a new one or pick one up from the backlog')}
+              aria-haspopup="listbox"
+              aria-expanded={sessionsOpen}
+              // The switcher keeps the keyboard, so a click on the chip closes it instead of reopening it.
+              onMouseDown={(e) => sessionsOpen && e.preventDefault()}
+              onClick={() => setSessionsOpen((o) => !o)}
             >
-              ×
+              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
+                <rect x="2" y="4" width="8" height="6" rx="1.3" />
+                <path d="M3.5 2h5" />
+              </svg>
+              <span>{currentTitle ?? t('New session')}</span>
             </button>
           </span>
-        )}
-        <span className="sessions-anchor">
-          <button
-            className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
-            title={t('Sessions (⌘⇧S): switch to a saved one, start a new one or pick one up from the backlog')}
-            aria-haspopup="listbox"
-            aria-expanded={sessionsOpen}
-            // The switcher keeps the keyboard, so a click on the chip closes it instead of reopening it.
-            onMouseDown={(e) => sessionsOpen && e.preventDefault()}
-            onClick={() => setSessionsOpen((o) => !o)}
-          >
-            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
-              <rect x="2" y="4" width="8" height="6" rx="1.3" />
-              <path d="M3.5 2h5" />
-            </svg>
-            <span>{currentTitle ?? t('New session')}</span>
-          </button>
         </span>
         {pane.tabs}
         <button
@@ -1004,11 +1006,11 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" /></svg>
           </button>
         )}
-        <button className="icon-btn" title={t('Minimize (⌘M)')} onClick={() => bridge.hideBox(mateId)}>
+        <button className="icon-btn spare" title={t('Minimize (⌘M)')} onClick={() => bridge.hideBox(mateId)}>
           <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
         </button>
         <button
-          className={`icon-btn${attached ? ' on' : ''}`}
+          className={`icon-btn spare${attached ? ' on' : ''}`}
           title={attached ? t('Leave focus mode (⌘⇧F)') : t('Focus: attach to the input bar and hide the others (⌘⇧F)')}
           aria-pressed={attached}
           onClick={() => bridge.toggleFocus(mateId)}
