@@ -118,6 +118,17 @@ export function moveTab(order: number[], n: number, before: number | null): numb
   return i < 0 ? [...rest, n] : [...rest.slice(0, i), n, ...rest.slice(i)]
 }
 
+/** Row `order` with `n` moved one shown tab left (-1) or right (1), or null
+ * at the end. Right lands just after the next shown tab, ahead of whatever
+ * follows it in "…". */
+export function nudgeTab(order: number[], shown: number[], n: number, by: -1 | 1): number[] | null {
+  const vis = order.filter((x) => shown.includes(x))
+  const j = vis.indexOf(n) + by
+  if (j < 0 || j >= vis.length) return null
+  const rest = order.filter((x) => x !== n)
+  return moveTab(order, n, by < 0 ? vis[j]! : (rest[rest.indexOf(vis[j]!) + 1] ?? null))
+}
+
 export function Workspaces({ bridge, state, target, setTarget, active, setActive, reserve = 16 }: Props) {
   // The tab under the pointer, for its card: where the card drops, under it.
   const [hover, setHover] = useState<{ n: number; x: number; y: number } | null>(null)
@@ -137,7 +148,12 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const sent = useRef<number[] | null>(null)
   const placed = workspacesOf(state.rosters, list.keys(), (n) => list.get(n)?.pos)
   useEffect(() => {
-    if (sent.current && sent.current.join() === placed.map((w) => w.n).join()) (sent.current = null), setOrder(null)
+    // Compared on the workspaces both sides know, so one created or removed
+    // while the PUT is in flight doesn't leave the local order stuck.
+    const s = sent.current
+    if (!s) return
+    const now = placed.map((w) => w.n)
+    if (s.filter((n) => now.includes(n)).join() === now.filter((n) => s.includes(n)).join()) (sent.current = null), setOrder(null)
   })
   const ordered = order ? [...placed].sort((a, b) => (order.indexOf(a.n) + 1 || Infinity) - (order.indexOf(b.n) + 1 || Infinity)) : placed
   // Each project's mates in ⌘-key order: the lead, its own mates, its guests (lib/project.ts).
@@ -276,11 +292,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
 
   /** Moves workspace `n` one shown tab left (-1) or right (1). */
   function nudge(n: number, by: -1 | 1) {
-    const row = groups.map((w) => w.n)
-    const vis = row.filter((x) => shownNow.current.includes(x))
-    const j = vis.indexOf(n) + by
-    if (j < 0 || j >= vis.length) return
-    saveOrder(moveTab(row, n, by < 0 ? vis[j]! : (vis[j + 1] ?? null)))
+    const next = nudgeTab(groups.map((w) => w.n), shownNow.current, n, by)
+    if (next) saveOrder(next)
   }
 
   // Drag a tab along the row to reorder it: the row follows the pointer,
@@ -406,7 +419,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 // A tile's own click opens its mate; anywhere else shows the workspace.
                 onClick={(e) => {
                   // The click that ends a drag isn't a click.
-                  if (tabDragged.current) return void (tabDragged.current = false)
+                  if (tabDragged.current) return
                   if (!(e.target as Element).closest('.tile-btn')) void show(w)
                 }}
                 onPointerDown={(e) => {
@@ -437,7 +450,10 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                   const d = tabDrag.current
                   tabDrag.current = null
                   if (!d?.moved) return
+                  // Swallows the click this release fires, and only that one: released
+                  // off the tab there's no click, and the flag mustn't eat the next.
                   tabDragged.current = true
+                  setTimeout(() => (tabDragged.current = false))
                   setLifted(null)
                   if (d.order.join() === placed.map((g) => g.n).join()) setOrder(null)
                   else saveOrder(d.order)

@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { OVERFLOW, foldTabs, moveTab, tabOrder, tabWidth } from './Workspaces.tsx'
+import { OVERFLOW, foldTabs, moveTab, nudgeTab, tabOrder, tabWidth } from './Workspaces.tsx'
 
 describe('a tab', () => {
   test('its stack stops at three tiles: more mates only add "+N"', () => {
@@ -26,6 +26,17 @@ describe('the tab order', () => {
     expect(moveTab([1, 2, 3, 4], 1, 4)).toEqual([2, 3, 1, 4])
     expect(moveTab([1, 2, 3, 4], 2, null)).toEqual([1, 3, 4, 2])
     expect(moveTab([1, 2, 3], 2, 3)).toEqual([1, 2, 3])
+  })
+
+  test('move left/right steps over shown tabs and stays ahead of folded ones', () => {
+    // 1 2 3 shown, 4 5 folded into "…".
+    const shown = [1, 2, 3]
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 2, 1)).toEqual([1, 3, 2, 4, 5])
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 2, -1)).toEqual([2, 1, 3, 4, 5])
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 1, -1)).toBeNull()
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 3, 1)).toBeNull()
+    // A folded tab between shown ones is stepped over, not landed after.
+    expect(nudgeTab([1, 4, 2, 3, 5], shown, 1, 1)).toEqual([4, 2, 1, 3, 5])
   })
 
   test('folding keeps the row order, not number order', () => {
