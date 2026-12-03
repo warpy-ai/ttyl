@@ -47,6 +47,7 @@ import { Inbox, inboxRows, rowId, type InboxRow } from './Inbox.tsx'
 import { paletteActions, type PaletteAction } from '../lib/palette.ts'
 import { useRuns } from '../lib/team.ts'
 import { backlogActions, pickUp, pickupActions, useBacklog } from '../lib/backlog.ts'
+import { close as closePrompt, EMPTY, open as openPrompt, syncOptions, type Prompt, type Slot } from '../lib/prompt.ts'
 import {
   addNote,
   compose,
@@ -326,12 +327,29 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (modelMenu) void loadAgents(bridge)
   }, [modelMenu, bridge])
   const [, setCommandsVersion] = useState(0)
-  // ⌘K from any ttyl window opens the palette here; again closes it.
+  // ---- one prompt over the bar (docs/PROJECTS-PHASE-6.md, 6.0) ----
+  const [slot, setSlot] = useState<Slot>(EMPTY)
+  const prompt = slot.prompt
+  /** Opens `p` in place of the prompt or palette that is open. */
+  const show = (p: Prompt) => (setPalette(false), setSlot((s) => openPrompt(s, p)))
+  /** Closes `p` if it is still the one open: a roster that loses focus late never closes the next. */
+  const dismiss = (p: Prompt) => setSlot((s) => (s.prompt === p ? closePrompt(s) : s))
+  // ⌘K from any ttyl window opens the palette here; again closes it. It
+  // closes the open prompt first, as Esc would, so the prompt never comes back.
   const [palette, setPalette] = useState(false)
-  useEffect(() => bridge.onPalette(() => setPalette((p) => !p)), [bridge])
+  const paletteOpen = useRef(palette)
+  paletteOpen.current = palette
+  useEffect(
+    () =>
+      bridge.onPalette(() => {
+        if (!paletteOpen.current) setSlot(closePrompt)
+        setPalette(!paletteOpen.current)
+      }),
+    [bridge],
+  )
 
   // ---- the inbox stack (⌘0, docs/DESIGN.md "Inbox") ----
-  const [inbox, setInbox] = useState(false)
+  const inbox = prompt?.kind === 'inbox'
   const [expanded, setExpanded] = useState<Set<Attention>>(() => new Set(['needs_you']))
   const [sel, setSel] = useState<string | null>(null)
   const [archivedList, setArchivedList] = useState<ArchivedMate[]>([])
@@ -357,7 +375,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   function openInbox() {
     setNow(Date.now())
-    setPalette(false)
     setLaterMenu(null)
     bridge.api<ArchivedMate[]>('GET', '/v1/archived').then(setArchivedList, () => setArchivedList([]))
     bridge.api<SessionView[]>('GET', '/v1/sessions/settled').then(setSettledList, () => setSettledList([]))
@@ -366,12 +383,12 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const exp = new Set<Attention>(['needs_you', first])
     setExpanded(exp)
     selectRow(inboxRows(g, [], [], exp)[0])
-    setInbox(true)
+    show({ kind: 'inbox' })
     input.current?.focus()
   }
 
   function closeInbox() {
-    setInbox(false)
+    setSlot((s) => (s.prompt?.kind === 'inbox' ? closePrompt(s) : s))
     setLaterMenu(null)
   }
 
@@ -666,8 +683,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [lastRoute, setLastRoute] = useState<(SentRoute & { open: boolean }) | null>(null)
   const lastRouteRef = useRef(lastRoute)
   lastRouteRef.current = lastRoute
-  /** The route whose new mate the roster picker asks for. */
-  const [reassigning, setReassigning] = useState<RouteView | null>(null)
   // The chip goes after 30 seconds; ⌘K keeps both moves until the next send.
   const [, setChipGone] = useState(0)
   useEffect(() => {
@@ -745,9 +760,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
 
   const moveRef = useRef<(r: RouteView, move: RouteMove) => void>(() => {})
   moveRef.current = (r, move) => {
-    setPalette(false)
-    if (move === 'undo') void undoRoute(r)
-    else setReassigning(r)
+    if (move === 'undo') (setPalette(false), void undoRoute(r))
+    else show({ kind: 'reassign', route: r })
   }
   // A route chip's menu in a box.
   useEffect(() => bridge.onAskRoute(({ route: r, move }) => moveRef.current(r, move)), [bridge])
@@ -764,7 +778,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [proposals, setProposals] = useState<RouteView[]>([])
   /** The proposal ⌘K "Answer the proposal…" put on the card. */
   const [pickedProposal, setPickedProposal] = useState<string | null>(null)
-  const [answering, setAnswering] = useState(false)
   useEffect(() => {
     // An older ttyld has none.
     const load = () => void bridge.api<RouteView[]>('GET', '/v1/routes/proposed').then(setProposals, () => setProposals([]))
@@ -950,6 +963,11 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   }, [mention?.[1], leadingRun, open, text, wsList, workspace])
 
   useEffect(() => setActive(0), [options.length])
+  // The menu is a prompt too: it opens over what is typed, and once Esc or
+  // ⌘K shuts it, it stays shut until the text changes.
+  const hasOptions = options.length > 0
+  useEffect(() => setSlot((s) => syncOptions(s, text, hasOptions)), [text, hasOptions])
+  const menu = prompt?.kind === 'options' && hasOptions
   // A long menu scrolls; keep the picked row in sight.
   useEffect(() => {
     document.querySelector('.bar-float .popover .row.active')?.scrollIntoView?.({ block: 'nearest' })
@@ -1054,8 +1072,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           ),
         archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
         sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
-        reassignRun: (r) => r.active && setMoving(r.active),
-        pickUp: () => setPickup('list'),
+        reassignRun: (r) => r.active && show({ kind: 'move', session: r.active }),
+        pickUp: () => show({ kind: 'pickup', session: null }),
         // An explicit new mate: with no target, the router picks one.
         newMate: () => (setTarget([{ kind: 'new', name: '' }]), focus()),
         everyMate: () => (setTarget([{ kind: 'all' }]), focus()),
@@ -1084,7 +1102,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         setRole: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askRole(m.id)),
         undoRoute: () => movableRoute && moveRef.current(movableRoute, 'undo'),
         reassignRoute: () => movableRoute && moveRef.current(movableRoute, 'reassign'),
-        answerProposal: () => (setPalette(false), setAnswering(true)),
+        answerProposal: () => show({ kind: 'answer' }),
       },
     )
   }
@@ -1092,10 +1110,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // ---- a session or a run's step to another mate (docs/PROJECTS-PHASE-4.md, 4.7) ----
   /** The newest runs, for ⌘K's "Reassign the current step of …". */
   const runs = useRuns(bridge)
-  /** The session whose new mate the roster picker asks for. */
-  const [moving, setMoving] = useState<SessionView | null>(null)
   // A box's session menu or the huddle's run row.
-  useEffect(() => bridge.onAskReassign((s) => (setPalette(false), setMoving(s))), [bridge])
+  useEffect(() => bridge.onAskReassign((s) => show({ kind: 'move', session: s })), [bridge])
 
   /** Gives session `s`, with its messages, to mate `c`. Its mate wraps it up first when it is working in it. */
   async function reassignSession(s: SessionView, c: MateView) {
@@ -1133,15 +1149,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   // ---- a backlog session to a mate (docs/PROJECTS-PHASE-5.md, 5.4) ----
   /** The active project's backlog, for ⌘K's "Pick up from the backlog…". */
   const backlog = useBacklog(bridge, workspace)
-  /** ⌘K's backlog list, or the session whose mate the roster picker asks for. */
-  const [pickup, setPickup] = useState<'list' | SessionView | null>(null)
-  /** Another palette or prompt is up: the pickup never shows beside it. */
-  const otherPrompt = palette || answering || reassigning !== null || moving !== null
-  // It closes for good then, and when the project changes, so it never comes back on its own.
-  useEffect(() => {
-    if (pickup && otherPrompt) setPickup(null)
-  }, [pickup, otherPrompt])
-  useEffect(() => setPickup(null), [workspace])
+  // The pickup closes when the project changes: its list was that project's.
+  useEffect(() => setSlot((s) => (s.prompt?.kind === 'pickup' ? closePrompt(s) : s)), [workspace])
 
   /** Mate `c` picks `s` up, and moves in once it is idle. */
   async function pickUpSession(s: SessionView, c: MateView) {
@@ -1297,7 +1306,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       }
       return
     }
-    if (inbox && !options.length && inboxKey(e)) return e.preventDefault()
+    if (inbox && inboxKey(e)) return e.preventDefault()
     if (ask) {
       // ⌥1–9 picks an option; ⌘⏎ allows or merges; ⌘⌫ (on an empty field)
       // denies or sends a merge back. Plain keys always type.
@@ -1314,13 +1323,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     }
     // A proposed mate's card, with the field empty: ⏎ starts it, 1–9 gives
     // the message to that mate, Esc puts it back.
-    if (proposal && !options.length && !attachedRef.current.length) {
+    if (proposal && !menu && !attachedRef.current.length) {
       const k = proposalKey(e, text, givable(proposal))
       if (k === 'accept') return (e.preventDefault(), void acceptProposal(proposal))
       if (k === 'back') return (e.preventDefault(), void putBack(proposal))
       if (typeof k === 'number' && giveTo(proposal, k)) return e.preventDefault()
     }
-    if (options.length) {
+    if (menu) {
+      // Esc shuts the menu and keeps what you typed; a second Esc clears it.
+      if (e.key === 'Escape') return (e.preventDefault(), setSlot(closePrompt))
       if (e.key === 'ArrowDown') return (e.preventDefault(), setActive((a) => (a + 1) % options.length))
       if (e.key === 'ArrowUp') return (e.preventDefault(), setActive((a) => (a - 1 + options.length) % options.length))
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
@@ -1450,7 +1461,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       {/* Menus float above the bar and everything on it: they cover the
           cards for a moment instead of pushing them up. */}
       <div className="bar-float">
-        {inbox && !palette && (
+        {inbox && (
           <Inbox
             groups={groups}
             settled={settled}
@@ -1474,65 +1485,70 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             }}
           />
         )}
-        {reassigning && !palette && (
+        {prompt?.kind === 'reassign' && (
           // ⌘R: the project's roster, 1–9 or a name, then ⏎.
           <Palette
-            actions={reassignList(reassigning)}
-            placeholder={reassigning.state === 'proposed' ? t('Give it to… 1–9 or a name, then ⏎') : t('Reassign to… 1–9 or a name, then ⏎')}
+            key="reassign"
+            actions={reassignList(prompt.route)}
+            placeholder={prompt.route.state === 'proposed' ? t('Give it to… 1–9 or a name, then ⏎') : t('Reassign to… 1–9 or a name, then ⏎')}
             digits
             onClose={(ran) => {
-              setReassigning(null)
+              dismiss(prompt)
               if (!ran) input.current?.focus()
             }}
           />
         )}
-        {answering && !palette && (
+        {prompt?.kind === 'answer' && (
           // ⌘K "Answer the proposal…": the picked one goes on the card.
           <Palette
+            key="answer"
             actions={proposalList()}
             placeholder={t('Which proposal? It goes on the card')}
             onClose={() => {
-              setAnswering(false)
+              dismiss(prompt)
               input.current?.focus()
             }}
           />
         )}
-        {moving && !palette && !reassigning && !answering && (
+        {prompt?.kind === 'move' && (
           // A session's new mate: its project's roster, 1–9 or a name, then ⏎.
           <Palette
-            actions={sessionReassignList(moving)}
-            placeholder={t('Reassign “{title}” to… 1–9 or a name, then ⏎', { title: moving.title })}
+            key="move"
+            actions={sessionReassignList(prompt.session)}
+            placeholder={t('Reassign “{title}” to… 1–9 or a name, then ⏎', { title: prompt.session.title })}
             digits
             onClose={(ran) => {
-              setMoving(null)
+              dismiss(prompt)
               if (!ran) input.current?.focus()
             }}
           />
         )}
-        {pickup === 'list' && !otherPrompt && (
+        {prompt?.kind === 'pickup' && !prompt.session && (
           // ⌘K "Pick up from the backlog…": newest first, typed to filter.
           <Palette
-            actions={backlogActions(backlog, Date.now(), setPickup)}
+            key="pickup-list"
+            actions={backlogActions(backlog, Date.now(), (s) => show({ kind: 'pickup', session: s }))}
             placeholder={t('Pick up which session? Type to filter, then ⏎')}
             onClose={(ran) => {
-              setPickup(null)
+              dismiss(prompt)
               if (!ran) input.current?.focus()
             }}
           />
         )}
-        {pickup && pickup !== 'list' && !otherPrompt && (
+        {prompt?.kind === 'pickup' && prompt.session && (
           // Its project's roster, 1–9 or a name, then ⏎.
           <Palette
-            actions={pickupActions(pickup, open, (s, c) => void pickUpSession(s, c))}
-            placeholder={t('Who picks up “{title}”? 1–9 or a name, then ⏎', { title: pickup.title })}
+            key="pickup"
+            actions={pickupActions(prompt.session, open, (s, c) => void pickUpSession(s, c))}
+            placeholder={t('Who picks up “{title}”? 1–9 or a name, then ⏎', { title: prompt.session.title })}
             digits
             onClose={(ran) => {
-              setPickup(null)
+              dismiss(prompt)
               if (!ran) input.current?.focus()
             }}
           />
         )}
-        {options.length > 0 && !palette && (
+        {menu && (
           <div className="popover glass" role="listbox">
             {options.map((o, i) => (
               <div
@@ -1551,7 +1567,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             ))}
           </div>
         )}
-        {stashOpen && stashList.length > 0 && !options.length && (
+        {stashOpen && stashList.length > 0 && !menu && (
           <div className="popover stash-list glass" role="listbox" aria-label={t('Stashed drafts')} onMouseLeave={() => setStashOpen(false)}>
             {stashList.map((s) => (
               <div key={s.id} className="row" role="option" aria-selected={false} onMouseDown={(e) => (e.preventDefault(), restoreStash(s))}>
@@ -1611,7 +1627,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         />
       )}
       {cmdNote && !form && !modelMenu && <div className="cmd-note glass">{cmdNote}</div>}
-      {queued.length > 0 && askMate && !options.length && (
+      {queued.length > 0 && askMate && !menu && (
         <QueueStrip
           items={queued}
           mate={askMate}
@@ -1621,7 +1637,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           onRemove={(q) => void queueAction(q, 'remove')}
         />
       )}
-      {ask && askMate && !options.length && !shows(askMate.id) && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
+      {ask && askMate && !menu && !shows(askMate.id) && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
       {(notes.length > 0 || contextIds.length > 0) && (
         <NotesStrip
           notes={notes}
@@ -1634,7 +1650,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       {(attached.length > 0 || saving > 0) && (
         <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
       )}
-      {proposal && !options.length && (
+      {/* The card and the chip belong to the project, not to a key: the
+          palette hides them while it is open, and they show again after. */}
+      {proposal && !menu && !palette && (
         <Proposal
           r={proposal}
           from={proposal.from ? open.find((c) => c.id === proposal.from) : undefined}
@@ -1645,7 +1663,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           onBack={() => void putBack(proposal)}
         />
       )}
-      {routeChip && (
+      {routeChip && !palette && (
         <RouteStrip
           r={routeChip}
           line={routeLine(routeChip, nameOfMate)}
