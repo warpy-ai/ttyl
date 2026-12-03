@@ -1,0 +1,56 @@
+import { Glyph, tintVar } from '../lib/glyphs.tsx'
+import { t } from '../lib/i18n/index.ts'
+import { guestIn } from '../lib/roster.ts'
+import type { MateView } from '../lib/types.ts'
+
+/**
+ * A mate's tile (docs/DESIGN.md, "Workspaces"): its clip glyph in its tint
+ * on a rounded square of that tint, with the mate's marks in its corners:
+ * its number bottom-left (`num`, in a tab's stack), the "?" or "!" badge
+ * top-right, the unread dot bottom-right, the Later crescent top-left, and a
+ * globe at its foot for a global mate, on a dashed rim where it is a guest
+ * of workspace `n`.
+ */
+export function Tile({ mate: c, n, num = false }: { mate: MateView; n?: number; num?: boolean }) {
+  return (
+    <span className="mate-tile" style={{ '--t': tintVar(c.slot) } as React.CSSProperties}>
+      <Glyph slot={c.slot} />
+      {num && <span className="tile-num">{c.number}</span>}
+      <Badge c={c} />
+      {c.status === 'waiting' && c.unread > 0 && <span className="tile-unread" />}
+      {c.later_until != null && (
+        <span className="tile-later" title={t('Later')}>
+          <svg viewBox="0 0 24 24" aria-hidden>
+            <path d="M15.5 2.5A9.5 9.5 0 1 0 21.5 17 7.5 7.5 0 0 1 15.5 2.5Z" />
+          </svg>
+        </span>
+      )}
+      {c.global && <GlobalMark guest={n != null && guestIn(c, n)} />}
+    </span>
+  )
+}
+
+/**
+ * The top-right badge. `error` is always the red "!" and `ask` keeps its
+ * amber, so the two states that need the owner read at a glance; a mate's
+ * emoji only changes what sits inside (docs/DESIGN.md, "Badge emoji").
+ */
+function Badge({ c }: { c: MateView }) {
+  if (c.status === 'error') return <span className="tile-badge error">!</span>
+  const emoji = c.status === 'stalled' ? null : c.status_emoji
+  if (c.status === 'ask') return emoji ? <span className="tile-badge ask emoji" aria-hidden>{emoji}</span> : <span className="tile-badge ask">?</span>
+  return emoji ? <span className="tile-badge emoji" aria-hidden>{emoji}</span> : null
+}
+
+/** A global mate's globe; in a project it was invited into, on a dashed rim, a guest's. */
+function GlobalMark({ guest }: { guest: boolean }) {
+  return (
+    <span className={`tile-globe${guest ? ' guest' : ''}`} title={guest ? t('Global, invited here') : t('Global')} aria-hidden>
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.2">
+        <circle cx="6" cy="6" r="4.6" />
+        <ellipse cx="6" cy="6" rx="2" ry="4.6" />
+        <path d="M1.6 6h8.8" />
+      </svg>
+    </span>
+  )
+}

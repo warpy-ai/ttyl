@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use clap::{Parser, Subcommand, ValueEnum};
@@ -138,30 +138,34 @@ async fn print_headers(socket: PathBuf, id: &str, profile: &str) -> anyhow::Resu
     Ok(())
 }
 
-/// `bun <script>` from the release bundle, or from the repo in development.
-fn default_bun_command(bundled: &str, source: &str, fallback: &str) -> String {
-    let exe = std::env::current_exe().ok();
-    let candidates = [
-        exe.as_ref()
-            .and_then(|e| e.parent())
-            .map(|d| d.join("../Resources/channel").join(bundled)),
-        Some(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../../channel/src")
-                .join(source),
-        ),
-    ];
-    for c in candidates.into_iter().flatten() {
-        if c.exists() {
-            let c = c.canonicalize().unwrap_or(c);
-            return format!("bun {}", c.display());
-        }
+/// How ttyld starts a worker role, `channel` or `sdk`: the compiled
+/// `ttyl-worker` beside ttyld (the app's Contents/MacOS, or the CLI
+/// tarball), else the repo's source on Bun in development, else
+/// `bun ttyl-<role>`.
+fn default_worker(exe_dir: Option<&Path>, role: &str, source: &str) -> Vec<String> {
+    if let Some(worker) = exe_dir
+        .map(|d| d.join("ttyl-worker"))
+        .filter(|w| w.is_file())
+    {
+        return vec![worker.display().to_string(), role.into()];
     }
-    fallback.into()
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../channel/src")
+        .join(source);
+    if source.exists() {
+        let source = source.canonicalize().unwrap_or(source);
+        return vec!["bun".into(), source.display().to_string()];
+    }
+    vec!["bun".into(), format!("ttyl-{role}")]
 }
 
-fn split(cmd: &str) -> (String, Vec<String>) {
-    let mut parts = cmd.split_whitespace().map(str::to_owned);
+/// A command from the command line, split on whitespace.
+fn words(cmd: &str) -> Vec<String> {
+    cmd.split_whitespace().map(str::to_owned).collect()
+}
+
+fn split(cmd: Vec<String>) -> (String, Vec<String>) {
+    let mut parts = cmd.into_iter();
     (parts.next().unwrap_or_default(), parts.collect())
 }
 
@@ -201,18 +205,20 @@ async fn main() -> anyhow::Result<()> {
     let socket = args.socket.unwrap_or_else(|| data_dir.join("ttyld.sock"));
     ttyld::terms::set_socket(&socket);
     let profiles_dir = args.profiles_dir.unwrap_or_else(paths::profiles_dir);
-    let channel_command: Vec<String> = args
-        .channel_command
-        .unwrap_or_else(|| default_bun_command("index.js", "index.ts", "bun ttyl-channel"))
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect();
-
-    let sdk_command = args
-        .sdk_command
-        .unwrap_or_else(|| default_bun_command("sdk.js", "sdk-main.ts", "bun ttyl-sdk"));
+    let exe_dir = std::env::current_exe()
+        .and_then(|e| e.canonicalize())
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf));
+    let channel_command = match &args.channel_command {
+        Some(cmd) => words(cmd),
+        None => default_worker(exe_dir.as_deref(), "channel", "index.ts"),
+    };
+    let sdk_command = match &args.sdk_command {
+        Some(cmd) => words(cmd),
+        None => default_worker(exe_dir.as_deref(), "sdk", "sdk-main.ts"),
+    };
     let sdk_engine = || -> Box<dyn Engine> {
-        let (program, rest) = split(&sdk_command);
+        let (program, rest) = split(sdk_command.clone());
         Box::new(CommandEngine::new(program, rest).with_env("TTYL_CLAUDE", &args.claude))
     };
     let subscription: Box<dyn Engine> = match args.engine {
@@ -226,7 +232,7 @@ async fn main() -> anyhow::Result<()> {
             let cmd = args
                 .engine_command
                 .ok_or_else(|| anyhow::anyhow!("--engine command needs --engine-command"))?;
-            let (program, rest) = split(&cmd);
+            let (program, rest) = split(words(&cmd));
             Box::new(CommandEngine::new(program, rest))
         }
     };
@@ -317,4 +323,27 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runs_the_worker_beside_ttyld_else_the_repo_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = default_worker(Some(dir.path()), "sdk", "sdk-main.ts");
+        assert_eq!(source[0], "bun");
+        assert!(
+            source[1].ends_with("/channel/src/sdk-main.ts"),
+            "{source:?}"
+        );
+
+        let worker = dir.path().join("ttyl-worker");
+        std::fs::write(&worker, "").unwrap();
+        assert_eq!(
+            default_worker(Some(dir.path()), "sdk", "sdk-main.ts"),
+            [worker.display().to_string(), "sdk".into()]
+        );
+    }
 }

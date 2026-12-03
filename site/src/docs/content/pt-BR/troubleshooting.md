@@ -9,7 +9,7 @@ description: Confira a configuração com o ttyl doctor, ache o log do daemon e 
 ttyl doctor
 ```
 
-Ele confere o Claude Code, o Bun, o serviço em segundo plano e o login do Claude Code, igual a **Configuração…** no menu da barra de menus.
+Ele confere o Claude Code, o serviço em segundo plano e o login do Claude Code, igual a **Configuração…** no menu da barra de menus.
 
 ## Logs {#logs}
 
