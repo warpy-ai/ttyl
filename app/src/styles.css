@@ -2251,13 +2251,17 @@ body { background: var(--window-bg); }
 .window-bar .bar { max-width: calc(100vw - 16px); }
 /* Tiles here glide into place: quick, no overshoot. */
 /* A box's place. Its radius is the box's, so the status outline follows it. */
+/* Boxes glide to new places on Hyprland's curve and a new one pops in, as
+   the native boxes did before the one window (#39): fast off the mark, a
+   soft landing with a hint of overshoot. */
 .window .tile {
+  --slide: cubic-bezier(0.05, 0.9, 0.1, 1.05);
   border-radius: 12px;
-  transition: left 200ms var(--ease), top 200ms var(--ease), width 200ms var(--ease), height 200ms var(--ease);
-  animation: window-tile-in 160ms var(--ease);
+  transition: left 380ms var(--slide), top 380ms var(--slide), width 380ms var(--slide), height 380ms var(--slide);
+  animation: window-tile-in 380ms var(--slide);
 }
 .window .tile.still { transition: none; }
-@keyframes window-tile-in { from { opacity: 0; transform: scale(0.98); } }
+@keyframes window-tile-in { from { transform: scale(0.85); } }
 @media (prefers-reduced-motion: reduce) { .window .tile { transition: none; animation: none; } }
 .window-sheet {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 10; display: flex; justify-content: center;
