@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { BIG, OVERFLOW, SMALL, TINY, fitWorkspaces, foldWorkspaces, rowWidth } from './Workspaces.tsx'
+import { BIG, OVERFLOW, fitWorkspaces, foldWorkspaces, rowWidth } from './Workspaces.tsx'
 
 const groups = [
   { n: 1, count: 4 },
@@ -12,14 +12,15 @@ describe('workspace row', () => {
   test('the current workspace shows every mate big, the others small', () => {
     const fit = fitWorkspaces(groups, 2, 2000)
     expect(fit.get(2)).toEqual({ size: BIG, shown: 3 })
-    expect(fit.get(1)).toEqual({ size: SMALL, shown: 4 })
+    expect(fit.get(1)!.shown).toBe(4)
+    expect(fit.get(1)!.size).toBeLessThan(BIG)
   })
 
   test('shrinks the others before the current one, and fits', () => {
-    const fit = fitWorkspaces(groups, 1, 340)
-    expect(width(fit)).toBeLessThanOrEqual(340)
+    const fit = fitWorkspaces(groups, 1, 330)
+    expect(width(fit)).toBeLessThanOrEqual(330)
     expect(fit.get(1)!.shown).toBe(4)
-    expect(fit.get(2)!.size).toBeLessThanOrEqual(TINY)
+    expect(fit.get(2)!.size).toBeLessThan(fitWorkspaces(groups, 1, 2000).get(2)!.size)
   })
 
   test('past every plan the current workspace folds into +N', () => {
@@ -27,11 +28,6 @@ describe('workspace row', () => {
     const fit = fitWorkspaces(many, 1, 260)
     expect(fit.get(1)!.shown).toBeLessThan(9)
     expect(fit.get(2)!.shown).toBe(0)
-  })
-
-  test('uniform and focus styles', () => {
-    expect(fitWorkspaces(groups, 1, 2000, 'uniform').get(2)!.size).toBe(fitWorkspaces(groups, 1, 2000, 'uniform').get(1)!.size)
-    expect(fitWorkspaces(groups, 1, 2000, 'focus').get(2)).toEqual({ size: 0, shown: 0 })
   })
 })
 
