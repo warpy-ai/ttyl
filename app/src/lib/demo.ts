@@ -225,11 +225,13 @@ export function createDemoBridge(): Shell {
     return list
   }
   // New messages go into their mate's current session, and the owner's
-  // first one names it.
+  // first one names it. A message that names its session (a pickup's
+  // history) touches that one, not the session the mate is leaving.
   const emitEvent = events.emit.bind(events)
   events.emit = (ev) => {
     const c = ev.type === 'message' ? mates.get(ev.message.mate_id) : undefined
-    const s = c?.session ? sessions.get(c.id)?.find((x) => x.id === c.session) : undefined
+    const into = ev.type === 'message' ? (ev.message.session ?? c?.session) : undefined
+    const s = c && into ? sessions.get(c.id)?.find((x) => x.id === into) : undefined
     if (ev.type === 'message' && s) {
       ev.message.session ??= s.id
       s.updated_at = now()
@@ -1570,6 +1572,20 @@ export function createDemoBridge(): Shell {
     ['user', 'Dark mode for the settings window'],
     ['mate', 'Done for the tabs and lists. The color pickers still draw on white.'],
   ])
+
+  // ---- `?switcher`: a long session switcher (docs/PROJECTS-PHASE-6.md, 6.4) ----
+  // research has 200 sessions and project 1's backlog 500, for the switcher's perf box.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('switcher')) {
+    const research = mates.get('c_demo1')!
+    const list = sessionsOf(research)
+    for (let i = 1; i <= 200; i++)
+      list.push({ ...newSession(research, `Saved session ${i}: ${['tray', 'release', 'recall', 'vibrancy', 'pricing'][i % 5]} notes`), state: 'done', outcome: `What session ${i} left: notes and a next step.`, updated_at: now() - (i + 60) * 3_600_000 })
+    for (let i = 1; i <= 500; i++)
+      imported(['claude', 'codex', 'gemini'][i % 3]!, `Backlog ${i}: ${['flaky test', 'docs pass', 'perf trace', 'login bug', 'csv export'][i % 5]}`, '~/code/ttyl', (i + 12) * 3_600_000, [
+        ['user', `What is left in backlog ${i}?`],
+        ['mate', 'A short answer.'],
+      ])
+  }
 
   /**
    * `POST /v1/sessions/:id/pickup`, as ttyld's rules: the demo's mates move
