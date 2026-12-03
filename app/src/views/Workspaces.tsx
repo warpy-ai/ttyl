@@ -29,8 +29,12 @@ import { t, tx } from '../lib/i18n/index.ts'
 /** Tiles a tab's stack shows; the rest count as "+N". */
 export const STACK = 3
 
-/** The gap between tabs, in px (styles.css, .ws-row). */
-const GAP = 3
+/**
+ * The gap between tabs, in px. The row takes it from here, so the fold math
+ * and the layout can't drift. It clears two tabs' status outlines, which each
+ * draw 2.5 px outside their tab (StatusOutline).
+ */
+export const GAP = 8
 /** The "…" button's width with its gap, in px (styles.css, .ws-overflow). */
 export const OVERFLOW = 26 + GAP
 /** Room kept free so a hovered tab can spread its stack apart. */
@@ -337,7 +341,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const carded = card && groups.find((w) => w.n === card.n)
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
-      <div className="ws-row" ref={row} role="toolbar" aria-label={t('Workspaces')} style={{ maxWidth: room }}>
+      <div className="ws-row" ref={row} role="toolbar" aria-label={t('Workspaces')} style={{ maxWidth: room, gap: GAP }}>
         {glow && <span className="ws-glow" aria-hidden style={{ transform: `translate(${glow.x}px, ${glow.y}px)`, width: glow.w, height: glow.h }} />}
         {groups
           .filter((w) => shown.includes(w.n))

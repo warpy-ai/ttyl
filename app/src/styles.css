@@ -55,7 +55,7 @@ button { font: inherit; color: inherit; }
 /* ---- workspace tabs (views/Workspaces.tsx), in the window's title bar -- */
 
 .ws-strip { position: relative; }
-.ws-row { --spring: cubic-bezier(0.3, 1.25, 0.45, 1); position: relative; display: flex; align-items: center; gap: 3px; width: max-content; }
+.ws-row { --spring: cubic-bezier(0.3, 1.25, 0.45, 1); position: relative; display: flex; align-items: center; width: max-content; }
 /* The current tab's highlight, sliding to it. */
 .ws-glow {
   position: absolute; left: 0; top: 0; border-radius: 9px; pointer-events: none;
