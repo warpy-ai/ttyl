@@ -102,7 +102,6 @@ button { font: inherit; color: inherit; }
   transition: width 320ms var(--spring), height 320ms var(--spring), opacity 200ms var(--ease), transform 160ms var(--ease);
 }
 .ws .dock-icon > svg:not(.ring) { width: calc(var(--ic) * 0.58); height: calc(var(--ic) * 0.58); transition: width 320ms var(--spring), height 320ms var(--spring); }
-.ws .dock-icon .ring { width: calc(var(--ic) + 6px); height: calc(var(--ic) + 6px); }
 .ws:not(.active) .dock-icon { opacity: 0.72; }
 .ws:not(.active) .dock-icon:hover { opacity: 1; }
 .ws.small .dock-icon .passed { display: none; }
@@ -200,9 +199,6 @@ button { font: inherit; color: inherit; }
 }
 @keyframes key-hint-in { from { opacity: 0; transform: translate(-50%, -40%); } }
 @media (prefers-reduced-motion: reduce) { .dock-icon .key-hint { animation: none; } }
-/* `box-shadow: none`: Tailwind (Rare UI) also has a `.ring` utility that
-   would draw a white square around the status ring. */
-.dock-icon .ring { position: absolute; inset: -3px; pointer-events: none; overflow: visible; box-shadow: none; }
 .dock-icon .badge {
   position: absolute;
   top: -5px;
@@ -249,6 +245,10 @@ button { font: inherit; color: inherit; }
   animation: fade-out 3s var(--ease) forwards;
 }
 
+/* A status outline (components/StatusOutline.tsx): its host's rounded
+   border, 2.5 px outside it. */
+.status-outline { position: absolute; left: -2.5px; top: -2.5px; pointer-events: none; overflow: visible; fill: none; stroke-width: 1.5; }
+.ws.error { animation: shake 360ms var(--ease) 1; }
 .ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
 /* With `pathLength="100"` and a dash of 100 then a gap of 100, the offset runs
    empty (100), full (0), then empty again from the start (-100). */
