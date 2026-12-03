@@ -492,15 +492,32 @@ the decision; the other choices are kept for the record.
 
 ## Left open
 
-Found while building phase 6, outside its PRs:
-- ⌘1–⌘9 open the mate's box but leave the keyboard in the input bar, so
-  ⌘⇧S straight after ⌘1 does nothing.
-- ⌘K "Archive {name}…" on a closed box has the timing 6.4 fixed for the
-  switcher (`askArchive` after `openBox`).
-- Three boxes side by side in an 800-pixel window overlapped a header's
-  name with its tabs. Not checked on main.
-- `POST /v1/import` started the ACP agents again instead of reusing the
-  scan's answers (from phase 5). Fixed outside this plan: the import takes
-  the latest scan round's lists when it is still asking or began in the
-  last 10 minutes.
+Found while building phase 6, outside its PRs.
 
+Fixed after the phase:
+- ⌘⇧S straight after ⌘1 did nothing, since ⌘1 leaves the keyboard in the
+  input bar. ⌘⇧S in the bar now opens the addressed mate's switcher
+  (#260).
+- ⌘K "Archive {name}…" and "Edit role" on a closed box: the ask now waits
+  for the box, and the box shows its conversation. Boxes now open on
+  their conversation rather than a terminal (#260).
+- A box header's name drew under its chips and tabs, and its buttons ran
+  past the box, in narrow boxes. The name now truncates, the chips clip,
+  and narrow headers show tab icons only (#259).
+- `POST /v1/import` started the ACP agents again instead of reusing the
+  scan's answers (from phase 5). The import now takes the latest scan
+  round's lists when it is still asking or began in the last 10 minutes
+  (#258).
+
+Still open:
+- ⌘J marks the box focused but leaves the caret in the input bar, so
+  arrows and Space still go to the bar. SPEC says ⌘J moves the keyboard
+  to the box.
+- Boxes don't re-tile when the window is resized: boxes opened at 800
+  pixels stay in two columns at 1100.
+- At 680 pixels, the queued-messages strip above the input bar runs past
+  the window's edges.
+- On a pickup's brief path, the mate answers each waiting note with its
+  own filler line (from phase 5, 5.4).
+- 6.6's review gate: nobody has tried the phone's project screen on a
+  phone.
