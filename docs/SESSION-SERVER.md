@@ -1,6 +1,6 @@
 # ttyl session server — a Rex-style ttyld
 
-Status: draft spec, 2026-11-29. Nothing here is built yet beyond what "What ttyld has today" lists. The open decisions are at the end.
+Status: draft spec, 2026-11-29, with its status updated 2026-12-03. Session terminals landed in PR 129 (merged 2026-11-29). Nothing else here is built beyond what "What ttyld has today" lists. The open decisions are at the end.
 
 ## Goal
 
@@ -36,7 +36,7 @@ From Rex's own API catalog (`rex api list --json`, API revision 27, as vendored 
 | Tailnet listener | `remote.rs`: tailnet addresses only, port 37130, `tailscale whois` same user and untagged, paired bearer token, phone allowlist | One fixed scope (phone). Plain HTTP inside WireGuard |
 | Control plane | REST over `/v1/*`, plus `/v1/stream` WebSocket with `hello`, `epoch`, `seq` and `?since=` resume (`stream.rs`, protocol 2) | No client identity, no revision negotiation, no catalog |
 | Self-description | `ttyl mcp` tools, `docs/SPEC.md` | Nothing machine-readable; Swift and TypeScript types are written by hand |
-| Terminals | PR 129 (open, not merged): `terms.rs` with portable-pty, 256 KB scrollback, `/v1/mates/{id}/terms`, `/v1/terms/{id}/io` WebSocket, `ttyl term` | Terminal bytes share the auth path of everything else; no resume offset; no tickets; terminals die with ttyld |
+| Terminals | PR 129 (merged 2026-11-29): `terms.rs` with portable-pty, 256 KB scrollback, `/v1/mates/{id}/terms`, `/v1/terms/{id}/io` WebSocket, `ttyl term` | Terminal bytes share the auth path of everything else; no resume offset; no tickets; terminals die with ttyld |
 | Restore | Mates resume their agent session after a restart (`channel/src/sdk.ts` keeps the session id; Codex and ACP keep theirs) | Terminals don't come back |
 | Status from programs | Mate status comes from the channel | No OSC parsing in terminals |
 | Agents drive the server | `ttyl mcp`, `ttyl` CLI | Mates can't open or read tabs yet |
@@ -232,7 +232,7 @@ Each phase ships alone and keeps older clients working.
 | --- | --- | --- | --- |
 | 1 | Revisions, client ids, principals, `/v1/whoami`, `/v1/clients`, audit by client, `Idempotency-Key` | M | — |
 | 2 | Catalog with schemars, scopes drive the allowlist, `/llms.txt`, generated Swift and TypeScript, CI freshness check | M | — |
-| 3 | Data plane: tickets, `/v1/data`, offsets, driver and Take over; app's TerminalView moves to it | M | PR 129 merged |
+| 3 | Data plane: tickets, `/v1/data`, offsets, driver and Take over; app's TerminalView moves to it | M | PR 129 (merged) |
 | 4 | Terminals survive restarts, Program Resume rules, OSC 7501, 9, 777, 9;4 | M | Phase 3 |
 | 5 | Terminals on the iPhone (view, Take over, typing toggle), device scopes in Settings | M | Phases 3 and 4 |
 | 6 | Mate tab tools in the channel | S | Phase 3 |
@@ -254,4 +254,4 @@ Each phase ships alone and keeps older clients working.
 4. **Shared tabs.** ttyld keeps each mate's tab list so every client shows the same tabs (recommended), or each client keeps its own.
 5. **Built-in Tailscale.** Later, after phase 7 (recommended), or now, so people without the Tailscale app can pair a phone.
 
-Phase 3 builds on the terminals in PR 129, so that PR needs to land first.
+Phase 3 builds on the terminals PR 129 landed.

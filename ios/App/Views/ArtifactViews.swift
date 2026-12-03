@@ -222,7 +222,7 @@ struct ArtifactSheet: View {
             Button { save() } label: {
                 if saving { ProgressView().controlSize(.small) } else { Text("Save") }
             }
-            .buttonStyle(ChipStyle(selected: true))
+            .buttonStyle(ChipStyle(primary: true))
             .disabled(!canSave)
         }
         .padding(.horizontal, 16)

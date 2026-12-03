@@ -54,7 +54,7 @@ body.grey .win, body.grey #hov { filter: grayscale(1); }
 .end { display: flex; gap: 2px; flex: none; }
 
 /* tab row */
-.tabs { position: relative; display: flex; gap: 3px; align-items: center; min-width: 0; flex: 1; }
+.tabs { position: relative; display: flex; gap: 8px; align-items: center; min-width: 0; flex: 1; }
 .glow { position: absolute; top: 0; height: 28px; border-radius: 9px; background: var(--solid); box-shadow: inset 0 0 0 .7px var(--edge-strong), inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.25);
   transition: left 340ms var(--spring), width 340ms var(--spring); pointer-events: none; }
 .tab { position: relative; height: 28px; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px; border-radius: 9px; white-space: nowrap; color: var(--dim); flex: none;
@@ -459,7 +459,7 @@ function fold() {
   const row = document.getElementById('tabs'); if (!row) return;
   const tabs = [...row.querySelectorAll('.tab')], btn = document.getElementById('foldbtn');
   tabs.forEach((t) => t.classList.remove('folded')); btn.style.display = 'none';
-  const room = row.clientWidth - 2, gap = 3, wOf = new Map(tabs.map((t) => [+t.dataset.ws, t.offsetWidth]));
+  const room = row.clientWidth - 2, gap = 8, wOf = new Map(tabs.map((t) => [+t.dataset.ws, t.offsetWidth]));
   const total = (ns) => ns.reduce((a, n) => a + wOf.get(n) + gap, 0);
   const keep = shownWs().map((w) => w.n);
   const done = () => { document.getElementById('foldmenu').innerHTML = foldMenu(); };

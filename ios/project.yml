@@ -29,6 +29,10 @@ targets:
       # The privacy manifest has to ship inside the app bundle.
       - path: App/PrivacyInfo.xcprivacy
         buildPhase: resources
+      # The Mac's theme table (docs/DESIGN.md, "Theming"). The phone reads
+      # this very file, so the two never drift.
+      - path: ../app/src/lib/themes.json
+        buildPhase: resources
     dependencies:
       - package: TtylKit
     settings:
@@ -51,7 +55,10 @@ targets:
           - pt-BR
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        # Theme.bg of Warm ink in both schemes, so the launch splash
+        # (App/Views/LaunchSplash.swift) starts from the launch screen's colour.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         # Only Apple's own encryption (HTTPS, Keychain), which is exempt, so
         # TestFlight and the App Store skip the export compliance question.
         ITSAppUsesNonExemptEncryption: false

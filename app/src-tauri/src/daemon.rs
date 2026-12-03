@@ -624,7 +624,8 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
         StreamEvent::Plugins { .. }
         | StreamEvent::Skills { .. }
         | StreamEvent::Github { .. }
-        | StreamEvent::Usage { .. } => {}
+        | StreamEvent::Usage { .. }
+        | StreamEvent::Appearance { .. } => {}
         // Subagents and live turns show in their mate's box, which gets every event.
         StreamEvent::Subagent { .. } | StreamEvent::Turn { .. } => {}
         // A queued message taken back: the boxes drop it themselves.

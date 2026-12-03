@@ -1,15 +1,15 @@
 # ttyl — Interaction and Visual Design
 
-Status: draft · Last updated: 2026-11-25 · Companion to [SPEC.md](SPEC.md) and [BEHAVIOR.md](BEHAVIOR.md)
+Status: draft · Last updated: 2026-12-03 · Companion to [SPEC.md](SPEC.md) and [BEHAVIOR.md](BEHAVIOR.md)
 
-Mockups: [ttyl desktop mockups](https://claude.ai/artifact/6qq37yserDSpbXxboHyrBE) (desktop overview, approval card, `@all` huddle, open mic, glyph and status kit).
+Prototypes: [docs/designs](designs/README.md) has the December 2026 redesign (Setup, the window and its workspace tabs, the iPhone), and this document describes it. Older mockups: [ttyl desktop mockups](https://claude.ai/artifact/6qq37yserDSpbXxboHyrBE) (desktop overview, approval card, `@all` huddle, open mic, glyph and status kit).
 
 This document covers how ttyl looks and feels on the desktop: the menu bar icon, the input bar and the workspaces beside it, chat boxes, voice, and the moments when a mate needs you. [SPEC.md](SPEC.md) covers the plumbing, and [BEHAVIOR.md](BEHAVIOR.md) covers how mates think and talk.
 
 ## Principles
 
 1. **Stay out of the way.** ttyl lives in one window and the menu bar, and never takes focus on its own. Nothing opens over what you are typing unless you asked for it.
-2. **One glance tells you everything.** The dock shows every mate's state without opening anything. You open a box only when you want to read.
+2. **One glance tells you everything.** Each workspace tab shows whether a mate in it needs you, and each box shows its own mate's state. You open a box only when you want to read.
 3. **Keyboard and voice first.** Every action has a shortcut, and the input bar handles both typing and speaking. The mouse is optional.
 4. **Calm by default, loud when it matters.** Running work is quiet. A mate that needs you is the only thing that pulses.
 5. **Ink, not chrome.** Surfaces are quiet and borderless. The window's only chrome is its title bar, which holds the workspaces.
@@ -18,34 +18,24 @@ This document covers how ttyl looks and feels on the desktop: the menu bar icon,
 
 ### Surfaces
 
-Every ttyl surface is "warm ink": an opaque panel in warm neutrals (brown-black rather than blue-black in dark, warm paper in light), a warm hairline edge and soft depth. Mate boxes and the one window are fully opaque, since translucency behind streaming text costs a repaint per token; only the input bar and popovers keep a background blur. It follows the system light or dark appearance.
+Every surface is mixed from the current theme's three colours: a background, a text colour and an accent (see [Theming](#theming)). The Default theme, warm ink, keeps ttyl's warm neutrals: brown-black rather than blue-black in dark, warm paper in light. In the Classic window style, mate boxes and the window are opaque, since translucency behind streaming text costs a repaint per token. Only the input bar and popovers keep a background blur. The Glass style lets the desktop show through the window and the boxes.
 
-| Token | Dark | Light | Use |
-| --- | --- | --- | --- |
-| `glass` | `rgba(34, 26, 23, 0.9)` | `rgba(252, 250, 248, 0.9)` | Input bar and popover background |
-| `solid` | `#221A17` | `#FCFAF8` | Mate boxes |
-| `window-bg` | `#16110F` | `#EBE6E1` | The one window behind the boxes |
-| `glass-idle` | `rgba(34, 26, 23, 0.84)` | `rgba(252, 250, 248, 0.84)` | The browser demo's fake menu bar |
-| `blur` | 28 px backdrop blur, 180% saturation | same | `glass` surfaces only |
-| `edge` | `rgba(255, 220, 200, 0.09)` 1 px inside | `rgba(40, 20, 10, 0.08)` | Hairline around every surface |
-| `shadow` | `0 18px 48px rgba(0, 0, 0, 0.35)` | `0 18px 48px rgba(0, 0, 0, 0.12)` | Focused box and input bar only |
-| `text` | `#EFE6DF` | `#1C1714` | Body text |
-| `text-dim` | `#A8988D` | `#62574F` | Timestamps, meta, placeholders (passes 4.5:1 on `solid`) |
+Depth is the `edge` hairline around every surface, plus a soft two-layer shadow on the focused box and the input bar only.
 
-Radii: 16 px for boxes, 14 px for the input bar, 12 px for dock icons, 8 px for chips and cards. Spacing is on a 4 px grid.
+Radii: 10 px for boxes, 14 px for the window and the input bar, 9 px for workspace tabs, 30% of the side for mate tiles, 8 px for chips and cards. Spacing is on a 4 px grid.
 
 ### Type
 
 - **UI and messages:** Inter, 14 px over 20 px for messages and 12 px over 16 px for meta.
 - **Numbers, code, tool names and arguments:** JetBrains Mono, 13 px.
-- A mate's number always renders in mono (`#3`), so numbers line up in the dock and in chips.
+- A mate's number always renders in mono (`#3`), so numbers line up in the workspace tabs and in chips.
 
 ### Mate identity
 
 Each mate gets two things at creation that stay with it until it is archived:
 
 - **A clip glyph.** It is one of nine original clip silhouettes: loop, binder, bulldog, butterfly, hair pin, bag clip, cable clip, money clip and spring clip. Glyphs are assigned in that order, skipping ones in use. They are drawn as 2 px strokes on a 24 px grid, with no faces, eyes or animation of the glyph itself ([compliance rule 7](SPEC.md#compliance-rules)).
-- **A tint.** It is one of nine hues with matched lightness, used only for the glyph stroke, the box's top hairline and the mate's chips. Tints never carry status.
+- **A tint.** It is one of nine hues with matched lightness, used only for the glyph and its tile, the box's top hairline and the mate's chips. Tints never carry status, and they don't change with the theme.
 
 | Slot | Tint | Hex (dark / light) |
 | --- | --- | --- |
@@ -61,15 +51,20 @@ Each mate gets two things at creation that stay with it until it is archived:
 
 ### Status
 
-Status is drawn as a ring or badge on the dock icon. The ring is an outline of the icon's own rounded square, 3 px outside it, not a circle. Each state has a distinct shape as well as a colour, so it reads in greyscale and for colour-blind users.
+Status is drawn two ways:
+
+- **An outline** follows the rounded border of what it marks, 2.5 px outside it, not a circle. A [workspace tab](#workspaces) wears the outline of its most urgent mate. A mate's box wears its own mate's outline while the box isn't focused. The focused box says its state in its header.
+- **A badge** sits on the top-right corner of the mate's tile, wherever the tile shows: a tab's stack, the box header, the hover card and chips.
+
+Each state has a distinct shape as well as a colour, so it reads in greyscale and for colour-blind users.
 
 | Status | Shape | Colour | Motion |
 | --- | --- | --- | --- |
-| `running` | The icon's own rounded border fills clockwise from the top centre, then empties from where it began | White (dark) or ink (light) at 80% | One fill and empty every 1.6 s; it stops under Reduce Motion and shows a static three-quarter border |
-| `waiting` | No ring; a small dot bottom-right if there are unread replies | Tint of the mate | None |
-| `ask` | A filled "?" badge top-right, plus a full ring. If the mate set a badge emoji, the emoji on a glass disc with a 2 px amber rim | Amber `#FFB020` | The ring breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
-| `stalled` | A dashed ring | `text-dim` | None |
-| `error` | A filled "!" badge top-right | Red `#FF5A5F` | A single shake when it first appears |
+| `running` | The outline fills clockwise from the top centre, then empties from where it began | `text` at 80% (ink), never the accent | One fill and empty every 1.6 s; it stops under Reduce Motion and shows a static three-quarter outline |
+| `waiting` | No outline; a small dot bottom-right of the tile if there are unread replies | Tint of the mate | None |
+| `ask` | A filled "?" badge, plus a full outline. If the mate set a badge emoji, the emoji on a glass disc with a 2 px amber rim | Amber `#FFB020` | The outline breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
+| `stalled` | A dashed outline | `dim` | None |
+| `error` | A filled "!" badge, plus a full outline | Red `#FF5A5F` | A single shake of the tab and the box when it first appears |
 
 #### Badge emoji
 
@@ -78,24 +73,93 @@ A mate can put one emoji in the top-right badge slot with `set_status` (when and
 | Status | What the badge shows |
 | --- | --- |
 | `error` | Always the red "!". An emoji is never shown, whatever the mate set. |
-| `ask` | The emoji, on an 18 px glass disc with a 2 px amber rim, inside the amber breathing ring. Without an emoji, the amber "?". Approvals, merge cards and the channel dialog always show "?". |
-| `running`, `waiting` | The emoji on an 18 px glass disc with a 1 px `edge` hairline, or nothing. The running arc and the unread dot are unchanged. |
-| `stalled` | Nothing. The dashed ring says it. |
+| `ask` | The emoji, on a glass disc with a 2 px amber rim, inside the amber breathing outline. Without an emoji, the amber "?". Approvals, merge cards and the channel dialog always show "?". |
+| `running`, `waiting` | The emoji on a glass disc with a 1 px `edge` hairline, or nothing. The running arc and the unread dot are unchanged. |
+| `stalled` | Nothing. The dashed outline says it. |
 
-- The disc is 18 px (2 px larger than the "?" and "!" badges) so a 12 px emoji has room; it sits at −6 px top and right.
+- The disc is 2 px larger than the "?" and "!" badges, so the emoji has room, and it overlaps the tile's top-right corner the way they do.
 - It pops in (scale 0.4 to 1 with a small overshoot, 220 ms); under Reduce Motion it cross-fades like everything else.
-- The emoji is added to the icon's accessibility label after the note; the badge itself is hidden from VoiceOver.
-- The hover label and the box header don't repeat the emoji.
+- The emoji is added to the tile's accessibility label after the note; the badge itself is hidden from VoiceOver.
+- The hover card and the box header don't repeat the emoji.
 
 The menu bar icon mirrors the most urgent state across all mates: `ask` beats `error`, which beats everything else. It shows a small badge with a count of mates in that state.
 
 ### Motion
 
 - Default easing is `cubic-bezier(0.2, 0.8, 0.2, 1)`. Durations are 160 ms for small changes and 260 ms for boxes moving.
-- **Minimize:** the box scales down and travels to its dock icon (260 ms), and the icon does one soft pulse when it lands.
+- **Minimize:** the box scales down and travels to its tile in the workspace tab (260 ms), and the tile does one soft pulse when it lands.
 - **Detach:** on the first sent message the box lifts 12 px off the input bar and separates with a 4 px gap that grows to its own position (260 ms).
-- **New mate:** the icon drops into the next dock slot with a small overshoot (220 ms).
+- **New mate:** the tile drops into its workspace's stack with a small overshoot (220 ms).
+- **Switch workspace:** the current tab's highlight slides to the new tab with a slight spring (340 ms).
 - Under macOS Reduce Motion every animation is replaced by a 120 ms cross-fade.
+
+## Theming
+
+A theme is three colours per scheme: a background, a text colour and an accent. Every surface and every shade of text is mixed from those three, so a theme is six hex values (Warm ink adds a few tuned tokens, below). You pick the theme, the scheme, the window style, the density and the accent on Setup's [Look & feel](#setup) page and in Settings › Look & feel. Each choice applies at once.
+
+### Tokens
+
+A mix is in sRGB: "text 2% into `bg`" is the background with 2% of the text colour. An alpha token is that colour at that opacity over whatever is behind it.
+
+| Token | Made from | Use |
+| --- | --- | --- |
+| `bg` | The background | The window behind the boxes |
+| `pane` | Text 2% into `bg` | Mate boxes |
+| `sidebar` | Text 4% into `bg` | The Inbox column and the Settings sidebar |
+| `card` | Text 5% into `bg` in dark, white in light | Cards in sheets |
+| `raised` | Text 8.5% into `bg` | Menus, popovers, the hover card and the current tab's highlight |
+| `text` | The text colour | Body text |
+| `dim` | Text 63% into `bg` | Meta, notes, placeholders and the mate's own words on an approval card |
+| `faint` | Text 48% into `bg` | Workspace numbers, key hints and counts |
+| `edge` | Text at 11% alpha (12% in light) | The hairline around every surface |
+| `edge-strong` | Text at 20% alpha (22% in light) | The window's edge, chips and the current tab |
+| `fill` | Text at 8.5% alpha | Selected rows, buttons and your message bubble |
+| `hover` | Text at 4.8% alpha | Hover |
+| `running` | Text at 80% alpha | The `running` outline |
+| `accent` | The accent | The one primary action on a surface, focus rings and links |
+| `on-accent` | White on a dark accent, and `bg` (near black in light) on a light one | Text on the accent |
+| `accent-soft` | Accent at 9.2% alpha | Secondary buttons |
+| `accent-ring` | Accent at 12.7% alpha | The focus ring around the input bar |
+
+The accent never marks a status: a running mate is drawn in ink (`running`), and a selection uses `fill`. The nine mate tints, amber `ask`, red `error`, the green of a passing check and the sand Later crescent keep their own values in every theme.
+
+### Themes
+
+| Theme | Dark: background, text, accent | Light: background, text, accent |
+| --- | --- | --- |
+| Warm ink (Default) | `#16110F`, `#EFE6DF`, `#EFE6DF` | `#EBE6E1`, `#1C1714`, `#1C1714` |
+| Cool | `#0F1115`, `#E6E9EF`, `#3D6EF5` | `#F7F8FA`, `#1B1E24`, `#2F63E8` |
+| Ember | `#16110E`, `#E8DDD4`, `#EC9150` | `#FAF4EE`, `#3F3027`, `#C8622F` |
+| Moss | `#0E1410`, `#CFDCCF`, `#5FCF8A` | `#F2F8F2`, `#2E4231`, `#2F9A5C` |
+| Plum | `#14101B`, `#DDD4EC`, `#A98BFF` | `#F7F4FB`, `#3C3350`, `#6D4FD0` |
+| Graphite | `#121212`, `#D4D4D4`, `#F2F2F2` | `#F4F4F4`, `#1A1A1A`, `#1A1A1A` |
+| Rose | `#171115`, `#E6D3DC`, `#F27BA3` | `#FCF4F6`, `#4A3540`, `#C4416E` |
+
+Warm ink is the Default theme: ttyl's look before themes, so its accent is the ink itself. It is the one theme with tuned tokens: its `pane`, `card`, `dim`, `edge`, `fill`, `hover` and `running` keep their exact values from before themes instead of being mixed (`tuned` in `app/src/lib/themes.json`). The six after it are the themes the [prototypes](designs/README.md) show. There, Cool is the one named "Default".
+
+### Choices
+
+- **Color scheme.** Auto (the default) follows macOS. Light and Dark keep that scheme whatever macOS uses.
+- **Window style.** Classic (the default) keeps every surface opaque. Glass shows the desktop through the window at 72% opacity over a 40 px blur with 170% saturation, and through the boxes at 75%. Reduce Transparency turns Glass into Classic.
+- **Density.** Comfortable (the default) or Compact. Compact cuts row padding and the gaps between groups by about a quarter (on the iPhone, row padding goes from 11 to 8 pt and group gaps from 14 to 10 pt). Type sizes don't change.
+- **Theme.** A row of tiles, one per theme, each showing "Aa", a `@mate` chip and the accent. The row scrolls sideways. Picking a theme resets the accent to the theme's own.
+- **Accent.** The first swatch is the theme's own accent. Then come six swatches: blue `#3D6EF5`, sky `#4FB4F2`, green `#35B27A`, orange `#E8963A`, pink `#EC5F8F` and violet `#9B6CF2`. There is no red swatch, since red is `error`.
+
+### Contrast
+
+`dim` text has to pass 4.5:1 on `pane` in every theme and scheme (see [Accessibility](#accessibility)). These numbers are the WCAG contrast of the mixed colours from the table above:
+
+- `dim` on `pane` passes in every dark scheme (5.4:1 or more) and in the light schemes of Warm ink, Cool and Graphite (4.5 to 4.7:1).
+- The light schemes of Ember, Moss, Plum and Rose come out at 3.5 to 3.8:1 from the mix alone, so the engine raises `dim`'s share of text in 0.5% steps until it reaches 4.5:1 (about 70 to 73%). `dim` on `raised` is under 4.5:1 in every light scheme.
+- `faint` is 2.4 to 4.2:1 everywhere, so it carries only text that something next to it also says.
+
+`dim` on `raised` stays a known gap: menus and the hover card keep `dim` to short labels.
+
+### On the iPhone
+
+**Match the Mac** is on by default: the iPhone uses the Mac's theme and accent. ttyld keeps them, so a paired phone reads them and follows a change. Turning it off in the phone's Settings › Appearance gives the phone its own theme and accent. The scheme (Auto, Light or Dark) and the density are the phone's own either way, and the phone has no window style.
+
+The phone mixes its tokens from the same three colours with the same shares (`ios/App/Theme.swift`), and it draws a running mate in ink like the Mac. It keeps the Motion set and the dithered honeycomb ("Animated honeycomb", on by default).
 
 ## Surfaces in detail
 
@@ -111,29 +175,37 @@ The ttyl crescent: a moon with one small star, drawn as an 18 px template image 
 
 ### Workspaces
 
-Mate icons live in the window's title bar. They are gathered by **workspace**: a set of mates that work on the same thing. The row is one capsule, like a segmented control: each workspace is its number followed by its mates' icons. The current workspace sits on a lighter highlight and shows every mate at full size (36 px); the others show theirs small (26 px) and dimmed. Switching workspace (clicking it, ⌥⌘1–9, a mention) slides the highlight over with a slight spring while the old workspace's icons shrink and the new one's grow (320 ms).
+Mates are gathered by **workspace**: a project, whose mates work on the same thing. Each workspace is a tab in the window's title bar, and the tabs sit in one row between the Inbox button and the Settings gear. Tabs sit 8 px apart, so two tabs' status outlines (each drawn 2.5 px outside its tab) never touch.
 
-The row never runs off the window. When it doesn't fit in the title bar it steps down: other workspaces' icons go to 20 px, then the current one's to 28 px, then the other workspaces show only their number and a `+N`, and last the current one folds its last icons into `+N`. If numbers alone still don't fit, it wraps to a second line above. A `+N` whose hidden mates are in `ask` or `error` is amber.
+**A tab** is 28 px tall. It holds the workspace's number (mono), a stack of its mates' tiles, and its name, which truncates past 150 px. The stack shows the first three mates in roster order, so the lead comes first. Its 18 px tiles overlap, and they spread apart while the pointer is on the tab. More mates show as `+N` after the stack, amber when a hidden one is in `ask` or `error`. A workspace with no mates shows its backlog count instead (a tray glyph and the number), or nothing when the backlog is empty, and its name in `faint`. The current tab sits on a `raised` highlight with an `edge-strong` hairline. Switching workspace (a click, ⌥⌘1–9, a mention) slides the highlight to the new tab with a slight spring (340 ms).
 
-Workspaces are the owner's projects, numbered from 1 with no cap: ttyld picks each new one's number and never reuses one. A workspace exists while it has a mate or once it is created (`/workspace create`, or the + tab in its settings), so an empty one shows as just its number. When the row runs out of room even with numbers alone, the workspaces that don't fit fold into "…": the current one stays, then those whose mates need you, then those with mates; "…" turns amber when a folded one needs you, and ⌘K finds any workspace by number or name. Mates start in the workspace you are in (the one you last picked, or the one holding the mate you target), or in the one a mention names: `@pam:2` starts `pam` in workspace 2. Workspace 1 always exists; removing another (`/workspace remove 2`, or Remove in its settings) moves its mates to 1 and deletes its settings and variables.
+**The tab's outline** shows its most urgent mate, drawn as [Status](#status) draws that state around the tab's own rounded border. `ask` beats `error`, which beats `running`, then `stalled`. A workspace whose mates are all `waiting` has no outline. Each mate's own outline is on its box, and its state in words is in its box header and the hover card.
 
-**An icon** shows the clip glyph in its tint on a `glass` tile, the number in the bottom-left corner (mono, 10 px) and the status ring or badge.
+**A tile** is the mate's clip glyph in its tint, on a rounded square filled with the tint at 18% and edged with it at 35%. Its corners carry the mate's marks: the number bottom-left (mono, in a tab's stack only), the "?" or "!" badge top-right, the unread dot bottom-right, the Later crescent top-left, and a globe at its foot for a global mate, with a dashed rim when it is a guest from another project. The lead has no mark on its tile, since the corners are full. It leads the stack and reads `lead` in the hover card, its box header and the project view.
 
-**Keys.** Each workspace's icons run in its roster's order: the lead, then its own mates by number, then the global mates invited in. In the current workspace the first nine are ⌘1 to ⌘9, whatever their numbers: in a project with #7 leading, #4 and #12, ⌘1 is #7 and ⌘3 is #12. A key with no mate does nothing and says so over the bar. Holding ⌘ alone for 400 ms shows each key over its icon, like a tab bar's hints; letting go, or any other key, hides them (no fade with reduced motion). The corner keeps the mate's number, since `#3`, `@name` and the inbox still name mates by number. ⌥⌘1 to ⌥⌘9 switch to workspace 1 to 9. Drafts follow the mate, not the key.
+**The hover card.** Hovering a tab opens a card under it. The card's head is the number, the name and "4 mates · 64 in the backlog". Then comes one row per mate in roster order: the tile, `#3 research · running · 2 min`, a quiet tag (`lead`, `guest from site` or `global`), the `set_status` note on a second line, and the mate's key on the right. A workspace with no mates says so and counts its backlog. The foot reads "Click to show its boxes · ⌘K finds it by name".
+
+**When the row runs out of room,** it never wraps and never runs off the window. The tabs that don't fit fold into "…" at the end of the row. The current one stays, then those whose mates need you, then those with mates. Among equals, the highest number folds first. "…" turns amber when a folded one needs you. Clicking it lists the folded workspaces (number, stack, name and "needs you"), and ⌘K finds any workspace by number or name.
+
+Workspaces are the owner's projects, numbered from 1 with no cap: ttyld picks each new one's number and never reuses one. A workspace exists while it has a mate or once it is created, so an empty one shows as its number and name. The tab row has no "+": a new workspace comes from `/workspace create`, ⌘K, or the + tab in Workspace settings. Mates start in the workspace you are in (the one you last picked, or the one holding the mate you target), or in the one a mention names: `@pam:2` starts `pam` in workspace 2. Workspace 1 always exists; removing another (`/workspace remove 2`, or Remove in its settings) moves its mates to 1 and deletes its settings and variables.
+
+**Keys.** Each workspace's mates run in its roster's order: the lead, then its own mates by number, then the global mates invited in. In the current workspace the first nine are ⌘1 to ⌘9, whatever their numbers: in a project with #7 leading, #4 and #12, ⌘1 is #7 and ⌘3 is #12. A key with no mate does nothing and says so over the bar. Holding ⌘ alone for 400 ms opens the current tab's hover card, which shows each mate's key. Letting go, or any other key, closes it (no fade with reduced motion). A tile keeps the mate's number, since `#3`, `@name` and the inbox still name mates by number. ⌥⌘1 to ⌥⌘9 switch to workspace 1 to 9. Drafts follow the mate, not the key.
 
 | Input | Result |
 | --- | --- |
-| Hover | A label rises above the icon: `#3 research · running · 2 min`. The note from `set_status`, if any, shows on a second line. |
-| Click | Open the box, or focus it if it is open. Also sets the sticky target and makes its workspace the current one. |
-| ⌘-click | Add this mate to the sticky target, or remove it. This is how you target a group. |
-| Double-click | Expand the box over the others. |
-| Right-click | Rename · Minimize · Move to workspace (each other workspace, or a new one) · Archive mate |
-| Click a workspace's number | Show that workspace: its mates' boxes open and tile, every other box tucks away. |
-| Click `+N` | A row of the hidden icons opens above it. |
+| Hover a tab | The hover card. |
+| Click a tab | Show that workspace: its mates' boxes open and tile, every other box tucks away. |
+| Click a tile | Open the mate's box, or focus it if it is open. Also sets the sticky target and makes its workspace the current one. |
+| ⌘-click a tile | Add this mate to the sticky target, or remove it. This is how you target a group. |
+| Double-click a tile | Expand the box over the others. |
+| Right-click a tile | Rename · Minimize · Move to workspace (each other workspace, or a new one) · Archive mate |
+| Right-click a tab | Settings… · Open project |
+
+A mate hidden behind `+N` is reached by its key, ⌘K or `@name`, or by clicking the tab to show its box.
 
 Mates aren't capped; nine sessions run at once. A tenth puts the idle mate that has been quiet longest to sleep, and when none is idle the start asks you to wait or archive one (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)). Mates numbered past nine are reached by name, ⌘K or `@name`.
 
-**Workspace settings.** Right-click a workspace's number (or "Workspaces…" in the menu bar menu) to open its settings in the [Settings sheet](#sheets): a row of workspace tabs, the mates in it as chips, then:
+**Workspace settings.** Settings… in a workspace tab's right-click menu (or "Workspaces…" in the menu bar menu) opens its settings in the [Settings sheet](#sheets): a row of workspace tabs, the mates in it as chips, then:
 
 - **Name**, shown in tooltips and the Move menu.
 - **Directory**: where its mates work, in place, typed or picked with **Choose…** (the macOS folder sheet). Empty, each mate works in its own folder.
@@ -169,8 +241,8 @@ menu bar, and coming to the front (⌘Tab, the Dock) brings it back. Every
 menu bar item, notification and mate request opens it on what it names
 (lib/stage.ts runs them):
 
-- **Title bar:** the [workspaces](#workspaces) row, and buttons for the
-  Inbox column and [Settings](#sheets).
+- **Title bar:** the [workspace tabs](#workspaces), with buttons for the
+  Inbox column on their left and [Settings](#sheets) on their right.
   Boxes from any workspace share the one view, side by side; the active
   workspace is where new mates start.
 - **Tiles:** mates' boxes tile below (see [Tiling](#chat-box)). Drag a
@@ -194,6 +266,11 @@ Terminals are run by ttyld in the mate's worktree, survive the window
 closing, and replay their scrollback on attach. nvim tabs have
 `TTYL_MATE` set, so ttyl.nvim's `ga` asks this session's mate.
 
+The Stream sets its text in a centred column at most 640 px wide, so a
+wide box (a single box, an expanded one, focus mode) keeps its lines
+short. Your messages sit at the column's right edge. Terminal tabs stay
+left-aligned at the box's full width.
+
 Mates can open tabs in their own session too (a dev server, a file in
 nvim). Those never take the keyboard: the tab appears with a blue dot
 until you look at it.
@@ -210,14 +287,14 @@ it too.
 
 ### Chat box
 
-**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. It is opaque (`solid`: `rgb(22, 22, 26)` dark, `rgb(250, 250, 252)` light, no blur or vibrancy), focused or not, so nothing behind it shows through. Its messages have no scrollbar: the rail down the right edge stands in for it. It has a 2 px top hairline in the mate's tint.
+**Shape.** The default is 420 × 520, the minimum is 320 × 240 and the expanded size is 720 × 640. Its background is `pane`. In the Classic style it is opaque, focused or not, with no blur or vibrancy, so nothing behind it shows through. Glass lets the desktop through at 75% (see [Theming](#theming)). Its messages have no scrollbar: the rail down the right edge stands in for it. It has a 2 px top hairline in the mate's tint. While the box isn't focused, its edge wears its mate's status outline (see [Status](#status)).
 
-**Header (36 px).** It shows the glyph, then `#3 research`, then the status in words (`running · reading 4 files`), then the session chip with the current session's title, on every mate. On the right are three icon buttons: minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle: drop the box on another to swap their places. Double-clicking the header expands the box.
+**Header (36 px).** It shows the mate's tile, then `#3 research`, with a quiet `lead` tag on the project's lead, then the session chip with the current session's title. The status in words (`running · reading 4 files`) sits on the right, with the state word in ink for `running`, amber for `ask` and red for `error`. Hovering the header shows four icon buttons over the status: focus mode (⌘⇧F), minimize (⌘M), expand or shrink (⌘⇧E) and close box (⌘W). The whole header is the drag handle: drop the box on another to swap their places. Double-clicking the header expands the box.
 
 **Session switcher (⌘⇧S, or the session chip).** It opens under the header, as wide as the box, with the caret in its filter. It lists three groups: **New session** (`/clear`), **{name}'s sessions** newest first with the current one marked "current", and **From the backlog**, the project's backlog newest first, each with its agent's mark and age. Typing filters every group by title or agent, and each group's count reads "2 of 9" while filtered. ↑↓ move, ⇥ and ⇧⇥ jump between groups, Esc closes. ⏎ starts a new session, resumes one of the mate's (the current one has nothing to resume), or picks a backlog session up into this mate, with 5.4's "Picked up … from the backlog" line in the box. → reassigns one of the mate's sessions through the input bar's roster. After any of them the input bar takes the keyboard. It starts on the newest session the mate could move to, so ⌘⇧S ⏎ goes back to the last one. ⌘K "Switch {name}'s session…" opens it on that mate's box, open or not, and ⌘⇧S in the input bar opens it on the addressed mate's, so ⌘1 then ⌘⇧S switches the lead's session. It fades in over 140 ms, and not at all with reduced motion.
 
 **Messages.**
-- Your messages are right-aligned in a subtle bubble (`text` on 8% white or black).
+- Your messages are right-aligned in a subtle bubble (`text` on `fill`).
 - A mate's messages have no bubble: plain text, left-aligned, so long answers read like a note rather than a chat log. A reply that arrives while the box is open develops in word by word in the mate's tint (Rare UI's streaming response); history shows at once. Replies, and other mates' messages in the box, render markdown the way GitHub does in comments: tables, task lists, strikethrough, nested lists, quotes and alerts (`> [!NOTE]`), headings, line breaks where the mate broke the line, images from GitHub, the HTML GitHub allows (`<details>`, `<kbd>`, `<sub>`…), and fenced code with highlighting and copy. Code is coloured with GitHub's own syntax palette for its language (shell, diffs, TOML, Rust, TypeScript, Swift and some forty more), the header names the language, and a fence left without one is guessed from clear signs (a `$` prompt, `fn … {`, valid JSON) or stays plain. Any other tag shows as typed, so `<Box>` in a sentence stays words. Nothing is set as raw HTML: the parsed tree is walked into the page through an allowlist.
 - **References.** A mate's words are a developer's notes, so the box picks out what you'd want to click or read as code (`app/src/lib/refs.ts`). Paths (`lib/ops`, `~/Library/Caches`), file names with a known extension (`CLAUDE.md`), flags (`--strict`), snake case and `_id`, calls (`open()`) and Rust paths (`core::helpers`) show as inline code even without backticks. `#10` opens that helper's tab in the side panel, `#3` opens another mate's box, and any other `#880` or `owner/repo#880` opens in the side panel. A bare `#880` means the workspace's GitHub repository the conversation named last (a github.com link, `owner/repo#N`, or `owner/repo` in backticks), else the repo of the pull request this mate (or its helpers, its parent, or its workspace) linked last, else the workspace's first GitHub repository (`github` on `WorkspaceView`, read from each checkout's remote); with no GitHub repository in the workspace, the one the conversation named. Ranges (`#880–#888`) and pairs (`#887/#888`) link each number; inside code they stay code. A pull request the mate linked opens its own URL. `https` links open in the browser and show short (`owner/repo#79` for a GitHub pull request). Every link shows where it goes on hover, nothing else becomes a target, and nothing opens without a click. A `#N` with no mate and no repo to point at stays text. Approval cards stay plain text.
 - A web search the mate runs shows as Rare UI's web search pill between messages: it shimmers with the query while the search runs, then reads "Searched 6 sites" with the sites' initials. Clicking it opens the sources as cards; a card opens in the browser. Only http(s) links are shown, at most twelve.
@@ -226,7 +303,7 @@ it too.
 - Files the mate sent appear as chips (icon, name and size). Click to open and ⌥-click to reveal in Finder.
 - Timestamps appear only on hover and between messages more than 10 minutes apart.
 
-**Status, inline.** While the mate is `running` or `stalled`, Rare UI's AI status sits inline at the foot of the conversation: an animated icon and a shimmering label picked from the latest `set_status` note (Researching, Analyzing, Writing or Thinking), the note itself, and the time in this status. A reply that took more than five seconds gets a quiet "Worked for 1m 04s" line above it. The same live line shows in the dock's hover label. Progress never adds chat messages.
+**Status, inline.** While the mate is `running` or `stalled`, Rare UI's AI status sits inline at the foot of the conversation: an animated icon and a shimmering label picked from the latest `set_status` note (Researching, Analyzing, Writing or Thinking), the note itself, and the time in this status. A reply that took more than five seconds gets a quiet "Worked for 1m 04s" line above it. The same live line shows in the tab's hover card. Progress never adds chat messages.
 
 **Live turns.** Under the live status, the box shows what the mate is doing as it does it, the way a coding agent's terminal would: each tool it runs as one quiet mono line (`Bash bun test`, `Edit app/src/lib/routing.ts`), the text it writes between tools, its thinking in italics (two lines, click for all), a failed tool in red, and the words it is writing right now as they stream, in full colour with a caret. The latest six steps show; "N earlier steps" unfolds the rest. ttyl's own tools (reply, pass, set_status) never show: the reply is the message itself. When the turn ends the steps fold away and the reply lands; its "Worked for 1m 04s · 12 steps ›" line unfolds them again. ttyld keeps the running turn and the last eight finished ones in memory only (`GET /v1/mates/{id}/turns`, `turn` events), so a box that opens late still shows the turn, and nothing about it is written to disk. The SDK worker streams with `includePartialMessages` and sends the draft at most every 120 ms (`channel/src/activity.ts`).
 
@@ -241,9 +318,9 @@ it too.
 | Box state | What it looks like |
 | --- | --- |
 | Attached | Sits directly above the input bar, centred. Only before the first message of a new mate. |
-| Tiled | Every open box has a place (see [Tiling](#tiling)). |
+| Tiled | Every open box has a place (see "Tiling" under [Chat box](#chat-box)). |
 | Expanded | Covers the whole tiling area; the others keep their places behind it. ⌘⇧E again puts it back. |
-| Minimized | Not drawn; lives as its dock icon. |
+| Minimized | Not drawn; lives as its tile in the workspace tab. |
 | Several open | They share the screen side by side. ⌘\` cycles focus. |
 
 **Tiling.** Boxes never overlap. They share the window's area under the title bar and above the input bar (and beside the Inbox column while it shows), in columns side by side with 8 pt gaps; a column can hold several boxes stacked.
@@ -263,6 +340,7 @@ Proposal and mockups: [ttyl Helpers and Side Panels](https://claude.ai/artifact/
 
 - **Chips.** The box footer shows one chip per subagent: the Claude mark, its name (the name the mate gave it, else its description), and a status dot. A grey dot pulses while it runs; green means done, red means failed. Running ones always show. Finished ones show for ten minutes, at most four chips, then "+N".
 - **Side panel.** Clicking a chip opens the subagent in a 360 pt panel that grows out of the box's right edge. It is part of the same window, split from the box by a hairline, with no gap between them. Dragging the hairline resizes the two against each other (the panel from 260 pt, the conversation never under 320 pt); ←/→ move it when focused (⇧ for bigger steps), a double-click resets it to 360 pt, and the width is remembered for every box. The box's column gets 360 pt wider, taken from the other columns but never below their minimum. Closing the panel gives the room back. Several open subagents are tabs. ⌘] opens the panel or moves to the next subagent, and ⌘[ closes it.
+- **Artifacts** open in the same panel, as a tab beside the box's session ([ARTIFACTS.md](ARTIFACTS.md), "Rendering on the Mac"). Clicking an artifact card in the Stream opens it there, with its version picker and Preview, Source and Changes. The Stream stays in view, so you read the artifact while you ask for a change and watch the reply land and the tab move to the next version.
 - **Inside.** A meta line shows its type, status, time, tool calls and tokens. Below that come the "asked by" card (its prompt), its transcript (text, plus tool calls in mono), a live summary line while it runs, and at the end its report ("handed back to #1 research") or why it failed. ■ stops it.
 - **Notes.** Claude Code takes no messages into a subagent from outside, so the panel's input says "via #1 research". Your note goes to the mate as a steered message asking it to pass the note on with SendMessage.
 - ttyld keeps subagents in memory only, the last 24 per mate with up to 400 transcript lines each. A worker restart marks running ones stopped.
@@ -271,7 +349,7 @@ Proposal and mockups: [ttyl Helpers and Side Panels](https://claude.ai/artifact/
 
 - **Starting one.** A mate calls its `start_helper` tool (task, optional name, model and Claude Code agent type). You type `/helper [model] <task>` with one mate addressed (`POST /v1/mates/:id/helpers`). And a background Agent call in a Claude mate (`run_in_background: true`, which pstack's arena and swarm use) becomes a helper: the worker's PreToolUse hook starts it and tells the mate where its work went, so plugins that fan out get helpers you can steer.
 - **What it hears.** Its first message is the task, shown "from #1 research". Each reply it makes also reaches its parent, as "Your helper #10 tray-repro says: …". The parent can `message_helper` and `close_helper` it by name or number.
-- **Where it shows.** Not in the workspace row, the palette, `@all` or the nine dock numbers: helpers are numbered from 10 and live in their parent's box. Their chips come first in the footer strip, with a solid edge, the agent's mark and a dot (pulsing while working, amber when it needs a yes, red on a problem, green when idle). Opening one shows it as a tab in the same side panel as the quick agents: model, agent type, status and "close helper"; its conversation; its approval card, which opens the tab by itself when one arrives; and an input marked "direct" that sends to the helper as is (a steer while it works). Anything that would open a helper's own box opens its parent's.
+- **Where it shows.** Not in the workspace tabs, the palette, `@all` or the nine ⌘ keys: helpers are numbered from 10 and live in their parent's box. Their chips come first in the footer strip, with a solid edge, the agent's mark and a dot (pulsing while working, amber when it needs a yes, red on a problem, green when idle). Opening one shows it as a tab in the same side panel as the quick agents: model, agent type, status and "close helper"; its conversation; its approval card, which opens the tab by itself when one arrives; and an input marked "direct" that sends to the helper as is (a steer while it works). Anything that would open a helper's own box opens its parent's.
 - **Limits.** At most four open helpers per mate, and a helper can't start one. They don't count against the nine running sessions. Archiving a mate archives its helpers.
 
 Next up: pop a helper out into its own box, and a worktree per helper so parallel ones don't step on each other.
@@ -312,7 +390,7 @@ From left to right it holds:
 
 **Stash.** ⌘S puts what's in the field (text and attachments) in the stash and clears it. ⌘S on an empty field brings the newest one back, wherever you are, so a prompt written for the wrong mate moves in two keys. "2 stashed" beside the chips lists them: click one to restore it (the field's own draft swaps into the stash), **×** to delete it. Up to 20 are kept.
 
-**A mate as context.** Drag a mate's icon from the workspace row onto the bar (it outlines while you hover) and a "Context: #3 eng" chip joins the strip. Your next message ends with a line telling the mate to read that box with `read_box` first, so it knows what eng did without you pasting it. A mate is never pointed at its own box.
+**A mate as context.** Drag a mate's tile from its workspace tab onto the bar (it outlines while you hover) and a "Context: #3 eng" chip joins the strip. Your next message ends with a line telling the mate to read that box with `read_box` first, so it knows what eng did without you pasting it. A mate is never pointed at its own box.
 
 **Earlier prompts.** ↑ in an empty field brings back your last prompt to the addressed mate, and again for the one before; ↓ goes forward to an empty field. Editing a recalled prompt makes it a new draft. With no mate addressed, ↑ walks what this bar sent since it opened.
 
@@ -363,12 +441,12 @@ t3code's sidebar sorts tasks like email: Needs attention, Working, Snoozed, Sett
 | --- | --- | --- |
 | **Needs you** | An approval, question, merge or error; a reply you haven't seen; a helper that asks (shown on its parent's row); back from Later; stalled for 10 minutes | You answer, open it, settle it (⌘E) or put it off (⌘L) |
 | **Working** | Running, or stalled under 10 minutes. ⌘⏎ sends land here | It replies, asks or fails |
-| **Later** | Put off with ⌘L: 1 hour, this evening (offered before 17:00), tomorrow 9:00, or until it changes. Its notifications wait; an approval still shows on its icon | The time comes, or it replies, asks or fails. It comes back to Needs you marked "back", with one notification |
+| **Later** | Put off with ⌘L: 1 hour, this evening (offered before 17:00), tomorrow 9:00, or until it changes. Its notifications wait; an approval still shows on its tile | The time comes, or it replies, asks or fails. It comes back to Needs you marked "back", with one notification |
 | **Settled** | Idle with its last reply seen; then settled sessions, each as its mate and title, newest first; then mates archived in the last 30 days | You message it (back to Working), ⏎ a settled session to resume it, or reopen an archived mate |
 
 **Settled by a merge.** When a mate links a pull request, a small chip sits in its box header beside the state: `● #76`, green while open, grey as a draft, purple once merged, red if closed; hovering shows the repository and title, clicking opens it on GitHub. When the last open one merges and the mate is idle, it settles by itself, with one quiet line in its box saying which pull request did it. No notification: finished work shouldn't tap you on the shoulder.
 
-"Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its icon. Settled icons fade to 45% until hovered or targeted. A mate settled for a day settles its session and sleeps, and with nine sessions running the idle mate quiet longest does the same to make room. Neither leaves the roster (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)). A mate whose session settled shows once in Settled, as that session.
+"Later" is snooze under ttyl's own name, talk to you later, and wears the crescent from the logo: a small sand crescent at the top-left of its tile. Settled tiles fade to 45% until hovered or targeted. A mate settled for a day settles its session and sleeps, and with nine sessions running the idle mate quiet longest does the same to make room. Neither leaves the roster (see [BEHAVIOR.md](BEHAVIOR.md#how-many-mates)). A mate whose session settled shows once in Settled, as that session.
 
 **The stack (⌘0).** ⌘0, the "N need you ⌘0" chip at the left of the bar, or Inbox in the ⌘K palette opens the stack directly above the bar, as wide as it. Needs you is open (and Working too when nothing needs you); the other groups are one line each, "WORKING (2)", with a rule and a chevron, like t3code. A row is the glyph tile with its status mark (amber "?", red "!", a dot for unread, the crescent for Later), `#3 name`, its workspace, and one line: the question or approval, the error, the first line of the reply, "Back from later · …", or "Until tomorrow 09:00 · …". Its age is on the right.
 
@@ -392,7 +470,7 @@ Clicking a row highlights it, double-clicking opens it, and clicking a group's l
 
 | Target | ⌘⏎ |
 | --- | --- |
-| Nothing (`new`) or `@name:N` | Starts the mate unseen in the current workspace (or N). Its icon joins the row with the running arc |
+| Nothing (`new`) or `@name:N` | Starts the mate unseen in the current workspace (or N). Its tile joins its workspace tab |
 | A mate | Sends, and tucks its box away if it was showing |
 | A busy mate | Queues behind its turn, the same way. ⌥⏎ still steers |
 | `@all` or `@workspace:N` | Sends without opening the huddle |
@@ -416,7 +494,7 @@ The order is the one in [SPEC.md](SPEC.md#talking-to-mates): inline mentions, th
 | A mention and a sticky target together | The mention wins, and the sticky target switches to the mentioned mates, so you keep talking to them. `@all`, `@workspace:N` and new mates leave the sticky target as it was. |
 | A mention mid-sentence, like `hi @pam how's the heater?` | Routes to `pam` if pam is open, and the mate reads "hi pam how's the heater?". An `@word` that names no open mate stays plain text; only a leading mention starts a new mate. |
 | A mention of a name nobody has, like `@invoices` | Creates a new mate named `invoices`, after the chip shows "new: invoices" so you can see it first. `@invoices:2` creates it in workspace 2. |
-| `@pam:2` when pam is already open in another workspace | Names are unique, so it reaches that pam where it is. Move it from its icon's menu. |
+| `@pam:2` when pam is already open in another workspace | Names are unique, so it reaches that pam where it is. Move it from its tile's menu. |
 | A leading name that is also an ordinary word, like `note, buy milk` with a mate named `note` | Routes to `note`. To send it literally, start with a space or escape it as `\note,`. The underline hint shows this before you send. |
 | A name that looks like a number | Not allowed. Names must start with a letter. |
 | Two mates whose names differ only in case | Not allowed. Names are unique, ignoring case. |
@@ -450,7 +528,9 @@ Work that fits no mate gets a card instead of a guess (docs/PROJECTS-PHASE-4.md,
 
 ### Settings sheet
 
-The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Workspaces…", "Skills…", "Routines…", "Profiles…", "Apps…" and "Phone…" open Settings as a [sheet](#sheets). Its sections (Workspaces, Apps, Skills, Routines, Profiles, Voice & alerts, Router, Phone, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. Esc or × closes it.
+The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Workspaces…", "Skills…", "Routines…", "Profiles…", "Apps…" and "Phone…" open Settings as a [sheet](#sheets). Its sections (Workspaces, Look & feel, Apps, Skills, Routines, Profiles, Voice & alerts, Router, Phone, About) are a sidebar on the left: Rare UI's proximity sidebar, a short dash beside each label that grows as the pointer nears it, with the current section's dash long and solid. Esc or × closes it.
+
+- **Look & feel.** The same choices as Setup's Look & feel page: color scheme, window style, density, theme and accent (see [Theming](#theming)).
 
 - **Team** (in a workspace's settings). Under the roles, an activity graph (Rare UI's GitHub activity) counts the team's handoffs and merged pull requests per day over six months, from ttyl's own records; nothing is fetched from GitHub. Its footer lists the repositories the team merged into.
 
@@ -464,31 +544,41 @@ The title bar's gear, `/settings`, the ⌘K palette and the menu bar menu's "Wor
 
 ### Setup
 
-The first launch opens the window on Setup, and "Setup…" in the menu bar menu (or "Set up ttyl" in the ⌘K palette) opens it again, as a [sheet](#sheets). Each page is one centered column: a row of dots across the top (the current page is a wide pill; every dot can be clicked to revisit), a large title and one line of why, the page's list, then centered pill buttons (Back · Continue) with "Skip for now" under them on optional pages. Nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway". The pages are Welcome · Agents · This Mac · Projects · Permissions · Phone · Your apps · First mate.
+The first launch opens the window on Setup, and "Setup…" in the menu bar menu (or "Set up ttyl" in the ⌘K palette) opens it again, as a [sheet](#sheets). Each page is one centered column: a row of dots across the top (the current page is a wide pill; every dot can be clicked to revisit), a hero glyph, a large title and one line of why, the page's card, then the foot: ← to go back, **Continue** →, and "Skip for now" on optional pages. Nothing blocks moving on: an unmet requirement turns Continue into "Continue anyway". The pages are Welcome · Look & feel · Agents · This Mac · Phone · Your apps · Projects.
 
-- **Welcome.** "Build your crew.", a floating row of mate glyphs, and a strip of agent marks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more).
-- **Agents.** "Connect your agents": one joined card with a row per coding agent a mate can run on (crates/ttyl-setup `CODING_AGENTS`, kept in step with crates/ttyld/src/agents.rs and channel/src/agents.ts). Installed agents show first and the rest fold under "More agents (n)". A row has a radio (the agent the first mate runs on), the agent's mark, its name and one line, then its state: a green **Connected** badge, **Sign in** (opens the agent's own login in Terminal, such as `claude auth login` or `codex login`), **Installed** plus Sign in when ttyl can't tell, or **Install** (Homebrew when present, else the maker's script or npm, run visibly in Terminal). Sign-in state comes from the agent's own status command (`claude auth status`, `codex login status`, `cursor-agent status`) or whether its sign-in file exists; ttyl never opens those files ([rule 2](SPEC.md#compliance-rules)). Rows being installed or signed in re-check every 2.5 s. "Claude with a Console API key instead of your plan…" opens the default profile's key mode (its `0600` `.env` in TextEdit; ttyl never reads the key). At least one installed agent is required.
-- **This Mac.** Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
-- **Projects** (optional). The [import sheet](#import-sheet)'s list, once the background service runs: "Bring in your projects", the projects ttyl found in the agents' sessions, and **Import N projects**.
-- **Permissions.** One joined card: Notifications, Terminal (Automation), Microphone, Input Monitoring and Screen Recording (the last three optional), each with an icon, why ttyl wants it and **Grant**. A granted one shows an **Allowed** badge; a refused one offers **Open Settings** at the right pane. Notifications can't report their state on the desktop, so that row sends a test instead. **Check again** sits above the card, and the page also re-checks when the window regains focus.
+- **Welcome.** "Build your crew.", a floating row of mate glyphs, a strip of agent marks (Claude Code, Codex, Gemini CLI, Cursor, OpenCode, Copilot and more), and **Get started**.
+- **Look & feel.** "Customize the look and feel". Color scheme (Auto, Light, Dark) and Window style (Classic, Glass) sit side by side as picture tiles. Under them come Density (Comfortable, Compact), the Theme row and the Accent swatches. Each pick applies at once, to the sheet too. See [Theming](#theming).
+- **Agents.** "Connect your agents": one card per coding agent a mate can run on (crates/ttyl-setup `CODING_AGENTS`, kept in step with crates/ttyld/src/agents.rs and channel/src/agents.ts). Installed agents show first and the rest fold under "More agents (n)". Clicking an installed agent marks it **First mate**: the agent scout, the first mate, runs on. A card has the agent's mark, its name and its maker, then its state: a green **Connected** badge, **Sign in** (opens the agent's own login in Terminal, such as `claude auth login` or `codex login`), **Installed** plus Sign in when ttyl can't tell, or **Install** (Homebrew when present, else the maker's script or npm, run visibly in Terminal). Sign-in state comes from the agent's own status command (`claude auth status`, `codex login status`, `cursor-agent status`) or whether its sign-in file exists; ttyl never opens those files ([rule 2](SPEC.md#compliance-rules)). Agents being installed or signed in re-check every 2.5 s. "Claude with a Console API key instead of your plan…" opens the default profile's key mode (its `0600` `.env` in TextEdit; ttyl never reads the key). At least one installed agent is required.
+- **This Mac.** "Get this Mac ready": one card in two halves.
+  - **This Mac:** Bun, the background service (the ttyld launch agent, `ai.warpy.ttyl.ttyld`) and the speech model (optional). A row shows a status mark (filled check, empty ring, amber "!", dashed "?", or a spinning ring while working), the version, and one action. Installs run in a visible Terminal window with each tool's official installer, and the page re-checks every 2.5 s until the tool appears. The model downloads in place with a progress bar.
+  - **Permissions:** a summary ("3 of 5 allowed · Terminal needed") and **Grant…**, which opens the permissions panel. It lists Notifications, Terminal (Automation), Microphone, Input Monitoring and Screen Recording (the last three optional), each with an icon, why ttyl wants it and **Grant…**. **Check again** sits above the list, and the panel also re-checks when the window regains focus.
+  - **Granting one** opens System Settings at the right pane and moves the panel beside it, with one line on what to do there: switch on ttyl, or, for Input Monitoring and Screen Recording, drag ttyl's icon from the panel into the list. The row turns into an **Allowed** badge on its own. A refused one offers **Open Settings**. Notifications can't report their state on the desktop, so that row sends a test instead. Screen Recording needs ttyl to reopen, and Setup comes back to this page. **Done** returns to the sheet.
+  - Continue reads "Continue anyway" until Notifications and Terminal are allowed.
 - **Phone** (optional). "Take your mates with you": three steps for [remote access](SPEC.md#remote-access). **Install Tailscale** runs `brew install --cask tailscale-app` in Terminal (the row says so before you press it, and macOS asks for the password); without Homebrew it opens Tailscale in the Mac App Store. **Sign in to Tailscale** opens Tailscale.app (standalone or App Store); with only the command-line install (Homebrew's `tailscale` formula) it runs `sudo brew services start tailscale; sudo tailscale up --operator=$USER` in Terminal instead, which prints the sign-in link. Either way the row turns into "Signed in as …" with this Mac's tailnet name once `tailscale status` reports Running. **Let your phone in** is the same switch as Settings › Phone; pairing stays there.
 - **Your apps** (optional). The apps list from Integrations.
-- **First mate.** Agent chips (installed agents, preselected from the Agents page), an optional name and a first message start a mate on that agent and open its box. It answers in the box; nothing opens a terminal.
+- **Projects** (optional). "Bring your projects over": the first mate, **scout**, finds the projects you already work on with other agents and brings them in ([PROJECTS.md](PROJECTS.md#importing-from-other-agents)). A row of the installed agents picks the one scout runs on, preselected from the Agents page. **Start scout** starts it as a global mate and opens its box beside the sheet, which narrows to make room. scout drives ttyld's own scan, so it finds every agent's sessions whichever agent it runs on. The sheet's card follows its work:
+  1. **Scan.** One row per source: the agent, what ttyld reads for it (its session files, or `session/list` for an ACP agent), then the sessions it found. The foot says what was left out (the home folder, `/tmp`, `~/Downloads`, ttyl's own mates) and that ttyld never opens a sign-in file. **Stop** ends the scan.
+  2. **Ask.** scout's question shows as a card in the sheet and as a message in its box. The card lists the candidate projects, with the new ones active in the last 30 days ticked, each with its folder, repository, its agents' marks, its sessions, its sessions in the last 30 days and its last activity. The answers are 1 **Import N projects**, 2 **Import all N** and 3 **Not now**. A click, the key, or typing in scout's box answers it. Nothing is imported before that answer.
+  3. **Import.** One row per project with its progress, ending in "12 sessions → backlog".
+  4. **Teams.** When a project's sessions fall into topics no mate covers, scout proposes a team the same way: one role per topic, on the agent most of those sessions used, so a role can resume them. The answers are **Make the team**, **Edit roles** and **Skip**. The first role leads.
+  5. **Done.** The projects in the workspace tabs, the sessions in their backlogs, the teams made, and a line that scout stays on: invite it into any project, or ask it to bring projects over again.
+
+  **Finish** closes the sheet at any step, and scout keeps going in its box. Skipping the page starts no mate.
 
 Finishing writes `onboarding.json` in the data folder, closes the sheet and gives the input bar the keyboard. `ttyl doctor` runs the same checks in a terminal.
 
 ### Import sheet
 
-⌘K "Import projects…" opens the import sheet ([PROJECTS-PHASE-5.md](PROJECTS-PHASE-5.md), 5.5): the projects ttyl found in Claude Code's, Codex's and Gemini CLI's session files and in what the ACP agents list, newest first. A row is a tick box, the project's name with its repository (`acme/shop`) in mono, then its folder (`~/code/shop`), the sessions from the last 30 days, its last activity and its linked worktrees, and on the right each agent's mark with its session count. A project already covers a candidate: "already a project: shop" in blue under it. ttyld ticks the new ones active in the last 30 days.
+⌘K "Import projects…" opens the import sheet ([PROJECTS-PHASE-5.md](PROJECTS-PHASE-5.md), 5.5): the projects ttyl found in Claude Code's, Codex's and Gemini CLI's session files and in what the ACP agents list, newest first. A row is a tick box, the project's name with its repository (`acme/shop`) in mono, then its folder (`~/code/shop`), the sessions from the last 30 days, its last activity and its linked worktrees, and on the right each agent's mark with its session count. A project already covers a candidate: "already a project: shop" in blue under it. ttyld ticks the new ones active in the last 30 days. At setup, scout runs the same scan and import and asks through its own card (see [Setup](#setup)).
 
 - **It streams.** The session files' candidates paint at once. Each ACP agent's sessions fold in when its list returns, with a quiet line over the list until then, "asking Antigravity and Cursor…", with a dot that pulses. An agent that couldn't list says so and why ("Cursor couldn't list its sessions: signed out."), and a scan a budget or a slow folder cut short says the list may be incomplete. A candidate an agent adds keeps ttyld's tick; the ones you changed keep yours.
 - **Keys.** ↑↓ move, space ticks, ⌘A ticks all (again unticks all), ⏎ imports the ticked: **Import 5 projects ⏎**. Each sent row shows its import as it goes, "waiting…", "importing… 20 of 64", then "done: 61 new sessions in shop" in green or "couldn't import: …" in red. Esc closes the sheet; an import keeps going in ttyld, and reopening the sheet shows it still going, or marks the project "already a project".
 
 ### Project view
 
-⌘P opens the current project as a sheet ([PROJECTS-PHASE-6.md](PROJECTS-PHASE-6.md), 6.3); ⌘K "Open shop" opens any project's, and so does "Open project" in a workspace number's right-click menu. The header has the project's name, its folders in mono and three counts, "4 mates · 3 in backlog · 9 sessions". Below, three columns, each with its heading, its count and a filter field:
+⌘P opens the current project as a sheet ([PROJECTS-PHASE-6.md](PROJECTS-PHASE-6.md), 6.3); ⌘K "Open shop" opens any project's, and so does "Open project" in a workspace tab's right-click menu. The header has the project's name, its folders in mono and three counts, "4 mates · 3 in backlog · 9 sessions". Below, three columns, each with its heading, its count and a filter field:
 
-- **Roster**: the project's mates in ⌘ key order (the lead, its own mates by number, then invited guests), each with its key, glyph, `#7 eng`, a crown for the lead or a "guest" tag, its role and its current session's title, and its agent's mark on the right.
+- **Roster**: the project's mates in ⌘ key order (the lead, its own mates by number, then invited guests), each with its key, glyph, `#7 eng`, a quiet `lead` or `guest` tag, its role and its current session's title, and its agent's mark on the right.
 - **Backlog**: the sessions an import brought in, newest last activity first, each with its agent as a mono chip (`codex`), its title, its folder when it isn't the project's first, and its age. A session whose folder is gone says "folder gone" in amber.
 - **Sessions**: the project's other sessions, newest first, each with the glyph of the mate that has it, `#7 eng · done · 3d`, and "current" in green on a mate's current one. It reads further back with `?before=` as it scrolls.
 
@@ -538,7 +628,7 @@ What counts as worth a notification is decided in ttyld (an `alert` event, docs/
 ### The flow
 
 1. **Listening.** The input bar shows Rare UI's matrix orb, pulsing with the mic level, in place of the placeholder. After push to talk is released, the orb turns to its thinking pattern until the transcript is back. The mic button turns red. In open mic, the menu bar icon shows a red dot for as long as the mic is live.
-2. **Partial transcript.** Words appear in the text field as Whisper produces them, in `text-dim`.
+2. **Partial transcript.** Words appear in the text field as Whisper produces them, in `dim`.
 3. **Final transcript.** Text turns to `text`, routing is applied, and target chips appear.
 4. **Send window.** The 600 ms grace in push-to-talk, or the end of the utterance in open mic. A thin bar along the input bar's bottom edge shows the countdown. Esc cancels, and any key starts editing instead of sending.
 5. **Sent.** It shows briefly as "→ #3 research" in the field, and the field clears.
@@ -602,7 +692,7 @@ A mate needs you in two ways: a **tool approval** (Claude Code wants to run some
 
 The signal escalates only as far as needed, and never steals focus:
 
-1. The icon gets the amber "?" badge (or the mate's emoji on an amber rim) and its breathing ring. The menu bar badge count goes up.
+1. The tile gets the amber "?" badge (or the mate's emoji on an amber rim), and its tab and box get the breathing outline. The menu bar badge count goes up.
 2. If the box is open, the approval card appears in its footer. If it is minimized, the box stays minimized.
 3. If the box is not visible, a notification is shown.
 4. After 5 minutes with no answer, one more notification is shown, and then it stays quiet. The badge stays.
@@ -625,7 +715,7 @@ The card is pinned to the box footer, above the box edge.
 
 - The first line is written by ttyl from the tool category, never from model text: "wants to run a command", "wants to edit a file outside its workspace", "wants to send data to the internet", "wants to use GitHub".
 - The second line is the tool name in mono and the argument preview, as plain text, truncated at two lines.
-- The third line is the mate's own one-line reason, if it gave one, shown in `text-dim` and plainly labelled as the mate's words.
+- The third line is the mate's own one-line reason, if it gave one, shown in `dim` and plainly labelled as the mate's words.
 - **Details** expands the full `input_preview` in a scrollable mono block. Nothing in it is a link or rendered markdown.
 - **Allow** is ⌘⏎ or a click, never plain ⏎, so an approval can't be accepted by finishing a sentence in the input bar. For profiles that require it, Allow asks for Touch ID.
 - **Deny** is ⌘⌫ or a click. After denying, the input bar targets this mate with the placeholder "Tell research what to do instead…".
@@ -660,7 +750,7 @@ When review asks to merge, a merge card appears in its box and in the huddle, an
 - **Squash and merge** turns into "Merging…" and then a one-line "✓ Merged warpy-ai/ttyl#57 a41c09e". No keyboard shortcut: a merge is always a deliberate click.
 - **Not yet** opens a one-line field ("What should change?"); the note goes back to review.
 - If GitHub refuses, the card stays with the reason in red ("Couldn't merge: Required status check is failing") and can be tried again.
-- While a card waits, review's icon shows `ask` with the note "waiting for your merge", and one notification says "review asks you to merge warpy-ai/ttyl#57".
+- While a card waits, review's tile shows `ask` with the note "waiting for your merge", and one notification says "review asks you to merge warpy-ai/ttyl#57".
 - **A set.** When the mate opened pull requests in several repositories from one branch, the card lists them all under the summary, one row each: a green dot, a red dot, `○` before ttyl has looked at its checks, `◌` for a draft, `✓` once merged. All green: the button reads "Squash and merge all 2" and merges them in order. Only some green: "Only some of these are green." and three buttons, **Merge the green ones now**, **Merge all anyway** and **Wait until all are green** (the primary one, ⌘⏎). Waiting shows "Waiting until every one is green. ttyl merges them all then." What merged and what is left shows under the rows, red only when GitHub refused one.
 
 ### Team stand-up
@@ -677,9 +767,9 @@ The **Coding team** section of each workspace's settings sets that workspace's t
 
 ## Accessibility
 
-- Every surface is reachable by keyboard. VoiceOver reads dock icons as "Mate 3, research, running, reading 4 files".
+- Every surface is reachable by keyboard. VoiceOver reads a mate's tile as "Mate 3, research, running, reading 4 files", and a workspace tab as its number, name and how many of its mates need you.
 - Status never relies on colour alone (see [Status](#status)).
-- All text meets 4.5:1 contrast on its glass surface in both appearances. If a busy wallpaper drops contrast, the user can turn on Reduce Transparency, and glass becomes opaque.
+- All text meets 4.5:1 contrast on its surface in every theme and scheme, except `faint` text that repeats something next to it. [Theming](#theming), "Contrast", lists where the mixes fall short today. If a busy wallpaper drops contrast under Glass, Reduce Transparency turns it into Classic.
 - Reduce Motion replaces all motion with cross-fades.
 - Text size follows a setting with three steps: 13, 14 and 16 px.
 
@@ -691,7 +781,12 @@ The **Coding team** section of each workspace's settings sets that workspace's t
 | Voice mode | Off |
 | Push-to-talk key | ⌃⌥Space (hold) |
 | Review before send (voice) | Off |
-| Appearance | Follow system |
+| Color scheme | Auto (follows macOS) |
+| Window style | Classic |
+| Density | Comfortable |
+| Theme | Warm ink |
+| Accent | The theme's own |
+| Match the Mac (iPhone) | On |
 | Max open mates | 9 |
 | Notifications | On, except when the box is visible |
 | Speak replies | When I talk |

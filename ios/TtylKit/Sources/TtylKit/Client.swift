@@ -104,6 +104,8 @@ public final class Client: @unchecked Sendable {
     public func approvals() async throws -> [Approval] { try await get("/v1/approvals") }
     public func workspaces() async throws -> [Workspace] { try await get("/v1/workspaces") }
     public func usage() async throws -> Usage { try await get("/v1/usage") }
+    /// The Mac's look (`GET /v1/appearance`), for Match the Mac.
+    public func appearance() async throws -> Appearance { try await get("/v1/appearance") }
 
     /// The bytes of a file a mate sent.
     public func file(_ id: String) async throws -> Data {

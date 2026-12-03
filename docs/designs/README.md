@@ -7,6 +7,7 @@ Clickable prototypes for the December 2026 redesign. Open the HTML files in a br
 | [index.html](index.html) | Setup onboarding: welcome, Look & feel, agents, permissions, phone, apps, and the import where the first mate (scout) turns past sessions into projects. |
 | [tabs.html](tabs.html) | The Mac window: compact workspace tabs, panes, the input bar, approvals, the session strip, and artifacts. |
 | [ios.html](ios.html) | The iPhone app on the same themes: home, a mate, approvals, artifacts, Appearance settings. |
+| [splash.html](splash.html) | Three launch splashes for the iPhone app, each playing over a mock home. A, Full moon, is the one the app ships. |
 | [landing.html](landing.html) | A proposed ttyl.sh home page built from these designs. The evaluation behind it is [LANDING.md](LANDING.md). |
 | [gallery.html](gallery.html) | Every rendered image, grouped by surface. |
 
