@@ -1,0 +1,75 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test'
+import { setAppearance, startAppearance } from './appearance.ts'
+import { DEFAULT_APPEARANCE, type Appearance, type Hex } from './theme.ts'
+
+beforeAll(() => {
+  GlobalRegistrator.register()
+  startAppearance()
+})
+afterAll(() => GlobalRegistrator.unregister())
+
+/** A ttyld whose answers to each PUT come when the test says. */
+function slowTtyld() {
+  const pending: { body: Appearance; ok: () => void; fail: () => void }[] = []
+  const api = <T,>(_method: string, _path: string, body?: unknown) =>
+    new Promise<T>((resolve, reject) =>
+      pending.push({ body: body as Appearance, ok: () => resolve(body as T), fail: () => reject(new Error('ttyld refused')) }),
+    )
+  return { api, pending }
+}
+
+const withAccent = (accent: string): Appearance => ({ ...DEFAULT_APPEARANCE, accent: accent as Hex })
+const painted = () => document.documentElement.style.getPropertyValue('--accent')
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+describe('setAppearance', () => {
+  beforeEach(async () => {
+    const ttyld = slowTtyld()
+    const save = setAppearance(ttyld, withAccent('#111111'))
+    ttyld.pending[0]!.ok()
+    await save
+  })
+
+  test('paints at once, before ttyld answers', () => {
+    const ttyld = slowTtyld()
+    void setAppearance(ttyld, withAccent('#3d6ef5'))
+    expect(painted()).toBe('#3d6ef5')
+    ttyld.pending[0]!.ok()
+  })
+
+  test('an older save answering last does not paint over the newer one', async () => {
+    const ttyld = slowTtyld()
+    const first = setAppearance(ttyld, withAccent('#3d6ef5'))
+    const second = setAppearance(ttyld, withAccent('#35b27a'))
+    ttyld.pending[1]!.ok()
+    await second
+    ttyld.pending[0]!.ok()
+    await first
+    expect(painted()).toBe('#35b27a')
+  })
+
+  test('an older save failing after the newer one succeeded rolls nothing back', async () => {
+    const ttyld = slowTtyld()
+    const first = setAppearance(ttyld, withAccent('#3d6ef5'))
+    const second = setAppearance(ttyld, withAccent('#35b27a'))
+    ttyld.pending[1]!.ok()
+    await second
+    ttyld.pending[0]!.fail()
+    await first
+    await settle()
+    expect(painted()).toBe('#35b27a')
+  })
+
+  test('the newest save failing goes back to what ttyld last saved, not to an unsaved pick', async () => {
+    const ttyld = slowTtyld()
+    const first = setAppearance(ttyld, withAccent('#3d6ef5'))
+    const second = setAppearance(ttyld, withAccent('#35b27a'))
+    ttyld.pending[0]!.fail()
+    await first
+    expect(painted()).toBe('#35b27a')
+    ttyld.pending[1]!.fail()
+    await expect(second).rejects.toThrow('ttyld refused')
+    expect(painted()).toBe('#111111')
+  })
+})

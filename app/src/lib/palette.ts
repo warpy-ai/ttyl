@@ -102,7 +102,7 @@ export const PROJECT_ENTRIES: Entry<[MateView, number, string | undefined]>[] = 
   { id: 'lead', when: (m, n, lead) => inRoster(m, n) && m.id !== lead, label: (name, project) => t("Make {name} {project}'s lead", { name, project }), hint: () => t('it runs the weekly memory pass'), run: (h, m, n) => h.makeLead(m, n) },
 ]
 
-export const SETTINGS_TABS = ['workspaces', 'skills', 'routines', 'profiles', 'apps', 'voice', 'phone'] as const
+export const SETTINGS_TABS = ['workspaces', 'skills', 'routines', 'profiles', 'apps', 'look', 'voice', 'phone'] as const
 export type SettingsTab = (typeof SETTINGS_TABS)[number]
 
 /** A settings tab's name, as Manage shows it. */
@@ -118,6 +118,8 @@ function tabLabel(tab: SettingsTab): string {
       return t('Profiles')
     case 'apps':
       return t('Apps')
+    case 'look':
+      return t('Look & feel')
     case 'voice':
       return t('Voice')
     case 'phone':

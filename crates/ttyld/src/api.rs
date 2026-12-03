@@ -11,7 +11,9 @@ use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use tokio::sync::broadcast::error::RecvError;
-use ttyl_api::api::{AddComment, AnswerMemoryPass, EditArtifact, PatchRouter, ReassignRoute};
+use ttyl_api::api::{
+    AddComment, AnswerMemoryPass, Appearance, EditArtifact, PatchRouter, ReassignRoute,
+};
 use ttyl_api::api::{
     AnswerApproval, AnswerMerge, ArtifactChanges, ArtifactGrant, ArtifactState, ClearMate,
     CloneRepo, ConnectIntegration, CreateMate, CreateProfile, CreateRoutine, ErrorBody,
@@ -200,6 +202,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/render", post(render))
         .route("/v1/stream", get(stream))
         .route("/v1/locale", get(locale).put(put_locale))
+        .route("/v1/appearance", get(appearance).put(put_appearance))
         .route("/v1/remote", get(remote).put(put_remote))
         .route("/v1/remote/pair", post(remote_pair).delete(remote_unpair))
         .route("/v1/remote/devices/{id}", delete(remote_device))
@@ -1422,6 +1425,17 @@ async fn put_locale(
     Json(body): Json<PutLocale>,
 ) -> Result<Json<LocaleView>, CoreError> {
     core.set_locale(&body.locale).map(Json)
+}
+
+async fn appearance(State(core): State<Arc<Core>>) -> Json<Appearance> {
+    Json(core.appearance())
+}
+
+async fn put_appearance(
+    State(core): State<Arc<Core>>,
+    Json(body): Json<Appearance>,
+) -> Result<Json<Appearance>, CoreError> {
+    core.set_appearance(body).map(Json)
 }
 
 async fn put_remote(
