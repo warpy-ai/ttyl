@@ -9,7 +9,7 @@ description: Check setup with ttyl doctor, find the daemon's log, and fix the us
 ttyl doctor
 ```
 
-It checks Claude Code, Bun, the background service and Claude Code's sign-in, the same as **Setup…** in the menu bar menu.
+It checks Claude Code, the background service and Claude Code's sign-in, the same as **Setup…** in the menu bar menu.
 
 ## Logs
 

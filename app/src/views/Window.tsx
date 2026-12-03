@@ -183,7 +183,7 @@ export function Window({ shell, sheet }: Props) {
       <div className="window-title" data-tauri-drag-region>
         <div className="window-lights" data-tauri-drag-region />
         <div className="window-ws">
-          <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} rowStyle="tabs" reserve={120} />
+          <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={120} />
         </div>
         <div className="window-title-end" data-tauri-drag-region>
           <button className={`icon-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>

@@ -108,7 +108,7 @@ ttyl team decline <id> please add a test
 ## Other
 
 ```sh
-ttyl doctor                               # check Claude Code, Bun, the service and sign-in
+ttyl doctor                               # check Claude Code, the service and sign-in
 ttyl mcp [--allow-approvals]              # serve ttyl over MCP on stdio
 ```
 

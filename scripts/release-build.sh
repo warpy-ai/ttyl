@@ -3,10 +3,11 @@
 #
 #   sh scripts/release-build.sh [aarch64-apple-darwin|x86_64-apple-darwin] [version]
 #
-# The app bundle carries ttyld and ttyl-preview, the helper it renders a
-# mate's preview with (Contents/MacOS), and the bundled channel
-# (Contents/Resources/channel), which ttyld looks for beside itself. Bun
-# and Claude Code still come from the owner's machine.
+# The app bundle carries ttyld, ttyl-preview (the helper it renders a
+# mate's preview with) and ttyl-worker (the channel and the Agent SDK
+# worker, compiled with Bun), all in Contents/MacOS, where ttyld looks for
+# the worker beside itself. The owner needs no Bun; Claude Code and the
+# other coding agents still come from their machine.
 #
 # Signing: with APPLE_SIGNING_IDENTITY (and APPLE_CERTIFICATE on CI) Tauri
 # signs with the hardened runtime, and with APPLE_API_* or APPLE_ID it also
@@ -22,8 +23,8 @@ root=$(cd "$here/.." && pwd)
 target=${1:-$(rustc -vV | awk '/^host:/ {print $2}')}
 version=${2:-$(sed -n 's/^  "version": "\(.*\)",$/\1/p' "$root/app/src-tauri/tauri.conf.json")}
 case "$target" in
-  aarch64-apple-darwin) arch=aarch64 ;;
-  x86_64-apple-darwin) arch=x64 ;;
+  aarch64-apple-darwin) arch=aarch64 bun_target=bun-darwin-arm64 ;;
+  x86_64-apple-darwin) arch=x64 bun_target=bun-darwin-x64 ;;
   *) echo "release-build: unsupported target $target" >&2; exit 1 ;;
 esac
 export COPYFILE_DISABLE=1
@@ -51,8 +52,9 @@ echo "release-build: ttyl-preview for $target"
 sh "$here/build-preview.sh" "$target" "$bin_dir/ttyl-preview"
 cp "$bin_dir/ttyl-preview" "$root/app/src-tauri/binaries/ttyl-preview-$target"
 
-echo "release-build: the channel"
-(cd "$root/channel" && bun install --frozen-lockfile && bun run build)
+echo "release-build: ttyl-worker for $bun_target"
+(cd "$root/channel" && bun install --frozen-lockfile && bun run build --target="$bun_target")
+cp "$root/channel/dist/ttyl-worker" "$root/app/src-tauri/binaries/ttyl-worker-$target"
 
 echo "release-build: the app, version $version"
 (cd "$root/app" && bun install --frozen-lockfile)
@@ -85,9 +87,21 @@ dmg=$(ls "$bundle"/dmg/*.dmg | head -n 1)
 test -x "$app/Contents/MacOS/ttyld"
 test -x "$app/Contents/MacOS/ttyl"
 test -x "$app/Contents/MacOS/ttyl-preview"
-test -f "$app/Contents/Resources/channel/index.js"
-test -f "$app/Contents/Resources/channel/sdk.js"
+test -x "$app/Contents/MacOS/ttyl-worker"
 codesign --verify --deep --strict "$app"
+
+# Fail if the signed worker can't load. Under the hardened runtime Bun's
+# JIT needs com.apple.security.cs.allow-jit (Entitlements.plist); without
+# it the SDK role dies on SharedArrayBuffer. A worker that loads stops on
+# the TTYL_ENV_FILE a mate would give it.
+worker="$app/Contents/MacOS/ttyl-worker"
+codesign -d --entitlements - "$worker" 2>&1 | grep -q com.apple.security.cs.allow-jit ||
+  { echo "release-build: ttyl-worker isn't signed with allow-jit" >&2; exit 1; }
+smoke=$(env -i PATH=/usr/bin:/bin "$worker" sdk 2>&1 >/dev/null || true)
+case "$smoke" in
+  *"TTYL_ENV_FILE is not set"*) ;;
+  *) echo "release-build: ttyl-worker sdk didn't load: $smoke" >&2; exit 1 ;;
+esac
 
 # Fail if Finder didn't style the .dmg (on CI that needs
 # TAURI_BUNDLER_DMG_IGNORE_CI=true): it must carry the background and the
@@ -103,8 +117,8 @@ hdiutil detach "$mnt" >/dev/null || hdiutil detach -force "$mnt" >/dev/null
 cp "$dmg" "$out/ttyl_${version}_${arch}.dmg"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/ttyl_${version}_${arch}.app.zip"
 cli=$(mktemp -d)
-cp "$bin_dir/ttyl" "$bin_dir/ttyld" "$bin_dir/ttyl-preview" "$cli/"
-tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" ttyl ttyld ttyl-preview
+cp "$bin_dir/ttyl" "$bin_dir/ttyld" "$bin_dir/ttyl-preview" "$root/channel/dist/ttyl-worker" "$cli/"
+tar -C "$cli" -czf "$out/ttyl-cli_${version}_${target}.tar.gz" ttyl ttyld ttyl-preview ttyl-worker
 rm -rf "$cli"
 echo "release-build: done"
 ls -l "$out"

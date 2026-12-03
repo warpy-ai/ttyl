@@ -19,14 +19,12 @@ import {
   defaultAgent,
   permissionLabel,
   serviceState,
-  shortVersion,
   signInLine,
   sortAgents,
   tailscaleStep,
   toolsReady,
   validName,
   type AgentCheck,
-  type Check,
   type CheckState,
   type PermissionState,
   type SetupStatus,
@@ -463,22 +461,10 @@ function ClaudeKey({ bridge }: { bridge: Bridge }) {
 
 // ---- this Mac -------------------------------------------------------------
 
-const TOOL_TEXT: Record<string, { title: string; why: string }> = {
-  tmux: { title: 'tmux', why: t('Keeps each mate’s session running in the background.') },
-  bun: { title: 'Bun', why: t('Runs the small worker that connects each agent to ttyl.') },
-}
-
 function Tools({ bridge, status, refresh }: PageProps) {
   const { busy, error, act } = useAct()
-  const [installing, setInstalling] = useState<Set<string>>(new Set())
   const [model, setModel] = useState<number | null>(null)
 
-  usePoll(installing.size > 0, refresh)
-  useEffect(() => {
-    if (!status) return
-    const done = [...installing].filter((id) => status.tools.find((x) => x.id === id)?.state === 'ok')
-    if (done.length) setInstalling((s) => new Set([...s].filter((id) => !done.includes(id))))
-  }, [status, installing])
   useEffect(
     () =>
       bridge.onVoice((ev) => {
@@ -489,44 +475,12 @@ function Tools({ bridge, status, refresh }: PageProps) {
 
   if (!status) return <p className="dim center">{t('Checking this Mac…')}</p>
 
-  const install = (tool: Check) =>
-    act(tool.id, async () => {
-      await bridge.setupRun(`install:${tool.id}`)
-      setInstalling((s) => new Set(s).add(tool.id))
-    })
   const service = serviceState(status)
-  // Claude Code is one agent among many now; it lives on the agents page.
-  const tools = status.tools.filter((x) => x.id !== 'claude')
 
   return (
     <>
-      <Title sub={t('Installs open in Terminal so you can see every step and answer any password prompt. This page checks again on its own.')}>
-        {t('Get this Mac ready')}
-      </Title>
+      <Title>{t('Get this Mac ready')}</Title>
       <ul className="setup-list">
-        {tools.map((tool) => {
-          const text = TOOL_TEXT[tool.id] ?? { title: tool.id, why: '' }
-          const waiting = installing.has(tool.id)
-          return (
-            <Row
-              key={tool.id}
-              state={tool.state}
-              busy={waiting}
-              title={text.title}
-              meta={shortVersion(tool.version)}
-              why={text.why}
-              detail={
-                waiting ? t('Installing in Terminal…') : tool.state !== 'ok' && tool.install ? <code className="mono">{tool.install}</code> : tool.detail
-              }
-            >
-              {tool.state !== 'ok' && tool.install && (
-                <button className="btn primary" disabled={busy(tool.id)} onClick={() => install(tool)}>
-                  {waiting ? t('Open again') : tool.state === 'problem' ? t('Reinstall') : t('Install')}
-                </button>
-              )}
-            </Row>
-          )
-        })}
         <Row
           state={service}
           title={t('Background service')}

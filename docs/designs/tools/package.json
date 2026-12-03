@@ -1,0 +1,8 @@
+{
+  "name": "ttyl-design-shots",
+  "private": true,
+  "description": "Renders the prototypes in docs/designs to images.",
+  "dependencies": {
+    "playwright-core": "^1.65.2"
+  }
+}

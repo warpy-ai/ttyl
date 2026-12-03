@@ -1,6 +1,6 @@
 //! First-run checks for ttyl, shared by the desktop app's onboarding and
-//! `ttyl doctor`: which tools are installed (Claude Code, Bun), the
-//! ttyld launch agent, and whether Claude Code reports a sign-in.
+//! `ttyl doctor`: which tools are installed (Claude Code), the ttyld
+//! launch agent, and whether Claude Code reports a sign-in.
 //!
 //! ttyl never handles Claude credentials (docs/SPEC.md, rule 2). Sign-in
 //! status comes from `claude auth status`, which is Claude Code describing
@@ -24,7 +24,8 @@ pub use coding::*;
 pub const AGENT_LABEL: &str = "ai.warpy.ttyl.ttyld";
 
 /// Where to look besides `PATH`: the native Claude Code installer, Bun's
-/// installer, Homebrew on Apple silicon and Intel, then the system.
+/// (development runs the worker on it, and `bun add -g` puts agents and
+/// MCP servers there), Homebrew on Apple silicon and Intel, then the system.
 const EXTRA_DIRS: &[&str] = &[
     "~/.local/bin",
     "~/.bun/bin",
@@ -226,7 +227,7 @@ impl Check {
 
 /// The command-line tools every mate needs. tmux is only for the opt-in
 /// terminal engine (`ttyld --engine tmux`), so setup doesn't ask for it.
-pub const TOOLS: &[(&str, &str)] = &[("claude", "--version"), ("bun", "--version")];
+pub const TOOLS: &[(&str, &str)] = &[("claude", "--version")];
 
 pub(crate) const HOMEBREW: &str = "/bin/bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" && eval \"$(/opt/homebrew/bin/brew shellenv 2>/dev/null || /usr/local/bin/brew shellenv)\"";
 
@@ -239,8 +240,6 @@ pub fn install_command(id: &str, has_brew: bool) -> Option<String> {
         ("claude", _) => "curl -fsSL https://claude.ai/install.sh | bash".into(),
         ("tmux", true) => "brew install tmux".into(),
         ("tmux", false) => format!("{HOMEBREW} && brew install tmux"),
-        ("bun", true) => "brew install oven-sh/bun/bun".into(),
-        ("bun", false) => "curl -fsSL https://bun.sh/install | bash".into(),
         _ => return None,
     })
 }
@@ -264,15 +263,6 @@ pub fn check_tool(env: &Env, id: &str, version_arg: &str) -> Check {
     match env.run(&path, &[version_arg], Duration::from_secs(10)) {
         Some(out) if out.success => {
             c.version = first_line(&out.stdout).or_else(|| first_line(&out.stderr));
-            if id == "bun" && !bun_runs_the_sdk(env, &path) {
-                c.state = State::Problem;
-                c.detail = Some(
-                    "Your Bun is too old to run mates (it has no crypto.X509Certificate). \
-                     Updating it fixes this."
-                        .into(),
-                );
-                c.install = Some("bun upgrade".into());
-            }
         }
         _ => {
             c.state = State::Problem;
@@ -283,15 +273,6 @@ pub fn check_tool(env: &Env, id: &str, version_arg: &str) -> Check {
         }
     }
     c
-}
-
-/// The Agent SDK imports `X509Certificate` from `crypto` at load time, and
-/// older Bun releases don't have it, so every mate dies on start.
-const BUN_SDK_PROBE: &str = "process.exit(require('node:crypto').X509Certificate ? 0 : 1)";
-
-fn bun_runs_the_sdk(env: &Env, bun: &Path) -> bool {
-    env.run(bun, &["-e", BUN_SDK_PROBE], Duration::from_secs(10))
-        .is_some_and(|o| o.success)
 }
 
 pub fn check_tools(env: &Env) -> Vec<Check> {
@@ -381,7 +362,7 @@ fn xml_escape(s: &str) -> String {
 }
 
 /// A per-user agent that keeps ttyld running from login, with a `PATH`
-/// that finds claude, tmux and bun.
+/// that finds claude, tmux and the other coding agents.
 pub fn agent_plist(program: &Path, path_env: &str, claude: Option<&Path>, log: &Path) -> String {
     let mut env = format!(
         "    <key>PATH</key>\n    <string>{}</string>\n",
@@ -637,34 +618,17 @@ mod tests {
             "claude",
             "echo '2.1.300 (Claude Code)'",
         );
-        exe(&t.path().join(".bun/bin"), "bun", "echo 1.3.2");
+        let codex = exe(&t.path().join(".bun/bin"), "codex", "echo codex-cli 0.99.0");
         let env = env_at(t.path());
         assert_eq!(env.find("claude"), Some(claude));
         let c = check_tool(&env, "claude", "--version");
         assert_eq!(c.state, State::Ok);
         assert_eq!(c.version.as_deref(), Some("2.1.300 (Claude Code)"));
-        assert_eq!(
-            check_tool(&env, "bun", "--version").version.as_deref(),
-            Some("1.3.2")
-        );
+        assert_eq!(env.find("codex"), Some(codex));
         let path = env.search_path();
         assert!(path.starts_with("/nonexistent:"));
         assert!(path.contains(&format!("{}/.local/bin", t.path().display())));
         assert!(path.contains("/opt/homebrew/bin"));
-    }
-
-    #[test]
-    fn a_bun_too_old_for_the_sdk_is_a_problem_with_an_upgrade() {
-        let t = tempfile::tempdir().unwrap();
-        exe(
-            &t.path().join(".bun/bin"),
-            "bun",
-            "if [ \"$1\" = -e ]; then exit 1; fi; echo 1.0.0",
-        );
-        let c = check_tool(&env_at(t.path()), "bun", "--version");
-        assert_eq!(c.state, State::Problem);
-        assert_eq!(c.version.as_deref(), Some("1.0.0"));
-        assert_eq!(c.install.as_deref(), Some("bun upgrade"));
     }
 
     #[test]
@@ -687,10 +651,6 @@ mod tests {
         assert!(install_command("tmux", false)
             .unwrap()
             .ends_with("&& brew install tmux"));
-        assert_eq!(
-            install_command("bun", false).as_deref(),
-            Some("curl -fsSL https://bun.sh/install | bash")
-        );
     }
 
     #[test]
