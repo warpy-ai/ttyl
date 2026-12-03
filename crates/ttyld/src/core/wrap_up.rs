@@ -391,13 +391,10 @@ impl Core {
                         return Ok(());
                     }
                     // The owner undid the pickup or reassigned the session
-                    // while the mate wrapped up (core/routes.rs): it stays.
-                    let mine: bool = inner.db.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM sessions WHERE id = ?1 AND mate_id = ?2)",
-                        params![s, id],
-                        |r| r.get(0),
-                    )?;
-                    if !mine {
+                    // while the mate wrapped up (core/routes.rs): it stays,
+                    // and its worker runs on. `swap` looks again once the
+                    // worker has stopped.
+                    if !sessions::holds(&inner.db, id, s)? {
                         return Ok(());
                     }
                 }
