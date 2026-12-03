@@ -32,7 +32,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 rand = "0.9"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 sha2 = "0.10"
 portable-pty = "0.9"
 tracing = "0.1"
