@@ -95,7 +95,7 @@ The menu bar icon mirrors the most urgent state across all mates: `ask` beats `e
 
 ## Theming
 
-A theme is three colours per scheme: a background, a text colour and an accent. Every surface and every shade of text is mixed from those three, so a theme is six hex values and nothing else. You pick the theme, the scheme, the window style, the density and the accent on Setup's [Look & feel](#setup) page and in Settings › Look & feel. Each choice applies at once.
+A theme is three colours per scheme: a background, a text colour and an accent. Every surface and every shade of text is mixed from those three, so a theme is six hex values (Warm ink adds a few tuned tokens, below). You pick the theme, the scheme, the window style, the density and the accent on Setup's [Look & feel](#setup) page and in Settings › Look & feel. Each choice applies at once.
 
 ### Tokens
 
@@ -127,7 +127,7 @@ The accent never marks a status: a running mate is drawn in ink (`running`), and
 
 | Theme | Dark: background, text, accent | Light: background, text, accent |
 | --- | --- | --- |
-| Warm ink (Default) | `#16110F`, `#EFE6DF`, `#6CB4FF` | `#EBE6E1`, `#1C1714`, `#1F6FD1` |
+| Warm ink (Default) | `#16110F`, `#EFE6DF`, `#EFE6DF` | `#EBE6E1`, `#1C1714`, `#1C1714` |
 | Cool | `#0F1115`, `#E6E9EF`, `#3D6EF5` | `#F7F8FA`, `#1B1E24`, `#2F63E8` |
 | Ember | `#16110E`, `#E8DDD4`, `#EC9150` | `#FAF4EE`, `#3F3027`, `#C8622F` |
 | Moss | `#0E1410`, `#CFDCCF`, `#5FCF8A` | `#F2F8F2`, `#2E4231`, `#2F9A5C` |
@@ -135,7 +135,7 @@ The accent never marks a status: a running mate is drawn in ink (`running`), and
 | Graphite | `#121212`, `#D4D4D4`, `#F2F2F2` | `#F4F4F4`, `#1A1A1A`, `#1A1A1A` |
 | Rose | `#171115`, `#E6D3DC`, `#F27BA3` | `#FCF4F6`, `#4A3540`, `#C4416E` |
 
-Warm ink is the Default theme: ttyl's look before themes, with the sky tint as its accent. The six after it are the themes the [prototypes](designs/README.md) show. There, Cool is the one named "Default".
+Warm ink is the Default theme: ttyl's look before themes, so its accent is the ink itself. It is the one theme with tuned tokens: its `pane`, `card`, `dim`, `edge`, `fill`, `hover` and `running` keep their exact values from before themes instead of being mixed (`tuned` in `app/src/lib/themes.json`). The six after it are the themes the [prototypes](designs/README.md) show. There, Cool is the one named "Default".
 
 ### Choices
 
@@ -147,13 +147,13 @@ Warm ink is the Default theme: ttyl's look before themes, with the sky tint as i
 
 ### Contrast
 
-`dim` text has to pass 4.5:1 on `pane` in every theme and scheme (see [Accessibility](#accessibility)). The mixes don't pass everywhere yet. These numbers are the WCAG contrast of the mixed colours from the table above:
+`dim` text has to pass 4.5:1 on `pane` in every theme and scheme (see [Accessibility](#accessibility)). These numbers are the WCAG contrast of the mixed colours from the table above:
 
 - `dim` on `pane` passes in every dark scheme (5.4:1 or more) and in the light schemes of Warm ink, Cool and Graphite (4.5 to 4.7:1).
-- The light schemes of Ember, Moss, Plum and Rose come out at 3.5 to 3.8:1. `dim` on `raised` is under 4.5:1 in every light scheme.
+- The light schemes of Ember, Moss, Plum and Rose come out at 3.5 to 3.8:1 from the mix alone, so the engine raises `dim`'s share of text in 0.5% steps until it reaches 4.5:1 (about 70 to 73%). `dim` on `raised` is under 4.5:1 in every light scheme.
 - `faint` is 2.4 to 4.2:1 everywhere, so it carries only text that something next to it also says.
 
-The theme engine closes these gaps before a theme ships: a darker text colour for those light schemes, or a larger `dim` share in light.
+`dim` on `raised` stays a known gap: menus and the hover card keep `dim` to short labels.
 
 ### On the iPhone
 
