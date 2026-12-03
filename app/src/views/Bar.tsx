@@ -1851,8 +1851,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   )
 }
 
-/** A model's row id in the picker: Claude on the profile's model is `null` to ttyld. */
-const DEFAULT_ROW = '\u0000default'
+/** A model's row id in the picker: Claude on the profile's model is `null` to ttyld.
+ * Printable on purpose: `CSS.escape` turns U+0000 into U+FFFD, so a NUL id never
+ * matches the picker's `[data-id]` lookup and the close animation can't fold back. */
+const DEFAULT_ROW = '__ttyl_default__'
 
 /** The model the addressed mate runs on, and Rare UI's model picker to switch
  * it. With one mate addressed, its effort and permissions sit in the picker's
