@@ -51,7 +51,10 @@ targets:
           - pt-BR
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UILaunchScreen: {}
+        # Theme.bg of Warm ink in both schemes, so the launch splash
+        # (App/Views/LaunchSplash.swift) starts from the launch screen's colour.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         # Only Apple's own encryption (HTTPS, Keychain), which is exempt, so
         # TestFlight and the App Store skip the export compliance question.
         ITSAppUsesNonExemptEncryption: false

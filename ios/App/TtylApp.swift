@@ -33,8 +33,14 @@ struct TtylApp: App {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The launch splash: when it started and how far it has got. Here, so
+    /// it plays once per launch and not when the app comes back.
+    @State private var splashStart: Date?
+    @State private var splash = Splash.Stage.arriving
 
     var body: some View {
+        let covering = !reduceMotion && splash != .gone
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
             if model.pairing == nil {
@@ -50,9 +56,25 @@ struct RootView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .onTapGesture { model.toast = nil }
             }
+            if covering {
+                LaunchSplash(start: splashStart) { splash = $0 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
+        .environment(\.launchCovered, covering && splash == .arriving)
         .animation(.easeInOut(duration: 0.25), value: model.pairing == nil)
         .animation(.spring(response: 0.35), value: model.toast)
+        // One clock for the whole splash, started here. The cover draws from
+        // it and reports each stage on the frame that draws it: home arrives
+        // as the moon opens, and the cover goes when it's gone.
+        .task {
+            if reduceMotion {
+                splash = .gone
+            } else if splashStart == nil {
+                splashStart = .now
+            }
+        }
     }
 }
 
