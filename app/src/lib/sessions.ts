@@ -1,6 +1,7 @@
 // A mate's sessions (docs/PROJECTS.md, "Session"): /clear saves the one it
-// works in and starts a new one, and the box header's session menu (⌘⇧S)
-// resumes a saved one.
+// works in and starts a new one, and the box header's session switcher
+// (⌘⇧S, views/Switcher.tsx) resumes a saved one or picks one up from the
+// backlog.
 
 import { useEffect, useState } from 'react'
 import type { Shell } from './bridge.ts'
@@ -83,4 +84,48 @@ export function sessionDividers(messages: MessageView[], current: string | undef
   messages.forEach((m, i) => step(m.session, i))
   step(current, messages.length)
   return out
+}
+
+/** A row in the box's session switcher (docs/PROJECTS-PHASE-6.md, 6.4). */
+export type SwitcherRow =
+  | { kind: 'new' }
+  /** One of this mate's sessions; the current one can't be resumed again. */
+  | { kind: 'own'; session: SessionView; current: boolean }
+  /** One in the project's backlog, to pick up into this mate. */
+  | { kind: 'backlog'; session: SessionView }
+
+const newest = (a: SessionView, b: SessionView) => b.updated_at - a.updated_at
+
+/** Every word of `query` is in the session's title or its agent. */
+export function matchSession(s: SessionView, query: string): boolean {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const text = `${s.title} ${s.imported?.agent ?? s.agent}`.toLowerCase()
+  return words.every((w) => text.includes(w))
+}
+
+/**
+ * The switcher's rows: New session, then the mate's own sessions newest
+ * first with the current one marked, then the project's backlog newest
+ * first. A query filters the sessions; New session always stays.
+ */
+export function switcherRows(own: readonly SessionView[], current: string | undefined, backlog: readonly SessionView[], query = ''): SwitcherRow[] {
+  const hit = (s: SessionView) => matchSession(s, query)
+  return [
+    { kind: 'new' },
+    ...own.filter(hit).sort(newest).map((s) => ({ kind: 'own' as const, session: s, current: s.id === current })),
+    ...backlog.filter((s) => s.state === 'backlog' && hit(s)).sort(newest).map((s) => ({ kind: 'backlog' as const, session: s })),
+  ]
+}
+
+/** The row the switcher starts on: the newest session that isn't the current one, else New session. */
+export function firstPick(rows: readonly SwitcherRow[]): number {
+  const i = rows.findIndex((r) => r.kind === 'backlog' || (r.kind === 'own' && !r.current))
+  return i < 0 ? 0 : i
+}
+
+/** ⇥ (`by` 1) or ⇧⇥ (-1): the first row of the next or the previous group, round the end. */
+export function nextGroup(rows: readonly SwitcherRow[], at: number, by: 1 | -1): number {
+  const starts = rows.flatMap((r, i) => (i === 0 || rows[i - 1]!.kind !== r.kind ? [i] : []))
+  const mine = starts.filter((i) => i <= at).length - 1
+  return starts[(mine + by + starts.length) % starts.length]!
 }

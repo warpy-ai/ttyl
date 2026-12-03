@@ -797,7 +797,6 @@ const ptBR: Record<string, string> = {
   'Sessions': 'Sessões',
   'New session': 'Sessão nova',
   'Nothing saved yet. /clear saves this session and starts a new one.': 'Nada salvo ainda. /clear salva esta sessão e começa uma nova.',
-  'Sessions (⌘⇧S): resume a saved one, or start a new one': 'Sessões (⌘⇧S): retome uma salva ou comece uma nova',
   'wants to run a command': 'quer rodar um comando',
   'wants to edit a file outside its workspace': 'quer editar um arquivo fora do workspace',
   'wants to send data to the internet': 'quer mandar dados pra internet',
@@ -985,8 +984,6 @@ const ptBR: Record<string, string> = {
   'Pick a mate to clear first: @name or ⌘number.': 'Escolha um parça pra limpar antes: @nome ou ⌘número.',
   'Saved, and started a fresh session.': 'Salvo, e uma sessão nova começou.',
   'Saved, and started {n} fresh sessions.': 'Salvo, e {n} sessões novas começaram.',
-  'Resume a session of {name}…': 'Retomar uma sessão de {name}…',
-  'its saved sessions, newest first': 'as sessões salvas, das mais novas pras mais antigas',
   'Show how much of the context window is used': 'Mostrar quanto da janela de contexto está em uso',
   'Ask a quick side question without changing the task': 'Fazer uma pergunta rápida por fora sem mudar a tarefa',
   'Show what this session has used': 'Mostrar o quanto esta sessão já usou',
@@ -1461,9 +1458,6 @@ const ptBR: Record<string, string> = {
   'Give it to… 1–9 or a name, then ⏎': 'Entregar a… 1–9 ou um nome, depois ⏎',
   'Which proposal? It goes on the card': 'Qual proposta? Ela vai para o cartão',
   // 4.7: reassign a session or a run's step (views/Box.tsx, views/Huddle.tsx, views/Bar.tsx, lib/palette.ts)
-  'Reassign “{title}” to…': 'Reatribuir “{title}” a…',
-  'Give this session, with its history, to another mate in the project': 'Passar esta sessão, com o histórico, para outro parça do projeto',
-  '⏎ resumes · → reassigns': '⏎ retoma · → reatribui',
   'Reassign “{title}” to… 1–9 or a name, then ⏎': 'Reatribuir “{title}” a… 1–9 ou um nome, depois ⏎',
   'Reassigned “{title}” to {name}.': '“{title}” reatribuída a {name}.',
   '{from} wraps up “{title}” first, then it goes to {name}.': '{from} fecha “{title}” primeiro, depois ela vai para {name}.',
@@ -1520,6 +1514,21 @@ const ptBR: Record<string, string> = {
   'Declined. {name} won’t start.': 'Recusado. {name} não vai ser criado.',
   'from the import into {project}': 'da importação em {project}',
   'No mate on ⌘{k} in {project}.': 'Nenhum parça no ⌘{k} em {project}.',
+  // 6.4: the session switcher (views/Switcher.tsx, views/Box.tsx, lib/palette.ts)
+  "Switch {name}'s session…": 'Trocar a sessão de {name}…',
+  'its sessions and the project’s backlog': 'as sessões dele e o backlog do projeto',
+  'Sessions (⌘⇧S): switch to a saved one, start a new one or pick one up from the backlog': 'Sessões (⌘⇧S): troque pra uma salva, comece uma nova ou pegue uma do backlog',
+  'Find a session…': 'Achar uma sessão…',
+  'Find a session': 'Achar uma sessão',
+  '⇥ next group · Esc closes': '⇥ próximo grupo · Esc fecha',
+  "{name}'s sessions": 'Sessões de {name}',
+  '{n} of {total}': '{n} de {total}',
+  'From the backlog': 'Do backlog',
+  current: 'atual',
+  '⏎ pick up': '⏎ pegar',
+  '→ reassign': '→ reatribuir',
+  '⏎ resume · → reassign': '⏎ retomar · → reatribuir',
+  'No session matches “{query}”.': 'Nenhuma sessão bate com “{query}”.',
 }
 
 export default ptBR

@@ -62,3 +62,22 @@ describe('a mate in several rosters (docs/PROJECTS-PHASE-3.md, 3.4)', () => {
     expect(opened).toBe(3)
   })
 })
+
+describe("⌘K's “Switch {name}'s session…” (docs/PROJECTS-PHASE-6.md, 6.4)", () => {
+  test('a box that is not open yet opens with its switcher, once it listens', async () => {
+    const stage = createStage(shell, () => [mate('m1', 2)])
+    await stage.bridge.askSessions('m1')
+    expect(stage.get()).toMatchObject({ workspace: 2, focused: 'm1' })
+    let opened = 0
+    const off = stage.bridge.onAskSessions('m1', () => opened++)
+    expect(opened).toBe(1)
+    // Again, with the box listening: at once.
+    await stage.bridge.askSessions('m1')
+    expect(opened).toBe(2)
+    off()
+    // Another mate's ask isn't this box's.
+    stage.bridge.onAskSessions('m1', () => opened++)
+    await stage.bridge.askSessions('m2')
+    expect(opened).toBe(2)
+  })
+})

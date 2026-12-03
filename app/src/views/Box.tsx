@@ -10,6 +10,7 @@ import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagent
 import { projectName } from '../lib/roster.ts'
 import { JOURNAL_TAB, JournalTab } from '../components/Journal.tsx'
 import { sessionDividers, useSessions, type SessionDivider } from '../lib/sessions.ts'
+import { Switcher } from './Switcher.tsx'
 import { artifactTabId, onLatest, parseArtifactTab, reopen, type ArtifactTab } from '../lib/artifacts.ts'
 import { isOpen } from '../lib/docEdit.ts'
 import { ArtifactGlyph } from '../components/ArtifactTab.tsx'
@@ -370,111 +371,6 @@ function Divider({ d }: { d: SessionDivider }) {
   )
 }
 
-/**
- * The box header's session menu (⌘⇧S): a new session first, then the
- * mate's saved ones, newest first, each with what it did and, when it
- * isn't the mate's own, its project, then "Reassign to…" for the current
- * one. ↑↓ move, ⏎ resumes, → reassigns a saved one, Esc closes.
- */
-function SessionMenu({
-  bridge,
-  mateId,
-  current,
-  sessions,
-  projectOf,
-  onClose,
-}: {
-  bridge: Bridge
-  mateId: string
-  current: string | undefined
-  sessions: SessionView[]
-  /** A session's project, when it isn't the mate's own workspace. */
-  projectOf(s: SessionView): string | null
-  onClose(): void
-}) {
-  const here = sessions.find((s) => s.id === current)
-  // `reassign` gives the current session to another mate (docs/PROJECTS-PHASE-4.md, 4.7).
-  const rows: (SessionView | null | 'reassign')[] = [null, ...sessions.filter((s) => s.id !== current), ...(here ? (['reassign'] as const) : [])]
-  const saved = rows.filter((r) => r && r !== 'reassign').length
-  const [at, setAt] = useState(saved ? 1 : 0)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const list = useRef<HTMLDivElement>(null)
-  useEffect(() => list.current?.focus({ preventScroll: true }), [])
-  /** The input bar asks which mate gets it. */
-  const reassign = (s: SessionView) => (onClose(), bridge.askReassign(s))
-  const pick = async (s: SessionView | null | 'reassign') => {
-    if (s === 'reassign') return here && reassign(here)
-    if (busy) return
-    setBusy(true)
-    try {
-      await bridge.api('POST', s ? `/v1/mates/${mateId}/sessions/${s.id}/resume` : `/v1/mates/${mateId}/clear`)
-      onClose()
-      void bridge.focusBar()
-    } catch (e) {
-      setError(String((e as Error).message ?? e))
-      setBusy(false)
-    }
-  }
-  const onKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    const move = keyIndex(e, 'sessions-move')
-    if (move === 1) (e.preventDefault(), setAt((i) => (i + 1) % rows.length))
-    else if (move === 0) (e.preventDefault(), setAt((i) => (i - 1 + rows.length) % rows.length))
-    else if (matches(e, 'sessions-resume')) (e.preventDefault(), void pick(rows[at] ?? null))
-    else if (matches(e, 'sessions-reassign') && rows[at] && rows[at] !== 'reassign') (e.preventDefault(), reassign(rows[at]))
-    else if (matches(e, 'sessions-close')) (e.preventDefault(), e.stopPropagation(), onClose())
-  }
-  return (
-    <div
-      ref={list}
-      className="menu glass sessions-menu"
-      role="listbox"
-      aria-label={t('Sessions')}
-      aria-activedescendant={`sess-${at}`}
-      tabIndex={-1}
-      onKeyDown={onKey}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onClose()}
-    >
-      {rows.map((s, i) => (
-        <button
-          key={s === 'reassign' ? 'reassign' : (s?.id ?? 'new')}
-          id={`sess-${i}`}
-          role="option"
-          aria-selected={i === at}
-          className={[i === at && 'active', s === 'reassign' && 'sess-reassign'].filter(Boolean).join(' ') || undefined}
-          disabled={busy}
-          title={s === 'reassign' ? t('Give this session, with its history, to another mate in the project') : (s?.last_message ?? undefined)}
-          onMouseEnter={() => setAt(i)}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => void pick(s)}
-        >
-          {s === 'reassign' ? (
-            <span className="sess-title">{t('Reassign “{title}” to…', { title: here?.title ?? '' })}</span>
-          ) : s ? (
-            <>
-              <AgentIcon agent={s.agent} size={11} />
-              <span className="sess-text">
-                <span className="sess-title">{s.title}</span>
-                {s.outcome && <span className="sess-outcome">{s.outcome}</span>}
-              </span>
-              {projectOf(s) && <span className="dim sess-ws">{projectOf(s)}</span>}
-              <span className="dim">{ago(s.updated_at)}</span>
-            </>
-          ) : (
-            <>
-              <span className="sess-title">{t('New session')}</span>
-              <span className="dim mono">/clear</span>
-            </>
-          )}
-        </button>
-      ))}
-      {!saved && <div className="menu-note">{t('Nothing saved yet. /clear saves this session and starts a new one.')}</div>}
-      {saved > 0 && <div className="menu-note">{t('⏎ resumes · → reassigns')}</div>}
-      {error && <div className="menu-note error">{error}</div>}
-    </div>
-  )
-}
-
 /** A helper's report without ttyld's "Your helper #10 says:" line: the
  * card already says who it is from. */
 export function fromText(text: string): string {
@@ -532,10 +428,10 @@ export function railSections(messages: MessageView[], max = 40) {
 export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane }: Props) {
   const mate = state.mates.find((c) => c.id === mateId)
   const messages = useMessages(bridge, mateId)
-  // Its sessions, for the header's menu and the dividers between them.
+  // Its sessions, for the header's switcher and the dividers between them.
   const sessions = useSessions(bridge, mateId)
   const [sessionsOpen, setSessionsOpen] = useState(false)
-  useEffect(() => bridge.onAskSessions((id) => id === mateId && setSessionsOpen(true)), [bridge, mateId])
+  useEffect(() => bridge.onAskSessions(mateId, () => setSessionsOpen(true)), [bridge, mateId])
   // The role line under the name, open to edit (⌘K or the mate menu asked).
   const [editingRole, setEditingRole] = useState(false)
   useEffect(() => bridge.onAskRole((id) => id === mateId && setEditingRole(true)), [bridge, mateId])
@@ -807,7 +703,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       // In the one window every pane listens: only the focused one answers.
       if (!focused) return
       if (matches(e, 'box-archive-cancel') && archiving) return setArchiving(false)
-      // ⌘⇧S: the session menu.
+      // ⌘⇧S: the session switcher.
       if (matches(e, 'box-sessions')) return (e.preventDefault(), setSessionsOpen((o) => !o))
       // 1–9 (or ⌥1–9, as in the input bar) answer with that option.
       if (!sessionsOpen && !e.defaultPrevented && !typingIn(e.target) && matches(e, 'box-option')) {
@@ -939,6 +835,9 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       data-attached={attached ? 'true' : undefined}
     >
       <div className="hairline" style={{ background: tintVar(mate.slot) }} />
+      {sessionsOpen && (
+        <Switcher bridge={bridge} mate={mate} sessions={sessions} project={here?.workspace ?? home} projectOf={projectOf} onClose={() => setSessionsOpen(false)} />
+      )}
       <div className={`box-row${dragging ? ' splitting' : ''}`} ref={row}>
       <div className="box-main">
       <div
@@ -1065,24 +964,23 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             </button>
           </span>
         )}
-        {(sessions.length > 1 || sessionsOpen) && (
-          <span className="sessions-anchor">
-            <button
-              className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
-              title={t('Sessions (⌘⇧S): resume a saved one, or start a new one')}
-              aria-haspopup="listbox"
-              aria-expanded={sessionsOpen}
-              onClick={() => setSessionsOpen((o) => !o)}
-            >
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
-                <rect x="2" y="4" width="8" height="6" rx="1.3" />
-                <path d="M3.5 2h5" />
-              </svg>
-              <span>{currentTitle ?? t('New session')}</span>
-            </button>
-            {sessionsOpen && <SessionMenu bridge={bridge} mateId={mateId} current={mate.session} sessions={sessions} projectOf={projectOf} onClose={() => setSessionsOpen(false)} />}
-          </span>
-        )}
+        <span className="sessions-anchor">
+          <button
+            className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
+            title={t('Sessions (⌘⇧S): switch to a saved one, start a new one or pick one up from the backlog')}
+            aria-haspopup="listbox"
+            aria-expanded={sessionsOpen}
+            // The switcher keeps the keyboard, so a click on the chip closes it instead of reopening it.
+            onMouseDown={(e) => sessionsOpen && e.preventDefault()}
+            onClick={() => setSessionsOpen((o) => !o)}
+          >
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
+              <rect x="2" y="4" width="8" height="6" rx="1.3" />
+              <path d="M3.5 2h5" />
+            </svg>
+            <span>{currentTitle ?? t('New session')}</span>
+          </button>
+        </span>
         {pane.tabs}
         <button
           className="icon-btn"

@@ -196,17 +196,18 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `⌘⇧F` | The focused box | Focus mode |
 | `⌘⇧W` | The focused box | Archive the mate: it leaves the roster after a confirmation in the box, and its sessions are kept. Also ⌥-click the box’s ×, or right-click its dock icon → Archive mate… |
 | `Esc` | The focused box | While the archive confirmation shows: keep the mate |
-| `⌘⇧S` | The focused box | The session menu |
+| `⌘⇧S` | The focused box | The session switcher: New session, this mate’s sessions and the project’s backlog, typed to filter; again to close it |
 | `1` to `9` / `⌥1` to `⌥9` | The focused box | Answer the mate’s question with that option |
 | `⌘]` | The focused box | Open the side panel, or move to the next subagent |
 | `⌘[` | The focused box | Close the side panel |
 | `⌘T` | The focused box | A new terminal tab |
 | `⌃⇥` / `⌃⇧⇥` | The focused box | The next or the previous tab |
 | `⌘⇧W` | A box’s terminal tab | Close the terminal |
-| `↑` / `↓` | A box’s session menu | Move between sessions |
-| `⏎` | A box’s session menu | Resume the session, or start a new one |
-| `→` | A box’s session menu | Reassign the session to another mate |
-| `Esc` | A box’s session menu | Close the menu |
+| `↑` / `↓` | A box’s session switcher | Move between rows |
+| `⇥` / `⇧⇥` | A box’s session switcher | The next or the previous group: New session, this mate’s sessions, the backlog |
+| `⏎` | A box’s session switcher | Start a new session, resume one of this mate’s, or pick a backlog session up into this mate. The input bar takes the keyboard after |
+| `→` | A box’s session switcher | With the caret at the end of the filter: reassign one of this mate’s sessions to another mate |
+| `Esc` | A box’s session switcher | Close the switcher |
 | `⌘⏎` | An approval, merge or memory card | Allow, merge or accept |
 | `⌘⌫` | An approval, merge or memory card | Deny, send back or reject |
 | `↑` / `↓` | The command palette | Move between actions |

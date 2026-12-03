@@ -225,11 +225,13 @@ export function createDemoBridge(): Shell {
     return list
   }
   // New messages go into their mate's current session, and the owner's
-  // first one names it.
+  // first one names it. A message that names its session (a pickup's
+  // history) touches that one, not the session the mate is leaving.
   const emitEvent = events.emit.bind(events)
   events.emit = (ev) => {
     const c = ev.type === 'message' ? mates.get(ev.message.mate_id) : undefined
-    const s = c?.session ? sessions.get(c.id)?.find((x) => x.id === c.session) : undefined
+    const into = ev.type === 'message' ? (ev.message.session ?? c?.session) : undefined
+    const s = c && into ? sessions.get(c.id)?.find((x) => x.id === into) : undefined
     if (ev.type === 'message' && s) {
       ev.message.session ??= s.id
       s.updated_at = now()

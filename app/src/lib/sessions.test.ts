@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { mergeSettled } from './inbox.ts'
-import { mergeMessage, mergeSession, sessionDividers } from './sessions.ts'
+import { firstPick, mergeMessage, mergeSession, nextGroup, sessionDividers, switcherRows, type SwitcherRow } from './sessions.ts'
 import type { MessageView, SessionView } from './types.ts'
 
 const msg = (id: string, session?: string): MessageView => ({
@@ -93,4 +93,51 @@ test('a backlog session decodes with where it came from and joins no mate\'s lis
   // The project's list has it.
   expect(mergeSession(pmList, backlog).map((s) => s.id)).toEqual(['se_9', 'a'])
   expect(mergeSettled([], backlog)).toEqual([])
+})
+
+// ---- the box's session switcher (docs/PROJECTS-PHASE-6.md, 6.4) ----
+
+const show = (rows: SwitcherRow[]) => rows.map((r) => (r.kind === 'new' ? 'new' : `${r.kind}:${r.session.id}${r.kind === 'own' && r.current ? '*' : ''}`))
+const own = [session('old', 'Tray menu on double click', 10), session('now', 'Fix the login test', 30), session('mid', 'Pricing page headline', 20)]
+const queued = (id: string, title: string, updated_at: number, agent = 'codex'): SessionView => ({
+  ...session(id, title, updated_at),
+  state: 'backlog',
+  mate_id: null,
+  agent,
+  imported: { agent, folder: '~/code/x', last_active: updated_at, gone: false },
+})
+const queue = [queued('b1', 'Which SQLite tokenizer for recall?', 5, 'gemini'), queued('b2', 'The hub reconnect test fails', 50)]
+
+test('the switcher lists New session, then the mate’s sessions, then the backlog, each newest first', () => {
+  expect(show(switcherRows(own, 'now', queue))).toEqual(['new', 'own:now*', 'own:mid', 'own:old', 'backlog:b2', 'backlog:b1'])
+  // A session a mate has taken from the backlog isn't offered.
+  expect(show(switcherRows(own, 'now', [{ ...queue[0]!, state: 'waiting' }]))).toEqual(['new', 'own:now*', 'own:mid', 'own:old'])
+})
+
+test('typing filters every group by title or agent; New session stays', () => {
+  expect(show(switcherRows(own, 'now', queue, 'test'))).toEqual(['new', 'own:now*', 'backlog:b2'])
+  expect(show(switcherRows(own, 'now', queue, 'gemini'))).toEqual(['new', 'backlog:b1'])
+  expect(show(switcherRows(own, 'now', queue, 'TRAY double'))).toEqual(['new', 'own:old'])
+  expect(show(switcherRows(own, 'now', queue, 'nothing like it'))).toEqual(['new'])
+})
+
+test('it starts on the newest session the mate could move to, never the current one', () => {
+  const rows = switcherRows(own, 'now', queue)
+  expect(show([rows[firstPick(rows)]!])).toEqual(['own:mid'])
+  // With one session, the current: New session.
+  expect(firstPick(switcherRows([own[1]!], 'now', []))).toBe(0)
+  // Filtered to the backlog: its first row.
+  const hub = switcherRows(own, 'now', queue, 'hub')
+  expect(show([hub[firstPick(hub)]!])).toEqual(['backlog:b2'])
+})
+
+test('⇥ and ⇧⇥ jump to the next and the previous group, round the end', () => {
+  const rows = switcherRows(own, 'now', queue)
+  expect(nextGroup(rows, 2, 1)).toBe(4)
+  expect(nextGroup(rows, 4, 1)).toBe(0)
+  expect(nextGroup(rows, 0, 1)).toBe(1)
+  expect(nextGroup(rows, 0, -1)).toBe(4)
+  expect(nextGroup(rows, 5, -1)).toBe(1)
+  // No backlog: two groups.
+  expect(nextGroup(switcherRows(own, 'now', []), 3, 1)).toBe(0)
 })
