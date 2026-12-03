@@ -15,7 +15,7 @@ import { Glyph } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { useBacklogCounts } from '../lib/backlog.ts'
-import { canInvite, guestIn, inRoster, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
+import { canInvite, guestIn, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
 import { projectRoster } from '../lib/project.ts'
 import { hint } from '../lib/keys.ts'
 import { useMetaHold } from '../lib/shortcuts.ts'
@@ -243,13 +243,11 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     }
   }
 
-  /** Shows a workspace's boxes and tucks the others' away. */
+  /** Shows a workspace with the boxes it had open, and tucks the others' away. */
   async function show(w: Workspace) {
-    setActive(w.n)
     setMenu(null)
     setOverflow(null)
-    for (const c of state.mates) if (!inRoster(c, w.n)) await bridge.hideBox(c.id).catch(() => {})
-    for (const c of w.mates) await bridge.openBox(c.id, { focus: false }).catch(() => {})
+    await bridge.showWorkspace(w.n, w.mates.map((c) => c.id))
   }
 
   // Drag a mate's tile onto the input bar to give your next message its

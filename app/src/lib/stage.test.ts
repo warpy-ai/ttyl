@@ -102,3 +102,42 @@ describe("⌘K's “Archive {name}…” and “Set {name}'s role…” on a box
       expect(asked).toBe(2)
     })
 })
+
+describe('clicking a workspace brings back the boxes you kept open there', () => {
+  test('the first visit opens its mates; after that, only what was open when you left', async () => {
+    const all = [mate('a1', 1), mate('a2', 1), mate('b1', 2), mate('b2', 2), mate('b3', 2)]
+    const stage = createStage(shell, () => all)
+    const roster = (n: number) => all.filter((m) => m.workspace === n).map((m) => m.id)
+    await stage.bridge.openBox('a1')
+    await stage.bridge.showWorkspace(2, roster(2))
+    expect(stage.get().workspace).toBe(2)
+    expect([...stage.get().open.keys()]).toEqual(['b1', 'b2', 'b3'])
+    await stage.bridge.hideBox('b2')
+    await stage.bridge.showWorkspace(1, roster(1))
+    expect([...stage.get().open.keys()]).toEqual(['a1'])
+    await stage.bridge.showWorkspace(2, roster(2))
+    expect([...stage.get().open.keys()]).toEqual(['b1', 'b3'])
+    expect(stage.get().focused).toBe('b3')
+  })
+
+  test('a mate that left the workspace does not come back with it', async () => {
+    const all = [mate('a1', 1), mate('b1', 2), mate('b2', 2)]
+    const stage = createStage(shell, () => all)
+    await stage.bridge.showWorkspace(2, ['b1', 'b2'])
+    await stage.bridge.showWorkspace(1, ['a1'])
+    await stage.bridge.showWorkspace(2, ['b1'])
+    expect([...stage.get().open.keys()]).toEqual(['b1'])
+  })
+
+  test('a tab click after the workspace changed elsewhere still brings its boxes', async () => {
+    const all = [mate('a1', 1), mate('b1', 2), mate('b2', 2)]
+    const stage = createStage(shell, () => all)
+    await stage.bridge.openBox('a1')
+    // Moving a mate switches the workspace without touching the boxes.
+    stage.bridge.setWorkspace(2)
+    await stage.bridge.showWorkspace(2, ['b1', 'b2'])
+    expect([...stage.get().open.keys()]).toEqual(['b1', 'b2'])
+    await stage.bridge.showWorkspace(1, ['a1'])
+    expect([...stage.get().open.keys()]).toEqual(['a1'])
+  })
+})
