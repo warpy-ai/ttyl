@@ -2,7 +2,7 @@ import XCTest
 @testable import TtylKit
 
 // The same palettes and values as app/src/lib/theme.test.ts, so the phone
-// and the Mac mix the same colours.
+// and the Mac mix the same colours; then the phone's own tokens.
 
 private func c(_ s: String) -> RGBA { RGBA(css: s)! }
 
@@ -93,6 +93,20 @@ final class ThemeTableTests: XCTestCase {
         ],
     ]
 
+    // ios/App/Theme.swift before the engine: Warm ink must paint exactly these on the phone.
+    private let warmInkPhone: [Scheme: [PhoneToken: String]] = [
+        .dark: [
+            .bg: "#16110f", .surface: "#221a17", .raised: "#2e2522", .deep: "#0f0b0a", .text: "#efe6df",
+            .dim: "#a8988d", .faint: "#948379", .edge: "rgba(255, 219.3, 198.9, 0.09)", .held: "#5a4e48",
+            .accent: "#efe6df", .onAccent: "#16110f",
+        ],
+        .light: [
+            .bg: "#f2eeea", .surface: "#fcfaf8", .raised: "#e9e3dd", .deep: "#ede7e1", .text: "#1c1714",
+            .dim: "#62574f", .faint: "#786c63", .edge: "rgba(40.8, 20.4, 10.2, 0.09)", .held: "#b5aaa1",
+            .accent: "#1c1714", .onAccent: "#f2eeea",
+        ],
+    ]
+
     func testWarmInkComesFirstAsDefaultAndIdsAreUnique() {
         XCTAssertEqual(table.themes.first?.id, "default")
         XCTAssertEqual(Set(table.themes.map(\.id)).count, table.themes.count)
@@ -110,6 +124,16 @@ final class ThemeTableTests: XCTestCase {
         let warm = table.theme("default")
         XCTAssertEqual(tokens(warm.dark, .dark, accent: c("#3d6ef5"))[.onAccent], c("#ffffff"))
         XCTAssertEqual(tokens(warm.light, .light, accent: c("#e8963a"))[.onAccent], c("#111111"))
+        XCTAssertEqual(phoneTokens(warm.dark, .dark, accent: c("#3d6ef5"))[.onAccent], c("#ffffff"))
+        XCTAssertEqual(phoneTokens(warm.light, .light, accent: c("#e8963a"))[.onAccent], c("#111111"))
+    }
+
+    func testWarmInkPaintsThePhonesLookBeforeThemesInEveryToken() {
+        for scheme in [Scheme.dark, .light] {
+            let want = warmInkPhone[scheme]!
+            XCTAssertEqual(Set(want.keys), Set(PhoneToken.allCases))
+            expect(phoneTokens(table.theme("default")[scheme], scheme), want, scheme.rawValue)
+        }
     }
 
     func testDimTextReads4_5To1OnThePaneInEveryThemeAndScheme() {
@@ -127,13 +151,42 @@ final class ThemeTableTests: XCTestCase {
     }
 
     func testAnUnknownTokenOrColourIsRefused() throws {
-        let theme = { (tuned: [String: String]) in
-            let palette: [String: Any] = ["bg": "#000000", "fg": "#ffffff", "accent": "#ff0000", "tuned": tuned]
+        let theme = { (phone: [String: String]) in
+            let palette: [String: Any] = ["bg": "#000000", "fg": "#ffffff", "accent": "#ff0000", "phone": phone]
             let t: [String: Any] = ["id": "x", "name": "X", "light": palette, "dark": palette]
             return try JSONSerialization.data(withJSONObject: ["themes": [t], "accents": [String]()])
         }
-        XCTAssertNoThrow(try ThemeTable(json: theme(["solid": "#111111"])))
-        XCTAssertThrowsError(try ThemeTable(json: theme(["sold": "#111111"])))
-        XCTAssertThrowsError(try ThemeTable(json: theme(["solid": "blue"])))
+        XCTAssertNoThrow(try ThemeTable(json: theme(["surface": "#111111"])))
+        XCTAssertThrowsError(try ThemeTable(json: theme(["surfce": "#111111"])))
+        XCTAssertThrowsError(try ThemeTable(json: theme(["surface": "blue"])))
+    }
+}
+
+final class PhoneTokensTests: XCTestCase {
+    func testThePhoneMixesFromTheSameThreeColours() {
+        let cool = table.theme("cool")
+        // Cards are the Mac's card: 5% in dark, white in light.
+        expect(phoneTokens(cool.dark, .dark), [
+            .bg: "#0f1115", .surface: "#1a1c20", .raised: "#212328", .text: "#e6e9ef",
+            .edge: "rgba(230, 233, 239, 0.11)", .accent: "#3d6ef5", .onAccent: "#ffffff",
+        ])
+        expect(phoneTokens(cool.light, .light), [.bg: "#f7f8fa", .surface: "#ffffff", .accent: "#2f63e8"])
+    }
+
+    func testCodeSinksBelowTheWindowInDarkAndRisesALittleInLight() {
+        XCTAssertEqual(phoneTokens(ink, .dark)[.deep], c("#000000"))
+        XCTAssertEqual(phoneTokens(paper, .light)[.deep], c("#e6e6e6"))
+        let cool = table.theme("cool").dark
+        let deep = phoneTokens(cool, .dark)[.deep]
+        XCTAssertLessThan(deep.r + deep.g + deep.b, cool.bg.r + cool.bg.g + cool.bg.b)
+    }
+
+    func testDimOnTheMacsPaneStillReadsOnThePhonesCards() {
+        for t in table.themes {
+            for scheme in [Scheme.dark, .light] {
+                let v = phoneTokens(t[scheme], scheme)
+                XCTAssertGreaterThanOrEqual(contrast(v[.dim], v[.surface]), 4.5, "\(t.id) \(scheme)")
+            }
+        }
     }
 }

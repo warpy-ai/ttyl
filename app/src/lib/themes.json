@@ -14,6 +14,16 @@
           "fill": "rgba(40, 20, 10, 0.08)",
           "fill-soft": "rgba(40, 20, 10, 0.06)",
           "on-accent": "rgba(252, 250, 248, 0.9)"
+        },
+        "phone": {
+          "bg": "#f2eeea",
+          "surface": "#fcfaf8",
+          "raised": "#e9e3dd",
+          "deep": "#ede7e1",
+          "faint": "#786c63",
+          "edge": "rgba(40.8, 20.4, 10.2, 0.09)",
+          "held": "#b5aaa1",
+          "on-accent": "#f2eeea"
         }
       },
       "dark": {
@@ -29,6 +39,15 @@
           "fill-soft": "rgba(255, 235, 220, 0.06)",
           "ring": "rgba(255, 240, 230, 0.8)",
           "on-accent": "rgba(34, 26, 23, 0.9)"
+        },
+        "phone": {
+          "surface": "#221a17",
+          "raised": "#2e2522",
+          "deep": "#0f0b0a",
+          "faint": "#948379",
+          "edge": "rgba(255, 219.3, 198.9, 0.09)",
+          "held": "#5a4e48",
+          "on-accent": "#16110f"
         }
       }
     },

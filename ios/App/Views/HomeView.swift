@@ -384,7 +384,7 @@ struct QueueRow: View {
             if state == .error {
                 HStack(spacing: 8) {
                     Button("Open", action: onOpen).buttonStyle(ChipStyle())
-                    Button("Restart") { model.restart(mate.id) }.buttonStyle(ChipStyle(selected: true))
+                    Button("Restart") { model.restart(mate.id) }.buttonStyle(ChipStyle(primary: true))
                 }
                 .padding(.leading, 46)
             }

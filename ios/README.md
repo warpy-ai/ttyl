@@ -8,8 +8,10 @@ mate, most urgent in the middle, each with a dithered halo for its state
 (`App/Dither.metal`: amber for an ask, a turning blue arc while it works, red
 for a crash). Under it, what needs you comes first, then what's working, put
 off and done. An ask opens on its own review screen with a sticky Deny /
-Allow bar. Colours are the desktop's warm ink and warm paper tokens
-(docs/DESIGN.md) and follow the system appearance.
+Allow bar. Colours come from the Mac's theme table,
+`app/src/lib/themes.json`, which the app bundles: TtylKit's theme engine
+mixes them the way the Mac does (docs/DESIGN.md, "Theming"), and they follow
+the system appearance.
 
 - `TtylKit/` is the core, Foundation only: the session server's types, the
   live stream reducer, the honeycomb layout and the clip glyphs. `swift test`
