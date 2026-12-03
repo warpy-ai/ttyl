@@ -1571,6 +1571,20 @@ export function createDemoBridge(): Shell {
     ['mate', 'Done for the tabs and lists. The color pickers still draw on white.'],
   ])
 
+  // ---- `?switcher`: a long session switcher (docs/PROJECTS-PHASE-6.md, 6.4) ----
+  // research has 200 sessions and project 1's backlog 500, for the switcher's perf box.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('switcher')) {
+    const research = mates.get('c_demo1')!
+    const list = sessionsOf(research)
+    for (let i = 1; i <= 200; i++)
+      list.push({ ...newSession(research, `Saved session ${i}: ${['tray', 'release', 'recall', 'vibrancy', 'pricing'][i % 5]} notes`), state: 'done', outcome: `What session ${i} left: notes and a next step.`, updated_at: now() - (i + 60) * 3_600_000 })
+    for (let i = 1; i <= 500; i++)
+      imported(['claude', 'codex', 'gemini'][i % 3]!, `Backlog ${i}: ${['flaky test', 'docs pass', 'perf trace', 'login bug', 'csv export'][i % 5]}`, '~/code/ttyl', (i + 12) * 3_600_000, [
+        ['user', `What is left in backlog ${i}?`],
+        ['mate', 'A short answer.'],
+      ])
+  }
+
   /**
    * `POST /v1/sessions/:id/pickup`, as ttyld's rules: the demo's mates move
    * in at once, the line first, then what was said outside ttyl.
