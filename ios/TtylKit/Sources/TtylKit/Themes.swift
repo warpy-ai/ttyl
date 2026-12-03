@@ -29,6 +29,15 @@ public struct RGBA: Hashable, Sendable {
         }
     }
 
+    /// `#rrggbb` alone: an accent the owner picked.
+    public init?(hex: String) {
+        guard hex.trimmingCharacters(in: .whitespaces).hasPrefix("#") else { return nil }
+        self.init(css: hex)
+    }
+
+    /// `#rrggbb`, alpha left out.
+    public var hex: String { String(format: "#%02x%02x%02x", Int(r), Int(g), Int(b)) }
+
     static let white = RGBA(255, 255, 255)
     static let black = RGBA(0, 0, 0)
     static let nearBlack = RGBA(17, 17, 17)
@@ -45,14 +54,23 @@ public enum Token: String, CaseIterable, Sendable {
     case ring, accent, onAccent = "on-accent", accentSoft = "accent-soft", accentRing = "accent-ring"
 }
 
+/// The phone's tokens (ios/App/Theme.swift), mixed from the same colours.
+public enum PhoneToken: String, CaseIterable, Sendable {
+    case bg, surface, raised, deep, text, dim, faint, edge, held, running, accent
+    case onAccent = "on-accent"
+}
+
 /// One theme's colours in one scheme.
 public struct Palette: Sendable {
     public var bg: RGBA, fg: RGBA, accent: RGBA
     /// Tokens set by hand instead of mixed.
     public var tuned: [Token: RGBA] = [:]
+    /// The phone's tokens set by hand: Warm ink keeps the phone's look from
+    /// before themes.
+    public var phone: [PhoneToken: RGBA] = [:]
 
-    public init(bg: RGBA, fg: RGBA, accent: RGBA, tuned: [Token: RGBA] = [:]) {
-        (self.bg, self.fg, self.accent, self.tuned) = (bg, fg, accent, tuned)
+    public init(bg: RGBA, fg: RGBA, accent: RGBA, tuned: [Token: RGBA] = [:], phone: [PhoneToken: RGBA] = [:]) {
+        (self.bg, self.fg, self.accent, self.tuned, self.phone) = (bg, fg, accent, tuned, phone)
     }
 }
 
@@ -91,9 +109,11 @@ public struct ThemeTable: Sendable {
     private struct RawPalette: Decodable {
         var bg: String, fg: String, accent: String
         var tuned: [String: String]?
+        var phone: [String: String]?
 
         func palette() throws -> Palette {
-            Palette(bg: try color(bg), fg: try color(fg), accent: try color(accent), tuned: try keyed(tuned, Token.init))
+            Palette(bg: try color(bg), fg: try color(fg), accent: try color(accent),
+                    tuned: try keyed(tuned, Token.init), phone: try keyed(phone, PhoneToken.init))
         }
 
         private func keyed<K>(_ m: [String: String]?, _ key: (String) -> K?) throws -> [K: RGBA] {
@@ -136,6 +156,10 @@ private enum Ratio {
     static let glass = 90.0, glassIdle = 84.0
     /// Of the accent.
     static let accentSoft = 9.2, accentRing = 12.7
+    /// The phone's own: code previews sink below the window in dark (black
+    /// into the background) and rise a little in light, and `held` sits
+    /// under `faint`.
+    static let deep = (dark: 35.0, light: 4.0), held = (dark: 30.0, light: 32.0)
 }
 
 /// `dim` text reads on a pane at least this well (WCAG AA).
@@ -210,6 +234,34 @@ public func tokens(_ p: Palette, _ scheme: Scheme, accent picked: RGBA? = nil) -
         case .onAccent: return !lightAccent(accent) ? .white : dark ? p.bg : .nearBlack
         case .accentSoft: return alpha(accent, Ratio.accentSoft)
         case .accentRing: return alpha(accent, Ratio.accentRing)
+        }
+    }
+}
+
+/// The phone's tokens: the Mac's where the phone has the same surface, its
+/// own shares for the rest, and the palette's `phone` values over both.
+public func phoneTokens(_ p: Palette, _ scheme: Scheme, accent picked: RGBA? = nil) -> TokenColors<PhoneToken> {
+    let dark = scheme == .dark
+    let mac = tokens(p, scheme, accent: picked)
+    var tuned = p.phone
+    if picked != nil { tuned[.onAccent] = nil }
+    return TokenColors { t in
+        if let v = tuned[t] { return v }
+        switch t {
+        case .bg: return mac[.windowBg]
+        // Cards and rows: the Mac's card, white in light.
+        case .surface: return mac[.card]
+        case .raised: return mac[.raised]
+        case .deep: return dark ? mix(.black, Ratio.deep.dark, over: p.bg) : mix(p.fg, Ratio.deep.light, over: p.bg)
+        case .text: return mac[.text]
+        case .dim: return mac[.textDim]
+        case .faint: return mac[.faint]
+        case .edge: return mac[.edge]
+        case .held: return mix(p.fg, dark ? Ratio.held.dark : Ratio.held.light, over: p.bg)
+        // A running mate is drawn in ink, as on the Mac.
+        case .running: return mac[.ring]
+        case .accent: return mac[.accent]
+        case .onAccent: return mac[.onAccent]
         }
     }
 }

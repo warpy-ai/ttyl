@@ -91,7 +91,7 @@ jobs:
               - 'ios/**'
               # The roster order the phone shares with the Mac (6.6).
               - 'app/src/lib/project-roster.json'
-              # The themes the phone shares with the Mac.
+              # The themes, which the app bundles and TtylKit tests.
               - 'app/src/lib/themes.json'
             site:
               - *ci
