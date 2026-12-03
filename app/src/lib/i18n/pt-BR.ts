@@ -305,7 +305,6 @@ const ptBR: Record<string, string> = {
   'Use my plan': 'Usar meu plano',
   'Switch': 'Trocar',
   'Keeps each mate’s session running in the background.': 'Mantém a sessão de cada parça rodando em segundo plano.',
-  'Runs the small worker that connects each agent to ttyl.': 'Roda o pequeno worker que liga cada agente ao ttyl.',
   'Checking this Mac…': 'Checando este Mac…',
   'Installs open in Terminal so you can see every step and answer any password prompt. This page checks again on its own.': 'As instalações abrem no Terminal pra você ver cada passo e responder se pedir senha. Esta página checa de novo sozinha.',
   'Get this Mac ready': 'Deixe este Mac pronto',

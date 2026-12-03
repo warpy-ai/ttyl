@@ -465,7 +465,6 @@ function ClaudeKey({ bridge }: { bridge: Bridge }) {
 
 const TOOL_TEXT: Record<string, { title: string; why: string }> = {
   tmux: { title: 'tmux', why: t('Keeps each mate’s session running in the background.') },
-  bun: { title: 'Bun', why: t('Runs the small worker that connects each agent to ttyl.') },
 }
 
 function Tools({ bridge, status, refresh }: PageProps) {
