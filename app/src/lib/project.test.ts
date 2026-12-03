@@ -1,0 +1,153 @@
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import type { Shell } from './bridge.ts'
+import { HOLD_MS } from './shortcuts.ts'
+import { keyOf, mateOnKey, projectRoster } from './project.ts'
+import * as stageModule from './stage.ts'
+import type { Target } from './routing.ts'
+import type { MateView } from './types.ts'
+
+const mate = (number: number, extra: Partial<MateView> = {}) =>
+  ({ id: `c_${number}`, number, name: `m${number}`, status: 'waiting', workspace: 1, created_at: number, ...extra }) as unknown as MateView
+
+describe("a project's roster order (docs/PROJECTS-PHASE-6.md, 6.2)", () => {
+  test('the lead first, then its own mates by number, then invited guests by number', () => {
+    const mates = [mate(12, { workspace: 2 }), mate(4, { workspace: 2 }), mate(7, { workspace: 2 }), mate(9, { global: true, invited: [2] }), mate(1, { global: true, invited: [2] })]
+    const rows = projectRoster(2, 'c_7', mates)
+    expect(rows.map((r) => [r.mate.number, r.key, r.lead, r.guest])).toEqual([
+      [7, 1, true, false],
+      [4, 2, false, false],
+      [12, 3, false, false],
+      [1, 4, false, true],
+      [9, 5, false, true],
+    ])
+    expect(mateOnKey(rows, 3)?.id).toBe('c_12')
+    expect(mateOnKey(rows, 6)).toBeUndefined()
+    expect(keyOf(rows, 'c_9')).toBe(5)
+  })
+
+  test("with no lead picked, the project's first mate leads; a guest picked as lead goes first", () => {
+    const mates = [mate(5), mate(3), mate(8, { global: true, workspace: 2, invited: [1] })]
+    expect(projectRoster(1, null, mates).map((r) => r.mate.number)).toEqual([3, 5, 8])
+    expect(projectRoster(1, 'c_8', mates).map((r) => [r.mate.number, r.lead, r.guest])).toEqual([
+      [8, true, true],
+      [3, false, false],
+      [5, false, false],
+    ])
+  })
+
+  test('helpers and archived mates get no key; a tenth mate gets none either', () => {
+    const own = Array.from({ length: 10 }, (_, i) => mate(i + 1))
+    // An archived mate isn't in `GET /v1/mates`: a lead picked before it was
+    // archived falls back to the first mate.
+    const rows = projectRoster(1, 'c_archived', [...own, mate(20, { parent: 'c_1' })])
+    expect(rows.map((r) => r.mate.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    expect(rows.map((r) => r.key)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, null])
+    expect(keyOf(rows, 'c_20')).toBeNull()
+  })
+})
+
+// ---- the keys in the window, against the browser demo ------------------------
+//
+// The demo's site (project 2) has #4, #7 and #12, with #7 leading; ttyl
+// (project 1) has the rest, #1 created first.
+
+function key(k: string, mods: Partial<KeyboardEventInit> = {}, type = 'keydown'): KeyboardEvent {
+  const code = /^[0-9]$/.test(k) ? `Digit${k}` : k === 'Meta' ? 'MetaLeft' : k
+  return new KeyboardEvent(type, { key: k, code, bubbles: true, cancelable: true, ...mods })
+}
+
+describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
+  let root: Root
+  let stage: stageModule.Stage
+  const targets: Target[][] = []
+  const settle = (ms = 30) => act(async () => void (await new Promise((r) => setTimeout(r, ms))))
+  const field = () => document.querySelector<HTMLTextAreaElement>('.bar-wrap textarea')!
+  const press = async (k: string, mods: Partial<KeyboardEventInit> = {}) => {
+    await act(async () => void field().dispatchEvent(key(k, mods)))
+    await settle(60)
+  }
+  const targeted = () => targets.at(-1)?.flatMap((t) => (t.kind === 'mate' ? [t.id] : []))
+  const hints = () => [...document.querySelectorAll('.key-hint')].map((e) => e.textContent)
+
+  beforeAll(async () => {
+    GlobalRegistrator.register({ url: 'http://localhost:5173/' })
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...a: Parameters<typeof animate>) {
+      const run = animate.apply(this, a)
+      run.finished.catch(() => {})
+      return run
+    }
+    localStorage.clear()
+    const { createDemoBridge } = await import('./demo.ts')
+    const { Window } = await import('../views/Window.tsx')
+    const shell: Shell = createDemoBridge()
+    const setTarget = shell.setTarget.bind(shell)
+    shell.setTarget = (t) => (targets.push(t), setTarget(t))
+    const createStage = stageModule.createStage
+    const spy = spyOn(stageModule, 'createStage').mockImplementation((...a: Parameters<typeof createStage>) => (stage = createStage(...a)))
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    root = createRoot(el)
+    await act(async () => root.render(createElement(Window, { shell, sheet: null })))
+    spy.mockRestore()
+    await settle(300)
+  })
+
+  afterAll(async () => {
+    await act(async () => root.unmount())
+    GlobalRegistrator.unregister()
+  })
+
+  test('⌥⌘2 switches to project 2, where ⌘1 is its lead and ⌘3 its third mate', async () => {
+    await press('2', { metaKey: true, altKey: true })
+    expect(stage.get().workspace).toBe(2)
+    await press('1', { metaKey: true })
+    expect(targeted()).toEqual(['c_demo7'])
+    expect(stage.get().open.has('c_demo7')).toBe(true)
+    await press('3', { metaKey: true })
+    expect(targeted()).toEqual(['c_demo12'])
+  })
+
+  test("⌘4 in project 2 reaches nobody, never project 1's mate, and says so", async () => {
+    const before = targets.length
+    await press('4', { metaKey: true })
+    expect(targets.length).toBe(before)
+    expect(document.querySelector('.cmd-note')?.textContent).toBe('No mate on ⌘4 in site.')
+  })
+
+  test('holding ⌘ shows the keys over the icons after the hold, and letting go hides them', async () => {
+    await act(async () => void window.dispatchEvent(key('Meta', { metaKey: true })))
+    await settle(HOLD_MS / 2)
+    expect(hints()).toEqual([])
+    await settle(HOLD_MS)
+    expect(hints()).toEqual(['⌘1', '⌘2', '⌘3'])
+    await act(async () => void window.dispatchEvent(key('Meta', {}, 'keyup')))
+    await settle()
+    expect(hints()).toEqual([])
+    // A ⌘ shortcut on the way is not a look at the keys.
+    await act(async () => void window.dispatchEvent(key('Meta', { metaKey: true })))
+    await act(async () => void window.dispatchEvent(key('k', { metaKey: true })))
+    await settle(HOLD_MS * 1.5)
+    expect(hints()).toEqual([])
+    await act(async () => void window.dispatchEvent(key('Meta', {}, 'keyup')))
+    await act(async () => void window.dispatchEvent(key('Escape')))
+    await settle()
+  })
+
+  test('⌥⌘1 goes back to project 1, where ⌘1 is its own lead', async () => {
+    await press('1', { metaKey: true, altKey: true })
+    expect(stage.get().workspace).toBe(1)
+    await press('1', { metaKey: true })
+    expect(targeted()).toEqual(['c_demo1'])
+  })
+
+  test('⌥⌘ on a project that does not exist stays put and says so', async () => {
+    await press('8', { metaKey: true, altKey: true })
+    expect(stage.get().workspace).toBe(1)
+    expect(document.querySelector('.cmd-note')?.textContent).toContain('workspace 8')
+  })
+})

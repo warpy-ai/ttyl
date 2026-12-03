@@ -4,6 +4,7 @@
 
 import type { SlashCommand } from './commands.ts'
 import { hint } from './keys.ts'
+import { keyOf, projectRoster } from './project.ts'
 import { statusLabel } from './status.ts'
 import { label } from './store.ts'
 import { canInvite, guestIn, inRoster, leadOf, projectName, type MemoryOf } from './roster.ts'
@@ -162,6 +163,8 @@ export function paletteActions(
   const out: PaletteAction[] = []
   const mates = [...o.mates].sort((a, b) => a.number - b.number)
   const leads = new Map(o.workspaces.map((n) => [n, leadOf(n, o.picks?.get(n), mates)?.id]))
+  // ⌘1–⌘9 reach the active project's roster (lib/project.ts).
+  const keyed = projectRoster(o.active, o.picks?.get(o.active), mates)
   if (o.lastRoute) {
     out.push({ id: 'route-undo', group: 'Mates', label: t('Undo the last route'), hint: o.lastRoute, keys: hint('route-undo'), run: h.undoRoute })
     out.push({ id: 'route-reassign', group: 'Mates', label: t('Reassign the last message…'), hint: o.lastRoute, keys: hint('route-reassign'), run: h.reassignRoute })
@@ -170,7 +173,8 @@ export function paletteActions(
     out.push({ id: 'proposal', group: 'Mates', label: t('Answer the proposal…'), hint: t('new mates waiting: {n}', { n: o.proposals }), run: h.answerProposal })
   for (const m of mates) {
     const name = label(m)
-    out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: hint('mate', m.number - 1), run: () => h.talkTo(m) })
+    const key = keyOf(keyed, m.id)
+    out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: key ? hint('mate', key - 1) : undefined, run: () => h.talkTo(m) })
   }
   out.push({ id: 'inbox', group: 'Mates', label: t('Inbox'), hint: t('what needs you, working, later, settled'), keys: hint('inbox'), run: h.inbox })
   out.push({ id: 'new-mate', group: 'Mates', label: t('New mate'), hint: t('ask a new mate anything'), run: h.newMate })
@@ -195,7 +199,7 @@ export function paletteActions(
   if (o.backlog)
     out.push({ id: 'pickup', group: 'Mates', label: t('Pick up from the backlog…'), hint: t('sessions other agents ran here: {n}', { n: o.backlog }), run: h.pickUp })
   for (const n of o.workspaces)
-    if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), run: () => h.switchWorkspace(n) })
+    if (n !== o.active) out.push({ id: `ws:${n}`, group: 'Workspaces', label: t('Switch to workspace {n}', { n }), hint: o.names?.get(n), keys: n <= 9 ? hint('project', n - 1) : undefined, run: () => h.switchWorkspace(n) })
   out.push({ id: 'ws-new', group: 'Workspaces', label: t('New workspace'), run: h.newWorkspace })
   out.push({ id: 'import', group: 'Workspaces', label: t('Import projects…'), hint: t('the projects your other agents’ sessions ran in'), run: h.importProjects })
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })

@@ -16,6 +16,9 @@ import { Glyph, tintVar } from '../lib/glyphs.tsx'
 import type { Target } from '../lib/routing.ts'
 import { ago, label, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { canInvite, guestIn, inRoster, leadOf, projectName, rosterCalls } from '../lib/roster.ts'
+import { projectRoster } from '../lib/project.ts'
+import { hint } from '../lib/keys.ts'
+import { useMetaHold } from '../lib/shortcuts.ts'
 import type { MateView, WorkspaceUpdate } from '../lib/types.ts'
 import { StatusRing } from '../components/StatusRing.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
@@ -183,7 +186,11 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const [overflow, setOverflow] = useState<{ x: number; y: number } | null>(null)
   const [renaming, setRenaming] = useState<string | null>(null)
   const list = useWorkspaceList(bridge)
-  const groups = workspacesOf(state.rosters, list.keys())
+  // Each project's icons in ⌘-key order: the lead, its own mates, its guests (lib/project.ts).
+  const groups = workspacesOf(state.rosters, list.keys()).map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates).map((r) => r.mate) }))
+  // Holding ⌘ shows each key over its icon in the current project.
+  const held = useMetaHold()
+  const keys = new Map(projectRoster(active, list.get(active)?.lead, state.mates).map((r) => [r.mate.id, r.key]))
   const names = new Map([...list.values()].filter((w) => w.name).map((w) => [w.n, w.name!]))
   const calls = rosterCalls(bridge, names)
   /** Workspace `n`'s lead's id (lib/roster.ts). */
@@ -368,6 +375,11 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
       >
         <Glyph slot={c.slot} />
         <span className="num">{c.number}</span>
+        {held && n === active && keys.get(c.id) && (
+          <span className="key-hint" aria-hidden>
+            {hint('mate', keys.get(c.id)! - 1)}
+          </span>
+        )}
         {agentOf(c.model).id !== 'claude' && <AgentIcon className="agent-badge" agent={agentOf(c.model).id} size={11} />}
         <StatusRing status={c.status} />
         <Badge c={c} />

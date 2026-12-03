@@ -111,13 +111,15 @@ The ttyl crescent: a moon with one small star, drawn as an 18 px template image 
 
 ### Workspaces
 
-Mate icons live in the window's title bar. They are gathered by **workspace**: a set of mates that work on the same thing. The row is one capsule, like a segmented control: each workspace is its number followed by its mates' icons. The current workspace sits on a lighter highlight and shows every mate at full size (36 px); the others show theirs small (26 px) and dimmed. Switching workspace (clicking it, ⌘1–9 to a mate in it, a mention) slides the highlight over with a slight spring while the old workspace's icons shrink and the new one's grow (320 ms).
+Mate icons live in the window's title bar. They are gathered by **workspace**: a set of mates that work on the same thing. The row is one capsule, like a segmented control: each workspace is its number followed by its mates' icons. The current workspace sits on a lighter highlight and shows every mate at full size (36 px); the others show theirs small (26 px) and dimmed. Switching workspace (clicking it, ⌥⌘1–9, a mention) slides the highlight over with a slight spring while the old workspace's icons shrink and the new one's grow (320 ms).
 
 The row never runs off the window. When it doesn't fit in the title bar it steps down: other workspaces' icons go to 20 px, then the current one's to 28 px, then the other workspaces show only their number and a `+N`, and last the current one folds its last icons into `+N`. If numbers alone still don't fit, it wraps to a second line above. A `+N` whose hidden mates are in `ask` or `error` is amber.
 
 Workspaces are the owner's projects, numbered from 1 with no cap: ttyld picks each new one's number and never reuses one. A workspace exists while it has a mate or once it is created (`/workspace create`, or the + tab in its settings), so an empty one shows as just its number. When the row runs out of room even with numbers alone, the workspaces that don't fit fold into "…": the current one stays, then those whose mates need you, then those with mates; "…" turns amber when a folded one needs you, and ⌘K finds any workspace by number or name. Mates start in the workspace you are in (the one you last picked, or the one holding the mate you target), or in the one a mention names: `@pam:2` starts `pam` in workspace 2. Workspace 1 always exists; removing another (`/workspace remove 2`, or Remove in its settings) moves its mates to 1 and deletes its settings and variables.
 
 **An icon** shows the clip glyph in its tint on a `glass` tile, the number in the bottom-left corner (mono, 10 px) and the status ring or badge.
+
+**Keys.** Each workspace's icons run in its roster's order: the lead, then its own mates by number, then the global mates invited in. In the current workspace the first nine are ⌘1 to ⌘9, whatever their numbers: in a project with #7 leading, #4 and #12, ⌘1 is #7 and ⌘3 is #12. A key with no mate does nothing and says so over the bar. Holding ⌘ alone for 400 ms shows each key over its icon, like a tab bar's hints; letting go, or any other key, hides them (no fade with reduced motion). The corner keeps the mate's number, since `#3`, `@name` and the inbox still name mates by number. ⌥⌘1 to ⌥⌘9 switch to workspace 1 to 9. Drafts follow the mate, not the key.
 
 | Input | Result |
 | --- | --- |
@@ -175,7 +177,8 @@ menu bar item, notification and mate request opens it on what it names
   header onto another box to swap, drag a gap to resize, ⌘⇧E expand,
   ⌘⇧F focus mode, ⌘M / ⌘W put a box away, ⌘⇧W archive the mate, ⌘[ / ⌘]
   the side panel (the tile widens), ⌥⌘A arrange, ⌥⌘M minimize all (again
-  brings them back), ⌘` cycle, ⌘1–9 mate N, ⌘0 the inbox, ⌘K the palette.
+  brings them back), ⌘` cycle, ⌘1–9 the current workspace's mates in
+  [key order](#workspaces), ⌥⌘1–9 a workspace, ⌘0 the inbox, ⌘K the palette.
 - **Inbox column:** ⌘B (or the title bar's sidebar button) shows the
   Inbox on the left, every workspace's mates in Needs you, Working, Later
   and Settled; click one to focus its box. It starts closed and the tiles
@@ -303,7 +306,7 @@ From left to right it holds:
 
 **Notes on a reply.** Beside **Quote** is **Note**: type what you think of the selected text ("I don't agree") and press ⏎. Notes wait in a strip above the bar ("On #1 research: “…” I don't agree") and all go with your next message to that mate, each as a quote with your note under it, ahead of what you typed. **×** drops one. A note on a mate that closes goes away.
 
-**Drafts.** Each mate has its own draft. Type to pam, press ⌘2 for eng, and pam's text waits for you; ⌘1 brings it back. Text typed before you pick anyone comes along to the first mate you pick, unless that mate already has a draft. Drafts survive restarting the app; a closed mate's draft is dropped.
+**Drafts.** Each mate has its own draft. Type to pam, press ⌘2 for eng, and pam's text waits for you; ⌘1 brings it back. A draft belongs to the mate, not the key: when the lead changes and pam moves to ⌘2, its draft goes with it. Text typed before you pick anyone comes along to the first mate you pick, unless that mate already has a draft. Drafts survive restarting the app; a closed mate's draft is dropped.
 
 **Stash.** ⌘S puts what's in the field (text and attachments) in the stash and clears it. ⌘S on an empty field brings the newest one back, wherever you are, so a prompt written for the wrong mate moves in two keys. "2 stashed" beside the chips lists them: click one to restore it (the field's own draft swaps into the stash), **×** to delete it. Up to 20 are kept.
 
@@ -430,7 +433,7 @@ A message ttyld routed (docs/PROJECTS-PHASE-4.md, 4.5) carries a chip that says 
 
 - **In the bar.** After a routed send, a strip above the field shows the chip for 30 seconds or until the next send, with **Undo** and **Reassign…**. The field stays free for the next message. While the field is empty, the buttons show their keys and ⌘Z undoes, ⌘R reassigns; with text in the field ⌘Z undoes typing as usual. ⌘K has "Undo the last route" and "Reassign the last message…" until the next send.
 - **Undo** puts the text and attachments back in the field, addressed to nobody so ⏎ routes it again, and says so in a note. The mate never sees a message it hadn't started; one it had started stops its turn and shows struck through, marked "withdrawn". After the mate answered, undo is refused with why ("#1 pm already answered it, so it can't be undone; reassign it to send it to another mate too").
-- **Reassign** opens the project's roster over the bar, every mate but the one that has it: 1–9 picks by number, or type a name and ⏎. The mate you pick gets the message; the first one gives it back as for an undo, or keeps it and its answer if it already answered. The bar's chip then reads "→ #3 review · reassigned from #2 eng", and ⌘Z undoes that in turn.
+- **Reassign** opens the project's roster over the bar, every mate but the one that has it: 1–9 picks by the mate's ⌘ key in that project, or type a name and ⏎. The mate you pick gets the message; the first one gives it back as for an undo, or keeps it and its answer if it already answered. The bar's chip then reads "→ #3 review · reassigned from #2 eng", and ⌘Z undoes that in turn.
 - **In the box.** The owner's message carries the chip when the router or the lead rule decided, or you reassigned it: "→ #2 eng · ↩ resumed “login fix”", "→ #2 eng · new session “CSV export”", "→ #1 pm · lead: the router timed out", "→ #3 review · reassigned from #2 eng". The first mate's copy reads "reassigned to #3 review", or "withdrawn". A click on a chip that can still move opens **Undo** and **Reassign…**, which the bar runs.
 
 ### Proposed mates
@@ -438,7 +441,7 @@ A message ttyld routed (docs/PROJECTS-PHASE-4.md, 4.5) carries a chip that says 
 Work that fits no mate gets a card instead of a guess (docs/PROJECTS-PHASE-4.md, 4.6). The router, or a mate handing work to a name nobody has, proposes a new mate, and nothing starts until you answer.
 
 - **The card** sits above the field, for the oldest open proposal in the project you are in: "new mate: billing (payments, Stripe webhooks)", with what you sent on a second line, or "pm proposes a new mate: billing2 (…)" for a handoff.
-- **Keys**, while the field is empty: ⏎ starts the mate in the project, on the model new mates get, with that name and role, and opens its box with the message; 1–9 gives the message to that mate instead; Esc puts your message back in the field, or declines the handoff (the sender hears nobody got it). ⌘R, or **Give to…**, opens the roster to pick by name. With text in the field every key types.
+- **Keys**, while the field is empty: ⏎ starts the mate in the project, on the model new mates get, with that name and role, and opens its box with the message; 1–9 gives the message to the mate on that ⌘ key instead; Esc puts your message back in the field, or declines the handoff (the sender hears nobody got it). ⌘R, or **Give to…**, opens the roster to pick by name. With text in the field every key types.
 - **A name taken meanwhile** is refused with the clash ("#4 billing is in shop now, …"), and the card stays.
 - ⌘K "Answer the proposal…" lists the ones the card isn't showing (other projects, newer ones) and puts the one you pick on the card.
 - A started mate's message carries the chip "→ #6 billing · new mate", which undoes and reassigns like any other.

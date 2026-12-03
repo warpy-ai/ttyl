@@ -48,6 +48,7 @@ mates are meant to work.
   every start after it.
 - **At most nine mates are open.** That's the dock size, and roughly what a
   plan's limits allow (BEHAVIOR.md, "How many mates"). ⌘1–⌘9 address them.
+  (Since phase 6.2, ⌘1–⌘9 reach the current project's roster instead.)
 - **Workspaces are numbered 1 to 9** (`MAX_WORKSPACES`). A workspace has a name,
   folders (`dirs`), sources, worktree settings, environment and context, and a
   coding team can be set up in it.

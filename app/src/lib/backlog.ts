@@ -8,7 +8,7 @@ import type { Shell } from './bridge.ts'
 import { agentView } from './agents.ts'
 import { ago } from './inbox.ts'
 import type { PaletteAction } from './palette.ts'
-import { inRoster } from './roster.ts'
+import type { RosterRow } from './project.ts'
 import { statusLabel } from './status.ts'
 import { hint } from './keys.ts'
 import { label } from './store.ts'
@@ -64,19 +64,16 @@ export function backlogActions(list: SessionView[], now: number, pick: (s: Sessi
     })
 }
 
-/** The mates that can pick `s` up: its project's roster without helpers, 1–9 or a name. */
-export function pickupActions(s: SessionView, mates: MateView[], give: (s: SessionView, c: MateView) => void): PaletteAction[] {
-  return mates
-    .filter((c) => !c.parent && inRoster(c, s.workspace ?? 1))
-    .sort((a, b) => a.number - b.number)
-    .map((c) => ({
-      id: `pickup:${c.id}`,
-      group: 'Mates' as const,
-      label: label(c),
-      hint: c.role ?? statusLabel(c.status),
-      keys: hint('pick', c.number - 1),
-      run: () => give(s, c),
-    }))
+/** The mates that can pick `s` up: its project's roster (lib/project.ts), by ⌘ key or name. */
+export function pickupActions(roster: readonly RosterRow[], give: (s: SessionView, c: MateView) => void, s: SessionView): PaletteAction[] {
+  return roster.map(({ mate: c, key }) => ({
+    id: `pickup:${c.id}`,
+    group: 'Mates' as const,
+    label: label(c),
+    hint: c.role ?? statusLabel(c.status),
+    keys: key ? hint('pick', key - 1) : undefined,
+    run: () => give(s, c),
+  }))
 }
 
 /** Mate `c` picks `s` up; the answer is the session, now `c`'s. */

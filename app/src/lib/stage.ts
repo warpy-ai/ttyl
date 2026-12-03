@@ -4,7 +4,7 @@
 // the shell into the Bridge everything inside the window uses, and runs
 // what the shell asks to show (lib/bridge.ts, `Show`).
 
-import type { Bridge, ManageTab, RouteMove, Shell, Show } from './bridge.ts'
+import type { Bridge, ManageTab, NumberKey, RouteMove, Shell, Show } from './bridge.ts'
 import type { ArtifactRef, MateView, RouteView, SessionView } from './types.ts'
 import { inRoster } from './roster.ts'
 
@@ -105,6 +105,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const bus = new Bus<StageState>()
   const palettes = new Bus<null>()
   const inboxes = new Bus<null>()
+  const numberKeys = new Bus<{ which: NumberKey; n: number }>()
   const quotes = new Bus<{ mateId: string; text: string; note?: string }>()
   const archiveAsks = new Bus<string>()
   const sessionAsks = new Bus<string>()
@@ -228,6 +229,8 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     onPalette: (cb) => palettes.on(() => cb()),
     inbox: () => inboxes.emit(null),
     onInbox: (cb) => inboxes.on(() => cb()),
+    numberKey: (which, n) => numberKeys.emit({ which, n }),
+    onNumberKey: (cb) => numberKeys.on(({ which, n }) => cb(which, n)),
     quote: (mateId, text, note) => quotes.emit({ mateId, text, ...(note !== undefined ? { note } : {}) }),
     onQuote: (cb) => quotes.on(cb),
     askArchive: (id) => archiveAsks.emit(id),

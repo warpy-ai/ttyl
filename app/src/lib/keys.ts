@@ -53,7 +53,8 @@ export const KEYS = [
   // ---- the window ----
   { id: 'focus-bar', scope: 'window', keys: ['⌘L'], label: 'From a box or the huddle: back to the input bar' },
   { id: 'palette', scope: 'window', keys: ['⌘K'], label: 'The command palette over the input bar (mates, workspaces, boxes, settings and every / command)' },
-  { id: 'mate', scope: 'window', keys: DIGITS.map((d) => `⌘${d}`), label: 'Switch the input to mate 1 to 9, open its box, and put the caret in the input bar', palette: 'talk' },
+  { id: 'mate', scope: 'window', keys: DIGITS.map((d) => `⌘${d}`), label: 'The current project’s mate on that key: ⌘1 is its lead, then its own mates by number, then the global mates invited in. Opens its box and puts the caret in the input bar. Hold ⌘ to see each key over its icon', palette: 'talk' },
+  { id: 'project', scope: 'window', keys: digits('⌥⌘'), label: 'Switch to project 1 to 9 (`/workspace n`)', palette: 'ws' },
   { id: 'inbox', scope: 'window', keys: ['⌘0'], label: 'The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate', palette: 'inbox' },
   { id: 'inbox-column', scope: 'window', keys: ['⌘B'], label: 'The Inbox column: every workspace’s mates by what they need; again to close it' },
   { id: 'arrange', scope: 'window', keys: ['⌥⌘A'], label: 'Arrange the boxes', palette: 'arrange' },
