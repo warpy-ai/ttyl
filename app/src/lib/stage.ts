@@ -73,7 +73,7 @@ export function settingsSheet(name: string, workspace = 1): Sheet {
         ? 'apps'
         : name === 'skills' || name === 'plugins'
           ? 'skills'
-          : name === 'profiles' || name === 'artifacts' || name === 'voice' || name === 'phone' || name === 'about'
+          : name === 'profiles' || name === 'artifacts' || name === 'look' || name === 'voice' || name === 'phone' || name === 'about'
             ? name
             : 'routines'
   return { kind: 'settings', tab, workspace }
