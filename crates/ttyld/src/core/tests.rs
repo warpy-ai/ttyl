@@ -4572,6 +4572,59 @@ fn the_locale_is_validated_and_stored() {
     assert_eq!(stored, "en");
 }
 
+#[test]
+fn the_appearance_is_validated_and_kept() {
+    use ttyl_api::api::{Appearance, ColorScheme, Density, WindowStyle};
+    let f = fixture();
+    assert_eq!(f.core.appearance(), Appearance::default());
+
+    let moss = Appearance {
+        theme: "moss".into(),
+        scheme: ColorScheme::Light,
+        style: WindowStyle::Glass,
+        density: Density::Compact,
+        accent: Some("#3D6EF5".into()),
+    };
+    let saved = f.core.set_appearance(moss.clone()).unwrap();
+    assert_eq!(saved.accent.as_deref(), Some("#3d6ef5"));
+    assert_eq!(f.core.appearance(), saved);
+
+    for bad in [
+        Appearance {
+            theme: "../etc".into(),
+            ..moss.clone()
+        },
+        Appearance {
+            theme: String::new(),
+            ..moss.clone()
+        },
+        Appearance {
+            accent: Some("blue".into()),
+            ..moss.clone()
+        },
+        Appearance {
+            accent: Some("#fff".into()),
+            ..moss.clone()
+        },
+    ] {
+        assert!(matches!(
+            f.core.set_appearance(bad),
+            Err(CoreError::BadRequest(_))
+        ));
+    }
+    assert_eq!(f.core.appearance(), saved, "a refused one changes nothing");
+
+    // A body with fields left out keeps their defaults.
+    let partial: Appearance = serde_json::from_str(r#"{"theme":"plum"}"#).unwrap();
+    assert_eq!(
+        partial,
+        Appearance {
+            theme: "plum".into(),
+            ..Appearance::default()
+        }
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn session_terminals_over_the_socket() {
     use futures_util::{SinkExt, StreamExt};
