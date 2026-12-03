@@ -4,7 +4,7 @@
 
 import { useState, type CSSProperties } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
-import { paintedScheme, setAppearance, useAppearance } from '../lib/appearance.ts'
+import { setAppearance, useAppearance, usePaintedScheme } from '../lib/appearance.ts'
 import { ACCENTS, DENSITIES, SCHEMES, STYLES, THEMES, themeOf, tokens, type Appearance, type Theme } from '../lib/theme.ts'
 import { t } from '../lib/i18n/index.ts'
 
@@ -22,30 +22,39 @@ export function themeName(theme: Theme): string {
   return names[theme.name] ?? theme.name
 }
 
-/** The accent swatches' names, for VoiceOver and the tooltip. */
-const ACCENT_NAMES: Record<string, string> = {
-  '#3d6ef5': t('Blue'),
-  '#4fb4f2': t('Sky'),
-  '#35b27a': t('Green'),
-  '#e8963a': t('Orange'),
-  '#ec5f8f': t('Pink'),
-  '#9b6cf2': t('Violet'),
+/** An accent swatch's name, for VoiceOver and the tooltip. */
+export function accentName(accent: string): string {
+  const names: Record<string, string> = {
+    '#3d6ef5': t('Blue'),
+    '#4fb4f2': t('Sky'),
+    '#35b27a': t('Green'),
+    '#e8963a': t('Orange'),
+    '#ec5f8f': t('Pink'),
+    '#9b6cf2': t('Violet'),
+  }
+  return names[accent] ?? accent
 }
 
-const LABELS: Record<Appearance['scheme'] | Appearance['style'] | Appearance['density'], string> = {
-  auto: t('Auto'),
-  light: t('Light'),
-  dark: t('Dark'),
-  classic: t('Classic'),
-  glass: t('Glass'),
-  comfortable: t('Comfortable'),
-  compact: t('Compact'),
+type Option = Appearance['scheme'] | Appearance['style'] | Appearance['density']
+
+/** A scheme, style or density option's label. */
+export function optionLabel(o: Option): string {
+  const labels: Record<Option, string> = {
+    auto: t('Auto'),
+    light: t('Light'),
+    dark: t('Dark'),
+    classic: t('Classic'),
+    glass: t('Glass'),
+    comfortable: t('Comfortable'),
+    compact: t('Compact'),
+  }
+  return labels[o]
 }
 
 export function LookAndFeel({ bridge }: { bridge: Bridge }) {
   const a = useAppearance()
   const [error, setError] = useState<string | null>(null)
-  const scheme = paintedScheme()
+  const scheme = usePaintedScheme()
   const set = (change: Partial<Appearance>) => {
     setError(null)
     setAppearance(bridge, { ...a, ...change }).catch((e) => setError(String((e as Error).message ?? e)))
@@ -57,7 +66,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
       <div className="seg" role="radiogroup" aria-label={title}>
         {options.map((o) => (
           <button key={o} role="radio" aria-checked={a[key] === o} className={a[key] === o ? 'on' : ''} onClick={() => set({ [key]: o })}>
-            {LABELS[o]}
+            {optionLabel(o)}
           </button>
         ))}
       </div>
@@ -110,7 +119,7 @@ export function LookAndFeel({ bridge }: { bridge: Bridge }) {
         <h3>{t('Accent')}</h3>
         <div className="look-swatches" role="radiogroup" aria-label={t('Accent')}>
           {swatch(null, t("The theme's own"))}
-          {ACCENTS.map((c) => swatch(c, ACCENT_NAMES[c] ?? c))}
+          {ACCENTS.map((c) => swatch(c, accentName(c)))}
         </div>
       </section>
       {error && <div className="manage-error">{error}</div>}
