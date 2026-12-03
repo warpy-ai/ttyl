@@ -19,6 +19,7 @@ export type ManageTab =
   | 'routines'
   | 'artifacts'
   | 'profiles'
+  | 'look'
   | 'apps'
   | 'voice'
   | 'router'

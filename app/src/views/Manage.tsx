@@ -21,6 +21,7 @@ import { AppsTab } from './Apps.tsx'
 import { About } from './About.tsx'
 import { VoiceSettings } from './VoiceSettings.tsx'
 import { RouterSettings } from './RouterSettings.tsx'
+import { LookAndFeel } from './LookAndFeel.tsx'
 import { WorkspaceSettings } from './WorkspaceSettings.tsx'
 import { SkillsTab } from './Skills.tsx'
 import { PhoneTab } from './Phone.tsx'
@@ -38,6 +39,7 @@ const TABS: { tab: ManageTab; label: string }[] = [
   { tab: 'routines', label: t('Routines') },
   { tab: 'artifacts', label: t('Artifacts') },
   { tab: 'profiles', label: t('Profiles') },
+  { tab: 'look', label: t('Look & feel') },
   { tab: 'voice', label: t('Voice & alerts') },
   { tab: 'router', label: t('Router') },
   { tab: 'phone', label: t('Phone') },
@@ -114,6 +116,8 @@ export function Manage({
           <Profiles bridge={bridge} list={profiles} />
         ) : tab === 'apps' ? (
           <AppsTab bridge={bridge} />
+        ) : tab === 'look' ? (
+          <LookAndFeel bridge={bridge} />
         ) : tab === 'voice' ? (
           <VoiceSettings bridge={bridge} />
         ) : tab === 'router' ? (
