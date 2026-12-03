@@ -142,7 +142,7 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
     <div className="session-tabs" role="tablist" aria-label={t('Session tabs')}>
       <button role="tab" aria-selected={tab === 'stream'} className={`session-tab${tab === 'stream' ? ' on' : ''}`} onClick={() => pick('stream')}>
         <KindIcon kind="stream" />
-        {t('Stream')}
+        <span className="tab-label">{t('Stream')}</span>
       </button>
       {terms.map((x) => (
         <span key={x.id} className={`session-tab${tab === x.id ? ' on' : ''}${x.exited != null ? ' exited' : ''}`}>
