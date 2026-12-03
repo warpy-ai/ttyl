@@ -97,6 +97,8 @@ const SAVE_KEY = 'ttyl.window.stage'
 interface Saved {
   open: [string, boolean][]
   workspace: number
+  /** The boxes each workspace had open when you last left it. */
+  kept?: [number, [string, boolean][]][]
 }
 
 function load(): Saved | null {
@@ -121,6 +123,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     arranged: 0,
     sheet: first,
   }
+  const kept = new Map<number, [string, boolean][]>(saved?.kept ?? [])
   const bus = new Bus<StageState>()
   const palettes = new Bus<null>()
   const inboxes = new Bus<null>()
@@ -141,7 +144,7 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
   const report = () => outer.windowShows(s.sheet ? [] : s.focus ? [s.focus] : [...s.open.keys()], s.huddle && !s.sheet)
   const publish = () => {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace }))
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ open: [...s.open].map(([id, w]) => [id, w.expanded]), workspace: s.workspace, kept: [...kept] }))
     } catch {}
     report()
     bus.emit({ ...s, open: new Map(s.open) })
@@ -244,6 +247,17 @@ export function createStage(outer: Shell, mates: () => MateView[], first: Sheet 
     setWorkspace: (n) => {
       if (s.workspace === n) return
       s.workspace = n
+      publish()
+    },
+    showWorkspace: async (n, roster) => {
+      if (n === s.workspace) return
+      kept.set(s.workspace, [...s.open].map(([id, w]) => [id, w.expanded]))
+      s.workspace = n
+      const back = kept.get(n)?.filter(([id]) => roster.includes(id)) ?? roster.map((id): [string, boolean] => [id, false])
+      s.open = new Map(back.map(([id, expanded]) => [id, { expanded }]))
+      s.focus = null
+      s.focused = back.at(-1)?.[0] ?? null
+      s.minimized = []
       publish()
     },
     cycleBoxes: async () => {

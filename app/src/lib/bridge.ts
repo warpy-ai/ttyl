@@ -244,6 +244,12 @@ export interface Bridge extends Shell {
   minimizeAll(): Promise<void>
   /** The workspace the window shows. */
   setWorkspace(n: number): void
+  /**
+   * Switches to workspace `n` with the boxes it had open when you left it;
+   * the first time, every mate in `roster`. The workspace you leave keeps
+   * its boxes for when you come back.
+   */
+  showWorkspace(n: number, roster: string[]): Promise<void>
   /** ⌘`: focus the next open box. */
   cycleBoxes(): Promise<void>
   /** Settings, as a sheet over the sessions. */
