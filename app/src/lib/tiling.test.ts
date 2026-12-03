@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { GAP, MIN_W, Tiling, type Rect } from './tiling.ts'
 
-// The same cases as the shell's tiling tests (app/src-tauri/src/tiling.rs).
 const AREA: Rect = { x: 172, y: 37, w: 1256, h: 700 }
 
 function tiling(ids: string[]): Tiling {
@@ -15,23 +14,64 @@ describe('tiling', () => {
     expect(tiling(['a']).rects(AREA)).toEqual([['a', AREA]])
   })
 
-  test('new boxes open side by side and share the width', () => {
-    const r = tiling(['a', 'b', 'c']).rects(AREA)
-    const ws = r.map(([, x]) => x.w)
-    for (const w of ws) expect(Math.abs(w - ws[0])).toBeLessThanOrEqual(1)
-    expect(r[0][1].x).toBe(AREA.x)
-    expect(r[2][1].x + r[2][1].w).toBe(AREA.x + AREA.w)
-    expect(r[1][1].x).toBe(r[0][1].x + r[0][1].w + GAP)
+  /** Rows × columns, read from where the boxes land. */
+  function shape(t: Tiling): [number, number] {
+    const xs = t.rects(AREA).map(([, r]) => r.x)
+    const cols = [...new Set(xs)]
+    return [Math.max(...cols.map((x) => xs.filter((v) => v === x).length)), cols.length]
+  }
+
+  test('boxes open in a balanced grid', () => {
+    const ids = 'abcdefghijkl'.split('')
+    const want: [number, number][] = [[1, 1], [1, 2], [2, 2], [2, 2], [2, 3], [2, 3], [3, 3], [3, 3], [3, 3]]
+    want.forEach((s, i) => expect(shape(tiling(ids.slice(0, i + 1)))).toEqual(s))
   })
 
-  test('past the minimum width, boxes stack in the emptiest column', () => {
-    const t = tiling(['a', 'b', 'c', 'd', 'e'])
-    expect(t.ids()).toEqual(['a', 'b', 'e', 'c', 'd'])
+  test('two boxes open side by side and share the width', () => {
+    const r = tiling(['a', 'b']).rects(AREA)
+    expect(Math.abs(r[0][1].w - r[1][1].w)).toBeLessThanOrEqual(1)
+    expect(r[0][1].x).toBe(AREA.x)
+    expect(r[1][1].x).toBe(r[0][1].x + r[0][1].w + GAP)
+    expect(r[1][1].x + r[1][1].w).toBe(AREA.x + AREA.w)
+    for (const [, x] of r) expect(x.h).toBe(AREA.h)
+  })
+
+  test('three boxes: c sits under a and b runs the full height', () => {
+    const t = tiling(['a', 'b', 'c'])
+    const a = t.rect('a', AREA)!
+    const b = t.rect('b', AREA)!
     const c = t.rect('c', AREA)!
-    const d = t.rect('d', AREA)!
-    expect(d.x).toBe(c.x)
-    expect(d.y).toBe(c.y + c.h + GAP)
-    expect(d.y + d.h).toBe(AREA.y + AREA.h)
+    expect(c.x).toBe(a.x)
+    expect(c.y).toBe(a.y + a.h + GAP)
+    expect(b.x).toBe(a.x + a.w + GAP)
+    expect(b.h).toBe(AREA.h)
+  })
+
+  test('the grid fills in reading order', () => {
+    const t = tiling(['a', 'b', 'c', 'd', 'e'])
+    expect(t.ids()).toEqual(['a', 'b', 'c', 'd', 'e'])
+    const y0 = t.rect('a', AREA)!.y
+    for (const id of ['b', 'c']) expect(t.rect(id, AREA)!.y).toBe(y0)
+    expect(t.rect('d', AREA)!.x).toBe(t.rect('a', AREA)!.x)
+    expect(t.rect('e', AREA)!.x).toBe(t.rect('b', AREA)!.x)
+    expect(t.rect('c', AREA)!.h).toBe(AREA.h)
+  })
+
+  test('no more columns than fit at the minimum width', () => {
+    const area = { x: 0, y: 0, w: 2 * MIN_W + GAP, h: 900 }
+    const t = new Tiling()
+    for (const id of 'abcdefghij'.split('')) t.insert(id, area)
+    for (const [, r] of t.rects(area)) expect(r.w).toBeGreaterThanOrEqual(MIN_W)
+    expect(new Set(t.rects(area).map(([, r]) => r.x)).size).toBe(2)
+  })
+
+  test('closing a box reflows the grid', () => {
+    const t = tiling(['a', 'b', 'c', 'd', 'e'])
+    t.remove('c')
+    expect(shape(t)).toEqual([2, 2])
+    t.remove('a')
+    t.remove('b')
+    expect(shape(t)).toEqual([1, 2])
   })
 
   test('closing a box gives its space back', () => {
@@ -60,17 +100,31 @@ describe('tiling', () => {
     expect(t.resize(AREA, 'a', 'left', 0, 0)).toBe(false)
   })
 
-  test('a new box takes an even share after a resize', () => {
+  test('a resize survives a box opening in its column', () => {
     const t = tiling(['a', 'b'])
     t.resize(AREA, 'a', 'right', AREA.x + 900, 0)
+    const w = t.rect('a', AREA)!.w
+    const gen = t.generation
     t.insert('c', AREA)
-    expect(Math.abs(t.rect('c', AREA)!.w - (AREA.w - 2 * GAP) / 3)).toBeLessThan(2)
+    expect(t.generation).toBe(gen)
+    expect(t.rect('a', AREA)!.w).toBe(w)
+    expect(t.rect('c', AREA)!.w).toBe(w)
+  })
+
+  test('a reflow that moves boxes between columns resets the widths', () => {
+    const t = tiling(['a', 'b', 'c', 'd'])
+    t.resize(AREA, 'a', 'right', AREA.x + 900, 0)
+    const gen = t.generation
+    t.insert('e', AREA)
+    expect(t.generation).toBe(gen + 1)
+    const ws = ['a', 'b', 'c'].map((id) => t.rect(id, AREA)!.w)
+    for (const w of ws) expect(Math.abs(w - ws[0])).toBeLessThanOrEqual(1)
   })
 
   test('a side panel widens its column and gives the room back', () => {
     const area = { x: 0, y: 0, w: 1216, h: 800 }
     const t = new Tiling()
-    for (const id of ['a', 'b', 'c']) t.insert(id, area)
+    for (const id of ['a', 'b', 'c', 'd', 'e']) t.insert(id, area)
     expect(t.widen('a', area, 360)).toBe(true)
     expect(t.rect('a', area)!.w).toBe(560)
     expect(t.rect('b', area)!.w).toBe(320)
