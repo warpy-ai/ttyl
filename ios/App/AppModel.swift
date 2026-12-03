@@ -319,7 +319,7 @@ final class AppModel: ObservableObject {
                 backoff = 1
             }
             let alerts = board.apply(frame)
-            if case .appearance(let a) = frame.event { heard(a) }
+            if case .appearance(let a) = frame.event { heard(a, from: client) }
             if case .snapshot = frame.event {
                 refreshExtras()
                 if let since = briefingSince {
@@ -342,7 +342,7 @@ final class AppModel: ObservableObject {
             if let u = try? await client.usage() { board.usage = u }
             // An older ttyld has none.
             if let p = try? await client.proposals() { board.proposals = p }
-            if let a = try? await client.appearance() { heard(a) }
+            if let a = try? await client.appearance() { heard(a, from: client) }
             await loadAgents()
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
@@ -352,7 +352,9 @@ final class AppModel: ObservableObject {
     }
 
     /// Keeps the Mac's look, which the phone shows while it matches the Mac.
-    private func heard(_ mac: Appearance) {
+    /// An answer that arrives after an unpair or a new pairing is dropped.
+    private func heard(_ mac: Appearance, from source: Client) {
+        guard source === client else { return }
         UserDefaults.standard.set(mac.json, forKey: Prefs.macAppearance)
     }
 
