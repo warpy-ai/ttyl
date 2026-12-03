@@ -175,7 +175,7 @@ The ttyl crescent: a moon with one small star, drawn as an 18 px template image 
 
 ### Workspaces
 
-Mates are gathered by **workspace**: a project, whose mates work on the same thing. Each workspace is a tab in the window's title bar, and the tabs sit in one row between the Inbox button and the Settings gear.
+Mates are gathered by **workspace**: a project, whose mates work on the same thing. Each workspace is a tab in the window's title bar, and the tabs sit in one row between the Inbox button and the Settings gear. Tabs sit 8 px apart, so two tabs' status outlines (each drawn 2.5 px outside its tab) never touch.
 
 **A tab** is 28 px tall. It holds the workspace's number (mono), a stack of its mates' tiles, and its name, which truncates past 150 px. The stack shows the first three mates in roster order, so the lead comes first. Its 18 px tiles overlap, and they spread apart while the pointer is on the tab. More mates show as `+N` after the stack, amber when a hidden one is in `ask` or `error`. A workspace with no mates shows its backlog count instead (a tray glyph and the number), or nothing when the backlog is empty, and its name in `faint`. The current tab sits on a `raised` highlight with an `edge-strong` hairline. Switching workspace (a click, ⌥⌘1–9, a mention) slides the highlight to the new tab with a slight spring (340 ms).
 
