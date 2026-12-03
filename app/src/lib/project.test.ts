@@ -135,7 +135,7 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     await settle(60)
   }
   const targeted = () => targets.at(-1)?.flatMap((t) => (t.kind === 'mate' ? [t.id] : []))
-  const hints = () => [...document.querySelectorAll('.key-hint')].map((e) => e.textContent)
+  const hints = () => [...document.querySelectorAll('.tab-card kbd')].map((e) => e.textContent)
   const project = () => Number(document.querySelector('[aria-current][data-ws]')?.getAttribute('data-ws'))
   const boxOpen = (name: string) => [...document.querySelectorAll('.tile')].some((t) => t.textContent?.includes(name))
 
@@ -183,7 +183,7 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     expect(document.querySelector('.cmd-note')?.textContent).toBe('No mate on ⌘4 in site.')
   })
 
-  test('holding ⌘ shows the keys over the icons after the hold, and letting go hides them', async () => {
+  test("holding ⌘ shows the current tab's card with each key after the hold, and letting go hides it", async () => {
     await act(async () => void window.dispatchEvent(key('Meta', { metaKey: true })))
     await settle(HOLD_MS / 2)
     expect(hints()).toEqual([])

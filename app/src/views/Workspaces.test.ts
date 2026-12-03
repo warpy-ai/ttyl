@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { OVERFLOW, foldTabs, tabWidth } from './Workspaces.tsx'
 
 describe('a tab', () => {
@@ -49,5 +50,85 @@ describe('more workspaces than fit', () => {
       const { shown } = foldTabs(thirty, 1, room)
       expect(width(shown) + OVERFLOW).toBeLessThanOrEqual(room)
     }
+  })
+})
+
+describe("a tab's hover card", () => {
+  // The whole window against the browser demo's `?tabs` seed, narrow enough to fold some tabs into "…".
+  let root: import('react-dom/client').Root
+  let act: typeof import('react').act
+  const $ = (sel: string) => document.querySelector<HTMLElement>(sel)
+  const tab = (n: number) => $(`.tab[data-ws="${n}"]`)!
+  const fire = (el: Element, type: string, init: MouseEventInit = {}) =>
+    act(async () => void el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, relatedTarget: document.body, ...init })))
+  const card = () => $('.tab-card')?.querySelector('.head')?.textContent ?? null
+  /** The pointer moves onto `to`, from `from` or from outside the window; React reads either as mouseenter. */
+  const move = (to: Element, from?: Element) => (from ? fire(from, 'mouseout', { relatedTarget: to }) : fire(to, 'mouseover'))
+
+  beforeAll(async () => {
+    GlobalRegistrator.register({ url: 'http://localhost:5173/?tabs', width: 700 })
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    // happy-dom rejects a cancelled animation's `finished`, which nobody awaits.
+    const animate = Element.prototype.animate
+    Element.prototype.animate = function (...a: Parameters<typeof animate>) {
+      const run = animate.apply(this, a)
+      run.finished.catch(() => {})
+      return run
+    }
+    const react = await import('react')
+    act = react.act
+    const { createRoot } = await import('react-dom/client')
+    const { createDemoBridge } = await import('../lib/demo.ts')
+    const { Window } = await import('./Window.tsx')
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    root = createRoot(el)
+    await act(async () => root.render(react.createElement(Window, { shell: createDemoBridge(), sheet: null })))
+    await act(async () => void (await new Promise((r) => setTimeout(r, 300))))
+  })
+
+  afterAll(async () => {
+    await act(async () => root.unmount())
+    GlobalRegistrator.unregister()
+  })
+
+  test("hovering a tab opens its card; its menu or a mate's hides it, even over another tab", async () => {
+    await move(tab(3))
+    expect(card()).toContain('hollowcrown')
+
+    await fire(tab(3).querySelector('.tab-name')!, 'contextmenu', { clientX: 40, clientY: 20 })
+    expect($('.ws-num-menu')).not.toBeNull()
+    expect(card()).toBeNull()
+    await move(tab(1), tab(3))
+    expect(card()).toBeNull()
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+    expect($('.ws-num-menu')).toBeNull()
+
+    await move(tab(3), tab(1))
+    expect(card()).toContain('hollowcrown')
+    await fire(tab(3).querySelector('.tile-btn')!, 'contextmenu', { clientX: 40, clientY: 20 })
+    expect($('.menu[role="menu"]')).not.toBeNull()
+    expect(card()).toBeNull()
+    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+  })
+
+  test('dragging a mate\'s tile closes its tab\'s card', async () => {
+    await move(tab(3))
+    expect(card()).toContain('hollowcrown')
+    const tile = tab(3).querySelector('.tile-btn')!
+    const at = (x: number) => ({ bubbles: true, clientX: x, clientY: 10, button: 0, pointerId: 1 })
+    await act(async () => void tile.dispatchEvent(new PointerEvent('pointerdown', at(10))))
+    await act(async () => void tile.dispatchEvent(new PointerEvent('pointermove', at(40))))
+    expect(card()).toBeNull()
+    await act(async () => void tile.dispatchEvent(new PointerEvent('pointerup', at(40))))
+  })
+
+  test('moving onto "…" closes the last tab\'s card', async () => {
+    const more = $('.ws-overflow')!
+    const last = more.previousElementSibling!
+    await move(last)
+    expect(card()).not.toBeNull()
+    await move(more, last)
+    expect(card()).toBeNull()
   })
 })

@@ -3,7 +3,7 @@
 // each session's agent and age, typed to filter; ⏎ opens the project's
 // roster, and the mate you pick carries the session on.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Shell } from './bridge.ts'
 import { agentView } from './agents.ts'
 import { ago } from './inbox.ts'
@@ -44,6 +44,66 @@ export function useBacklog(bridge: Pick<Shell, 'api' | 'onEvent'>, n: number): S
     }
   }, [bridge, n])
   return list
+}
+
+/**
+ * How many sessions each of projects `ns` has in its backlog, kept current.
+ * A project is read the first time it is asked for (a tab's count, its
+ * hover card).
+ */
+export function useBacklogCounts(bridge: Pick<Shell, 'api' | 'onEvent'>, ns: readonly number[]): ReadonlyMap<number, number> {
+  // Each project's backlog, by session id.
+  const [ids, setIds] = useState<ReadonlyMap<number, ReadonlySet<string>>>(new Map())
+  const asked = useRef(new Set<number>())
+  // The projects whose list is on its way, each with the sessions the stream told of meanwhile: what it said is newer.
+  const reading = useRef(new Map<number, Set<string>>())
+  useEffect(
+    () =>
+      bridge.onEvent((ev) => {
+        if (ev.type !== 'session') return
+        for (const told of reading.current.values()) told.add(ev.session.id)
+        setIds((m) => {
+          let next = m
+          for (const [n, set] of m) {
+            const after = tally(set, ev.session, n)
+            if (after !== set) next = new Map(next).set(n, after)
+          }
+          return next
+        })
+      }),
+    [bridge],
+  )
+  useEffect(() => {
+    for (const n of ns) {
+      if (asked.current.has(n)) continue
+      asked.current.add(n)
+      const told = new Set<string>()
+      reading.current.set(n, told)
+      setIds((m) => (m.has(n) ? m : new Map(m).set(n, new Set())))
+      bridge.api<SessionView[]>('GET', `/v1/workspaces/${n}/sessions?state=backlog&limit=500`).then(
+        (got) => {
+          reading.current.delete(n)
+          setIds((m) => {
+            const set = m.get(n) ?? new Set<string>()
+            const after = got.filter((s) => !told.has(s.id)).reduce((acc, s) => tally(acc, s, n), set)
+            return after === set ? m : new Map(m).set(n, after)
+          })
+        },
+        () => (reading.current.delete(n), asked.current.delete(n)),
+      )
+    }
+  }, [bridge, ns.join()])
+  return useMemo(() => new Map([...ids].map(([n, set]) => [n, set.size])), [ids])
+}
+
+/** Backlog ids `ids` with `s` in them while it is in project `n`'s backlog: the same set when that changes nothing. */
+function tally(ids: ReadonlySet<string>, s: SessionView, n: number): ReadonlySet<string> {
+  const inIt = s.state === 'backlog' && (s.workspace ?? 1) === n
+  if (inIt === ids.has(s.id)) return ids
+  const next = new Set(ids)
+  if (inIt) next.add(s.id)
+  else next.delete(s.id)
+  return next
 }
 
 /** The backlog with `s` in it while it is in project `n`'s backlog, and out once a mate has it. Newest first. */
