@@ -45,8 +45,10 @@ export function TabCard({ n, name, mates, lead, keys, backlog, names, style }: P
             <Tile mate={c} n={n} emoji={false} />
             <div className="text">
               <div className="line">
-                <span className="num mono">#{c.number}</span> {c.name ?? t('unnamed')} · <span className={`state ${c.status}`}>{statusLabel(c.status)}</span>
-                {c.asleep && ` · ${t('asleep')}`} · {ago(c.status_since)}
+                <span className="what">
+                  <span className="num mono">#{c.number}</span> {c.name ?? t('unnamed')} · <span className={`state ${c.status}`}>{statusLabel(c.status)}</span>
+                  {c.asleep && ` · ${t('asleep')}`} · {ago(c.status_since)}
+                </span>
                 {tag(c) && <span className="tag">{tag(c)}</span>}
               </div>
               {c.status === 'running' || c.status === 'stalled' ? <MateStatus mate={c} className="mate-status" /> : c.status_note && <div className="note">{c.status_note}</div>}

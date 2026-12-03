@@ -174,10 +174,12 @@ button { font: inherit; color: inherit; }
 .tab-card .row { display: flex; align-items: flex-start; gap: 9px; padding: 4px 0; }
 .tab-card .row .mate-tile { --size: 16px; margin-top: 1px; }
 .tab-card .text { flex: 1; min-width: 0; }
-.tab-card .line { white-space: nowrap; }
+/* A mate's line ends in "…" where it doesn't fit; its tag stays whole up to 60%. */
+.tab-card .line { display: flex; align-items: baseline; white-space: nowrap; }
+.tab-card .line .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-card .state.ask { color: var(--ask); }
 .tab-card .state.error { color: var(--error); }
-.tab-card .tag { margin-left: 6px; padding: 0 4px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--edge-strong); color: var(--text-dim); font-size: 11px; }
+.tab-card .tag { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; margin-left: 6px; padding: 0 4px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--edge-strong); color: var(--text-dim); font-size: 11px; }
 .tab-card .note { color: var(--text-dim); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-card .mate-status { height: 18px; margin-top: 2px; }
 .tab-card kbd { margin-top: 1px; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--faint); }
@@ -190,7 +192,7 @@ button { font: inherit; color: inherit; }
 /* The workspaces folded into "…": number, stack, name and "needs you". */
 .menu.ws-folded { --under: var(--solid); min-width: 270px; }
 .menu.ws-folded button { display: flex; align-items: center; gap: 8px; }
-.menu.ws-folded .tab-num { width: 12px; }
+.menu.ws-folded .tab-num { min-width: 12px; }
 .menu.ws-folded .stack .mate-tile + .mate-tile { margin-left: -7px; }
 .menu.ws-folded kbd.needs { margin-left: auto; padding: 2px 4px; border-radius: 4px; background: var(--fill-soft); font: 500 10.5px/1 var(--mono); color: var(--ask); }
 .menu.ws-folded .foot { margin-top: 4px; padding: 6px 10px 4px; border-top: 0.7px solid var(--edge); color: var(--faint); font-size: 11px; }
