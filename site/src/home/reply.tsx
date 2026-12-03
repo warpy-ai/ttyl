@@ -31,7 +31,7 @@ function splitWords(html: string) {
       c.replaceWith(f)
     })
   walk(root)
-  return { html: root.innerHTML + '<span class="rcaret"></span>', n }
+  return { html: root.innerHTML + '<span class="caret"></span>', n }
 }
 
 /** Shows the first `shown` of `n` words; `fresh` ones develop in. */
@@ -49,7 +49,7 @@ function paint(el: HTMLElement, shown: number, n: number, fresh: boolean) {
     if (i >= shown) w.classList.remove('on', 'dev')
   }
   for (const b of el.querySelectorAll('h3,p,ul,li,table,tr')) b.classList.toggle('pend', !b.querySelector('.w.on'))
-  const caret = el.querySelector<HTMLElement>('.rcaret')!
+  const caret = el.querySelector<HTMLElement>('.caret')!
   caret.style.display = shown >= n ? 'none' : ''
   const on = el.querySelectorAll('.w.on')
   on[on.length - 1]?.after(caret)
