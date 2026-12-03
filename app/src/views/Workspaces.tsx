@@ -277,6 +277,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           const d = drag.current
           if (!d || d.id !== c.id) return
           if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return
+          if (!d.moved) setHover(null)
           d.moved = true
           setGhost({ c, x: e.clientX, y: e.clientY })
           markBar(barAt(e.clientX, e.clientY))
@@ -301,6 +302,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           e.preventDefault()
           // Under the tile (the row is in the title bar), kept on screen at the right edge.
           const r = e.currentTarget.getBoundingClientRect()
+          setHover(null)
           setMenu({ c, n, x: Math.min(e.clientX, innerWidth - 240), y: r.bottom + 6 })
         }}
       >
@@ -329,8 +331,9 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
         {backlog.get(n)}
       </span>
     )
-  // The card shows under the hovered tab, or the current one while ⌘ is held.
-  const card = held && glow ? { n: active, x: glow.x, y: glow.y + glow.h + 8 } : !menu && !overflow ? hover : null
+  // The card shows under the hovered tab, or the current one while ⌘ is held;
+  // never over a menu, the "…" list or a dragged tile.
+  const card = menu || numMenu || overflow || ghost ? null : held && glow ? { n: active, x: glow.x, y: glow.y + glow.h + 8 } : hover
   const carded = card && groups.find((w) => w.n === card.n)
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
@@ -354,6 +357,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                   if ((e.target as Element).closest('.tile-btn')) return
                   e.preventDefault()
                   setMenu(null)
+                  setHover(null)
                   setNumMenu({ n: w.n, x: e.clientX, y: e.clientY + 6 })
                 }}
                 onMouseEnter={(e) => setHover({ n: w.n, x: e.currentTarget.offsetLeft, y: e.currentTarget.offsetTop + e.currentTarget.offsetHeight + 8 })}
@@ -383,6 +387,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             className={`ws-overflow${foldedNeed ? ' needs' : ''}`}
             aria-label={t('More workspaces')}
             title={t('More workspaces')}
+            onMouseEnter={() => setHover(null)}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect()
               setMenu(null)

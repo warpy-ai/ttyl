@@ -123,6 +123,11 @@ describe('Warm ink, the default theme', () => {
       expect(v['--on-accent']).toBe(WARM_INK[scheme]['--glass'])
     })
   }
+
+  test('labels a picked accent by its own lightness, not the tuned label', () => {
+    expect(tokens(themeOf('default').dark, 'dark', h('#3d6ef5'))['--on-accent']).toBe('#ffffff')
+    expect(tokens(themeOf('default').light, 'light', h('#e8963a'))['--on-accent']).toBe('#111111')
+  })
 })
 
 describe('themes.json', () => {
