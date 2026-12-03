@@ -21,7 +21,7 @@ It needs Node and `cwebp`. Set `CHROME` to a Chromium binary if Playwright has n
 
 ## What the designs decide
 
-- **Themes are three colours.** Background, text and accent per scheme. Every surface is mixed from them: pane 2%, sidebar 4%, raised 8.5%, dim text 63%, faint text 48%, edge is text at 11% alpha, accent-soft 9.2%, accent-ring 12.7%. Six themes, Auto/Light/Dark, Classic or Glass, Comfortable or Compact. See [DESIGN.md](../DESIGN.md#theming).
+- **Themes are three colours.** Background, text and accent per scheme. Every surface is mixed from them: pane 2%, sidebar 4%, raised 8.5%, dim text 63%, faint text 48%, edge is text at 11% alpha, accent-soft 9.2%, accent-ring 12.7%. Seven themes (Warm ink is Default), Auto/Light/Dark, Classic or Glass, Comfortable or Compact. See [DESIGN.md](../DESIGN.md#theming).
 - **Workspace tabs are 28 px.** A glyph stack, the number and the name. The tab outline shows the most urgent mate in that workspace. Each mate's own ring lives in its pane header.
 - **A running mate is drawn in ink.** The accent marks only the one primary action. Ask shows `?` and error shows `!`, so state reads in greyscale.
 - **Stream text sits in a centred column**, at most 640 px. Terminals stay left-aligned.
@@ -32,7 +32,7 @@ It needs Node and `cwebp`. Set `CHROME` to a Chromium binary if Playwright has n
 
 Each one has a default, so building is not blocked on it.
 
-1. Which theme ships as Default? **Default for now: warm ink**, today's identity. The cool blue theme stays in the list.
+1. Which theme ships as Default? **Default for now: Warm ink**, today's identity. The prototypes call the cool blue theme "Default"; the docs name it Cool.
 2. Should accent swatches stay? **Default: yes.**
 3. Where do artifacts open? **Default: a side panel per box**, as the shipped side panel does. The other option is a tab in the session strip, which hides the stream.
 4. Should the lead mate get a mark? **Default: a quiet "lead" tag.**
