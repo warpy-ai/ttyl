@@ -190,6 +190,7 @@ final class AppModel: ObservableObject {
         streamTask = nil
         client = nil
         Keychain.delete()
+        UserDefaults.standard.removeObject(forKey: Prefs.macAppearance)
         pairing = nil
         board = Board()
         agents = AgentView.fallback
@@ -318,6 +319,7 @@ final class AppModel: ObservableObject {
                 backoff = 1
             }
             let alerts = board.apply(frame)
+            if case .appearance(let a) = frame.event { heard(a) }
             if case .snapshot = frame.event {
                 refreshExtras()
                 if let since = briefingSince {
@@ -340,12 +342,18 @@ final class AppModel: ObservableObject {
             if let u = try? await client.usage() { board.usage = u }
             // An older ttyld has none.
             if let p = try? await client.proposals() { board.proposals = p }
+            if let a = try? await client.appearance() { heard(a) }
             await loadAgents()
             if let id = viewing, let ms = try? await client.messages(of: id) {
                 board.load(messages: ms, for: id)
             }
             if let id = viewing { await loadArtifacts(of: id) }
         }
+    }
+
+    /// Keeps the Mac's look, which the phone shows while it matches the Mac.
+    private func heard(_ mac: Appearance) {
+        UserDefaults.standard.set(mac.json, forKey: Prefs.macAppearance)
     }
 
     /// Asks the Mac again which agents and models it has; keeps the last answer when it can't say.

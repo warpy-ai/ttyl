@@ -981,6 +981,16 @@
         }
       }
     },
+    "Match the Mac": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir o Mac"
+          }
+        }
+      }
+    },
     "Message {name}…": {
       "localizations": {
         "pt-BR": {
@@ -1167,6 +1177,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Offline"
+          }
+        }
+      }
+    },
+    "On by default. Turn it off to give this iPhone its own look.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ligado por padrão. Desligue para este iPhone ter um visual próprio."
           }
         }
       }
@@ -2247,6 +2267,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Uso {n} por cento"
+          }
+        }
+      }
+    },
+    "Use the Mac's theme and accent": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa o tema e o destaque do Mac"
           }
         }
       }

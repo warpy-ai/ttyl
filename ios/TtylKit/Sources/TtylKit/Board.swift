@@ -107,7 +107,7 @@ public struct Board: Equatable, Sendable {
             merge(proposal: r)
         case .session(let s):
             merge(session: s)
-        case .other:
+        case .appearance, .other:
             break
         }
         return []
