@@ -1,8 +1,8 @@
 // The workspace tabs in the window's title bar (docs/DESIGN.md,
 // "Workspaces"): each is the workspace's name and its mates' icons, then
-// "+N". Clicking a workspace's name shows its mates' boxes and tucks the
-// rest away. There's no cap on workspaces: those that don't fit fold into
-// "…".
+// "+N", and its outline shows its most urgent mate (lib/urgency.ts).
+// Clicking a workspace's name shows its mates' boxes and tucks the rest
+// away. There's no cap on workspaces: those that don't fit fold into "…".
 
 import { renameMate } from '../lib/names.ts'
 import { attentionOf } from '../lib/inbox.ts'
@@ -19,7 +19,8 @@ import { projectRoster } from '../lib/project.ts'
 import { hint } from '../lib/keys.ts'
 import { useMetaHold } from '../lib/shortcuts.ts'
 import type { MateView, WorkspaceUpdate } from '../lib/types.ts'
-import { StatusRing } from '../components/StatusRing.tsx'
+import { mostUrgent, needsYou } from '../lib/urgency.ts'
+import { StatusOutline } from '../components/StatusOutline.tsx'
 import { MateStatus } from '../components/MateStatus.tsx'
 import { t, tx } from '../lib/i18n/index.ts'
 
@@ -357,7 +358,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           </span>
         )}
         {agentOf(c.model).id !== 'claude' && <AgentIcon className="agent-badge" agent={agentOf(c.model).id} size={11} />}
-        <StatusRing status={c.status} />
+        <StatusOutline status={mostUrgent([c])} />
         <Badge c={c} />
         {c.later_until != null && (
           <span className="later-badge" title={t('Later')}>
@@ -378,7 +379,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const sized = groups.map((w) => ({
     n: w.n,
     count: w.mates.length,
-    needs: w.mates.some((c) => c.status === 'ask' || c.status === 'error'),
+    needs: needsYou(w.mates),
     label: nameOf(w.n).length * 7.5,
   }))
   const { shown, folded } = foldWorkspaces(sized, active, room)
@@ -391,23 +392,23 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   const fitOf = (n: number): Fit => fit.get(n) ?? { size: BIG, shown: SHOWN_ALL }
   const shownOf = (n: number) => fitOf(n).shown
   const opened = more && groups.find((g) => g.n === more.n)
-  const foldedNeed = groups.some((w) => folded.includes(w.n) && w.mates.some((c) => c.status === 'ask' || c.status === 'error'))
+  const foldedNeed = groups.some((w) => folded.includes(w.n) && needsYou(w.mates))
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
       <div className="ws-row" ref={row} role="toolbar" aria-label={t('Workspaces')} style={{ maxWidth: room }}>
         {glow && <span className="ws-glow" aria-hidden style={{ transform: `translate(${glow.x}px, ${glow.y}px)`, width: glow.w, height: glow.h }} />}
         {visible.map((w) => {
           const hidden = w.mates.slice(shownOf(w.n))
-          // A workspace whose hidden mates need you says so on its "+N".
-          const needs = hidden.some((c) => c.status === 'ask' || c.status === 'error')
+          const urgent = mostUrgent(w.mates)
           return (
             <div
               key={w.n}
               data-ws={w.n}
-              className={`ws${w.n === active ? ' active' : ''}${fitOf(w.n).size && fitOf(w.n).size < 28 ? ' small' : ''}`}
+              className={`ws${w.n === active ? ' active' : ''}${fitOf(w.n).size && fitOf(w.n).size < 28 ? ' small' : ''}${urgent === 'error' ? ' error' : ''}`}
               style={{ '--ic': `${fitOf(w.n).size || BIG}px` } as React.CSSProperties}
               aria-label={t('Workspace {n}', { n: w.n })}
             >
+              <StatusOutline status={urgent} />
               <button
                 className="ws-num"
                 title={t("{name}: click to show its mates' boxes, right-click to open the project or its settings", { name: names.get(w.n) ?? t('Workspace {n}', { n: w.n }) })}
@@ -424,7 +425,8 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               {w.mates.slice(0, shownOf(w.n)).map((c) => icon(c, w.n))}
               {hidden.length > 0 && (
                 <button
-                  className={`ws-more mono${needs ? ' needs' : ''}`}
+                  // A workspace whose hidden mates need you says so on its "+N".
+                  className={`ws-more mono${needsYou(hidden) ? ' needs' : ''}`}
                   title={hidden.map((c) => label(c)).join(', ')}
                   onClick={(e) => {
                     const r = e.currentTarget.getBoundingClientRect()

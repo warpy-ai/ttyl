@@ -1591,6 +1591,28 @@ export function createDemoBridge(): Shell {
     }
   }
 
+  // ---- `?tabs`: nine workspaces, as docs/designs/tabs.html draws them ----
+  // One running, one in error, empty ones with and without a backlog, so the
+  // tab row shows every outline and folds into "…" in a narrow window.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('tabs')) {
+    for (const [n, name] of [[3, 'hollowcrown'], [4, 'arcade'], [5, 'rare-ui'], [6, 'notes'], [7, 'dotfiles'], [8, 'infra'], [9, 'scratch']] as const)
+      wsSettings.set(n, { name, dirs: [`~/code/${name}`], worktrees: false, context: '', env: {} })
+    for (const [num, name, status, note, n] of [
+      [13, 'lore', 'running', 'reading 4 files', 3],
+      [14, 'art', 'waiting', null, 3],
+      [15, 'build', 'waiting', null, 4],
+      [16, 'scribe', 'waiting', null, 6],
+      [17, 'ops', 'error', 'the release script failed', 8],
+    ] as const) {
+      const c = { ...newMate(num, name, status, note), workspace: n }
+      mates.set(c.id, c)
+      messages.set(c.id, [])
+    }
+    for (const [n, count] of [[5, 38], [7, 12]] as const)
+      for (let i = 0; i < count; i++)
+        backlog.push({ id: id('se'), title: `Imported session ${i + 1}`, state: 'backlog', agent: 'claude', mate_id: null, run_id: null, updated_at: now() - (i + 1) * 3_600_000, last_message: null, workspace: n })
+  }
+
   // ---- `?switcher`: a long session switcher (docs/PROJECTS-PHASE-6.md, 6.4) ----
   // research has 200 sessions and project 1's backlog 500, for the switcher's perf box.
   if (typeof location !== 'undefined' && new URLSearchParams(location.search).has('switcher')) {
