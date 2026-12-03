@@ -2218,7 +2218,7 @@ button.route-chip:hover span { text-decoration: underline; }
 
 body { background: var(--window-bg); }
 .window { position: relative; height: 100%; overflow: hidden; }
-.window-title { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
+.window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 104px; height: 100%; flex: none; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
@@ -2270,8 +2270,8 @@ body { background: var(--window-bg); }
 .window-sheet > .manage, .window-sheet > .onboarding, .window-sheet > .import-sheet { width: 100%; }
 .window-huddle { position: absolute; left: 50%; bottom: 92px; width: min(720px, calc(100vw - 16px)); transform: translateX(-50%); z-index: 8; }
 /* A run with many merge asks scrolls inside the panel instead of running
-   off the top of the window (the 56px title bar plus a gap). */
-.window-huddle > .huddle { max-height: calc(100vh - 92px - 64px); overflow-y: auto; overscroll-behavior: contain; }
+   off the top of the window (the 44px title bar plus a gap). */
+.window-huddle > .huddle { max-height: calc(100vh - 92px - 52px); overflow-y: auto; overscroll-behavior: contain; }
 .window-huddle > .huddle > * { flex: none; }
 
 /* Cards: one header row (name, state, Stream and terminal tabs, actions).
