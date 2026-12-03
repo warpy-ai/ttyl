@@ -163,7 +163,9 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
       setNote({ text: errorText(e), error: true })
     }
   }
+  /** Mate `c` picks `s` up; Sessions' cursor waits on it, so ⇥ ⏎ opens it (the mate's old session moves up too). */
   function give(s: SessionView, c: MateView) {
+    setAt((a) => ({ ...a, sessions: { id: s.id, i: 0 } }))
     say(pickUp(bridge, s, c).then(() => t('{name} picked up “{title}”.', { name: label(c), title: s.title })))
   }
   function reassign(s: SessionView, c: MateView) {

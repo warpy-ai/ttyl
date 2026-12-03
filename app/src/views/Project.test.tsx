@@ -161,8 +161,13 @@ describe('the project view', () => {
     expect(t.sent).toEqual([['POST', '/v1/sessions/se_loop/pickup', { mate_id: 'c_4' }]])
     expect(document.querySelector('.project-pick')).toBeNull()
     await t.emit({ type: 'session', session: { ...BACKLOG[0]!, state: 'waiting', mate_id: 'c_4', updated_at: Date.now() } })
+    // ttyld bumps the session the mate leaves too, so it sorts above the picked one.
+    await t.emit({ type: 'session', session: { ...OTHERS[1]!, updated_at: Date.now() + 1 } })
     expect(titles('Backlog')).toEqual(['CSV export for orders'])
-    expect(titles('Sessions')[0]).toBe('Fix checkout redirect loop')
+    expect(titles('Sessions').slice(0, 2)).toEqual(['Q1 roadmap', 'Fix checkout redirect loop'])
+    // The cursor waits on the picked-up session: ⇥ ⏎ opens it.
+    await press('Tab')
+    expect(cursor()).toBe('Fix checkout redirect loop')
   })
 
   test('1–9 straight from the Backlog pick up to that key’s mate, unless a filter is typed', async () => {
