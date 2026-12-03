@@ -917,7 +917,6 @@ const ptBR: Record<string, string> = {
   'Paste KEY=value lines into a name to add several.': 'Cole linhas CHAVE=valor num nome pra adicionar várias.',
   'asleep': 'dormindo',
   "{name}: click to show its mates' boxes, right-click to open the project or its settings": '{name}: clique pra mostrar as janelas dos parças, clique com o botão direito pra abrir o projeto ou os ajustes',
-  'More in workspace {n}': 'Mais no workspace {n}',
   'Archive {name}? It saves its memory and leaves the roster. Its sessions are kept.': 'Arquivar {name}? Ele salva a memória e sai da lista. As sessões dele ficam guardadas.',
   'Rename…': 'Renomear…',
   'Minimize': 'Minimizar',

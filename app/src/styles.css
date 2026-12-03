@@ -52,97 +52,56 @@ button { font: inherit; color: inherit; }
   box-shadow: inset 0 0 0 1px var(--edge);
 }
 
-/* ---- workspace tabs, in the window's title bar ------------------------ */
+/* ---- workspace tabs (views/Workspaces.tsx), in the window's title bar -- */
 
 .ws-strip { position: relative; }
-/* Each tab is its name and its mates; the current one sits on a highlight
-   that slides to it. */
-.ws-row { --spring: cubic-bezier(0.3, 1.25, 0.45, 1); position: relative; display: flex; align-items: center; gap: 4px; width: max-content; }
+.ws-row { --spring: cubic-bezier(0.3, 1.25, 0.45, 1); position: relative; display: flex; align-items: center; gap: 3px; width: max-content; }
+/* The current tab's highlight, sliding to it. */
 .ws-glow {
-  position: absolute;
-  left: 0;
-  top: 0;
-  border-radius: 10px;
-  background: var(--solid);
-  box-shadow: inset 0 0 0 1px var(--edge), 0 1px 2px rgba(0, 0, 0, 0.12);
-  transition: transform 320ms var(--spring), width 120ms var(--ease), height 120ms var(--ease);
-  pointer-events: none;
+  position: absolute; left: 0; top: 0; border-radius: 9px; pointer-events: none;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--edge-strong), 0 1px 2px rgba(0, 0, 0, 0.12);
+  transition: transform 340ms var(--spring), width 160ms var(--ease), height 160ms var(--ease);
 }
-.ws {
-  --ic: 36px;
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 0 12px;
-  border-radius: 10px;
+/* `--under` is what the tab sits on: its tiles are mixed into it and ringed with it. */
+.tab {
+  --under: var(--window-bg);
+  position: relative; flex: none; display: flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 8px;
+  border-radius: 9px; white-space: nowrap; color: var(--text-dim); cursor: default; transition: color 160ms var(--ease);
 }
-.ws:not(.active):hover { background: var(--fill-soft); }
-.ws-num {
-  height: 38px;
-  border: 0;
-  padding: 0;
-  margin-right: 4px;
-  background: none;
-  color: var(--text-dim);
-  font: 500 13px var(--font);
-  white-space: nowrap;
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: default;
-  transition: color 200ms var(--ease);
-}
-.ws.active .ws-num, .ws-num:hover { color: var(--text); }
-.ws .dock-icon {
-  width: var(--ic);
-  height: var(--ic);
-  border-radius: calc(var(--ic) * 0.3);
-  transition: width 320ms var(--spring), height 320ms var(--spring), opacity 200ms var(--ease), transform 160ms var(--ease);
-}
-.ws .dock-icon > svg:not(.ring) { width: calc(var(--ic) * 0.58); height: calc(var(--ic) * 0.58); transition: width 320ms var(--spring), height 320ms var(--spring); }
-.ws:not(.active) .dock-icon { opacity: 0.72; }
-.ws:not(.active) .dock-icon:hover { opacity: 1; }
-.ws.small .dock-icon .passed { display: none; }
-.ws.small .dock-icon .badge { top: -4px; right: -4px; width: 10px; height: 10px; font-size: 0; }
-.ws.small .dock-icon .unread { width: 5px; height: 5px; right: 1px; bottom: 1px; }
-.ws-more {
-  min-width: 24px;
-  height: 24px;
-  padding: 0 5px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--fill-soft);
-  color: var(--text-dim);
-  font-size: 11px;
-  cursor: default;
-}
-.ws-more:hover { color: var(--text); background: var(--fill); }
-.ws-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1.5px var(--ask); }
-/* The workspaces that don't fit (OVERFLOW in Workspaces.tsx: 28 + 2 gap). */
+.tab:hover:not(.on) { background: var(--fill-soft); color: var(--text); }
+.tab.on { --under: var(--raised); color: var(--text); }
+.tab.error { animation: shake 360ms var(--ease) 1; }
+.tab-num { font: 500 11px var(--mono); color: var(--faint); min-width: 7px; }
+.tab.on .tab-num { color: var(--text-dim); }
+.tab-name { all: unset; font-weight: 500; font-size: 13px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; }
+.tab-name:focus-visible { box-shadow: 0 0 0 2px var(--accent-ring); border-radius: 4px; }
+.tab.empty .tab-name { color: var(--faint); }
+/* The stack: 18 px tiles overlapping, spread apart while the pointer is on the tab. */
+.stack { display: flex; align-items: center; }
+.tile-btn { all: unset; position: relative; display: block; transition: margin 220ms var(--spring), opacity 160ms var(--ease); }
+.stack .tile-btn + .tile-btn { margin-left: -7px; }
+.tab:hover .stack .tile-btn + .tile-btn { margin-left: 3px; }
+.stack .mate-tile { box-shadow: 0 0 0 1.5px var(--under), inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent); }
+.tile-btn.settled { opacity: 0.45; }
+.tab:hover .tile-btn.settled, .tile-btn.settled:has(.key-hint) { opacity: 1; }
+.stack .tile-btn.targeted .mate-tile { box-shadow: 0 0 0 1.5px var(--under), 0 0 0 3px var(--text-dim); }
+.stack-more { margin-left: 4px; padding: 1px 3px; border-radius: 4px; font: 500 10px var(--mono); color: var(--faint); }
+.stack-more.needs { color: var(--ask); box-shadow: inset 0 0 0 1px var(--ask); }
+/* The workspaces that don't fit (OVERFLOW in Workspaces.tsx: 26 + 3 gap). */
 .ws-overflow {
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 10px;
-  background: var(--fill-soft);
-  color: var(--text-dim);
-  font-weight: 600;
-  cursor: default;
+  flex: none; height: 24px; min-width: 26px; padding: 0 6px; border: 0; border-radius: 7px;
+  background: none; color: var(--text-dim); font-weight: 600; letter-spacing: 1px; cursor: default;
 }
-.ws-overflow:hover { color: var(--text); background: var(--fill); }
-.ws-overflow.needs { color: var(--ask); box-shadow: inset 0 0 0 1.5px var(--ask); }
-.ws-pop {
-  position: fixed;
-  display: flex;
-  gap: 8px;
-  padding: 8px;
-  border-radius: 14px;
-  box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
-  z-index: 10;
+.ws-overflow:hover { color: var(--text); background: var(--fill-soft); }
+.ws-overflow.needs { color: var(--ask); box-shadow: inset 0 0 0 1.2px var(--ask); }
+/* Holding ⌘: each mate's key over its tile, like a tab bar's hints. */
+.tile-btn .key-hint {
+  position: absolute; inset: 50% auto auto 50%; transform: translate(-50%, -50%); z-index: 3;
+  padding: 0 4px; border-radius: 5px; font: 600 10px/14px var(--mono); color: var(--solid); background: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); pointer-events: none; animation: key-hint-in 120ms var(--ease);
 }
+@keyframes key-hint-in { from { opacity: 0; transform: translate(-50%, -40%); } }
+@media (prefers-reduced-motion: reduce) { .tile-btn .key-hint { animation: none; } }
 .menu-head { padding: 4px 10px 2px; font-size: 11px; color: var(--text-dim); }
 .menu.ws-rename { position: absolute; left: 0; top: calc(100% + 8px); }
 
@@ -163,92 +122,46 @@ button { font: inherit; color: inherit; }
 }
 .pill:hover { color: var(--text); }
 
-/* ---- mate icons ------------------------------------------------------ */
+/* ---- mate tiles (components/Tile.tsx) -------------------------------- */
 
-
-.dock-icon {
-  position: relative;
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
-  border: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  cursor: default;
-  transition: transform 160ms var(--ease), opacity 160ms var(--ease);
-  animation: drop-in 220ms var(--ease);
+/* The glyph in its tint (`--t`) on a square of the tint at 18%, edged with
+   it at 35%, and the mate's marks in its corners. */
+.mate-tile {
+  --size: 18px;
+  position: relative; display: grid; place-items: center; flex: none; width: var(--size); height: var(--size);
+  border-radius: 30%; color: var(--t);
+  background: color-mix(in srgb, var(--t) 18%, var(--under, var(--window-bg)));
+  box-shadow: inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent);
 }
-.dock-icon:hover { transform: translateY(-1px); }
-.dock-icon.targeted { box-shadow: inset 0 0 0 1px var(--edge), 0 0 0 2px var(--text-dim); }
-
-/* Holding ⌘: each mate's key over its icon, like a tab bar's hints. */
-.dock-icon .key-hint {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  transform: translate(-50%, -50%);
-  padding: 1px 5px;
-  border-radius: 6px;
-  font: 600 11px/15px var(--mono);
-  color: var(--solid);
-  background: var(--text);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
-  pointer-events: none;
-  z-index: 2;
-  animation: key-hint-in 120ms var(--ease);
+.mate-tile > svg { width: 62%; height: 62%; }
+.mate-tile > span { position: absolute; z-index: 2; }
+.tile-num {
+  left: -4px; bottom: -3px; z-index: 1 !important; min-width: 9px; height: 9px; padding: 0 1.5px; border-radius: 3px;
+  background: var(--under, var(--window-bg)); color: var(--text-dim); font: 600 7.5px/9px var(--mono); text-align: center;
 }
-@keyframes key-hint-in { from { opacity: 0; transform: translate(-50%, -40%); } }
-@media (prefers-reduced-motion: reduce) { .dock-icon .key-hint { animation: none; } }
-.dock-icon .badge {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  width: 16px;
-  height: 16px;
-  border-radius: 8px;
-  font: 700 11px/16px var(--font);
-  text-align: center;
-  color: #17171a;
+.tile-badge {
+  top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; display: grid; place-items: center;
+  font: 800 8px/1 var(--font); color: #1b1208; box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); animation: pop-in 220ms var(--ease);
 }
-.badge.ask { background: var(--ask); }
-.badge.error { background: var(--error); color: white; animation: shake 360ms var(--ease) 1; }
-/* A mate's emoji sits on a glass disc so it reads on any tint. In `ask` the
-   disc keeps an amber rim (and the amber ring stays), so ask still reads
-   at a glance. */
-.dock-icon .badge.emoji {
-  top: -6px;
-  right: -6px;
-  width: 18px;
-  height: 18px;
-  border-radius: 9px;
-  font: 12px/18px var(--font);
-  background: var(--glass);
-  box-shadow: inset 0 0 0 1px var(--edge);
-  backdrop-filter: blur(8px);
-  animation: pop-in 220ms var(--ease) 1;
+.tile-badge.ask { background: var(--ask); }
+.tile-badge.error { background: var(--error); color: white; animation: pop-in 220ms var(--ease), shake 360ms 220ms var(--ease) 1; }
+/* A mate's emoji on a glass disc 2 px larger, so it reads on any tint; in
+   `ask` the disc keeps an amber rim. */
+.tile-badge.emoji { top: -5px; right: -5px; width: 13px; height: 13px; font: 9px/1 var(--font); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge); }
+.tile-badge.ask.emoji { box-shadow: inset 0 0 0 2px var(--ask); }
+.tile-unread { bottom: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: var(--t); box-shadow: 0 0 0 1.5px var(--under, var(--window-bg)); }
+.tile-later { top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; display: grid; place-items: center; background: var(--under, var(--window-bg)); color: var(--tint-9); }
+.tile-later svg { width: 8px; height: 8px; fill: currentColor; }
+.tile-globe {
+  left: 55%; bottom: -4px; transform: translateX(-50%); width: 9px; height: 9px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--under, var(--window-bg)); box-shadow: inset 0 0 0 0.7px var(--edge-strong); color: var(--text-dim);
 }
-.dock-icon .badge.ask.emoji { box-shadow: inset 0 0 0 2px var(--ask); }
-.dock-icon .unread {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 4px;
-}
-.dock-icon .passed {
-  position: absolute;
-  right: 2px;
-  bottom: 0;
-  font-size: 10px;
-  color: var(--text-dim);
-  animation: fade-out 3s var(--ease) forwards;
-}
+.tile-globe svg { width: 7px; height: 7px; }
+.tile-globe.guest { box-shadow: none; outline: 1px dashed var(--text-dim); outline-offset: -1px; color: var(--text); }
 
 /* A status outline (components/StatusOutline.tsx): its host's rounded
    border, 2.5 px outside it. */
 .status-outline { position: absolute; left: -2.5px; top: -2.5px; pointer-events: none; overflow: visible; fill: none; stroke-width: 1.5; }
-.ws.error { animation: shake 360ms var(--ease) 1; }
 .ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
 /* With `pathLength="100"` and a dash of 100 then a gap of 100, the offset runs
    empty (100), full (0), then empty again from the start (-100). */
@@ -781,7 +694,6 @@ button { font: inherit; color: inherit; }
 @keyframes drop-in { from { transform: translateY(-8px) scale(0.9); opacity: 0; } 70% { transform: translateY(1px) scale(1.03); } to { transform: none; opacity: 1; } }
 @keyframes shake { 0%, 100% { transform: none; } 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
 @keyframes slide-out { from { transform: translateX(-6px); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes fade-out { 0%, 70% { opacity: 1; } to { opacity: 0; } }
 @keyframes pop-in { from { transform: scale(0.4); opacity: 0; } 70% { transform: scale(1.12); } to { transform: none; opacity: 1; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1874,7 +1786,6 @@ button.route-chip:hover span { text-decoration: underline; }
 .model-menu .agent-head .maker { margin-left: auto; font-weight: 400; }
 .model-menu .missing { padding: 6px 10px 8px; font-size: 11px; line-height: 1.4; }
 .box-header .agent-icon { margin-right: 4px; opacity: .9; }
-.agent-badge { position: absolute; left: -3px; top: -3px; padding: 1px; border-radius: 4px; background: var(--solid); box-shadow: 0 0 0 1px var(--line, rgba(0,0,0,.15)); }
 /* Phone: pair a phone over Tailscale (views/Phone.tsx). */
 .phone-tab { display: flex; flex-direction: column; gap: 12px; }
 .phone-tab .fine { font-size: 11px; }
@@ -2153,35 +2064,6 @@ button.route-chip:hover span { text-decoration: underline; }
 .ib-count kbd { font: inherit; opacity: 0.8; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 
-/* The workspace row: Later wears the crescent, Settled fades. */
-.dock-icon.settled { opacity: 0.45; }
-.dock-icon.settled:hover, .dock-icon.settled.targeted, .dock-icon.settled:has(.key-hint) { opacity: 1; }
-.dock-icon .later-badge {
-  position: absolute; top: -4px; left: -4px; width: 13px; height: 13px; border-radius: 50%;
-  display: grid; place-items: center; background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
-}
-.ws.small .dock-icon .later-badge { width: 10px; height: 10px; top: -3px; left: -3px; }
-/* A global mate wears a globe at its foot; in a project it was invited
-   into, on a dashed rim (views/Workspaces.tsx, GlobalMark). */
-.dock-icon .global-badge {
-  position: absolute; left: 50%; bottom: -6px; transform: translateX(-50%); width: 12px; height: 12px; border-radius: 50%;
-  display: grid; place-items: center; color: var(--text-dim); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
-  backdrop-filter: blur(8px); pointer-events: none;
-}
-.dock-icon .global-badge svg { width: 9px; height: 9px; }
-.dock-icon .global-badge.guest { box-shadow: none; border: 1px dashed var(--text-dim); color: var(--text); }
-.ws.small .dock-icon .global-badge { width: 10px; height: 10px; bottom: -5px; }
-.ws.small .dock-icon .global-badge svg { width: 7px; height: 7px; }
-/* A project's lead wears a crown on top (views/Workspaces.tsx, LeadMark). */
-.dock-icon .lead-badge {
-  position: absolute; left: 50%; top: -7px; transform: translateX(-50%); width: 14px; height: 12px; border-radius: 6px;
-  display: grid; place-items: center; color: var(--text); background: var(--glass); box-shadow: inset 0 0 0 1px var(--edge);
-  backdrop-filter: blur(8px); pointer-events: none;
-}
-.dock-icon .lead-badge svg { width: 9px; height: 9px; }
-.ws.small .dock-icon .lead-badge { width: 11px; height: 10px; top: -6px; }
-.ws.small .dock-icon .lead-badge svg { width: 7px; height: 7px; }
-
 /* ---- References in a mate's words (lib/refs.ts): links, #N, and code it left unmarked ---- */
 :root { --link: #2f6bd3; }
 :root.dark { --link: #84b4ff; }
@@ -2296,9 +2178,6 @@ body { background: var(--window-bg); }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
 .window-lights { width: 104px; height: 100%; flex: none; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
-/* In a tab the emoji badge stays, smaller on small icons. */
-.ws .dock-icon .badge.emoji { top: -5px; right: -6px; width: 15px; height: 15px; font-size: 10px; line-height: 15px; }
-.ws.small .dock-icon .badge.emoji { top: -5px; right: -5px; width: 14px; height: 14px; font-size: 9px; line-height: 14px; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
 .window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }
 .window .dim { color: var(--text-dim); }
