@@ -15,6 +15,10 @@ type Ttyld = Pick<Shell, 'api'>
 const system = () => matchMedia('(prefers-color-scheme: dark)')
 
 let current = parseAppearance(undefined)
+/** What ttyld last confirmed: where a refused save goes back to. */
+let saved = current
+/** Counts saves, so only the latest one settles what the window paints. */
+let saving = 0
 const listeners = new Set<() => void>()
 
 /** The scheme the window paints now: the appearance's, or the system's for Auto. */
@@ -46,7 +50,7 @@ function adopt(a: Appearance) {
 /** Paints the last appearance this window saw. Call once, before the first render. */
 export function startAppearance() {
   try {
-    current = parseAppearance(JSON.parse(localStorage.getItem(KEY) ?? 'null'))
+    current = saved = parseAppearance(JSON.parse(localStorage.getItem(KEY) ?? 'null'))
   } catch {
     // Nothing saved, or not JSON: the default.
   }
@@ -58,21 +62,27 @@ export function startAppearance() {
 export function followAppearance(ttyld: Pick<Shell, 'api' | 'onConnection'>) {
   const load = () =>
     ttyld.api<unknown>('GET', '/v1/appearance').then(
-      (a) => adopt(parseAppearance(a)),
+      (a) => adopt((saved = parseAppearance(a))),
       () => {},
     )
   void load()
   ttyld.onConnection((up) => void (up && load()))
 }
 
-/** Paints `a` at once and saves it in ttyld; if ttyld refuses, the old one comes back and this throws. */
+/**
+ * Paints `a` at once and saves it in ttyld; if ttyld refuses, the last saved
+ * one comes back and this throws. A save overtaken by a newer one settles
+ * nothing: the newer one decides.
+ */
 export async function setAppearance(ttyld: Ttyld, a: Appearance): Promise<void> {
-  const before = current
+  const seq = ++saving
   adopt(a)
   try {
-    adopt(parseAppearance(await ttyld.api<unknown>('PUT', '/v1/appearance', a)))
+    const got = parseAppearance(await ttyld.api<unknown>('PUT', '/v1/appearance', a))
+    if (seq === saving) adopt((saved = got))
   } catch (e) {
-    adopt(before)
+    if (seq !== saving) return
+    adopt(saved)
     throw e
   }
 }
@@ -85,3 +95,6 @@ export function onRepaint(l: () => void): () => void {
 
 /** The appearance, re-rendering when it changes. */
 export const useAppearance = (): Appearance => useSyncExternalStore(onRepaint, () => current)
+
+/** The painted scheme, re-rendering when it changes, the system's flips under Auto included. */
+export const usePaintedScheme = (): Scheme => useSyncExternalStore(onRepaint, paintedScheme)
