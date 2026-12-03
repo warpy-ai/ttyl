@@ -2947,6 +2947,18 @@ pub struct WorkspaceView {
     /// in its roster. `None` leaves it to the default: its first own mate.
     #[serde(default)]
     pub lead: Option<String>,
+    /// Its place among the tabs, from 1, once the owner has ordered them
+    /// (`PUT /v1/workspaces/order`). `None` sorts after every placed one,
+    /// by number, so a new workspace lands at the end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pos: Option<u32>,
+}
+
+/// `PUT /v1/workspaces/order`: the tabs, by number, in the owner's order.
+/// Numbers left out keep no place and follow the listed ones.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceOrder {
+    pub order: Vec<u32>,
 }
 
 /// `PATCH /v1/workspaces/{n}`. Fields left out stay as they are.

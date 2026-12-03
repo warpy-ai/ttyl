@@ -3,8 +3,9 @@
 // three mates' tiles with "+N" for the rest, and its name; its outline
 // shows its most urgent mate (lib/urgency.ts), and hovering it opens its
 // card (TabCard.tsx). Clicking a tab shows its mates' boxes and tucks the
-// rest away. There's no cap on workspaces: those that don't fit fold into
-// "…".
+// rest away; dragging it, or "Move left"/"Move right" in its menu, reorders
+// the row, and ttyld keeps the order (`pos`). There's no cap on workspaces:
+// those that don't fit fold into "…".
 
 import { renameMate } from '../lib/names.ts'
 import { attentionOf } from '../lib/inbox.ts'
@@ -19,7 +20,7 @@ import { canInvite, guestIn, inRoster, leadOf, projectName, rosterCalls } from '
 import { projectRoster } from '../lib/project.ts'
 import { hint } from '../lib/keys.ts'
 import { useMetaHold } from '../lib/shortcuts.ts'
-import type { MateView, WorkspaceUpdate } from '../lib/types.ts'
+import type { MateView, WorkspaceOrder, WorkspaceUpdate, WorkspaceView } from '../lib/types.ts'
 import { mostUrgent, needsYou } from '../lib/urgency.ts'
 import { StatusOutline } from '../components/StatusOutline.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -59,15 +60,16 @@ export function tabWidth(n: number, mates: number, name: string, backlog = 0): n
 /**
  * Which tabs the row shows in `room` px. When they don't all fit, the
  * current one stays, then those whose mates need you, then those with
- * mates, then the rest, by number within each; the others fold into "…".
- * Shown ones keep number order.
+ * mates, then the rest, in row order within each; the others fold into
+ * "…". Shown ones keep row order.
  */
 export function foldTabs(tabs: { n: number; width: number; mates: number; needs: boolean }[], active: number, room: number): { shown: number[]; folded: number[] } {
   const total = (ts: typeof tabs) => ts.reduce((s, x) => s + x.width, 0) + GAP * Math.max(0, ts.length - 1)
   if (total(tabs) <= room) return { shown: tabs.map((x) => x.n), folded: [] }
   const rank = (x: (typeof tabs)[number]) => (x.n === active ? 0 : x.needs ? 1 : x.mates ? 2 : 3)
   const kept: typeof tabs = []
-  for (const x of [...tabs].sort((a, b) => rank(a) - rank(b) || a.n - b.n)) {
+  const at = new Map(tabs.map((x, i) => [x.n, i]))
+  for (const x of [...tabs].sort((a, b) => rank(a) - rank(b) || at.get(a.n)! - at.get(b.n)!)) {
     // Strictly in that order: a narrower one later never jumps the queue.
     if (kept.length && total([...kept, x]) + OVERFLOW > room) break
     kept.push(x)
@@ -94,13 +96,26 @@ export interface Workspace {
 }
 
 /**
- * The workspaces in number order, each with its roster (lib/roster.ts):
- * an invited global mate shows in every workspace it is in. `created`
- * adds the workspaces that exist with nobody in them yet.
+ * The workspaces in tab order, each with its roster (lib/roster.ts): an
+ * invited global mate shows in every workspace it is in. `created` adds
+ * the workspaces that exist with nobody in them yet; `pos` is each one's
+ * place (`WorkspaceView.pos`).
  */
-export function workspacesOf(rosters: ReadonlyMap<number, MateView[]>, created: Iterable<number> = []): Workspace[] {
-  const ns = [...new Set([...rosters.keys(), ...created])].sort((a, b) => a - b)
-  return ns.map((n) => ({ n, mates: rosters.get(n) ?? [] }))
+export function workspacesOf(rosters: ReadonlyMap<number, MateView[]>, created: Iterable<number> = [], pos: (n: number) => number | null | undefined = () => null): Workspace[] {
+  return tabOrder([...new Set([...rosters.keys(), ...created])], pos).map((n) => ({ n, mates: rosters.get(n) ?? [] }))
+}
+
+/** Workspace numbers in tab order: placed ones by place, then the rest by number, as ttyld lists them. */
+export function tabOrder(ns: number[], pos: (n: number) => number | null | undefined): number[] {
+  const key = (n: number) => pos(n) ?? Infinity
+  return [...ns].sort((a, b) => key(a) - key(b) || a - b)
+}
+
+/** `order` with `n` moved to sit just before `before`, or last when that's null. */
+export function moveTab(order: number[], n: number, before: number | null): number[] {
+  const rest = order.filter((x) => x !== n)
+  const i = before == null ? -1 : rest.indexOf(before)
+  return i < 0 ? [...rest, n] : [...rest.slice(0, i), n, ...rest.slice(i)]
 }
 
 export function Workspaces({ bridge, state, target, setTarget, active, setActive, reserve = 16 }: Props) {
@@ -116,8 +131,17 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
   // A workspace number's menu: its project view and its settings.
   const [numMenu, setNumMenu] = useState<{ n: number; x: number; y: number } | null>(null)
   const list = useWorkspaceList(bridge)
+  // A new order while a tab is dragged, and after the drop until ttyld's
+  // own order catches up.
+  const [order, setOrder] = useState<number[] | null>(null)
+  const sent = useRef<number[] | null>(null)
+  const placed = workspacesOf(state.rosters, list.keys(), (n) => list.get(n)?.pos)
+  useEffect(() => {
+    if (sent.current && sent.current.join() === placed.map((w) => w.n).join()) (sent.current = null), setOrder(null)
+  })
+  const ordered = order ? [...placed].sort((a, b) => (order.indexOf(a.n) + 1 || Infinity) - (order.indexOf(b.n) + 1 || Infinity)) : placed
   // Each project's mates in ⌘-key order: the lead, its own mates, its guests (lib/project.ts).
-  const groups = workspacesOf(state.rosters, list.keys()).map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates).map((r) => r.mate) }))
+  const groups = ordered.map((w) => ({ ...w, mates: projectRoster(w.n, list.get(w.n)?.lead, state.mates).map((r) => r.mate) }))
   // Holding ⌘ opens the current tab's card, which shows each mate's key.
   const held = useMetaHold()
   const keys = new Map(projectRoster(active, list.get(active)?.lead, state.mates).map((r) => [r.mate.id, r.key]))
@@ -243,6 +267,29 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     }
   }
 
+  /** Saves the row's order with ttyld; a refusal puts it back. */
+  function saveOrder(next: number[]) {
+    sent.current = next
+    setOrder(next)
+    bridge.api<WorkspaceView[]>('PUT', '/v1/workspaces/order', { order: next } satisfies WorkspaceOrder).catch(() => ((sent.current = null), setOrder(null)))
+  }
+
+  /** Moves workspace `n` one shown tab left (-1) or right (1). */
+  function nudge(n: number, by: -1 | 1) {
+    const row = groups.map((w) => w.n)
+    const vis = row.filter((x) => shownNow.current.includes(x))
+    const j = vis.indexOf(n) + by
+    if (j < 0 || j >= vis.length) return
+    saveOrder(moveTab(row, n, by < 0 ? vis[j]! : (vis[j + 1] ?? null)))
+  }
+
+  // Drag a tab along the row to reorder it: the row follows the pointer,
+  // and the drop saves it.
+  const tabDrag = useRef<{ n: number; x: number; y: number; moved: boolean; order: number[] } | null>(null)
+  const tabDragged = useRef(false)
+  const [lifted, setLifted] = useState<number | null>(null)
+  const shownNow = useRef<number[]>([])
+
   /** Shows a workspace's boxes and tucks the others' away. */
   async function show(w: Workspace) {
     setActive(w.n)
@@ -323,6 +370,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     active,
     room - SPREAD,
   )
+  shownNow.current = shown
   const foldedNeed = groups.some((w) => folded.includes(w.n) && needsYou(w.mates))
   /** A workspace's backlog count, as a tray and the number, where it has no mates. */
   const tray = (n: number) =>
@@ -337,7 +385,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
     )
   // The card shows under the hovered tab, or the current one while ⌘ is held;
   // never over a menu, the "…" list or a dragged tile.
-  const card = menu || numMenu || overflow || ghost ? null : held && glow ? { n: active, x: glow.x, y: glow.y + glow.h + 8 } : hover
+  const card = menu || numMenu || overflow || ghost || lifted != null ? null : held && glow ? { n: active, x: glow.x, y: glow.y + glow.h + 8 } : hover
   const carded = card && groups.find((w) => w.n === card.n)
   return (
     <div className="ws-strip" ref={strip} onMouseLeave={() => setHover(null)}>
@@ -352,11 +400,53 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
               <div
                 key={w.n}
                 data-ws={w.n}
-                className={`tab${w.n === active ? ' on' : ''}${w.mates.length ? '' : ' empty'}${urgent === 'error' ? ' error' : ''}`}
+                className={`tab${w.n === active ? ' on' : ''}${w.mates.length ? '' : ' empty'}${urgent === 'error' ? ' error' : ''}${lifted === w.n ? ' lifted' : ''}`}
                 aria-label={t('Workspace {n}', { n: w.n })}
                 aria-current={w.n === active || undefined}
                 // A tile's own click opens its mate; anywhere else shows the workspace.
-                onClick={(e) => !(e.target as Element).closest('.tile-btn') && void show(w)}
+                onClick={(e) => {
+                  // The click that ends a drag isn't a click.
+                  if (tabDragged.current) return void (tabDragged.current = false)
+                  if (!(e.target as Element).closest('.tile-btn')) void show(w)
+                }}
+                onPointerDown={(e) => {
+                  // A tile drags its mate (as context); the rest of the tab drags the tab.
+                  if (e.button !== 0 || (e.target as Element).closest('.tile-btn')) return
+                  tabDrag.current = { n: w.n, x: e.clientX, y: e.clientY, moved: false, order: groups.map((g) => g.n) }
+                  e.currentTarget.setPointerCapture(e.pointerId)
+                }}
+                onPointerMove={(e) => {
+                  const d = tabDrag.current
+                  if (!d || d.n !== w.n) return
+                  if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return
+                  if (!d.moved) (d.moved = true), setHover(null), setLifted(w.n)
+                  // It goes before the first other shown tab whose middle is right of the pointer.
+                  const others = [...(row.current?.querySelectorAll<HTMLElement>('.tab') ?? [])].filter((el) => Number(el.dataset.ws) !== w.n)
+                  const next = others.find((el) => {
+                    const r = el.getBoundingClientRect()
+                    return e.clientX < r.left + r.width / 2
+                  })
+                  // Past the last shown tab it goes right after it, ahead of whatever follows in "…".
+                  const rest = d.order.filter((x) => x !== w.n)
+                  const last = rest.reduce((at, x, i) => (shownNow.current.includes(x) ? i : at), -1)
+                  const before = next ? Number(next.dataset.ws) : (rest[last + 1] ?? null)
+                  const moved = moveTab(d.order, w.n, before)
+                  if (moved.join() !== d.order.join()) (d.order = moved), setOrder(moved)
+                }}
+                onPointerUp={() => {
+                  const d = tabDrag.current
+                  tabDrag.current = null
+                  if (!d?.moved) return
+                  tabDragged.current = true
+                  setLifted(null)
+                  if (d.order.join() === placed.map((g) => g.n).join()) setOrder(null)
+                  else saveOrder(d.order)
+                }}
+                onPointerCancel={() => {
+                  tabDrag.current = null
+                  setLifted(null)
+                  setOrder(null)
+                }}
                 onContextMenu={(e) => {
                   if ((e.target as Element).closest('.tile-btn')) return
                   e.preventDefault()
@@ -412,6 +502,17 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           <button role="menuitem" onClick={() => (setNumMenu(null), void bridge.showManage('workspaces', numMenu.n))}>
             {t('Settings…')}
           </button>
+          {shown.length > 1 && (
+            <>
+              <hr />
+              <button role="menuitem" disabled={shown[0] === numMenu.n} onClick={() => (setNumMenu(null), nudge(numMenu.n, -1))}>
+                {t('Move left')}
+              </button>
+              <button role="menuitem" disabled={shown[shown.length - 1] === numMenu.n} onClick={() => (setNumMenu(null), nudge(numMenu.n, 1))}>
+                {t('Move right')}
+              </button>
+            </>
+          )}
         </div>
       )}
 

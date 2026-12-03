@@ -51,6 +51,7 @@ pub fn router(core: Arc<Core>) -> Router {
         .route("/v1/archived", get(archived))
         .route("/v1/workspaces", get(workspaces).post(create_workspace))
         .route("/v1/workspaces/detect", post(detect_source))
+        .route("/v1/workspaces/order", put(order_workspaces))
         .route("/v1/workspaces/{n}/sessions", get(workspace_sessions))
         .route("/v1/workspaces/{n}/roster", post(invite))
         .route("/v1/workspaces/{n}/roster/{mate}", delete(uninvite))
@@ -416,6 +417,14 @@ async fn create_workspace(
         .await
         .map_err(|e| crate::core::CoreError::Internal(e.into()))??;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+/// Puts the tabs in the owner's order; answers every workspace, in it.
+async fn order_workspaces(
+    State(core): State<Arc<Core>>,
+    Json(req): Json<ttyl_api::api::WorkspaceOrder>,
+) -> ApiResult<impl IntoResponse> {
+    Ok(Json(core.order_workspaces(&req.order)?))
 }
 
 async fn patch_workspace(

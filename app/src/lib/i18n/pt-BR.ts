@@ -916,6 +916,8 @@ const ptBR: Record<string, string> = {
   'Rename…': 'Renomear…',
   'Minimize': 'Minimizar',
   'Move to workspace': 'Mover pro workspace',
+  'Move left': 'Mover pra esquerda',
+  'Move right': 'Mover pra direita',
   'empty': 'vazio',
   'Archive mate…': 'Arquivar parça…',
   'name for #{n}': 'nome pro #{n}',

@@ -406,13 +406,19 @@ impl Core {
             mates: mates.iter().map(|l| l.rec.id.clone()).collect(),
             team: team_on(&inner.db, n),
             lead: roster::picked(inner, n).map(|l| l.rec.id.clone()),
+            pos: pos_of(&inner.db, n),
         }
     }
 
-    /// Every workspace, in number order: those the owner made (they have
-    /// a settings row) and any an open mate is in.
+    /// Every workspace, in tab order (placed ones by place, then the rest
+    /// by number): those the owner made (they have a settings row) and any
+    /// an open mate is in.
     pub fn workspaces(&self) -> Vec<WorkspaceView> {
         let inner = self.lock();
+        self.all_views(&inner)
+    }
+
+    fn all_views(&self, inner: &Inner) -> Vec<WorkspaceView> {
         let mut ns: BTreeSet<u32> = rows(&inner.db).into_iter().collect();
         ns.extend(
             inner
@@ -421,9 +427,43 @@ impl Core {
                 .filter(|l| !l.closing)
                 .map(|l| l.rec.workspace),
         );
-        ns.into_iter()
-            .map(|n| self.workspace_view(&inner, n))
-            .collect()
+        let mut views: Vec<WorkspaceView> = ns
+            .into_iter()
+            .map(|n| self.workspace_view(inner, n))
+            .collect();
+        views.sort_by_key(|w| (w.pos.is_none(), w.pos, w.n));
+        views
+    }
+
+    /// `PUT /v1/workspaces/order`: places the listed workspaces in that
+    /// order, from 1, and drops every other one's place. A number twice
+    /// keeps its first place.
+    pub fn order_workspaces(&self, order: &[u32]) -> Result<Vec<WorkspaceView>> {
+        for &n in order {
+            check_n(n)?;
+        }
+        let inner = self.lock();
+        let mut seen = BTreeSet::new();
+        let tx = inner.db.unchecked_transaction()?;
+        tx.execute("UPDATE workspaces SET pos = NULL", [])?;
+        for &n in order {
+            if !seen.insert(n) {
+                continue;
+            }
+            ensure(&tx, n)?;
+            tx.execute(
+                "UPDATE workspaces SET pos = ?1, updated_at = ?2 WHERE n = ?3",
+                params![seen.len() as u32, now_ms(), n],
+            )?;
+        }
+        tx.commit()?;
+        let views = self.all_views(&inner);
+        for w in &views {
+            self.emit(StreamEvent::Workspace {
+                workspace: w.clone(),
+            });
+        }
+        Ok(views)
     }
 
     /// Makes a workspace on a number never used before, with these
@@ -871,6 +911,15 @@ pub(crate) fn next_number(db: &Connection) -> rusqlite::Result<u32> {
         |r| r.get(0),
     )?;
     Ok(u32::try_from(max + 1).unwrap_or(u32::MAX))
+}
+
+/// Workspace `n`'s place among the tabs, once the owner has ordered them.
+pub(crate) fn pos_of(db: &Connection, n: u32) -> Option<u32> {
+    db.query_row("SELECT pos FROM workspaces WHERE n = ?1", [n], |r| {
+        r.get::<_, Option<u32>>(0)
+    })
+    .ok()
+    .flatten()
 }
 
 /// Workspaces with a settings row, in number order.

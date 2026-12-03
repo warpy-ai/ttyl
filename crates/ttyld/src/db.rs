@@ -564,6 +564,9 @@ const MIGRATIONS: &[&str] = &[
         native_id  TEXT NOT NULL,
         PRIMARY KEY (agent, native_id)
     ) WITHOUT ROWID",
+    // The owner's tab order (core/workspaces.rs, `order_workspaces`): a
+    // workspace's place from 1, NULL until placed.
+    "ALTER TABLE workspaces ADD COLUMN pos INTEGER",
 ];
 
 fn init(conn: &Connection) -> rusqlite::Result<()> {

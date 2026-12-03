@@ -388,6 +388,47 @@ async fn an_empty_workspace_shows_and_removing_one_moves_its_mates() {
 }
 
 #[tokio::test]
+async fn the_owner_orders_the_tabs_and_new_ones_land_last() {
+    let f = fixture();
+    for i in 1..=4 {
+        f.core
+            .create_workspace(ttyl_api::api::PutWorkspace {
+                name: Some(format!("p{i}")),
+                ..Default::default()
+            })
+            .unwrap();
+    }
+    let ns = |ws: Vec<ttyl_api::api::WorkspaceView>| ws.iter().map(|w| w.n).collect::<Vec<_>>();
+    assert_eq!(ns(f.core.workspaces()), [1, 2, 3, 4]);
+
+    // Through the API, a repeat keeps its first place; the unlisted follow.
+    let (status, _, body) = api_with(
+        &f.core,
+        "PUT",
+        "/v1/workspaces/order",
+        r#"{"order":[3,1,3]}"#,
+    )
+    .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let back: Vec<ttyl_api::api::WorkspaceView> = serde_json::from_slice(&body).unwrap();
+    assert_eq!(ns(back), [3, 1, 2, 4]);
+    assert_eq!(f.core.workspace(3).unwrap().pos, Some(1));
+    assert_eq!(f.core.workspace(2).unwrap().pos, None);
+
+    // A new one goes at the end; a full order places it too.
+    let five = f
+        .core
+        .create_workspace(Default::default())
+        .unwrap()
+        .workspace
+        .n;
+    assert_eq!(ns(f.core.workspaces()), [3, 1, 2, 4, five]);
+    f.core.order_workspaces(&[five, 4, 3, 2, 1]).unwrap();
+    assert_eq!(ns(f.core.workspaces()), [five, 4, 3, 2, 1]);
+    assert!(f.core.order_workspaces(&[0]).is_err());
+}
+
+#[tokio::test]
 async fn ttyld_picks_workspace_numbers_and_never_reuses_one() {
     let f = fixture();
     let name = |s: &str| ttyl_api::api::PutWorkspace {
