@@ -1,6 +1,6 @@
 # Artifacts in ttyl
 
-Status: proposal with decisions made (see Decisions), nothing built. 2026-11-29.
+Status: decisions made 2026-11-29 (see Decisions). Each phase's plan says what is built.
 
 ## Goal
 

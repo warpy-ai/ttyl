@@ -1,7 +1,8 @@
 # Projects, mates and sessions in ttyl
 
-Status: proposal with decisions made (see Decisions); nothing built yet.
-2026-11-30.
+Status: decisions made 2026-11-30 (see Decisions). Each phase's plan says
+what is built. Phases 4 to 6 are. Setup's scout import, under "Importing
+from other agents", is designed (2026-12-03) and not built.
 
 ## Goal
 
@@ -372,6 +373,25 @@ Each session's starting folder resolves to a project the way T3 does it:
 
 Projects that are new and active in the last 30 days are ticked by default.
 
+**Two ways in.** ttyld always runs the scan and the import. What changes is
+who starts them and shows the result:
+- **The import sheet** (⌘K "Import projects…"): the owner ticks candidates
+  in a list (DESIGN.md, "Import sheet").
+- **Setup's last page**: the first mate, scout, runs them. The owner picks
+  the agent scout runs on, and scout starts as a global mate with its box
+  beside the setup sheet. It calls ttyld's scan and import through two mate
+  tools, `scan_sessions` and `import_sessions`, behind which are
+  `GET /v1/import/candidates` and `POST /v1/import`. Every agent reaches
+  them the way it reaches `handoff` ([MATE-CLI.md](MATE-CLI.md)), so scout
+  finds every agent's sessions whichever agent it runs on.
+- scout sorts what the scan found and asks one question: the candidates,
+  ticked as above, with three answers (import the ticked ones, import all,
+  not now). The question shows in its box and as a card in the setup sheet,
+  and either one answers it. scout imports nothing before that answer.
+- After an import, scout proposes teams (below) the same way, as a
+  question. It stays a global mate, so the owner can invite it into a
+  project or ask it to import again later.
+
 **Importing a candidate:**
 - **The project.** The import creates the project, or adds to the existing one.
 - **The sessions.** Its sessions from the last 30 days go into the backlog as
@@ -465,6 +485,10 @@ now. Projects, mates and sessions can number in the hundreds.
    - Import into the backlog with history and native ids.
    - Imported sessions join the recall index.
    - Proposed teams.
+   - At setup, the first mate (scout) drives the scan and the import and
+     asks the owner through a card in the setup sheet, in place of the
+     setup page's own list. ttyld still scans. Designed 2026-12-03
+     ([DESIGN.md](DESIGN.md#setup), Projects), not built.
 6. **Project UI.**
    - A project view with the backlog and roster.
    - A session switcher in the box.
