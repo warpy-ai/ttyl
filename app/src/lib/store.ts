@@ -18,8 +18,6 @@ export interface DaemonState {
   /** Merge cards: open ones, and those answered in the last day. */
   merges: MergeView[]
   connected: boolean
-  /** Mates that just passed on a group message, for the faint tick. */
-  passed: Set<string>
   /** Each workspace's roster: its own mates, then the global mates invited in (lib/roster.ts). */
   rosters: Map<number, MateView[]>
 }
@@ -30,7 +28,6 @@ export function useDaemon(bridge: Shell): DaemonState {
   const [approvals, setApprovals] = useState<Map<string, ApprovalView>>(new Map())
   const [merges, setMerges] = useState<Map<string, MergeView>>(new Map())
   const [connected, setConnected] = useState(false)
-  const [passed, setPassed] = useState<Set<string>>(new Set())
 
   const reload = useCallback(async () => {
     try {
@@ -86,18 +83,6 @@ export function useDaemon(bridge: Shell): DaemonState {
         case 'merge':
           setMerges((m) => new Map(m).set(ev.merge.id, ev.merge))
           break
-        case 'passed':
-          setPassed((s) => new Set(s).add(ev.mate_id))
-          setTimeout(
-            () =>
-              setPassed((s) => {
-                const n = new Set(s)
-                n.delete(ev.mate_id)
-                return n
-              }),
-            3000,
-          )
-          break
       }
     })
     return () => {
@@ -116,10 +101,9 @@ export function useDaemon(bridge: Shell): DaemonState {
       approvals: [...approvals.values()].sort((a, b) => a.created_at - b.created_at),
       merges: [...merges.values()].sort((a, b) => a.created_at - b.created_at),
       connected,
-      passed,
       }
     },
-    [mates, approvals, merges, connected, passed],
+    [mates, approvals, merges, connected],
   )
 }
 

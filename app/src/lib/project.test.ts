@@ -136,7 +136,7 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
   }
   const targeted = () => targets.at(-1)?.flatMap((t) => (t.kind === 'mate' ? [t.id] : []))
   const hints = () => [...document.querySelectorAll('.key-hint')].map((e) => e.textContent)
-  const project = () => Number(document.querySelector('.ws.active')?.getAttribute('data-ws'))
+  const project = () => Number(document.querySelector('[aria-current][data-ws]')?.getAttribute('data-ws'))
   const boxOpen = (name: string) => [...document.querySelectorAll('.tile')].some((t) => t.textContent?.includes(name))
 
   beforeAll(async () => {
