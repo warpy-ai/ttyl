@@ -1088,7 +1088,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             (e) => setError(String((e as Error).message ?? e)),
           ),
         archive: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askArchive(m.id)),
-        sessions: (m) => void bridge.openBox(m.id, { focus: true }).then(() => bridge.askSessions(m.id)),
+        sessions: (m) => void bridge.askSessions(m.id),
         reassignRun: (r) => r.active && show({ kind: 'move', session: r.active }),
         pickUp: () => show({ kind: 'pickup', session: null }),
         // An explicit new mate: with no target, the router picks one.

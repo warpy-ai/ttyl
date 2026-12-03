@@ -15,11 +15,17 @@ import { label } from './store.ts'
 import type { MateView, SessionView } from './types.ts'
 import { t } from './i18n/index.ts'
 
+/** Each project's backlog as last read, so a list opened later (the box's switcher) shows at once. */
+const lastRead = new WeakMap<object, Map<number, SessionView[]>>()
+const readOf = (bridge: object) => lastRead.get(bridge) ?? lastRead.set(bridge, new Map()).get(bridge)!
+
 /** Project `n`'s backlog, newest first, kept current. */
 export function useBacklog(bridge: Pick<Shell, 'api' | 'onEvent'>, n: number): SessionView[] {
-  const [list, setList] = useState<SessionView[]>([])
+  const [list, setRead] = useState<SessionView[]>(() => readOf(bridge).get(n) ?? [])
   useEffect(() => {
-    setList([])
+    const read = readOf(bridge)
+    const setList = (f: (l: SessionView[]) => SessionView[]) => setRead((l) => (read.set(n, f(l)), read.get(n)!))
+    setRead(read.get(n) ?? [])
     let live = true
     /** Sessions the stream told of while the list was on its way: what it said is newer. */
     const told = new Set<string>()

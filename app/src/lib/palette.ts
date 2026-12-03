@@ -28,7 +28,7 @@ export interface PaletteHooks {
   openBox(mate: MateView): void
   stop(mate: MateView): void
   archive(mate: MateView): void
-  /** Opens the mate's box with its session menu. */
+  /** Opens the mate's box with its session switcher. */
   sessions(mate: MateView): void
   /** Asks which mate gets the run's active step (docs/PROJECTS-PHASE-4.md, 4.7). */
   reassignRun(run: RunView): void
@@ -186,7 +186,7 @@ export function paletteActions(
     out.push({ id: `open:${m.id}`, group: 'Mates', label: t("Open {name}'s box", { name }), run: () => h.openBox(m) })
     if (m.status === 'running' || m.status === 'stalled')
       out.push({ id: `stop:${m.id}`, group: 'Mates', label: t('Stop {name}', { name }), hint: t('queued messages still run'), run: () => h.stop(m) })
-    out.push({ id: `sessions:${m.id}`, group: 'Mates', label: t('Resume a session of {name}…', { name }), hint: t('its saved sessions, newest first'), run: () => h.sessions(m) })
+    out.push({ id: `sessions:${m.id}`, group: 'Mates', label: t("Switch {name}'s session…", { name }), hint: t('its sessions and the project’s backlog'), run: () => h.sessions(m) })
     out.push({ id: `archive:${m.id}`, group: 'Mates', label: t('Archive {name}…', { name }), hint: t('leaves the roster and keeps its sessions, after you confirm'), run: () => h.archive(m) })
     for (const e of MATE_ENTRIES) if (e.when(m)) out.push({ id: `${e.id}:${m.id}`, group: 'Mates', label: e.label(name, ''), hint: e.hint(), run: () => e.run(h, m) })
     for (const e of PROJECT_ENTRIES)

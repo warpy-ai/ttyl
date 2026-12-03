@@ -250,14 +250,14 @@ describe('each entry fires its handler', () => {
       case 'terminal': {
         // scout has no terminal tabs, so its box shows the conversation.
         await box('c_demo6')
-        const menu = $('.sessions-menu')
+        const menu = $('.switcher input')
         if (menu) await press(menu, 'Esc')
         return document.body
       }
       case 'sessions':
         await box('c_demo6')
-        if (!$('.sessions-menu')) await press(document.body, '⌘⇧S')
-        return $('.sessions-menu')!
+        if (!$('.switcher input')) await press(document.body, '⌘⇧S')
+        return $('.switcher input')!
       case 'card':
         await box('c_demo3')
         await act(async () => emit({ type: 'approval', approval: approval('c_demo3') }))
