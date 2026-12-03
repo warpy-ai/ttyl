@@ -2,8 +2,14 @@
 //
 // - Every open box has a place. Boxes sit in columns side by side, each
 //   column holding one or more boxes stacked top to bottom.
-// - A new box takes a share: a column of its own while one fits at the
-//   minimum width, otherwise it joins the column with the fewest boxes.
+// - The boxes make a balanced grid, filled in reading order: 1 box is
+//   1×1, 2 are 1 row × 2 columns, 3–4 are 2×2, 5–6 are 2×3, 7–9 are 3×3,
+//   and so on (ceil(√n) columns, never more than fit at the minimum
+//   width). A short last row leaves its gaps on the right, where the box
+//   above stretches down to fill them: with 3 boxes, a and b share the
+//   top row, c sits under a and b runs the full height.
+// - Opening or closing a box reflows the grid. Sizes the person dragged
+//   survive while every box stays in its column; otherwise they reset.
 // - Dropping a box onto another swaps their places.
 // - Dragging the edge between two neighbours moves the split.
 
@@ -54,9 +60,18 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), h
 
 export class Tiling {
   private cols: Column[] = []
+  /** The boxes in reading order: left to right, then top to bottom. */
+  private order: string[] = []
+  /** The most columns that fit, from the last area seen. */
+  private limit = Number.POSITIVE_INFINITY
+  /**
+   * Goes up whenever a reflow moves a box to another column and resets
+   * the column widths, so callers can redo any widening (side panels).
+   */
+  generation = 0
 
   ids(): string[] {
-    return this.cols.flatMap((c) => c.cells.map((x) => x.id))
+    return [...this.order]
   }
 
   contains(id: string): boolean {
@@ -77,24 +92,39 @@ export class Tiling {
 
   /** Gives a new box a place. Does nothing if it already has one. */
   insert(id: string, area: Rect): void {
+    this.limit = Tiling.maxCols(area)
     if (this.contains(id)) return
-    if (this.cols.length < Tiling.maxCols(area)) {
-      this.cols.push({ weight: mean(this.cols.map((c) => c.weight)), cells: [{ id, weight: 1 }] })
-      return
-    }
-    // The fewest boxes; the rightmost on a tie, away from the mate dock.
-    let col = this.cols[this.cols.length - 1]
-    for (let i = this.cols.length - 1; i >= 0; i--) if (this.cols[i].cells.length < col.cells.length) col = this.cols[i]
-    col.cells.push({ id, weight: mean(col.cells.map((c) => c.weight)) })
+    this.order.push(id)
+    this.reflow()
   }
 
   remove(id: string): boolean {
-    const at = this.find(id)
-    if (!at) return false
-    const [ci, ri] = at
-    this.cols[ci].cells.splice(ri, 1)
-    if (this.cols[ci].cells.length === 0) this.cols.splice(ci, 1)
+    const i = this.order.indexOf(id)
+    if (i < 0) return false
+    this.order.splice(i, 1)
+    this.reflow()
     return true
+  }
+
+  /** Lays the boxes out in the balanced grid for their count. */
+  private reflow(): void {
+    const n = this.order.length
+    const count = n ? Math.min(Math.ceil(Math.sqrt(n)), this.limit) : 0
+    const next: string[][] = Array.from({ length: count }, () => [])
+    this.order.forEach((id, i) => next[i % count].push(id))
+    const was = new Map<string, number>()
+    this.cols.forEach((c, ci) => c.cells.forEach((x) => was.set(x.id, ci)))
+    const stays = this.cols.length === count && next.every((ids, ci) => ids.every((id) => (was.get(id) ?? ci) === ci))
+    if (!stays) {
+      this.cols = next.map((ids) => ({ weight: 1, cells: ids.map((id) => ({ id, weight: 1 })) }))
+      this.generation++
+      return
+    }
+    next.forEach((ids, ci) => {
+      const col = this.cols[ci]
+      const same = ids.length === col.cells.length && ids.every((id, ri) => col.cells[ri].id === id)
+      if (!same) col.cells = ids.map((id) => ({ id, weight: 1 }))
+    })
   }
 
   /** Swaps two boxes' places; sizes stay with the places. */
@@ -104,6 +134,10 @@ export class Tiling {
     if (!pa || !pb || a === b) return false
     this.cols[pa[0]].cells[pa[1]].id = b
     this.cols[pb[0]].cells[pb[1]].id = a
+    const ia = this.order.indexOf(a)
+    const ib = this.order.indexOf(b)
+    this.order[ia] = b
+    this.order[ib] = a
     return true
   }
 
@@ -117,7 +151,7 @@ export class Tiling {
   /**
    * Makes `id`'s column `dw` wider (narrower when negative), taking the
    * room from the other columns; none goes under MIN_W. A box opening or
-   * closing its side panel. Mirrors tiling.rs.
+   * closing its side panel.
    */
   widen(id: string, area: Rect, dw: number): boolean {
     const at = this.find(id)

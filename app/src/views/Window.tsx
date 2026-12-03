@@ -129,6 +129,7 @@ export function Window({ shell, sheet }: Props) {
   const tilings = useRef(new Map<number, Tiling>()).current
   const widened = useRef(new Set<string>()).current
   const arranged = useRef(0)
+  const generation = useRef(0)
   const [, relayout] = useState(0)
   if (arranged.current !== s.arranged) {
     arranged.current = s.arranged
@@ -139,6 +140,8 @@ export function Window({ shell, sheet }: Props) {
   const here = [...s.open.keys()]
   for (const id of tiling.ids()) if (!here.includes(id)) tiling.remove(id), widened.delete(id)
   for (const id of here) tiling.insert(id, area)
+  // A reflow that moved boxes between columns reset the widths: widen again.
+  if (generation.current !== tiling.generation) generation.current = tiling.generation, widened.clear()
   for (const id of [...widened]) if (tiling.contains(id) && !s.open.get(id)?.panel) widened.delete(id), tiling.widen(id, area, -PANEL_W)
   for (const id of here) if (s.open.get(id)?.panel && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
   const zoomed = here.filter((id) => s.open.get(id)?.expanded).pop()
