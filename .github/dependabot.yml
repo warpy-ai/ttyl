@@ -1,0 +1,26 @@
+# Weekly update PRs, with minor and patch bumps grouped so each ecosystem
+# opens at most one routine PR a week. Security fixes come separately, as
+# soon as GitHub publishes an advisory.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: cargo
+    directories: ["/", "/app/src-tauri"]
+    schedule: { interval: weekly }
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]
+
+  - package-ecosystem: bun
+    directories: ["/app", "/channel", "/site"]
+    schedule: { interval: weekly }
+    groups:
+      bun:
+        patterns: ["*"]
+        update-types: [minor, patch]

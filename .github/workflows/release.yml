@@ -34,8 +34,10 @@ on:
         description: Existing tag to build and attach (e.g. v0.1.0)
         required: true
 
+# Read-only by default. Only the publish job, which never runs on pull
+# requests, can write to the repository.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event.inputs.tag || github.ref }}
@@ -47,6 +49,9 @@ env:
 jobs:
   build:
     name: build (${{ matrix.arch }})
+    # Pull requests from forks get no secrets and would only burn macOS
+    # minutes, so the dry-run build is for branches in this repository.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -59,29 +64,34 @@ jobs:
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
       - name: Version
         id: version
+        # The tag arrives through the environment, never spliced into the
+        # script, so a crafted input can't run as shell.
+        env:
+          REF: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          ref="${{ github.event.inputs.tag || github.ref_name }}"
+          ref="$REF"
           case "$ref" in
             v[0-9]*) version="${ref#v}" ;;
             *) version="$(sed -n 's/^  "version": "\(.*\)",$/\1/p' app/src-tauri/tauri.conf.json)" ;;
           esac
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Building ttyl $version for ${{ matrix.target }}" >> "$GITHUB_STEP_SUMMARY"
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release-${{ matrix.target }}
           workspaces: |
             . -> target
             app/src-tauri -> target
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
       - name: Signing
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -121,7 +131,7 @@ jobs:
           # size, icon positions) when CI=true unless this is set.
           TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
         run: sh scripts/release-build.sh "${{ matrix.target }}" "${{ steps.version.outputs.version }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ttyl-${{ matrix.arch }}
           path: dist/release/*
@@ -144,7 +154,7 @@ jobs:
           screencapture -x -R "$(($1 - 30)),$(($2 - 60)),$(($3 - $1 + 60)),$(($4 - $2 + 90))" "dist/preview/dmg-window-${{ matrix.arch }}.png"
           screencapture -x "dist/preview/dmg-screen-${{ matrix.arch }}.png"
           hdiutil detach "$mnt" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         continue-on-error: true
         with:
           name: dmg-preview-${{ matrix.arch }}
@@ -155,8 +165,10 @@ jobs:
     needs: build
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true

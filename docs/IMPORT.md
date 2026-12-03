@@ -1,6 +1,6 @@
 # Importing projects from other agents: how T3 Code does it
 
-Research notes, 2026-11-30, read from T3 Code at `df2cbe3961` (`/Volumes/WD_2TB/reverse/t3code`). How ttyl uses this is in [PROJECTS.md](PROJECTS.md).
+Research notes, 2026-11-30, read from T3 Code at `df2cbe3961`. How ttyl uses this is in [PROJECTS.md](PROJECTS.md).
 
 ## Summary
 

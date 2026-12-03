@@ -80,7 +80,7 @@ detailed in [IMPORT.md](IMPORT.md):
 
 ### OpenBot
 
-OpenBot (`/Volumes/WD_2TB/reverse/openbot`) has persistent agents ("teammates")
+OpenBot has persistent agents ("teammates")
 and no projects.
 
 - **An agent** has its own memory (`projection_agent_memories`). The

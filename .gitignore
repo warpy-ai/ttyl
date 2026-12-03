@@ -14,3 +14,15 @@ app/src-tauri/gen/
 # Release builds (scripts/release-build.sh)
 /dist/
 app/src-tauri/binaries/
+
+# Signing keys and credentials. Release secrets live in GitHub Actions
+# secrets, never in the tree.
+*.p12
+*.p8
+*.pem
+*.key
+*.mobileprovision
+*.keystore
+
+# Claude Code's local worktrees
+.claude/worktrees/

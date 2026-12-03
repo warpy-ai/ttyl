@@ -28,6 +28,9 @@ on:
   push:
     tags: ["ios-v*"]
 
+permissions:
+  contents: read
+
 concurrency:
   group: testflight
   cancel-in-progress: false
@@ -38,7 +41,9 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       # App Store Connect only takes builds made with the iOS 26 SDK, so pick
       # the newest Xcode 26 on the runner.
@@ -123,7 +128,7 @@ jobs:
         if: success()
         working-directory: ios/build
         run: ditto -c -k --keepParent ttyl.xcarchive/dSYMs "$GITHUB_WORKSPACE/ttyl-dsyms.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: success()
         with:
           name: ttyl-ios-${{ env.VERSION }}-${{ env.BUILD }}-dsyms
