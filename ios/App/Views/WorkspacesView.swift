@@ -20,7 +20,7 @@ struct WorkspacesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.top, 4)
             ScrollView {
-                VStack(spacing: 14) {
+                VStack(spacing: Theme.groupGap) {
                     ForEach(groups) { g in
                         cluster(g.workspace, g.mates)
                     }

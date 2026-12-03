@@ -104,6 +104,8 @@ enum Prefs {
     static let quietFrom = "quietFrom" // minutes after midnight
     static let quietTo = "quietTo"
     static let floating = "floatingBubbles"
+    /// The phone's own appearance, as `Appearance.json`.
+    static let appearance = "appearance"
 
     static func inQuietHours(now: Date = Date(), defaults: UserDefaults = .standard) -> Bool {
         guard defaults.bool(forKey: quietHours) else { return false }

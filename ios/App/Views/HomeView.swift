@@ -80,7 +80,7 @@ struct HomeView: View {
         let done = mates.filter { board.priority(of: $0) == 4 }
         let manyWorkspaces = Set(mates.map(\.workspace)).count > 1
         return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: Theme.groupGap) {
                 TopBar(onHost: { showSettings = true })
                 ProjectTitles()
                 HoneycombView(mates: mates, onOpen: open, onPinchOut: { tab = .workspaces })
@@ -390,7 +390,7 @@ struct QueueRow: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .padding(.vertical, Theme.rowPadding)
         .opacity(state.dim ? 0.8 : 1)
         .contextMenu {
             if mate.status == .running {

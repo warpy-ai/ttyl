@@ -14,7 +14,6 @@ struct TtylApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(model)
-                .tint(Theme.text)
                 .onAppear { Notifications.shared.model = model }
                 // Scanning the Mac's QR code with the Camera app opens this.
                 .onOpenURL { url in
@@ -33,8 +32,10 @@ struct TtylApp: App {
 
 struct RootView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage(Prefs.appearance) private var appearance = ""
 
     var body: some View {
+        let shown = Appearance(json: appearance)
         ZStack(alignment: .top) {
             Theme.bg.ignoresSafeArea()
             if model.pairing == nil {
@@ -53,6 +54,9 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: model.pairing == nil)
         .animation(.spring(response: 0.35), value: model.toast)
+        .tint(Theme.text)
+        .preferredColorScheme(shown.scheme.colorScheme)
+        .onChange(of: shown) { _, a in Paint.shared.show(a) }
     }
 }
 

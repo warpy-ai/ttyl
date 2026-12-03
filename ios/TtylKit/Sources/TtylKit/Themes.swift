@@ -29,6 +29,15 @@ public struct RGBA: Hashable, Sendable {
         }
     }
 
+    /// `#rrggbb` alone: an accent the owner picked.
+    public init?(hex: String) {
+        guard hex.trimmingCharacters(in: .whitespaces).hasPrefix("#") else { return nil }
+        self.init(css: hex)
+    }
+
+    /// `#rrggbb`, alpha left out.
+    public var hex: String { String(format: "#%02x%02x%02x", Int(r), Int(g), Int(b)) }
+
     static let white = RGBA(255, 255, 255)
     static let black = RGBA(0, 0, 0)
     static let nearBlack = RGBA(17, 17, 17)
