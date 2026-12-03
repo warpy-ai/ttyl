@@ -402,12 +402,14 @@ What landed, where it differs from the plan above:
 
 ## C8. Mac: the MCP Apps host
 
-- [ ] Depends on: the spike. Review-gated: it opens the frame's only
+Merged in #198 on 2026-12-01.
+
+- [x] Depends on: the spike. Review-gated: it opens the frame's only
   channel.
-- [ ] Edits: `ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`,
+- [x] Edits: `ArtifactTab.tsx`, a new `app/src/lib/frameHost.ts`,
   `app/src-tauri/src/artifact_scheme.rs`, a grants table in ttyld
   (`artifact_id`, grant).
-- [ ] Builds:
+- [x] Builds:
   - the parent speaks MCP Apps `ui/*` to its frame;
   - two grants, both off by default: "message the mate" (the page sends one
     text message, shown in the chat as from the page) and "remember state"
@@ -421,7 +423,7 @@ What landed, where it differs from the plan above:
   - the tab asks Rust for each frame URL, and the scheme serves each
     URL's nonce once, so a frame that navigates itself gets an empty 404
     (the spike, "Mac").
-- [ ] The bridge as built, for C9 and C11 to match:
+- [x] The bridge as built, for C9 and C11 to match:
   - methods: `ui/initialize`; `ui/message` (`content` text blocks, grant
     "message"); `ttyl/state/get` → `{state}` and `ttyl/state/set`
     `{key, value}`, where `null` removes the key (grant "state"). MCP Apps
@@ -436,13 +438,21 @@ What landed, where it differs from the plan above:
     `handoff` from `page <file> v<n>`, so no engine reads it as your words;
   - a diagram draws again in place on a theme change, since a reload
     gets an empty 404.
-- [ ] Unit: the method table, refusals (no grant, wrong source, oversize
+- [x] Unit: the method table, refusals (no grant, wrong source, oversize
   payload, a call before `ui/initialize`), revoke, and a spent nonce.
-- [ ] Live: a mate makes a checklist page that remembers ticks and a form
+- [x] Live: a mate makes a checklist page that remembers ticks and a form
   that sends its answers to the mate, then the phase 2 escape probe runs
   with both grants on. Pass: zero probe hits, the ticks survive a restart,
   and the mate gets the form.
-- [ ] Perf: the time from a call to the frame's answer; fails above 50 ms.
+  Measured in #198 with a WebKit harness running the branch's
+  `artifact_scheme.rs` and `frameHost.ts` against a throwaway ttyld (the
+  app window itself wasn't driven): zero probe hits with both grants on,
+  the ticks survived a restart, the mate's channel got the form, all four
+  self-navigations were refused, and after `/clear` a page message landed
+  in the artifact's session.
+- [x] Perf: the time from a call to the frame's answer; fails above 50 ms.
+  Measured in #198 by the frame's own timer, debug build: p95 1 ms for
+  `ui/initialize` and state, 2 ms for `ui/message`.
 
 ## C9. iPhone: the same host
 
