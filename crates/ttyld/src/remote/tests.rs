@@ -310,8 +310,8 @@ fn a_phone_reaches_routes_sessions_and_runs() {
     ] {
         assert!(allowed(&m, path), "{m} {path}");
     }
-    // Nothing next to them: the router's setting, resuming or clearing a
-    // session, and other verbs stay on the Mac.
+    // Nothing next to them: the router's setting, starting a session, and
+    // other verbs stay on the Mac.
     for (m, path) in [
         (Method::GET, "/v1/router"),
         (Method::PATCH, "/v1/router"),
@@ -320,13 +320,44 @@ fn a_phone_reaches_routes_sessions_and_runs() {
         (Method::POST, "/v1/routes/rt_1/delete"),
         (Method::DELETE, "/v1/routes/rt_1"),
         (Method::POST, "/v1/mates/m1/sessions"),
-        (Method::POST, "/v1/mates/m1/sessions/se_1/resume"),
-        (Method::POST, "/v1/mates/m1/clear"),
         (Method::GET, "/v1/sessions/settled"),
         (Method::GET, "/v1/sessions/se_1/reassign"),
         (Method::POST, "/v1/runs"),
         (Method::GET, "/v1/runs/run_1/reassign"),
-        (Method::GET, "/v1/workspaces/1/sessions"),
+    ] {
+        assert!(!allowed(&m, path), "{m} {path}");
+    }
+}
+
+/// The phone reads a project's backlog and sessions, picks one up, clears
+/// and resumes (docs/PROJECTS-PHASE-6.md, 6.5).
+#[test]
+fn a_phone_reaches_a_projects_sessions_pickup_clear_and_resume() {
+    for (m, path) in [
+        (
+            Method::GET,
+            "/v1/workspaces/2/sessions?state=backlog&limit=50",
+        ),
+        (Method::POST, "/v1/sessions/se_1/pickup"),
+        (Method::POST, "/v1/mates/m1/clear"),
+        (Method::POST, "/v1/mates/m1/sessions/se_1/resume"),
+    ] {
+        assert!(allowed(&m, path), "{m} {path}");
+    }
+    // Their neighbours stay on the Mac: importing, a project's setup, and
+    // other verbs on the same paths.
+    for (m, path) in [
+        (Method::POST, "/v1/import"),
+        (Method::GET, "/v1/import/candidates"),
+        (Method::POST, "/v1/workspaces/2/sessions"),
+        (Method::POST, "/v1/workspaces/2/roster"),
+        (Method::GET, "/v1/workspaces/2/memory"),
+        (Method::POST, "/v1/workspaces/2/memory-pass"),
+        (Method::GET, "/v1/workspaces/2"),
+        (Method::GET, "/v1/sessions/se_1/pickup"),
+        (Method::GET, "/v1/mates/m1/clear"),
+        (Method::GET, "/v1/mates/m1/sessions/se_1/resume"),
+        (Method::POST, "/v1/mates/m1/sessions/se_1"),
     ] {
         assert!(!allowed(&m, path), "{m} {path}");
     }
