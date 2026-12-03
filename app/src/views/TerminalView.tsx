@@ -115,9 +115,9 @@ export function TerminalView({ bridge, term, visible, focus }: Props) {
       try {
         x.fit.fit()
       } catch {}
-      // The box header's name or role field, opened by ⌘K as the box took
-      // focus, keeps it.
-      if (focus && !document.activeElement?.matches('.box-header input')) x.t.focus()
+      // The box header's name or role field, or the session switcher, opened
+      // by ⌘K as the box took focus, keeps it.
+      if (focus && !document.activeElement?.matches('.box-header input, .switcher input')) x.t.focus()
     })
   }, [visible, focus])
 

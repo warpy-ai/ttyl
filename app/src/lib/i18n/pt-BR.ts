@@ -1529,6 +1529,7 @@ const ptBR: Record<string, string> = {
   '→ reassign': '→ reatribuir',
   '⏎ resume · → reassign': '⏎ retomar · → reatribuir',
   'No session matches “{query}”.': 'Nenhuma sessão bate com “{query}”.',
+  '{n} more': 'mais {n}',
 }
 
 export default ptBR

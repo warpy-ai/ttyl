@@ -3,7 +3,7 @@
 // lists New session, this mate's sessions and the project's backlog, typed
 // to filter, so a mate moves to other work in a few keys.
 
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { pickUp, useBacklog } from '../lib/backlog.ts'
@@ -13,7 +13,9 @@ import { ago, label } from '../lib/store.ts'
 import type { MateView, SessionView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
-const rowKey = (r: SwitcherRow) => (r.kind === 'new' ? 'new' : `${r.kind}:${r.session.id}`)
+const PAGE = 60
+
+const rowKey =(r: SwitcherRow) => (r.kind === 'new' ? 'new' : `${r.kind}:${r.session.id}`)
 
 export function Switcher({
   bridge,
@@ -40,11 +42,17 @@ export function Switcher({
   // Typing starts over from the best match; the lists coming in keep the place.
   useEffect(() => setAt(firstPick(rows)), [query])
   const here = Math.min(at, rows.length - 1)
+  // Hundreds of sessions: past the first page, only the rows around the
+  // selection render until the scroll reaches them, so the switcher opens,
+  // and ⇥ jumps to the backlog, at once.
+  const [room, setRoom] = useState(PAGE)
+  const near = (i: number) => i < room || Math.abs(i - here) < PAGE / 2
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const field = useRef<HTMLInputElement>(null)
-  useEffect(() => field.current?.focus({ preventScroll: true }), [])
-  useEffect(() => document.getElementById(`sw-${mate.id}-${here}`)?.scrollIntoView?.({ block: 'nearest' }), [here])
+  useEffect(() => void field.current?.focus({ preventScroll: true }), [])
+  // Scrolling returns a promise in newer engines: an effect must return nothing.
+  useEffect(() => void document.getElementById(`sw-${mate.id}-${here}`)?.scrollIntoView?.({ block: 'nearest' }), [here])
 
   const ownTotal = sessions.length
   const backlogTotal = backlog.filter((s) => s.state === 'backlog').length
@@ -82,6 +90,71 @@ export function Switcher({
   }
 
   const name = mate.name ?? label(mate)
+  const heads = {
+    own: [t("{name}'s sessions", { name }), ownShown === ownTotal ? ownTotal : t('{n} of {total}', { n: ownShown, total: ownTotal })],
+    backlog: [t('From the backlog'), backlogShown === backlogTotal ? backlogTotal : t('{n} of {total}', { n: backlogShown, total: backlogTotal })],
+  }
+  const list: ReactNode[] = []
+  let skipped = 0
+  let group: SwitcherRow['kind'] | null = null
+  const gap = (at: number) => skipped && list.push(<div key={`gap-${at}`} className="switcher-gap">{t('{n} more', { n: skipped })}</div>)
+  rows.forEach((r, i) => {
+    if (!near(i)) return void skipped++
+    gap(i)
+    skipped = 0
+    if (r.kind !== 'new' && r.kind !== group)
+      list.push(
+        <div key={`head-${r.kind}`} className="switcher-group" role="presentation">
+          <span>{heads[r.kind][0]}</span>
+          <span>{heads[r.kind][1]}</span>
+        </div>,
+      )
+    group = r.kind
+    list.push(rowView(r, i))
+  })
+  gap(rows.length)
+
+  function rowView(r: SwitcherRow, i: number) {
+    const on = i === here
+    return (
+      <button
+        key={rowKey(r)}
+        id={`sw-${mate.id}-${i}`}
+        role="option"
+        aria-selected={on}
+        className={`switcher-row${on ? ' active' : ''}${r.kind === 'own' && r.current ? ' current' : ''}`}
+        disabled={busy}
+        tabIndex={-1}
+        title={r.kind === 'new' ? undefined : (r.session.last_message ?? undefined)}
+        onMouseEnter={() => setAt(i)}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => void act(r)}
+      >
+        {r.kind === 'new' ? (
+          <>
+            <span className="sw-title">{t('New session')}</span>
+            <span className="dim mono sw-hint">/clear</span>
+          </>
+        ) : (
+          <>
+            <AgentIcon agent={r.session.imported?.agent ?? r.session.agent} size={11} />
+            <span className="sw-text">
+              <span className="sw-title">{r.session.title}</span>
+              {r.kind === 'own' && r.session.outcome && <span className="sw-outcome">{r.session.outcome}</span>}
+            </span>
+            {r.kind === 'own' && projectOf(r.session) && <span className="dim sw-ws">{projectOf(r.session)}</span>}
+            {r.kind === 'own' && r.current && <span className="sw-current">{t('current')}</span>}
+            {on ? (
+              <span className="dim sw-hint">{r.kind === 'backlog' ? t('⏎ pick up') : r.current ? t('→ reassign') : t('⏎ resume · → reassign')}</span>
+            ) : (
+              <span className="dim">{ago(r.session.imported?.last_active ?? r.session.updated_at)}</span>
+            )}
+          </>
+        )}
+      </button>
+    )
+  }
+
   return (
     <div className="switcher" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && onClose()}>
       <div className="switcher-find">
@@ -100,61 +173,14 @@ export function Switcher({
         />
         <span className="switcher-keys">{t('⇥ next group · Esc closes')}</span>
       </div>
-      <div className="switcher-list" id="switcher-list" role="listbox" aria-label={t('Sessions')}>
-        {rows.map((r, i) => {
-          const head =
-            r.kind === 'own' && rows[i - 1]?.kind !== 'own' ? (
-              <div className="switcher-group" role="presentation">
-                <span>{t("{name}'s sessions", { name })}</span>
-                <span>{ownShown === ownTotal ? ownTotal : t('{n} of {total}', { n: ownShown, total: ownTotal })}</span>
-              </div>
-            ) : r.kind === 'backlog' && rows[i - 1]?.kind !== 'backlog' ? (
-              <div className="switcher-group" role="presentation">
-                <span>{t('From the backlog')}</span>
-                <span>{backlogShown === backlogTotal ? backlogTotal : t('{n} of {total}', { n: backlogShown, total: backlogTotal })}</span>
-              </div>
-            ) : null
-          const on = i === here
-          return (
-            <Fragment key={rowKey(r)}>
-              {head}
-              <button
-                id={`sw-${mate.id}-${i}`}
-                role="option"
-                aria-selected={on}
-                className={`switcher-row${on ? ' active' : ''}${r.kind === 'own' && r.current ? ' current' : ''}`}
-                disabled={busy}
-                tabIndex={-1}
-                title={r.kind === 'new' ? undefined : (r.session.last_message ?? undefined)}
-                onMouseEnter={() => setAt(i)}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => void act(r)}
-              >
-                {r.kind === 'new' ? (
-                  <>
-                    <span className="sw-title">{t('New session')}</span>
-                    <span className="dim mono sw-hint">/clear</span>
-                  </>
-                ) : (
-                  <>
-                    <AgentIcon agent={r.session.imported?.agent ?? r.session.agent} size={11} />
-                    <span className="sw-text">
-                      <span className="sw-title">{r.session.title}</span>
-                      {r.kind === 'own' && r.session.outcome && <span className="sw-outcome">{r.session.outcome}</span>}
-                    </span>
-                    {r.kind === 'own' && projectOf(r.session) && <span className="dim sw-ws">{projectOf(r.session)}</span>}
-                    {r.kind === 'own' && r.current && <span className="sw-current">{t('current')}</span>}
-                    {on ? (
-                      <span className="dim sw-hint">{r.kind === 'backlog' ? t('⏎ pick up') : r.current ? t('→ reassign') : t('⏎ resume · → reassign')}</span>
-                    ) : (
-                      <span className="dim">{ago(r.session.imported?.last_active ?? r.session.updated_at)}</span>
-                    )}
-                  </>
-                )}
-              </button>
-            </Fragment>
-          )
-        })}
+      <div className="switcher-list" id="switcher-list" role="listbox"
+        aria-label={t('Sessions')}
+        onScroll={(e) => {
+          const l = e.currentTarget
+          if (room < rows.length && l.scrollTop + l.clientHeight > l.scrollHeight - 200) setRoom(room + PAGE)
+        }}
+      >
+        {list}
         {rows.length === 1 && query.trim() && <div className="menu-note">{t('No session matches “{query}”.', { query: query.trim() })}</div>}
         {rows.length === 1 && !query.trim() && <div className="menu-note">{t('Nothing saved yet. /clear saves this session and starts a new one.')}</div>}
       </div>
