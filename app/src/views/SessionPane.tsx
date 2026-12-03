@@ -8,6 +8,7 @@ import type { Bridge } from '../lib/bridge.ts'
 import type { DaemonState } from '../lib/store.ts'
 import type { MateView, TermView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
+import { keyIndex, matches } from '../lib/keys.ts'
 import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
 
@@ -119,14 +120,15 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
   useEffect(() => {
     if (!focused) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === 'Tab') {
+      const step = keyIndex(e, 'box-tab')
+      if (step >= 0) {
         e.preventDefault()
         const at = order.indexOf(tab)
-        pick(order[(at + (e.shiftKey ? order.length - 1 : 1)) % order.length]!)
-      } else if (e.metaKey && !e.shiftKey && !e.altKey && e.code === 'KeyT') {
+        pick(order[(at + (step === 1 ? order.length - 1 : 1)) % order.length]!)
+      } else if (matches(e, 'box-terminal')) {
         e.preventDefault()
         void open('shell')
-      } else if (e.metaKey && e.shiftKey && e.code === 'KeyW' && tab !== 'stream') {
+      } else if (matches(e, 'terminal-close') && tab !== 'stream') {
         e.preventDefault()
         e.stopImmediatePropagation()
         closeTab(tab)

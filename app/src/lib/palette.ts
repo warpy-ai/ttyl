@@ -3,6 +3,7 @@
 // come from the same registry as the input bar's / menu.
 
 import type { SlashCommand } from './commands.ts'
+import { hint } from './keys.ts'
 import { statusLabel } from './status.ts'
 import { label } from './store.ts'
 import { canInvite, guestIn, inRoster, leadOf, projectName, type MemoryOf } from './roster.ts'
@@ -162,16 +163,16 @@ export function paletteActions(
   const mates = [...o.mates].sort((a, b) => a.number - b.number)
   const leads = new Map(o.workspaces.map((n) => [n, leadOf(n, o.picks?.get(n), mates)?.id]))
   if (o.lastRoute) {
-    out.push({ id: 'route-undo', group: 'Mates', label: t('Undo the last route'), hint: o.lastRoute, keys: '⌘Z', run: h.undoRoute })
-    out.push({ id: 'route-reassign', group: 'Mates', label: t('Reassign the last message…'), hint: o.lastRoute, keys: '⌘R', run: h.reassignRoute })
+    out.push({ id: 'route-undo', group: 'Mates', label: t('Undo the last route'), hint: o.lastRoute, keys: hint('route-undo'), run: h.undoRoute })
+    out.push({ id: 'route-reassign', group: 'Mates', label: t('Reassign the last message…'), hint: o.lastRoute, keys: hint('route-reassign'), run: h.reassignRoute })
   }
   if (o.proposals)
     out.push({ id: 'proposal', group: 'Mates', label: t('Answer the proposal…'), hint: t('new mates waiting: {n}', { n: o.proposals }), run: h.answerProposal })
   for (const m of mates) {
     const name = label(m)
-    out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: m.number <= 9 ? `⌘${m.number}` : undefined, run: () => h.talkTo(m) })
+    out.push({ id: `talk:${m.id}`, group: 'Mates', label: t('Talk to {name}', { name }), hint: statusLabel(m.status), keys: hint('mate', m.number - 1), run: () => h.talkTo(m) })
   }
-  out.push({ id: 'inbox', group: 'Mates', label: t('Inbox'), hint: t('what needs you, working, later, settled'), keys: '⌘0', run: h.inbox })
+  out.push({ id: 'inbox', group: 'Mates', label: t('Inbox'), hint: t('what needs you, working, later, settled'), keys: hint('inbox'), run: h.inbox })
   out.push({ id: 'new-mate', group: 'Mates', label: t('New mate'), hint: t('ask a new mate anything'), run: h.newMate })
   if (mates.length > 1) out.push({ id: 'all', group: 'Mates', label: t('Message every mate'), run: h.everyMate })
   for (const m of mates) {
@@ -200,9 +201,9 @@ export function paletteActions(
   out.push({ id: 'ws-settings', group: 'Workspaces', label: t('Workspace {n} settings', { n: o.active }), run: () => h.workspaceSettings(o.active) })
   for (const n of o.workspaces)
     out.push({ id: `ws-memory:${n}`, group: 'Workspaces', label: t('Open {project} memory', { project: projectName(n, o.names) }), hint: t('what every mate there knows, in Finder'), run: () => h.openMemory({ workspace: n }) })
-  out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: '⌥⌘A', run: h.arrange })
-  out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: '⌥⌘M', run: h.minimizeAll })
-  out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: '⌘`', run: h.cycle })
+  out.push({ id: 'arrange', group: 'Windows', label: t('Arrange boxes'), keys: hint('arrange'), run: h.arrange })
+  out.push({ id: 'minimize-all', group: 'Windows', label: t('Minimize all boxes'), hint: t('press again to bring them back'), keys: hint('minimize-all'), run: h.minimizeAll })
+  out.push({ id: 'cycle', group: 'Windows', label: t('Next box'), keys: hint('cycle'), run: h.cycle })
   out.push({ id: 'setup', group: 'Settings', label: t('Set up ttyl'), hint: t('the first-run steps again'), run: h.setup })
   out.push({ id: 'router', group: 'Settings', label: t('Router model…'), hint: t('which agent picks the mate for a message with no target'), run: () => h.settings('router') })
   for (const tab of SETTINGS_TABS) out.push({ id: `settings:${tab}`, group: 'Settings', label: t('Settings: {tab}', { tab: tabLabel(tab) }), run: () => h.settings(tab) })

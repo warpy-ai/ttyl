@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { hint, keyIndex, matches } from '../lib/keys.ts'
 import { groupLabel, matchPalette, type PaletteAction } from '../lib/palette.ts'
 import { t } from '../lib/i18n/index.ts'
 
@@ -45,20 +46,22 @@ export function Palette({
         onChange={(e) => setQ(e.target.value)}
         onBlur={() => onClose(false)}
         onKeyDown={(e) => {
-          const digit = digits && !q && !e.metaKey && !e.altKey && !e.ctrlKey && /^[1-9]$/.test(e.key) ? actions.find((a) => a.keys === e.key) : undefined
+          const pick = digits && !q ? keyIndex(e, 'pick') : -1
+          const digit = pick >= 0 ? actions.find((a) => a.keys === hint('pick', pick)) : undefined
+          const move = keyIndex(e, 'palette-move')
           if (digit) {
             e.preventDefault()
             run(digit)
-          } else if (e.key === 'ArrowDown') {
+          } else if (move === 1) {
             e.preventDefault()
             setActive((i) => Math.min(i + 1, shown.length - 1))
-          } else if (e.key === 'ArrowUp') {
+          } else if (move === 0) {
             e.preventDefault()
             setActive((i) => Math.max(i - 1, 0))
-          } else if (e.key === 'Enter') {
+          } else if (matches(e, 'palette-run')) {
             e.preventDefault()
             run(shown[active])
-          } else if (e.key === 'Escape') {
+          } else if (matches(e, 'palette-close')) {
             e.preventDefault()
             onClose(false)
           }

@@ -9,6 +9,7 @@ import { Glyph } from '../lib/glyphs.tsx'
 import { ago, label, type DaemonState } from '../lib/store.ts'
 import { phaseText, roleOf, runPhase, runTitle, useRuns } from '../lib/team.ts'
 import type { RunView } from '../lib/types.ts'
+import { matches } from '../lib/keys.ts'
 import { MergeCard } from '../components/MergeCard.tsx'
 import { t } from '../lib/i18n/index.ts'
 
@@ -70,7 +71,7 @@ export function useHuddle(bridge: Bridge): HuddleView {
 
 export function Huddle({ bridge, state, view }: { bridge: Bridge; state: DaemonState; view: HuddleView }) {
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && bridge.hideHuddle()
+    const onKey = (e: KeyboardEvent) => matches(e, 'huddle-close') && bridge.hideHuddle()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [bridge])

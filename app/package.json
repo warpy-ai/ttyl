@@ -10,6 +10,7 @@
     "build": "sh ../scripts/clean-appledouble.sh && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "bun test src",
+    "keys:spec": "bun src/keys-spec.ts",
     "tauri": "sh ../scripts/tauri.sh",
     "tauri:sandbox": "sh ../scripts/sandbox-app.sh"
   },
