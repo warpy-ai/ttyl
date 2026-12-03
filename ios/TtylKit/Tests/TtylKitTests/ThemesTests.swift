@@ -93,17 +93,18 @@ final class ThemeTableTests: XCTestCase {
         ],
     ]
 
-    // ios/App/Theme.swift before the engine: Warm ink must paint exactly these on the phone.
+    // ios/App/Theme.swift before the engine: Warm ink must paint exactly these
+    // on the phone, but for running, which is ink now, as on the Mac.
     private let warmInkPhone: [Scheme: [PhoneToken: String]] = [
         .dark: [
             .bg: "#16110f", .surface: "#221a17", .raised: "#2e2522", .deep: "#0f0b0a", .text: "#efe6df",
             .dim: "#a8988d", .faint: "#948379", .edge: "rgba(255, 219.3, 198.9, 0.09)", .held: "#5a4e48",
-            .accent: "#efe6df", .onAccent: "#16110f",
+            .running: "rgba(255, 240, 230, 0.8)", .accent: "#efe6df", .onAccent: "#16110f",
         ],
         .light: [
             .bg: "#f2eeea", .surface: "#fcfaf8", .raised: "#e9e3dd", .deep: "#ede7e1", .text: "#1c1714",
             .dim: "#62574f", .faint: "#786c63", .edge: "rgba(40.8, 20.4, 10.2, 0.09)", .held: "#b5aaa1",
-            .accent: "#1c1714", .onAccent: "#f2eeea",
+            .running: "rgba(28, 23, 20, 0.8)", .accent: "#1c1714", .onAccent: "#f2eeea",
         ],
     ]
 
@@ -171,6 +172,16 @@ final class PhoneTokensTests: XCTestCase {
             .edge: "rgba(230, 233, 239, 0.11)", .accent: "#3d6ef5", .onAccent: "#ffffff",
         ])
         expect(phoneTokens(cool.light, .light), [.bg: "#f7f8fa", .surface: "#ffffff", .accent: "#2f63e8"])
+    }
+
+    func testARunningMateIsTheMacsInkRingInEveryThemeWhateverTheAccent() {
+        for t in table.themes {
+            for scheme in [Scheme.dark, .light] {
+                let running = phoneTokens(t[scheme], scheme, accent: c("#3d6ef5"))[.running]
+                XCTAssertEqual(running, tokens(t[scheme], scheme)[.ring], "\(t.id) \(scheme)")
+                XCTAssertEqual(running.a, 0.8)
+            }
+        }
     }
 
     func testCodeSinksBelowTheWindowInDarkAndRisesALittleInLight() {

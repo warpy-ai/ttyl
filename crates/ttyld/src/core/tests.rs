@@ -4614,6 +4614,27 @@ fn the_appearance_is_validated_and_kept() {
     }
     assert_eq!(f.core.appearance(), saved, "a refused one changes nothing");
 
+    // A saved one reaches every client, so a phone matching the Mac follows it.
+    let (_, mut rx) = f.core.subscribe();
+    let plum = f
+        .core
+        .set_appearance(Appearance {
+            theme: "plum".into(),
+            ..saved.clone()
+        })
+        .unwrap();
+    assert!(
+        matches!(rx.try_recv(), Ok(StreamEvent::Appearance { appearance }) if appearance == plum)
+    );
+    assert!(f
+        .core
+        .set_appearance(Appearance {
+            theme: "../etc".into(),
+            ..plum.clone()
+        })
+        .is_err());
+    assert!(rx.try_recv().is_err(), "a refused one says nothing");
+
     // A body with fields left out keeps their defaults.
     let partial: Appearance = serde_json::from_str(r#"{"theme":"plum"}"#).unwrap();
     assert_eq!(

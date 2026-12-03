@@ -2114,6 +2114,11 @@ pub enum StreamEvent {
     Remote {
         remote: RemoteView,
     },
+    /// The owner picked another look (`PUT /v1/appearance`), so a phone
+    /// that matches the Mac follows it.
+    Appearance {
+        appearance: Appearance,
+    },
     /// An import (`POST /v1/import`) moved on in one project.
     Import {
         progress: ImportProgress,
@@ -2294,6 +2299,27 @@ pub enum Density {
     #[default]
     Comfortable,
     Compact,
+}
+
+#[cfg(test)]
+mod appearance_tests {
+    use super::*;
+
+    /// The shape the phone reads (`StreamFrame` and `Appearance` in ios/TtylKit).
+    #[test]
+    fn a_new_look_goes_out_as_the_phone_reads_it() {
+        let ev = StreamEvent::Appearance {
+            appearance: Appearance {
+                theme: "plum".into(),
+                accent: Some("#9b6cf2".into()),
+                ..Appearance::default()
+            },
+        };
+        assert_eq!(
+            serde_json::to_string(&ev).unwrap(),
+            r##"{"type":"appearance","appearance":{"theme":"plum","scheme":"auto","style":"classic","density":"comfortable","accent":"#9b6cf2"}}"##
+        );
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
