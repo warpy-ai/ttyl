@@ -683,14 +683,21 @@ final class AppModel: ObservableObject {
 
     /// Takes a route's message back into home's field, asked of its project
     /// again, so sending routes it anew. A mate's handoff proposal is
-    /// declined instead, and that mate hears nobody got it.
+    /// declined instead, and that mate hears nobody got it; an import's
+    /// offer of a mate is declined, and no mate starts.
     func undo(_ r: RouteView) {
         Task {
             do {
                 let back = try await undone(r)
                 board.merge(proposal: back.route)
+                // Gone whatever the answer says: ttyld took it off the list.
+                board.proposals.removeAll { $0.id == r.id }
                 if let from = r.from {
                     show(t("Declined. {name} hears that nobody got it.", ["name": tag(from)]))
+                    return
+                }
+                if !r.givable {
+                    show(t("Declined. {name} won’t start.", ["name": r.proposed?.name ?? ""]))
                     return
                 }
                 putBack = PutBack(text: back.text, project: r.workspace)
@@ -698,8 +705,19 @@ final class AppModel: ObservableObject {
                 show(t("Undone. Your message is back in the field."))
             } catch {
                 show(error)
+                // Already answered elsewhere (the Mac took or declined it):
+                // ttyld's list says which cards are still open.
+                if r.state == .proposed { await reloadProposals() }
             }
         }
+    }
+
+    /// The open proposals as ttyld has them.
+    private func reloadProposals() async {
+        #if DEBUG
+        if Demo.isOn { return }
+        #endif
+        if let p = try? await client?.proposals() { board.proposals = p }
     }
 
     private func undone(_ r: RouteView) async throws -> UndoneRoute {

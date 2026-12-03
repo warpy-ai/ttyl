@@ -115,7 +115,9 @@ struct RouteChipView: View {
 
 /// A new mate the router proposed for your message, or a mate's handoff
 /// to a name nobody has: start it, give the message to a mate there is, or
-/// put it back (a handoff is declined, and its sender hears so).
+/// put it back (a handoff is declined, and its sender hears so). An
+/// import's offer of a mate has no message, so it is started or declined
+/// (docs/PROJECTS-PHASE-5.md, 5.7), as on the Mac (`Proposal.tsx`).
 struct ProposalCard: View {
     @EnvironmentObject var model: AppModel
     let route: RouteView
@@ -130,7 +132,8 @@ struct ProposalCard: View {
                 Image(systemName: "person.crop.circle.badge.plus")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.ask)
-                Text(route.from.map { t("{name} proposes a new mate", ["name": model.tag($0)]) } ?? t("A new mate waits for you"))
+                Text(route.from.map { t("{name} proposes a new mate", ["name": model.tag($0)]) }
+                     ?? (route.givable ? t("A new mate waits for you") : t("The import proposes a new mate")))
                     .font(.system(size: Theme.Size.callout, weight: .medium))
                     .foregroundStyle(Theme.dim)
                     .lineLimit(1)
@@ -156,23 +159,44 @@ struct ProposalCard: View {
                     .background(Theme.raised, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             HStack(spacing: 8) {
-                Button(route.from == nil ? t("Put back") : t("Decline")) { model.undo(route) }
-                    .buttonStyle(PillButtonStyle(height: 42))
-                ReassignMenu(project: route.workspace, except: nil) { model.reassign(route, to: $0) } label: {
-                    Text(t("Give to…"))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.text)
-                        .frame(maxWidth: .infinity, minHeight: 42)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.edge))
+                // "Put back" only when there's a message to put back.
+                Button { model.undo(route) } label: {
+                    pill(route.from != nil || !route.givable ? t("Decline") : t("Put back"))
                 }
-                Button(t("Start {name}", ["name": name])) { model.accept(route) }
-                    .buttonStyle(PillButtonStyle(primary: true, height: 42))
+                .buttonStyle(PillButtonStyle(height: 42))
+                .fixedSize(horizontal: true, vertical: false)
+                if route.givable {
+                    ReassignMenu(project: route.workspace, except: nil) { model.reassign(route, to: $0) } label: {
+                        pill(t("Give to…"))
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Theme.text)
+                            .frame(maxWidth: .infinity, minHeight: 42)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Theme.edge))
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                // The others hug their words; the name is the long one, so
+                // Start takes the room they leave.
+                Button { model.accept(route) } label: {
+                    pill(t("Start {name}", ["name": name]))
+                }
+                .buttonStyle(PillButtonStyle(primary: true, height: 42))
             }
         }
         .padding(14)
         .background(Theme.ask.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Theme.ask.opacity(0.35)))
+    }
+
+    /// One line in its pill: it shrinks a little, then ends in "…", and
+    /// never wraps out of it.
+    private func pill(_ title: String) -> some View {
+        Text(verbatim: title)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .truncationMode(.middle)
+            .padding(.horizontal, 14)
     }
 }
 

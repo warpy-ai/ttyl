@@ -141,6 +141,35 @@ final class RouteWireTests: XCTestCase {
         XCTAssertEqual(list[1].chip, .proposal(name: "billing2", role: "Spec the refund webhooks"))
         XCTAssertFalse(list[1].chipped)
         XCTAssertFalse(list[1].movable)
+        XCTAssertTrue(list[0].givable)
+        XCTAssertTrue(list[1].givable)
+    }
+
+    /// An import's offer of a mate (5.7), as `GET /v1/routes/proposed` and
+    /// its decline answer it: no message, nothing to give, and a decline
+    /// takes it off home.
+    func testDecodesAnImportOfferAndItsDecline() throws {
+        let offer = try decode([RouteView].self, #"""
+        [{"rule":"import","id":"rt_9","state":"proposed","workspace":14,
+          "decision":{"propose":{"name":"legacy-migration","role":"EJB, CMP, Petstore, and ModFac migration work"}}}]
+        """#)[0]
+        XCTAssertEqual(offer.rule, .import)
+        XCTAssertFalse(offer.givable)
+        XCTAssertNil(offer.from)
+        XCTAssertNil(offer.text)
+        XCTAssertEqual(offer.proposed?.name, "legacy-migration")
+
+        var b = Board()
+        b.merge(proposal: offer)
+        XCTAssertEqual(b.proposals.map(\.id), ["rt_9"])
+        let declined = try decode(UndoneRoute.self, #"""
+        {"route":{"rule":"import","id":"rt_9","state":"undone","workspace":14,
+                  "decision":{"propose":{"name":"legacy-migration","role":"EJB, CMP, Petstore, and ModFac migration work"}}},
+         "text":""}
+        """#)
+        XCTAssertEqual(declined.text, "")
+        b.merge(proposal: declined.route)
+        XCTAssertTrue(b.proposals.isEmpty)
     }
 
     func testDecodesWhatTheMovesAnswer() throws {

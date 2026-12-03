@@ -642,6 +642,9 @@ public enum RouteRule: String, Codable, Sendable {
     case owner
     /// A mate handed work to a name nobody has: a proposal from that mate.
     case handoff
+    /// An import into a project with no mate offered one of its team, with
+    /// no message (docs/PROJECTS-PHASE-5.md, 5.7).
+    case `import`
     case unknown
 
     public init(from decoder: Decoder) throws {
@@ -816,6 +819,11 @@ public struct RouteView: Codable, Equatable, Sendable, Identifiable {
     /// Whether an undo or a reassign may still apply. ttyld refuses the
     /// rest with why: an undo of a message its mate answered.
     public var movable: Bool { !id.isEmpty && (state == .deciding || state == .delivered) }
+
+    /// Whether a proposal has a message to give a mate there is: an
+    /// import's offer has none, so it can only be started or declined
+    /// (the Mac's `givable`, app/src/lib/routing.ts).
+    public var givable: Bool { rule != .import }
 
     /// The proposed mate's name and role, on a proposal.
     public var proposed: (name: String, role: String)? {
