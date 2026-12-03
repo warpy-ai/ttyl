@@ -44,15 +44,23 @@ struct WorkspacesView: View {
         let needs = mates.filter { model.board.priority(of: $0) <= 2 }.count
         return dropZone(n: w.n) {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Text(verbatim: "\(w.n)").font(Theme.mono(11, .semibold))
-                    Text((w.name ?? "workspace").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8)
-                    if needs > 0 {
-                        Text(verbatim: "\(needs)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.bg)
-                            .padding(.horizontal, 6).background(Theme.ask, in: Capsule())
+                // The title opens the project's roster, backlog and sessions.
+                Button { model.path.append(.project(w.n)) } label: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: "\(w.n)").font(Theme.mono(11, .semibold))
+                        Text((w.name ?? "workspace").uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.8)
+                        if needs > 0 {
+                            Text(verbatim: "\(needs)").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.bg)
+                                .padding(.horizontal, 6).background(Theme.ask, in: Capsule())
+                        }
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                     }
+                    .foregroundStyle(Theme.dim)
+                    .frame(minHeight: 32)
+                    .contentShape(Rectangle())
                 }
-                .foregroundStyle(Theme.dim)
+                .buttonStyle(.plain)
+                .accessibilityLabel(t("Open project {name}", ["name": w.name ?? "\(w.n)"]))
                 if mates.isEmpty {
                     Text("Empty").font(.system(size: 13)).foregroundStyle(Theme.faint)
                 } else {

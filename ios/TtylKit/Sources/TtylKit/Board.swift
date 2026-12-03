@@ -23,6 +23,9 @@ public struct Board: Equatable, Sendable {
     /// The sessions of the mates whose session list the phone opened,
     /// newest first.
     public var sessions: [String: [SessionView]] = [:]
+    /// The sessions of the projects whose screen the phone opened, the
+    /// backlog included, by project.
+    public var projectSessions: [Int: [SessionView]] = [:]
     /// The newest runs, as `GET /v1/runs` listed them.
     public var runs: [RunView] = []
     /// Where to resume after a reconnect.
@@ -144,8 +147,9 @@ public struct Board: Equatable, Sendable {
     }
 
     /// A session moved on: it leaves the list of a mate that no longer has
-    /// it, joins its mate's list if the phone has that one, and a run whose
-    /// current step it is shows it.
+    /// it, joins its mate's list if the phone has that one, moves to its
+    /// project's list if the phone has that one, and a run whose current
+    /// step it is shows it.
     public mutating func merge(session s: SessionView) {
         for (mate, list) in sessions where mate != s.mateId && list.contains(where: { $0.id == s.id }) {
             sessions[mate] = list.filter { $0.id != s.id }
@@ -155,12 +159,15 @@ public struct Board: Equatable, Sendable {
             list.append(s)
             sessions[mate] = list.sorted { $0.updatedAt > $1.updatedAt }
         }
+        for (n, list) in projectSessions where n != s.workspace && list.contains(where: { $0.id == s.id }) {
+            projectSessions[n] = list.filter { $0.id != s.id }
+        }
+        if var list = projectSessions[s.workspace] {
+            list.removeAll { $0.id == s.id }
+            list.append(s)
+            projectSessions[s.workspace] = list
+        }
         for i in runs.indices where runs[i].active?.id == s.id { runs[i].active = s }
-    }
-
-    /// Open top-level mates in project `n`'s roster, by number.
-    public func roster(of n: Int) -> [Mate] {
-        mates.values.filter { $0.inRoster(n) }.sorted { $0.number < $1.number }
     }
 
     // ---- views of the board ----------------------------------------------
