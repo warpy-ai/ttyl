@@ -102,6 +102,22 @@ async function type(text: string) {
   await settle()
 }
 
+/** A key where DOM focus is now, with no frame between it and the next one. */
+function keyNow(key: string, o: KeyboardEventInit = {}) {
+  const at = document.activeElement!
+  act(() => void at.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true, ...o })))
+}
+
+/** Types into whatever field has DOM focus now, as a keystroke's onChange would. */
+function typeNow(text: string) {
+  const el = document.activeElement as HTMLInputElement
+  const props = Object.entries(el).find(([k]) => k.startsWith('__reactProps$'))?.[1] as { onChange?(e: unknown): void } | undefined
+  if (!props?.onChange) throw new Error(`no field has focus: ${el.tagName}`)
+  act(() => props.onChange!({ target: { value: text }, currentTarget: el }))
+}
+
+const filters = () => Object.fromEntries([...document.querySelectorAll('.project-col')].map((c) => [c.getAttribute('aria-label'), c.querySelector<HTMLInputElement>('.project-find')!.value]))
+
 describe('the project view', () => {
   test('the header, the roster in key order, the backlog and the sessions', async () => {
     await mount()
@@ -135,6 +151,37 @@ describe('the project view', () => {
     await press('Tab', { shiftKey: true })
     expect(column()).toBe('Sessions')
     expect(cursor()).toBe('Q1 roadmap')
+  })
+
+  test('a key straight after ⇥ or ⇧⇥ lands in the new column’s filter, with no pause', async () => {
+    await mount()
+    keyNow('Tab')
+    keyNow('Tab')
+    typeNow('deploy')
+    expect(column()).toBe('Sessions')
+    expect(filters()).toEqual({ Roster: '', Backlog: '', Sessions: 'deploy' })
+    keyNow('Tab', { shiftKey: true })
+    typeNow('loop')
+    expect(column()).toBe('Backlog')
+    expect(filters()).toEqual({ Roster: '', Backlog: 'loop', Sessions: 'deploy' })
+  })
+
+  test('a key straight after the sheet opens, or after a picker closes, lands in the column’s filter', async () => {
+    const t = fakeTtyld()
+    root = createRoot(host)
+    const state = { mates: MATES, helpers: [], rosters: new Map() } as unknown as DaemonState
+    act(() => root!.render(<ProjectSheet bridge={t.bridge} state={state} n={2} />))
+    typeNow('eng')
+    expect(filters().Roster).toBe('eng')
+    await settle()
+    typeNow('')
+    keyNow('Tab')
+    keyNow('Enter')
+    expect(document.querySelector('.project-pick')).not.toBeNull()
+    keyNow('Escape')
+    typeNow('csv')
+    expect(document.querySelector('.project-pick')).toBeNull()
+    expect(filters()).toEqual({ Roster: '', Backlog: 'csv', Sessions: '' })
   })
 
   test('typing filters the column: every word in the title, the agent or the mate', async () => {

@@ -6,7 +6,7 @@
 // column, and each row's action has a key (lib/keys.ts, `sheet:project`).
 // A pickup moves its row from Backlog to Sessions while the sheet is open.
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import type { Bridge } from '../lib/bridge.ts'
 import { agentOf, agentView } from '../lib/agents.ts'
@@ -104,11 +104,10 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
     return () => window.removeEventListener('keydown', onKey)
   }, [bridge])
 
-  // The active column's filter has the keyboard; after the sheet takes it (Window.tsx), it takes it.
-  useEffect(() => {
-    if (picker) return
-    const frame = requestAnimationFrame(() => inputs.current[col]?.focus())
-    return () => cancelAnimationFrame(frame)
+  // The active column's filter has the keyboard from the commit that opens the sheet or closes a
+  // picker, so the next key lands in it; Window.tsx leaves a sheet's own focus alone.
+  useLayoutEffect(() => {
+    if (!picker) inputs.current[col]?.focus()
   }, [col, picker])
 
   const holder =(s: SessionView) => (s.mate_id ? mateById.get(s.mate_id) : undefined)
@@ -184,7 +183,13 @@ export function ProjectSheet({ bridge, state, n }: { bridge: Bridge; state: Daem
   /** What each key does, per column; `any` works in every column. */
   const acts: Record<Col | 'any', Partial<Record<SheetKey, Act>>> = {
     any: {
-      'project-column': (i) => (setCol(COLS[(COLS.indexOf(col) + (i === 0 ? 1 : COLS.length - 1)) % COLS.length]!), setNote(null)),
+      'project-column': (i) => {
+        const next = COLS[(COLS.indexOf(col) + (i === 0 ? 1 : COLS.length - 1)) % COLS.length]!
+        // Focus moves inside the ⇥ press, so a key typed straight after it lands in the new column.
+        inputs.current[next]?.focus()
+        setCol(next)
+        setNote(null)
+      },
       'project-move': (i) => moveTo(col, Math.max(0, Math.min(ids[col].length - 1, cursor + (i === 1 ? 1 : -1)))),
       'project-invite': () => invite(),
       'project-new': () => void newMate(),

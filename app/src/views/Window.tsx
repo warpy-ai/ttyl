@@ -59,11 +59,11 @@ export function Window({ shell, sheet }: Props) {
   }, [target])
   // The shell (menu bar, a notification, ⌥Space) asked to show something.
   useEffect(() => shell.onShow(stage.show), [shell, stage])
-  // A sheet takes the keyboard from the input bar under it.
+  // A sheet takes the keyboard from the input bar under it, unless a field in it already took it.
   const sheetRef = useRef<HTMLDivElement>(null)
   const sheetKind = s.sheet?.kind ?? null
   useEffect(() => {
-    if (sheetKind) sheetRef.current?.focus()
+    if (sheetKind && !sheetRef.current?.contains(document.activeElement)) sheetRef.current?.focus()
   }, [sheetKind])
   // The first run opens on Setup.
   useEffect(() => {
