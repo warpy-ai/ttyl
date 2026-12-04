@@ -1281,9 +1281,10 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     input.current?.focus()
   }
 
-  /** ⌥⌘1–⌥⌘9: project `n`, as `/workspace n`. */
-  function switchProject(n: number) {
-    if (!workspaceNumbers.includes(n)) return setCmdNote(t("There's no workspace {n}. /workspace create makes one.", { n }))
+  /** ⌥⌘1–⌥⌘9: the project at position `k`, so the keys close up when one is deleted. */
+  function switchProject(k: number) {
+    const n = workspaceNumbers[k - 1]
+    if (n === undefined) return setCmdNote(t("There's no workspace {n}. /workspace create makes one.", { n: k }))
     setWorkspace(n)
     setCmdNote(t('In workspace {n}: new mates start here.', { n }))
   }

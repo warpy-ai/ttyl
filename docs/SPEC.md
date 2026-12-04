@@ -143,7 +143,7 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `⌘L` | The window | From a box or the huddle: back to the input bar |
 | `⌘K` | The window | The command palette over the input bar (mates, workspaces, boxes, settings and every / command) |
 | `⌘1` to `⌘9` | The window | The current project’s mate on that key: ⌘1 is its lead, then its own mates by number, then the global mates invited in. Opens its box and puts the caret in the input bar. Hold ⌘ to see each key in the current tab’s card |
-| `⌥⌘1` to `⌥⌘9` | The window | Switch to project 1 to 9 (`/workspace n`) |
+| `⌥⌘1` to `⌥⌘9` | The window | Switch to the 1st to 9th project in the list; deleting one moves the rest up |
 | `⌘0` | The window | The inbox stack over the input bar (what needs you, working, later, settled); again to close it. `@all` still targets every mate |
 | `⌘B` | The window | The Inbox column: every workspace’s mates by what they need; again to close it |
 | `⌥⌘A` | The window | Arrange the boxes |
