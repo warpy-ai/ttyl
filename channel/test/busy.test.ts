@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { activityTracker, liveTurn } from '../src/activity.ts'
+import { activitySender, activityTracker, liveTurn } from '../src/activity.ts'
 import { psSeconds, treeCpu, workSampler, type Proc } from '../src/busy.ts'
 import type { Request } from '../src/protocol.ts'
 
@@ -86,5 +86,23 @@ describe('busy', () => {
     a.feed({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'ok' }] } })
     expect(out.at(-1)).toEqual({ type: 'busy', tool: null, since: null, working: false })
     a.end()
+  })
+
+  test("an older ttyld refusing a beat doesn't turn the live steps off", async () => {
+    const sent: string[] = []
+    const logs: string[] = []
+    const hub = {
+      request: async (r: Request) => {
+        if (r.type === 'busy') throw new Error('unknown variant `busy`')
+        sent.push(r.type)
+      },
+    }
+    const send = activitySender(hub, (m) => logs.push(m))
+    send({ type: 'busy', tool: 'Bash x', since: 1, working: true })
+    await Bun.sleep(1)
+    send({ type: 'activity', turn: 'm_1' })
+    await Bun.sleep(1)
+    expect(sent).toEqual(['activity'])
+    expect(logs).toEqual([])
   })
 })

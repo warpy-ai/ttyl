@@ -520,6 +520,17 @@ pub fn agent_installed(env: &Env) -> bool {
 /// owns the restart.
 pub fn replace_ttyld(env: &Env, program: Option<&Path>, log: &Path, pid: Option<u32>) -> bool {
     if agent_plist_path(&env.home).is_file() {
+        // The old ttyld may not be launchd's: one the app started before the
+        // agent was installed, or left over from an earlier load of it. It
+        // keeps the socket, so launchd's restarts fail ("already running")
+        // until it is stopped too.
+        if let Some(pid) = pid {
+            let _ = env.run(
+                Path::new("/bin/kill"),
+                &[&pid.to_string()],
+                Duration::from_secs(5),
+            );
+        }
         let current = std::fs::read_to_string(agent_plist_path(&env.home))
             .ok()
             .and_then(|t| agent_program(&t));
