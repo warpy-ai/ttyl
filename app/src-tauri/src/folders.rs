@@ -102,14 +102,11 @@ pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option
 #[tauri::command]
 pub async fn pick_files(app: AppHandle, folders: bool) -> Result<Option<Vec<String>>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    let dialog = app
-        .dialog()
-        .file()
-        .set_title(ttyl_api::i18n::tr(if folders {
-            "Attach folders"
-        } else {
-            "Attach files or photos"
-        }));
+    let dialog = app.dialog().file().set_title(if folders {
+        ttyl_api::i18n::tr("Attach folders")
+    } else {
+        ttyl_api::i18n::tr("Attach files or photos")
+    });
     let done = move |picked: Option<Vec<tauri_plugin_dialog::FilePath>>| {
         let paths = picked.map(|list| {
             list.into_iter()

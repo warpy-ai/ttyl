@@ -720,9 +720,22 @@ fn parse_mentions(text: &str) -> (Vec<String>, String) {
     (mentions, rest.to_owned())
 }
 
+fn is_mate_shell_cmd(cmd: &Cmd) -> bool {
+    matches!(
+        cmd,
+        Cmd::Handoff { .. } | Cmd::ReadBox { .. } | Cmd::ShowBox { .. }
+    )
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    if std::env::var_os("TTYL_TOOLS_SOCKET").is_some() && !is_mate_shell_cmd(&cli.cmd) {
+        eprintln!(
+            "ttyl: owner commands are blocked inside a mate; use ttyl handoff, ttyl read-box, or ttyl show-box"
+        );
+        std::process::exit(2);
+    }
     let client = Client::new(cli.socket.unwrap_or_else(paths::socket_path));
     match cli.cmd {
         Cmd::Handoff { to, task, context } => {
@@ -1668,7 +1681,8 @@ async fn shell_tool(tool: &str, args: serde_json::Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_mentions;
+    use super::{is_mate_shell_cmd, parse_mentions, Cli};
+    use clap::Parser;
 
     #[test]
     fn mentions() {
@@ -1677,5 +1691,25 @@ mod tests {
             (vec!["2".into(), "research".into()], "hi there".into())
         );
         assert_eq!(parse_mentions("hello @2"), (vec![], "hello @2".into()));
+    }
+
+    #[test]
+    fn mate_shell_guard_allows_only_mate_tools() {
+        assert!(is_mate_shell_cmd(
+            &Cli::parse_from(["ttyl", "handoff", "eng", "fix bug"]).cmd
+        ));
+        assert!(is_mate_shell_cmd(
+            &Cli::parse_from(["ttyl", "read-box", "eng"]).cmd
+        ));
+        assert!(is_mate_shell_cmd(
+            &Cli::parse_from(["ttyl", "show-box"]).cmd
+        ));
+        assert!(!is_mate_shell_cmd(&Cli::parse_from(["ttyl", "ls"]).cmd));
+        assert!(!is_mate_shell_cmd(
+            &Cli::parse_from(["ttyl", "send", "hello"]).cmd
+        ));
+        assert!(!is_mate_shell_cmd(
+            &Cli::parse_from(["ttyl", "approvals"]).cmd
+        ));
     }
 }

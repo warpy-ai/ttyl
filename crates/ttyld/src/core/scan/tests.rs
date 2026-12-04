@@ -917,3 +917,32 @@ fn folding_one_list_at_a_time_ends_where_one_run_does() {
     assert_eq!(both.unlisted, all.unlisted);
     assert_eq!(all.unlisted[0].why, ListFailure::TimedOut);
 }
+
+#[test]
+fn the_scan_never_reads_agent_credential_files() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fx = Fx::new();
+    let shop = fx.repo(&fx.home.join("shop"));
+    fx.claude_in(&shop);
+
+    let canaries = [
+        fx.home.join(".claude/.credentials.json"),
+        fx.home.join(".codex/auth.json"),
+        fx.home.join(".gemini/google_accounts.json"),
+    ];
+    for canary in &canaries {
+        write(canary, "corrupt\0secret");
+        std::fs::set_permissions(canary, std::fs::Permissions::from_mode(0o000)).unwrap();
+    }
+
+    let view = run(&fx.cfg()).view;
+
+    for canary in &canaries {
+        let _ = std::fs::set_permissions(canary, std::fs::Permissions::from_mode(0o600));
+    }
+
+    assert!(!view.truncated);
+    assert_eq!(paths(&view), [shop.to_string_lossy()]);
+    assert_eq!(counts(at(&view, &shop)), [("claude", 1)]);
+}

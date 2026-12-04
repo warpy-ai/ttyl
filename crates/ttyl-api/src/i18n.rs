@@ -190,8 +190,6 @@ const PT_BR: &[(&str, &str)] = &[
     ("Every reply in full", "Toda resposta inteira"),
     ("Stop speaking", "Parar de falar"),
     ("Voices and notifications…", "Vozes e notificações…"),
-    ("Language", "Idioma"),
-    ("System", "Sistema"),
     ("Setup…", "Configuração…"),
     ("About ttyl", "Sobre o ttyl"),
     ("Quit ttyl", "Sair do ttyl"),
@@ -261,5 +259,137 @@ mod tests {
     #[test]
     fn fills() {
         assert_eq!(fill("{a} and {b}", &[("a", "1"), ("b", "2")]), "1 and 2");
+    }
+
+    #[test]
+    fn all_rust_tr_calls_are_translated_and_every_entry_is_used() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use std::path::{Path, PathBuf};
+
+        fn collect_rs(dir: &Path, out: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name();
+                let name = name.to_string_lossy();
+                if path.is_dir() {
+                    if name == "target" || name == "tests" {
+                        continue;
+                    }
+                    collect_rs(&path, out);
+                } else if name.ends_with(".rs") && name != "tests.rs" && name != "i18n.rs" {
+                    out.push(path);
+                }
+            }
+        }
+
+        fn parse_string_literal(s: &str) -> Option<(String, usize)> {
+            let mut chars = s.char_indices();
+            if chars.next()?.1 != '"' {
+                return None;
+            }
+            let mut out = String::new();
+            let mut escaped = false;
+            for (i, c) in chars {
+                if escaped {
+                    match c {
+                        'n' => out.push('\n'),
+                        't' => out.push('\t'),
+                        'r' => out.push('\r'),
+                        '\\' => out.push('\\'),
+                        '"' => out.push('"'),
+                        other => out.push(other),
+                    }
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if c == '"' {
+                    return Some((out, i + 1));
+                } else {
+                    out.push(c);
+                }
+            }
+            None
+        }
+
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let mut files = Vec::new();
+        collect_rs(&repo.join("crates"), &mut files);
+        collect_rs(&repo.join("app/src-tauri/src"), &mut files);
+
+        let mut used: BTreeMap<String, String> = BTreeMap::new();
+        let mut non_literal = Vec::new();
+        for file in files {
+            let src = std::fs::read_to_string(&file).unwrap();
+            let rel = file.strip_prefix(repo).unwrap().display().to_string();
+            let code = src.split("#[cfg(test)]").next().unwrap_or(&src);
+            let bytes = code.as_bytes();
+            let mut i = 0;
+            while i < bytes.len() {
+                // Skip line comments.
+                if bytes[i..].starts_with(b"//") {
+                    while i < bytes.len() && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                    continue;
+                }
+                let matched_len = if bytes[i..].starts_with(b"trf(") {
+                    Some(4)
+                } else if bytes[i..].starts_with(b"tr(") {
+                    Some(3)
+                } else {
+                    None
+                };
+                if let Some(len) = matched_len {
+                    let prev_ok = i == 0
+                        || !(bytes[i - 1].is_ascii_alphanumeric()
+                            || bytes[i - 1] == b'_'
+                            || bytes[i - 1] == b'.');
+                    if prev_ok {
+                        let rest = code[i + len..].trim_start();
+                        if let Some((lit, consumed)) = parse_string_literal(rest) {
+                            used.entry(lit).or_insert_with(|| rel.clone());
+                            i += len + consumed;
+                            continue;
+                        } else {
+                            let line = code[..i].bytes().filter(|&b| b == b'\n').count() + 1;
+                            non_literal.push(format!("{rel}:{line}"));
+                        }
+                    }
+                }
+                i += 1;
+            }
+        }
+
+        assert!(
+            used.len() > 20,
+            "expected >20 Rust tr()/trf() calls, found {}",
+            used.len()
+        );
+        assert!(
+            non_literal.is_empty(),
+            "tr()/trf() must take a plain string literal: {non_literal:?}"
+        );
+
+        let catalog: BTreeSet<&str> = PT_BR.iter().map(|(en, _)| *en).collect();
+        let missing: Vec<_> = used
+            .iter()
+            .filter(|(en, _)| !catalog.contains(en.as_str()))
+            .map(|(en, at)| format!("{at}: {en:?}"))
+            .collect();
+        assert!(missing.is_empty(), "missing PT_BR entries: {missing:?}");
+
+        let unused: Vec<_> = PT_BR
+            .iter()
+            .filter(|(en, _)| !used.contains_key(*en))
+            .map(|(en, _)| *en)
+            .collect();
+        assert!(unused.is_empty(), "unused PT_BR entries: {unused:?}");
     }
 }

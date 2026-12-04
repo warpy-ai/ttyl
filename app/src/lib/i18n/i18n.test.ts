@@ -23,6 +23,12 @@ const TN = new RegExp(String.raw`(?<![\w.$])tn\(\s*[^,()]*(?:\([^()]*\))?[^,()]*
 // A t( or tn( whose text isn't a plain literal can't be checked (or found
 // by a translator), so it is refused.
 const LOOSE = /(?<![\w.$])tx?\(\s*[`a-zA-Z_]/g
+const LOOSE_TN = /(?<![\w.$])tn\(\s*[^,()]*(?:\([^()]*\))?[^,()]*,\s*(?:[`a-zA-Z_]|(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*,\s*[`a-zA-Z_])/g
+const FORBIDDEN_PT_BR = [/\bo usuário\b/i, /\bdeixe comigo\b/i]
+const GLOSSARY_RULES: Array<{ en: RegExp; badPt: RegExp; why: string }> = [
+  { en: /\basks?\b/i, badPt: /\bpedidos?\b/i, why: 'translate "ask" as "pergunta", not "pedido"' },
+  { en: /\bmates?\b/i, badPt: /\b(?:companheiros?|colegas?)\b/i, why: 'translate "mate" as "parça", not "companheiro"/"colega"' },
+]
 
 /** Every string the app translates, with where it is. */
 function used(): Map<string, string> {
@@ -65,16 +71,29 @@ describe('pt-BR catalog', () => {
     expect(unused).toEqual([])
   })
 
-  test('every t() call is a literal', () => {
+  test('every t() and tn() call uses plain literals', () => {
     const loose: string[] = []
     for (const f of files(SRC)) {
       const src = readFileSync(f, 'utf8')
-      for (const m of src.matchAll(LOOSE)) {
-        const line = src.slice(0, m.index).split('\n').length
-        loose.push(`${f.slice(SRC.length + 1)}:${line}`)
+      for (const re of [LOOSE, LOOSE_TN]) {
+        for (const m of src.matchAll(re)) {
+          const line = src.slice(0, m.index).split('\n').length
+          loose.push(`${f.slice(SRC.length + 1)}:${line}`)
+        }
       }
     }
     expect(loose).toEqual([])
+  })
+
+  test('pt-BR entries follow voice and product glossary rules', () => {
+    const bad: string[] = []
+    for (const [en, pt] of Object.entries(ptBR)) {
+      if (FORBIDDEN_PT_BR.some((re) => re.test(pt))) bad.push(`${en} -> ${pt} (forbidden phrasing)`)
+      for (const rule of GLOSSARY_RULES) {
+        if (rule.en.test(en) && rule.badPt.test(pt)) bad.push(`${en} -> ${pt} (${rule.why})`)
+      }
+    }
+    expect(bad).toEqual([])
   })
 })
 

@@ -67,4 +67,4 @@ Every mate runs headless through the Agent SDK worker by default, so there's no 
 
 ## The API
 
-ttyld's HTTP API on its Unix socket is what the app, the CLI, `ttyl mcp` and a paired phone all use. Changes stream as events (`GET /v1/stream`). See `docs/SPEC.md` in the repository for every route.
+ttyld's HTTP API on its Unix socket is what the app, the CLI, `ttyl mcp` and a paired phone all use. Changes stream as events (`GET /v1/stream`). See `crates/ttyld/src/api.rs` in the repository for every route.

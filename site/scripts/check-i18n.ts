@@ -23,6 +23,12 @@ const STR = String.raw`'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"`
 const T = new RegExp(String.raw`(?<![\w.$])t[xr]?\(\s*(${STR})`, 'g')
 const TN = new RegExp(String.raw`(?<![\w.$])tn\(\s*[^,()]*(?:\([^()]*\))?[^,()]*,\s*(${STR})\s*,\s*(${STR})`, 'g')
 const LOOSE = /(?<![\w.$])t[xr]?\(\s*[`a-zA-Z_]/g
+const LOOSE_TN = /(?<![\w.$])tn\(\s*[^,()]*(?:\([^()]*\))?[^,()]*,\s*(?:[`a-zA-Z_]|(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*,\s*[`a-zA-Z_])/g
+const FORBIDDEN_PT_BR = [/\bo usuário\b/i, /\bdeixe comigo\b/i]
+const GLOSSARY_RULES: Array<{ en: RegExp; badPt: RegExp; why: string }> = [
+  { en: /\basks?\b/i, badPt: /\bpedidos?\b/i, why: 'translate "ask" as "pergunta", not "pedido"' },
+  { en: /\bmates?\b/i, badPt: /\b(?:companheiros?|colegas?)\b/i, why: 'translate "mate" as "parça", not "companheiro"/"colega"' },
+]
 
 const problems: string[] = []
 const used = new Map<string, string>()
@@ -36,6 +42,7 @@ for (const f of files(SRC)) {
     used.set(eval(m[2]!) as string, at)
   }
   for (const m of src.matchAll(LOOSE)) problems.push(`${at}:${src.slice(0, m.index).split('\n').length}: t() needs a plain string`)
+  for (const m of src.matchAll(LOOSE_TN)) problems.push(`${at}:${src.slice(0, m.index).split('\n').length}: tn() needs plain strings`)
 }
 
 const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join()
@@ -43,6 +50,10 @@ for (const [en, at] of used) if (!(en in ptBR)) problems.push(`${at}: no pt-BR f
 for (const [en, pt] of Object.entries(ptBR)) {
   if (!used.has(en)) problems.push(`pt-BR.ts: unused entry ${JSON.stringify(en)}`)
   if (holes(en) !== holes(pt)) problems.push(`pt-BR.ts: placeholders differ in ${JSON.stringify(en)}`)
+  if (FORBIDDEN_PT_BR.some((re) => re.test(pt))) problems.push(`pt-BR.ts: forbidden phrasing in ${JSON.stringify(en)} -> ${JSON.stringify(pt)}`)
+  for (const rule of GLOSSARY_RULES) {
+    if (rule.en.test(en) && rule.badPt.test(pt)) problems.push(`pt-BR.ts: ${rule.why} in ${JSON.stringify(en)} -> ${JSON.stringify(pt)}`)
+  }
 }
 
 // Docs: each English page has a pt-BR page with the same front matter keys.

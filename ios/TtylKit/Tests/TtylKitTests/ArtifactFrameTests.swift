@@ -2,16 +2,15 @@ import XCTest
 @testable import TtylKit
 
 final class ArtifactFrameTests: XCTestCase {
-    func testCSPIsTheOneThePlanSettled() throws {
-        let doc = URL(fileURLWithPath: #filePath)
+    func testCSPIsTheOneInTtylApi() throws {
+        let frameRs = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("docs/ARTIFACTS-PHASE-2.md")
-        let text = try String(contentsOf: doc, encoding: .utf8)
-        let block = try XCTUnwrap(text.components(separatedBy: "```\ndefault-src").dropFirst().first)
-        let csp = ("default-src" + block.components(separatedBy: "\n```")[0])
-            .replacingOccurrences(of: "\n", with: " ")
-            .replacingOccurrences(of: "<CDN>", with: "https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com")
+            .appendingPathComponent("crates/ttyl-api/src/frame.rs")
+        let text = try String(contentsOf: frameRs, encoding: .utf8)
+        let after = try XCTUnwrap(text.components(separatedBy: "pub const CSP: &str = \"").dropFirst().first)
+        let raw = try XCTUnwrap(after.components(separatedBy: "\";").first)
+        let csp = raw.replacingOccurrences(of: "\\\n", with: "")
         XCTAssertEqual(ArtifactFrame.csp, csp)
     }
 

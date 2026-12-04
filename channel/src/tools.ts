@@ -218,7 +218,14 @@ export const TOOLS = [
       'After your first reply, suggest a short name for this conversation, once. 1-16 characters: a letter, then letters, digits or dashes.',
     inputSchema: {
       type: 'object',
-      properties: { name: { type: 'string' } },
+      properties: {
+        name: {
+          type: 'string',
+          minLength: 1,
+          maxLength: 16,
+          pattern: '^[a-zA-Z][a-zA-Z0-9-]{0,15}$',
+        },
+      },
       required: ['name'],
     },
   },
@@ -437,7 +444,7 @@ export const ArgsSchemas = {
       }),
   }),
   pass: z.object({ msg_id: z.string(), reason: z.string().optional() }),
-  suggest_name: z.object({ name: z.string() }),
+  suggest_name: z.object({ name: z.string().regex(/^[a-zA-Z][a-zA-Z0-9-]{0,15}$/) }),
   send_file: z.object({ path: z.string() }),
   artifact: z.object({ path: z.string(), title: z.string().optional() }),
   preview: z.object({ path: z.string(), theme: z.enum(['light', 'dark']).optional() }),
