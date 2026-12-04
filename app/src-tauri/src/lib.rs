@@ -8,6 +8,7 @@ mod artifact_scheme;
 mod daemon;
 mod folders;
 mod language;
+mod menus;
 mod setup;
 mod snapshot;
 mod speech;
@@ -17,12 +18,11 @@ mod windows;
 
 use std::sync::Arc;
 
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
 use ttyl_api::i18n::tr;
-use ttyl_desk::speech::SpeakMode;
 use windows::Show;
 
 pub use daemon::Daemon;
@@ -64,15 +64,8 @@ pub fn run() {
                 })
                 .build(),
         )
-        // ⌘Q quits through ttyl's own menu item: AppKit's `terminate:` would
-        // first ask the window to close, and the window answers a close by
-        // hiding, so ttyl never quit.
-        .menu(app_menu)
-        .on_menu_event(|app, event| {
-            if event.id().as_ref() == "app-quit" {
-                app.exit(0);
-            }
-        })
+        .menu(|app| menus::app_menu(app, &[]))
+        .on_menu_event(|app, event| menus::handle(app, event.id().as_ref()))
         .invoke_handler(tauri::generate_handler![
             daemon::api,
             daemon::open_file,
@@ -164,30 +157,6 @@ pub fn run() {
         .on_window_event(windows::on_window_event)
         .run(tauri::generate_context!())
         .expect("error while running ttyl");
-}
-
-/// Tauri's default app menu, with its Quit (`terminate:`) swapped for one
-/// that exits directly, like the menu bar menu's Quit.
-fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = Menu::default(app)?;
-    #[cfg(target_os = "macos")]
-    if let Some(tauri::menu::MenuItemKind::Submenu(first)) = menu.items()?.into_iter().next() {
-        for item in first.items()? {
-            if let tauri::menu::MenuItemKind::Predefined(p) = &item {
-                if p.text()?.starts_with("Quit") {
-                    first.remove(p)?;
-                }
-            }
-        }
-        first.append(&MenuItem::with_id(
-            app,
-            "app-quit",
-            tr("Quit ttyl"),
-            true,
-            Some("CmdOrCtrl+Q"),
-        )?)?;
-    }
-    Ok(menu)
 }
 
 /// The menu bar menu. Lists approvals waiting on you and recently archived
@@ -287,110 +256,10 @@ pub fn tray_menu(
         true,
         None::<&str>,
     )?)?;
-    let recent = Submenu::with_id(app, "recent", tr("Reopen"), !archived.is_empty())?;
-    for c in archived.iter().take(10) {
-        let name = c.name.clone().unwrap_or_else(|| tr("unnamed").into());
-        let snippet: String = c
-            .last_message
-            .as_deref()
-            .unwrap_or("")
-            .chars()
-            .take(40)
-            .collect();
-        let label = if snippet.is_empty() {
-            name
-        } else {
-            format!("{name} · {snippet}")
-        };
-        recent.append(&MenuItem::with_id(
-            app,
-            format!("reopen:{}", c.id),
-            label,
-            true,
-            None::<&str>,
-        )?)?;
-    }
-    menu.append(&recent)?;
+    menu.append(&menus::reopen(app, archived)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
-    let mode = app
-        .try_state::<voice::Voice>()
-        .map(|v| v.mode())
-        .unwrap_or(voice::Mode::Off);
-    let label = match mode {
-        voice::Mode::Off => tr("Voice: Off"),
-        voice::Mode::PushToTalk => tr("Voice: Push to talk"),
-        voice::Mode::OpenMic => tr("Voice: Open mic"),
-    };
-    let voice_menu = Submenu::with_id(app, "voice", label, true)?;
-    for (id, text, m, accel) in [
-        ("voice:off", tr("Off"), voice::Mode::Off, None),
-        (
-            "voice:ptt",
-            tr("Push to talk (hold ⌃⌥Space)"),
-            voice::Mode::PushToTalk,
-            None,
-        ),
-        (
-            "voice:open",
-            tr("Open mic"),
-            voice::Mode::OpenMic,
-            Some("Alt+CmdOrCtrl+V"),
-        ),
-    ] {
-        voice_menu.append(&CheckMenuItem::with_id(
-            app,
-            id,
-            text,
-            true,
-            mode == m,
-            accel,
-        )?)?;
-    }
-    menu.append(&voice_menu)?;
-    let speak = app
-        .try_state::<speech::Speech>()
-        .map(|s| s.prefs().mode)
-        .unwrap_or_default();
-    let speak_menu = Submenu::with_id(app, "speak", tr("Speak replies"), true)?;
-    for (id, text, m) in [
-        ("speak:off", tr("Off"), SpeakMode::Off),
-        (
-            "speak:conversation",
-            tr("When I talk"),
-            SpeakMode::Conversation,
-        ),
-        (
-            "speak:short",
-            tr("Short version of every reply"),
-            SpeakMode::Short,
-        ),
-        ("speak:always", tr("Every reply in full"), SpeakMode::Always),
-    ] {
-        speak_menu.append(&CheckMenuItem::with_id(
-            app,
-            id,
-            text,
-            true,
-            speak == m,
-            None::<&str>,
-        )?)?;
-    }
-    speak_menu.append(&PredefinedMenuItem::separator(app)?)?;
-    speak_menu.append(&MenuItem::with_id(
-        app,
-        "speak:stop",
-        tr("Stop speaking"),
-        true,
-        None::<&str>,
-    )?)?;
-    speak_menu.append(&MenuItem::with_id(
-        app,
-        "speak:settings",
-        tr("Voices and notifications…"),
-        true,
-        None::<&str>,
-    )?)?;
-    menu.append(&speak_menu)?;
+    menu.append(&menus::voice_menu(app)?)?;
+    menu.append(&menus::speak_menu(app)?)?;
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(
         app,
@@ -424,69 +293,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .tooltip("ttyl")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| {
-            let id = event.id().as_ref().to_owned();
-            match id.as_str() {
-                "new" => {
-                    // A new mate: no sticky target, and the bar ready.
-                    let _ = app.emit("ttyl://target", Vec::<serde_json::Value>::new());
-                    windows::show(app, Show::Bar);
-                }
-                "window" => windows::show(app, Show::Bar),
-                "arrange" => windows::show(app, Show::Arrange),
-                "quit" => app.exit(0),
-                "setup" => windows::show(app, Show::Setup),
-                "huddle" => windows::show(app, Show::Huddle),
-                "workspaces" | "skills" | "routines" | "profiles" | "apps" | "phone" | "about" => {
-                    windows::show(app, Show::Settings { tab: id.clone() });
-                }
-                "snapshot" => snapshot::take(app),
-                "voice:off" => set_voice(app, voice::Mode::Off),
-                "voice:ptt" => set_voice(app, voice::Mode::PushToTalk),
-                "voice:open" => set_voice(app, voice::Mode::OpenMic),
-                "speak:off" => speech::set_mode(app, SpeakMode::Off),
-                "speak:conversation" => speech::set_mode(app, SpeakMode::Conversation),
-                "speak:short" => speech::set_mode(app, SpeakMode::Short),
-                "speak:always" => speech::set_mode(app, SpeakMode::Always),
-                "speak:stop" => speech::stop(app),
-                "speak:settings" => windows::show(
-                    app,
-                    Show::Settings {
-                        tab: "voice".into(),
-                    },
-                ),
-                other => {
-                    let app = app.clone();
-                    if let Some(cid) = other.strip_prefix("open:") {
-                        windows::show(
-                            &app,
-                            Show::Mate {
-                                id: cid.to_owned(),
-                                focus: true,
-                            },
-                        );
-                    } else if let Some(cid) = other.strip_prefix("reopen:") {
-                        let cid = cid.to_owned();
-                        tauri::async_runtime::spawn(async move {
-                            let daemon = app.state::<Arc<Daemon>>();
-                            let ok = daemon
-                                .client
-                                .post::<serde_json::Value>(&format!("/v1/mates/{cid}/reopen"), &())
-                                .await;
-                            if ok.is_ok() {
-                                windows::show(
-                                    &app,
-                                    Show::Mate {
-                                        id: cid,
-                                        focus: true,
-                                    },
-                                );
-                            }
-                        });
-                    }
-                }
-            }
-        })
+        .on_menu_event(|app, event| menus::handle(app, event.id().as_ref()))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
@@ -506,7 +313,7 @@ pub fn refresh_voice_menu(app: &AppHandle) {
     daemon::refresh_menu(app.clone());
 }
 
-fn set_voice(app: &AppHandle, mode: voice::Mode) {
+pub(crate) fn set_voice(app: &AppHandle, mode: voice::Mode) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         if let Err(message) = voice::set_mode(app.clone(), mode).await {
