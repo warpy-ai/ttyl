@@ -663,11 +663,13 @@ export function createDemoBridge(): Shell {
       turn: suite.id,
       started_at: at(290_000),
       entries: [
-        { kind: 'tool', text: 'Bash bun test', at: at(285_000) },
+        { kind: 'tool', text: 'Bash Run the app test suite', at: at(285_000) },
         { kind: 'text', text: '3 of 226 tests fail, all in `lib/routing.test.ts`: the `@workspace:N` target resolves before workspaces load.', at: at(250_000) },
         { kind: 'tool', text: 'Read app/src/lib/routing.ts', at: at(240_000) },
         { kind: 'tool', text: 'Grep resolveTargets app/src', at: at(230_000) },
+        { kind: 'tool', text: 'Read app/src/lib/store.ts', at: at(225_000) },
         { kind: 'thinking', text: 'resolveTargets reads state.workspaces synchronously. On first paint it is empty, so @workspace:2 falls through to "no such mate". Waiting for the list or resolving lazily at send time would both work; lazily is smaller.', at: at(200_000) },
+        { kind: 'text', text: '`resolveTargets` runs before the workspace list loads. Resolving at send time is the smaller fix.', at: at(190_000) },
         { kind: 'tool', text: 'Edit app/src/lib/routing.ts', at: at(150_000) },
         { kind: 'tool', text: 'Bash bun test src/lib/routing.test.ts', at: at(120_000) },
         { kind: 'error', text: 'expect(received).toEqual(expected): 1 test still fails (empty workspace)', at: at(110_000) },
@@ -676,13 +678,15 @@ export function createDemoBridge(): Shell {
       draft: { kind: 'text', text: '' },
     }
     turns.set('c_demo2', [live])
-    // The words arrive a few at a time, like the real stream.
+    // A few seconds on the last tool, then the words arrive a few at a
+    // time, like the real stream.
     const words = 'Fixed: targets now resolve when the message is sent, so an empty workspace starts a mate there instead of failing. Running the whole suite once more before I open the PR.'.split(' ')
+    const pause = 12
     let w = 0
     const tick = setInterval(() => {
       if (live.ended_at) return clearInterval(tick)
-      w = w >= words.length ? 0 : w + 1
-      live.draft = { kind: 'text', text: words.slice(0, w).join(' ') }
+      w = w >= words.length + pause ? 0 : w + 1
+      live.draft = { kind: 'text', text: words.slice(0, Math.max(0, w - pause)).join(' ') }
       events.emit({ type: 'turn', mate_id: 'c_demo2', turn: live.turn, started_at: live.started_at, draft: live.draft })
     }, 260)
   }
