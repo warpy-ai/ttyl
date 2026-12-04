@@ -132,3 +132,7 @@ cargo build -p ttyld && (cd channel && bun test)   # includes the end-to-end tes
 (cd app/src-tauri && cargo test)                      # resampler, speech detector
 nvim --headless -u NONE -l nvim/tests/smoke.lua       # ttyl.nvim, against a stub ttyl
 ```
+
+## Contributing
+
+We don't take pull requests. Have your agent open an issue describing the bug or idea, and our agents usually turn it around fast. [CONTRIBUTING.md](CONTRIBUTING.md) says what makes a good issue; security reports go through [SECURITY.md](SECURITY.md), never a public issue.

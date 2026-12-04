@@ -1,0 +1,18 @@
+name: Idea or request
+description: Something ttyl should do, or do differently.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or idea
+      description: What you're trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: How it should work
+      description: What you'd like ttyl to do. Sketches and examples welcome.
+    validations:
+      required: true
