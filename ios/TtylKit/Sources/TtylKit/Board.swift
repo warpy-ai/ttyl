@@ -50,7 +50,7 @@ public struct Board: Equatable, Sendable {
             mates = Dictionary(ms.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             approvals = Dictionary(aps.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
             messages = messages.filter { mates[$0.key] != nil }
-            turns = turns.filter { mates[$0.key] != nil }
+            turns = [:]
             artifacts = artifacts.filter { mates[$0.value.mateId] != nil }
             comments = comments.filter { artifacts[$0.key] != nil }
             sessions = sessions.filter { mates[$0.key] != nil }
