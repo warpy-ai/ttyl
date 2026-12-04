@@ -94,6 +94,9 @@ export function partialJsonString(json: string, key: string): string | null {
 export function activitySender(hub: { request(r: LiveRequest): Promise<unknown> }, log: (m: string) => void) {
   let off = false
   return (f: LiveRequest) => {
+    // A ttyld from before `busy` refuses it; that's no reason to stop
+    // showing the turn's steps.
+    if (f.type === 'busy') return void hub.request(f).catch(() => {})
     if (off) return
     hub.request(f).catch((e) => {
       if (off) return
