@@ -45,6 +45,13 @@ const CODE_SETTINGS: &str = include_str!("../../../profiles/code/.claude/setting
 pub const NUDGE_TEXT: &str = "You've been quiet for 10 minutes. If you're stuck, say so; \
 if you're working, update your status.";
 
+/// How long a stalled mate gets after its nudge before ttyld restarts its
+/// session (once), or, if it stalled again after that, marks it `error`.
+pub const STALL_RECOVER_AFTER_MS: i64 = 2 * 60_000;
+
+/// Why a mate that stalled again after its automatic restart is in `error`.
+pub const STALLED_AGAIN: &str = "stalled again after an automatic restart";
+
 #[derive(Debug, Clone)]
 pub struct Config {
     /// ttyld's own files: database, env files, sent files.
@@ -127,7 +134,14 @@ struct Live {
     channel: Option<(u64, mpsc::UnboundedSender<DaemonFrame>)>,
     derived: Derived,
     status_since: i64,
-    nudged: bool,
+    /// When the watchdog nudged it for being stalled; any sign of life
+    /// clears it.
+    nudged_at: Option<i64>,
+    /// Automatic restarts for stalling since it last answered; carried
+    /// over the restart, so a mate that stalls again goes to `error`.
+    stall_recoveries: u8,
+    /// The tool call its worker says it's running (`busy` beats).
+    busy: Option<status::Busy>,
     closing: bool,
     /// When this mate's recent `notify` calls were accepted (Unix ms).
     notified: Vec<i64>,
@@ -180,7 +194,9 @@ impl Live {
                 emoji: None,
             },
             status_since: now,
-            nudged: false,
+            nudged_at: None,
+            stall_recoveries: 0,
+            busy: None,
             searches: HashMap::new(),
             waiting: Vec::new(),
             commands: Vec::new(),
@@ -619,6 +635,7 @@ impl Core {
             last_user_msg_at: l.last_user_msg_at,
             unanswered,
             last_activity_at: l.last_activity_at,
+            busy: l.busy.clone(),
         };
         let derived = status::derive(&facts);
         let l = inner.live.get_mut(id).unwrap();
@@ -1293,7 +1310,91 @@ impl Core {
     /// Starts a new session in the same workspace for a mate in `error`,
     /// replaying the last 20 messages as context.
     pub fn restart(&self, id: &str) -> Result<MateView> {
+        {
+            // A stalled session holds what it was given; the new one gets it.
+            let inner = self.lock();
+            let l = open_live(&inner, id)?;
+            if l.derived.status == Status::Stalled
+                || l.session_dead.as_deref() == Some(STALLED_AGAIN)
+            {
+                requeue_unanswered(&inner, id)?;
+            }
+        }
         self.restart_with(id, |_, _| Ok(Context::Replay { brief: None }))
+    }
+
+    /// The watchdog's answer to a mate still stalled after its nudge.
+    fn recover_stalled(&self, id: &str) -> Result<()> {
+        let quiet = {
+            let inner = self.lock();
+            let l = open_live(&inner, id)?;
+            if l.derived.status != Status::Stalled {
+                return Ok(());
+            }
+            now_ms() - l.last_activity_at
+        };
+        self.restart_stalled(id, quiet).map(|_| ())
+    }
+
+    /// A stalled mate, quiet for `quiet_ms`, gets a new session once, which
+    /// picks up what the old one was given; one that stalls again after
+    /// that is in `error` for the owner. `true` when it was restarted.
+    fn restart_stalled(&self, id: &str, quiet_ms: i64) -> Result<bool> {
+        let prev = {
+            let mut inner = self.lock();
+            let prev = open_live(&inner, id)?.stall_recoveries;
+            if prev >= 1 {
+                drop(inner);
+                self.mark_dead(id, STALLED_AGAIN.into());
+                return Ok(false);
+            }
+            let msg = insert_message(
+                &mut inner,
+                id,
+                Role::System,
+                EventKind::Chat,
+                &format!(
+                    "Quiet for {} minutes: restarting its session",
+                    quiet_ms / 60_000
+                ),
+                None,
+                None,
+                None,
+            )?;
+            self.emit(StreamEvent::Message { message: msg });
+            requeue_unanswered(&inner, id)?;
+            Self::audit(&inner, "stall_restart", Some(id), "");
+            prev
+        };
+        let restarted = self.restart_with(id, |_, _| Ok(Context::Replay { brief: None }));
+        // `restart_with` starts a fresh `Live`; the count carries over.
+        if let Some(l) = self.lock().live.get_mut(id) {
+            l.stall_recoveries = prev + 1;
+        }
+        restarted.map(|_| true)
+    }
+
+    /// A handoff to mate `to`, stalled for `quiet_ms`, doesn't wait behind
+    /// its wedged turn (the handoff itself would restart the stall clock):
+    /// it is restarted now, or put in `error`, and the sender hears which.
+    fn handoff_to_stalled(&self, to: &str, label: &str, quiet_ms: i64) -> String {
+        match self.restart_stalled(to, quiet_ms) {
+            Ok(true) => format!(
+                "Handed to {label}. It was stalled, so ttyl restarted its session; \
+                 the task waits for it there."
+            ),
+            Ok(false) => format!(
+                "Handed to {label}, but it stalled again after an automatic restart, \
+                 so the task waits until the owner restarts it. Tell the owner."
+            ),
+            Err(e) => {
+                self.mark_dead(to, format!("could not restart the stalled session: {e:#}"));
+                format!(
+                    "Handed to {label}, but it was stalled and couldn't be restarted, \
+                     so the task waits until the owner restarts it. Tell the owner."
+                )
+            }
+        }
     }
 
     /// [`Core::restart`]. `between` runs once the old worker has stopped
@@ -1766,7 +1867,7 @@ impl Core {
         let l = inner.live.get_mut(id).unwrap();
         l.last_user_msg_at = Some(now);
         l.last_activity_at = now;
-        l.nudged = false;
+        l.nudged_at = None;
         self.emit(StreamEvent::Message {
             message: msg.clone(),
         });
@@ -2107,7 +2208,7 @@ impl Core {
                 }
                 let l = inner.live.get_mut(mate_id).unwrap();
                 l.last_activity_at = now_ms();
-                l.nudged = false;
+                l.nudged_at = None;
             }
             let (req, result) = match frame {
                 ChannelFrame::StartHelper {
@@ -2164,7 +2265,7 @@ impl Core {
                 {
                     let l = inner.live.get_mut(mate_id).unwrap();
                     l.last_activity_at = now_ms();
-                    l.nudged = false;
+                    l.nudged_at = None;
                     self.resolve_in_terminal(&mut inner, mate_id);
                 }
             }
@@ -2212,6 +2313,46 @@ impl Core {
                 question,
             ));
             return None;
+        }
+        if let ChannelFrame::Busy {
+            req,
+            tool,
+            since,
+            working,
+        } = frame
+        {
+            // Not a sign of life: a beat comes while the agent itself may
+            // be stuck. Only its tool's work holds the stall off.
+            let mut inner = self.lock();
+            let l = inner.live.get_mut(mate_id)?;
+            if l.channel.as_ref().map(|c| c.0) != Some(conn) {
+                return None;
+            }
+            let now = now_ms();
+            l.busy = tool.map(|tool| {
+                let since = since.unwrap_or(now);
+                let before = l.busy.take().filter(|b| b.since == since && b.tool == tool);
+                status::Busy {
+                    tool: truncate(&tool, 200),
+                    since,
+                    heard_at: now,
+                    worked_at: if working {
+                        Some(now)
+                    } else {
+                        before.and_then(|b| b.worked_at)
+                    },
+                }
+            });
+            if working {
+                l.nudged_at = None;
+            }
+            self.refresh(&mut inner, mate_id, false);
+            return Some(DaemonFrame::Ack {
+                req,
+                ok: true,
+                error: None,
+                artifact: None,
+            });
         }
         if let ChannelFrame::Recall { req, query, scope } = frame {
             let inner = self.lock();
@@ -2275,7 +2416,7 @@ impl Core {
             {
                 let l = inner.live.get_mut(mate_id).unwrap();
                 l.last_activity_at = now;
-                l.nudged = false;
+                l.nudged_at = None;
             }
             if !matches!(
                 frame,
@@ -2295,6 +2436,7 @@ impl Core {
             }
             let out = match frame {
                 ChannelFrame::Hello { .. }
+                | ChannelFrame::Busy { .. }
                 | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Preview { .. }
                 | ChannelFrame::Handoff { .. }
@@ -3043,7 +3185,9 @@ impl Core {
     // ---- watchdog -------------------------------------------------------
 
     /// Runs every few seconds: notices dead sessions, dropped channels and
-    /// silence, and nudges a stalled mate once.
+    /// silence. A stalled mate is nudged once, restarted once
+    /// [`STALL_RECOVER_AFTER_MS`] later if it is still stalled, and put in
+    /// `error` if it stalls again after that.
     pub fn tick(&self) {
         let now = now_ms();
         self.settle_wrap_ups(now);
@@ -3082,28 +3226,49 @@ impl Core {
                 }
             }
         }
+        let mut recover = Vec::new();
         let mut inner = self.lock();
         for id in &ids {
             self.refresh(&mut inner, id, false);
             let Some(l) = inner.live.get_mut(id) else {
                 continue;
             };
-            if l.derived.status == Status::Stalled && !l.nudged {
-                l.nudged = true;
-                l.send(DaemonFrame::Event {
-                    attachments: Vec::new(),
-                    content: NUDGE_TEXT.into(),
-                    meta: EventMeta {
-                        mate_id: id.clone(),
-                        msg_id: new_id("s"),
-                        kind: EventKind::System,
-                        sender: "ttyld".into(),
-                        group: None,
-                        recipients: None,
-                        from: None,
-                        run: None,
-                    },
-                });
+            if !matches!(
+                l.derived.status,
+                Status::Running | Status::Stalled | Status::Error
+            ) {
+                // It answered (or is waiting on the owner): real progress.
+                l.stall_recoveries = 0;
+            }
+            if l.derived.status != Status::Stalled {
+                continue;
+            }
+            if let Some(at) = l.nudged_at {
+                if now - at >= STALL_RECOVER_AFTER_MS {
+                    recover.push(id.clone());
+                }
+                continue;
+            }
+            l.nudged_at = Some(now);
+            l.send(DaemonFrame::Event {
+                attachments: Vec::new(),
+                content: NUDGE_TEXT.into(),
+                meta: EventMeta {
+                    mate_id: id.clone(),
+                    msg_id: new_id("s"),
+                    kind: EventKind::System,
+                    sender: "ttyld".into(),
+                    group: None,
+                    recipients: None,
+                    from: None,
+                    run: None,
+                },
+            });
+        }
+        drop(inner);
+        for id in recover {
+            if let Err(e) = self.recover_stalled(&id) {
+                self.mark_dead(&id, format!("could not restart the stalled session: {e:#}"));
             }
         }
     }
@@ -3114,10 +3279,31 @@ impl Core {
         let l = inner.live.get_mut(id).unwrap();
         l.started_at -= by_ms;
         l.last_activity_at -= by_ms;
+        if let Some(n) = l.nudged_at.as_mut() {
+            *n -= by_ms;
+        }
+        if let Some(b) = l.busy.as_mut() {
+            b.since -= by_ms;
+            b.heard_at -= by_ms;
+            if let Some(w) = b.worked_at.as_mut() {
+                *w -= by_ms;
+            }
+        }
         if let Some(d) = l.disconnected_since.as_mut() {
             *d -= by_ms;
         }
     }
+}
+
+/// What a stalled session was given and never answered goes out again,
+/// to the session that replaces it, as it does when a channel drops.
+fn requeue_unanswered(inner: &Inner, id: &str) -> rusqlite::Result<()> {
+    inner.db.execute(
+        "UPDATE messages SET delivered_at = NULL
+         WHERE mate_id = ?1 AND role = 'user' AND answered_at IS NULL AND kind != 'wrap_up'",
+        [id],
+    )?;
+    Ok(())
 }
 
 /// What a restarted worker gets to pick its conversation up.

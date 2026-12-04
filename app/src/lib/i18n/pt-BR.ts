@@ -873,6 +873,7 @@ const ptBR: Record<string, string> = {
   'Drag to resize. Double-click to reset.': 'Arraste pra redimensionar. Clique duas vezes pra voltar ao padrão.',
   'Something went wrong.': 'Algo deu errado.',
   'Restart': 'Reiniciar',
+  'Start a new session that picks up where this one got stuck': 'Começa uma sessão nova que retoma de onde esta travou',
   'waiting': 'esperando',
   'ask': 'perguntando',
   'stalled': 'travado',

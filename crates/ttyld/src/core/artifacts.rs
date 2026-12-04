@@ -412,7 +412,7 @@ impl Core {
             .get_mut(mate_id)
             .filter(|l| l.channel.as_ref().map(|c| c.0) == Some(conn))?;
         l.last_activity_at = now_ms();
-        l.nudged = false;
+        l.nudged_at = None;
         self.resolve_in_terminal(&mut inner, mate_id);
         self.refresh(&mut inner, mate_id, false);
         Some(())

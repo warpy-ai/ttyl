@@ -1130,6 +1130,192 @@ async fn stalled_gets_one_nudge() {
     assert!(events(&mut rx).is_empty());
 }
 
+fn stall_recoveries(core: &Core, id: &str) -> u8 {
+    core.lock().live.get(id).unwrap().stall_recoveries
+}
+
+/// Ages mate `id` past the stall line and lets the watchdog nudge it.
+fn stall(core: &Arc<Core>, id: &str, rx: &mut mpsc::UnboundedReceiver<DaemonFrame>) {
+    core.age(id, crate::status::STALL_AFTER_MS + 1);
+    core.tick();
+    assert_eq!(core.get(id).unwrap().status, Status::Stalled);
+    let nudge = events(rx);
+    assert_eq!(nudge.len(), 1);
+    assert_eq!(nudge[0].0, NUDGE_TEXT);
+}
+
+#[tokio::test]
+async fn a_stalled_mate_is_restarted_once_then_put_in_error() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "big job")).unwrap();
+    events(&mut rx);
+    stall(&f.core, &a.id, &mut rx);
+    // Not yet: the nudge gets its two minutes.
+    f.core.age(&a.id, STALL_RECOVER_AFTER_MS - 1_000);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+
+    f.core.age(&a.id, 1_000);
+    f.core.tick();
+    assert_eq!(stall_recoveries(&f.core, &a.id), 1);
+    let log = f.core.messages(&a.id, None, 50).unwrap();
+    assert!(log.iter().any(
+        |m| m.role == Role::System && m.text == "Quiet for 12 minutes: restarting its session"
+    ));
+    // The new session gets the request the old one sat on.
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    let got = events(&mut rx);
+    assert_eq!(got.last().unwrap().0, "big job");
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Running);
+
+    // It stalls again: no second restart, an error for the owner.
+    stall(&f.core, &a.id, &mut rx);
+    f.core.age(&a.id, STALL_RECOVER_AFTER_MS);
+    f.core.tick();
+    let view = f.core.get(&a.id).unwrap();
+    assert_eq!(view.status, Status::Error);
+    assert_eq!(view.status_note.as_deref(), Some(STALLED_AGAIN));
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Error);
+
+    // The owner's restart starts over, and the request goes out again.
+    f.core.restart(&a.id).unwrap();
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "big job");
+}
+
+fn busy(core: &Arc<Core>, id: &str, conn: u64, tool: Option<&str>, working: bool) {
+    // The tool's start, as the first beat gave it; `age` moves it back.
+    let since = {
+        let inner = core.lock();
+        let l = inner.live.get(id).unwrap();
+        l.busy.as_ref().map_or(l.last_activity_at, |b| b.since)
+    };
+    let ack = core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Busy {
+            req: 9,
+            tool: tool.map(Into::into),
+            since: Some(since),
+            working,
+        },
+    );
+    assert!(
+        matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })),
+        "{ack:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_long_tool_that_keeps_working_is_never_restarted() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "build it")).unwrap();
+    events(&mut rx);
+    // An hour of a busy build, beats every minute, no other frame.
+    for _ in 0..60 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), true);
+        f.core.tick();
+        let view = f.core.get(&a.id).unwrap();
+        assert_eq!(view.status, Status::Running);
+        assert_eq!(
+            view.status_note.as_deref(),
+            Some("running Bash cargo build")
+        );
+    }
+    assert!(events(&mut rx).is_empty(), "no nudge");
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+    // The beats alone aren't life: with the tool asleep it stalls at 30.
+    for _ in 0..30 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
+        f.core.tick();
+    }
+    f.core.age(&a.id, 60_000);
+    busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
+    // The tool ends: back to the plain rule.
+    busy(&f.core, &a.id, conn, None, false);
+    assert!(f.core.lock().live.get(&a.id).unwrap().busy.is_none());
+}
+
+#[tokio::test]
+async fn an_answer_after_the_automatic_restart_resets_the_count() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "big job")).unwrap();
+    events(&mut rx);
+    stall(&f.core, &a.id, &mut rx);
+    f.core.age(&a.id, STALL_RECOVER_AFTER_MS);
+    f.core.tick();
+    assert_eq!(stall_recoveries(&f.core, &a.id), 1);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    events(&mut rx);
+    reply(&f.core, &a.id, conn, "Done.");
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Waiting);
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+}
+
+#[tokio::test]
+async fn the_owners_restart_of_a_stalled_mate_resends_its_request() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "big job")).unwrap();
+    events(&mut rx);
+    stall(&f.core, &a.id, &mut rx);
+    f.core.restart(&a.id).unwrap();
+    let (_conn, mut rx) = connect(&f.core, &a.id);
+    assert_eq!(events(&mut rx).last().unwrap().0, "big job");
+}
+
+#[tokio::test]
+async fn a_handoff_to_a_stalled_mate_restarts_it_now() {
+    let f = fixture();
+    let pm = named(&f.core, "pm", None);
+    let eng = named(&f.core, "eng", None);
+    let (pc, mut prx) = connect(&f.core, &pm.id);
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "big job")).unwrap();
+    events(&mut erx);
+    stall(&f.core, &eng.id, &mut erx);
+    f.core.send(to(&[&pm.id], "take LIN-42")).unwrap();
+    events(&mut prx);
+    let answer = f.core.channel_frame(
+        &pm.id,
+        pc,
+        ChannelFrame::Handoff {
+            req: 9,
+            to: "@eng".into(),
+            task: "LIN-42: CSV export".into(),
+            context: None,
+        },
+    );
+    let Some(DaemonFrame::Answer { text, .. }) = answer else {
+        panic!("unexpected {answer:?}");
+    };
+    assert!(text.contains("restarted its session"), "{text}");
+    assert_eq!(stall_recoveries(&f.core, &eng.id), 1);
+    // The new session takes up what the old one sat on; the task waits in
+    // the run until it's done, as for any busy receiver.
+    let (_ec, mut erx) = connect(&f.core, &eng.id);
+    assert_eq!(events(&mut erx).last().unwrap().0, "big job");
+    let log = f.core.messages(&eng.id, None, 50).unwrap();
+    assert!(log
+        .iter()
+        .any(|m| m.role == Role::User && m.text == "LIN-42: CSV export"));
+}
+
 #[tokio::test]
 async fn send_file_is_stored() {
     let f = fixture();

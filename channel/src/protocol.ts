@@ -190,6 +190,14 @@ export type Request =
    */
   | { type: 'activity'; turn: string; entries?: SubagentEntry[]; draft?: ActivityDraft | null; done?: boolean }
   /**
+   * A tool call is running (src/busy.ts): sent every minute while one is
+   * open, `tool` the oldest open one, `since` when it started (Unix ms),
+   * `working` whether its processes used CPU since the last beat. `tool:
+   * null` once none is open. ttyld's watchdog doesn't count a beat as a
+   * sign of life, only a working tool as a reason to wait.
+   */
+  | { type: 'busy'; tool: string | null; since: number | null; working: boolean }
+  /**
    * One of Claude Code's subagents: sent when it starts and on each change,
    * with only the fields that changed. `entries` add to its transcript.
    */

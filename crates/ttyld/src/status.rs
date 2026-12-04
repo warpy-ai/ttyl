@@ -8,6 +8,14 @@ use ttyl_api::{ChannelState, Status};
 pub const DISCONNECT_GRACE_MS: i64 = 5_000;
 /// Silence before a running mate shows `stalled`.
 pub const STALL_AFTER_MS: i64 = 10 * 60_000;
+/// How long a `busy` beat counts: two and a half of its one-minute beats.
+pub const BUSY_FRESH_MS: i64 = 150_000;
+/// Silence before a mate shows `stalled` while a tool call is open but its
+/// processes use no CPU (a `sleep`, a wait on the network).
+pub const IDLE_TOOL_STALL_MS: i64 = 30 * 60_000;
+/// How long a working tool keeps a quiet mate from `stalled`.
+pub const BUSY_CAP_MS: i64 = 2 * 60 * 60_000;
+
 /// How long a new session may take to connect its channel before we assume
 /// the development-channel dialog is waiting for the owner.
 pub const CONNECT_GRACE_MS: i64 = 3_000;
@@ -17,6 +25,18 @@ pub const EMOJI_TTL_MS: i64 = 30 * 60_000;
 
 /// The status note while a merge card waits for the owner.
 pub const MERGE_NOTE: &str = "waiting for your merge";
+
+/// The tool call a mate is running, from its worker's `busy` beats.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Busy {
+    /// What it runs, as the box shows a tool step (`Bash cargo build`).
+    pub tool: String,
+    pub since: i64,
+    /// The latest beat.
+    pub heard_at: i64,
+    /// The latest beat that said its processes used CPU.
+    pub worked_at: Option<i64>,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Facts {
@@ -47,6 +67,8 @@ pub struct Facts {
     pub unanswered: usize,
     /// Last sign of life: a frame from the channel, a delivery, a tool call.
     pub last_activity_at: i64,
+    /// The tool call it is running, if its worker said so.
+    pub busy: Option<Busy>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,10 +130,35 @@ pub fn derive(f: &Facts) -> Derived {
 
     let working = matches!(f.reported, Some((ChannelState::Working, _)));
     if f.unanswered > 0 || working {
-        if f.now - f.last_activity_at > STALL_AFTER_MS {
-            return d(Status::Stalled, Some("quiet for 10 minutes"));
+        // A tool call that's open says how long the silence may last: none
+        // while its processes work (up to BUSY_CAP_MS), IDLE_TOOL_STALL_MS
+        // while they don't. Without one, a quiet agent is stuck itself.
+        let busy = f
+            .busy
+            .as_ref()
+            .filter(|b| f.now - b.heard_at <= BUSY_FRESH_MS);
+        match busy {
+            Some(b) if b.worked_at.is_some_and(|w| f.now - w <= BUSY_FRESH_MS) => {
+                if f.now - b.since > BUSY_CAP_MS && f.now - f.last_activity_at > STALL_AFTER_MS {
+                    return d(Status::Stalled, Some("a tool ran for over 2 hours"));
+                }
+            }
+            Some(b) => {
+                let quiet = f.last_activity_at.max(b.worked_at.unwrap_or(0));
+                if f.now - quiet > IDLE_TOOL_STALL_MS {
+                    return d(Status::Stalled, Some("a tool sat idle for 30 minutes"));
+                }
+            }
+            None if f.now - f.last_activity_at > STALL_AFTER_MS => {
+                return d(Status::Stalled, Some("quiet for 10 minutes"));
+            }
+            None => {}
         }
-        let note = if working {
+        let note = if working && f.reported_note.is_some() {
+            f.reported_note.clone()
+        } else if let Some(b) = busy {
+            Some(format!("running {}", b.tool))
+        } else if working {
             f.reported_note.clone()
         } else if !f.ever_connected {
             Some("starting".into())
@@ -241,6 +288,48 @@ mod tests {
         assert_eq!(derive(&f).status, Status::Waiting);
         f.disconnected_since = Some(90_000);
         assert_eq!(derive(&f).status, Status::Error);
+    }
+
+    #[test]
+    fn a_working_tool_holds_off_the_stall_and_an_idle_one_gets_30_minutes() {
+        let at = |now: i64, busy: Option<Busy>| {
+            derive(&Facts {
+                unanswered: 1,
+                last_activity_at: 0,
+                now,
+                busy,
+                ..base()
+            })
+        };
+        let beat = |now: i64, worked_at: Option<i64>| Busy {
+            tool: "Bash cargo build".into(),
+            since: 0,
+            heard_at: now - 10_000,
+            worked_at,
+        };
+        // 40 minutes in, CPU still going: running, and the box says what.
+        let now = 40 * 60_000;
+        let d = at(now, Some(beat(now, Some(now - 30_000))));
+        assert_eq!(d.status, Status::Running);
+        assert_eq!(d.note.as_deref(), Some("running Bash cargo build"));
+        // Its processes went quiet 20 minutes ago: still within 30.
+        let d = at(now, Some(beat(now, Some(now - 20 * 60_000))));
+        assert_eq!(d.status, Status::Running);
+        // Never worked, 40 minutes of silence: stalled.
+        assert_eq!(at(now, Some(beat(now, None))).status, Status::Stalled);
+        // Beats stopped: the worker is the one stuck, so the 10-minute rule.
+        let stale = Busy {
+            heard_at: now - BUSY_FRESH_MS - 1,
+            ..beat(now, Some(now - 30_000))
+        };
+        assert_eq!(at(now, Some(stale)).status, Status::Stalled);
+        // No tool open: 10 minutes, as before.
+        assert_eq!(at(STALL_AFTER_MS + 1, None).status, Status::Stalled);
+        // Working past the cap gets judged like silence.
+        let now = BUSY_CAP_MS + 60_000;
+        let d = at(now, Some(beat(now, Some(now - 30_000))));
+        assert_eq!(d.status, Status::Stalled);
+        assert_eq!(d.note.as_deref(), Some("a tool ran for over 2 hours"));
     }
 
     #[test]

@@ -143,14 +143,16 @@ Mates write like an engineer in a code review: result first, then the facts behi
 | `error` | The session process exited, the channel WebSocket dropped for more than 5 seconds, Claude Code reported an API error, or a rate limit was hit. Takes priority over everything else. |
 | `ask` | A permission request is pending, **or** the latest `set_status` is `blocked` and no message has come from you since. |
 | `running` | A message or routine was delivered and not yet answered, **or** the latest `set_status` is `working`. |
-| `stalled` | Would be `running`, but nothing (tool call, status note, reply) has happened for 10 minutes. Leaves `stalled` on the next activity. |
+| `stalled` | Would be `running`, but nothing (tool call, status note, reply) has happened for 10 minutes. While a tool call is open and its processes use CPU, it stays `running` ("running Bash cargo build") for up to 2 hours; with the tool's processes idle, the limit is 30 minutes. Leaves `stalled` on the next activity. |
 | `waiting` | None of the above: the last delivered message has been answered. |
 
 The badge emoji is a decoration on top of these rules, never an input to them: it can't change a status or hide one (see [Badge emoji](#badge-emoji)).
 
 Errors show their cause in the box ("rate limited until 4:10 PM", "session ended unexpectedly") with one action: **Restart** for a dead session (a new session in the same workspace, with the last 20 messages replayed as context) or **Retry** for a failed message.
 
-A `stalled` mate gets one gentle nudge from `ttyld` after 10 minutes, as a channel event: "You've been quiet for 10 minutes. If you're stuck, say so; if you're working, update your status." If 10 more minutes pass with nothing, it stays `stalled` until you act.
+A `stalled` mate gets one gentle nudge from `ttyld`, as a channel event: "You've been quiet for 10 minutes. If you're stuck, say so; if you're working, update your status." If it is still `stalled` 2 minutes later, `ttyld` restarts its session once, and the new session picks up the messages the old one never answered. If it stalls again after that, it goes to `error` until you restart it. A handoff to a stalled mate restarts it right away instead of waiting behind its stuck turn. The box's stalled line has a Restart button for doing it sooner.
+
+How `ttyld` knows a tool is working: while a tool call is open, the worker sends a `busy` beat every minute, with whether the processes under the agent (not the agent itself) used at least 1 s of CPU since the last beat. A beat isn't a sign of life by itself, so a hung agent still stalls.
 
 ## A message with no mate named
 
