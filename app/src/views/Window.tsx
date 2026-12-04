@@ -58,7 +58,7 @@ export function Window({ shell, sheet }: Props) {
   const [s, setS] = useState<StageState>(stage.get())
   useEffect(() => stage.on(setS), [stage])
   const [target, setTarget] = useTarget(bridge)
-  const huddle = useHuddle(bridge)
+  const huddle = useHuddle(bridge, s.workspace)
   useWindowShortcuts(bridge)
 
   // ⌘1–9 in the bar picks mate N; show its box here too.

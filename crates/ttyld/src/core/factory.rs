@@ -1052,10 +1052,16 @@ impl Core {
         workspace: Option<u32>,
     ) -> Result<Vec<RunView>> {
         let inner = self.lock();
-        let filter = if team_only || workspace.is_some() {
-            format!("WHERE run IN ({})", team_runs(workspace))
-        } else {
-            String::new()
+        let filter = match (team_only, workspace) {
+            (true, w) => format!("WHERE run IN ({})", team_runs(w)),
+            // Any mate's runs in workspace `n`: where the run started, or a
+            // merge card one of its mates filed.
+            (false, Some(n)) => format!(
+                "WHERE run IN (SELECT id FROM runs WHERE workspace = {n}
+                   UNION SELECT g.run FROM merges g JOIN mates m ON m.id = g.mate_id
+                   WHERE g.run IS NOT NULL AND m.workspace = {n})"
+            ),
+            (false, None) => String::new(),
         };
         let mut stmt = inner.db.prepare(&format!(
             "SELECT run, MIN(created_at), MAX(created_at) FROM handoffs {filter}
