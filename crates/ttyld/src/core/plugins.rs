@@ -27,6 +27,14 @@ pub(crate) struct Entry {
     pub path: PathBuf,
     pub source: String,
     pub installed_at: i64,
+    /// `false` when the owner switched it off: it stays in ttyl, but no
+    /// session loads it. Lists from before the switch existed have none.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -43,7 +51,7 @@ fn store_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("plugins")
 }
 
-/// The plugins every session loads, in the order they were added.
+/// The plugins ttyl holds, switched on or off, in the order they were added.
 pub(crate) fn load(data_dir: &Path) -> Vec<Entry> {
     std::fs::read_to_string(list_path(data_dir))
         .ok()
@@ -237,6 +245,7 @@ pub(crate) fn describe(e: &Entry) -> PluginView {
         agents,
         mcp_servers,
         hooks,
+        enabled: e.enabled,
     }
 }
 
@@ -548,7 +557,10 @@ impl Core {
         let root = find_root(&fetched, plugin)?;
         let name = plugin_name(&root, plugin)?;
         let mut list = load(&self.cfg.data_dir);
-        let replacing = list.iter().any(|e| e.name == name);
+        let existing = list.iter().find(|e| e.name == name);
+        let replacing = existing.is_some();
+        // An update keeps the owner's switch.
+        let enabled = existing.is_none_or(|e| e.enabled);
         if !replacing && list.len() >= MAX_PLUGINS {
             return Err(CoreError::BadRequest(format!(
                 "ttyl holds up to {MAX_PLUGINS} plugins; remove one first"
@@ -571,11 +583,36 @@ impl Core {
             path: dest,
             source: raw.trim().to_owned(),
             installed_at: now_ms(),
+            enabled,
         };
         list.retain(|e| e.name != name);
         list.push(entry.clone());
         save(&self.cfg.data_dir, &list)?;
         Ok(describe(&entry))
+    }
+
+    /// Switches a plugin off for every mate, or back on. Its files stay;
+    /// sessions pick the change up on their next turn.
+    pub fn set_plugin_enabled(&self, name: &str, enabled: bool) -> Result<PluginView> {
+        let mut list = load(&self.cfg.data_dir);
+        let Some(e) = list.iter_mut().find(|e| e.name == name) else {
+            return Err(CoreError::NotFound(format!("no plugin named `{name}`")));
+        };
+        if e.enabled != enabled {
+            e.enabled = enabled;
+            save(&self.cfg.data_dir, &list)?;
+            let what = if enabled {
+                "plugin_enabled"
+            } else {
+                "plugin_disabled"
+            };
+            Self::audit(&self.lock(), what, None, name);
+            self.emit(StreamEvent::Plugins {
+                plugins: self.plugins(),
+            });
+        }
+        let e = list.iter().find(|e| e.name == name).unwrap();
+        Ok(describe(e))
     }
 
     /// Removes a plugin from every mate. Sessions drop it on their next turn.

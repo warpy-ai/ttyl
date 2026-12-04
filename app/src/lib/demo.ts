@@ -949,6 +949,8 @@ export function createDemoBridge(): Shell {
   // `?github=off` starts with GitHub not connected (the ttyl GitHub App flow).
   if (typeof location === 'undefined' || new URLSearchParams(location.search).get('github') !== 'off') conns.set('*/github', 'connected')
   const only = new Map<string, string[]>([['linear', ['code', 'default']]])
+  // Connections switched off (`PATCH /v1/integrations/{id}`), by `scope/id`.
+  const off = new Set<string>()
   const integrationView = (iid: string, profile: string): IntegrationView => {
     const [, name, blurb, category, signIn] = CATALOG.find((c) => c[0] === iid)!
     const app = iid === 'slack' || iid === 'github' ? iid : iid === 'outlook' ? 'microsoft' : 'google'
@@ -984,6 +986,7 @@ export function createDemoBridge(): Shell {
       ...(state === 'expired' ? { note: 'Sentry refused the saved sign-in' } : {}),
       ...(customAddress.has(iid) ? { custom: true, address: customAddress.get(iid) } : {}),
       ...(signIn === 'github_app' ? { install_url: github.install_url ?? undefined } : {}),
+      ...(off.has(`${scope}/${iid}`) ? { enabled: false } : {}),
     }
   }
   const customApi = (method: string, cid: string | undefined, body: unknown): unknown => {
@@ -993,6 +996,7 @@ export function createDemoBridge(): Shell {
       CATALOG.splice(at, 1)
       customAddress.delete(cid!)
       for (const k of [...conns.keys()]) if (k.endsWith(`/${cid}`)) conns.delete(k)
+      for (const k of [...off]) if (k.endsWith(`/${cid}`)) off.delete(k)
       only.delete(cid!)
       events.emit({ type: 'integration_removed', id: cid! })
       return null
@@ -2301,7 +2305,7 @@ export function createDemoBridge(): Shell {
     }
     if (res === 'integrations') {
       const q = new URLSearchParams(path.split('?')[1] ?? '')
-      const b = (body ?? {}) as { profile?: string; client_id?: string; profiles?: string[] | null }
+      const b = (body ?? {}) as { profile?: string; client_id?: string; profiles?: string[] | null; enabled?: boolean }
       const profile = q.get('profile') ?? b.profile ?? 'default'
       if (!rid && method === 'GET') return CATALOG.map(([iid]) => integrationView(iid, profile)) as T
       if (!CATALOG.some((c) => c[0] === rid)) fail(`no integration named \`${rid}\``)
@@ -2355,7 +2359,17 @@ export function createDemoBridge(): Shell {
         for (const s of shared) emitIntegration(s, '*')
         return shared.map((s) => integrationView(s, 'default')) as T
       }
+      if (!sub && method === 'PATCH') {
+        const v = integrationView(rid!, profile)
+        if (v.state === 'disconnected') fail(`${v.name} isn't connected`)
+        const scope = v.shared || profile === '*' ? '*' : profile
+        if (b.enabled === false) off.add(`${scope}/${rid}`)
+        else off.delete(`${scope}/${rid}`)
+        emitIntegration(rid!, scope)
+        return integrationView(rid!, profile) as T
+      }
       if (method === 'DELETE') {
+        off.delete(`${profile}/${rid}`)
         conns.delete(`${profile}/${rid}`)
         emitIntegration(rid!, profile)
         return integrationView(rid!, profile) as T

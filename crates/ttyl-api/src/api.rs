@@ -1599,6 +1599,22 @@ pub struct IntegrationView {
     /// account or organizations and picks its repositories.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_url: Option<String>,
+    /// `false` when the owner switched the connection off: it stays signed
+    /// in, but mates don't get it until it is switched back on.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// `PATCH /v1/plugins/{name}` and `PATCH /v1/integrations/{id}`: switch a
+/// plugin or a connected app off for every mate, or back on. Nothing is
+/// removed: the plugin's files and the app's sign-in stay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetEnabled {
+    pub enabled: bool,
 }
 
 /// Adds an MCP server that isn't in the catalog, for every profile or the
@@ -2786,6 +2802,9 @@ pub struct PluginView {
     /// Whether it has hooks, which run commands on the owner's Mac.
     #[serde(default)]
     pub hooks: bool,
+    /// `false` when the owner switched it off: mates don't load it.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

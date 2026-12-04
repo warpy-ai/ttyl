@@ -841,6 +841,68 @@ async fn apps_without_a_sign_in_connect_at_once() {
     );
 }
 
+#[tokio::test]
+async fn switching_an_app_off_keeps_its_sign_in() {
+    let fake = fake_provider(false).await;
+    let mut s = setup(vec![provider("fake", &fake, Registration::Dynamic)]);
+    // Nothing to switch before it is connected.
+    assert!(matches!(
+        s.integ.set_enabled("fake", "default", false),
+        Err(CoreError::NotFound(_))
+    ));
+    let url = s
+        .integ
+        .connect("fake", SHARED, None)
+        .await
+        .unwrap()
+        .auth_url;
+    let state = query_param(&url, "state").unwrap();
+    browser_returns(&url, &format!("code=good&state={state}")).await;
+    let token = s.store.get("token:*:fake").unwrap();
+    assert!(token.is_some());
+    assert!(fragment(&s, "default")["mcpServers"]["fake"].is_object());
+    assert!(s.integ.list("default").unwrap()[0].enabled);
+    while s.events.try_recv().is_ok() {}
+
+    // Off from a profile's list switches the shared connection off.
+    let v = s.integ.set_enabled("fake", "default", false).unwrap();
+    assert!(!v.enabled && v.shared);
+    assert_eq!(v.state, IntegrationState::Connected);
+    for p in ["default", "work"] {
+        assert_eq!(fragment(&s, p)["mcpServers"], json!({}));
+        assert!(s.integ.connected(p).is_empty());
+        assert!(!s.integ.list(p).unwrap()[0].enabled);
+    }
+    assert!(matches!(
+        s.events.try_recv(),
+        Ok(StreamEvent::Integration { integration }) if !integration.enabled
+    ));
+    // The sign-in and the connection stay; the state file says so.
+    assert_eq!(s.store.get("token:*:fake").unwrap(), token);
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(s.data.join("integrations/state.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(saved["profiles"]["*"]["fake"]["enabled"], false);
+
+    // Back on.
+    assert!(s.integ.set_enabled("fake", SHARED, true).unwrap().enabled);
+    assert!(fragment(&s, "work")["mcpServers"]["fake"].is_object());
+    assert_eq!(s.integ.connected("default"), ["fake"]);
+}
+
+#[test]
+fn connections_from_before_the_switch_are_on() {
+    let v: IntegrationView = serde_json::from_value(json!({
+        "id": "x", "name": "X", "blurb": "", "profile": "default",
+        "state": "connected", "needs_app": false
+    }))
+    .unwrap();
+    assert!(v.enabled);
+    let e: Entry = serde_json::from_value(json!({ "connected_at": 1 })).unwrap();
+    assert!(e.enabled);
+}
+
 /// An MCP server that answers `initialize` with `status`.
 async fn probe_server(status: u16) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
