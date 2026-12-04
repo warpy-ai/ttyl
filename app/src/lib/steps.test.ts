@@ -78,6 +78,11 @@ describe('summary', () => {
     expect(summary([tool('Bash a'), error('boom')])).toBe('Ran 1 command, 1 failed')
   })
 
+  test('a group of only errors says it failed', () => {
+    expect(summary([error('boom')])).toBe('1 failed')
+    expect(summary([error('boom'), error('again')], true)).toBe('2 failed')
+  })
+
   test('live words it as still going', () => {
     expect(summary([tool('Bash a'), tool('Bash b'), tool('Bash c')], true)).toBe('Running 3 commands')
     expect(summary([tool('Read a'), tool('Read b'), tool('Edit c')], true)).toBe('Reading 2 files, editing 1 file')

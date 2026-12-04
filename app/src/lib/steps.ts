@@ -85,7 +85,7 @@ export function summary(steps: SubagentEntry[], live = false): string {
   }
   // Map keeps first-seen order, and the sort is stable, so ties go to the earlier kind.
   const kinds = [...counts].sort((a, b) => b[1] - a[1])
-  if (!kinds.length) return live ? t('Thinking') : t('Thought')
+  if (!kinds.length) return failed ? tn(failed, '1 failed', '{n} failed') : live ? t('Thinking') : t('Thought')
   const shown = kinds.slice(0, 2)
   const rest = kinds.slice(2).reduce((sum, [, n]) => sum + n, 0)
   let line = shown.map(([k, n], i) => (i ? lower(PHRASE[k](n, live)) : PHRASE[k](n, live))).join(', ')
