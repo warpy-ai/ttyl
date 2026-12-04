@@ -7216,3 +7216,30 @@ mod router;
 mod routes;
 mod team;
 mod undo;
+
+#[tokio::test]
+async fn a_mates_browser_call_is_answered_on_its_channel_only() {
+    use ttyl_api::channel::BrowserCall;
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, _rx) = connect(&f.core, &a.id);
+    let tabs = f.core.on_browser(&a.id, conn, 7, BrowserCall::Tabs).await;
+    assert!(
+        matches!(&tabs, Some(DaemonFrame::Browser { req: 7, text, png_b64: None }) if text.starts_with("No tabs")),
+        "{tabs:?}"
+    );
+    let snap = f
+        .core
+        .on_browser(&a.id, conn, 8, BrowserCall::Snapshot { tab: None })
+        .await;
+    assert!(
+        matches!(&snap, Some(DaemonFrame::Ack { req: 8, ok: false, error: Some(e), .. }) if e.contains("browser_open")),
+        "{snap:?}"
+    );
+    assert_eq!(
+        f.core
+            .on_browser(&a.id, conn + 1, 9, BrowserCall::Tabs)
+            .await,
+        None
+    );
+}

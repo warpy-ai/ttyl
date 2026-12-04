@@ -4,6 +4,7 @@ pub mod agents;
 pub mod alerts;
 pub mod api;
 pub mod awake;
+pub mod browser;
 pub mod core;
 pub mod cron;
 pub mod db;

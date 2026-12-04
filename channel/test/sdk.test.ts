@@ -624,6 +624,16 @@ describe('compliance', () => {
       'mcp__ttyl__close_helper',
       'mcp__ttyl__start_branch',
       'mcp__ttyl__request_merge',
+      'mcp__ttyl__browser_open',
+      'mcp__ttyl__browser_tabs',
+      'mcp__ttyl__browser_navigate',
+      'mcp__ttyl__browser_snapshot',
+      'mcp__ttyl__browser_act',
+      'mcp__ttyl__browser_screenshot',
+      'mcp__ttyl__browser_console',
+      'mcp__ttyl__browser_evaluate',
+      'mcp__ttyl__browser_wait_for',
+      'mcp__ttyl__browser_close',
     ])
     expect(o.disallowedTools).toContain('AskUserQuestion')
   })
