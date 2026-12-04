@@ -18,14 +18,14 @@
 /* The slice of Tailwind's preflight the components assume, kept inside them. */
 @layer base {
   :is([data-slot='code-block'], [data-slot='ai-status'], [data-slot='matrix-orb'], [data-slot='streaming-response'],
-    [data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar']),
+    [data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar'], [data-slot='model-picker']),
   :is([data-slot='code-block'], [data-slot='ai-status'], [data-slot='matrix-orb'], [data-slot='streaming-response'],
-    [data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar']) * {
+    [data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar'], [data-slot='model-picker']) * {
     margin: 0;
     padding: 0;
     border: 0 solid;
   }
-  :is([data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar']) button,
+  :is([data-slot='web-search'], [data-slot='github-activity'], [data-slot='proximity-sidebar'], [data-slot='model-picker']) button,
   [data-slot='code-block-copy'] {
     background: transparent;
     cursor: pointer;

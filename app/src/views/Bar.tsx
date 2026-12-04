@@ -39,6 +39,7 @@ import { allCommands, matchCommands, onCommandsChanged, parseCommand, type Comma
 import { EFFORTS, MODES, modelLabel, runningOf, settingsLabel } from '../lib/commands-builtin.ts'
 import { agentOf, agentView, loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
+import { ModelPicker, type PickerModel } from '../components/rare/model-picker.tsx'
 import { watchPlugins } from '../lib/commands-plugins.ts'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
@@ -1819,13 +1820,9 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             for (const id of ids)
               void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
           }}
-          open={modelMenu}
-          setOpen={setModelMenu}
-          onPick={(m) => {
-            setModelMenu(false)
-            void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))
-            input.current?.focus()
-          }}
+          onOpenChange={setModelMenu}
+          returnFocus={() => input.current?.focus()}
+          onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
         />
         <button
           className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
@@ -1854,16 +1851,23 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   )
 }
 
-/** The model the addressed mate runs on, and a menu to switch it. */
+/** A model's row id in the picker: Claude on the profile's model is `null` to ttyld.
+ * Printable on purpose: `CSS.escape` turns U+0000 into U+FFFD, so a NUL id never
+ * matches the picker's `[data-id]` lookup and the close animation can't fold back. */
+const DEFAULT_ROW = '__ttyl_default__'
+
+/** The model the addressed mate runs on, and Rare UI's model picker to switch
+ * it. With one mate addressed, its effort and permissions sit in the picker's
+ * footer: setting them leaves the picker open; picking a model closes it. */
 function ModelPick({
   agents,
   current,
   mate,
   forNew,
-  open,
-  setOpen,
+  onOpenChange,
   onPick,
   onSettings,
+  returnFocus,
 }: {
   /** What ttyld lists: every agent, whether this Mac has it, and its models. */
   agents: AgentView[]
@@ -1871,10 +1875,10 @@ function ModelPick({
   /** The addressed mate, when exactly one is: its effort and mode show too. */
   mate: MateView | null
   forNew: boolean
-  open: boolean
-  setOpen(o: boolean): void
+  onOpenChange(open: boolean): void
   onPick(model: string | null): void
   onSettings(patch: { effort?: string; permission_mode?: PermissionMode }): void
+  returnFocus(): void
 }) {
   const effort = mate?.effort ?? null
   const mode = mate?.permission_mode ?? 'ask'
@@ -1882,79 +1886,82 @@ function ModelPick({
   const effortReaches = agentView(on)?.effort ?? on === 'claude'
   const shown = [...offeredAgents(agents), ...agents.filter((a) => a.id === on && !a.installed)]
   const missing = agents.filter((a) => !shown.includes(a))
-  // One agent's models are listed at a time (the mate's, until another is
-  // opened); each other agent folds to its line.
-  const [unfolded, setUnfolded] = useState<string | null>(null)
-  const listing = unfolded ?? on
-  return (
-    <div className="model-pick">
-      <button
-        className="model-btn mono"
-        title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        <AgentIcon agent={on} size={13} />
-        {mate ? settingsLabel(current, effortReaches ? effort : null, mode) : modelLabel(current)}
-      </button>
-      {open && (
-        <div className="model-menu menu glass" role="menu" onMouseLeave={() => setOpen(false)}>
-          <div className="menu-head">{forNew ? t('Next new mate') : t('Model')}</div>
-          {shown.map((a) => (
-            <div key={a.id} role="group" aria-label={a.label}>
-              <button className="agent-head" role="menuitem" aria-expanded={a.id === listing} onClick={() => setUnfolded(a.id)}>
-                <AgentIcon agent={a.id} size={12} /> {a.label}{' '}
-                <span className="maker dim">{a.id === listing ? a.maker : tn(a.models.length, '{n} model', '{n} models')}</span>
+  const models: PickerModel[] = shown.flatMap((a) => {
+    const rows: PickerModel[] = a.models.map((m) => ({
+      id: m.id ?? DEFAULT_ROW,
+      name: say(m.label),
+      provider: a.label,
+      icon: <AgentIcon agent={a.id} size={15} />,
+      description: say(m.hint) || say(m.label),
+      keywords: `${a.maker} ${m.id ?? ''}`,
+    }))
+    // A model set with /model that the agent doesn't list still shows, checked.
+    if (a.id === on && current && !a.models.some((m) => m.id === current))
+      rows.push({ id: current, name: modelLabel(current), provider: a.label, icon: <AgentIcon agent={a.id} size={15} />, description: t('set with /model') })
+    return rows
+  })
+  const footer = (
+    <>
+      {mate && effortReaches && (
+        <div className="picker-row">
+          <span className="picker-label">{t('Effort')}</span>
+          <div className="picker-seg" role="radiogroup" aria-label={t('Effort')}>
+            {EFFORTS.map((e) => (
+              <button
+                key={e.label}
+                type="button"
+                role="radio"
+                aria-checked={e.id === effort}
+                className={e.id === effort ? 'on' : ''}
+                title={e.hint || e.label}
+                onClick={() => onSettings({ effort: e.id ?? '' })}
+              >
+                {e.id === null ? t('Default') : e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
               </button>
-              {a.id === listing &&
-                a.models.map((m) => (
-                  <button key={m.id ?? ''} role="menuitemradio" aria-checked={m.id === current} className={m.id === current ? 'on' : ''} onClick={() => onPick(m.id)}>
-                    {say(m.label)} <span className="dim">{say(m.hint)}</span>
-                  </button>
-                ))}
-              {a.id === listing && a.id === on && current && !a.models.some((m) => m.id === current) && (
-                <button role="menuitemradio" aria-checked className="on">
-                  {modelLabel(current)} <span className="dim">{t('set with /model')}</span>
-                </button>
-              )}
-            </div>
-          ))}
-          {missing.length > 0 && (
-            <div className="missing dim">
-              {t('Not on this Mac: {names}. Install one and sign in to it, and it shows here.', { names: missing.map((a) => a.label).join(', ') })}
-            </div>
-          )}
-          {mate && (
-            <>
-              {effortReaches && <div className="menu-head">{t('Effort')}</div>}
-              {effortReaches && (
-              <div className="menu-row" role="group" aria-label={t('Effort')}>
-                {EFFORTS.map((e) => (
-                  <button
-                    key={e.label}
-                    role="menuitemradio"
-                    aria-checked={e.id === effort}
-                    className={e.id === effort ? 'on' : ''}
-                    title={e.hint || e.label}
-                    onClick={() => onSettings({ effort: e.id ?? '' })}
-                  >
-                    {e.id === null ? t('Default') : e.id === 'xhigh' ? 'XHigh' : e.id === 'medium' ? t('Med') : e.label}
-                  </button>
-                ))}
-              </div>
-              )}
-              <div className="menu-head">{t('Permissions')}</div>
-              {MODES.map((m) => (
-                <button key={m.id} role="menuitemradio" aria-checked={m.id === mode} className={m.id === mode ? 'on' : ''} onClick={() => onSettings({ permission_mode: m.id })}>
-                  {m.label} <span className="dim">{m.hint}</span>
-                </button>
-              ))}
-            </>
-          )}
+            ))}
+          </div>
         </div>
       )}
-    </div>
+      {mate && (
+        <div className="picker-row">
+          <span className="picker-label">{t('Permissions')}</span>
+          <div className="picker-seg" role="radiogroup" aria-label={t('Permissions')}>
+            {MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                role="radio"
+                aria-checked={m.id === mode}
+                className={m.id === mode ? 'on' : ''}
+                title={m.hint}
+                onClick={() => onSettings({ permission_mode: m.id })}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {missing.length > 0 && (
+        <div className="picker-missing">
+          {t('Not on this Mac: {names}. Install one and sign in to it, and it shows here.', { names: missing.map((a) => a.label).join(', ') })}
+        </div>
+      )}
+    </>
+  )
+  return (
+    <ModelPicker
+      className="model-pick"
+      models={models}
+      value={current ?? DEFAULT_ROW}
+      label={mate ? settingsLabel(current, effortReaches ? effort : null, mode) : modelLabel(current)}
+      title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
+      width={372}
+      footer={footer}
+      onOpenChange={onOpenChange}
+      returnFocus={returnFocus}
+      onChange={(id) => onPick(id === DEFAULT_ROW ? null : id)}
+    />
   )
 }
 

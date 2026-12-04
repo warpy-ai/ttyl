@@ -1671,24 +1671,18 @@ small.warn { font-size: 11px; color: color-mix(in srgb, var(--ask) 60%, var(--te
 .workspace-settings .env-rows { max-height: none; }
 .workspace-settings .env-rows .key, .workspace-settings .env-rows input { font-size: 13px; }
 
-.model-pick { position: relative; flex: none; }
-.model-btn {
-  height: 26px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--fill-soft);
-  color: var(--text-dim);
-  font-size: 11px;
-}
-.model-btn:hover, .model-btn[aria-expanded='true'] { color: var(--text); background: var(--fill); }
-.model-menu { position: absolute; right: 0; bottom: calc(100% + 10px); min-width: 200px; }
-.model-menu button.on { font-weight: 600; }
-.model-menu button .dim { font-size: 11px; margin-left: 6px; }
-.model-menu { min-width: 330px; z-index: 40; background: var(--solid); }
-.model-menu .menu-row { display: flex; flex-wrap: nowrap; gap: 2px; padding: 0 4px 4px; }
-.model-menu .menu-row button { width: auto; padding: 4px 8px; border-radius: 6px; font-size: 12px; }
-.model-menu .menu-row button.on { background: var(--fill); }
+.model-pick { flex: none; }
+/* Rare UI's model picker (components/rare/model-picker.tsx), sized for the bar. */
+.model-pick > button { height: 26px; gap: 6px; padding: 0 6px 0 8px; border-radius: 8px; background: var(--fill-soft); color: var(--text-dim); font: 500 11.5px var(--font); }
+.model-pick > button:hover { color: var(--text); background: var(--fill); }
+/* The footer: the mate's effort and permissions. Clicking them keeps it open. */
+.model-pick .picker-row { display: flex; align-items: center; gap: 8px; }
+.model-pick .picker-label { flex: none; width: 72px; font-size: 11px; color: var(--text-dim); }
+.model-pick .picker-seg { display: flex; flex: 1; min-width: 0; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill-soft); }
+.model-pick .picker-seg button { flex: 1 1 auto; min-width: 0; padding: 3px 4px; border-radius: 6px; font: 500 11px var(--font); color: var(--text-dim); white-space: nowrap; text-align: center; }
+.model-pick .picker-seg button:hover { color: var(--text); }
+.model-pick .picker-seg button.on { background: var(--fill); color: var(--text); font-weight: 600; }
+.model-pick .picker-missing { font-size: 11px; line-height: 1.4; color: var(--faint); }
 
 /* Plugins tab */
 .plugin-commands { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
@@ -1876,13 +1870,6 @@ button.route-chip:hover span { text-decoration: underline; }
 /* Agent marks (components/AgentIcon.tsx) */
 .agent-icon { display: inline-flex; flex: none; vertical-align: -2px; color: var(--text); }
 .agent-icon svg { width: 100%; height: 100%; display: block; }
-.model-btn .agent-icon { margin-right: 5px; }
-/* An agent's line in the model menu; its models list under it when open. */
-.model-menu { max-height: min(70vh, 620px); overflow-y: auto; }
-.model-menu button.agent-head { display: flex; align-items: center; gap: 6px; padding: 6px 10px 3px; font-size: 11px; color: var(--text-dim); }
-.model-menu button.agent-head[aria-expanded='false'] { color: var(--text); font-size: 12.5px; padding: 5px 10px; }
-.model-menu .agent-head .maker { margin-left: auto; font-weight: 400; }
-.model-menu .missing { padding: 6px 10px 8px; font-size: 11px; line-height: 1.4; }
 .box-header .agent-icon { margin-right: 4px; opacity: .9; }
 /* Phone: pair a phone over Tailscale (views/Phone.tsx). */
 .phone-tab { display: flex; flex-direction: column; gap: 12px; }
