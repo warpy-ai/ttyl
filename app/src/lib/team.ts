@@ -7,21 +7,23 @@ import type { HandoffView, MergeView, RunView, SessionView } from './types.ts'
 import { t, tn } from './i18n/index.ts'
 
 /**
- * The newest runs, kept current. A handoff changes a run's active step, so
- * the list is read again after one; a session event says who has a step now.
+ * The newest runs, kept current: every workspace's, or only `workspace`'s.
+ * A handoff changes a run's active step, so the list is read again after
+ * one; a session event says who has a step now.
  */
-export function useRuns(bridge: Shell): RunView[] {
+export function useRuns(bridge: Shell, workspace?: number): RunView[] {
   const [runs, setRuns] = useState<RunView[]>([])
   useEffect(() => {
     let live = true
     const load = () =>
       bridge
-        .api<RunView[]>('GET', '/v1/runs?limit=5')
+        .api<RunView[]>('GET', `/v1/runs?limit=5${workspace ? `&workspace=${workspace}` : ''}`)
         .then((rs) => live && setRuns(rs))
         .catch(() => {})
     void load()
     const off = bridge.onEvent((ev) => {
-      if (ev.type === 'handoff') (setRuns((rs) => applyHandoff(rs, ev.handoff)), void load())
+      // A run it doesn't list yet may be another workspace's: the reload says.
+      if (ev.type === 'handoff') (setRuns((rs) => (workspace && !rs.some((r) => r.id === ev.handoff.run) ? rs : applyHandoff(rs, ev.handoff))), void load())
       else if (ev.type === 'merge') setRuns((rs) => applyMerge(rs, ev.merge))
       else if (ev.type === 'session') setRuns((rs) => applySession(rs, ev.session))
     })
@@ -29,7 +31,7 @@ export function useRuns(bridge: Shell): RunView[] {
       live = false
       off()
     }
-  }, [bridge])
+  }, [bridge, workspace])
   return runs
 }
 

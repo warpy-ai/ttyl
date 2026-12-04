@@ -634,7 +634,12 @@ fn handle(app: &AppHandle, daemon: &Daemon, ev: &StreamEvent) {
             let fresh = merge.state == MergeState::Open
                 && daemon.merges_seen.lock().unwrap().insert(merge.id.clone());
             if fresh {
-                windows::tell(app, windows::Show::Huddle);
+                windows::tell(
+                    app,
+                    windows::Show::Merge {
+                        mate_id: merge.mate_id.clone(),
+                    },
+                );
             }
         }
         // ttyld decides what deserves a notification; this Mac applies

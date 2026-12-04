@@ -31,6 +31,9 @@ pub enum Show {
     Setup,
     /// The team stand-up.
     Huddle,
+    /// A mate's fresh merge card: the window shows the stand-up when that
+    /// mate is in the workspace on screen.
+    Merge { mate_id: String },
     /// Tile every open session again.
     Arrange,
 }

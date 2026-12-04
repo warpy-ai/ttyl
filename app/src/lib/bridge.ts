@@ -46,6 +46,8 @@ export type Show =
   | { kind: 'settings'; tab: string }
   | { kind: 'setup' }
   | { kind: 'huddle' }
+  /** A mate's fresh merge card: the stand-up, when that mate is in the workspace you're in. */
+  | { kind: 'merge'; mate_id: string }
   | { kind: 'arrange' }
 
 /** The outside world: the Tauri shell in the app, the demo daemon in a browser. */

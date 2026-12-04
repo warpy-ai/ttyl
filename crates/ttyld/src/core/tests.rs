@@ -2480,6 +2480,30 @@ fn in_ws(core: &Core, name: &str, profile: Option<&str>, ws: u32) -> MateView {
 }
 
 #[tokio::test]
+async fn a_workspaces_runs_are_any_of_its_mates_runs_and_no_others() {
+    let f = fixture();
+    let lead = in_ws(&f.core, "lead", None, 2);
+    let dev = in_ws(&f.core, "dev", None, 2);
+    let lead3 = in_ws(&f.core, "lead", None, 3);
+    let dev3 = in_ws(&f.core, "dev", None, 3);
+    for (from, to_name) in [(&lead, "dev"), (&lead3, "dev")] {
+        let (c, _rx) = connect(&f.core, &from.id);
+        f.core.send(to(&[&from.id], "take it")).unwrap();
+        handoff(&f.core, &from.id, c, to_name, "build the thing").unwrap();
+    }
+    let _ = (dev, dev3);
+    // Not team mates (pm, eng, review): the team filter has none of them.
+    assert!(f.core.runs(10, true, Some(2)).unwrap().is_empty());
+    let in2 = f.core.runs(10, false, Some(2)).unwrap();
+    let in3 = f.core.runs(10, false, Some(3)).unwrap();
+    assert_eq!((in2.len(), in3.len()), (1, 1));
+    assert_ne!(in2[0].id, in3[0].id);
+    assert_eq!(in2[0].steps[0].from_id, lead.id);
+    assert!(f.core.runs(10, false, Some(4)).unwrap().is_empty());
+    assert_eq!(f.core.runs(10, false, None).unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn each_workspace_has_its_own_team_and_handoffs_stay_inside_it() {
     let f = fixture();
     // Names repeat across workspaces, never inside one.
