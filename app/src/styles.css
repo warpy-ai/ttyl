@@ -2392,19 +2392,11 @@ body { background: var(--window-bg); }
   .box-header { gap: 4px; padding: 0 6px 0 10px; }
   .box-header > .icon-btn { width: 22px; }
 }
-/* Near the minimum, Minimize and Focus step aside (⌘M and ⌘⇧F still work). */
+/* Near the minimum, the agent icon steps aside. */
 @container box (max-width: 360px) {
-  .box-header .title .agent-icon, .box-header > .icon-btn.spare { display: none; }
+  .box-header .title .agent-icon { display: none; }
 }
 
-.session-tabs { display: flex; align-items: center; gap: 2px; padding: 0 8px 6px; flex: none; position: relative; border-bottom: 1px solid var(--edge); }
-.session-tab { display: inline-flex; align-items: center; border-radius: 6px; color: var(--text-dim); }
-.session-tab > button, button.session-tab {
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px;
-  background: none; color: inherit; font: 500 12px/1 var(--font); cursor: default; white-space: nowrap;
-}
-.session-tab:hover { color: var(--text); background: var(--fill-soft); }
-.session-tab.on { color: var(--text); background: var(--fill); }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
 .tab-dot.ask { background: var(--ask); }
 .session-body { flex: 1; min-height: 0; display: flex; position: relative; }
@@ -2683,26 +2675,22 @@ body { background: var(--window-bg); }
   .box.pane, .box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * { transition: none; }
 }
 
-/* Stream, Terminal and Neovim are modes of one session: a row of symbols,
-   no pills and no add. The one you are in is bright with a mark under it;
-   the others are faint until you point at them. */
-.box-header .session-tabs { flex: none; border: 0; background: none; padding: 0; gap: 0; }
-.box-header button.session-tab {
-  position: relative; width: 24px; height: 24px; padding: 0; justify-content: center;
-  border-radius: 6px; color: var(--faint); background: none; box-shadow: none;
-}
-.box-header button.session-tab:hover { color: var(--text-dim); background: var(--fill-soft); }
-.box-header button.session-tab.on { color: var(--text); background: none; box-shadow: none; }
-.box-header button.session-tab.on::after {
-  content: ''; position: absolute; left: 50%; bottom: 0; width: 10px; height: 2px; margin-left: -5px;
-  border-radius: 1px; background: var(--mate, var(--text));
-}
-.box-header .session-tab.exited { opacity: 0.5; }
-.box-header .session-tab .tab-dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; }
-.box-header .session-tab .tab-count {
-  position: absolute; right: 1px; bottom: 1px; font-size: 8.5px; line-height: 1; font-weight: 600;
-  font-variant-numeric: tabular-nums; color: inherit;
-}
+/* The header keeps two controls and a close: one switch for Stream,
+   terminals and Neovim, and one menu for the rest. The switch shows the
+   view you are in; the menu and the close show only on the focused box or
+   under the pointer, as Rex's pane controls do. */
+.header-menu { position: relative; flex: none; display: inline-flex; }
+.header-menu > .icon-btn { position: relative; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; color: var(--text-dim); }
+.header-menu > .icon-btn:hover, .header-menu > .icon-btn.on { color: var(--text); background: var(--fill-soft); }
+.header-menu > .icon-btn .tab-dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; }
+.header-menu > .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 200px; background: var(--solid); }
+.header-menu > .menu button { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.header-menu > .menu button[aria-checked='true'] { background: var(--fill); }
+.header-menu > .menu button.exited .mono { text-decoration: line-through; opacity: 0.7; }
+.header-menu > .menu .mono { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-menu > .menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.header-menu > .menu .menu-ico { width: 12px; text-align: center; }
+.box.pane:not(.focused):not(:hover) .box-more { display: none; }
 
 /* The session, branch and pull requests, at the foot like a status line. */
 .box-meta {

@@ -1,5 +1,5 @@
 // One mate as a session in the one window: its stream first (the mate's
-// box), then the terminals the session owns, picked by a row of mode symbols.
+// box), then the terminals the session owns, picked from one header button.
 // Mates can open tabs too (a dev server in Run, a file in nvim); those
 // never take the keyboard from you, they just show up with a dot.
 
@@ -11,9 +11,9 @@ import { t } from '../lib/i18n/index.ts'
 import { keyIndex, matches } from '../lib/keys.ts'
 import { Box } from './Box.tsx'
 import { TerminalView } from './TerminalView.tsx'
+import { HeaderMenu } from './HeaderMenu.tsx'
 
 export type SessionTab = 'stream' | string
-type Mode = 'stream' | 'shell' | 'nvim' | 'run'
 
 const NO_TERMS: TermView[] = []
 
@@ -137,52 +137,59 @@ export function SessionPane({ bridge, state, mate, focused, expanded, focusMode 
     return () => window.removeEventListener('keydown', onKey, true)
   })
 
-  // Stream, Terminal and Neovim are modes of one session, not tabs to add:
-  // a fixed row of symbols that marks where you are. Picking a mode with
-  // nothing behind it opens it; picking the mode you are in again walks its
-  // terminals. Run shows only while a command runs.
-  const ofKind = (k: Mode) => terms.filter((x) => (k === 'shell' ? x.kind !== 'run' && x.kind !== 'nvim' : x.kind === k))
-  const current: Mode = tab === 'stream' ? 'stream' : (terms.find((x) => x.id === tab)?.kind as Mode | undefined) ?? 'shell'
-  const pickMode = (k: Mode) => {
-    if (k === 'stream') return pick('stream')
-    const list = ofKind(k)
-    if (!list.length) return void open(k === 'run' ? 'shell' : k)
-    const at = list.findIndex((x) => x.id === tab)
-    pick(list[(at + 1) % list.length]!.id)
+  // Stream, Terminal and Neovim are one control: a button that shows where
+  // you are, and a short menu of the session's views (the stream, each open
+  // terminal) and what you can open. ⌃Tab still walks them without the menu.
+  const [menu, setMenu] = useState(false)
+  const here = terms.find((x) => x.id === tab)
+  const kindName: Record<TermView['kind'], string> = { shell: t('Terminal'), run: t('Run'), nvim: t('Neovim') }
+  const choose = (act: () => void) => () => {
+    setMenu(false)
+    act()
   }
-  const modes: Mode[] = ['stream', 'shell', 'nvim', ...(ofKind('run').length ? (['run'] as const) : [])]
-  const label: Record<Mode, string> = { stream: t('Stream'), shell: t('Terminal'), nvim: t('Neovim'), run: t('Run') }
-  const key: Partial<Record<Mode, string>> = { shell: '⌘T' }
   const tabs = (
-    <div className="session-tabs" role="tablist" aria-label={t('Session tabs')}>
-      {modes.map((k) => {
-        const list = k === 'stream' ? [] : ofKind(k)
-        const on = current === k
-        const here = list.find((x) => x.id === tab)
-        const tip = [
-          key[k] ? `${label[k]} (${key[k]})` : label[k],
-          here ? `${here.command.join(' ')}\n${here.cwd}` : '',
-          list.length > 1 ? t('{n} open: click again for the next', { n: list.length }) : '',
-          k !== 'stream' && !list.length ? t('Opens one in the workspace') : '',
-          on && k !== 'stream' ? t('⌘⇧W closes it') : '',
-        ].filter(Boolean).join('\n')
-        return (
-          <button
-            key={k}
-            role="tab"
-            aria-selected={on}
-            aria-label={label[k]}
-            title={tip}
-            className={`session-tab mode-${k}${on ? ' on' : ''}${list.length ? ' open' : ''}${here?.exited != null ? ' exited' : ''}`}
-            onClick={() => pickMode(k)}
-          >
-            <KindIcon kind={k} />
-            {list.length > 1 && <span className="tab-count">{list.length}</span>}
-            {list.some((x) => fresh.has(x.id)) && <span className="tab-dot" aria-label={t('new')} />}
-          </button>
-        )
-      })}
-    </div>
+    <HeaderMenu
+      open={menu}
+      setOpen={setMenu}
+      className="session-switch"
+      label={here ? `${kindName[here.kind]}: ${here.title}` : t('Stream')}
+      title={t('Stream, terminals and Neovim (⌃Tab walks them)')}
+      button={
+        <>
+          <KindIcon kind={here ? here.kind : 'stream'} />
+          {fresh.size > 0 && <span className="tab-dot" aria-label={t('new')} />}
+        </>
+      }
+    >
+      <button role="menuitemradio" aria-checked={tab === 'stream'} onClick={choose(() => pick('stream'))}>
+        <KindIcon kind="stream" /> {t('Stream')}
+      </button>
+      {terms.map((x) => (
+        <button
+          key={x.id}
+          role="menuitemradio"
+          aria-checked={tab === x.id}
+          className={x.exited != null ? 'exited' : undefined}
+          title={`${x.command.join(' ')}\n${x.cwd}${x.opened_by !== 'owner' ? `\n${t('Opened by the mate')}` : ''}`}
+          onClick={choose(() => pick(x.id))}
+        >
+          <KindIcon kind={x.kind} /> <span className="mono">{x.title}</span>
+          {fresh.has(x.id) && <span className="tab-dot" aria-label={t('new')} />}
+        </button>
+      ))}
+      <hr />
+      <button role="menuitem" onClick={choose(() => void open('shell'))}>
+        <KindIcon kind="shell" /> {t('New terminal')} <kbd className="key">⌘T</kbd>
+      </button>
+      <button role="menuitem" onClick={choose(() => void open('nvim'))}>
+        <KindIcon kind="nvim" /> {t('Neovim')}
+      </button>
+      {here && (
+        <button role="menuitem" onClick={choose(() => closeTab(here.id))}>
+          <span className="menu-ico" aria-hidden>×</span> {t('Close {name}', { name: here.title })} <kbd className="key">⌘⇧W</kbd>
+        </button>
+      )}
+    </HeaderMenu>
   )
 
   // Terminals stay mounted while the stream shows, so their screens keep.
