@@ -244,8 +244,12 @@ async fn main() -> anyhow::Result<()> {
     };
     let engine: Arc<dyn Engine> = Arc::new(ModeEngine::new(subscription, api_key));
 
+    // Each startup step logs at debug, so a start that stalls (as the
+    // channel's end-to-end test once saw on CI) shows where.
+    tracing::debug!("opening the database");
     std::fs::create_dir_all(&data_dir)?;
     let conn = db::open(&data_dir.join(DB_FILE))?;
+    tracing::debug!("loading the core");
     let core = Core::new(
         Config {
             data_dir: data_dir.clone(),
@@ -257,6 +261,7 @@ async fn main() -> anyhow::Result<()> {
         conn,
     )?;
     let exe = std::env::current_exe()?;
+    tracing::debug!("setting up integrations");
     let store: Arc<dyn secrets::SecretStore> = Arc::from(secrets::platform_store(&data_dir));
     core.set_integrations(Integrations::new(
         IntegrationsConfig {
@@ -298,10 +303,13 @@ async fn main() -> anyhow::Result<()> {
         integrations.set_github(Arc::clone(&github));
     }
     core.set_github(github);
+    tracing::debug!("starting the journal");
     // Number events, decide alerts and keep the Mac awake from the start.
     core.journal();
+    tracing::debug!("asking agents for models");
     // Ask the installed agents for their models before a picker opens.
     core.agents().refresh();
+    tracing::debug!("setting up phone access");
     // Phone access over Tailscale; listens only once the owner turns it on.
     let remote = ttyld::remote::Remote::new(
         &data_dir,
@@ -311,6 +319,7 @@ async fn main() -> anyhow::Result<()> {
     );
     core.set_remote(Arc::clone(&remote));
     remote.start(ttyld::api::router(Arc::clone(&core)));
+    tracing::debug!("starting the channel hub");
     let hub_url = hub::serve(Arc::clone(&core), args.hub_port).await?;
     core.set_hub_url(hub_url.clone())?;
     tracing::info!("channel hub at {hub_url}");

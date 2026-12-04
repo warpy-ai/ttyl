@@ -46,15 +46,26 @@ async function api<T>(method: string, path: string, body?: unknown): Promise<T> 
   return (text ? JSON.parse(text) : null) as T
 }
 
-async function until<T>(f: () => T | undefined | Promise<T | undefined>, ms = 5000): Promise<T> {
+async function until<T>(
+  f: () => T | undefined | Promise<T | undefined>,
+  ms = 5000,
+  why: () => string = () => '',
+): Promise<T> {
   const end = Date.now() + ms
   while (Date.now() < end) {
     const v = await f()
     if (v !== undefined && v !== false) return v
     await new Promise((r) => setTimeout(r, 25))
   }
-  throw new Error('timed out')
+  const more = why()
+  throw new Error(more ? `timed out after ${ms}ms: ${more}` : `timed out after ${ms}ms`)
 }
+
+/** How long ttyld may take to answer its first health check. A cold CI
+ * runner has taken more than 5s; `beforeAll` allows 20s in all. */
+const STARTUP_MS = 15_000
+
+class DaemonExited extends Error {}
 
 interface MateView {
   id: string
@@ -93,17 +104,36 @@ run('ttyld + ttyl-channel', () => {
           TTYL_SECRETS: 'file',
           TTYL_AGENT_MODELS: 'off',
           TTYL_SCAN_SKIP: 'opencode',
+          // Startup steps log at debug, so a stalled start shows where.
+          RUST_LOG: process.env.RUST_LOG ?? 'ttyld=debug',
         },
       },
     )
-    await until(async () => {
-      try {
-        const res = await fetch('http://ttyld/v1/health', { unix: socket } as RequestInit)
-        return res.ok || undefined
-      } catch {
-        return undefined
-      }
-    })
+    let lastError = 'no answer yet'
+    try {
+      await until(
+        async () => {
+          if (daemon.exitCode !== null || daemon.signalCode !== null) throw new DaemonExited()
+          try {
+            const res = await fetch('http://ttyld/v1/health', {
+              unix: socket,
+              signal: AbortSignal.timeout(1000),
+            } as RequestInit)
+            if (res.ok) return true
+            lastError = `health answered ${res.status}`
+          } catch (e) {
+            lastError = String(e)
+          }
+          return undefined
+        },
+        STARTUP_MS,
+        () => lastError,
+      )
+    } catch (e) {
+      const state = `ttyld pid ${daemon.pid}, exit code ${daemon.exitCode}, signal ${daemon.signalCode}, socket ${existsSync(socket) ? 'present' : 'missing'}`
+      if (e instanceof DaemonExited) throw new Error(`ttyld exited before it answered (${state}); last health check: ${lastError}`)
+      throw new Error(`ttyld didn't answer /v1/health (${state}): ${(e as Error).message}`)
+    }
 
     const c = await api<MateView>('POST', '/v1/mates', { name: 'scout' })
     mateId = c.id
