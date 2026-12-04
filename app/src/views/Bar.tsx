@@ -36,7 +36,7 @@ import { meterOf, resetLabel, windowLabel } from '../lib/usage.ts'
 import { promptHistory, remember, step, type Recall } from '../lib/history.ts'
 import { addAll, fromPath, isLongPaste, pasteFile, quoteBlock, sizeLabel, upload, type Pending } from '../lib/attach.ts'
 import { allCommands, matchCommands, onCommandsChanged, parseCommand, type CommandContext, type CommandForm } from '../lib/commands.ts'
-import { EFFORTS, MODES, modelLabel, runningOf, settingsLabel } from '../lib/commands-builtin.ts'
+import { EFFORTS, MODES, modelLabel, runningOf } from '../lib/commands-builtin.ts'
 import { agentOf, agentView, loadAgents, offeredAgents, say, useAgents, type AgentView } from '../lib/agents.ts'
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { ModelPicker, type PickerModel } from '../components/rare/model-picker.tsx'
@@ -100,6 +100,10 @@ interface Option {
   /** A mention (`@name`), a slash command's name, or one of its arguments. */
   kind?: 'mention' | 'command' | 'arg'
 }
+
+/** The field's tallest (styles.css, `.bar textarea`), and one line of it (22px plus 5px above and below). */
+const TEXT_MAX_H = 220
+const TEXT_ONE_LINE_H = 32
 
 /** The box keys the input bar applies to the addressed mate's box. */
 const BOX_KEYS = ['addressed-keyboard', 'addressed-minimize', 'addressed-hide', 'addressed-expand', 'addressed-focus', 'addressed-archive', 'addressed-sessions'] as const
@@ -220,6 +224,85 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       uploads.current.add(p)
     }
     setSaving(uploads.current.size)
+  }
+
+  // ---- the `+` menu: files and photos (⌘U), folders, / commands, plugins ----
+  /** The open menu's highlighted row, or null when it is shut. */
+  const [plus, setPlus] = useState<number | null>(null)
+  const plusRef = useRef<HTMLButtonElement>(null)
+  const plusMenu = useRef<HTMLDivElement>(null)
+  /** The demo has no native picker: a plain file input stands in. */
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  function closePlus(refocus = true) {
+    setPlus(null)
+    if (refocus) requestAnimationFrame(() => input.current?.focus())
+  }
+
+  async function pickAttachments(folders: boolean) {
+    closePlus(false)
+    // Clicked straight away: a browser only opens its picker inside the gesture.
+    if (!folders && bridge.demo) return fileInput.current?.click()
+    try {
+      const paths = await bridge.pickFiles(folders)
+      if (paths?.length) setAttached((a) => addAll(a, paths.map((p) => (folders ? { ...fromPath(p), kind: 'folder' } : fromPath(p)))))
+    } catch (e) {
+      setError(String((e as Error).message ?? e))
+    }
+    input.current?.focus()
+  }
+
+  /** A `/` in the field opens the command menu. A draft goes to the stash first (⌘S brings it back). */
+  function startCommand() {
+    closePlus(false)
+    if (!text.startsWith('/')) {
+      if (hasDraft()) {
+        setStashList((l) => stash(l, { text, attached }))
+        setAttached([])
+        setRecall(null)
+        setCmdNote(t('Your draft is stashed. ⌘S on an empty field brings it back.'))
+      }
+      setText('/')
+    }
+    requestAnimationFrame(() => {
+      const el = input.current
+      if (el) (el.focus(), el.setSelectionRange(el.value.length, el.value.length))
+    })
+  }
+
+  const plusItems: { id: string; label: string; key?: string; icon: React.ReactNode; run(): void }[] = [
+    { id: 'files', label: t('Add files or photos'), key: hint('attach-files'), icon: <PlusIcon kind="files" />, run: () => void pickAttachments(false) },
+    { id: 'folder', label: t('Add folder'), icon: <PlusIcon kind="folder" />, run: () => void pickAttachments(true) },
+    { id: 'commands', label: t('Slash commands'), key: '/', icon: <PlusIcon kind="commands" />, run: startCommand },
+    { id: 'plugins', label: t('Plugins'), icon: <PlusIcon kind="plugins" />, run: () => (closePlus(false), void bridge.showManage('skills')) },
+  ]
+
+  // The menu takes the keyboard while it is open; a click anywhere else shuts it.
+  const plusOpen = plus !== null
+  useEffect(() => {
+    if (!plusOpen) return
+    plusMenu.current?.focus()
+    const outside = (e: PointerEvent) => {
+      if (!plusRef.current?.contains(e.target as Node) && !plusMenu.current?.contains(e.target as Node)) setPlus(null)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [plusOpen])
+
+  function plusKey(e: React.KeyboardEvent) {
+    const n = plusItems.length
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      setPlus((i) => ((i ?? 0) + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
+    } else if (e.key === 'Enter') {
+      e.preventDefault()
+      plusItems[plus ?? 0]?.run()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      closePlus()
+    } else if (e.key === 'Tab') {
+      closePlus(false)
+    }
   }
 
   // ---- drafts, the stash, notes and context ----
@@ -991,11 +1074,15 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     document.querySelector('.bar-float .popover .row.active')?.scrollIntoView?.({ block: 'nearest' })
   }, [active])
 
+  // The field grows up to TEXT_MAX_H, over the boxes (Window.tsx keeps
+  // their room fixed); past one line the bar lifts off them (`.expanded`).
+  const [tall, setTall] = useState(false)
   useEffect(() => {
     const t = input.current
-    if (!t) return
+    if (!t) return setTall(false)
     t.style.height = 'auto'
-    t.style.height = `${Math.min(t.scrollHeight, 132)}px`
+    t.style.height = `${Math.min(t.scrollHeight, TEXT_MAX_H)}px`
+    setTall(t.scrollHeight > TEXT_ONE_LINE_H)
   }, [text])
 
   function pick(o: Option) {
@@ -1378,6 +1465,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         return pick(options[active]!)
       }
     }
+    // ⌘U: files or photos for the next message, as the `+` menu's first row.
+    if (matches(e, 'attach-files')) return (e.preventDefault(), void pickAttachments(false))
     // ⌘S stashes the draft; on an empty field it brings the newest back.
     if (matches(e, 'stash')) return (e.preventDefault(), stashKey())
     // With the field empty, for 30 seconds after a routed send, ⌘Z undoes
@@ -1486,6 +1575,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
             ? t('Ask this project…  @ picks a mate, / for commands')
             : t('Ask a new mate…  @ picks one, / for commands')
   const listening = live && !text
+  /** The pill's top tray: attachments, notes and context going with the message. */
+  const tray = notes.length > 0 || contextIds.length > 0 || attached.length > 0 || saving > 0
 
   return (
     <div
@@ -1676,18 +1767,6 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         />
       )}
       {ask && askMate && !menu && !shows(askMate.id) && <AskStrip ask={ask} mate={askMate} onAnswer={answerAsk} />}
-      {(notes.length > 0 || contextIds.length > 0) && (
-        <NotesStrip
-          notes={notes}
-          context={contextIds.flatMap((id) => open.filter((c) => c.id === id))}
-          open={open}
-          onRemoveNote={(n) => setNotes((l) => l.filter((x) => x.id !== n.id))}
-          onRemoveContext={(id) => setContextIds((l) => l.filter((x) => x !== id))}
-        />
-      )}
-      {(attached.length > 0 || saving > 0) && (
-        <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
-      )}
       {/* The card and the chip belong to the project, not to a key: the
           palette hides them while it is open, and they show again after. */}
       {proposal && !menu && !palette && (
@@ -1710,8 +1789,26 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
         />
       )}
       <div className="bar-line">
+      {plus !== null && (
+        <div ref={plusMenu} className="popover plus-menu glass" role="menu" aria-label={t('Add to the message')} tabIndex={-1} onKeyDown={plusKey}>
+          {plusItems.map((item, i) => (
+            <div
+              key={item.id}
+              className={`row${i === plus ? ' active' : ''}`}
+              role="menuitem"
+              onMouseEnter={() => setPlus(i)}
+              onMouseDown={(e) => (e.preventDefault(), item.run())}
+            >
+              <span className="plus-icon">{item.icon}</span>
+              <span>{item.label}</span>
+              {item.key && <kbd className="dim">{item.key}</kbd>}
+            </div>
+          ))}
+        </div>
+      )}
       <div
-        className={`bar glass${dropOver ? ' drop-over' : ''}`}
+        className={`bar glass${dropOver ? ' drop-over' : ''}${tall || tray ? ' expanded' : ''}`}
+        data-expanded={tall || tray ? '' : undefined}
         // In a browser (the demo), files arrive as HTML drops instead.
         onDragOver={(e) => {
           if (e.dataTransfer.types.includes('Files')) (e.preventDefault(), setDropOver(true))
@@ -1724,125 +1821,178 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           attachFiles([...e.dataTransfer.files])
         }}
       >
-        {needsYou > 0 && !inbox && (
-          <button className="ib-count mono" title={t('What needs you (⌘0)')} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
-            {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>⌘0</kbd>
-          </button>
+        {/* What goes with the message, docked on top of the field. */}
+        {tray && (
+          <div className="bar-tray">
+            {(notes.length > 0 || contextIds.length > 0) && (
+              <NotesStrip
+                notes={notes}
+                context={contextIds.flatMap((id) => open.filter((c) => c.id === id))}
+                open={open}
+                onRemoveNote={(n) => setNotes((l) => l.filter((x) => x.id !== n.id))}
+                onRemoveContext={(id) => setContextIds((l) => l.filter((x) => x !== id))}
+              />
+            )}
+            {(attached.length > 0 || saving > 0) && (
+              <AttachStrip bridge={bridge} items={attached} saving={saving} onRemove={(a) => setAttached((list) => list.filter((x) => x.path !== a.path))} />
+            )}
+          </div>
         )}
-        {stashList.length > 0 && !inbox && (
+        <div className="bar-row">
           <button
-            className="stash-count mono"
-            title={t('Stashed drafts. ⌘S on an empty field brings the newest back.')}
-            aria-expanded={stashOpen}
-            onMouseDown={(e) => (e.preventDefault(), setStashOpen((o) => !o))}
+            ref={plusRef}
+            className={`plus-btn${plus !== null ? ' on' : ''}`}
+            title={t('Add files, a folder, a command or plugins')}
+            aria-label={t('Add')}
+            aria-haspopup="menu"
+            aria-expanded={plus !== null}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => (plus === null ? setPlus(0) : closePlus())}
           >
-            {t('{n} stashed', { n: stashList.length })}
-          </button>
-        )}
-        <div className="chips">
-          {chips.map((c, i) =>
-            c.kind === 'auto' ? (
-              <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. ⌘K New mate starts one.')}>
-                {t('auto')}
-              </span>
-            ) : c.kind === 'new' && !c.name ? (
-              <span key="new" className="chip new">{t('new')}</span>
-            ) : (
-              <Chip key={i} t={c} open={open} followUp={followUp} />
-            ),
-          )}
-          {archivedSticky && <span className="chip closed">{t('archived')}</span>}
-        </div>
-        {sent ? (
-          <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
-        ) : listening ? (
-          <div className="listening" aria-live="polite">
-            <VoiceOrb state="listening" level={levels.length ? meter(levels, 1)[0] : 0} />
-            <span className="partial">{partial || t('Listening…')}</span>
-          </div>
-        ) : transcribing && !text ? (
-          <div className="listening" aria-live="polite">
-            <VoiceOrb state="thinking" />
-            <span className="partial">{t('Transcribing on this Mac…')}</span>
-          </div>
-        ) : (
-          <textarea
-            ref={input}
-            rows={1}
-            autoFocus
-            value={text}
-            placeholder={placeholder}
-            // The hint never wraps: an empty bar stays one line tall.
-            wrap={text ? 'soft' : 'off'}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKey}
-            onPaste={(e) => {
-              // A screenshot or copied file attaches; text pastes as usual,
-              // except a very long paste, which goes as a text file
-              // (⌘⇧V pastes it inline anyway).
-              const files = [...e.clipboardData.files]
-              if (files.length) {
-                e.preventDefault()
-                return attachFiles(files)
-              }
-              const pasted = e.clipboardData.getData('text/plain')
-              if (isLongPaste(pasted)) {
-                e.preventDefault()
-                attachFiles([pasteFile(pasted)])
-              }
-            }}
-            spellCheck
-            aria-label={t('Message')}
-          />
-        )}
-        {runningOf(addressed(), open).length > 0 && (
-          <button className="stop-btn" title={t('Stop (⌘.). Messages queued behind it still run.')} aria-label={t('Stop')} onClick={() => void stopAddressed()}>
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
-              <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden>
+              <path d="M7 2.5v9M2.5 7h9" />
             </svg>
           </button>
-        )}
-        <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
-        <ModelPick
-          agents={agents}
-          current={(() => {
-            const ids = addressed()
-            if (!ids.length) return newModel
-            return open.find((c) => c.id === ids[0])?.model ?? null
-          })()}
-          forNew={!addressed().length}
-          mate={(() => {
-            const ids = addressed()
-            return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
-          })()}
-          onSettings={(patch) => {
-            const ids = addressed()
-            for (const id of ids)
-              void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
-          }}
-          onOpenChange={setModelMenu}
-          returnFocus={() => input.current?.focus()}
-          onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
-        />
-        <button
-          className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
-          title={
-            vmode === 'open_mic'
-              ? t('Open mic is on. Click to turn it off.')
-              : t('Hold to talk (or hold ⌃⌥Space). ⌥-click for open mic.')
-          }
-          aria-label={vmode === 'open_mic' ? t('Open mic on') : t('Hold to talk')}
-          aria-pressed={live}
-          onPointerDown={micDown}
-          onPointerUp={micUp}
-          onPointerCancel={micUp}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <rect x="9" y="3" width="6" height="11" rx="3" />
-            <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-          </svg>
-        </button>
+          {sent ? (
+            <div className="sent-flash" style={{ flex: 1 }}>{sent}</div>
+          ) : listening ? (
+            <div className="listening" aria-live="polite">
+              <VoiceOrb state="listening" level={levels.length ? meter(levels, 1)[0] : 0} />
+              <span className="partial">{partial || t('Listening…')}</span>
+            </div>
+          ) : transcribing && !text ? (
+            <div className="listening" aria-live="polite">
+              <VoiceOrb state="thinking" />
+              <span className="partial">{t('Transcribing on this Mac…')}</span>
+            </div>
+          ) : (
+            <textarea
+              ref={input}
+              rows={1}
+              autoFocus
+              value={text}
+              placeholder={placeholder}
+              // The hint never wraps: an empty bar stays one line tall.
+              wrap={text ? 'soft' : 'off'}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKey}
+              onPaste={(e) => {
+                // A screenshot or copied file attaches; text pastes as usual,
+                // except a very long paste, which goes as a text file
+                // (⌘⇧V pastes it inline anyway).
+                const files = [...e.clipboardData.files]
+                if (files.length) {
+                  e.preventDefault()
+                  return attachFiles(files)
+                }
+                const pasted = e.clipboardData.getData('text/plain')
+                if (isLongPaste(pasted)) {
+                  e.preventDefault()
+                  attachFiles([pasteFile(pasted)])
+                }
+              }}
+              spellCheck
+              aria-label={t('Message')}
+            />
+          )}
+          {runningOf(addressed(), open).length > 0 && (
+            <button className="stop-btn" title={t('Stop (⌘.). Messages queued behind it still run.')} aria-label={t('Stop')} onClick={() => void stopAddressed()}>
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
+                <rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor" />
+              </svg>
+            </button>
+          )}
+          <button
+            className={`mic${live ? ' live' : ''}${vmode === 'open_mic' ? ' open' : ''}`}
+            title={
+              vmode === 'open_mic'
+                ? t('Open mic is on. Click to turn it off.')
+                : t('Hold to talk (or hold ⌃⌥Space). ⌥-click for open mic.')
+            }
+            aria-label={vmode === 'open_mic' ? t('Open mic on') : t('Hold to talk')}
+            aria-pressed={live}
+            onPointerDown={micDown}
+            onPointerUp={micUp}
+            onPointerCancel={micUp}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <rect x="9" y="3" width="6" height="11" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </button>
+        </div>
         {pending && <div key={pending.id} className="sendbar" style={{ animationDuration: `${SEND_WINDOW_MS}ms` }} />}
+        {bridge.demo && (
+          <input
+            ref={fileInput}
+            type="file"
+            multiple
+            hidden
+            onChange={(e) => {
+              attachFiles([...(e.target.files ?? [])])
+              e.target.value = ''
+              input.current?.focus()
+            }}
+          />
+        )}
+      </div>
+      {/* The quiet rail under the pill: who it goes to, the plan's usage, the model. */}
+      <div className="bar-rail">
+        <div className="rail-left">
+          <div className="chips">
+            {chips.map((c, i) =>
+              c.kind === 'auto' ? (
+                <span key="auto" className="chip new" title={t('No mate named: ttyld picks one in this project. ⌘K New mate starts one.')}>
+                  {t('auto')}
+                </span>
+              ) : c.kind === 'new' && !c.name ? (
+                <span key="new" className="chip new">{t('new')}</span>
+              ) : (
+                <Chip key={i} t={c} open={open} followUp={followUp} />
+              ),
+            )}
+            {archivedSticky && <span className="chip closed">{t('archived')}</span>}
+          </div>
+          {needsYou > 0 && !inbox && (
+            <button className="ib-count mono" title={t('What needs you (⌘0)')} onMouseDown={(e) => (e.preventDefault(), openInbox())}>
+              {tn(needsYou, '{n} needs you', '{n} need you')} <kbd>⌘0</kbd>
+            </button>
+          )}
+          {stashList.length > 0 && !inbox && (
+            <button
+              className="stash-count mono"
+              title={t('Stashed drafts. ⌘S on an empty field brings the newest back.')}
+              aria-expanded={stashOpen}
+              onMouseDown={(e) => (e.preventDefault(), setStashOpen((o) => !o))}
+            >
+              {t('{n} stashed', { n: stashList.length })}
+            </button>
+          )}
+        </div>
+        <div className="rail-right">
+          <UsageMeter usage={usage} atReset={atReset} onToggle={() => setAtReset((v) => !v)} />
+          <ModelPick
+            agents={agents}
+            current={(() => {
+              const ids = addressed()
+              if (!ids.length) return newModel
+              return open.find((c) => c.id === ids[0])?.model ?? null
+            })()}
+            forNew={!addressed().length}
+            mate={(() => {
+              const ids = addressed()
+              return ids.length === 1 ? (open.find((c) => c.id === ids[0]) ?? null) : null
+            })()}
+            onSettings={(patch) => {
+              const ids = addressed()
+              for (const id of ids)
+                void bridge.api('PATCH', `/v1/mates/${id}`, patch).catch((e) => setError(String((e as Error).message ?? e)))
+            }}
+            onOpenChange={setModelMenu}
+            returnFocus={() => input.current?.focus()}
+            onPick={(m) => void chooseModel(m).catch((e) => setError(String((e as Error).message ?? e)))}
+          />
+        </div>
       </div>
       </div>
       {modelNote && <div className="voice-note dim">{modelNote}</div>}
@@ -1954,7 +2104,8 @@ function ModelPick({
       className="model-pick"
       models={models}
       value={current ?? DEFAULT_ROW}
-      label={mate ? settingsLabel(current, effortReaches ? effort : null, mode) : modelLabel(current)}
+      label={modelLabel(current)}
+      detail={mate ? settingsDetail(effortReaches ? effort : null, mode) : undefined}
       title={forNew ? t('Model for the next new mate (/model)') : t('Model for this mate (/model). An idle mate restarts on it.')}
       width={372}
       footer={footer}
@@ -1965,7 +2116,32 @@ function ModelPick({
   )
 }
 
-/** What goes with the next message: thumbnails for pasted images, names for the rest. */
+/** The `+` menu's row icons. */
+function PlusIcon({ kind }: { kind: 'files' | 'folder' | 'commands' | 'plugins' }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      {kind === 'files' ? (
+        <path d="M10.5 5.5 6 10a1.6 1.6 0 0 0 2.3 2.3l5-5a3 3 0 0 0-4.3-4.3l-5 5a4.4 4.4 0 0 0 6.2 6.2L14 10.5" />
+      ) : kind === 'folder' ? (
+        <path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.8l1.5 1.7h4.7A1.5 1.5 0 0 1 14 6.2v5.3a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z" />
+      ) : kind === 'commands' ? (
+        <>
+          <rect x="2" y="2.5" width="12" height="11" rx="2.5" />
+          <path d="m9.5 5-3 6" />
+        </>
+      ) : (
+        <path d="M6 2.5h4v2.2a1.3 1.3 0 1 0 2.5 0V2.5H14V7h-2.2a1.3 1.3 0 1 0 0 2.5H14v4H9.5v-2.2a1.3 1.3 0 1 0-2.5 0v2.2H2.5V9h2.2a1.3 1.3 0 1 0 0-2.5H2.5v-4z" />
+      )}
+    </svg>
+  )
+}
+
+/** The model button's quieter words: the mate's effort and, past "Ask first", its mode (`High  Auto`). */
+function settingsDetail(effort: string | null, mode: PermissionMode): string | undefined {
+  const words = [EFFORTS.find((e) => e.id === effort && e.id !== null)?.label, mode !== 'ask' ? MODES.find((m) => m.id === mode)?.label : undefined]
+  return words.filter(Boolean).join('  ') || undefined
+}
+
 /** Notes on replies and mates dragged in as context, sent with the next message. */
 function NotesStrip({
   notes,

@@ -197,6 +197,8 @@ const PT_BR: &[(&str, &str)] = &[
     ("Quit ttyl", "Sair do ttyl"),
     // ---- windows, dialogs and test notifications (app/src-tauri)
     ("Choose a folder", "Escolha uma pasta"),
+    ("Attach folders", "Anexar pastas"),
+    ("Attach files or photos", "Anexar arquivos ou fotos"),
     ("Choose a file", "Escolha um arquivo"),
     (
         "notifications are off in ttyl",

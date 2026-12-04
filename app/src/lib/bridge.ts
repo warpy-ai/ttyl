@@ -102,6 +102,12 @@ export interface Shell {
 
   /** The macOS folder picker; `null` when cancelled. Paths come back as `~/…`. */
   pickFolder(start?: string): Promise<string | null>
+  /**
+   * The input bar's `+` menu: files and photos (or `folders`) to attach, as
+   * full paths like Finder drops; `null` when cancelled or (the demo) when
+   * there is no native picker, so the bar falls back to a file input.
+   */
+  pickFiles(folders: boolean): Promise<string[] | null>
   /** The macOS file picker for one of these extensions; `null` when cancelled. */
   pickFile(start: string | undefined, extensions: string[]): Promise<string | null>
   /** Whether a folder exists, is a git checkout, and which `.env` files it has. */

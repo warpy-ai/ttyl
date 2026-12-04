@@ -2518,6 +2518,8 @@ export function createDemoBridge(): Shell {
     pasteText: async () => (await navigator.clipboard?.readText().catch(() => '')) ?? '',
     // The demo has no Finder: a picked folder is always the same project.
     pickFolder: async () => '~/code/ttyl',
+    // Files come from the bar's <input type=file> here; a folder is pretend.
+    pickFiles: async (folders) => (folders ? ['/Users/you/code/ttyl'] : null),
     pickFile: async () => '~/code/acme/acme.code-workspace',
     inspectFolder: async (dir) => {
       const known = /\/(ttyl|app|clippy)$/.test(dir.replace(/\/+$/, ''))

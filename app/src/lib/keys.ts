@@ -67,6 +67,7 @@ export const KEYS = [
   { id: 'background', scope: 'bar', keys: ['⌘⏎'], label: 'With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again' },
   { id: 'steer', scope: 'bar', keys: ['⌥⏎'], label: 'Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue))' },
   { id: 'paste-inline', scope: 'bar', keys: ['⌘⇧V'], label: 'Paste inline, however long (a long `⌘V` paste goes as a text file)' },
+  { id: 'attach-files', scope: 'bar', keys: ['⌘U'], label: 'Add files or photos to the next message (the `+` menu)' },
   { id: 'stash', scope: 'bar', keys: ['⌘S'], label: 'Stash the draft; on an empty field, bring the newest back' },
   { id: 'new', scope: 'bar', keys: ['⌘N'], label: 'New conversation (clear the target)' },
   { id: 'stop', scope: 'bar', keys: ['⌘.'], label: 'Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue))' },
