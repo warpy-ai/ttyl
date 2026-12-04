@@ -112,8 +112,16 @@ export function useWorkspaceList(bridge: Shell): Map<number, WorkspaceView> {
   const [list, setList] = useState(new Map<number, WorkspaceView>())
   useEffect(() => {
     const put = (w: WorkspaceView) => setList((m) => new Map(m).set(w.n, w))
-    bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then((ws) => ws.forEach(put), () => {})
-    return bridge.onEvent((ev) => {
+    // Load it whole, and again each time ttyld comes back: a window that
+    // opens before ttyld is up would otherwise show its tabs without names
+    // and without the workspaces that have no mates.
+    const load = () =>
+      bridge.api<WorkspaceView[]>('GET', '/v1/workspaces').then((ws) => setList(new Map(ws.map((w) => [w.n, w]))), () => {})
+    load()
+    const offConn = bridge.onConnection((up) => {
+      if (up) load()
+    })
+    const offEvent = bridge.onEvent((ev) => {
       if (ev.type === 'workspace') put(ev.workspace)
       if (ev.type === 'workspace_removed')
         setList((m) => {
@@ -122,6 +130,10 @@ export function useWorkspaceList(bridge: Shell): Map<number, WorkspaceView> {
           return next
         })
     })
+    return () => {
+      offConn()
+      offEvent()
+    }
   }, [bridge])
   return list
 }

@@ -50,6 +50,7 @@ function fakeTtyld() {
       return Promise.resolve(null)
     },
     onEvent: (cb: (ev: StreamEvent) => void) => (listeners.add(cb), () => void listeners.delete(cb)),
+    onConnection: () => () => {},
     hideProject: async () => void calls.push('hideProject'),
     openBox: async (id: string) => void calls.push(`openBox ${id}`),
     setTarget: (t: { kind: string; id?: string }[]) => void calls.push(`target ${t.map((x) => x.id ?? x.kind).join(',')}`),
