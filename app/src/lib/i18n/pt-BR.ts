@@ -1306,6 +1306,12 @@ const ptBR: Record<string, string> = {
   'Leave focus mode': 'Sair do modo foco',
   'Focus': 'Foco',
   'Neovim': 'Neovim',
+  'Run a command…': 'Rodar um comando…',
+  'Neovim…': 'Neovim…',
+  'bun run dev': 'bun run dev',
+  'a file, or empty for the folder': 'um arquivo, ou vazio para a pasta',
+  'Command to run': 'Comando para rodar',
+  'File to open in Neovim': 'Arquivo para abrir no Neovim',
   'Run': 'Rodar',
   // components/ArtifactTab.tsx, components/Subagents.tsx, views/Box.tsx (artifacts)
   'Loading…': 'Carregando…',
