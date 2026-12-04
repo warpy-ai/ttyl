@@ -58,6 +58,7 @@ function fakeTtyld() {
       return Promise.resolve(null)
     },
     onEvent: (cb: (ev: StreamEvent) => void) => (listeners.add(cb), () => void listeners.delete(cb)),
+    onConnection: () => () => {},
   } as unknown as Bridge
   return {
     bridge,
