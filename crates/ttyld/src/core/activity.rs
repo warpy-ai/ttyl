@@ -69,8 +69,7 @@ impl Core {
         let draft = draft.map(|d| {
             d.filter(|d| !d.text.trim().is_empty()).map(|d| TurnDraft {
                 kind: d.kind,
-                // The tail: the words being written are at the end.
-                text: tail(&d.text, MAX_TEXT),
+                text: d.text,
             })
         });
         if let Some(d) = &draft {
@@ -118,26 +117,5 @@ impl Core {
     pub fn turns(&self, mate_id: &str) -> Result<Vec<TurnView>> {
         let inner = self.lock();
         Ok(open_live(&inner, mate_id)?.turns.clone())
-    }
-}
-
-/// The last `max` characters of `s`, with an ellipsis in front when cut.
-fn tail(s: &str, max: usize) -> String {
-    let n = s.chars().count();
-    if n <= max {
-        return s.to_owned();
-    }
-    let skip = n - (max - 1);
-    format!("…{}", s.chars().skip(skip).collect::<String>())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::tail;
-
-    #[test]
-    fn tail_keeps_the_end() {
-        assert_eq!(tail("hello", 10), "hello");
-        assert_eq!(tail("hello world", 6), "…world");
     }
 }
