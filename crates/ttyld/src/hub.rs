@@ -107,6 +107,15 @@ async fn handle(socket: WebSocket, core: Arc<Core>) {
                     }
                 });
             }
+            // A browser call waits on pages loading: off the reader.
+            Ok(ChannelFrame::Browser { req, call }) => {
+                let (core, tx, mate_id) = (core.clone(), tx.clone(), mate_id.clone());
+                tokio::spawn(async move {
+                    if let Some(answer) = core.on_browser(&mate_id, conn, req, call).await {
+                        let _ = tx.send(answer);
+                    }
+                });
+            }
             Ok(frame) => {
                 if let Some(ack) = core.channel_frame(&mate_id, conn, frame) {
                     let _ = tx.send(ack);

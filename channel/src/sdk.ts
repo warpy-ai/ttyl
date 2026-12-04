@@ -454,6 +454,11 @@ export function createWorker(o: WorkerOptions): Worker {
       await gate
       return o.hub.preview(req)
     },
+    async browser(req) {
+      await gate
+      if (!o.hub.browser) throw new Error('the browser is not available here')
+      return o.hub.browser(req)
+    },
     send: (f) => o.hub.send(f),
   }
 

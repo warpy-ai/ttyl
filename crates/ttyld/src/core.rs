@@ -269,6 +269,8 @@ pub struct Core {
     /// The ACP agents' lists that scans share while they come in
     /// (core/scan.rs).
     scan_round: Mutex<Option<scan::Round>>,
+    /// Each workspace's shared browser (browser.rs).
+    browsers: crate::browser::Browsers,
 }
 
 impl Core {
@@ -307,6 +309,7 @@ impl Core {
             std::env::var_os("TTYL_AGENT_MODELS").is_none_or(|v| v != "off"),
             crate::agents::skipped(&std::env::var("TTYL_SCAN_SKIP").unwrap_or_default()),
         );
+        let browsers = crate::browser::Browsers::new(&cfg.data_dir);
         let core = Arc::new(Core {
             inner: Mutex::new(Inner {
                 db,
@@ -333,6 +336,7 @@ impl Core {
             router_deadline_ms: router::deadline_from_env().into(),
             importing: tokio::sync::Mutex::new(()),
             scan_round: Mutex::new(None),
+            browsers,
         });
         let _ = core.me.set(Arc::downgrade(&core));
         core.load_later();
@@ -2439,6 +2443,7 @@ impl Core {
                 | ChannelFrame::Busy { .. }
                 | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Preview { .. }
+                | ChannelFrame::Browser { .. }
                 | ChannelFrame::Handoff { .. }
                 | ChannelFrame::ReadBox { .. }
                 | ChannelFrame::Recall { .. }
@@ -4245,6 +4250,7 @@ mod artifact_edits;
 mod artifacts;
 mod attention;
 pub mod backlog;
+mod browse;
 mod cleanup;
 mod consolidate;
 mod consult;

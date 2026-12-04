@@ -6,7 +6,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { z } from 'zod'
 import { createChannelServer, cleanMeta, type Hub } from '../src/server.ts'
-import type { ArtifactAck, ChannelFrame, PreviewAnswer, Request } from '../src/protocol.ts'
+import type { ArtifactAck, BrowserAnswer, ChannelFrame, PreviewAnswer, Request } from '../src/protocol.ts'
 import { isOneEmoji } from '../src/tools.ts'
 
 class FakeHub implements Hub {
@@ -33,6 +33,13 @@ class FakeHub implements Hub {
     this.requests.push(req)
     if (this.failWith) throw new Error(this.failWith)
     return this.previewed
+  }
+  /** What ttyld answers a browser call with. */
+  browsed: BrowserAnswer = { text: 'ok' }
+  async browser(req: Extract<Request, { type: 'browser' }>) {
+    this.requests.push(req)
+    if (this.failWith) throw new Error(this.failWith)
+    return this.browsed
   }
   send(frame: ChannelFrame) {
     this.sent.push(frame)
@@ -86,10 +93,10 @@ describe('capabilities', () => {
     expect(client.getInstructions()).toContain('reply tool')
   })
 
-  test('lists the eight tools', async () => {
+  test('lists the tools', async () => {
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual(
-      ['artifact', 'close_helper', 'consult', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
+      ['browser_act', 'browser_close', 'browser_console', 'browser_evaluate', 'browser_navigate', 'browser_open', 'browser_screenshot', 'browser_snapshot', 'browser_tabs', 'browser_wait_for', 'artifact', 'close_helper', 'consult', 'handoff', 'message_helper', 'notify', 'pass', 'preview', 'read_box', 'recall', 'reply', 'request_merge', 'send_file', 'set_status', 'show_box', 'start_branch', 'start_helper', 'suggest_name'].sort(),
     )
   })
 })
@@ -303,6 +310,61 @@ describe('tools', () => {
     const r = await client.callTool({ name: 'artifact', arguments: { path: 'report.txt' } })
     expect(r.isError).toBe(true)
     expect(JSON.stringify(r.content)).toContain('send it with send_file instead')
+  })
+})
+
+describe('browser', () => {
+  test('each tool is one call on the shared browser', async () => {
+    const calls: [string, Record<string, unknown>][] = [
+      ['browser_open', { url: 'http://localhost:1420' }],
+      ['browser_tabs', {}],
+      ['browser_navigate', { url: 'http://localhost:1420/setup', tab: 't2' }],
+      ['browser_navigate', { go: 'back' }],
+      ['browser_snapshot', {}],
+      ['browser_act', { kind: 'type', ref: 'e3', text: 'Ada' }],
+      ['browser_act', { kind: 'press', text: 'Enter' }],
+      ['browser_console', {}],
+      ['browser_evaluate', { expression: 'document.title' }],
+      ['browser_wait_for', { text: 'Saved', timeout_ms: 5000 }],
+      ['browser_close', { tab: 't2' }],
+    ]
+    for (const [name, args] of calls) {
+      const r = await client.callTool({ name, arguments: args })
+      expect(r.isError).toBeFalsy()
+    }
+    expect(hub.requests.map((r) => (r.type === 'browser' ? r.call : r))).toEqual([
+      { action: 'open', url: 'http://localhost:1420' },
+      { action: 'tabs' },
+      { action: 'navigate', url: 'http://localhost:1420/setup', tab: 't2' },
+      { action: 'go', to: 'back' },
+      { action: 'snapshot' },
+      { action: 'act', kind: 'type', ref: 'e3', text: 'Ada' },
+      { action: 'act', kind: 'press', text: 'Enter' },
+      { action: 'console' },
+      { action: 'evaluate', expression: 'document.title' },
+      { action: 'wait_for', text: 'Saved', timeout_ms: 5000 },
+      { action: 'close', tab: 't2' },
+    ])
+  })
+
+  test('a screenshot comes back as an image, a refusal as an error', async () => {
+    hub.browsed = { text: 't1: "Setup" http://localhost:1420', png_b64: 'iVBORw0KGgo=' }
+    const shot = await client.callTool({ name: 'browser_screenshot', arguments: { full_page: true } })
+    expect(hub.requests.at(-1)).toEqual({ type: 'browser', call: { action: 'screenshot', full_page: true } })
+    expect(shot.content).toEqual([
+      { type: 'image', data: 'iVBORw0KGgo=', mimeType: 'image/png' },
+      { type: 'text', text: 't1: "Setup" http://localhost:1420' },
+    ])
+    hub.failWith = "t1 is #2 qa's tab; open your own with browser_open, or ask #2 qa with consult"
+    const refused = await client.callTool({ name: 'browser_snapshot', arguments: { tab: 't1' } })
+    expect(refused.isError).toBe(true)
+    expect(JSON.stringify(refused.content)).toContain("#2 qa's tab")
+  })
+
+  test('navigate needs a url or go', async () => {
+    const r = await client.callTool({ name: 'browser_navigate', arguments: {} })
+    expect(r.isError).toBe(true)
+    expect(hub.requests).toEqual([])
   })
 })
 

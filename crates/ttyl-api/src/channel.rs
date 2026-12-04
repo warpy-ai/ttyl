@@ -260,6 +260,12 @@ pub enum ChannelFrame {
         req: u64,
         name: String,
     },
+    /// Drives the workspace's shared browser (ttyld's browser.rs).
+    /// Answered with [`DaemonFrame::Browser`]; a refusal is an [`DaemonFrame::Ack`].
+    Browser {
+        req: u64,
+        call: BrowserCall,
+    },
     /// Tell one of this mate's helpers something.
     MessageHelper {
         req: u64,
@@ -349,11 +355,108 @@ pub enum DaemonFrame {
         req: u64,
         answer: crate::api::PreviewAnswer,
     },
+    /// What a [`ChannelFrame::Browser`] call did, and a PNG when it took one.
+    Browser {
+        req: u64,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        png_b64: Option<String>,
+    },
     /// A successful ack that carries text back to the tool (`read_box`).
     Answer {
         req: u64,
         text: String,
     },
+}
+
+/// One call on the workspace's shared browser. `tab` is a tab id from
+/// `open` or `tabs` (`t1`); left out, it is the caller's latest open tab.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum BrowserCall {
+    /// Every tab in the workspace's browser, with its owner and page.
+    Tabs,
+    /// Opens a new tab owned by the caller.
+    Open { url: String },
+    Navigate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+        url: String,
+    },
+    /// Back, forward or reload.
+    Go {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+        to: BrowserGo,
+    },
+    /// The page's accessibility tree, each element with a ref for `act`.
+    Snapshot {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+    },
+    Act {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+        kind: BrowserAct,
+        /// The element, a ref from the latest snapshot (`e12`).
+        #[serde(default, rename = "ref", skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        /// What to type, the key to press, the option to select, or
+        /// `up`/`down` to scroll.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    Screenshot {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+        #[serde(default)]
+        full_page: bool,
+    },
+    /// Console messages and uncaught errors since the last call.
+    Console {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+    },
+    Evaluate {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+        expression: String,
+    },
+    /// Waits until the page shows `text`, up to `timeout_ms` (10 s by default).
+    WaitFor {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timeout_ms: Option<u64>,
+    },
+    Close {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserGo {
+    Back,
+    Forward,
+    Reload,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrowserAct {
+    Click,
+    Hover,
+    /// Replaces the field's text with `text`.
+    Type,
+    /// A key like `Enter`, `Tab`, `Escape`, `ArrowDown` or one character.
+    Press,
+    /// Picks the `<select>` option whose value or label is `text`.
+    Select,
+    /// Scrolls `ref` into view, or the page `up` or `down`.
+    Scroll,
 }
 
 /// What a [`ChannelFrame::Recall`] searches, in the mate's project. Each
@@ -755,6 +858,47 @@ mod tests {
             })
             .unwrap(),
             json!({"type": "stop_subagent", "task_id": "t1"})
+        );
+    }
+
+    #[test]
+    fn browser_frames() {
+        let f: ChannelFrame = serde_json::from_value(json!({
+            "type": "browser", "req": 4,
+            "call": {"action": "act", "tab": "t2", "kind": "type", "ref": "e7", "text": "hi"}
+        }))
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Browser {
+                req: 4,
+                call: BrowserCall::Act {
+                    tab: Some("t2".into()),
+                    kind: BrowserAct::Type,
+                    target: Some("e7".into()),
+                    text: Some("hi".into()),
+                },
+            }
+        );
+        let f: ChannelFrame = serde_json::from_value(
+            json!({"type": "browser", "req": 5, "call": {"action": "tabs"}}),
+        )
+        .unwrap();
+        assert_eq!(
+            f,
+            ChannelFrame::Browser {
+                req: 5,
+                call: BrowserCall::Tabs
+            }
+        );
+        assert_eq!(
+            serde_json::to_value(DaemonFrame::Browser {
+                req: 4,
+                text: "ok".into(),
+                png_b64: None
+            })
+            .unwrap(),
+            json!({"type": "browser", "req": 4, "text": "ok"})
         );
     }
 }
