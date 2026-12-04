@@ -22,7 +22,7 @@ import {
     TriangleAlert,
 } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion, type Transition, type Variants } from 'motion/react'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 import { cn } from './utils.ts'
 import { refSegments, urlLabel, type Refs, type RefTarget } from '../../lib/refs.ts'
@@ -679,7 +679,12 @@ function StreamingResponse({
 
     const ctx: Ctx = { i: 0, from: reduced ? Infinity : run ? 0 : initialWords, ink, caret, renderCode, refs, scan: !html, autoCode }
     // GitHub's HTML is only ever history, so it shows whole
-    const content = renderTree(buildTree(html ? text : visible, html, !settled, !!caret && !html), ctx, !streaming, run)
+    // Parsing is the dear part (markdown, then DOMParser): do it again only
+    // when what it reads changes, not on every render of the box around it.
+    const source = html ? text : visible
+    const withCaret = !!caret && !html
+    const tree = useMemo(() => buildTree(source, html, !settled, withCaret), [source, html, settled, withCaret])
+    const content = renderTree(tree, ctx, !streaming, run)
 
     const [feedback, setFeedback] = useState<StreamingResponseFeedback>(defaultFeedback)
     const [copied, setCopied] = useState(false)

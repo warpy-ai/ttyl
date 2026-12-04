@@ -3,7 +3,7 @@
 
 import { glyph } from '../lib/attach.ts'
 import { Thumb } from '../components/Thumb.tsx'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -145,7 +145,7 @@ export function ApprovalCard({
   )
 }
 
-function Message({
+const Message = memo(function Message({
   m,
   prev,
   onFile,
@@ -167,6 +167,8 @@ function Message({
   nameOf,
 }: {
   bridge: Bridge
+  /** Changes when what `refs` and `nameOf` resolve to does, so the memoized message renders again. */
+  refsKey?: string
   /** A mate's label, for a route chip. */
   nameOf(id: string): string
   /** For ttyld's wrap-up prompt: the title of the session it wraps up. */
@@ -327,7 +329,7 @@ function Message({
       )}
     </>
   )
-}
+})
 
 /** Where the mate moved to another session: the one it saved, and the one it went back to. */
 /**
@@ -537,11 +539,23 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     if (e.key === 'ArrowRight') (e.preventDefault(), savePanel(clampPanel(panelW - step, width)))
   }
   // A box narrower than the saved width still leaves the conversation room.
-  const [rowW, setRowW] = useState(0)
+  // The row's width lives in a ref, and the box re-renders only when it
+  // changes the panel's clamped width: a tile gliding open, shut or
+  // resized fires this every frame, and a full render of a long
+  // conversation costs more than a frame.
+  const rowW = useRef(0)
+  const panelRef = useRef(panelW)
+  panelRef.current = panelW
+  const [, setRowTick] = useState(0)
   useEffect(() => {
     const el = row.current
     if (!el) return
-    const ro = new ResizeObserver(() => setRowW(el.clientWidth))
+    const ro = new ResizeObserver(() => {
+      const w = el.clientWidth
+      const before = rowW.current ? clampPanel(panelRef.current, rowW.current) : panelRef.current
+      rowW.current = w
+      if (clampPanel(panelRef.current, w) !== before) setRowTick((n) => n + 1)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -597,6 +611,22 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       void bridge.speechRead(mateId, m.text, m.speak)
     }
   }
+  // Message is memoized, so a box render (a keystroke, a status, a panel
+  // resize) doesn't re-parse every reply's markdown. Its callbacks keep one
+  // identity and call the box's latest ones; `refsKey` re-renders messages
+  // when what their links resolve to changes.
+  const latest = useRef<{ refs: Refs; nameOf(id: string): string; onSpeak(m: MessageView): void }>(null)
+  const stable = useMemo(
+    () => ({
+      refs: { hash: (n: number, repo?: string) => latest.current!.refs.hash(n, repo), url: (u: string) => latest.current!.refs.url(u) } satisfies Refs,
+      nameOf: (id: string) => latest.current!.nameOf(id),
+      onSpeak: (m: MessageView) => latest.current!.onSpeak(m),
+      onArtifact: (a: ArtifactRef) => openArtifactRef.current(a),
+      onFile: (id: string, name: string, reveal: boolean) => void bridge.openFile(id, name, reveal),
+      onOpen: (url: string) => void bridge.openUrl(url).catch(() => {}),
+    }),
+    [bridge],
+  )
   const list = useRef<HTMLDivElement>(null)
   // Replies newer than the box play in; older ones are history.
   const [openedAt] = useState(Date.now)
@@ -826,7 +856,14 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       return { title: url, open: () => void bridge.openUrl(url).catch(() => {}) }
     },
   }
-  const panelWidth = rowW ? clampPanel(panelW, rowW) : panelW
+  latest.current = { refs, nameOf, onSpeak }
+  const refsKey = [
+    repo,
+    mate.number,
+    ...[mate, ...helpers].flatMap((m) => (m.prs ?? []).map((p) => `${p.repo}#${p.number} ${p.state} ${p.title ?? ''}`)),
+    ...allMates.map((m) => `${m.id} ${m.number} ${label(m)}`),
+  ].join('\n')
+  const panelWidth = rowW.current ? clampPanel(panelW, rowW.current) : panelW
   const working = mate.status === 'running' || mate.status === 'stalled'
 
   return (
@@ -1100,23 +1137,24 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             key={m.id}
             m={m}
             prev={messages[i - 1]}
-            onFile={(id, name, reveal) => bridge.openFile(id, name, reveal)}
+            onFile={stable.onFile}
             speaking={reading === m.id}
-            onSpeak={onSpeak}
+            onSpeak={stable.onSpeak}
             accent={accent}
             fresh={m.created_at > openedAt}
-            onOpen={(url) => void bridge.openUrl(url).catch(() => {})}
+            onOpen={stable.onOpen}
             asked={m.reply_to ? byId.get(m.reply_to) : undefined}
             queued={queuedIds.has(m.id)}
             bridge={bridge}
-            refs={refs}
+            refs={stable.refs}
+            refsKey={refsKey}
             turn={m.role === 'mate' && m.reply_to ? turnsById.get(m.reply_to) : undefined}
             latest={m.artifact && artifacts.get(m.artifact.id)?.latest}
             grants={m.artifact && artifacts.get(m.artifact.id)?.grants}
             comments={m.artifact && comments.get(m.artifact.id)?.filter(isOpen).length}
-            onArtifact={openArtifact}
+            onArtifact={stable.onArtifact}
             wrapTitle={m.wrap_up ? sessions.find((s) => s.id === m.session)?.title : undefined}
-            nameOf={nameOf}
+            nameOf={stable.nameOf}
           />,
         ])}
         {dividers.has(messages.length) && <Divider d={dividers.get(messages.length)!} />}
