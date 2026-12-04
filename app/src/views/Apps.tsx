@@ -26,7 +26,7 @@ import { t } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
-function Tile({ app, big }: { app: IntegrationView; big?: boolean }) {
+export function Tile({ app, big }: { app: IntegrationView; big?: boolean }) {
   // An app the owner added may share an id with no catalog icon.
   const icon = app.custom ? undefined : APP_ICONS[app.id]
   if (icon) {

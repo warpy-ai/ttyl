@@ -14,7 +14,7 @@ import { t, tx } from '../lib/i18n/index.ts'
 
 const errText = (e: unknown) => String((e as Error).message ?? e)
 
-function SkillTile({ name, plugin }: { name: string; plugin?: boolean }) {
+export function SkillTile({ name, plugin }: { name: string; plugin?: boolean }) {
   return (
     <span
       className={`app-tile skill-tile${plugin ? ' plugin' : ''}`}

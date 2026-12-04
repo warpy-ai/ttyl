@@ -41,6 +41,7 @@ import { agentOf, agentView, loadAgents, offeredAgents, say, useAgents, type Age
 import { AgentIcon } from '../components/AgentIcon.tsx'
 import { ModelPicker, type PickerModel } from '../components/rare/model-picker.tsx'
 import { watchPlugins } from '../lib/commands-plugins.ts'
+import { PluginsSubmenu } from '../components/PluginsSubmenu.tsx'
 import { setClaudeMates } from '../lib/commands-claude.ts'
 import { NewWorkspace } from './NewWorkspace.tsx'
 import { Palette } from './Palette.tsx'
@@ -231,11 +232,16 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
   const [plus, setPlus] = useState<number | null>(null)
   const plusRef = useRef<HTMLButtonElement>(null)
   const plusMenu = useRef<HTMLDivElement>(null)
+  /** The `Plugins ›` submenu: shut, open on hover, or open with the keyboard in its search. */
+  const [sub, setSub] = useState<null | 'hover' | 'keys'>(null)
+  const subMenu = useRef<HTMLDivElement>(null)
+  const subClose = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** The demo has no native picker: a plain file input stands in. */
   const fileInput = useRef<HTMLInputElement>(null)
 
   function closePlus(refocus = true) {
     setPlus(null)
+    setSub(null)
     if (refocus) requestAnimationFrame(() => input.current?.focus())
   }
 
@@ -270,12 +276,33 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     })
   }
 
-  const plusItems: { id: string; label: string; key?: string; icon: React.ReactNode; run(): void }[] = [
+  const plusItems: { id: string; label: string; key?: string; sub?: boolean; icon: React.ReactNode; run(): void }[] = [
     { id: 'files', label: t('Add files or photos'), key: hint('attach-files'), icon: <PlusIcon kind="files" />, run: () => void pickAttachments(false) },
     { id: 'folder', label: t('Add folder'), icon: <PlusIcon kind="folder" />, run: () => void pickAttachments(true) },
     { id: 'commands', label: t('Slash commands'), key: '/', icon: <PlusIcon kind="commands" />, run: startCommand },
-    { id: 'plugins', label: t('Plugins'), icon: <PlusIcon kind="plugins" />, run: () => (closePlus(false), void bridge.showManage('skills')) },
+    { id: 'plugins', label: t('Plugins'), icon: <PlusIcon kind="plugins" />, sub: true, run: () => openSub('keys') },
   ]
+  const pluginsAt = plusItems.findIndex((i) => i.sub)
+
+  function openSub(how: 'hover' | 'keys') {
+    clearTimeout(subClose.current)
+    setPlus(pluginsAt)
+    setSub((s) => (how === 'keys' || !s ? how : s))
+  }
+
+  /** Moving off `Plugins ›` shuts the submenu after a beat, so a diagonal move into it keeps it open. */
+  function leaveSub() {
+    clearTimeout(subClose.current)
+    subClose.current = setTimeout(() => setSub(null), 300)
+  }
+
+  function backFromSub() {
+    clearTimeout(subClose.current)
+    setSub(null)
+    setPlus(pluginsAt)
+    plusMenu.current?.focus()
+  }
+  useEffect(() => () => clearTimeout(subClose.current), [])
 
   // The menu takes the keyboard while it is open; a click anywhere else shuts it.
   const plusOpen = plus !== null
@@ -283,7 +310,8 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (!plusOpen) return
     plusMenu.current?.focus()
     const outside = (e: PointerEvent) => {
-      if (!plusRef.current?.contains(e.target as Node) && !plusMenu.current?.contains(e.target as Node)) setPlus(null)
+      const at = e.target as Node
+      if (!plusRef.current?.contains(at) && !plusMenu.current?.contains(at) && !subMenu.current?.contains(at)) (setPlus(null), setSub(null))
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -293,13 +321,19 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     const n = plusItems.length
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
+      setSub(null)
       setPlus((i) => ((i ?? 0) + (e.key === 'ArrowDown' ? 1 : n - 1)) % n)
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' || (e.key === 'ArrowRight' && plusItems[plus ?? 0]?.sub)) {
       e.preventDefault()
       plusItems[plus ?? 0]?.run()
+    } else if (e.key === 'ArrowLeft' && sub) {
+      e.preventDefault()
+      setSub(null)
     } else if (e.key === 'Escape') {
       e.preventDefault()
-      closePlus()
+      // The first Esc shuts the submenu, the next the menu.
+      if (sub) setSub(null)
+      else closePlus()
     } else if (e.key === 'Tab') {
       closePlus(false)
     }
@@ -1794,17 +1828,35 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
           {plusItems.map((item, i) => (
             <div
               key={item.id}
-              className={`row${i === plus ? ' active' : ''}`}
+              className={`row${i === plus ? ' active' : ''}${item.sub && sub ? ' open' : ''}`}
               role="menuitem"
-              onMouseEnter={() => setPlus(i)}
+              aria-haspopup={item.sub ? 'menu' : undefined}
+              aria-expanded={item.sub ? sub !== null : undefined}
+              onMouseEnter={() => (item.sub ? openSub('hover') : (setPlus(i), sub && leaveSub()))}
               onMouseDown={(e) => (e.preventDefault(), item.run())}
             >
               <span className="plus-icon">{item.icon}</span>
               <span>{item.label}</span>
               {item.key && <kbd className="dim">{item.key}</kbd>}
+              {item.sub && (
+                <svg className="plus-chevron" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="m3.5 2 3 3-3 3" />
+                </svg>
+              )}
             </div>
           ))}
         </div>
+      )}
+      {plus !== null && sub && (
+        <PluginsSubmenu
+          bridge={bridge}
+          anchor={plusMenu}
+          boxRef={subMenu}
+          focus={sub === 'keys'}
+          onBack={backFromSub}
+          onManage={(tab) => (closePlus(false), void bridge.showManage(tab))}
+          onPointerEnter={() => clearTimeout(subClose.current)}
+        />
       )}
       <div
         className={`bar glass${dropOver ? ' drop-over' : ''}${tall || tray ? ' expanded' : ''}`}

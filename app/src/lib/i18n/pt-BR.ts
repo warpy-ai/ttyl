@@ -1627,6 +1627,11 @@ const ptBR: Record<string, string> = {
   'Plugins': 'Plugins',
   'Add to the message': 'Adicionar à mensagem',
   'Add files, a folder, a command or plugins': 'Adicionar arquivos, uma pasta, um comando ou plugins',
+  'Plugins and apps': 'Plugins e apps',
+  'Search plugins & apps…': 'Buscar plugins e apps…',
+  'Couldn’t switch it: {error}': 'Não deu para trocar: {error}',
+  'No apps connected and no plugins added yet.': 'Nenhum app conectado e nenhum plugin adicionado ainda.',
+  'Nothing matches “{query}”.': 'Nada encontrado para “{query}”.',
 }
 
 export default ptBR
