@@ -279,3 +279,84 @@ async fn a_browser_left_on_the_profile_is_stopped_first() {
     assert!(second.alive());
     second.kill();
 }
+
+#[test]
+fn profile_dir_match_requires_exact_boundary() {
+    let ws1 = Path::new("/Users/u/Application Support/ttyl/browser/profiles/ws-1");
+    assert!(matches_profile_dir(
+        "/Applications/Chrome --headless --user-data-dir=/Users/u/Application Support/ttyl/browser/profiles/ws-1 about:blank\n",
+        ws1
+    ));
+    assert!(matches_profile_dir(
+        "--user-data-dir=/Users/u/Application Support/ttyl/browser/profiles/ws-1\n",
+        ws1
+    ));
+    assert!(!matches_profile_dir(
+        "/Applications/Chrome --headless --user-data-dir=/Users/u/Application Support/ttyl/browser/profiles/ws-10 about:blank\n",
+        ws1
+    ));
+}
+
+/// Closing the last tab must not kill the browser while another mate's
+/// `browser_open` is in flight between `start()` and pushing its tab.
+#[tokio::test(flavor = "multi_thread")]
+async fn closing_last_tab_does_not_kill_an_in_flight_open() {
+    let data = tempfile::tempdir().unwrap();
+    if std::env::var_os("CI").is_some() || find::chromium(data.path()).is_err() {
+        eprintln!("skipped: no Chromium browser here");
+        return;
+    }
+    let browsers = Browsers::new(data.path());
+    let a = Caller {
+        id: "m1".into(),
+        label: "#1 ui".into(),
+    };
+    let b = Caller {
+        id: "m2".into(),
+        label: "#2 qa".into(),
+    };
+    browsers
+        .call(
+            1,
+            &a,
+            BrowserCall::Open {
+                url: "about:blank".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    // Simulate mate B's `open` having claimed the browser before pushing its tab.
+    let guard = browsers.start(1).await.unwrap();
+    browsers
+        .call(1, &a, BrowserCall::Close { tab: None })
+        .await
+        .unwrap();
+    assert!(browsers.running.lock().await.contains_key(&1));
+    assert!(guard.browser.alive());
+
+    // Once mate B finishes opening, the browser stays alive with B's tab.
+    guard.browser.open(&b, "about:blank").await.unwrap();
+    drop(guard);
+    assert!(browsers.running.lock().await.contains_key(&1));
+
+    // Closing B's tab with no open in flight stops the browser.
+    browsers
+        .call(1, &b, BrowserCall::Close { tab: None })
+        .await
+        .unwrap();
+    assert!(browsers.running.lock().await.is_empty());
+
+    // A failed open on an empty browser does not leave it running.
+    assert!(browsers
+        .call(
+            1,
+            &a,
+            BrowserCall::Open {
+                url: "chrome://settings".into(),
+            },
+        )
+        .await
+        .is_err());
+    assert!(browsers.running.lock().await.is_empty());
+}

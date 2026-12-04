@@ -84,8 +84,11 @@ impl Browsers {
         caller: &Caller,
         call: BrowserCall,
     ) -> Result<Answer, String> {
-        let b = match &call {
-            BrowserCall::Open { .. } => self.start(ws).await?,
+        let (b, opening) = match &call {
+            BrowserCall::Open { .. } => {
+                let guard = self.start(ws).await?;
+                (guard.browser.clone(), Some(guard))
+            }
             _ => match self
                 .running
                 .lock()
@@ -94,26 +97,29 @@ impl Browsers {
                 .filter(|b| b.alive())
                 .cloned()
             {
-                Some(b) => b,
+                Some(b) => (b, None),
                 None if matches!(call, BrowserCall::Tabs) => return Ok(no_tabs().into()),
                 None => return Err("no tab is open; open one with browser_open".into()),
             },
         };
         b.last_used.store(now_ms() as u64, Ordering::Relaxed);
-        // Only a close stops the browser: another mate's open may be on its way.
         let closing = matches!(call, BrowserCall::Close { .. });
         let out = b.run(caller, call).await;
-        if closing && b.tabs.lock().unwrap().list.is_empty() {
+        let open_failed = opening.is_some() && out.is_err();
+        drop(opening);
+        if (closing || open_failed) && b.is_empty() {
             self.stop(ws, &b).await;
         }
         out
     }
 
-    /// The workspace's browser, started if it isn't running.
-    async fn start(&self, ws: u32) -> Result<Arc<Browser>, String> {
+    /// The workspace's browser, started if it isn't running, with an
+    /// [`OpeningGuard`] that keeps a concurrent `close` from stopping it
+    /// before the new tab is registered.
+    async fn start(&self, ws: u32) -> Result<OpeningGuard, String> {
         let mut running = self.running.lock().await;
         if let Some(b) = running.get(&ws).filter(|b| b.alive()) {
-            return Ok(b.clone());
+            return Ok(OpeningGuard::new(b.clone()));
         }
         let bin = find::chromium(&self.data_dir)?;
         let dir = self
@@ -123,13 +129,17 @@ impl Browsers {
             .join(format!("ws-{ws}"));
         let b = Browser::launch(&bin, &dir).await?;
         tracing::info!(ws, bin = %bin.display(), "browser started");
+        let guard = OpeningGuard::new(b.clone());
         running.insert(ws, b.clone());
         reap_when_idle(self.running.clone(), ws, Arc::downgrade(&b));
-        Ok(b)
+        Ok(guard)
     }
 
     async fn stop(&self, ws: u32, b: &Arc<Browser>) {
         let mut running = self.running.lock().await;
+        if !b.is_empty() {
+            return;
+        }
         if running.get(&ws).is_some_and(|r| Arc::ptr_eq(r, b)) {
             running.remove(&ws);
             b.kill();
@@ -179,6 +189,28 @@ struct Tab {
 struct Tabs {
     next: u32,
     list: Vec<Tab>,
+    /// `browser_open` calls that have claimed this browser and not yet finished.
+    opening: usize,
+}
+
+/// Keeps `Tabs::opening` incremented for the duration of an in-flight `open`.
+struct OpeningGuard {
+    browser: Arc<Browser>,
+}
+
+impl OpeningGuard {
+    fn new(browser: Arc<Browser>) -> Self {
+        browser.tabs.lock().unwrap().opening += 1;
+        Self { browser }
+    }
+}
+
+impl Drop for OpeningGuard {
+    fn drop(&mut self) {
+        if let Ok(mut tabs) = self.browser.tabs.lock() {
+            tabs.opening = tabs.opening.saturating_sub(1);
+        }
+    }
 }
 
 struct Browser {
@@ -253,6 +285,11 @@ impl Browser {
         });
         listen(Arc::downgrade(&b), erx);
         Ok(b)
+    }
+
+    fn is_empty(&self) -> bool {
+        let tabs = self.tabs.lock().unwrap();
+        tabs.list.is_empty() && tabs.opening == 0
     }
 
     fn alive(&self) -> bool {
@@ -1031,12 +1068,11 @@ async fn stop_leftover(dir: &Path) {
         return;
     };
     // Only if it is still that browser: the pid may since be someone else's.
-    let ours = format!("--user-data-dir={}", dir.display());
     let running = tokio::process::Command::new("/bin/ps")
         .args(["-o", "command=", "-p", &pid.to_string()])
         .output()
         .await
-        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains(&ours));
+        .is_ok_and(|o| matches_profile_dir(&String::from_utf8_lossy(&o.stdout), dir));
     if !running {
         return;
     }
@@ -1050,6 +1086,20 @@ async fn stop_leftover(dir: &Path) {
         tracing::info!(pid, "stopped a browser left on the profile");
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
+}
+
+/// Whether a `ps` command line is using `dir` as its `--user-data-dir` (not a
+/// prefix like `ws-1` matching `ws-10`).
+fn matches_profile_dir(cmd: &str, dir: &Path) -> bool {
+    let flag = format!("--user-data-dir={}", dir.display());
+    cmd.match_indices(&flag).any(|(i, _)| {
+        let before_ok = cmd[..i].chars().next_back().is_none_or(char::is_whitespace);
+        let after_ok = cmd[i + flag.len()..]
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace);
+        before_ok && after_ok
+    })
 }
 
 /// The DevTools endpoint in a `DevToolsActivePort` file: the port, then the path.
