@@ -161,6 +161,16 @@
         }
       }
     },
+    "Accept edits": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceitar edições"
+          }
+        }
+      }
+    },
     "Accepted 1 change to the project memory": {
       "localizations": {
         "pt-BR": {
@@ -177,6 +187,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aceitas {n} mudanças na memória do projeto"
+          }
+        }
+      }
+    },
+    "Add": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar"
           }
         }
       }
@@ -257,6 +277,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pergunta"
+          }
+        }
+      }
+    },
+    "Ask a quick side question without changing the task": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer uma pergunta rápida por fora sem mudar a tarefa"
+          }
+        }
+      }
+    },
+    "Ask first": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perguntar antes"
           }
         }
       }
@@ -401,6 +441,16 @@
         }
       }
     },
+    "Claude Code command": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comando do Claude Code"
+          }
+        }
+      }
+    },
     "Close": {
       "localizations": {
         "pt-BR": {
@@ -537,6 +587,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copiar código"
+          }
+        }
+      }
+    },
+    "Couldn't read that photo.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não deu pra ler essa foto."
           }
         }
       }
@@ -741,6 +801,16 @@
         }
       }
     },
+    "Effort": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esforço"
+          }
+        }
+      }
+    },
     "Ember": {
       "localizations": {
         "pt-BR": {
@@ -771,12 +841,42 @@
         }
       }
     },
+    "Extra high": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extra alto"
+          }
+        }
+      }
+    },
+    "Fetch the comments on a pull request": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar os comentários de um pull request"
+          }
+        }
+      }
+    },
     "File": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Arquivo"
+          }
+        }
+      }
+    },
+    "Files": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arquivos"
           }
         }
       }
@@ -871,6 +971,16 @@
         }
       }
     },
+    "High": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alto"
+          }
+        }
+      }
+    },
     "Hold a mate and drag it to another workspace. Pinch in to go back.": {
       "localizations": {
         "pt-BR": {
@@ -897,6 +1007,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Continuar editando"
+          }
+        }
+      }
+    },
+    "Keep working until a goal is met": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir trabalhando até cumprir um objetivo"
           }
         }
       }
@@ -971,6 +1091,16 @@
         }
       }
     },
+    "Low": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baixo"
+          }
+        }
+      }
+    },
     "Mac": {
       "localizations": {
         "pt-BR": {
@@ -1001,12 +1131,52 @@
         }
       }
     },
+    "Max": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máximo"
+          }
+        }
+      }
+    },
+    "Medium": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Médio"
+          }
+        }
+      }
+    },
     "Message {name}…": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Mensagem pro {name}…"
+          }
+        }
+      }
+    },
+    "Model": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo"
+          }
+        }
+      }
+    },
+    "Model: {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modelo: {name}"
           }
         }
       }
@@ -1311,6 +1481,36 @@
         }
       }
     },
+    "Permissions": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissões"
+          }
+        }
+      }
+    },
+    "Photo": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foto"
+          }
+        }
+      }
+    },
+    "Photos": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fotos"
+          }
+        }
+      }
+    },
     "Pick it up with a mate": {
       "localizations": {
         "pt-BR": {
@@ -1367,6 +1567,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rosa"
+          }
+        }
+      }
+    },
+    "Plan only": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Só planejar"
           }
         }
       }
@@ -1511,6 +1721,16 @@
         }
       }
     },
+    "Remove {name}": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remover {name}"
+          }
+        }
+      }
+    },
     "Reply": {
       "localizations": {
         "pt-BR": {
@@ -1547,6 +1767,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retomar “{title}”"
+          }
+        }
+      }
+    },
+    "Review a pull request": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar um pull request"
+          }
+        }
+      }
+    },
+    "Review the pending changes for security issues": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisar as mudanças pendentes atrás de problemas de segurança"
           }
         }
       }
@@ -1761,12 +2001,52 @@
         }
       }
     },
+    "Show how much of the context window is used": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar quanto da janela de contexto está em uso"
+          }
+        }
+      }
+    },
     "Show source": {
       "localizations": {
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar código-fonte"
+          }
+        }
+      }
+    },
+    "Show the session's to-do list": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar a lista de tarefas da sessão"
+          }
+        }
+      }
+    },
+    "Show what this session has used": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar o quanto esta sessão já usou"
+          }
+        }
+      }
+    },
+    "Show your plan usage": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar o uso do seu plano"
           }
         }
       }
@@ -1797,6 +2077,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Céu"
+          }
+        }
+      }
+    },
+    "Slash commands": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comandos de barra"
           }
         }
       }
@@ -1957,6 +2247,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "Parou do nada"
+          }
+        }
+      }
+    },
+    "Summarise the conversation so far to free up context": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resumir a conversa até aqui pra liberar contexto"
           }
         }
       }
@@ -2501,6 +2801,16 @@
         }
       }
     },
+    "Write a CLAUDE.md for the workspace": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escrever um CLAUDE.md pro workspace"
+          }
+        }
+      }
+    },
     "You can also scan it with the Camera app.": {
       "localizations": {
         "pt-BR": {
@@ -2551,6 +2861,16 @@
         }
       }
     },
+    "allows safe actions, asks about the rest": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "permite ações seguras, pergunta sobre o resto"
+          }
+        }
+      }
+    },
     "answered in v{n}": {
       "localizations": {
         "pt-BR": {
@@ -2567,6 +2887,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "arquivada"
+          }
+        }
+      }
+    },
+    "asks before edits and commands": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pergunta antes de editar e rodar comandos"
           }
         }
       }
@@ -2627,6 +2957,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "atual"
+          }
+        }
+      }
+    },
+    "edits files, asks before commands": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "edita arquivos, pergunta antes de comandos"
           }
         }
       }
@@ -2887,6 +3227,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "na fila"
+          }
+        }
+      }
+    },
+    "reads and plans, changes nothing": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "lê e planeja, não muda nada"
           }
         }
       }
@@ -3257,6 +3607,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "{name} volta para “{title}”."
+          }
+        }
+      }
+    },
+    "{name} is over 25 MB.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "{name} passa de 25 MB."
           }
         }
       }

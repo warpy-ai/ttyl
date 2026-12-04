@@ -68,11 +68,18 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
     public var invited: [Int]
     /// Its current session's id.
     public var session: String?
+    /// How hard it thinks (`low` … `max`); `nil` is the model's own.
+    public var effort: String?
+    /// What it may do without asking.
+    public var permissionMode: PermissionMode
+    /// Slash commands its session can run, without the slash, as it reported them.
+    public var commands: [String]
 
     enum CodingKeys: String, CodingKey {
         case id, number, name, profile, slot, status, statusNote, statusEmoji, unread
         case workspace, model, createdAt, statusSince, queued, parent, attention
         case laterUntil, back, lastReply, settledSince, helperAsk, role, invited, session
+        case effort, permissionMode, commands
     }
 
     public init(
@@ -82,7 +89,8 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         createdAt: Int64 = 0, statusSince: Int64 = 0, queued: [QueuedMessage] = [],
         parent: String? = nil, attention: Attention = .settled, laterUntil: Int64? = nil,
         back: Bool = false, lastReply: String? = nil, settledSince: Int64? = nil,
-        helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil
+        helperAsk: String? = nil, role: String? = nil, invited: [Int] = [], session: String? = nil,
+        effort: String? = nil, permissionMode: PermissionMode = .ask, commands: [String] = []
     ) {
         self.id = id; self.number = number; self.name = name; self.profile = profile
         self.slot = slot; self.status = status; self.statusNote = statusNote
@@ -92,6 +100,7 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         self.laterUntil = laterUntil; self.back = back; self.lastReply = lastReply
         self.settledSince = settledSince; self.helperAsk = helperAsk
         self.role = role; self.invited = invited; self.session = session
+        self.effort = effort; self.permissionMode = permissionMode; self.commands = commands
     }
 
     public init(from decoder: Decoder) throws {
@@ -120,6 +129,9 @@ public struct Mate: Codable, Equatable, Sendable, Identifiable {
         role = try? c.decodeIfPresent(String.self, forKey: .role)
         invited = (try? c.decodeIfPresent([Int].self, forKey: .invited)) ?? []
         session = try? c.decodeIfPresent(String.self, forKey: .session)
+        effort = try? c.decodeIfPresent(String.self, forKey: .effort)
+        permissionMode = (try? c.decodeIfPresent(PermissionMode.self, forKey: .permissionMode)) ?? .ask
+        commands = (try? c.decodeIfPresent([String].self, forKey: .commands)) ?? []
     }
 
     /// `#3 inbox`, or `#3` for a mate without a name.
@@ -306,6 +318,23 @@ public enum AttachmentKind: String, Codable, Sendable {
 
 /// A file, image or folder the owner attached to a message on the Mac,
 /// by its path there (`GET /v1/messages/{id}/attachments/{n}`).
+/// What a mate may do without asking (`PATCH /v1/mates/{id} {permission_mode}`).
+/// Full access is not offered.
+public enum PermissionMode: String, Codable, Sendable, CaseIterable {
+    case ask, acceptEdits = "accept_edits", plan, auto
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = PermissionMode(rawValue: raw) ?? .ask
+    }
+}
+
+/// A file going with a message, by its full path on the Mac (an upload's `path`).
+public struct AttachIn: Codable, Equatable, Sendable, Hashable {
+    public var path: String
+    public init(path: String) { self.path = path }
+}
+
 public struct Attachment: Codable, Equatable, Sendable, Hashable {
     public var name: String
     public var path: String
@@ -575,12 +604,15 @@ public struct SendMessage: Codable, Equatable, Sendable {
     /// With no targets: ttyld finds its mate in project `n`
     /// (docs/PROJECTS-PHASE-4.md, 4.4). Without it, no targets start a mate.
     public var route: Int?
+    /// Files going with it, uploaded first (`POST /v1/uploads`).
+    public var attachments: [AttachIn]?
 
     /// From a mate's screen: `box`.
-    public init(to ids: [String], text: String, steer: Bool = false, atReset: Bool = false) {
+    public init(to ids: [String], text: String, steer: Bool = false, atReset: Bool = false, attachments: [AttachIn] = []) {
         self.targets = Targets(ids: ids); self.text = text
         self.steer = steer; self.atReset = atReset
         self.via = .box
+        self.attachments = attachments.isEmpty ? nil : attachments
     }
 
     /// Starts a new mate with this as its first message.
@@ -1046,9 +1078,16 @@ public struct PatchMate: Encodable, Equatable, Sendable {
     public var read: Bool?
     public var workspace: Int?
     public var later: LaterChoice?
+    /// `""` goes back to the profile's model. An idle mate restarts on it.
+    public var model: String?
+    /// `""` goes back to the model's own. From the next turn.
+    public var effort: String?
+    public var permissionMode: PermissionMode?
 
-    public init(read: Bool? = nil, workspace: Int? = nil, later: LaterChoice? = nil) {
+    public init(read: Bool? = nil, workspace: Int? = nil, later: LaterChoice? = nil,
+                model: String? = nil, effort: String? = nil, permissionMode: PermissionMode? = nil) {
         self.read = read; self.workspace = workspace; self.later = later
+        self.model = model; self.effort = effort; self.permissionMode = permissionMode
     }
 }
 

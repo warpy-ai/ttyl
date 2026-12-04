@@ -601,10 +601,55 @@ final class AppModel: ObservableObject {
         UINotificationFeedbackGenerator().notificationOccurred(behavior == .allow ? .success : .warning)
     }
 
-    func send(_ text: String, to mateId: String, atReset: Bool = false) {
+    func send(_ text: String, to mateId: String, atReset: Bool = false, attachments: [Attachment] = []) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        act { try await $0.send(SendMessage(to: [mateId], text: t, atReset: atReset)) }
+        guard !t.isEmpty || !attachments.isEmpty else { return }
+        let files = attachments.map { AttachIn(path: $0.path) }
+        act { try await $0.send(SendMessage(to: [mateId], text: t, atReset: atReset, attachments: files)) }
+    }
+
+    /// Saves a photo or file on the Mac for the next message.
+    func upload(_ data: Data, name: String) async throws -> Attachment {
+        guard data.count <= maxUploadBytes else {
+            throw ClientError(status: 0, message: t("{name} is over 25 MB.", ["name": name]))
+        }
+        #if DEBUG
+        if Demo.isOn {
+            return Attachment(name: name, path: "/tmp/ttyl-demo/\(name)", kind: Self.isImage(name) ? .image : .file, size: Int64(data.count))
+        }
+        #endif
+        return try await live().upload(name: name, data: data)
+    }
+
+    static func isImage(_ name: String) -> Bool {
+        ["png", "jpg", "jpeg", "gif", "webp"].contains((name as NSString).pathExtension.lowercased())
+    }
+
+    // ---- a mate's model, effort and permissions (the Mac's model picker) ----
+
+    /// Switches the model; `nil` is Claude on the profile's model. An idle mate restarts on it.
+    func setModel(_ mateId: String, _ to: String?) { settings(mateId, PatchMate(model: to ?? "")) { $0.model = to } }
+    /// `nil` is the model's own effort.
+    func setEffort(_ mateId: String, _ to: String?) { settings(mateId, PatchMate(effort: to ?? "")) { $0.effort = to } }
+    func setMode(_ mateId: String, _ to: PermissionMode) { settings(mateId, PatchMate(permissionMode: to)) { $0.permissionMode = to } }
+
+    /// Shows the change at once; ttyld's mate event confirms it, and a refusal puts it back.
+    private func settings(_ mateId: String, _ patch: PatchMate, _ local: (inout Mate) -> Void) {
+        guard let before = board.mates[mateId] else { return }
+        var after = before
+        local(&after)
+        #if DEBUG
+        if Demo.isOn { board.mates[mateId] = after; return }
+        #endif
+        guard let client else { return }
+        board.mates[mateId] = after
+        UISelectionFeedbackGenerator().selectionChanged()
+        Task {
+            do { try await client.patch(mateId, patch) } catch {
+                if board.mates[mateId] == after { board.mates[mateId] = before }
+                show(error)
+            }
+        }
     }
 
     /// Starts a mate. With `watch`, opens it once it exists.
