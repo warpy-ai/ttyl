@@ -73,6 +73,11 @@ impl Daemon {
         }
     }
 
+    /// The pid of the ttyld answering on the socket, when one does and says.
+    pub async fn pid(&self) -> Option<u32> {
+        self.client.get::<Version>("/v1/version").await.ok()?.pid
+    }
+
     pub fn view(&self, id: &str) -> Option<MateView> {
         self.mates.lock().unwrap().get(id).cloned()
     }
