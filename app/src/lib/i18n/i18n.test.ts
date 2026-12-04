@@ -25,6 +25,10 @@ const TN = new RegExp(String.raw`(?<![\w.$])tn\(\s*[^,()]*(?:\([^()]*\))?[^,()]*
 const LOOSE = /(?<![\w.$])tx?\(\s*[`a-zA-Z_]/g
 const LOOSE_TN = /(?<![\w.$])tn\(\s*[^,()]*(?:\([^()]*\))?[^,()]*,\s*(?:[`a-zA-Z_]|(?:'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")\s*,\s*[`a-zA-Z_])/g
 const FORBIDDEN_PT_BR = [/\bo usuário\b/i, /\bdeixe comigo\b/i]
+const GLOSSARY_RULES: Array<{ en: RegExp; badPt: RegExp; why: string }> = [
+  { en: /\basks?\b/i, badPt: /\bpedidos?\b/i, why: 'translate "ask" as "pergunta", not "pedido"' },
+  { en: /\bmates?\b/i, badPt: /\b(?:companheiros?|colegas?)\b/i, why: 'translate "mate" as "parça", not "companheiro"/"colega"' },
+]
 
 /** Every string the app translates, with where it is. */
 function used(): Map<string, string> {
@@ -81,10 +85,14 @@ describe('pt-BR catalog', () => {
     expect(loose).toEqual([])
   })
 
-  test('pt-BR entries follow voice rules (no stiff translationese)', () => {
-    const bad = Object.entries(ptBR)
-      .filter(([, pt]) => FORBIDDEN_PT_BR.some((re) => re.test(pt)))
-      .map(([en, pt]) => `${en} -> ${pt}`)
+  test('pt-BR entries follow voice and product glossary rules', () => {
+    const bad: string[] = []
+    for (const [en, pt] of Object.entries(ptBR)) {
+      if (FORBIDDEN_PT_BR.some((re) => re.test(pt))) bad.push(`${en} -> ${pt} (forbidden phrasing)`)
+      for (const rule of GLOSSARY_RULES) {
+        if (rule.en.test(en) && rule.badPt.test(pt)) bad.push(`${en} -> ${pt} (${rule.why})`)
+      }
+    }
     expect(bad).toEqual([])
   })
 })

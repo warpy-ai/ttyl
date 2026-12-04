@@ -19,13 +19,10 @@ A crew of coding agents that lives on your Mac. Every conversation is a small "m
 | <img src="docs/agents/qwen.svg" width="20" alt=""> | Qwen Code | Alibaba | `qwen` | `/model qwen` |
 | <img src="docs/agents/kimi.svg" width="20" alt=""> | Kimi Code | Moonshot AI | `kimi`, then `/login` | `/model kimi` |
 
-One crew can mix them, and `@all` reaches every mate whatever it runs on. Claude Code runs through the Claude Agent SDK, Codex through `codex app-server`, and the rest through the [Agent Client Protocol](https://agentclientprotocol.com). Each agent is the unmodified CLI, signed in by you; ttyl never reads, copies or passes along any agent's credentials. See the [compliance rules](docs/SPEC.md#compliance-rules) and [models and agents](https://ttyl.sh/docs/models-and-agents/).
+One crew can mix them, and `@all` reaches every mate whatever it runs on. Claude Code runs through the Claude Agent SDK, Codex through `codex app-server`, and the rest through the [Agent Client Protocol](https://agentclientprotocol.com). Each agent is the unmodified CLI, signed in by you; ttyl never reads, copies or passes along any agent's credentials. See [models and agents](https://ttyl.sh/docs/models-and-agents/).
 
 ttyl is not affiliated with Anthropic, OpenAI, Google or any other agent maker. Their marks belong to them and are shown only to say which agents ttyl runs (icons from [LobeHub Icons](https://github.com/lobehub/lobe-icons), MIT).
 
-- [docs/SPEC.md](docs/SPEC.md): product boundaries and compliance rules
-- [docs/DESIGN.md](docs/DESIGN.md): design principles and visual rules
-- [docs/I18N.md](docs/I18N.md): Brazilian Portuguese voice and glossary
 - [profiles/default/CLAUDE.md](profiles/default/CLAUDE.md): the default persona
 
 ## Layout

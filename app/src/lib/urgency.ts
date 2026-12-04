@@ -24,3 +24,13 @@ export function needsYou(mates: Iterable<{ status: Status }>): boolean {
   const s = mostUrgent(mates)
   return s === 'ask' || s === 'error'
 }
+
+/** Whether `mate` is waiting on the owner for a question or a pending approval. */
+export function isMateAsking(
+  mate: { id: string; status: Status },
+  approvals: Iterable<{ mate_id: string }> = [],
+): boolean {
+  if (mate.status === 'ask') return true
+  for (const a of approvals) if (a.mate_id === mate.id) return true
+  return false
+}
