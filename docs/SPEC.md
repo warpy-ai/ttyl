@@ -153,6 +153,7 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `⌘⏎` | The input bar | With text in the input bar: send it to the background. Nothing opens, an open box of that mate tucks away and the bar is free again |
 | `⌥⏎` | The input bar | Send to a busy mate as a steer: it joins the running turn instead of queueing (see [Stopping and the queue](#stopping-and-the-queue)) |
 | `⌘⇧V` | The input bar | Paste inline, however long (a long `⌘V` paste goes as a text file) |
+| `⌘U` | The input bar | Add files or photos to the next message (the `+` menu) |
 | `⌘S` | The input bar | Stash the draft; on an empty field, bring the newest back |
 | `⌘N` | The input bar | New conversation (clear the target) |
 | `⌘.` | The input bar | Stop what the addressed mate is doing (see [Stopping and the queue](#stopping-and-the-queue)) |

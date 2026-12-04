@@ -96,6 +96,34 @@ pub async fn pick_folder(app: AppHandle, start: Option<String>) -> Result<Option
     Ok(picked.map(|p| tilde(&p)))
 }
 
+/// The input bar's `+` menu: files and photos, or (`folders`) folders, to
+/// attach. Paths come back absolute, as Finder drops do: ttyld only takes
+/// full paths. `None` when the owner cancels.
+#[tauri::command]
+pub async fn pick_files(app: AppHandle, folders: bool) -> Result<Option<Vec<String>>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let dialog = app.dialog().file().set_title(ttyl_api::i18n::tr(if folders {
+        "Attach folders"
+    } else {
+        "Attach files or photos"
+    }));
+    let done = move |picked: Option<Vec<tauri_plugin_dialog::FilePath>>| {
+        let paths = picked.map(|list| {
+            list.into_iter()
+                .filter_map(|p| p.into_path().ok())
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+        });
+        let _ = tx.send(paths);
+    };
+    if folders {
+        dialog.pick_folders(done);
+    } else {
+        dialog.pick_files(done);
+    }
+    rx.await.map_err(|e| e.to_string())
+}
+
 /// Opens the macOS file picker for files with these extensions (a
 /// `.code-workspace`). `None` when the owner cancels.
 #[tauri::command]

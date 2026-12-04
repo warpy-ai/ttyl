@@ -1620,6 +1620,13 @@ const ptBR: Record<string, string> = {
   'Plum': 'Ameixa',
   'Graphite': 'Grafite',
   'Rose': 'Rosé',
+  'Add files or photos': 'Adicionar arquivos ou fotos',
+  'Add folder': 'Adicionar pasta',
+  'Your draft is stashed. ⌘S on an empty field brings it back.': 'Seu rascunho foi guardado. ⌘S com o campo vazio traz ele de volta.',
+  'Slash commands': 'Comandos de barra',
+  'Plugins': 'Plugins',
+  'Add to the message': 'Adicionar à mensagem',
+  'Add files, a folder, a command or plugins': 'Adicionar arquivos, uma pasta, um comando ou plugins',
 }
 
 export default ptBR

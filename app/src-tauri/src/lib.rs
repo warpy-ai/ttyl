@@ -87,6 +87,7 @@ pub fn run() {
             terms::term_write,
             terms::term_detach,
             folders::pick_folder,
+            folders::pick_files,
             folders::pick_file,
             folders::copy_text,
             folders::paste_text,
