@@ -605,7 +605,9 @@ impl Browser {
                     .find(|t| t.id == id)
                     .ok_or("that tab closed")?;
                 Some(*t.refs.get(r).ok_or_else(|| {
-                    format!("{id} has no ref {r}; take a snapshot and use a ref from it")
+                    format!(
+                        "{id} has no ref {r}, or the page changed since the snapshot; take a new snapshot and use a ref from it"
+                    )
                 })?)
             }
             None => None,
@@ -847,6 +849,17 @@ fn listen(b: Weak<Browser>, mut events: mpsc::UnboundedReceiver<Event>) {
             if e.method == "Target.detachedFromTarget" {
                 let gone = e.params.get("sessionId").and_then(Value::as_str);
                 tabs.list.retain(|t| Some(t.session.as_str()) != gone);
+                continue;
+            }
+            // A new document makes the last snapshot's refs point at nothing.
+            if e.method == "Page.frameNavigated" && e.params.pointer("/frame/parentId").is_none() {
+                if let Some(t) = tabs
+                    .list
+                    .iter_mut()
+                    .find(|t| Some(&t.session) == e.session.as_ref())
+                {
+                    t.refs.clear();
+                }
                 continue;
             }
             let Some(line) = console_line(&e) else {

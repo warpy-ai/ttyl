@@ -196,6 +196,7 @@ async fn two_mates_share_a_browser_each_in_its_own_tab() {
         .await
         .unwrap();
     assert!(clicked.text.contains("\"sent Ada L\""), "{}", clicked.text);
+    let send = r("button \"Send\"");
 
     let console = browsers
         .call(1, &a, BrowserCall::Console { tab: None })
@@ -227,6 +228,24 @@ async fn two_mates_share_a_browser_each_in_its_own_tab() {
         .await
         .unwrap();
     assert!(shot.png_b64.unwrap().starts_with("iVBOR"));
+
+    // A new document drops the old snapshot's refs.
+    browsers
+        .call(
+            1,
+            &a,
+            BrowserCall::Go {
+                tab: None,
+                to: BrowserGo::Reload,
+            },
+        )
+        .await
+        .unwrap();
+    let stale = browsers
+        .call(1, &a, act(BrowserAct::Click, send, None))
+        .await
+        .unwrap_err();
+    assert!(stale.contains("page changed since the snapshot"), "{stale}");
 
     // The browser stops with its last tab.
     browsers
