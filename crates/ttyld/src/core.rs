@@ -2756,9 +2756,7 @@ impl Core {
         }
         let l = open_live(&inner, id)?;
         if !l.waiting.iter().any(|m| m == msg_id) {
-            return Err(CoreError::Conflict(
-                "it isn't waiting behind a running turn".into(),
-            ));
+            return self.send_now_unsent(inner, id, msg_id);
         }
         l.send(DaemonFrame::SendNow {
             msg_id: msg_id.into(),
@@ -2777,6 +2775,45 @@ impl Core {
             self.refresh(&mut inner, id, true);
         }
         Ok(Self::view(&inner, inner.live.get(id).unwrap()))
+    }
+
+    /// [`Core::send_now`] for a message the worker doesn't have yet. One
+    /// that waits in another session (a router's clear or switch back) gets
+    /// there now: the running turn stops and the mate moves once it ends.
+    /// One that waits for the session to connect goes when it does.
+    fn send_now_unsent<'a>(
+        &'a self,
+        mut inner: MutexGuard<'a, Inner>,
+        id: &str,
+        msg_id: &str,
+    ) -> Result<MateView> {
+        let waits_in: Option<Option<String>> = inner
+            .db
+            .query_row(
+                "SELECT session_id FROM messages WHERE id = ?1 AND mate_id = ?2 AND role = 'user'
+                   AND delivered_at IS NULL AND answered_at IS NULL",
+                params![msg_id, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(waits_in) = waits_in else {
+            return Err(CoreError::Conflict("it isn't queued anymore".into()));
+        };
+        let current: Option<String> =
+            inner
+                .db
+                .query_row("SELECT session_id FROM mates WHERE id = ?1", [id], |r| {
+                    r.get(0)
+                })?;
+        if waits_in.is_some() && waits_in != current {
+            if sessions::mid_turn(&inner, open_live(&inner, id)?) {
+                self.stop_turn(&mut inner, id, "Stopped to take your next message")?;
+            }
+            drop(inner);
+            self.switch_due(Some(id));
+            inner = self.lock();
+        }
+        Ok(Self::view(&inner, open_live(&inner, id)?))
     }
 
     /// Hands a queued message to the running turn, without stopping it.
