@@ -368,7 +368,7 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
           setMenu({ c, n, x: Math.min(e.clientX, innerWidth - 240), y: r.bottom + 6 })
         }}
       >
-        <Tile mate={c} n={n} num />
+        <Tile mate={c} n={n} num shimmer={1.5} />
       </button>
     )
   }

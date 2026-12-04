@@ -128,6 +128,8 @@ button { font: inherit; color: inherit; }
   box-shadow: inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent);
 }
 .mate-tile > svg { width: 62%; height: 62%; }
+/* A running mate's shimmer (components/WorkingShimmer.tsx), over the tile's face. */
+.working-shimmer { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; image-rendering: pixelated; }
 .mate-tile > span { position: absolute; z-index: 2; }
 .tile-num {
   left: -4px; bottom: -3px; z-index: 1 !important; min-width: 9px; height: 9px; padding: 0 1.5px; border-radius: 3px;
@@ -156,10 +158,6 @@ button { font: inherit; color: inherit; }
 /* A status outline (components/StatusOutline.tsx): its host's rounded
    border, 2.5 px outside it. */
 .status-outline { position: absolute; left: -2.5px; top: -2.5px; pointer-events: none; overflow: visible; fill: none; stroke-width: 1.5; }
-.ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
-/* With `pathLength="100"` and a dash of 100 then a gap of 100, the offset runs
-   empty (100), full (0), then empty again from the start (-100). */
-@keyframes trace { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -100; } }
 .ring-ask { animation: breathe 1.2s ease-in-out infinite alternate; }
 
 /* A tab's hover card (views/TabCard.tsx), dropped under its tab. */
@@ -719,7 +717,6 @@ button { font: inherit; color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 120ms !important; animation-iteration-count: 1 !important; transition-duration: 120ms !important; }
-  .ring-running { animation: none !important; }
   .ring-ask { animation: none !important; opacity: 1; }
 }
 

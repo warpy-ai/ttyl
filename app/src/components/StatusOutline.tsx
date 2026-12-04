@@ -1,16 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Urgent } from '../lib/urgency.ts'
 
-const reducedMotion = () =>
-  typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
-
 /** How far outside its host the outline runs, in px (docs/DESIGN.md, "Status"). */
 const GAP = 2.5
 
 /**
  * A `w` × `h` rounded rectangle with corner radius `r`, inset 1 px so the
  * stroke stays inside, as a path that starts at the top centre and runs
- * clockwise: `running` fills it from there.
+ * clockwise.
  */
 export function outlinePath(w: number, h: number, r: number): string {
   const [x0, y0, x1, y1] = [1, 1, w - 1, h - 1]
@@ -28,8 +25,9 @@ function shapeOf(host: HTMLElement): { w: number; h: number; r: number } {
 /**
  * A status outline around its parent, following the parent's rounded
  * border 2.5 px outside it. The shape carries the meaning as well as the
- * colour, so it reads in greyscale: running traces in ink, ask breathes
- * amber, error is red and stalled is dashed (docs/DESIGN.md, "Status").
+ * colour, so it reads in greyscale: ask breathes amber, error is red and
+ * stalled is dashed (docs/DESIGN.md, "Status"). Running has no outline: its
+ * tile shimmers (WorkingShimmer).
  * The parent must be positioned.
  */
 export function StatusOutline({ status }: { status: Urgent | null }) {
@@ -50,17 +48,8 @@ export function StatusOutline({ status }: { status: Urgent | null }) {
   }, [status])
   if (!status) return null
   const d = shape ? outlinePath(shape.w, shape.h, shape.r) : ''
-  // pathLength 100: the border fills from the top centre, clockwise, then
-  // empties from where it began, and goes round again (`.ring-running`).
-  // Reduce Motion holds it at three quarters.
   const path =
-    status === 'running' ? (
-      reducedMotion() ? (
-        <path d={d} pathLength={100} stroke="var(--ring)" strokeDasharray="75 25" strokeLinecap="round" />
-      ) : (
-        <path d={d} pathLength={100} className="ring-running" stroke="var(--ring)" strokeDasharray="100 100" strokeLinecap="round" />
-      )
-    ) : status === 'ask' ? (
+    status === 'ask' ? (
       <path d={d} className="ring-ask" stroke="var(--ask)" />
     ) : status === 'error' ? (
       <path d={d} stroke="var(--error)" />
