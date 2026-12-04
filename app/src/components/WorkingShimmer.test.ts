@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { bandAt, cells, phaseOf, threshold } from './WorkingShimmer.tsx'
+import { PEAK, STRENGTH, bandAt, cells, phaseOf, threshold } from './WorkingShimmer.tsx'
 
 describe('the working shimmer', () => {
   test('its thresholds are the Bayer matrix, all distinct, inside (0, 1)', () => {
@@ -13,10 +13,21 @@ describe('the working shimmer', () => {
 
   test('mid-sweep, a fair share of an 18 px tile lights; off the tile, none', () => {
     const mid = cells(18, 1.5, 0).length
-    expect(mid).toBeGreaterThan(144 * 0.25)
-    expect(mid).toBeLessThan(144 * 0.75)
+    expect(mid).toBeGreaterThan(144 * 0.15)
+    expect(mid).toBeLessThan(144 * 0.4)
     expect(cells(18, 1.5, 1.5)).toEqual([])
     expect(cells(18, 1.5, -1.5)).toEqual([])
+  })
+
+  test('at its peak the band lights at most PEAK of a cell row, so the glyph shows through', () => {
+    for (const strength of [STRENGTH.dark, STRENGTH.light]) {
+      const lit = cells(18, 1.5, 0, strength)
+      expect(lit.length).toBeGreaterThan(0)
+      // The 8x8 Bayer tile on the band's centre diagonal: at most PEAK of it lights.
+      const block = lit.filter(([i, j]) => i < 8 && j >= 4 && j < 12).length
+      expect(block).toBeLessThanOrEqual(Math.ceil(64 * PEAK))
+    }
+    expect(cells(18, 1.5, 0, STRENGTH.light).length).toBeLessThanOrEqual(cells(18, 1.5, 0, STRENGTH.dark).length)
   })
 
   test('the band crosses once per 1.4 s', () => {

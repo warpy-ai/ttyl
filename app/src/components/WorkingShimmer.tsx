@@ -48,15 +48,30 @@ export function inside(x: number, y: number, size: number): boolean {
   return Math.hypot(dx, dy) <= r - 1 && x >= 1 && y >= 1 && x <= size - 1 && y <= size - 1
 }
 
-/** Which cells of a `size` px tile with `cell` px cells light for a band at `pos`. */
-export function cells(size: number, cell: number, pos: number): [number, number][] {
+/**
+ * The band's peak in each scheme. Ink on a light tile reads about twice as
+ * loud as on a dark one, so light mode lights half as many cells.
+ */
+export const STRENGTH = { dark: 1, light: 0.5 } as const
+
+/**
+ * The most of the tile the band may light at once. Uncapped, its middle lit
+ * ~70% of the cells in solid ink and hid the glyph for ~0.3 s a sweep.
+ */
+export const PEAK = 0.4
+
+/**
+ * Which cells of a `size` px tile with `cell` px cells light for a band at
+ * `pos`, its peak scaled by `strength` (0..1).
+ */
+export function cells(size: number, cell: number, pos: number, strength = 1): [number, number][] {
   const n = Math.round(size / cell)
   const lit: [number, number][] = []
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const x = (i + 0.5) * cell, y = (j + 0.5) * cell
       if (!inside(x, y, size)) continue
-      const a = band(x, y, size, pos)
+      const a = Math.min(band(x, y, size, pos) * strength, PEAK)
       if (a > 0.02 && a > threshold(i, j)) lit.push([i, j])
     }
   return lit
@@ -75,24 +90,28 @@ let frame = 0
 /** Redraws at most this often: the cells step anyway, so 24 fps looks the same as 60. */
 const FRAME_MS = 1000 / 24
 let last = 0
-/** The ink, read again at most once a second (a theme change shows within it). */
-let color = ''
-let colorAt = -Infinity
+/** The ink and the band's strength, read again at most once a second (a theme change shows within it). */
+type Ink = { color: string; strength: number }
+let paint: Ink = { color: '', strength: 1 }
+let paintAt = -Infinity
 
 const reducedMotion = () => typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
-function ink(): string {
-  const css = getComputedStyle(document.documentElement)
-  return css.getPropertyValue('--ring').trim() || css.getPropertyValue('--text').trim() || '#ddd'
+function ink(): Ink {
+  const root = document.documentElement
+  const css = getComputedStyle(root)
+  const color = css.getPropertyValue('--ring').trim() || css.getPropertyValue('--text').trim() || '#ddd'
+  // lib/appearance.ts sets the scheme on <html>.
+  return { color, strength: root.style.colorScheme === 'light' ? STRENGTH.light : STRENGTH.dark }
 }
 
-function draw(L: Layer, pos: number, color: string) {
+function draw(L: Layer, pos: number, { color, strength }: Ink) {
   const c = L.canvas
   const size = c.clientWidth
   if (!size) return
   const dpr = devicePixelRatio || 1
   const px = Math.round(size * dpr)
-  const lit = cells(size, L.cell, pos)
+  const lit = cells(size, L.cell, pos, strength)
   const key = `${px} ${color} ${lit.join(' ')}`
   if (key === L.lit) return
   L.lit = key
@@ -109,12 +128,12 @@ function tick(ms: number) {
   frame = layers.size ? requestAnimationFrame(tick) : 0
   if (ms - last < FRAME_MS) return
   last = ms
-  if (ms - colorAt > 1000) (color = ink()), (colorAt = ms)
-  for (const L of layers) draw(L, bandAt(ms / 1000, L.phase), color)
+  if (ms - paintAt > 1000) (paint = ink()), (paintAt = ms)
+  for (const L of layers) draw(L, bandAt(ms / 1000, L.phase), paint)
 }
 
 /**
- * The shimmer over its parent tile, which must be positioned: a canvas the
+ * The shimmer on its parent tile, under its glyph (styles.css), which must be positioned: a canvas the
  * tile's size, clipped to its rounded square. `cell` is the dither cell in
  * px (1.5 on an 18 px stack tile, 2 in a box header). Under Reduce Motion it
  * holds one still frame with the band mid-tile.

@@ -127,8 +127,9 @@ button { font: inherit; color: inherit; }
   background: color-mix(in srgb, var(--t) 18%, var(--under, var(--window-bg)));
   box-shadow: inset 0 0 0 0.7px color-mix(in srgb, var(--t) 35%, transparent);
 }
-.mate-tile > svg { width: 62%; height: 62%; }
-/* A running mate's shimmer (components/WorkingShimmer.tsx), over the tile's face. */
+.mate-tile > svg { width: 62%; height: 62%; position: relative; z-index: 1; }
+/* A running mate's shimmer (components/WorkingShimmer.tsx), on the tile's face
+   but under its glyph, so the glyph stays readable as the band passes. */
 .working-shimmer { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; image-rendering: pixelated; }
 .mate-tile > span { position: absolute; z-index: 2; }
 .tile-num {
