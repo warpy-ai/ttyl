@@ -28,7 +28,8 @@ import { Workspaces } from './Workspaces.tsx'
 import { StatusOutline } from '../components/StatusOutline.tsx'
 import { mostUrgent } from '../lib/urgency.ts'
 
-const TITLE_H = 56
+/** The title bar's height (styles.css, .window-title; src-tauri windows.rs centres the traffic lights in it). */
+const TITLE_H = 44
 /** The input bar's distance from the bottom, and the gap above it (styles.css, .window-bar). */
 const BAR_BOTTOM = 14
 const BAR_GAP = 10
@@ -129,6 +130,7 @@ export function Window({ shell, sheet }: Props) {
   const tilings = useRef(new Map<number, Tiling>()).current
   const widened = useRef(new Set<string>()).current
   const arranged = useRef(0)
+  const generation = useRef(0)
   const [, relayout] = useState(0)
   if (arranged.current !== s.arranged) {
     arranged.current = s.arranged
@@ -139,6 +141,8 @@ export function Window({ shell, sheet }: Props) {
   const here = [...s.open.keys()]
   for (const id of tiling.ids()) if (!here.includes(id)) tiling.remove(id), widened.delete(id)
   for (const id of here) tiling.insert(id, area)
+  // A reflow that moved boxes between columns reset the widths: widen again.
+  if (generation.current !== tiling.generation) generation.current = tiling.generation, widened.clear()
   for (const id of [...widened]) if (tiling.contains(id) && !s.open.get(id)?.panel) widened.delete(id), tiling.widen(id, area, -PANEL_W)
   for (const id of here) if (s.open.get(id)?.panel && !widened.has(id)) widened.add(id), tiling.widen(id, area, PANEL_W)
   const zoomed = here.filter((id) => s.open.get(id)?.expanded).pop()

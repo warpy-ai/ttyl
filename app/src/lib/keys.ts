@@ -140,7 +140,8 @@ export const KEYS = [
   { id: 'import-send', scope: 'sheet:import', keys: ['⏎'], label: 'Import the ticked projects' },
   { id: 'import-close', scope: 'sheet:import', keys: ['Esc'], label: 'Close the sheet' },
   { id: 'manage-close', scope: 'sheet:manage', keys: ['Esc'], label: 'Close settings' },
-  { id: 'setup-close', scope: 'sheet:setup', keys: ['Esc'], label: 'Close setup' },
+  { id: 'setup-close', scope: 'sheet:setup', keys: ['Esc'], label: 'Close the permissions panel, else setup' },
+  { id: 'setup-page', scope: 'sheet:setup', keys: ['←', '→'], label: 'The previous or the next page' },
 
   // ---- the project view (docs/PROJECTS-PHASE-6.md, 6.3) ----
   { id: 'project-view', scope: 'window', keys: ['⌘P'], label: 'The project view: the current project’s roster, backlog and sessions, as a sheet', palette: 'project' },

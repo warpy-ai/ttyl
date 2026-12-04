@@ -5,7 +5,6 @@ import { useId } from 'react'
 import { cn } from '@/lib/utils.ts'
 
 export const MOON = 'M36 11a21 21 0 1 0 17 33A17 17 0 0 1 36 11z'
-export const DOTS = ['#6cb4ff', '#5fd3a7', '#f27ba3'] as const
 
 export function Mark({ size = 28, className }: { size?: number; className?: string }) {
   const id = useId().replace(/:/g, '')
@@ -39,22 +38,7 @@ export function Mark({ size = 28, className }: { size?: number; className?: stri
   )
 }
 
-/** "ttyl" set in the display face, followed by the three typing dots. */
-export function Wordmark({ className, dots = true, typing = false }: { className?: string; dots?: boolean; typing?: boolean }) {
-  return (
-    <span className={cn('font-display inline-flex items-baseline font-bold tracking-[-0.045em]', className)}>
-      ttyl
-      {dots && (
-        <span className="ml-[0.08em] inline-flex gap-[0.07em]" aria-hidden>
-          {DOTS.map((c, i) => (
-            <span
-              key={c}
-              className={cn('inline-block size-[0.15em] rounded-full', typing && 'typing-dot')}
-              style={{ background: c, animationDelay: `${i * 160}ms` }}
-            />
-          ))}
-        </span>
-      )}
-    </span>
-  )
+/** "ttyl" set in the display face. */
+export function Wordmark({ className }: { className?: string }) {
+  return <span className={cn('font-display inline-flex items-baseline font-bold tracking-[-0.045em]', className)}>ttyl</span>
 }

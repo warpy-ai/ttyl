@@ -8,7 +8,8 @@ import { live as isLive, setChoice, setMark } from '../lib/merge-set.ts'
 import type { MergeScope, MergeView } from '../lib/types.ts'
 import { t } from '../lib/i18n/index.ts'
 
-/** `keys`: this card owns ⌘⏎ (merge) and ⌘⌫ (not yet) in its window. */
+/** `keys`: this card owns ⌘⏎ (merge) and ⌘⌫ (not yet) in its window.
+ * "Not yet" declines in one step; "Send back with a note…" opens the field. */
 export function MergeCard({
   bridge,
   merge,
@@ -34,7 +35,7 @@ export function MergeCard({
   // ⌘⏎ does the safe thing: merge when everything is green, else wait.
   const primary: MergeScope | undefined = choice === 'lone' ? undefined : choice === 'ready' ? 'all' : choice === 'waiting' ? undefined : 'wait'
 
-  const answer = async (action: 'merge' | 'decline', scope?: MergeScope) => {
+  const answer = async (action: 'merge' | 'decline', scope?: MergeScope, withNote = false) => {
     if (busy) return
     setBusy(true)
     setError(null)
@@ -42,7 +43,7 @@ export function MergeCard({
       await bridge.api(
         'POST',
         `/v1/merges/${merge.id}`,
-        action === 'merge' ? { action, ...(scope ? { scope } : {}) } : { action, note: note.trim() || null },
+        action === 'merge' ? { action, ...(scope ? { scope } : {}) } : { action, note: (withNote && note.trim()) || null },
       )
       setDeclining(false)
     } catch (e) {
@@ -58,7 +59,7 @@ export function MergeCard({
     const onKey = (e: KeyboardEvent) => {
       const k = cardKey(e)
       if (k === 'yes' && choice !== 'waiting') (e.preventDefault(), void answer('merge', primary))
-      if (k === 'no') (e.preventDefault(), setDeclining(true))
+      if (k === 'no') (e.preventDefault(), void answer('decline'))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -141,19 +142,24 @@ export function MergeCard({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void answer('decline')
+              if (e.key === 'Enter') void answer('decline', undefined, true)
               if (e.key === 'Escape') setDeclining(false)
             }}
           />
-          <button className="btn" disabled={busy} onClick={() => answer('decline')}>
+          <button className="btn" disabled={busy} onClick={() => answer('decline', undefined, true)}>
             {t('Send back')}
           </button>
         </div>
       ) : (
         <div className="actions">
-          <button className="btn" disabled={busy || merging} onClick={() => setDeclining(true)}>
-            {t('Not yet')}{live && <kbd>⌘⌫</kbd>}
-          </button>
+          <div className="merge-no">
+            <button className="btn" disabled={busy || merging} onClick={() => answer('decline')}>
+              {t('Not yet')}{live && <kbd>⌘⌫</kbd>}
+            </button>
+            <button className="btn link" disabled={busy || merging} onClick={() => setDeclining(true)}>
+              {t('Send back with a note…')}
+            </button>
+          </div>
           {choice === 'lone' || choice === 'ready' ? (
             <button className="btn primary" disabled={busy || merging} onClick={() => answer('merge', primary)}>
               {merging ? t('Merging…') : choice === 'ready' ? t('Squash and merge all {n}', { n: open }) : t('Squash and merge')}

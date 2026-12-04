@@ -222,7 +222,8 @@ The router's agent is a setting, `meta.router`: `GET /v1/router` answers `{pick,
 | `⏎` | The import sheet | Import the ticked projects |
 | `Esc` | The import sheet | Close the sheet |
 | `Esc` | Settings | Close settings |
-| `Esc` | Setup | Close setup |
+| `Esc` | Setup | Close the permissions panel, else setup |
+| `←` / `→` | Setup | The previous or the next page |
 | `⌘P` | The window | The project view: the current project’s roster, backlog and sessions, as a sheet |
 | `⇥` / `⇧⇥` | The project view | The next or the previous column |
 | `↑` / `↓` | The project view | Move between rows. Typing filters the column: every word must match the title, the agent or the mate |

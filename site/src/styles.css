@@ -1,59 +1,43 @@
 @import 'tailwindcss';
 
-/* Tokens follow docs/DESIGN.md ("Visual language"). Dark is the default look. */
+/* The surfaces come from the app's theme engine (app/src/lib/theme.ts over
+   themes.json): vite.config.ts writes the Default theme's tokens into each
+   page, and the home page's Themes tile swaps them. The names below are the
+   site's older ones for those tokens. Mate tints and the ask, error and ok
+   signals sit outside the theme table, as in the app (DESIGN.md, "Mate
+   identity"; light from ios/App/Theme.swift). */
 :root {
   /* Names Rare UI's rail TOC reads directly. */
   --foreground: var(--text);
   --background: var(--bg);
-  --bg: #f6f6f8;
-  --bg-2: #ececf1;
-  --glass: rgba(250, 250, 252, 0.74);
-  --glass-idle: rgba(250, 250, 252, 0.52);
-  /* Mate boxes in the app are opaque (DESIGN.md, Chat box). */
-  --solid: rgb(250, 250, 252);
-  --edge: rgba(0, 0, 0, 0.08);
-  --line: rgba(0, 0, 0, 0.07);
-  --shadow: 0 18px 48px rgba(0, 0, 0, 0.12);
-  --text: #17171a;
-  --text-dim: #5b5b66;
-  --text-faint: #8a8a95;
-  --fill: rgba(0, 0, 0, 0.06);
-  --fill-strong: rgba(0, 0, 0, 0.1);
-  --ring: rgba(23, 23, 26, 0.8);
-  --cta: #17171a;
-  --cta-text: #fafafc;
-  --ask: #ffb020;
-  --error: #ff5a5f;
-  --wall-a: #c9d6f2;
-  --wall-b: #e9d4e6;
-  --wall-c: #f1f1f6;
+  --bg: var(--window-bg);
+  --text-faint: var(--faint);
+  --line: var(--edge);
+  --fill-strong: color-mix(in srgb, var(--text) 12%, transparent);
+  --shadow: 0 18px 48px rgba(40, 20, 10, 0.12);
+  --cta: var(--accent);
+  --cta-text: var(--on-accent);
+  --ask: #e09a1a;
+  --error: #c2413b;
+  --ask-text: #a86400;
+  --error-text: #b3372f;
+  --ok: #16845c;
   --tint-1: #1f6fd1; --tint-2: #16845c; --tint-3: #9a6410; --tint-4: #b23a66; --tint-5: #6446c8;
   --tint-6: #0e7e86; --tint-7: #b44a26; --tint-8: #5d7a10; --tint-9: #7d6740;
+  --link: var(--tint-1);
+  --sand: var(--tint-9);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0c0c10;
-    --bg-2: #131318;
-    --glass: rgba(22, 22, 26, 0.72);
-    --glass-idle: rgba(22, 22, 26, 0.48);
-    --solid: rgb(22, 22, 26);
-    --edge: rgba(255, 255, 255, 0.1);
-    --line: rgba(255, 255, 255, 0.07);
     --shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
-    --text: #f2f2f5;
-    --text-dim: #a3a3ad;
-    --text-faint: #6f6f7a;
-    --fill: rgba(255, 255, 255, 0.07);
-    --fill-strong: rgba(255, 255, 255, 0.12);
-    --ring: rgba(255, 255, 255, 0.8);
-    --cta: #f2f2f5;
-    --cta-text: #111114;
-    --wall-a: #1f3354;
-    --wall-b: #5a3560;
-    --wall-c: #171a26;
+    --ask: #ffb020;
+    --error: #ff5a5f;
+    --ask-text: #ffb020;
+    --error-text: #ff8f8f;
+    --ok: #5fd3a7;
     --tint-1: #6cb4ff; --tint-2: #5fd3a7; --tint-3: #f2b451; --tint-4: #f27ba3; --tint-5: #a98bff;
     --tint-6: #4fcfd6; --tint-7: #ff8f6b; --tint-8: #b4d660; --tint-9: #d8c29a;
     color-scheme: dark;
@@ -66,7 +50,6 @@
   --font-serif: 'Instrument Serif', Georgia, serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --color-bg: var(--bg);
-  --color-bg-2: var(--bg-2);
   --color-ink: var(--text);
   --color-dim: var(--text-dim);
   --color-faint: var(--text-faint);
@@ -105,103 +88,34 @@ body {
 }
 .glass-shadow { box-shadow: inset 0 0 0 1px var(--edge), var(--shadow); }
 
-.wallpaper {
-  background:
-    radial-gradient(60% 70% at 12% 100%, var(--wall-b) 0%, transparent 70%),
-    radial-gradient(70% 60% at 85% 0%, var(--wall-a) 0%, transparent 70%),
-    var(--wall-c);
-}
-
-/* The app's one window is "warm ink" (docs/DESIGN.md, "Surfaces"); the live
-   demo wears it so it looks like the app, while the page stays neutral. */
-.app-ink {
-  --win-bg: #ebe6e1;
-  --solid: #fcfaf8;
-  --glass: rgba(252, 250, 248, 0.9);
-  --edge: rgba(40, 20, 10, 0.08);
-  --text: #1c1714;
-  --text-dim: #62574f;
-  --text-faint: #8f837a;
-  --fill: rgba(40, 20, 10, 0.06);
-  --fill-strong: rgba(40, 20, 10, 0.1);
-  background: var(--win-bg);
-  color: var(--text);
-}
-@media (prefers-color-scheme: dark) {
-  .app-ink {
-    --win-bg: #16110f;
-    --solid: #221a17;
-    --glass: rgba(34, 26, 23, 0.9);
-    --edge: rgba(255, 220, 200, 0.09);
-    --text: #efe6df;
-    --text-dim: #a8988d;
-    --text-faint: #75675e;
-    --fill: rgba(255, 230, 215, 0.07);
-    --fill-strong: rgba(255, 230, 215, 0.12);
-  }
-}
-
-/* Status motion from DESIGN.md ("Status"). */
-@keyframes breathe { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-2px); }
-  75% { transform: translateX(2px); }
-}
-@keyframes caret { 50% { opacity: 0; } }
-.ring-running { animation: trace 1.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
-@keyframes trace { from { stroke-dashoffset: 100; } to { stroke-dashoffset: -100; } }
-.ring-ask { animation: breathe 1.2s ease-in-out infinite; }
-.badge-error { animation: shake 0.4s ease-in-out 1; }
-.caret { animation: caret 1s steps(1) infinite; }
-
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  .ring-running { animation: none; stroke-dasharray: 75 25; }
-  .caret { animation: none; }
-}
-
-.hero-fade {
-  background: linear-gradient(180deg, transparent 0%, var(--bg) 100%);
-}
-.grid-lines {
-  background-image:
-    linear-gradient(var(--line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--line) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(70% 60% at 50% 30%, black, transparent);
 }
 
 /* ── Brand (2026-11 redesign) ─────────────────────────────────────── */
 .font-display { font-family: var(--font-display); font-optical-sizing: auto; }
 .font-serif { font-family: var(--font-serif); font-weight: 400; }
 
-@keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: 1; } 30% { transform: translateY(-28%); opacity: 0.55; } }
-.typing-dot { animation: typing 1.4s var(--ease) infinite; transform-box: fill-box; transform-origin: center; }
-
-@keyframes drift { 0%, 100% { translate: 0 0; } 50% { translate: 0 -8px; } }
-.drift { animation: drift 6s ease-in-out infinite; }
-
-@keyframes marquee { to { transform: translateX(-50%); } }
-.marquee { animation: marquee 40s linear infinite; width: max-content; }
-.marquee-wrap:hover .marquee { animation-play-state: paused; }
-
-.hero-canvas {
-  background:
-    radial-gradient(55% 65% at 8% 100%, var(--wall-b) 0%, transparent 70%),
-    radial-gradient(60% 70% at 92% 0%, var(--wall-a) 0%, transparent 70%),
-    radial-gradient(40% 40% at 70% 85%, color-mix(in srgb, var(--tint-6) 18%, transparent) 0%, transparent 70%),
-    var(--wall-c);
-}
-.grain::after {
-  content: '';
-  position: absolute; inset: 0; pointer-events: none; opacity: 0.08; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-}
-.outline-num { color: transparent; -webkit-text-stroke: 1.5px var(--text-faint); }
-
-@media (prefers-reduced-motion: reduce) {
-  .typing-dot, .drift, .marquee { animation: none; }
+/* ── The header and footer the home page and the blog share (docs/designs/landing.html) ── */
+.site-top { position: sticky; top: 0; z-index: 40; background: color-mix(in srgb, var(--window-bg) 84%, transparent);
+  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2); }
+.site-nav { max-width: 1440px; margin: 0 auto; height: 56px; display: flex; align-items: center; gap: 28px; padding: 0 20px; }
+.site-brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 16.5px; letter-spacing: -.01em; color: var(--text); }
+.site-links { display: flex; gap: 22px; font-size: 14px; color: var(--text-dim); } .site-links a:hover { color: var(--text); }
+.site-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.btn-a, .btn-b { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 16px; border-radius: 10px; font-size: 14.5px; font-weight: 600; white-space: nowrap; transition: transform 160ms var(--ease), background 160ms; }
+.btn-a { background: var(--accent); color: var(--on-accent); }
+.btn-b { background: var(--fill); color: var(--text); font-weight: 500; } .btn-b:hover { background: color-mix(in srgb, var(--text) 13%, transparent); }
+.btn-a:hover, .btn-b:hover { transform: translateY(-1px); }
+.btn-a.sm, .btn-b.sm { height: 32px; padding: 0 12px; font-size: 13.5px; border-radius: 9px; }
+.btn-a svg, .btn-b svg { width: 15px; height: 15px; }
+.site-foot { max-width: 1440px; margin: 0 auto; padding: 28px 28px 80px; display: grid; grid-template-columns: auto 1fr auto; gap: 28px; font-size: 13px; color: var(--faint); }
+.site-foot .site-brand { font-size: 14px; align-self: start; }
+.site-foot .site-links { font-size: 13px; flex-wrap: wrap; }
+.site-foot p { margin: 0; max-width: 64ch; }
+@media (max-width: 760px) {
+  .site-nav { gap: 16px; padding: 0 14px; } .site-nav .site-links, .site-nav .gh { display: none; }
+  .site-foot { grid-template-columns: 1fr; padding: 24px 20px 90px; }
 }
 
 /* Docs: a heading reached from search or a link glows for a moment. */
