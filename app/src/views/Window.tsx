@@ -112,7 +112,7 @@ export function Window({ shell, sheet }: Props) {
   // The bar's live height only bounds the menus over it (`--bar-room`), so
   // they never run under the title bar; the boxes keep BAR_REST.
   const barRef = useRef<HTMLDivElement>(null)
-  const [barH, setBarH] = useState(56)
+  const [barH, setBarH] = useState(BAR_REST)
   useEffect(() => {
     const el = barRef.current
     if (!el || typeof ResizeObserver === 'undefined') return

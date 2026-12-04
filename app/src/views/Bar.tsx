@@ -245,7 +245,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
     if (!folders && bridge.demo) return fileInput.current?.click()
     try {
       const paths = await bridge.pickFiles(folders)
-      if (paths?.length) setAttached((a) => addAll(a, paths.map(fromPath)))
+      if (paths?.length) setAttached((a) => addAll(a, paths.map((p) => (folders ? { ...fromPath(p), kind: 'folder' } : fromPath(p)))))
     } catch (e) {
       setError(String((e as Error).message ?? e))
     }
@@ -259,6 +259,7 @@ export function Bar({ bridge, state, target, setTarget, workspace = 1, setWorksp
       if (hasDraft()) {
         setStashList((l) => stash(l, { text, attached }))
         setAttached([])
+        setRecall(null)
         setCmdNote(t('Your draft is stashed. ⌘S on an empty field brings it back.'))
       }
       setText('/')
