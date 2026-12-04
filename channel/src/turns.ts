@@ -60,7 +60,15 @@ export interface TurnWorkerOptions {
   log?(msg: string): void
   /** How often the draft may go out; for tests. */
   throttleMs?: number
+  /**
+   * How long a stopped turn gets to end before its agent is killed and
+   * the queue moves on with a fresh one. 10s; for tests.
+   */
+  stopGraceMs?: number
 }
+
+/** How long a stopped turn gets to wind down before its agent is killed. */
+export const STOP_GRACE_MS = 10_000
 
 interface Turn {
   msgId: string
@@ -71,6 +79,10 @@ interface Turn {
   /** It answered with the reply or pass tool, so its last message isn't sent too. */
   replied?: boolean
   steered?: Turn[]
+  /** Gives up on the running turn once its agent was killed. */
+  abandon?: () => void
+  /** The force-kill after a stop that didn't take. */
+  grace?: ReturnType<typeof setTimeout>
 }
 
 const ID_LETTERS = 'abcdefghijkmnopqrstuvwxyz'
@@ -94,6 +106,7 @@ export function turnInput(t: { content: string; meta: EventMeta; attachments?: A
 
 export function createTurnWorker(o: TurnWorkerOptions): Worker {
   const log = (m: string) => o.log?.(m)
+  const grace = o.stopGraceMs ?? STOP_GRACE_MS
   const inbox: Turn[] = []
   const approvals = new Map<string, (b: Behavior) => void>()
   // While an approval is open, mate tool calls wait: ttyld takes any other
@@ -185,13 +198,19 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
         let result: TurnResult
         live.begin(turn.msgId)
         try {
-          result = await session().turn(turnInput(turn))
+          const asked = session().turn(turnInput(turn))
+          // A turn given up on may still fail later; nobody waits for it.
+          asked.catch(() => {})
+          const abandoned = new Promise<TurnResult>((resolve) => (turn.abandon = () => resolve({ text: null, error: null })))
+          result = await Promise.race([asked, abandoned])
         } catch (e) {
           result = { text: null, error: (e as Error).message }
           // A session that failed starts afresh for the next message.
           backend?.close()
           backend = null
         }
+        clearTimeout(turn.grace)
+        turn.abandon = undefined
         current = null
         // The steps fold away before the reply lands, so its text isn't shown twice.
         live.end()
@@ -216,6 +235,16 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
     log('stopped by the owner')
     denyAll()
     backend?.interrupt().catch((e) => log(`interrupt failed: ${(e as Error).message}`))
+    // An agent wedged mid-turn never answers the cancel: kill it, so the
+    // turn unwinds and the queue goes on with a fresh session.
+    turn.grace = setTimeout(() => {
+      if (current !== turn) return
+      log(`the agent didn't stop within ${grace} ms; restarting it`)
+      const b = backend
+      backend = null
+      b?.close()
+      turn.abandon?.()
+    }, grace)
   }
 
   return {

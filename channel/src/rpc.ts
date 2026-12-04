@@ -12,6 +12,9 @@ export interface Transport {
   close(): void
 }
 
+/** How long a closed agent gets to exit on SIGTERM before SIGKILL. */
+const KILL_GRACE_MS = 3_000
+
 /** Starts `command args` and talks to it over stdin and stdout. */
 export function processTransport(
   command: string,
@@ -51,6 +54,11 @@ export function processTransport(
     close: () => {
       closed = true
       child.kill('SIGTERM')
+      // An agent wedged mid-turn may ignore SIGTERM; it doesn't outlive us.
+      const hard = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
+      }, KILL_GRACE_MS)
+      hard.unref?.()
     },
   }
 }
@@ -80,12 +88,16 @@ export class Rpc {
     private opts: { jsonrpc?: boolean; log?: (m: string) => void } = {},
   ) {
     t.onLine((l) => this.receive(l))
-    t.onClose((why) => {
-      this.gone = why
-      for (const [, p] of this.pending) p.reject(new Error(why))
-      this.pending.clear()
-      this.onClose(why)
-    })
+    t.onClose((why) => this.end(why))
+  }
+
+  /** Fails every request still waiting, once, whichever side hung up. */
+  private end(why: string) {
+    if (this.gone) return
+    this.gone = why
+    for (const [, p] of this.pending) p.reject(new Error(why))
+    this.pending.clear()
+    this.onClose(why)
   }
 
   private frame(o: Record<string, unknown>): string {
@@ -114,8 +126,10 @@ export class Rpc {
     this.notes.set(method, h)
   }
 
+  /** Ends the session; a request still waiting (a wedged turn) fails now. */
   close(): void {
     this.t.close()
+    this.end('session closed')
   }
 
   private receive(line: string) {

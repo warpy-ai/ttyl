@@ -1124,7 +1124,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           // Rare UI's AI status, inline at the foot of the conversation,
           // with what the mate is doing right now under it.
           <div className="msg inline-status live">
-            <MateStatus mate={mate} className="mate-status" />
+            <div className="status-row">
+              <MateStatus mate={mate} className="mate-status" />
+              {mate.status === 'stalled' && <StalledRestart bridge={bridge} mate={mate} />}
+            </div>
             {running && <TurnSteps key={running.turn} turn={running} live refs={refs} />}
           </div>
         )}
@@ -1253,6 +1256,25 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       )}
       </div>
     </div>
+  )
+}
+
+/** One click to unstick a stalled mate, before ttyld's own restart. */
+function StalledRestart({ bridge, mate }: { bridge: Bridge; mate: MateView }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <button
+      className="btn stalled-restart"
+      disabled={busy}
+      title={t('Start a new session that picks up where this one got stuck')}
+      onClick={async () => {
+        setBusy(true)
+        await bridge.api('POST', `/v1/mates/${mate.id}/restart`, {}).catch(() => {})
+        setBusy(false)
+      }}
+    >
+      {t('Restart')}
+    </button>
   )
 }
 

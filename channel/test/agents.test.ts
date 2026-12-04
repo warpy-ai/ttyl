@@ -969,3 +969,106 @@ describe('session ids for ttyld', () => {
     expect(await run()).toEqual(['s2'])
   })
 })
+
+describe('a wedged turn', () => {
+  test('stop kills an agent that ignores the cancel, and the queue goes on with a fresh one', async () => {
+    const hub = new FakeHub()
+    const agents: ReturnType<typeof fakeAgent>[] = []
+    const w = createTurnWorker({
+      hub,
+      stopGraceMs: 20,
+      backend: (ask, live) => {
+        const n = agents.length
+        const a = fakeAgent((m, out) => {
+          if (m.method === 'initialize') return out.send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: {} } })
+          if (m.method === 'session/new') return out.send({ id: m.id, result: { sessionId: `s${n}` } })
+          // The first agent never ends its turn, cancel or not.
+          if (m.method === 'session/prompt' && n > 0) {
+            out.send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: `s${n}`, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fresh' } } } })
+            out.send({ jsonrpc: '2.0', id: m.id, result: { stopReason: 'end_turn' } })
+          }
+        })
+        agents.push(a)
+        return createAcp({ rpc: new Rpc(a.t, { jsonrpc: true }), agent: agentById('gemini')!, ask, live, cwd: '/w', instructions: '', home: home(), version: '0' })
+      },
+    })
+    w.deliver('hang', meta('1'))
+    while (!agents[0]?.seen.some((m) => m.method === 'session/prompt')) await Bun.sleep(1)
+    w.deliver('next', meta('2'))
+    w.control({ type: 'stop' })
+    await w.idle()
+    expect(agents[0].seen.some((m) => m.method === 'session/cancel')).toBe(true)
+    expect(agents.length).toBe(2)
+    expect(hub.replies()).toEqual(['fresh'])
+  })
+
+  test("a backend whose close doesn't settle the turn is still given up on", async () => {
+    const hub = new FakeHub()
+    let made = 0
+    let closed = 0
+    const w = createTurnWorker({
+      hub,
+      stopGraceMs: 20,
+      backend: () => {
+        const first = made++ === 0
+        return {
+          turn: (input) => (first ? new Promise(() => {}) : Promise.resolve({ text: `did ${input.text}`, error: null })),
+          interrupt: async () => {},
+          settings() {},
+          warm() {},
+          close: () => void closed++,
+        }
+      },
+    })
+    w.deliver('hang', meta('1'))
+    w.deliver('next', meta('2'))
+    await Bun.sleep(5)
+    w.control({ type: 'stop' })
+    await w.idle()
+    expect(closed).toBe(1)
+    expect(made).toBe(2)
+    expect(hub.replies()).toEqual(['did next'])
+  })
+
+  test('a turn that stops in time keeps its agent', async () => {
+    const hub = new FakeHub()
+    let made = 0
+    let end: ((r: { text: string | null; error: string | null }) => void) | null = null
+    const w = createTurnWorker({
+      hub,
+      stopGraceMs: 30,
+      backend: () => {
+        made++
+        return {
+          turn: (input) => (input.text === 'long' ? new Promise((r) => (end = r)) : Promise.resolve({ text: 'ok', error: null })),
+          interrupt: async () => end?.({ text: null, error: null }),
+          settings() {},
+          warm() {},
+          close() {},
+        }
+      },
+    })
+    w.deliver('long', meta('1'))
+    w.deliver('short', meta('2'))
+    await Bun.sleep(5)
+    w.control({ type: 'stop' })
+    await w.idle()
+    await Bun.sleep(50)
+    expect(made).toBe(1)
+    expect(hub.replies()).toEqual(['ok'])
+  })
+})
+
+describe('rpc', () => {
+  test('close fails the requests still waiting', async () => {
+    const t: Transport = { write() {}, onLine() {}, onClose() {}, close() {} }
+    const rpc = new Rpc(t)
+    let why = ''
+    rpc.onClose = (w) => (why = w)
+    const waiting = rpc.request('session/prompt', {})
+    rpc.close()
+    await expect(waiting).rejects.toThrow('session closed')
+    expect(why).toBe('session closed')
+    await expect(rpc.request('x')).rejects.toThrow('session closed')
+  })
+})
