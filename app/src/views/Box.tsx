@@ -3,7 +3,7 @@
 
 import { glyph } from '../lib/attach.ts'
 import { Thumb } from '../components/Thumb.tsx'
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import type { Bridge } from '../lib/bridge.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { Tile } from '../components/Tile.tsx'
@@ -418,6 +418,11 @@ export function workedFor(reply: MessageView, asked: MessageView): number | null
   return s >= 5 && s < 7200 ? Math.round(s) : null
 }
 
+/** Messages a box mounts at a time, newest first, and how close to the top
+ * (px) the reader scrolls before the next page of older ones mounts. */
+const PAGE = 40
+const NEAR = 600
+
 /** The box's rail: one dash per message, longer for yours. Newest last. */
 export function railSections(messages: MessageView[], max = 40) {
   return messages
@@ -714,6 +719,33 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     }
   }, [mate != null])
 
+  // A box mounts its newest messages only; scrolling near the top brings in
+  // older ones a page at a time, holding the view where the reader is.
+  const [count, setCount] = useState(PAGE)
+  const start = Math.max(0, messages.length - count)
+  const older = useRef<number | null>(null)
+  useEffect(() => {
+    const el = list.current
+    if (!el || start === 0) return
+    const near = () => el.scrollTop < NEAR || el.scrollHeight - el.clientHeight < NEAR
+    const more = () => {
+      if (older.current !== null || !near()) return
+      // Reading back, not following: a scrollbar drag lets go only on release.
+      follow.current = false
+      older.current = el.scrollHeight - el.scrollTop
+      setCount((c) => c + PAGE)
+    }
+    el.addEventListener('scroll', more, { passive: true })
+    // A page too short to scroll never fires one.
+    if (el.scrollHeight - el.clientHeight < NEAR) more()
+    return () => el.removeEventListener('scroll', more)
+  }, [start === 0, count, mate != null])
+  useLayoutEffect(() => {
+    const el = list.current
+    if (el && older.current !== null) el.scrollTop = el.scrollHeight - older.current
+    older.current = null
+  }, [count])
+
   // With the keyboard on this box, the messages take it, so arrows,
   // Page Up/Down and Space scroll them.
   useEffect(() => {
@@ -797,7 +829,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
   const turnsById = new Map(turns.filter((x) => x.ended_at).map((x) => [x.turn, x]))
   const lastTurn = turns.at(-1)
   const running = lastTurn && !lastTurn.ended_at ? lastTurn : undefined
-  const rail = railSections(messages)
+  const shown = messages.slice(start)
+  const rail = railSections(shown)
   const dividers = new Map(sessionDividers(messages, mate.session, sessions).map((d) => [d.at, d]))
   const currentTitle = sessions.find((s) => s.id === mate.session)?.title
   // A global mate works in the project of its current session: say which
@@ -1131,12 +1164,12 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       )}
       <div className="messages" ref={list} tabIndex={-1}>
         {messages.length === 0 && <div className="empty">Say something to {name}.</div>}
-        {messages.map((m, i) => [
-          dividers.has(i) && <Divider key={`d-${m.id}`} d={dividers.get(i)!} />,
+        {shown.map((m, i) => [
+          dividers.has(start + i) && <Divider key={`d-${m.id}`} d={dividers.get(start + i)!} />,
           <Message
             key={m.id}
             m={m}
-            prev={messages[i - 1]}
+            prev={messages[start + i - 1]}
             onFile={stable.onFile}
             speaking={reading === m.id}
             onSpeak={stable.onSpeak}
