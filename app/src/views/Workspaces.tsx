@@ -471,7 +471,6 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
                 onMouseEnter={(e) => setHover({ n: w.n, x: e.currentTarget.offsetLeft, y: e.currentTarget.offsetTop + e.currentTarget.offsetHeight + 8 })}
               >
                 <StatusOutline status={urgent} />
-                <span className="tab-num mono">{w.n}</span>
                 {w.mates.length > 0 && (
                   <span className="stack">
                     {w.mates.slice(0, STACK).map((c) => tile(c, w.n))}
@@ -536,7 +535,6 @@ export function Workspaces({ bridge, state, target, setTarget, active, setActive
             .filter((w) => folded.includes(w.n))
             .map((w) => (
               <button key={w.n} role="menuitem" onClick={() => void show(w)}>
-                <span className="tab-num mono">{w.n}</span>
                 {w.mates.length > 0 && (
                   <span className="stack">
                     {w.mates.slice(0, STACK).map((c) => (
