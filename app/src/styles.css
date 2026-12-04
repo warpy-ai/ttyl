@@ -2383,13 +2383,9 @@ body { background: var(--window-bg); }
 .box.pane .hairline { display: none; }
 .box.pane .box-header { height: 40px; border-bottom: 1px solid var(--edge); }
 .box.pane:not(.focused):not(:hover) .box-header > .icon-btn { display: none; }
-.box-header .session-tabs { flex: none; padding: 2px; gap: 1px; border: 0; border-radius: 7px; background: var(--fill-soft); }
-.box-header .session-tab > button, .box-header button.session-tab { height: 20px; padding: 0 7px; font-size: 11.5px; }
-.box-header .session-tab.on { background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge); }
-.box-header .session-add .icon-btn { width: 20px; height: 20px; }
 /* A narrow box (three columns at 1440 pt, down to the 320 pt minimum): the
-   tabs show their icons only and the header tightens, so the tabs and the
-   buttons still leave the name room. */
+   header tightens, so the mode symbols and the buttons still leave the
+   name room. */
 .box-main { container: box / inline-size; }
 @container box (max-width: 480px) {
   .box-header { gap: 4px; padding: 0 6px 0 10px; }
@@ -2406,21 +2402,10 @@ body { background: var(--window-bg); }
   display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px;
   background: none; color: inherit; font: 500 12px/1 var(--font); cursor: default; white-space: nowrap;
 }
-.session-tab .mono { font-family: var(--mono); font-size: 11.5px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .session-tab:hover { color: var(--text); background: var(--fill-soft); }
 .session-tab.on { color: var(--text); background: var(--fill); }
-.session-tab.exited .mono { text-decoration: line-through; opacity: 0.7; }
-.session-tab .tab-x { width: 18px; height: 18px; padding: 0; justify-content: center; opacity: 0; font-size: 14px; }
-.session-tab:hover .tab-x, .session-tab.on .tab-x { opacity: 0.7; }
-.session-tab .tab-x:hover { opacity: 1; background: var(--fill); }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
 .tab-dot.ask { background: var(--ask); }
-.session-add { position: relative; }
-.session-add .icon-btn { font-size: 15px; line-height: 1; }
-.menu.session-menu { position: absolute; top: 26px; left: 0; z-index: 20; }
-.menu.session-menu button { display: flex; align-items: center; gap: 8px; }
-.menu.session-menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
-.session-ask input { height: 22px; width: 220px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font-size: 12px; }
 .session-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px 10px; display: flex; }
 .term-host { flex: 1; min-width: 0; min-height: 0; }
@@ -2676,42 +2661,64 @@ body { background: var(--window-bg); }
 
 /* ---- Look & feel (2026-12-04): calmer boxes, after Rex ----------------- */
 
-/* The focused box is in full colour; the others step back until you point at them. */
-.box.pane > .box-row { transition: opacity 220ms var(--ease), filter 220ms var(--ease); }
-.window.has-focus .box.pane:not(.focused) > .box-row { opacity: 0.5; filter: saturate(0.4); }
-.window.has-focus .box.pane:not(.focused):hover > .box-row { opacity: 0.85; filter: none; }
-@media (prefers-reduced-motion: reduce) { .box.pane > .box-row { transition: none; } }
+/* The focused box is in full colour; the others step back, like Rex's
+   panes: their ink dims and loses colour, their surface sinks toward the
+   window. The mate's tile and any card asking for you (an approval, a
+   merge) keep their colour, so a mate that needs you shows from across
+   the window. Pointing at a box brings it back. */
+.box.pane { transition: background 220ms var(--ease), box-shadow 220ms var(--ease); }
+.box.pane.focused { background: color-mix(in srgb, var(--mate) 3%, var(--solid)); }
+.window.has-focus .box.pane:not(.focused) { background: color-mix(in srgb, var(--solid) 55%, var(--window-bg)); }
+.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * {
+  transition: opacity 220ms var(--ease), filter 220ms var(--ease);
+}
+.window.has-focus .box.pane:not(.focused) :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
+  opacity: 0.6; filter: saturate(0.35);
+}
+.window.has-focus .box.pane:not(.focused):hover :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
+  opacity: 0.88; filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .box.pane, .box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * { transition: none; }
+}
 
-/* Stream, terminals and Neovim are views of one session: a row of symbols
-   that marks where you are, the names in their tooltips. */
-.box-header .session-tab :is(.tab-label, .mono) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.box-header .session-tabs { background: none; padding: 0; gap: 2px; }
-.box-header .session-tab > button, .box-header button.session-tab { width: 22px; height: 22px; padding: 0; justify-content: center; position: relative; }
-.box-header .session-tab { color: var(--faint); }
-.box-header .session-tab.on { color: var(--text); background: var(--fill); box-shadow: none; }
+/* Stream, Terminal and Neovim are modes of one session: a row of symbols,
+   no pills and no add. The one you are in is bright with a mark under it;
+   the others are faint until you point at them. */
+.box-header .session-tabs { flex: none; border: 0; background: none; padding: 0; gap: 0; }
+.box-header button.session-tab {
+  position: relative; width: 24px; height: 24px; padding: 0; justify-content: center;
+  border-radius: 6px; color: var(--faint); background: none; box-shadow: none;
+}
+.box-header button.session-tab:hover { color: var(--text-dim); background: var(--fill-soft); }
+.box-header button.session-tab.on { color: var(--text); background: none; box-shadow: none; }
+.box-header button.session-tab.on::after {
+  content: ''; position: absolute; left: 50%; bottom: 0; width: 10px; height: 2px; margin-left: -5px;
+  border-radius: 1px; background: var(--mate, var(--text));
+}
+.box-header .session-tab.exited { opacity: 0.5; }
 .box-header .session-tab .tab-dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; }
-.box-header .session-tab .tab-x { display: none; }
-.box-header .session-tab.on:hover .tab-x { display: inline-flex; width: 16px; opacity: 0.7; }
-/* With only the stream, the switch has nothing to switch: just the add. */
-.box-header .session-tabs:not(:has(.session-tab + .session-tab)) > .session-tab { display: none; }
-.box-header .session-add .icon-btn { width: 22px; height: 22px; color: var(--faint); }
-.box.pane:not(.focused):not(:hover) .session-add { visibility: hidden; }
+.box-header .session-tab .tab-count {
+  position: absolute; right: 1px; bottom: 1px; font-size: 8.5px; line-height: 1; font-weight: 600;
+  font-variant-numeric: tabular-nums; color: inherit;
+}
 
 /* The session, branch and pull requests, at the foot like a status line. */
 .box-meta {
-  flex: none; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 12px;
-  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--text-dim);
+  flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 12px;
+  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--faint);
 }
-.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; }
-.box-meta .sessions-chip { font-size: 11px; color: var(--text-dim); }
-.box-meta .branch-chip { color: var(--faint); }
-.box-meta .pr-chip { font-size: 11px; color: var(--text-dim); }
-.box-meta .sessions-anchor { margin-right: auto; }
+.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--faint); }
+.box-meta .sessions-chip:hover, .box-meta .pr-chip:hover { color: var(--text); }
+.box-meta .sessions-anchor { margin-right: auto; min-width: 0; overflow: hidden; }
+.box-meta .sessions-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* Text: soft body, bright emphasis, code as coloured ink instead of pills. */
-:root { --code-ink: #5b4fc4; }
-:root.dark { --code-ink: #b2adf5; }
-.msg.mate .reply { color: color-mix(in srgb, var(--text) 86%, var(--text-dim)); }
-.msg.mate .reply :is(strong, b, h1, h2, h3, h4) { color: var(--text); }
-.msg.mate .reply code { background: none; padding: 0; color: var(--code-ink); }
+/* Text, after Rex: three steps of ink. The reply is a soft body, emphasis
+   and headings are bright, and the turn's bookkeeping (worked for, times,
+   steps) is faint. Code is coloured ink instead of grey pills. */
+:root { --code-ink: color-mix(in srgb, var(--tint-5) 70%, var(--text)); --body-ink: color-mix(in srgb, var(--text) 80%, var(--text-dim)); }
+:root.dark { --code-ink: color-mix(in srgb, var(--tint-5) 55%, var(--text)); }
+.msg.mate .reply { color: var(--body-ink); }
+.msg.mate .reply :is(strong, b, h1, h2, h3, h4, a) { color: var(--text); }
+.msg.mate .reply :not(pre) > code { background: none; padding: 0; color: var(--code-ink); }
 .msg.mate .reply :is(pre, .reply-code) code { color: inherit; }

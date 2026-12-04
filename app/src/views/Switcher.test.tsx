@@ -189,7 +189,7 @@ describe('the session switcher', () => {
   })
 
   test('a pickup made on the Terminal tab shows the Stream, with the pickup in it', async () => {
-    const tab = () => $('.box.focused .session-tab.on')?.textContent?.replace('×', '')
+    const tab = () => $('.box.focused .session-tab.on')?.getAttribute('aria-label')
     if ($('.switcher')) await press(field(), 'Esc')
     if (tab() === 'Stream') await press(document.body, '⌃⇥')
     expect(tab()).toBe('Terminal')
