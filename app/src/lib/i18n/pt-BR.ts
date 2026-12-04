@@ -1242,8 +1242,6 @@ const ptBR: Record<string, string> = {
   "Couldn't load this workspace's coding team: {error}": 'Não deu pra carregar o time de código deste workspace: {error}',
   // Live turns (components/TurnSteps.tsx)
   'Show all of it': 'Mostrar tudo',
-  '1 earlier step': '1 passo anterior',
-  '{n} earlier steps': '{n} passos anteriores',
   // A turn's folded groups (lib/steps.ts)
   'Running 1 command': 'Rodando 1 comando',
   'Running {n} commands': 'Rodando {n} comandos',

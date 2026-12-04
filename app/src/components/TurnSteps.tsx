@@ -1,8 +1,10 @@
-// What a mate did during a turn (docs/DESIGN.md, "Live turns"): each tool it
-// ran as one quiet line, the text it wrote between them, its thinking in
-// italics, and, while the turn runs, the words it is writing right now. The
-// live view shows the latest steps and folds the earlier ones; a finished
-// turn unfolds from its reply's "Worked for" line.
+// What a mate did during a turn (docs/DESIGN.md, "Live turns"): the text it
+// wrote between tools stays in the open, and each run of tool calls between
+// them folds into one group with a summary ("Ran 6 commands ›") that opens
+// to one titled row per step. While the turn runs, its last group words the
+// summary as still going and shows the latest step under it, and the words
+// it is writing right now stream at the end. A finished turn unfolds from
+// its reply's "Worked for" line.
 //
 // Everything here comes from the session and is untrusted: tools and
 // thinking are plain text, the mate's own words go through Reply like any
@@ -12,37 +14,8 @@ import { useState } from 'react'
 import { Reply } from './Reply.tsx'
 import type { Refs } from '../lib/refs.ts'
 import type { SubagentEntry, TurnView } from '../lib/types.ts'
+import { segments, summary, title } from '../lib/steps.ts'
 import { t } from '../lib/i18n/index.ts'
-
-/** Steps a live turn shows before folding the earlier ones. */
-export const LIVE_STEPS = 6
-
-/** The tool's name and the rest of its line, for a two-tone row. */
-export function splitTool(text: string): [string, string] {
-  const i = text.indexOf(' ')
-  return i < 0 ? [text, ''] : [text.slice(0, i), text.slice(i + 1)]
-}
-
-function Step({ e, refs }: { e: SubagentEntry; refs?: Refs }) {
-  if (e.kind === 'tool') {
-    const [name, rest] = splitTool(e.text)
-    return (
-      <div className="turn-step tool" title={e.text}>
-        <span className="turn-glyph" aria-hidden />
-        <span className="mono">
-          <span className="turn-tool">{name}</span> {rest}
-        </span>
-      </div>
-    )
-  }
-  if (e.kind === 'error') return <div className="turn-step error">{e.text}</div>
-  if (e.kind === 'thinking') return <ThinkingStep text={e.text} />
-  return (
-    <div className="turn-step text">
-      <Reply text={e.text} fresh={false} refs={refs} />
-    </div>
-  )
-}
 
 function ThinkingStep({ text, live }: { text: string; live?: boolean }) {
   const [open, setOpen] = useState(false)
@@ -58,22 +31,66 @@ function ThinkingStep({ text, live }: { text: string; live?: boolean }) {
   )
 }
 
+function Row({ e }: { e: SubagentEntry }) {
+  if (e.kind === 'thinking') return <ThinkingStep text={e.text} />
+  return (
+    <div className={`turn-row${e.kind === 'error' ? ' error' : ''}`} title={e.text}>
+      {title(e)}
+    </div>
+  )
+}
+
+/** A run of steps, folded to its summary. `current` while the turn is still in it. */
+function Group({ steps, current }: { steps: SubagentEntry[]; current: boolean }) {
+  const [open, setOpen] = useState(false)
+  const failed = steps.some((e) => e.kind === 'error')
+  const latest = current && !open ? steps.filter((e) => e.kind !== 'thinking').at(-1) : undefined
+  return (
+    <div className="turn-group">
+      <button
+        type="button"
+        className={`turn-group-toggle${open ? ' open' : ''}${failed ? ' failed' : ''}`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {summary(steps, current)}
+        <svg className="chev" width="8" height="8" viewBox="0 0 8 8" aria-hidden>
+          <path d="M2.5 1.5 5.5 4l-3 2.5" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+      {latest && (
+        <div className={`turn-group-latest${latest.kind === 'error' ? ' error' : ''}`} title={latest.text}>
+          {title(latest)}
+        </div>
+      )}
+      {open && (
+        <div className="turn-group-rows">
+          {steps.map((e, i) => (
+            <Row key={`${e.at}-${i}`} e={e} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function TurnSteps({ turn, live, refs }: { turn: TurnView; live?: boolean; refs?: Refs }) {
-  const [all, setAll] = useState(!live)
-  const steps = turn.entries
-  const hidden = all ? 0 : Math.max(0, steps.length - LIVE_STEPS)
+  const segs = segments(turn.entries)
   const draft = live && turn.draft?.text.trim() ? turn.draft : null
-  if (!steps.length && !draft) return null
+  if (!segs.length && !draft) return null
+  // The last group is still going until the mate starts writing again.
+  const going = live && draft?.kind !== 'text' ? segs.length - 1 : -1
   return (
     <div className={`turn-steps${live ? ' live' : ''}`}>
-      {hidden > 0 && (
-        <button type="button" className="turn-more" onClick={() => setAll(true)}>
-          {hidden === 1 ? t('1 earlier step') : t('{n} earlier steps', { n: hidden })}
-        </button>
+      {segs.map((s, i) =>
+        s.kind === 'text' ? (
+          <div key={`${s.entry.at}-${i}`} className="turn-step text">
+            <Reply text={s.entry.text} fresh={false} refs={refs} />
+          </div>
+        ) : (
+          <Group key={s.key} steps={s.steps} current={i === going} />
+        ),
       )}
-      {steps.slice(hidden).map((e, i) => (
-        <Step key={`${e.at}-${hidden + i}`} e={e} refs={refs} />
-      ))}
       {draft &&
         (draft.kind === 'thinking' ? (
           <ThinkingStep text={draft.text} live />
