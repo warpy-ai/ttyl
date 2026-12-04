@@ -18,7 +18,7 @@ const start = (type: string) => ({
 describe('activity', () => {
   test('streamed text goes out as a throttled draft, then as a step', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f), () => 1, 5)
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 5)
     a.begin('m_1')
     a.feed(start('text'))
     a.feed(delta('Hel'))
@@ -34,7 +34,7 @@ describe('activity', () => {
 
   test('thinking streams too; subagent messages and quiet tools stay out', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f), () => 1, 1)
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
     a.begin('m_2')
     a.feed(start('thinking'))
     a.feed(delta('hmm', 'thinking_delta'))
@@ -59,7 +59,7 @@ describe('activity', () => {
 
   test('nothing goes out between turns', () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f))
+    const a = activityTracker((f) => out.push(f as Frame))
     a.feed({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text: 'x' }] } })
     a.end()
     expect(out).toEqual([])
@@ -67,7 +67,7 @@ describe('activity', () => {
 
   test('the reply streams as the draft while the mate writes it through the reply tool', async () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f), () => 1, 1)
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
     a.begin('m_3')
     a.feed({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 't1', name: 'mcp__ttyl__reply', input: {} } } })
     const json = (partial_json: string) => ({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } } })
@@ -86,7 +86,7 @@ describe('activity', () => {
 
   test("looking up ttyl's own tools, and their refusals, are no steps", () => {
     const out: Frame[] = []
-    const a = activityTracker((f) => out.push(f), () => 1, 1)
+    const a = activityTracker((f) => out.push(f as Frame), () => 1, 1)
     a.begin('m_4')
     a.feed({
       type: 'assistant',

@@ -229,6 +229,20 @@ pub enum ChannelFrame {
         #[serde(default)]
         done: bool,
     },
+    /// A tool call is running: sent every minute while one is open. `tool`
+    /// is the oldest open one, `since` when it started (Unix ms), `working`
+    /// whether its processes used CPU since the last beat; `tool: None`
+    /// once none is open. Not a sign of life by itself: only a working
+    /// tool keeps the watchdog from calling the mate stalled.
+    Busy {
+        req: u64,
+        #[serde(default)]
+        tool: Option<String>,
+        #[serde(default)]
+        since: Option<i64>,
+        #[serde(default)]
+        working: bool,
+    },
     /// Start a helper: a mate of its own that takes part of this mate's
     /// work. Answered with [`DaemonFrame::Answer`].
     StartHelper {

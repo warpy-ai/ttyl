@@ -129,7 +129,12 @@ export function createTurnWorker(o: TurnWorkerOptions): Worker {
   let reported = '[]'
   // The running turn, live in the box; never awaited.
   const live = liveTurn(activitySender(o.hub, log), Date.now, o.throttleMs)
-  const sink: LiveSink = { step: (...e) => live.step(...e), draft: (d) => live.draft(d) }
+  const sink: LiveSink = {
+    step: (...e) => live.step(...e),
+    draft: (d) => live.draft(d),
+    toolStart: (id, line) => live.toolStart(id, line),
+    toolEnd: (id) => live.toolEnd(id),
+  }
   const tools = o.tools && serveTools(o.tools.socket, mateTool(o.tools.workspace), log)
 
   /** A mate tool call from the agent's ttyl server, made on this worker's hub. */

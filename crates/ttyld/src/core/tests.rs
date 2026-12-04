@@ -1188,6 +1188,65 @@ async fn a_stalled_mate_is_restarted_once_then_put_in_error() {
     assert_eq!(events(&mut rx).last().unwrap().0, "big job");
 }
 
+fn busy(core: &Arc<Core>, id: &str, conn: u64, tool: Option<&str>, working: bool) {
+    // The tool's start, as the first beat gave it; `age` moves it back.
+    let since = {
+        let inner = core.lock();
+        let l = inner.live.get(id).unwrap();
+        l.busy.as_ref().map_or(l.last_activity_at, |b| b.since)
+    };
+    let ack = core.channel_frame(
+        id,
+        conn,
+        ChannelFrame::Busy {
+            req: 9,
+            tool: tool.map(Into::into),
+            since: Some(since),
+            working,
+        },
+    );
+    assert!(
+        matches!(ack, Some(DaemonFrame::Ack { ok: true, .. })),
+        "{ack:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_long_tool_that_keeps_working_is_never_restarted() {
+    let f = fixture();
+    let a = new(&f.core);
+    let (conn, mut rx) = connect(&f.core, &a.id);
+    f.core.send(to(&[&a.id], "build it")).unwrap();
+    events(&mut rx);
+    // An hour of a busy build, beats every minute, no other frame.
+    for _ in 0..60 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), true);
+        f.core.tick();
+        let view = f.core.get(&a.id).unwrap();
+        assert_eq!(view.status, Status::Running);
+        assert_eq!(
+            view.status_note.as_deref(),
+            Some("running Bash cargo build")
+        );
+    }
+    assert!(events(&mut rx).is_empty(), "no nudge");
+    assert_eq!(stall_recoveries(&f.core, &a.id), 0);
+    // The beats alone aren't life: with the tool asleep it stalls at 30.
+    for _ in 0..30 {
+        f.core.age(&a.id, 60_000);
+        busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
+        f.core.tick();
+    }
+    f.core.age(&a.id, 60_000);
+    busy(&f.core, &a.id, conn, Some("Bash cargo build"), false);
+    f.core.tick();
+    assert_eq!(f.core.get(&a.id).unwrap().status, Status::Stalled);
+    // The tool ends: back to the plain rule.
+    busy(&f.core, &a.id, conn, None, false);
+    assert!(f.core.lock().live.get(&a.id).unwrap().busy.is_none());
+}
+
 #[tokio::test]
 async fn an_answer_after_the_automatic_restart_resets_the_count() {
     let f = fixture();

@@ -140,6 +140,8 @@ struct Live {
     /// Automatic restarts for stalling since it last answered; carried
     /// over the restart, so a mate that stalls again goes to `error`.
     stall_recoveries: u8,
+    /// The tool call its worker says it's running (`busy` beats).
+    busy: Option<status::Busy>,
     closing: bool,
     /// When this mate's recent `notify` calls were accepted (Unix ms).
     notified: Vec<i64>,
@@ -194,6 +196,7 @@ impl Live {
             status_since: now,
             nudged_at: None,
             stall_recoveries: 0,
+            busy: None,
             searches: HashMap::new(),
             waiting: Vec::new(),
             commands: Vec::new(),
@@ -632,6 +635,7 @@ impl Core {
             last_user_msg_at: l.last_user_msg_at,
             unanswered,
             last_activity_at: l.last_activity_at,
+            busy: l.busy.clone(),
         };
         let derived = status::derive(&facts);
         let l = inner.live.get_mut(id).unwrap();
@@ -2310,6 +2314,46 @@ impl Core {
             ));
             return None;
         }
+        if let ChannelFrame::Busy {
+            req,
+            tool,
+            since,
+            working,
+        } = frame
+        {
+            // Not a sign of life: a beat comes while the agent itself may
+            // be stuck. Only its tool's work holds the stall off.
+            let mut inner = self.lock();
+            let l = inner.live.get_mut(mate_id)?;
+            if l.channel.as_ref().map(|c| c.0) != Some(conn) {
+                return None;
+            }
+            let now = now_ms();
+            l.busy = tool.map(|tool| {
+                let since = since.unwrap_or(now);
+                let before = l.busy.take().filter(|b| b.since == since && b.tool == tool);
+                status::Busy {
+                    tool: truncate(&tool, 200),
+                    since,
+                    heard_at: now,
+                    worked_at: if working {
+                        Some(now)
+                    } else {
+                        before.and_then(|b| b.worked_at)
+                    },
+                }
+            });
+            if working {
+                l.nudged_at = None;
+            }
+            self.refresh(&mut inner, mate_id, false);
+            return Some(DaemonFrame::Ack {
+                req,
+                ok: true,
+                error: None,
+                artifact: None,
+            });
+        }
         if let ChannelFrame::Recall { req, query, scope } = frame {
             let inner = self.lock();
             let current = inner
@@ -2392,6 +2436,7 @@ impl Core {
             }
             let out = match frame {
                 ChannelFrame::Hello { .. }
+                | ChannelFrame::Busy { .. }
                 | ChannelFrame::Artifact { .. }
                 | ChannelFrame::Preview { .. }
                 | ChannelFrame::Handoff { .. }
@@ -3236,6 +3281,13 @@ impl Core {
         l.last_activity_at -= by_ms;
         if let Some(n) = l.nudged_at.as_mut() {
             *n -= by_ms;
+        }
+        if let Some(b) = l.busy.as_mut() {
+            b.since -= by_ms;
+            b.heard_at -= by_ms;
+            if let Some(w) = b.worked_at.as_mut() {
+                *w -= by_ms;
+            }
         }
         if let Some(d) = l.disconnected_since.as_mut() {
             *d -= by_ms;
