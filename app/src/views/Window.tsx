@@ -190,7 +190,7 @@ export function Window({ shell, sheet }: Props) {
 
   const rects = tiling.rects(area)
   return (
-    <div className="window" style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
+    <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className="window-title" data-tauri-drag-region>
         <div className="window-lights" data-tauri-drag-region />
         <div className="window-ws">
