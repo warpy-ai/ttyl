@@ -2317,7 +2317,8 @@ button.route-chip:hover span { text-decoration: underline; }
 body { background: var(--window-bg); }
 .window { position: relative; height: 100%; overflow: hidden; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
-.window-lights { width: 104px; height: 100%; flex: none; }
+.window-lights { width: 76px; height: 100%; flex: none; }
+.window-sidebar-btn { flex: none; margin-right: 4px; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
 .window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }

@@ -193,16 +193,17 @@ export function Window({ shell, sheet }: Props) {
     <div className={`window${s.focused && !s.sheet ? ' has-focus' : ''}`} style={{ ['--bar-rest' as string]: `${BAR_REST}px` }}>
       <div className="window-title" data-tauri-drag-region>
         <div className="window-lights" data-tauri-drag-region />
+        {/* The sidebar opens on the left, so its switch sits there, after the traffic lights (as in Rex). */}
+        <button className={`icon-btn window-sidebar-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
+          <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
+            <rect x="1" y="1.5" width="10" height="9" rx="2" />
+            <path d="M4.2 1.5v9" />
+          </svg>
+        </button>
         <div className="window-ws">
           <Workspaces bridge={bridge} state={state} target={target} setTarget={setTarget} active={s.workspace} setActive={stage.setWorkspace} reserve={120} />
         </div>
         <div className="window-title-end" data-tauri-drag-region>
-          <button className={`icon-btn${inbox ? ' on' : ''}`} title={t('Inbox (⌘B)')} aria-label={t('Inbox')} aria-pressed={inbox} onClick={() => setInbox((v) => !v)}>
-            <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
-              <rect x="1" y="1.5" width="10" height="9" rx="2" />
-              <path d="M4.2 1.5v9" />
-            </svg>
-          </button>
           <button className="icon-btn" title={t('Settings')} aria-label={t('Settings')} onClick={() => void bridge.showManage()}>
             <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden>
               <circle cx="6" cy="6" r="1.8" />
