@@ -581,6 +581,16 @@
         }
       }
     },
+    "Declined. {name} won’t start.": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recusado. {name} não vai ser criado."
+          }
+        }
+      }
+    },
     "Default": {
       "localizations": {
         "pt-BR": {
@@ -1997,6 +2007,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Markdown do documento"
+          }
+        }
+      }
+    },
+    "The import proposes a new mate": {
+      "localizations": {
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A importação propõe um parça novo"
           }
         }
       }

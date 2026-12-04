@@ -8,7 +8,8 @@ import TtylKit
 /// the escape probe page, `-demoConnectFor 3` for three seconds of the
 /// connecting screen first, `-demoCrashAfter 5` for #2 to crash five seconds
 /// after the board shows, `-demoOpen m4` to start in #4's conversation,
-/// `-demoSettings` to start in Settings, `-demoSettings appearance` in its
+/// `-demoSettings` to start in Settings, `-demoOffers` for an import's
+/// offered mates on home, `-demoSettings appearance` in its
 /// Appearance page).
 /// You can edit and comment on the release notes, and #4 answers with a
 /// version of its own. Debug builds only; nothing here talks to a Mac.
@@ -16,6 +17,8 @@ enum Demo {
     static var isOn: Bool { ProcessInfo.processInfo.arguments.contains("-demo") }
     static var briefing: Bool { ProcessInfo.processInfo.arguments.contains("-demoBriefing") }
     static var opensSettings: Bool { ProcessInfo.processInfo.arguments.contains("-demoSettings") }
+    /// `-demoOffers`: an import's team waits on home as offers (5.7).
+    static var offers: Bool { ProcessInfo.processInfo.arguments.contains("-demoOffers") }
 
     static let pairing = Pairing(address: "studio-mac.example.ts.net", port: 37130,
                                  token: "demo", deviceId: "demo", macName: "studio-mac")
@@ -117,6 +120,7 @@ enum Demo {
                 TurnEntry(kind: .tool, text: "Edit App/Theme.swift", at: now - min),
             ], draft: TurnDraft(kind: .text, text: "Now the review screen. It takes the asks in order and")),
         ]
+        if offers { offer(&b) }
         return b
     }
 

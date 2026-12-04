@@ -130,8 +130,21 @@ extension Demo {
         return (b, next)
     }
 
+    /// An import's offered team (5.7): proposals with no message, which
+    /// start or are declined.
+    static func offer(_ b: inout Board) {
+        for (name, role) in [("agents-md", "AGENTS.md rules, documentation, and issue follow-up"),
+                             ("legacy-migration", "EJB, CMP, Petstore, and ModFac migration work")] {
+            let r = RouteView(id: id("rt"), rule: .import, state: .proposed, workspace: 1,
+                              decision: .propose(name: name, role: role, mateId: nil))
+            asks[r.id] = Ask(text: "", route: r)
+            b.merge(proposal: r)
+        }
+    }
+
     /// `POST /v1/routes/:id/accept`: the proposed mate starts in the
-    /// project, with its role, and gets the message.
+    /// project, with its role, and gets the message; an offered one gets
+    /// nothing.
     static func accept(_ board: Board, _ r: RouteView) throws -> (Board, RouteView) {
         var b = board
         guard var a = asks[r.id], a.route.state == .proposed, let p = a.route.proposed else {
@@ -146,7 +159,7 @@ extension Demo {
         b.mates[m.id] = m
         a.route.state = .delivered
         a.route.decision = .propose(name: p.name, role: p.role, mateId: m.id)
-        a.msg = (m.id, deliver(&b, a.text, to: m.id, route: a.route))
+        if a.route.givable { a.msg = (m.id, deliver(&b, a.text, to: m.id, route: a.route)) }
         asks[r.id] = a
         b.apply(StreamFrame(seq: nil, event: .route(a.route)))
         return (b, a.route)
