@@ -10,7 +10,7 @@ ttyl centred at (170, 190) and Applications at (490, 190), with Finder's
 128pt icons and labels beneath them. Keep the middle band clear.
 
 The mates are the app's dock icons (glyphs and tints from
-`app/src/lib/glyphs.tsx`, rings from `StatusRing.tsx`). Keep them in step
+`app/src/lib/glyphs.tsx`). Keep them in step
 if those change, and never give a glyph a face (compliance rule 7).
 
 After `node background.mjs`, render the SVG at 1x and 2x (any browser at 660×420,

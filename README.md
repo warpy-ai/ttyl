@@ -23,9 +23,9 @@ One crew can mix them, and `@all` reaches every mate whatever it runs on. Claude
 
 ttyl is not affiliated with Anthropic, OpenAI, Google or any other agent maker. Their marks belong to them and are shown only to say which agents ttyl runs (icons from [LobeHub Icons](https://github.com/lobehub/lobe-icons), MIT).
 
-- [docs/SPEC.md](docs/SPEC.md): architecture and milestones
-- [docs/DESIGN.md](docs/DESIGN.md): how the desktop app looks and feels
-- [docs/BEHAVIOR.md](docs/BEHAVIOR.md): how mates think and talk
+- [docs/SPEC.md](docs/SPEC.md): product boundaries and compliance rules
+- [docs/DESIGN.md](docs/DESIGN.md): design principles and visual rules
+- [docs/I18N.md](docs/I18N.md): Brazilian Portuguese voice and glossary
 - [profiles/default/CLAUDE.md](profiles/default/CLAUDE.md): the default persona
 
 ## Layout
@@ -34,12 +34,15 @@ ttyl is not affiliated with Anthropic, OpenAI, Google or any other agent maker. 
 | --- | --- |
 | `crates/ttyl-api` | Types shared by the daemon, the channel and the app |
 | `crates/ttyl-client` | Client for ttyld's socket API |
+| `crates/ttyl-desk` | macOS desktop notifications and speech helpers |
+| `crates/ttyl-preview` | Off-screen WebKit renderer for `preview` |
 | `crates/ttyl-setup` | First-run checks shared by the app's setup window and `ttyl doctor` |
 | `crates/ttyld` | The daemon (`ttyld`) and a terminal client (`ttyl`) |
 | `app` | The desktop app: Tauri shell (`src-tauri`) and React UI (`src`) |
 | `channel` | `ttyl-channel`: the worker that drives each mate's agent (Agent SDK, Codex app-server or ACP) and the MCP channel Claude Code sessions load (Bun; releases ship it compiled as `ttyl-worker`) |
+| `ios` | The iPhone app and `TtylKit` Swift package |
 | `nvim` | ttyl.nvim: ask mates about code from Neovim through the `ttyl` CLI |
-| `profiles/default` | The default profile's persona |
+| `profiles` | Built-in profile personas (`default`, `code`, `pm`, `eng`, `review`) |
 | `site` | The website (Vite, React, Tailwind), deployed to Vercel by `.github/workflows/deploy-site.yml` |
 
 ## Running it
@@ -62,7 +65,7 @@ To try the plumbing without Claude, run the daemon with `--engine manual` and st
 ### Profiles and routines
 
 ```sh
-ttyl profiles                                    # default and code come built in
+ttyl profiles                                    # default, code, pm, eng, review come built in
 ttyl profiles new work --from code               # copies rules, skills, connectors; not memory
 ttyl move research work                          # restart a mate in another profile
 ttyl routines add morning-brief "0 8 * * 1-5" "Summarise my inbox and calendar"
@@ -74,7 +77,7 @@ A routine sends its prompt to the mate with its name, starting it if needed. Pro
 
 ### Integrations
 
-Linear, Slack, Gmail, Google Drive and Jira connect per profile, from **Integrations…** in the menu bar or the CLI. Sign-ins run in your browser and the tokens stay in your macOS Keychain.
+Linear, Slack, Gmail, Google Drive and Jira connect per profile, from **Apps…** in the menu bar or `ttyl integrations` in the CLI. Sign-ins run in your browser and the tokens stay in your macOS Keychain.
 
 ```sh
 ttyl integrations                                 # status in the default profile
@@ -83,7 +86,7 @@ ttyl integrations app slack --client-id 123.456   # optional: use your own Slack
 ttyl integrations disconnect linear --profile work
 ```
 
-Release builds ship ttyl's own Slack and Google OAuth apps, so those connect in one click. To use your own instead (or in a local build without them), register an app with the redirect URL `http://localhost:47615/callback` (Google: an OAuth client of type Desktop app, with the Gmail and Drive APIs turned on). A local build picks up ttyl's apps from `TTYL_GOOGLE_CLIENT_SECRET` and `TTYL_SLACK_CLIENT_SECRET`. See docs/SPEC.md, "Integrations".
+Release builds ship ttyl's own Slack and Google OAuth apps, so those connect in one click. To use your own instead (or in a local build without them), register an app with the redirect URL `http://localhost:47615/callback` (Google: an OAuth client of type Desktop app, with the Gmail and Drive APIs turned on). A local build picks up ttyl's apps from `TTYL_GOOGLE_CLIENT_SECRET` and `TTYL_SLACK_CLIENT_SECRET`.
 
 ### API-key mode
 
@@ -109,9 +112,9 @@ bun run tauri dev                # the real app (macOS): builds ttyld, then star
 
 `bun run tauri:sandbox` runs a dev copy beside your own ttyl without touching it: its own ttyld, data, profiles and WebKit storage in a temp folder, the identifier `ai.warpy.ttyl.sandbox`, the dev server on port 1421 (`TTYL_VITE_PORT`), and no launch agent or global hotkeys. Quitting it stops its ttyld. `scripts/sandbox-app.sh` explains the variables behind it.
 
-The app puts the dock in the top-left corner, the input bar at the bottom (⌥Space shows and hides it), and a chat box per mate. Type `@` to pick a mate, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target a mate, ⌘0 targets all, ⌘N starts fresh.
+The app puts the workspace tabs in the title bar, the input bar at the bottom (⌥Space shows and hides it), and tiled chat boxes above it. Type `@` to pick a mate, `@all` for everyone, or start with a name (`research, find…`). ⌘1 to ⌘9 target mates in the current workspace roster, ⌘0 opens the inbox, and ⌘N clears the target.
 
-On first launch a setup window walks through the tools (installs run visibly in Terminal), the ttyld launch agent, macOS permissions, Claude Code sign-in or an API key, and a first mate. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?view=onboarding`.
+On first launch a setup window walks through the tools (installs run visibly in Terminal), the ttyld launch agent, macOS permissions, Claude Code sign-in or an API key, and a first mate. Open it again any time from "Setup…" in the menu bar menu; `bun run dev` shows it at `/?sheet=setup`.
 
 To start over as a new user, `scripts/reset-local.sh` lists everything ttyl left on this Mac: the data folder, `~/ttyl`, the launch agent, web view storage, Keychain items, privacy permissions and a mounted installer. Add `--yes` to remove it all; `--builds` also drops the build caches and `--claude` Claude Code's history of mates. The repo and your Claude Code sign-in stay.
 
@@ -121,15 +124,15 @@ Voice is transcribed on your Mac with whisper.cpp; the model (about 140 MB) down
 
 Push a tag like `v0.1.0` and the Release workflow (`.github/workflows/release.yml`) builds ttyl on Apple Silicon and Intel runners and attaches `ttyl_<version>_aarch64.dmg`, `ttyl_<version>_x64.dmg`, zipped `.app`s, the `ttyl`/`ttyld` CLI tarballs and `SHA256SUMS.txt` to that tag's GitHub release. The version comes from the tag. `sh scripts/release-build.sh` makes the same files locally in `dist/release/`.
 
-The app bundle carries ttyld and `ttyl-worker`, the channel and Agent SDK worker compiled with Bun, in `Contents/MacOS`, so owners don't install Bun; the coding agents come from their Mac. Building from source still needs Bun. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
+The app bundle carries `ttyld`, `ttyl-worker` (the channel and Agent SDK worker compiled with Bun), and `ttyl-preview` in `Contents/MacOS`, so owners don't install Bun; the coding agents come from their Mac. Building from source still needs Bun. Without Apple signing secrets the builds are ad-hoc signed and not notarized; the workflow's header lists the secrets that turn signing and notarization on.
 
 ## Tests
 
 ```sh
 cargo test --workspace
-cargo build -p ttyld && (cd channel && bun test)   # includes the end-to-end test
-(cd app && bun test src)                              # input-bar routing and voice rules
-(cd app/src-tauri && cargo test)                      # resampler, speech detector
+cargo build -p ttyld && (cd channel && bun test)   # unit, invariant, and e2e tests
+(cd app && bun test src)                              # UI, keys, theme, i18n, and routing tests
+(cd app/src-tauri && cargo test)                      # shell, CSP, resampler, speech detector
 nvim --headless -u NONE -l nvim/tests/smoke.lua       # ttyl.nvim, against a stub ttyl
 ```
 
