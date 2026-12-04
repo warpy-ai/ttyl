@@ -851,6 +851,13 @@ export interface WorkspaceView {
   team?: boolean
   /** The mate the owner picked to lead it, while open and in its roster; none means its first mate (lib/roster.ts `leadOf`). */
   lead?: string | null
+  /** Its place among the tabs, from 1, once the owner ordered them (`PUT /v1/workspaces/order`); none follows every placed one, by number. */
+  pos?: number | null
+}
+
+/** `PUT /v1/workspaces/order`: the tabs, by number, in the owner's order. */
+export interface WorkspaceOrder {
+  order: number[]
 }
 
 export type SourceKind = 'repo' | 'folder' | 'code_workspace'

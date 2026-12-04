@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { OVERFLOW, foldTabs, tabWidth } from './Workspaces.tsx'
+import { OVERFLOW, foldTabs, moveTab, nudgeTab, tabOrder, tabWidth } from './Workspaces.tsx'
 
 describe('a tab', () => {
   test('its stack stops at three tiles: more mates only add "+N"', () => {
@@ -11,6 +11,39 @@ describe('a tab', () => {
 
   test('a long name truncates past 150 px', () => {
     expect(tabWidth(1, 2, 'x'.repeat(40))).toBe(tabWidth(1, 2, 'x'.repeat(400)))
+  })
+})
+
+describe('the tab order', () => {
+  test('placed tabs come first by place, the rest follow by number', () => {
+    const pos = new Map([[4, 1], [2, 2]])
+    expect(tabOrder([1, 2, 3, 4, 5], (n) => pos.get(n))).toEqual([4, 2, 1, 3, 5])
+    expect(tabOrder([3, 1, 2], () => null)).toEqual([1, 2, 3])
+  })
+
+  test('a moved tab sits before the one it was dropped on, or last', () => {
+    expect(moveTab([1, 2, 3, 4], 4, 2)).toEqual([1, 4, 2, 3])
+    expect(moveTab([1, 2, 3, 4], 1, 4)).toEqual([2, 3, 1, 4])
+    expect(moveTab([1, 2, 3, 4], 2, null)).toEqual([1, 3, 4, 2])
+    expect(moveTab([1, 2, 3], 2, 3)).toEqual([1, 2, 3])
+  })
+
+  test('move left/right steps over shown tabs and stays ahead of folded ones', () => {
+    // 1 2 3 shown, 4 5 folded into "…".
+    const shown = [1, 2, 3]
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 2, 1)).toEqual([1, 3, 2, 4, 5])
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 2, -1)).toEqual([2, 1, 3, 4, 5])
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 1, -1)).toBeNull()
+    expect(nudgeTab([1, 2, 3, 4, 5], shown, 3, 1)).toBeNull()
+    // A folded tab between shown ones is stepped over, not landed after.
+    expect(nudgeTab([1, 4, 2, 3, 5], shown, 1, 1)).toEqual([4, 2, 1, 3, 5])
+  })
+
+  test('folding keeps the row order, not number order', () => {
+    const tabs = [5, 1, 3].map((n) => ({ n, width: 100, mates: 0, needs: false }))
+    expect(foldTabs(tabs, 0, 1000).shown).toEqual([5, 1, 3])
+    // Among equals the ones last in the row fold first.
+    expect(foldTabs(tabs, 0, 100 + 8 + 100 + OVERFLOW)).toEqual({ shown: [5, 1], folded: [3] })
   })
 })
 
