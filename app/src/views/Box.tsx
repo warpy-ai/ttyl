@@ -1189,7 +1189,7 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       {rail.length >= 3 && (
         // Rare UI's proximity sidebar: one dash per message; hover to find
         // one, click to jump to it.
-        <ProximitySidebar className="box-rail" side="right" dashScale={0.34} sections={rail} activeOffset={0.6} />
+        <ProximitySidebar className="box-rail" side="right" dashScale={10 / 110} sections={rail} activeOffset={0.6} />
       )}
       </div>
 
