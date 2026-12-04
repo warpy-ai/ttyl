@@ -938,6 +938,7 @@ impl Core {
             sdk_home: dir.join("sdk"),
             plugins: plugins::load(&self.cfg.data_dir)
                 .into_iter()
+                .filter(|e| e.enabled)
                 .map(|e| e.path)
                 .collect(),
             plugins_file: plugins::list_path(&self.cfg.data_dir),

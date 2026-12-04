@@ -237,6 +237,7 @@ impl Core {
                     path: root,
                     source: raw.trim().to_owned(),
                     installed_at: 0,
+                    enabled: true,
                 });
                 return Ok(SkillPreview {
                     kind: "plugin".into(),
@@ -254,6 +255,7 @@ impl Core {
                         path: root,
                         source: raw.trim().to_owned(),
                         installed_at: 0,
+                        enabled: true,
                     });
                     return Ok(SkillPreview {
                         kind: "plugin".into(),

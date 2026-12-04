@@ -2939,6 +2939,90 @@ async fn plugins_are_added_once_for_every_mate() {
 }
 
 #[tokio::test]
+async fn plugins_switch_off_and_on_without_losing_files() {
+    let f = fixture();
+    let src = f._dir.path().join("src/kit");
+    sample_plugin(&src);
+    let p = f
+        .core
+        .add_plugin(ttyl_api::api::AddPlugin {
+            source: src.display().to_string(),
+            plugin: None,
+        })
+        .unwrap();
+    assert!(p.enabled);
+    let copy = PathBuf::from(&p.path);
+    let mate = new(&f.core);
+    let launch = || {
+        let inner = f.core.lock();
+        let rec = inner.live.get(&mate.id).unwrap().rec.clone();
+        f.core.prepare_launch(&inner, &rec).unwrap()
+    };
+    let (_, mut events) = f.core.subscribe();
+
+    let off = f.core.set_plugin_enabled("kit", false).unwrap();
+    assert!(!off.enabled);
+    assert_eq!(off.commands.len(), 2);
+    assert!(matches!(
+        events.try_recv(),
+        Ok(StreamEvent::Plugins { plugins }) if plugins.len() == 1 && !plugins[0].enabled
+    ));
+    // Still listed and still on disk, but no session loads it.
+    assert_eq!(f.core.plugins().len(), 1);
+    assert!(copy.join("commands/ship.md").is_file());
+    let spec = launch();
+    assert!(spec.plugins.is_empty());
+    let list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&spec.plugins_file).unwrap()).unwrap();
+    assert_eq!(list["plugins"][0]["enabled"], false);
+
+    // An update keeps it off.
+    let again = f
+        .core
+        .add_plugin(ttyl_api::api::AddPlugin {
+            source: src.display().to_string(),
+            plugin: None,
+        })
+        .unwrap();
+    assert!(!again.enabled);
+
+    assert!(f.core.set_plugin_enabled("kit", true).unwrap().enabled);
+    assert_eq!(launch().plugins, vec![copy]);
+    assert!(matches!(
+        f.core.set_plugin_enabled("nope", false),
+        Err(CoreError::NotFound(_))
+    ));
+}
+
+#[test]
+fn plugin_lists_from_before_the_switch_are_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let kit = dir.path().join("plugins/kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    std::fs::write(
+        dir.path().join("plugins.json"),
+        serde_json::json!({"plugins": [{
+            "name": "kit",
+            "path": kit,
+            "source": "owner/kit",
+            "installed_at": 1
+        }]})
+        .to_string(),
+    )
+    .unwrap();
+    let list = plugins::load(dir.path());
+    assert_eq!(list.len(), 1);
+    assert!(list[0].enabled);
+    // Views from an older ttyld (no field) read as on too.
+    let view: ttyl_api::api::PluginView = serde_json::from_value(serde_json::json!({
+        "name": "kit", "version": null, "description": null, "source": "s",
+        "path": "p", "installed_at": 1
+    }))
+    .unwrap();
+    assert!(view.enabled);
+}
+
+#[tokio::test]
 async fn plugins_from_a_zip_and_a_marketplace() {
     let f = fixture();
     // A zip that wraps the plugin in one folder, like a release download.

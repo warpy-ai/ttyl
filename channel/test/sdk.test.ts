@@ -995,6 +995,25 @@ describe('plugins', () => {
     writeFileSync(file, 'not json')
     expect(readPlugins(file)).toEqual([])
   })
+
+  test('readPlugins skips plugins switched off', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ttyl-plugins-'))
+    const file = join(dir, 'plugins.json')
+    writeFileSync(
+      file,
+      JSON.stringify({
+        plugins: [
+          { name: 'on', path: dir, enabled: true },
+          { name: 'off', path: dir, enabled: false },
+          { name: 'old', path: dir },
+        ],
+      }),
+    )
+    expect(readPlugins(file)).toEqual([
+      { name: 'on', path: dir },
+      { name: 'old', path: dir },
+    ])
+  })
 })
 
 describe('rateLimitFrame', () => {
