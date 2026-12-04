@@ -252,4 +252,29 @@ mod tests {
         assert_eq!(r.headers()[header::CONTENT_SECURITY_POLICY], CSP);
         assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
     }
+
+    #[test]
+    fn tauri_conf_locks_frame_src_and_connect_src() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let csp = conf["app"]["security"]["csp"].as_str().unwrap();
+        let directives: HashMap<&str, &str> = csp
+            .split(';')
+            .filter_map(|part| {
+                let trimmed = part.trim();
+                let (k, v) = trimmed.split_once(' ')?;
+                Some((k.trim(), v.trim()))
+            })
+            .collect();
+        assert_eq!(
+            directives.get("frame-src").copied(),
+            Some("ttyl-artifact:"),
+            "main window CSP must lock frame-src to ttyl-artifact: only"
+        );
+        assert_eq!(
+            directives.get("connect-src").copied(),
+            Some("ipc: http://ipc.localhost"),
+            "main window CSP must keep connect-src local to Tauri IPC"
+        );
+    }
 }

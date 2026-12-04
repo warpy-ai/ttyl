@@ -7157,6 +7157,26 @@ async fn a_wrap_up_asks_to_merge_subjects_when_an_index_is_over_its_cap() {
     assert!(!prompt.contains(&format!("mates/{}/CLAUDE.md is over", a.id)));
 }
 
+#[test]
+fn artifact_folder_lives_under_data_dir_not_workspace() {
+    let f = fixture();
+    let checkout = f._dir.path().join("checkout");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let folder = f.core.artifact_folder("c_test", 1).unwrap();
+    let canon_data = f.core.cfg.data_dir.canonicalize().unwrap();
+    let canon_checkout = checkout.canonicalize().unwrap();
+    assert!(
+        folder.starts_with(&canon_data),
+        "expected {} inside {}",
+        folder.display(),
+        canon_data.display()
+    );
+    assert!(
+        !folder.starts_with(&canon_checkout),
+        "artifact folder must never pollute workspace checkout"
+    );
+}
+
 mod backlog;
 mod consolidate;
 mod grants;

@@ -105,11 +105,11 @@ pub async fn pick_files(app: AppHandle, folders: bool) -> Result<Option<Vec<Stri
     let dialog = app
         .dialog()
         .file()
-        .set_title(ttyl_api::i18n::tr(if folders {
-            "Attach folders"
+        .set_title(if folders {
+            ttyl_api::i18n::tr("Attach folders")
         } else {
-            "Attach files or photos"
-        }));
+            ttyl_api::i18n::tr("Attach files or photos")
+        });
     let done = move |picked: Option<Vec<tauri_plugin_dialog::FilePath>>| {
         let paths = picked.map(|list| {
             list.into_iter()
