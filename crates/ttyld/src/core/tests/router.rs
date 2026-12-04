@@ -1213,3 +1213,92 @@ async fn a_backlog_id_it_didnt_list_or_one_a_mate_took_meanwhile_goes_to_the_lea
         .iter()
         .all(|v| v.id != login));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_clear_for_a_sleeping_mate_wakes_it_into_the_new_session() {
+    let f = routed_fixture();
+    let (_pm, eng, _review) = team(&f);
+    let (conn, mut rx) = connect(&f.core, &eng.id);
+    f.core
+        .send(to(&[&eng.id], "fix the iOS reconnect"))
+        .unwrap();
+    events(&mut rx);
+    reply(&f.core, &eng.id, conn, "Opened #327.");
+    let old = current_session(&f, &eng.id);
+    f.core.wait_started(&eng.id, Duration::from_secs(10));
+    f.core.age(&eng.id, 120_000);
+    f.core.hibernate_older_than(now_ms(), 60_000, 60_000);
+    wrap_up_with(&f, &eng.id, &mut (conn, rx), "iOS reconnect fixed").await;
+    assert!(f.core.get(&eng.id).unwrap().asleep);
+    f.core.channel_closed(&eng.id, conn);
+
+    answering(
+        &f,
+        r#"{"mate": "eng", "session": "new", "title": "Collapsible steps"}"#,
+    );
+    let r = routed(&f, 1, "make the steps collapsible");
+    let route = decided(&f, &r).await;
+    let fresh = message_of(&f, &route.id).2.unwrap();
+    assert_ne!(fresh, old);
+    // The tick and the worker's connect: whatever it takes, it gets there.
+    for _ in 0..50 {
+        f.core.tick();
+        if current_session(&f, &eng.id) == fresh {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (_c, mut rx) = connect(&f.core, &eng.id);
+    for _ in 0..20 {
+        f.core.tick();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let got: Vec<String> = events(&mut rx).into_iter().map(|e| e.0).collect();
+    assert_eq!(current_session(&f, &eng.id), fresh, "{got:?}");
+    assert!(
+        got.iter().any(|t| t.contains("make the steps collapsible")),
+        "{got:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn send_now_on_a_message_waiting_in_another_session_takes_the_mate_there() {
+    let f = routed_fixture();
+    let (_pm, eng, _review) = team(&f);
+    let mut chan = connect(&f.core, &eng.id);
+    f.core.send(to(&[&eng.id], "a long job")).unwrap();
+    events(&mut chan.1);
+
+    answering(
+        &f,
+        r#"{"mate": "eng", "session": "new", "title": "Collapsible steps"}"#,
+    );
+    let route = decided(&f, &routed(&f, 1, "make the steps collapsible")).await;
+    let msg: String = f
+        .core
+        .lock()
+        .db
+        .query_row(
+            "SELECT msg_id FROM routes WHERE id = ?1",
+            [&route.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let fresh = message_of(&f, &route.id).2.unwrap();
+    // Behind the running turn, waiting for its session: queued, not sent.
+    let view = f.core.get(&eng.id).unwrap();
+    assert!(view.queued.iter().any(|q| q.id == msg));
+
+    f.core.send_now(&eng.id, &msg).unwrap();
+    let stopped =
+        std::iter::from_fn(|| chan.1.try_recv().ok()).any(|fr| matches!(fr, DaemonFrame::Stop));
+    assert!(stopped, "the running turn stops");
+    wrap_up_with(&f, &eng.id, &mut chan, "started the long job").await;
+    until_in(&f, &eng.id, &fresh).await;
+    let (_c, mut rx) = connect(&f.core, &eng.id);
+    let got: Vec<String> = events(&mut rx).into_iter().map(|e| e.0).collect();
+    assert!(
+        got.iter().any(|t| t.contains("make the steps collapsible")),
+        "{got:?}"
+    );
+}
