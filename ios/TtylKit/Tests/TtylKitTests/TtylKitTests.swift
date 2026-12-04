@@ -211,6 +211,8 @@ final class PairLinkTests: XCTestCase {
         let p = Pairing(address: "mac.tail1.ts.net", port: 37130, token: "t", deviceId: "d", macName: "Mac")
         XCTAssertEqual(p.url("/v1/stream", query: Resume(epoch: "e", since: 4).query, scheme: "ws")?.absoluteString,
                        "ws://mac.tail1.ts.net:37130/v1/stream?epoch=e&since=4")
+        XCTAssertEqual(Client(pairing: p).streamRequest(resume: nil)?.url?.absoluteString,
+                       "ws://mac.tail1.ts.net:37130/v1/stream")
     }
 }
 
@@ -307,6 +309,25 @@ final class TurnTests: XCTestCase {
 
         b.apply(StreamFrame(seq: 5, event: .mateClosed(id: "m1")))
         XCTAssertNil(b.turns["m1"])
+    }
+
+    func testSnapshotClearsStaleTurnsAndOldApprovals() {
+        var b = Board()
+        b.apply(StreamFrame(seq: nil, event: .snapshot(
+            mates: [Mate(id: "m1", number: 1, status: .running, attention: .working)], approvals: [])))
+        let step = TurnEntry(kind: .tool, text: "Bash cargo test", at: 2)
+        b.apply(StreamFrame(seq: 1, event: .turn(TurnUpdate(mateId: "m1", turn: "u1", startedAt: 1, entries: [step], draft: .set(TurnDraft(kind: .text, text: "Working"))))))
+        b.apply(StreamFrame(seq: 2, event: .approval(Approval(id: "old", mateId: "m1", toolName: "Bash", description: "", inputPreview: "rm", createdAt: 1))))
+        XCTAssertNotNil(b.turns["m1"])
+        XCTAssertNotNil(b.approvals["old"])
+
+        let fresh = Approval(id: "cur", mateId: "m1", toolName: "Edit", description: "", inputPreview: "a.swift", createdAt: 5)
+        b.apply(StreamFrame(seq: nil, event: .snapshot(
+            mates: [Mate(id: "m1", number: 1, status: .ask, attention: .needsYou)], approvals: [fresh])))
+        XCTAssertNil(b.turns["m1"], "a fresh snapshot drops stale pre-reconnect turns")
+        XCTAssertNil(b.approvals["old"])
+        XCTAssertEqual(b.approvals["cur"], fresh)
+        XCTAssertEqual(b.mates["m1"]?.status, .ask)
     }
 
     func testBoardKeepsTheNewestArtifact() {

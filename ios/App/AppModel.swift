@@ -212,9 +212,18 @@ final class AppModel: ObservableObject {
         briefingSince = nil
     }
 
-    /// Into the background: remember when, for the briefing.
+    /// Into the background: remember when, for the briefing, and close the
+    /// stream so nothing buffers on a suspended socket while the app sleeps.
     func wentAway() {
         awaySince = Self.nowMs()
+        #if DEBUG
+        if Demo.isOn { return }
+        #endif
+        streamTask?.cancel()
+        streamTask = nil
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+        if case .live = connection { connection = .connecting }
     }
 
     /// Back in the foreground: say what happened if it was a while, and
@@ -284,7 +293,10 @@ final class AppModel: ObservableObject {
     }
 
     private func streamOnce() async throws {
-        guard let client, let req = client.streamRequest(resume: board.resume) else { return }
+        // Always start from a fresh snapshot on (re)connect rather than replaying
+        // the daemon's journal, so opening the app shows only the latest status
+        // and open requests instead of streaming past actions and alerts.
+        guard let client, let req = client.streamRequest(resume: nil) else { return }
         let ws = URLSession.shared.webSocketTask(with: req)
         socket = ws
         ws.resume()
@@ -337,7 +349,7 @@ final class AppModel: ObservableObject {
         guard let client else { return }
         Task {
             if let ws = try? await client.workspaces() {
-                for w in ws { board.workspaces[w.n] = w }
+                board.workspaces = Dictionary(ws.map { ($0.n, $0) }, uniquingKeysWith: { _, b in b })
             }
             if let u = try? await client.usage() { board.usage = u }
             // An older ttyld has none.
