@@ -420,8 +420,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = tray_menu(app, &[], &[])?;
     let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
     TrayIconBuilder::with_id(TRAY_ID)
-        .icon(icon)
-        .icon_as_template(true)
+        .icon_templated(icon)
         .tooltip("ttyl")
         .menu(&menu)
         .show_menu_on_left_click(false)

@@ -21,8 +21,8 @@ updates:
     directories: ["/app", "/channel", "/site"]
     schedule: { interval: weekly }
     # @tauri-apps/api must share its major.minor with the tauri crate in
-    # app/src-tauri, or `tauri build` refuses to run. The crate is held at
-    # 2.12 (2.13 needs a newer Rust), so bump the api by hand alongside it.
+    # app/src-tauri, or `tauri build` refuses to run. Bump the api by hand in
+    # the same PR as a minor bump of the crate.
     ignore:
       - dependency-name: "@tauri-apps/api"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
