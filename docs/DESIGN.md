@@ -51,16 +51,17 @@ Each mate gets two things at creation that stay with it until it is archived:
 
 ### Status
 
-Status is drawn two ways:
+Status is drawn three ways:
 
-- **An outline** follows the rounded border of what it marks, 2.5 px outside it, not a circle. A [workspace tab](#workspaces) wears the outline of its most urgent mate. A mate's box wears its own mate's outline while the box isn't focused. The focused box says its state in its header.
+- **An outline** follows the rounded border of what it marks, 2.5 px outside it, not a circle, for the states that need a look: `ask`, `error` and `stalled`. A [workspace tab](#workspaces) wears the outline of its most urgent mate. A mate's box wears its own mate's outline while the box isn't focused. The focused box says its state in its header.
+- **A shimmer** marks `running` instead of an outline, so only what needs you stays loud: a diagonal band of dither cells sweeps across the mate's tile, like the phone's dithered honeycomb. It shows on the tile in a tab's stack (1.5 px cells) and in the header of a box that isn't focused (2 px cells). The cells sit on a grid fixed to the tile and light against the phone's 8×8 Bayer matrix (`ios/App/Dither.metal`), drawn on a small canvas (`app/src/components/WorkingShimmer.tsx`). Each mate sweeps at its own phase, so two working tiles side by side are out of step. One shared animation frame drives every shimmer, at 24 fps, only while some mate is running, and a tile is repainted only when its lit cells change. Prototype: [working-dither.html](designs/working-dither.html).
 - **A badge** sits on the top-right corner of the mate's tile, wherever the tile shows: a tab's stack, the box header, the hover card and chips.
 
 Each state has a distinct shape as well as a colour, so it reads in greyscale and for colour-blind users.
 
 | Status | Shape | Colour | Motion |
 | --- | --- | --- | --- |
-| `running` | The outline fills clockwise from the top centre, then empties from where it began | `text` at 80% (ink), never the accent | One fill and empty every 1.6 s; it stops under Reduce Motion and shows a static three-quarter outline |
+| `running` | No outline. A diagonal band of dither cells sweeps across the mate's tile | `text` at 80% (ink), never the accent | One sweep every 1.4 s; under Reduce Motion it holds still with the band mid-tile |
 | `waiting` | No outline; a small dot bottom-right of the tile if there are unread replies | Tint of the mate | None |
 | `ask` | A filled "?" badge, plus a full outline. If the mate set a badge emoji, the emoji on a glass disc with a 2 px amber rim | Amber `#FFB020` | The outline breathes (opacity 60% to 100%, 1.2 s), and it is still under Reduce Motion |
 | `stalled` | A dashed outline | `dim` | None |
@@ -74,7 +75,7 @@ A mate can put one emoji in the top-right badge slot with `set_status` (when and
 | --- | --- |
 | `error` | Always the red "!". An emoji is never shown, whatever the mate set. |
 | `ask` | The emoji, on a glass disc with a 2 px amber rim, inside the amber breathing outline. Without an emoji, the amber "?". Approvals, merge cards and the channel dialog always show "?". |
-| `running`, `waiting` | The emoji on a glass disc with a 1 px `edge` hairline, or nothing. The running arc and the unread dot are unchanged. |
+| `running`, `waiting` | The emoji on a glass disc with a 1 px `edge` hairline, or nothing. The running shimmer and the unread dot are unchanged. |
 | `stalled` | Nothing. The dashed outline says it. |
 
 - The disc is 2 px larger than the "?" and "!" badges, so the emoji has room, and it overlaps the tile's top-right corner the way they do.
@@ -115,7 +116,7 @@ A mix is in sRGB: "text 2% into `bg`" is the background with 2% of the text colo
 | `edge-strong` | Text at 20% alpha (22% in light) | The window's edge, chips and the current tab |
 | `fill` | Text at 8.5% alpha | Selected rows, buttons and your message bubble |
 | `hover` | Text at 4.8% alpha | Hover |
-| `running` | Text at 80% alpha | The `running` outline |
+| `running` | Text at 80% alpha | The `running` shimmer |
 | `accent` | The accent | The one primary action on a surface, focus rings and links |
 | `on-accent` | White on a dark accent, and `bg` (near black in light) on a light one | Text on the accent |
 | `accent-soft` | Accent at 9.2% alpha | Secondary buttons |
@@ -179,7 +180,7 @@ Mates are gathered by **workspace**: a project, whose mates work on the same thi
 
 **A tab** is 28 px tall. It holds the workspace's number (mono), a stack of its mates' tiles, and its name, which truncates past 150 px. The stack shows the first three mates in roster order, so the lead comes first. Its 18 px tiles overlap, and they spread apart while the pointer is on the tab. More mates show as `+N` after the stack, amber when a hidden one is in `ask` or `error`. A workspace with no mates shows its backlog count instead (a tray glyph and the number), or nothing when the backlog is empty, and its name in `faint`. The current tab sits on a `raised` highlight with an `edge-strong` hairline. Switching workspace (a click, ⌥⌘1–9, a mention) slides the highlight to the new tab with a slight spring (340 ms).
 
-**The tab's outline** shows its most urgent mate, drawn as [Status](#status) draws that state around the tab's own rounded border. `ask` beats `error`, which beats `running`, then `stalled`. A workspace whose mates are all `waiting` has no outline. Each mate's own outline is on its box, and its state in words is in its box header and the hover card.
+**The tab's outline** shows its most urgent mate, drawn as [Status](#status) draws that state around the tab's own rounded border. `ask` beats `error`, which beats `stalled`. `running` has no outline: the working mate's tile in the stack shimmers instead. A workspace whose mates are all `waiting` or `running` has no outline. Each mate's own outline is on its box, and its state in words is in its box header and the hover card.
 
 **A tile** is the mate's clip glyph in its tint, on a rounded square filled with the tint at 18% and edged with it at 35%. Its corners carry the mate's marks: the number bottom-left (mono, in a tab's stack only), the "?" or "!" badge top-right, the unread dot bottom-right, the Later crescent top-left, and a globe at its foot for a global mate, with a dashed rim when it is a guest from another project. The lead has no mark on its tile, since the corners are full. It leads the stack and reads `lead` in the hover card, its box header and the project view.
 

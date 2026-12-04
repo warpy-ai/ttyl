@@ -856,7 +856,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           if (e.detail === 2 && !(e.target as HTMLElement).closest('.title, .role')) void bridge.toggleExpand(mateId)
         }}
       >
-        <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} />
+        {/* Unfocused, a running mate's tile shimmers; the focused box says "running" in words. */}
+        <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} shimmer={focused ? undefined : 2} />
         <span className={`who${editingRole ? ' editing-role' : ''}`}>
           {editing ? (
             <input

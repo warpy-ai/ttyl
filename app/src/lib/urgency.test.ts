@@ -5,11 +5,15 @@ import { mostUrgent, needsYou } from './urgency.ts'
 const mates = (...s: Status[]) => s.map((status) => ({ status }))
 
 describe("a workspace's outline", () => {
-  test('ask beats error, error beats running, running beats stalled', () => {
+  test('ask beats error, error beats stalled', () => {
     expect(mostUrgent(mates('error', 'running', 'ask', 'stalled'))).toBe('ask')
     expect(mostUrgent(mates('stalled', 'running', 'error'))).toBe('error')
-    expect(mostUrgent(mates('waiting', 'stalled', 'running'))).toBe('running')
+    expect(mostUrgent(mates('waiting', 'stalled', 'running'))).toBe('stalled')
     expect(mostUrgent(mates('waiting', 'stalled'))).toBe('stalled')
+  })
+
+  test('running draws no outline: its tile shimmers instead', () => {
+    expect(mostUrgent(mates('running', 'waiting'))).toBeNull()
   })
 
   test('the order the mates come in does not matter', () => {

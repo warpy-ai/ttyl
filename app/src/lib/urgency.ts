@@ -1,14 +1,15 @@
 // Which status a group of mates wears as one outline (docs/DESIGN.md,
-// "Workspaces"): a workspace tab shows its most urgent mate's.
+// "Workspaces"): a workspace tab shows its most urgent mate's. `running`
+// has no outline: the working mate's tile shimmers (WorkingShimmer).
 
 import type { Status } from './types.ts'
 
-/** The statuses an outline shows, most urgent first. `waiting` draws none. */
-export const URGENCY = ['ask', 'error', 'running', 'stalled'] as const satisfies readonly Status[]
+/** The statuses an outline shows, most urgent first. `waiting` and `running` draw none. */
+export const URGENCY = ['ask', 'error', 'stalled'] as const satisfies readonly Status[]
 
 export type Urgent = (typeof URGENCY)[number]
 
-/** The most urgent status among `mates`, or null when every one is waiting (or there are none). */
+/** The most urgent status among `mates`, or null when every one is waiting or running (or there are none). */
 export function mostUrgent(mates: Iterable<{ status: Status }>): Urgent | null {
   let best: number = URGENCY.length
   for (const m of mates) {
