@@ -7,6 +7,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type Keybo
 import type { Bridge } from '../lib/bridge.ts'
 import { tintVar } from '../lib/glyphs.tsx'
 import { Tile } from '../components/Tile.tsx'
+import { HeaderMenu } from './HeaderMenu.tsx'
 import { ago, label, useArtifactComments, useArtifacts, useMessages, useSubagents, useTurns, useWorkspaceList, type DaemonState } from '../lib/store.ts'
 import { projectName } from '../lib/roster.ts'
 import { JOURNAL_TAB, JournalTab } from '../components/Journal.tsx'
@@ -812,6 +813,12 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
     bridge.hideBox(mateId)
   }
 
+  const [moreOpen, setMoreOpen] = useState(false)
+  const more = (act: () => void) => () => {
+    setMoreOpen(false)
+    act()
+  }
+
   if (!mate) {
     return (
       <div className="box glass">
@@ -926,8 +933,8 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
           if (e.detail === 2 && !(e.target as HTMLElement).closest('.title, .role')) void bridge.toggleExpand(mateId)
         }}
       >
-        {/* Unfocused, a running mate's tile shimmers; the focused box says "running" in words. */}
-        <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} shimmer={focused ? undefined : 2} />
+        {/* A running mate's tile shimmers, focused or not: the dither says "running", so the header doesn't. */}
+        <Tile mate={mate} n={mate.workspace ?? 1} emoji={false} shimmer={2} />
         <span className={`who${editingRole ? ' editing-role' : ''}`}>
           {editing ? (
             <input
@@ -995,36 +1002,10 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
             </span>
           ) : (
             <span className="state">
-              <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>
+              {mate.status !== 'running' && <span className={`state-word ${mate.status}`}>{statusLabel(mate.status)}</span>}
               {stateMore}
             </span>
           )}
-          {away && (
-            <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
-              {t('in {project}', { project: away })}
-            </span>
-          )}
-          {mate.branch && (
-            <span className="branch-chip mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
-                <circle cx="3" cy="2.5" r="1.3" />
-                <circle cx="3" cy="9.5" r="1.3" />
-                <circle cx="9" cy="4" r="1.3" />
-                <path d="M3 3.8v4.4M9 5.3c0 2-2.5 2-6 3" />
-              </svg>
-              {mate.branch}
-            </span>
-          )}
-          {(mate.prs ?? []).slice(-3).map((pr) => (
-            <button
-              key={`${pr.repo}#${pr.number}`}
-              className={`pr-chip ${pr.state}`}
-              title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? `. ${t('It settles when this merges.')}` : ''} ${t('Click to open it in the side panel, ⌘-click for GitHub.')}`}
-              onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: e.metaKey })}
-            >
-              <span className="dot" />#{pr.number}
-            </button>
-          ))}
           {mate.suggested_name && !mate.name && (
             <span style={{ display: 'flex', gap: 2 }}>
               <button
@@ -1043,66 +1024,48 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
               </button>
             </span>
           )}
-          <span className="sessions-anchor">
-            <button
-              className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
-              title={t('Sessions (⌘⇧S): switch to a saved one, start a new one or pick one up from the backlog')}
-              aria-haspopup="listbox"
-              aria-expanded={sessionsOpen}
-              // The switcher keeps the keyboard, so a click on the chip closes it instead of reopening it.
-              onMouseDown={(e) => sessionsOpen && e.preventDefault()}
-              onClick={() => setSessionsOpen((o) => !o)}
-            >
-              <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
-                <rect x="2" y="4" width="8" height="6" rx="1.3" />
-                <path d="M3.5 2h5" />
-              </svg>
-              <span>{currentTitle ?? t('New session')}</span>
-            </button>
-          </span>
         </span>
         {pane.tabs}
-        <button
-          className="icon-btn"
-          title={t("Open this mate's worktrees in your editor. ⌥-click: show its folder in Finder.")}
-          aria-label={t('Open in editor')}
-          onClick={(e) => void bridge.openMateFolder(mateId, !e.altKey).catch(() => {})}
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden>
-            <path d="M1.5 3.2c0-.5.4-.9.9-.9h2.2l1 1.1h4c.5 0 .9.4.9.9v4.6c0 .5-.4.9-.9.9H2.4a.9.9 0 0 1-.9-.9z" />
-          </svg>
-        </button>
-        {working && (
-          <button
-            className="icon-btn"
-            title={t('Stop (⌘. in the input bar). Messages queued behind it still run.')}
-            aria-label={t('Stop')}
-            onClick={() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {})}
-          >
-            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><rect x="2.5" y="2.5" width="7" height="7" rx="1.5" fill="currentColor" /></svg>
-          </button>
-        )}
-        <button className="icon-btn spare" title={t('Minimize (⌘M)')} onClick={() => bridge.hideBox(mateId)}>
-          <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6h8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
-        </button>
-        <button
-          className={`icon-btn spare${attached ? ' on' : ''}`}
-          title={attached ? t('Leave focus mode (⌘⇧F)') : t('Focus: attach to the input bar and hide the others (⌘⇧F)')}
-          aria-pressed={attached}
-          onClick={() => bridge.toggleFocus(mateId)}
-        >
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-            <rect x="2" y="1.5" width="8" height="6" rx="1.5" />
-            <path d="M2 10.5h8" />
-          </svg>
-        </button>
-        {!attached && (
-          <button className="icon-btn" title={zoomed ? t('Back to its place (⌘⇧E)') : t('Expand over the others (⌘⇧E)')} onClick={() => bridge.toggleExpand(mateId)}>
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-              {zoomed ? <path d="M5 2v3H2M7 10V7h3" /> : <path d="M7 2h3v3M5 10H2V7" />}
+        {/* Everything else a box can do, behind one button, so the header keeps to who and where. */}
+        <HeaderMenu
+          open={moreOpen}
+          setOpen={setMoreOpen}
+          className="box-more"
+          label={t('More')}
+          title={t('More')}
+          button={
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden>
+              <circle cx="2.5" cy="6" r="1.1" />
+              <circle cx="6" cy="6" r="1.1" />
+              <circle cx="9.5" cy="6" r="1.1" />
             </svg>
+          }
+        >
+          {working && (
+            <button role="menuitem" onClick={more(() => void bridge.api('POST', `/v1/mates/${mateId}/stop`).catch(() => {}))}>
+              {t('Stop')} <kbd className="key">⌘.</kbd>
+            </button>
+          )}
+          <button role="menuitem" title={t('⌥-click: show its folder in Finder.')} onClick={(e) => (setMoreOpen(false), void bridge.openMateFolder(mateId, !e.altKey).catch(() => {}))}>
+            {t('Open in editor')}
           </button>
-        )}
+          <hr />
+          {!attached && (
+            <button role="menuitem" onClick={more(() => bridge.toggleExpand(mateId))}>
+              {zoomed ? t('Back to its place') : t('Expand over the others')} <kbd className="key">⌘⇧E</kbd>
+            </button>
+          )}
+          <button role="menuitem" onClick={more(() => bridge.toggleFocus(mateId))}>
+            {attached ? t('Leave focus mode') : t('Focus')} <kbd className="key">⌘⇧F</kbd>
+          </button>
+          <button role="menuitem" onClick={more(() => bridge.hideBox(mateId))}>
+            {t('Minimize')} <kbd className="key">⌘M</kbd>
+          </button>
+          <hr />
+          <button role="menuitem" className="danger" onClick={more(archive)}>
+            {t('Archive mate')} <kbd className="key">⌘⇧W</kbd>
+          </button>
+        </HeaderMenu>
         <button
           className="icon-btn"
           title={t('Hide box (⌘W). ⌥-click to archive the mate (⌘⇧W).')}
@@ -1275,6 +1238,52 @@ export function Box({ bridge, state, mateId, focused, expanded, focusMode, pane 
       )}
       {approval && <ApprovalCard bridge={bridge} approval={approval} name={name} keys={focused} />}
       <SubagentStrip agents={subagents} helpers={helpers} open={subActive} onOpen={openSub} />
+      </div>
+      {/* The session, branch and pull requests: a quiet line at the foot, so the header keeps to who and where. */}
+      <div className="box-meta">
+        <span className="sessions-anchor">
+          <button
+            className={`sessions-chip${sessionsOpen ? ' on' : ''}`}
+            title={t('Sessions (⌘⇧S): switch to a saved one, start a new one or pick one up from the backlog')}
+            aria-haspopup="listbox"
+            aria-expanded={sessionsOpen}
+            // The switcher keeps the keyboard, so a click on the chip closes it instead of reopening it.
+            onMouseDown={(e) => sessionsOpen && e.preventDefault()}
+            onClick={() => setSessionsOpen((o) => !o)}
+          >
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden>
+              <rect x="2" y="4" width="8" height="6" rx="1.3" />
+              <path d="M3.5 2h5" />
+            </svg>
+            <span>{currentTitle ?? t('New session')}</span>
+          </button>
+        </span>
+        {away && (
+          <span className="away-chip" title={t("Working in {project}'s session, with its folders and memory. Its own workspace is {home}.", { project: away, home: projectName(home, names) })}>
+            {t('in {project}', { project: away })}
+          </span>
+        )}
+        {mate.branch && (
+          <span className="branch-chip mono" title={t('On {branch} in every repository it has. /branch <name> cuts another.', { branch: mate.branch })}>
+            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden>
+              <circle cx="3" cy="2.5" r="1.3" />
+              <circle cx="3" cy="9.5" r="1.3" />
+              <circle cx="9" cy="4" r="1.3" />
+              <path d="M3 3.8v4.4M9 5.3c0 2-2.5 2-6 3" />
+            </svg>
+            {mate.branch}
+          </span>
+        )}
+        {(mate.prs ?? []).slice(-3).map((pr) => (
+          <button
+            key={`${pr.repo}#${pr.number}`}
+            className={`pr-chip ${pr.state}`}
+            title={`${pr.repo}#${pr.number}${pr.title ? `: ${pr.title}` : ''} (${pr.state})${pr.state === 'open' || pr.state === 'draft' ? `. ${t('It settles when this merges.')}` : ''} ${t('Click to open it in the side panel, ⌘-click for GitHub.')}`}
+            onClick={(e) => openPull(pr.repo, pr.number, pr.url, { meta: e.metaKey })}
+          >
+            <span className="dot" />#{pr.number}
+          </button>
+        ))}
       </div>
       </div>
       {subActive && (

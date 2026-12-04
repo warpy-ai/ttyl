@@ -215,7 +215,7 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     expect(document.querySelector('.cmd-note')?.textContent).toContain('workspace 8')
   })
 
-  test("a box that isn't focused wears its mate's status outline; the focused one says it in its header", async () => {
+  test("a box that isn't focused wears its mate's status outline; the focused one shows it on its tile", async () => {
     // Project 1: ⌘3 is #3 inbox (ask), ⌘2 is #2 code (running). Then focus code's box.
     await press('3', { metaKey: true })
     await press('2', { metaKey: true })
@@ -225,7 +225,8 @@ describe('⌘1–⌘9 and ⌥⌘1–⌥⌘9 in the window', () => {
     const outline = (name: string) => box(name).querySelector(':scope > .status-outline')?.getAttribute('data-status') ?? null
     expect(box('#2 code').querySelector('.box.focused')).not.toBeNull()
     expect(outline('#2 code')).toBeNull()
-    expect(box('#2 code').querySelector('.state-word')?.textContent).toBe('running')
+    // Running shows as the tile's dither, so the header spends no word on it.
+    expect(box('#2 code').querySelector('.state-word')).toBeNull()
     expect(outline('#3 inbox')).toBe('ask')
     // A waiting mate's box has none.
     expect(outline('#1 research')).toBeNull()

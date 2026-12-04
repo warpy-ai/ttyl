@@ -468,7 +468,7 @@ button { font: inherit; color: inherit; }
 /* Editing happens on the role line itself. The column takes the header's free
    width, the status and chips step aside, and the header keeps its height. */
 .box-header .who.editing-role { flex: 1; max-width: none; }
-.box-header .who.editing-role ~ .box-info > :is(.state:not(.name-error), .away-chip, .branch-chip, .pr-chip, .sessions-anchor) { display: none; }
+.box-header .who.editing-role ~ .box-info > .state:not(.name-error) { display: none; }
 .box-header .role-edit {
   width: calc(100% + 8px); height: 15px; margin: 0 -4px; padding: 0 4px; border: 0; outline: none; border-radius: 4px;
   background: var(--fill); color: var(--text); font: inherit; font-size: 11px; line-height: 15px;
@@ -2317,7 +2317,8 @@ button.route-chip:hover span { text-decoration: underline; }
 body { background: var(--window-bg); }
 .window { position: relative; height: 100%; overflow: hidden; }
 .window-title { position: absolute; left: 0; right: 0; top: 0; height: 44px; display: flex; align-items: center; gap: 8px; padding-right: 16px; user-select: none; -webkit-user-select: none; z-index: 8; }
-.window-lights { width: 104px; height: 100%; flex: none; }
+.window-lights { width: 76px; height: 100%; flex: none; }
+.window-sidebar-btn { flex: none; margin-right: 4px; }
 .window-ws { min-width: 0; display: flex; align-items: center; }
 .window-title .menu.ws-rename { bottom: auto; top: calc(100% + 8px); }
 .window-title-end { margin-left: auto; align-self: stretch; display: flex; gap: 2px; align-items: center; flex: 1; justify-content: flex-end; }
@@ -2383,46 +2384,21 @@ body { background: var(--window-bg); }
 .box.pane .hairline { display: none; }
 .box.pane .box-header { height: 40px; border-bottom: 1px solid var(--edge); }
 .box.pane:not(.focused):not(:hover) .box-header > .icon-btn { display: none; }
-.box-header .session-tabs { flex: none; padding: 2px; gap: 1px; border: 0; border-radius: 7px; background: var(--fill-soft); }
-.box-header .session-tab > button, .box-header button.session-tab { height: 20px; padding: 0 7px; font-size: 11.5px; }
-.box-header .session-tab.on { background: var(--solid); box-shadow: inset 0 0 0 1px var(--edge); }
-.box-header .session-add .icon-btn { width: 20px; height: 20px; }
 /* A narrow box (three columns at 1440 pt, down to the 320 pt minimum): the
-   tabs show their icons only and the header tightens, so the tabs and the
-   buttons still leave the name room. */
+   header tightens, so the mode symbols and the buttons still leave the
+   name room. */
 .box-main { container: box / inline-size; }
 @container box (max-width: 480px) {
   .box-header { gap: 4px; padding: 0 6px 0 10px; }
   .box-header > .icon-btn { width: 22px; }
-  .box-header .session-tab :is(.tab-label, .mono) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .box-header .session-tab:not(.on) .tab-x { display: none; }
 }
-/* Near the minimum, Minimize and Focus step aside (⌘M and ⌘⇧F still work). */
+/* Near the minimum, the agent icon steps aside. */
 @container box (max-width: 360px) {
-  .box-header .title .agent-icon, .box-header > .icon-btn.spare { display: none; }
+  .box-header .title .agent-icon { display: none; }
 }
 
-.session-tabs { display: flex; align-items: center; gap: 2px; padding: 0 8px 6px; flex: none; position: relative; border-bottom: 1px solid var(--edge); }
-.session-tab { display: inline-flex; align-items: center; border-radius: 6px; color: var(--text-dim); }
-.session-tab > button, button.session-tab {
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 6px;
-  background: none; color: inherit; font: 500 12px/1 var(--font); cursor: default; white-space: nowrap;
-}
-.session-tab .mono { font-family: var(--mono); font-size: 11.5px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
-.session-tab:hover { color: var(--text); background: var(--fill-soft); }
-.session-tab.on { color: var(--text); background: var(--fill); }
-.session-tab.exited .mono { text-decoration: line-through; opacity: 0.7; }
-.session-tab .tab-x { width: 18px; height: 18px; padding: 0; justify-content: center; opacity: 0; font-size: 14px; }
-.session-tab:hover .tab-x, .session-tab.on .tab-x { opacity: 0.7; }
-.session-tab .tab-x:hover { opacity: 1; background: var(--fill); }
 .tab-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--link); display: inline-block; }
 .tab-dot.ask { background: var(--ask); }
-.session-add { position: relative; }
-.session-add .icon-btn { font-size: 15px; line-height: 1; }
-.menu.session-menu { position: absolute; top: 26px; left: 0; z-index: 20; }
-.menu.session-menu button { display: flex; align-items: center; gap: 8px; }
-.menu.session-menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
-.session-ask input { height: 22px; width: 220px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font-size: 12px; }
 .session-body { flex: 1; min-height: 0; display: flex; position: relative; }
 .term-view { flex: 1; min-width: 0; min-height: 0; position: relative; padding: 6px 4px 4px 10px; display: flex; }
 .term-host { flex: 1; min-width: 0; min-height: 0; }
@@ -2440,8 +2416,8 @@ body { background: var(--window-bg); }
 .sessions-chip:hover, .sessions-chip.on { color: var(--text); }
 /* Under the header (2 px hairline + 36 px), as wide as the box. */
 .switcher {
-  position: absolute; top: 40px; left: 8px; right: 8px; z-index: 20;
-  display: flex; flex-direction: column; max-height: min(460px, calc(100% - 56px));
+  position: absolute; bottom: 34px; left: 8px; right: 8px; z-index: 20;
+  display: flex; flex-direction: column; max-height: min(460px, calc(100% - 82px));
   padding: 6px; border-radius: 10px; background: var(--solid);
   box-shadow: inset 0 0 0 1px var(--edge), var(--shadow);
   animation: switcher-in 140ms var(--ease);
@@ -2675,3 +2651,65 @@ body { background: var(--window-bg); }
 }
 .mini-switch.on { background: var(--text); }
 .mini-switch.on::after { transform: translateX(10px); background: var(--glass); }
+
+/* ---- Look & feel (2026-12-04): calmer boxes, after Rex ----------------- */
+
+/* The focused box is in full colour; the others step back, like Rex's
+   panes: their ink dims and loses colour, their surface sinks toward the
+   window. The mate's tile and any card asking for you (an approval, a
+   merge) keep their colour, so a mate that needs you shows from across
+   the window. Pointing at a box brings it back. */
+.box.pane { transition: background 220ms var(--ease), box-shadow 220ms var(--ease); }
+.box.pane.focused { background: color-mix(in srgb, var(--mate) 3%, var(--solid)); }
+.window.has-focus .box.pane:not(.focused) { background: color-mix(in srgb, var(--solid) 55%, var(--window-bg)); }
+.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * {
+  transition: opacity 220ms var(--ease), filter 220ms var(--ease);
+}
+.window.has-focus .box.pane:not(.focused) :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
+  opacity: 0.6; filter: saturate(0.35);
+}
+.window.has-focus .box.pane:not(.focused):hover :is(.box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main ~ *) {
+  opacity: 0.88; filter: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .box.pane, .box-main > :not(.box-header, .box-stream), .box-stream > :not(.card), .box-header > :not(.mate-tile), .box-main + * { transition: none; }
+}
+
+/* The header keeps two controls and a close: one switch for Stream,
+   terminals and Neovim, and one menu for the rest. The switch shows the
+   view you are in; the menu and the close show only on the focused box or
+   under the pointer, as Rex's pane controls do. */
+.header-menu { position: relative; flex: none; display: inline-flex; }
+.header-menu > .icon-btn { position: relative; width: 24px; height: 24px; padding: 0; display: grid; place-items: center; color: var(--text-dim); }
+.header-menu > .icon-btn:hover, .header-menu > .icon-btn.on { color: var(--text); background: var(--fill-soft); }
+.header-menu > .icon-btn .tab-dot { position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; }
+.header-menu > .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 200px; background: var(--solid); }
+.header-menu > .menu button { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+.header-menu > .menu button[aria-checked='true'] { background: var(--fill); }
+.header-menu > .menu button.exited .mono { text-decoration: line-through; opacity: 0.7; }
+.header-menu > .menu .mono { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.header-menu > .menu .key { margin-left: auto; font-size: 11px; color: var(--text-dim); }
+.header-menu > .menu .menu-ico { width: 12px; text-align: center; }
+.box.pane:not(.focused):not(:hover) .box-more { display: none; }
+.header-menu .session-ask { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; }
+.header-menu .session-ask input { flex: 1; min-width: 0; height: 24px; border: 0; outline: none; border-radius: 6px; padding: 0 8px; background: var(--fill); color: var(--text); font: 12px var(--mono); }
+
+/* The session, branch and pull requests, at the foot like a status line. */
+.box-meta {
+  flex: none; display: flex; align-items: center; gap: 10px; height: 26px; padding: 0 12px;
+  border-top: 1px solid var(--edge); overflow: hidden; font-size: 11px; color: var(--faint);
+}
+.box-meta .sessions-chip, .box-meta .branch-chip, .box-meta .pr-chip, .box-meta .away-chip { background: none; padding: 0; height: 18px; font-size: 11px; color: var(--faint); }
+.box-meta .sessions-chip:hover, .box-meta .pr-chip:hover { color: var(--text); }
+.box-meta .sessions-anchor { margin-right: auto; min-width: 0; overflow: hidden; }
+.box-meta .sessions-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Text, after Rex: three steps of ink. The reply is a soft body, emphasis
+   and headings are bright, and the turn's bookkeeping (worked for, times,
+   steps) is faint. Code is coloured ink instead of grey pills. */
+:root { --code-ink: color-mix(in srgb, var(--tint-5) 70%, var(--text)); --body-ink: color-mix(in srgb, var(--text) 80%, var(--text-dim)); }
+:root.dark { --code-ink: color-mix(in srgb, var(--tint-5) 55%, var(--text)); }
+.msg.mate .reply { color: var(--body-ink); }
+.msg.mate .reply :is(strong, b, h1, h2, h3, h4, a) { color: var(--text); }
+.msg.mate .reply :not(pre) > code { background: none; padding: 0; color: var(--code-ink); }
+.msg.mate .reply :is(pre, .reply-code) code { color: inherit; }
