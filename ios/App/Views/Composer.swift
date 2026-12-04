@@ -168,6 +168,10 @@ struct MateComposer: View {
                 let data = try await Task.detached {
                     let scoped = url.startAccessingSecurityScopedResource()
                     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                       size > maxUploadBytes {
+                        throw ComposerError.tooLarge(name)
+                    }
                     return try Data(contentsOf: url)
                 }.value
                 if AppModel.isImage(name), let image = UIImage(data: data) {
@@ -245,7 +249,13 @@ struct PendingFile: Identifiable, Equatable {
 
 enum ComposerError: LocalizedError {
     case unreadable
-    var errorDescription: String? { t("Couldn't read that photo.") }
+    case tooLarge(String)
+    var errorDescription: String? {
+        switch self {
+        case .unreadable: return t("Couldn't read that photo.")
+        case .tooLarge(let name): return t("{name} is over 25 MB.", ["name": name])
+        }
+    }
 }
 
 private struct PendingChip: View {

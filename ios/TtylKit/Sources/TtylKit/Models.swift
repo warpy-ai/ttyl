@@ -316,8 +316,6 @@ public enum AttachmentKind: String, Codable, Sendable {
     }
 }
 
-/// A file, image or folder the owner attached to a message on the Mac,
-/// by its path there (`GET /v1/messages/{id}/attachments/{n}`).
 /// What a mate may do without asking (`PATCH /v1/mates/{id} {permission_mode}`).
 /// Full access is not offered.
 public enum PermissionMode: String, Codable, Sendable, CaseIterable {
@@ -335,6 +333,8 @@ public struct AttachIn: Codable, Equatable, Sendable, Hashable {
     public init(path: String) { self.path = path }
 }
 
+/// A file, image or folder the owner attached to a message on the Mac,
+/// by its path there (`GET /v1/messages/{id}/attachments/{n}`).
 public struct Attachment: Codable, Equatable, Sendable, Hashable {
     public var name: String
     public var path: String
